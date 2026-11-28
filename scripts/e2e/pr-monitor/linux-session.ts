@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Run under dbus-run-session; every display, keyring and process is disposable. */
-import { spawn, execFile } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { type ChildProcess, execFile, spawn, type SpawnOptions } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -20,6 +21,7 @@ const env = {
   XDG_DATA_HOME: path.join(root, 'data'),
   XDG_CONFIG_HOME: path.join(root, 'config'),
   XDG_CURRENT_DESKTOP: 'GNOME',
+  DISPLAY: process.env.DISPLAY,
 };
 await Promise.all(
   [env.XDG_RUNTIME_DIR, env.XDG_DATA_HOME, env.XDG_CONFIG_HOME].map(async (directory) => {
@@ -27,13 +29,14 @@ await Promise.all(
     await chmod(directory, 0o700);
   })
 );
-const children = [];
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function start(command, args, extra = {}) {
+const children: ChildProcess[] = [];
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+function start(command: string, args: string[], extra: SpawnOptions = {}): ChildProcess {
   const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'], ...extra });
   children.push(child);
   child.on('error', (error) => process.stderr.write(`${command}: ${error.message}\n`));
-  child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  assert(child.stderr, 'Owned fixture subprocess must pipe its error output.');
+  child.stderr.on('data', (chunk: Buffer) => process.stderr.write(chunk));
   return child;
 }
 function stop() {
@@ -49,7 +52,9 @@ try {
     { stdio: ['ignore', 'ignore', 'pipe', 'pipe'] }
   );
   let display = '';
-  xvfb.stdio[3].on('data', (data) => {
+  const displayPipe = xvfb.stdio[3];
+  assert(displayPipe, 'Xvfb display descriptor must be piped.');
+  displayPipe.on('data', (data: Buffer) => {
     display += data.toString();
   });
   for (let attempt = 0; attempt < 100 && !display.includes('\n'); attempt++) {
@@ -70,6 +75,7 @@ try {
       ],
       { stdio: ['pipe', 'pipe', 'pipe'] }
     );
+    assert(keyring.stdin, 'Owned keyring must accept its disposable unlock secret.');
     keyring.stdin.end(randomBytes(32).toString('hex'));
     let ready = false;
     for (let attempt = 0; attempt < 100 && !ready; attempt++) {
@@ -96,11 +102,12 @@ try {
     if (!ready) throw new Error('Private system keyring was not ready.');
   }
   const harness = start(process.execPath, [
-    fileURLToPath(new URL('../pr-monitor-desktop.mjs', import.meta.url)),
+    fileURLToPath(new URL('../pr-monitor-desktop.ts', import.meta.url)),
     ...(deviceFlow ? ['--device-flow'] : []),
   ]);
+  assert(harness.stdout, 'Owned harness must pipe its output.');
   harness.stdout.pipe(process.stdout);
-  const exitCode = await new Promise((resolve) => {
+  const exitCode = await new Promise<number>((resolve) => {
     harness.once('error', () => resolve(1));
     harness.once('exit', (code) => resolve(code ?? 1));
   });

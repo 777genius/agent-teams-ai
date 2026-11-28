@@ -125,7 +125,7 @@
     "test:native:retained": "vitest run --config scripts/local-checks/vitest.retained-policy.config.ts",
     "test:e2e:custom-template-import-export": "tsx scripts/e2e/custom-template-import-export-desktop.ts",
     "test:e2e:notification-channels": "node scripts/e2e/notification-channels-desktop.mjs",
-    "test:e2e:pr-monitor": "node scripts/e2e/pr-monitor-desktop.mjs",
+    "test:e2e:pr-monitor": "node scripts/e2e/pr-monitor-desktop.ts",
     "typecheck:pr-monitor": "node ./node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.pr-monitor.json"
   },
   "lint-staged": {

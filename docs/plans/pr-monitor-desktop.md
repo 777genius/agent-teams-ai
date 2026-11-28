@@ -134,6 +134,16 @@ pnpm typecheck:pr-monitor
 pnpm exec vitest run test/features/pr-monitor test/features/notification-channels/credentialIsolation.test.ts
 ```
 
+The new native runners and fixture helpers are maintained as `.ts` under the
+repository's `type: module` boundary. Both `typecheck:pr-monitor` and the existing
+`tsconfig.desktop-e2e.json` project include them under strict native TypeScript 7.
+Supported Node versions execute their erasable types directly; execution does not
+replace that compiler gate. The disposable extensionless `gh` and denied-runtime
+executables contain only a generated launch shim importing the corresponding
+typed fixture through an escaped file URL. No maintained JavaScript exception is
+needed. A narrow typed adapter validates the unchanged shared CDP client's public
+interface without changing other desktop scenarios.
+
 The Linux native scenarios create an owned display, disposable project/config
 and isolated vault, then drive the real `dev:mcp` renderer through CDP. Only the
 external GitHub CLI or issuer/REST boundary is a fixture. No agent runtime may
@@ -141,8 +151,8 @@ run. Device Flow exercises the actual OS keychain and rejects local AES fallback
 it does not claim a live authorization against the owner's GitHub App.
 
 ```sh
-dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.mjs
-dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.mjs --device-flow
+dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts
+dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --device-flow
 ```
 
 Linux needs Xvfb, DBus, GNOME Keyring and libsecret. CI installs these and configures

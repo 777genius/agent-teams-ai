@@ -2,12 +2,14 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync } from 'node:fs';
 
-const state = JSON.parse(readFileSync(process.env.PR_MONITOR_E2E_STATE, 'utf8'));
+import { parseFixtureState } from './fixture-state.ts';
+
+const statePath = process.env.PR_MONITOR_E2E_STATE;
+const auditPath = process.env.PR_MONITOR_E2E_AUDIT;
+assert(statePath && auditPath, 'Owned GitHub fixture configuration is required.');
+const state = parseFixtureState(readFileSync(statePath, 'utf8'));
 const args = process.argv.slice(2);
-appendFileSync(
-  process.env.PR_MONITOR_E2E_AUDIT,
-  JSON.stringify({ args, phase: state.phase }) + '\n'
-);
+appendFileSync(auditPath, JSON.stringify({ args, phase: state.phase }) + '\n');
 if (args[0] === 'api' && args[5] === '/user') {
   assert.deepEqual(args, [
     'api',
@@ -36,7 +38,7 @@ assert.deepEqual(args.slice(0, 6), [
 ]);
 const url = new URL(args[6], 'https://api.github.com');
 assert(url.pathname.toLowerCase().startsWith('/repos/test/fixture/'), 'Escaped sandbox repository');
-const respond = (status, body, headers = {}) => {
+const respond = (status: number, body: unknown, headers: Record<string, string> = {}) => {
   process.stdout.write(
     `HTTP/2.0 ${status} Fixture\r\nContent-Type: application/json\r\n` +
       Object.entries(headers)
@@ -84,7 +86,7 @@ if (state.phase === 'unauthorized') {
     ...times,
   };
   const request = url.pathname;
-  let body;
+  let body: unknown;
   if (request.endsWith('/pulls')) body = [pull];
   else if (request.endsWith('/pulls/3')) body = pull;
   else if (request.endsWith('/check-runs'))

@@ -9,7 +9,9 @@
     "src/renderer/vite-env.d.ts",
     "src/features/localization/renderer/i18next.d.ts",
     "src/features/localization/renderer/resources.d.ts",
-    "eslint.pr-monitor-boundaries.mts"
+    "eslint.pr-monitor-boundaries.mts",
+    "scripts/e2e/pr-monitor-desktop.ts",
+    "scripts/e2e/pr-monitor/**/*.ts"
   ],
   "exclude": [
     "node_modules",

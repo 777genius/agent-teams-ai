@@ -4,19 +4,32 @@ import { execFile } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
+import { parseFixtureState } from './fixture-state.ts';
+
+interface FixtureFiles {
+  statePath: string;
+  auditPath: string;
+  gh: string;
+}
+
 const run = promisify(execFile);
-export async function githubFixtureFetch(url, init, files) {
+export async function githubFixtureFetch(
+  url: string | URL,
+  init: RequestInit | undefined,
+  files: FixtureFiles
+): Promise<Response> {
   const target = new URL(String(url));
-  const state = JSON.parse(await readFile(files.statePath, 'utf8'));
+  const state = parseFixtureState(await readFile(files.statePath, 'utf8'));
   const method = init?.method ?? 'GET';
   await appendFile(
     files.auditPath,
     JSON.stringify({ provider: 'oauth', path: target.pathname, method }) + '\n'
   );
-  const json = (body) =>
+  const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
   if (target.hostname === 'github.com') {
     assert.equal(method, 'POST');
+    assert(typeof init?.body === 'string' || init?.body instanceof URLSearchParams);
     const parameters = new URLSearchParams(init.body);
     assert.equal(parameters.get('client_id'), 'TEST_PUBLIC_CLIENT_ID');
     assert(!parameters.has('client_secret'), 'Backendless login used a client secret');
@@ -40,14 +53,14 @@ export async function githubFixtureFetch(url, init, files) {
   }
   assert.equal(target.hostname, 'api.github.com');
   assert.equal(method, 'GET');
-  assert.equal(new Headers(init.headers).get('authorization'), 'Bearer TEST_PRIVATE_OAUTH_ACCESS');
+  assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer TEST_PRIVATE_OAUTH_ACCESS');
   if (target.pathname === '/user')
     return json({
       id: 123,
       login: 'TEST-user',
       private_provider_field: 'TEST_SECRET_PROVIDER_PAYLOAD',
     });
-  let stdout;
+  let stdout: string;
   try {
     ({ stdout } = await run(
       files.gh,
@@ -63,13 +76,22 @@ export async function githubFixtureFetch(url, init, files) {
       { env: process.env }
     ));
   } catch (error) {
-    if (typeof error.stdout !== 'string' || !error.stdout.startsWith('HTTP/')) throw error;
+    if (
+      typeof error !== 'object' ||
+      error === null ||
+      !('stdout' in error) ||
+      typeof error.stdout !== 'string' ||
+      !error.stdout.startsWith('HTTP/')
+    )
+      throw error;
     stdout = error.stdout;
   }
   const response = stdout.replaceAll('\r\n', '\n');
   const divider = response.indexOf('\n\n');
   const lines = response.slice(0, divider).split('\n');
-  const status = Number(lines.shift().split(' ')[1]);
+  const statusLine = lines.shift();
+  assert(statusLine && divider >= 0, 'Fixture must return a complete HTTP response.');
+  const status = Number(statusLine.split(' ')[1]);
   const headers = Object.fromEntries(
     lines.map((line) => {
       const colon = line.indexOf(':');

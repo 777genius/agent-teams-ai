@@ -20,6 +20,7 @@ on:
       - 'scripts/e2e/pr-monitor/**'
       - 'vendor/pr-monitor/**'
       - 'tsconfig.pr-monitor.json'
+      - 'scripts/tsconfig/tsconfig.desktop-e2e.json'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -72,13 +73,13 @@ jobs:
         continue-on-error: true
         env:
           PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-evidence/cli
-        run: dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.mjs
+        run: dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts
       - name: Exercise backendless login and real keychain
         id: device
         continue-on-error: true
         env:
           PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-evidence/device
-        run: dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.mjs --device-flow
+        run: dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --device-flow
       - name: Upload sanitized native receipts
         if: always()
         uses: actions/upload-artifact@v4

@@ -5,14 +5,25 @@
  * disposable project/config; denies every agent-runtime launch. Requires DISPLAY.
  */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { CdpClient } from './comment-notification/cdp.mjs';
+import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
+import { writeExecutableFixture } from './pr-monitor/executable-fixture.ts';
+import { type FixturePhase, parseFixtureState } from './pr-monitor/fixture-state.ts';
+
+interface Receipt {
+  scope: string;
+  root: string;
+  output: string;
+  passed: boolean;
+  checks: string[];
+  error?: string;
+}
 
 const deviceFlow = process.argv.includes('--device-flow');
 const noSandbox = process.env.PR_MONITOR_E2E_NO_SANDBOX === '1';
@@ -25,7 +36,7 @@ const project = path.join(root, 'TEST-project');
 const statePath = path.join(root, 'github-state.json');
 const auditPath = path.join(root, 'github-audit.ndjson');
 const runtimeAudit = path.join(root, 'runtime-audit.ndjson');
-const receipt = {
+const receipt: Receipt = {
   scope: deviceFlow
     ? 'Linux dev:mcp; real Device Flow, encrypted keychain store and fetch transport; fixture GitHub only'
     : 'Linux dev:mcp; real Electron and gh subprocess, fixture GitHub only',
@@ -34,12 +45,19 @@ const receipt = {
   passed: false,
   checks: [],
 };
-let app;
-let cdp;
+let app: ChildProcess | undefined;
+let cdp: FixtureCdp | undefined;
 let log = '';
 let stopping = false;
-const rendererErrors = [];
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const rendererErrors: unknown[] = [];
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+function client(): FixtureCdp {
+  assert(cdp, 'Connect the owned renderer before issuing CDP commands.');
+  return cdp;
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 function stopApp() {
   if (app?.pid) {
     try {
@@ -54,7 +72,7 @@ function stop() {
 process.once('SIGTERM', stop);
 process.once('SIGINT', stop);
 
-async function until(check, label, timeout = 45_000) {
+async function until(check: () => unknown | Promise<unknown>, label: string, timeout = 45_000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     if (stopping) throw new Error('Native E2E interrupted.');
@@ -65,11 +83,11 @@ async function until(check, label, timeout = 45_000) {
   }
   throw new Error('Timed out: ' + label);
 }
-const evaluate = (expression) => cdp.evaluate(expression);
+const evaluate = (expression: string): Promise<unknown> => client().evaluate(expression);
 const page = `document.querySelector('section[aria-label="Pull Requests"]')`;
-const button = (name) =>
+const button = (name: string) =>
   `Array.from(${page}.querySelectorAll('button')).find(e => e.textContent?.trim() === ${JSON.stringify(name)})`;
-async function click(expression) {
+async function click(expression: string) {
   await until(
     () =>
       evaluate(
@@ -80,23 +98,33 @@ async function click(expression) {
   const point = await evaluate(
     `(() => {const r=(${expression}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};})()`
   );
+  assert(isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number');
   for (const type of ['mousePressed', 'mouseReleased'])
-    await cdp.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    await client().send('Input.dispatchMouseEvent', {
+      type,
+      ...point,
+      button: 'left',
+      clickCount: 1,
+    });
 }
 async function audit() {
   return (await readFile(auditPath, 'utf8'))
     .trim()
     .split('\n')
     .filter(Boolean)
-    .map((line) => JSON.parse(line));
+    .map((line): unknown => JSON.parse(line));
 }
-async function setPhase(phase) {
+async function setPhase(phase: FixturePhase) {
   const previous = await readFile(statePath, 'utf8')
-    .then(JSON.parse)
+    .then(parseFixtureState)
     .catch(() => ({ cliAuthenticated: !deviceFlow, oauthApproved: false }));
   await writeFile(statePath, JSON.stringify({ ...previous, phase }));
 }
-const text = () => evaluate(`${page}.innerText`);
+async function text(): Promise<string> {
+  const value = await evaluate(`${page}.innerText`);
+  assert(typeof value === 'string');
+  return value;
+}
 
 async function setup() {
   await Promise.all(
@@ -121,23 +149,23 @@ async function setup() {
       },
     })
   );
-  const runtime = path.join(root, 'deny-runtime.mjs');
-  const lock = JSON.parse(await readFile(path.join(repo, 'runtime.lock.json'), 'utf8'));
-  await writeFile(
-    runtime,
-    `#!${process.execPath}\nimport {appendFileSync} from 'node:fs';\nconst args=process.argv.slice(2);appendFileSync(${JSON.stringify(runtimeAudit)},JSON.stringify(args)+'\\n');if(args.length===1&&args[0]==='--version')console.log(${JSON.stringify(lock.cliVersion ?? lock.version)});else process.exitCode=77;\n`
-  );
-  const gh = path.join(root, 'gh-fixture.mjs');
-  await writeFile(
-    gh,
-    `#!${process.execPath}\nawait import(${JSON.stringify(path.join(repo, 'scripts/e2e/pr-monitor/gh-fixture.mjs'))});\n`
-  );
-  await Promise.all([chmod(runtime, 0o755), chmod(gh, 0o755)]);
-  const rendererPort = await new Promise((resolve, reject) => {
+  const runtime = path.join(root, 'deny-runtime');
+  const lock: unknown = JSON.parse(await readFile(path.join(repo, 'runtime.lock.json'), 'utf8'));
+  assert(isRecord(lock));
+  const runtimeVersion = lock.cliVersion ?? lock.version;
+  assert(typeof runtimeVersion === 'string');
+  const gh = path.join(root, 'gh');
+  await Promise.all([
+    writeExecutableFixture(runtime, new URL('./pr-monitor/deny-runtime.ts', import.meta.url)),
+    writeExecutableFixture(gh, new URL('./pr-monitor/gh-fixture.ts', import.meta.url)),
+  ]);
+  const rendererPort = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
-      const port = server.address().port;
+      const address = server.address();
+      assert(address && typeof address !== 'string');
+      const port = address.port;
       server.close(() => resolve(port));
     });
   });
@@ -148,7 +176,7 @@ if(process.type==='browser' && require('node:worker_threads').isMainThread) {
  globalThis.fetch=async (url,init)=>{
   const hostname=new URL(String(url)).hostname;
   if(hostname!=='github.com' && hostname!=='api.github.com')return original(url,init);
-  const fixture=await import(${JSON.stringify(pathToFileURL(path.join(repo, 'scripts/e2e/pr-monitor/oauth-fixture.mjs')).href)});
+  const fixture=await import(${JSON.stringify(pathToFileURL(path.join(repo, 'scripts/e2e/pr-monitor/oauth-fixture.ts')).href)});
   return fixture.githubFixtureFetch(url,init,${JSON.stringify({ statePath, auditPath, gh })});
  };
 }`
@@ -165,7 +193,7 @@ return source.replace(pattern,${JSON.stringify('export function findGitHubCli():
 const output=base.main.build.rollupOptions.output;
 export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture)}}}}},renderer:{...base.renderer,server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
   );
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     AGENT_TEAMS_ELECTRON_CLAUDE_ROOT: claude,
     CLAUDE_CONFIG_DIR: claude,
@@ -184,6 +212,8 @@ export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugin
     CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
     PR_MONITOR_E2E_STATE: statePath,
     PR_MONITOR_E2E_AUDIT: auditPath,
+    PR_MONITOR_E2E_RUNTIME_AUDIT: runtimeAudit,
+    PR_MONITOR_E2E_RUNTIME_VERSION: runtimeVersion,
     NODE_BINARY: process.execPath,
   };
   // Fixture process must never inherit a real GitHub credential.
@@ -203,20 +233,25 @@ export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugin
     env.AGENT_TEAMS_GITHUB_CLIENT_ID = 'TEST_PUBLIC_CLIENT_ID';
     env.AGENT_TEAMS_GITHUB_APP_KIND = 'oauth-app';
   }
-  app = spawn('pnpm', ['dev:mcp', ...(noSandbox ? ['--noSandbox'] : []), '--config', config], {
-    cwd: repo,
-    env,
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  app.on('error', (error) => {
+  const child = spawn(
+    'pnpm',
+    ['dev:mcp', ...(noSandbox ? ['--noSandbox'] : []), '--config', config],
+    {
+      cwd: repo,
+      env,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
+  app = child;
+  child.on('error', (error) => {
     log += '\n' + error.message;
   });
-  for (const stream of [app.stdout, app.stderr])
-    stream.on('data', (data) => {
+  for (const stream of [child.stdout, child.stderr])
+    stream.on('data', (data: Buffer) => {
       log += data.toString();
     });
-  let cdpPort;
+  let cdpPort: string | undefined;
   await until(
     () => {
       cdpPort = log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//)?.[1];
@@ -225,13 +260,20 @@ export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugin
     'owned Electron CDP',
     240_000
   );
-  let target;
+  let target: { webSocketDebuggerUrl: string } | undefined;
   await until(
     async () => {
       try {
-        const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
-        target = list.find(
-          (entry) => entry.type === 'page' && new URL(entry.url).port === String(rendererPort)
+        const list: unknown = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
+        assert(Array.isArray(list));
+        const entries: unknown[] = list;
+        target = entries.find(
+          (entry): entry is { webSocketDebuggerUrl: string } =>
+            isRecord(entry) &&
+            entry.type === 'page' &&
+            typeof entry.url === 'string' &&
+            new URL(entry.url).port === String(rendererPort) &&
+            typeof entry.webSocketDebuggerUrl === 'string'
         );
         return Boolean(target);
       } catch {
@@ -241,7 +283,8 @@ export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugin
     'owned Electron renderer',
     60_000
   );
-  cdp = await CdpClient.connect(target.webSocketDebuggerUrl);
+  assert(target, 'Owned Electron renderer was not discovered.');
+  cdp = await connectFixtureCdp(target.webSocketDebuggerUrl);
   cdp.on('Runtime.exceptionThrown', (event) => rendererErrors.push(event));
   await cdp.send('Runtime.enable');
   await cdp.send('Page.enable');
@@ -259,18 +302,20 @@ async function run() {
   const projectId = await evaluate(
     `(async()=>{const groups=await window.electronAPI.getRepositoryGroups();const worktree=groups.flatMap(g=>g.worktrees).find(w=>w.path===${JSON.stringify(project)});if(!worktree)throw new Error('Sandbox project missing');window.__agentTeamsDevStore.getState().selectProject(worktree.id);return worktree.id;})()`
   );
-  await cdp.waitFor(
+  assert(typeof projectId === 'string');
+  await client().waitFor(
     `document.querySelector('[aria-label="Open project pull requests"]')`,
     'project toolbar action'
   );
   await click(`document.querySelector('[aria-label="Open project pull requests"]')`);
-  await cdp.waitFor(page, 'dedicated Pull Requests tab');
-  await cdp.waitFor(button('Connect GitHub'), 'explicit consent');
+  await client().waitFor(page, 'dedicated Pull Requests tab');
+  await client().waitFor(button('Connect GitHub'), 'explicit consent');
   assert.equal((await audit()).length, 0, 'Account access before explicit consent');
   const request = { contextId: 'local', projectId };
   const denied = await evaluate(`window.electronAPI.prMonitor.list(${JSON.stringify(request)})`);
+  assert(isRecord(denied) && isRecord(denied.error));
   assert.equal(denied.error.kind, 'consent_required');
-  await cdp.screenshot(path.join(output, '01-consent.png'));
+  await client().screenshot(path.join(output, '01-consent.png'));
   receipt.checks.push(
     'Existing project scanner and Git identity, toolbar and tab, no account use before consent'
   );
@@ -282,18 +327,18 @@ async function run() {
       'CLI auth fallback'
     );
     await click(button('Sign in to GitHub'));
-    await cdp.waitFor(
+    await client().waitFor(
       "document.querySelector('[aria-label=\"GitHub verification code\"]')?.textContent === 'TEST-CODE'",
       'real device user code'
     );
-    const pending = JSON.parse(await readFile(statePath, 'utf8'));
+    const pending = parseFixtureState(await readFile(statePath, 'utf8'));
     pending.oauthApproved = true;
     await writeFile(statePath, JSON.stringify(pending));
     receipt.checks.push(
       'Unauthenticated CLI falls back to explicit backendless GitHub device authorization'
     );
   }
-  await cdp.waitFor(
+  await client().waitFor(
     `${page}.innerText.includes('TEST deterministic pull request')`,
     'real reader list'
   );
@@ -301,8 +346,12 @@ async function run() {
     const file = path.join(userData, 'data', 'pr-monitor-credentials', 'api-keys.json');
     const contents = await readFile(file, 'utf8');
     assert(!contents.includes('TEST_PRIVATE_OAUTH'));
+    const credentials: unknown = JSON.parse(contents);
+    assert(Array.isArray(credentials));
     assert(
-      JSON.parse(contents).every((item) => item.encryptionMethod === 'safeStorage'),
+      credentials.every(
+        (item: unknown) => isRecord(item) && item.encryptionMethod === 'safeStorage'
+      ),
       'OAuth credential used an insecure fallback'
     );
     const generic = await evaluate(
@@ -316,7 +365,7 @@ async function run() {
   await click(
     `Array.from(${page}.querySelectorAll('button')).find(e=>e.textContent?.includes('TEST deterministic pull request'))`
   );
-  await cdp.waitFor(
+  await client().waitFor(
     `document.querySelector('[aria-label="Timeline for pull request #3"]')`,
     'timeline'
   );
@@ -326,7 +375,7 @@ async function run() {
       await evaluate(`Boolean(document.querySelector('[aria-label=${JSON.stringify(lane)}]'))`),
       lane
     );
-  await cdp.screenshot(path.join(output, '02-queued.png'));
+  await client().screenshot(path.join(output, '02-queued.png'));
   receipt.checks.push(
     'Real preload → IPC → Get Modular group → gh process → list and all independent lanes'
   );
@@ -341,7 +390,7 @@ async function run() {
   );
   assert(/Eligibility not established/.test(passed), 'Green CI must not imply merge readiness');
   assert(passed.includes('Attempt 1') && passed.includes('Attempt 2'), 'Retry history missing');
-  await cdp.screenshot(path.join(output, '03-passed-stale-approval.png'));
+  await client().screenshot(path.join(output, '03-passed-stale-approval.png'));
   receipt.checks.push(
     'Green CI preserves pending stale-SHA review, merge not ready, retry attempts and jobs'
   );
@@ -361,12 +410,15 @@ async function run() {
   await until(
     async () =>
       /GitHub access changed|sign in|authentication|account|authorized/i.test(
-        await evaluate(`${page}.querySelector('[role="alert"]')?.textContent ?? ''`)
+        String(await evaluate(`${page}.querySelector('[role="alert"]')?.textContent ?? ''`))
       ),
     'safe authentication error'
   );
   assert(!(await text()).includes('TEST_SECRET_PROVIDER_PAYLOAD'));
-  await cdp.waitFor(button('Connect GitHub'), 'authorization loss clears the old account view');
+  await client().waitFor(
+    button('Connect GitHub'),
+    'authorization loss clears the old account view'
+  );
   assert(
     !(await evaluate(
       'Boolean(document.querySelector(\'[aria-label="Timeline for pull request #3"]\'))'
@@ -377,14 +429,14 @@ async function run() {
   );
   await setPhase('passed');
   await click(button('Connect GitHub'));
-  await cdp.waitFor(
+  await client().waitFor(
     `${page}.innerText.includes('TEST deterministic pull request')`,
     'reconnected list'
   );
   await click(
     `Array.from(${page}.querySelectorAll('button')).find(e=>e.textContent?.includes('TEST deterministic pull request'))`
   );
-  await cdp.waitFor(
+  await client().waitFor(
     `document.querySelector('[aria-label="Timeline for pull request #3"]')`,
     'reconnected timeline'
   );
@@ -395,13 +447,14 @@ async function run() {
   await click(button('Refresh'));
   await pause(500);
   assert.equal((await audit()).length, before, 'Manual refresh bypassed Retry-After');
-  await cdp.screenshot(path.join(output, '04-rate-limit.png'));
+  await client().screenshot(path.join(output, '04-rate-limit.png'));
   receipt.checks.push(
     '429 Retry-After blocks manual and scheduled retry; cached timeline is visibly stale'
   );
   await click(button(deviceFlow ? 'Sign out' : 'Disconnect'));
-  await cdp.waitFor(button('Connect GitHub'), 'revoked consent');
+  await client().waitFor(button('Connect GitHub'), 'revoked consent');
   const revoked = await evaluate(`window.electronAPI.prMonitor.list(${JSON.stringify(request)})`);
+  assert(isRecord(revoked) && isRecord(revoked.error));
   assert.equal(revoked.error.kind, 'consent_required');
   assert.equal((await audit()).length, before, 'Revocation accessed GitHub');
   if (deviceFlow)
@@ -418,9 +471,11 @@ async function run() {
     .trim()
     .split('\n')
     .filter(Boolean)
-    .map((line) => JSON.parse(line));
+    .map((line): unknown => JSON.parse(line));
   assert(
-    invocations.every((args) => args.length === 1 && args[0] === '--version'),
+    invocations.every(
+      (args) => Array.isArray(args) && args.length === 1 && args[0] === '--version'
+    ),
     'Agent runtime launched'
   );
   assert.equal(rendererErrors.length, 0, JSON.stringify(rendererErrors));
@@ -431,7 +486,7 @@ async function run() {
 try {
   await run();
 } catch (error) {
-  receipt.error = String(error.stack ?? error);
+  receipt.error = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.exitCode = 1;
 } finally {
   if (cdp) {
@@ -439,11 +494,12 @@ try {
     await cdp.close().catch(() => {});
   }
   stopApp();
-  if (app && app.exitCode === null) {
-    await Promise.race([new Promise((resolve) => app.once('exit', resolve)), pause(5000)]);
-    if (app.exitCode === null) {
+  const stoppedApp = app;
+  if (stoppedApp && stoppedApp.exitCode === null) {
+    await Promise.race([new Promise((resolve) => stoppedApp.once('exit', resolve)), pause(5000)]);
+    if (stoppedApp.exitCode === null && stoppedApp.pid) {
       try {
-        process.kill(-app.pid, 'SIGKILL');
+        process.kill(-stoppedApp.pid, 'SIGKILL');
       } catch {}
     }
   }
