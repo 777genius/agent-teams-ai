@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { TeamGoals } from '../dist/team/TeamGoals.js';
+import type { GoalStatus } from '../dist/team/goalContracts.js';
 import type { CommandReceipt } from '../dist/team/contracts.js';
 import type { GoalWaitReport } from '../dist/work-sync/policy/core/domain/GoalWaitPolicy.js';
 import type { MemberWorkSyncStatus } from '../dist/work-sync/policy/contracts/types.js';
@@ -97,4 +99,140 @@ test('shared exact CI wait permits independent work, charges one due observer, i
   assert.equal(f.session('worker').submits.length, 3, 'expired horizon creates no catch-up checks');
   assert.equal(f.session().submits.length, 1);
   assert.equal(Object.keys(f.goal()!.debits).length, beforeDue + 1);
+});
+
+for (const outcome of ['succeeded', 'horizon', 'stopped'] as const) {
+  test(`a CI wait registered after finalization reopens bounded observation through ${outcome}`, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-27T12:00:00.000Z') });
+    const f = await goalHost(t, { solo: true });
+    await f.open('lead');
+    success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+      text: 'TEST verify the original exact CI check before publishing the objective', actionMode: 'do',
+      autonomousGoal: { durationHours: 1, maxAttempts: 8 } } }, 'TEST-late-ci-intake'));
+    await eventually(() => f.session().submits.length === 1, 'original lead input is active');
+    const original = f.session().submits[0]!;
+    assert.equal((await f.tool('lead', 'goal_propose', {
+      commandId: 'TEST-late-ci-premature', result: 'TEST result proposed before discovering the required check',
+    }) as GoalStatus).disposition, 'finalizing');
+    const candidate = f.goal()!.proposal!;
+    const initial = f.goal()!;
+    const wait: GoalWaitReport = { kind: 'ci', repository: 'TEST-owner/TEST-repository', runId: '2001',
+      expectedCommit: 'c'.repeat(40), horizonAt: '2026-11-27T12:30:00.000Z', status: 'pending' };
+    const report = async (commandId: string, observed: GoalWaitReport) => {
+      const status = await f.tool('lead', 'member_work_sync_status', { commandId: `${commandId}-status` }) as MemberWorkSyncStatus;
+      assert.ok(status.reportToken, 'the still-running original input retains its real signed report authority');
+      const request = { commandId, state: 'blocked', taskIds: [],
+        agendaFingerprint: status.agenda.fingerprint, reportToken: status.reportToken, wait: observed };
+      const result = await f.tool('lead', 'member_work_sync_report', request) as { accepted: boolean };
+      assert.equal(result.accepted, true, JSON.stringify(result));
+      assert.deepEqual(await f.tool('lead', 'member_work_sync_report', request), result,
+        'the exact report replay cannot allocate a second observation or debit');
+    };
+    await report('TEST-late-ci-pending', wait);
+    f.contexts.get('lead')!.onProgress();
+    await eventually(() => f.goal()?.reason === 'verification-waiting' || f.goal()?.disposition === 'active',
+      'the original reconciliation observes the newly registered external wait');
+    assert.equal(f.goal()!.disposition, 'active', 'a late external wait must reopen the existing bounded observer');
+    assert.equal(f.goal()!.proposal, undefined, 'the original final candidate is invalidated');
+    assert.equal(f.goal()!.published, undefined);
+    assert.equal(f.goal()!.goalId, initial.goalId);
+    assert.equal(f.goal()!.revision, initial.revision);
+    assert.equal(f.goal()!.deadlineAt, initial.deadlineAt);
+    assert.equal(f.goal()!.attemptLimit, initial.attemptLimit);
+    assert.deepEqual(f.goal()!.debits, initial.debits);
+    assert.equal(f.session().submits.length, 1, 'reopening while the original input runs does not dispatch another turn');
+
+    f.session().finish(0);
+    await eventually(() => f.runtime('lead')?.inputs[0]?.terminal === 'succeeded', 'the original proposing input settles');
+    assert.equal(f.runtime('lead')!.inputs[0]!.intent.inputId, original.inputId);
+    assert.equal(f.runtime('lead')!.inputs[0]!.operationRef, original.operationRef);
+    assert.equal(f.runtime('lead')!.inputs[0]!.fingerprint, candidate.source.inputFingerprint);
+    for (let read = 0; read < 3; read++) success(await f.rpc('team.snapshot', {}));
+    assert.equal(f.session().submits.length, 1, 'passive reads do not poll before the original due time');
+    assert.deepEqual(f.goal()!.debits, initial.debits);
+
+    if (outcome === 'stopped') {
+      const stopped = success<GoalStatus>(await f.rpc('team.goal.control', { goalId: initial.goalId,
+        expectedRevision: initial.revision, action: 'stop' }, 'TEST-late-ci-stop'));
+      assert.equal(stopped.disposition, 'stopped');
+      t.mock.timers.tick(6 * 60_000);
+      f.contexts.get('lead')!.onProgress();
+      for (let read = 0; read < 3; read++) success(await f.rpc('team.snapshot', {}));
+      assert.equal(f.goal()!.disposition, 'stopped', 'a retained pending CI wait cannot reopen explicit Stop');
+      assert.equal(f.session().submits.length, 1);
+      assert.deepEqual(f.goal()!.debits, initial.debits);
+      assert.equal(f.goal()!.published, undefined);
+    } else if (outcome === 'horizon') {
+      t.mock.timers.tick(31 * 60_000);
+      f.contexts.get('lead')!.onProgress();
+      await eventually(() => /Waiting limit reached/u.test(f.goal()?.reason ?? ''),
+        'the original finite horizon reaches visible Attention without a manual resume');
+      assert.match(f.goal()!.reason!, /2001/u);
+      assert.equal(f.session().submits.length, 1, 'an expired wait must not dispatch catch-up observations');
+      assert.deepEqual(f.goal()!.debits, initial.debits);
+      assert.equal(f.goal()!.published, undefined);
+    } else {
+      t.mock.timers.tick(6 * 60_000);
+      f.contexts.get('lead')!.onProgress();
+      await eventually(() => f.session().submits.length === 2, 'the original due time schedules exactly one observer');
+      assert.equal(Object.keys(f.goal()!.debits).length, Object.keys(initial.debits).length + 1);
+      assert.match(f.session().submits[1]!.content, /read-only|read.only/u);
+      assert.match(f.session().submits[1]!.content, /2001/u);
+      assert.match(f.session().submits[1]!.content, new RegExp(wait.expectedCommit, 'u'));
+      await report('TEST-late-ci-succeeded', { ...wait, status: 'succeeded' });
+      assert.equal((await f.tool('lead', 'goal_propose', {
+        commandId: 'TEST-late-ci-verified', result: 'TEST exact original check succeeded and the result is verified',
+      }) as GoalStatus).disposition, 'finalizing');
+      assert.notEqual(f.goal()!.proposal!.resultMessageId, candidate.resultMessageId);
+      f.session().finish(1);
+      await eventually(() => f.goal()?.published === true, 'a fresh verified proposal and its successful terminal publish once');
+      assert.equal(f.session().submits.length, 2);
+      const page = success<{ messages: { messageId?: string }[] }>(await f.rpc('team.messages.page', {}));
+      assert.equal(page.messages.filter(row => row.messageId === f.goal()!.proposal!.resultMessageId).length, 1);
+    }
+    const page = success<{ messages: { messageId?: string }[] }>(await f.rpc('team.messages.page', {}));
+    assert.equal(page.messages.filter(row => row.messageId === candidate.resultMessageId).length, 0,
+      'the invalidated candidate is never published');
+  });
+}
+
+test('missing original input and a pending interaction alone retain finalization without an external wait', async t => {
+  let owner: TeamGoals | undefined;
+  let observedPendingInteraction = false;
+  const reconcile = TeamGoals.prototype.reconcileCandidate;
+  t.mock.method(TeamGoals.prototype, 'reconcileCandidate', function (this: TeamGoals,
+    ...args: Parameters<TeamGoals['reconcileCandidate']>) {
+    if (this.snapshot()?.rootCommandId === 'TEST-non-ci-finalizing-intake') {
+      owner = this;
+      if (args[1] === true) observedPendingInteraction = true;
+    }
+    return reconcile.apply(this, args);
+  });
+  const f = await goalHost(t, { solo: true });
+  await f.open('lead');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST preserve final settlement while original evidence is missing or an interaction is pending',
+    actionMode: 'do', autonomousGoal: { durationHours: 1, maxAttempts: 8 } } }, 'TEST-non-ci-finalizing-intake'));
+  await eventually(() => f.session().submits.length === 1 && owner !== undefined, 'the original owner and input are observed');
+  assert.equal((await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-non-ci-candidate', result: 'TEST original candidate still awaiting its input settlement',
+  }) as GoalStatus).disposition, 'finalizing');
+  const candidate = f.goal()!.proposal!;
+  assert.ok(owner);
+  owner.reconcileCandidate([]);
+  assert.equal(f.goal()!.disposition, 'finalizing', 'missing original input evidence is not an external-wait invalidation');
+  assert.deepEqual(f.goal()!.proposal, candidate);
+  assert.deepEqual(f.goal()!.debits, {});
+
+  const input = f.session().submits[0]!;
+  f.session().emit({ kind: 'interaction', sessionRef: f.session().sessionRef,
+    inputId: input.inputId, operationRef: input.operationRef, interactionRef: 'TEST-finalizing-permission',
+    request: { kind: 'permission', tool: 'TEST-tool', input: {} } });
+  await eventually(() => f.runtime('lead')?.interactions.some(row => row.phase === 'pending') === true &&
+    observedPendingInteraction, 'the original Runtime interaction reaches the actual pending reconciliation');
+  assert.equal(f.goal()!.disposition, 'finalizing', 'an unresolved interaction keeps the original settlement hold');
+  assert.deepEqual(f.goal()!.proposal, candidate);
+  assert.deepEqual(f.goal()!.debits, {});
+  assert.equal(f.goal()!.published, undefined);
+  assert.equal(f.session().submits.length, 1);
 });

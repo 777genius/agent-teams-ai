@@ -520,6 +520,9 @@ export class TeamGoals {
         const grant = this.options.authorize(goal.proposal.principalId, 'task.write');
         if (goal.disposition === 'finalizing' && (grant.revision ?? 1) !== goal.proposal.authorityRevision)
           waitFailure = 'proposal-authority-changed';
+        if (goal.disposition === 'finalizing' && inspectGoalWaits(
+          this.workSyncReports(), this.continuations(), goal.deadlineAt).some(wait => wait.pending))
+          waitFailure ??= 'verification-waiting';
       }
       const next = reconcileGoalCandidate(goal, tasks, inputs, pendingWait || missing, waitFailure, evidenceFingerprint);
       if (digest(next) !== digest(goal)) this.save(next);

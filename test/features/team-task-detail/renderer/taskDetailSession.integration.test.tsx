@@ -455,6 +455,69 @@ describe('task session surface and origin integration', () => {
     expect(apiMock.teams.getTask).toHaveBeenCalledTimes(4);
   });
 
+  it.each([
+    { label: 'same request', before: 'TEST-cycle-A', after: 'TEST-cycle-A', calls: 1 },
+    { label: 'replacement request', before: 'TEST-cycle-A', after: 'TEST-cycle-B', calls: 0 },
+    { label: 'new request identity', before: undefined, after: 'TEST-cycle-B', calls: 0 },
+    { label: 'removed request identity', before: 'TEST-cycle-A', after: undefined, calls: 0 },
+    { label: 'legacy request without identity', before: undefined, after: undefined, calls: 1 },
+  ])('keeps deferred Resolve bound to its clarification cycle: $label', async ({ before, after, calls }) => {
+    const original: TeamTaskWithKanban = {
+      ...task,
+      needsClarification: 'user',
+      ...(before === undefined ? {} : { clarificationRequestId: before }),
+    };
+    const next: TeamTaskWithKanban = {
+      ...task,
+      needsClarification: 'user',
+      ...(after === undefined ? {} : { clarificationRequestId: after }),
+    };
+    const mutation = vi.fn(async () => {});
+    useStore.setState({ setTaskNeedsClarification: mutation });
+    apiMock.teams.getTask.mockReset().mockResolvedValue(original);
+    let controller!: TaskDetailSessionController;
+    await act(async () => {
+      await useStore.getState().ensureTaskDetail(identity);
+      mount('TEST-clarification-cycle', (value) => { controller = value; });
+    });
+
+    let finish!: (value: TeamTaskWithKanban) => void;
+    const pendingRead = new Promise<TeamTaskWithKanban>((resolve) => { finish = resolve; });
+    let reading: Promise<void> | undefined;
+    apiMock.teams.getTask.mockReturnValueOnce(pendingRead);
+    try {
+      await act(async () => {
+        useStore.getState().invalidateTaskDetailSource(identity);
+        reading = useStore.getState().ensureTaskDetail(identity);
+      });
+      expect(controller.canResolveClarification).toBe(true);
+      await act(async () => {
+        controller.resolveClarification();
+        controller.resolveClarification();
+      });
+      expect(mutation).not.toHaveBeenCalled();
+      expect(controller.canResolveClarification).toBe(false);
+
+      await act(async () => { finish(next); await reading; });
+      expect(useStore.getState().taskDetailById[key].full).toEqual(next);
+      expect(mutation).toHaveBeenCalledTimes(calls);
+      if (calls) expect(mutation).toHaveBeenCalledWith(identity.teamName, identity.taskId, null);
+
+      // A later ordinary read cannot revive the cancelled original Resolve intent.
+      apiMock.teams.getTask.mockResolvedValue(next);
+      await act(async () => {
+        invalidateTeamTaskFullResource(identity);
+        await useStore.getState().ensureTaskDetail(identity);
+      });
+      expect(mutation).toHaveBeenCalledTimes(calls);
+    } finally {
+      await act(async () => {
+        finish(next);
+        await reading;
+      });
+    }
+  });
+
   it.each(['accepted', 'failed'] as const)(
     'joins a successor started before coordinator dispatch and preserves its %s outcome',
     async (outcome) => {
