@@ -5,9 +5,16 @@ import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { createFilesystemTeamOwner } from '../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js';
 import { fileDigest, digest } from './desktop-backend-fixture.ts';
+import {
+  desktopCrossTeamDefinitions,
+  observeDesktopUnopenedCrossTeam,
+  prepareDesktopCrossTeamProfiles,
+  readDesktopTaskBoardFixture,
+} from './desktop-claude-native-selection.ts';
+import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
-import type { TeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
+import type { DesktopCrossTeamSelection, DesktopTaskBoardPins } from './desktop-claude-native-selection.ts';
 
 const record = (value: unknown): Record<string, unknown> => {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
@@ -18,52 +25,34 @@ const names = ['test-cross-alpha', 'test-cross-beta'] as const;
 const labels = ['TEST Cross Alpha', 'TEST Cross Beta'] as const;
 const subjects = ['TEST Cross Alpha seed', 'TEST Cross Beta seed'] as const;
 
-/** Before app startup only. Adds finite offline TEST owners to the same captured profile. */
-export async function prepareDesktopCrossTeamUiFixture(root: string) {
+/** Before app startup only. Captures two TEST input policies without opening a provider. */
+export async function prepareDesktopCrossTeamUiFixture(
+  root: string,
+  selection: DesktopCrossTeamSelection,
+  pins: DesktopTaskBoardPins
+) {
   assert.equal(await realpath(root), root);
   assert.match(basename(root), /^TEST-desktop-backend-/);
   const profilePath = join(root, 'host-profile.json'),
     descriptorPath = join(root, 'desktop-descriptor.json');
-  const profile = (await json(profilePath)) as TeamHostProfile;
-  assert.equal(profile.owner.storageRoot, join(root, 'hoststore'));
-  assert.equal(profile.principalId, 'TEST-human');
-  assert.equal(profile.runtime, undefined, 'offline product fixture cannot start providers');
-  const descriptor = record(await json(descriptorPath));
-  assert.ok(Array.isArray(descriptor.handles) && descriptor.handles.length === 1);
-  const original = record(descriptor.handles[0]);
-  const base = profile.teams[0];
-  assert.ok(base);
-  const lease = acquireProfileWriterLease(profile.owner.storageRoot);
+  const evidence = { pins, paths: { node: selection.node } };
+  const lease = acquireProfileWriterLease(join(root, 'hoststore'));
   try {
     lease.assertCurrent();
+    const { profile, descriptor } = await readDesktopTaskBoardFixture(root, evidence);
+    assert.equal(profile.runtime, undefined, 'the original base board remains unbound');
+    assert.ok(Array.isArray(descriptor.handles) && descriptor.handles.length === 1);
+    const original = record(descriptor.handles[0]);
+    const members = await prepareDesktopCrossTeamProfiles(root, profile, descriptor, selection);
+    await readDesktopTaskBoardFixture(root, evidence);
+    lease.assertCurrent();
+    const definitions = desktopCrossTeamDefinitions(profile);
+    profile.runtime = { members };
+    profile.teams.push(...definitions);
+    teamHostProfileSchema.parse(profile);
     for (const [index, name] of names.entries()) {
-      assert.ok(!profile.teams.some((team) => team.binding.teamName === name));
-      const binding = {
-        backendId: profile.owner.ownerId,
-        teamId: `TEST-cross-${index}`,
-        teamName: name,
-      };
-      const scope = { ...base.scope, teamId: binding.teamId, runId: `TEST-cross-run-${index}` };
-      const definition: TeamHostProfile['teams'][number] = {
-        binding,
-        scope,
-        members: [
-          {
-            name: 'team-lead',
-            memberId: 'lead',
-            role: 'lead',
-            delivery: { ...binding, runId: scope.runId, memberId: 'lead', generation: '1' },
-          },
-        ],
-        grants: [
-          {
-            principalId: 'TEST-human',
-            memberName: 'user',
-            permissions: ['read', 'message.write', 'task.write', 'admin'],
-          },
-        ],
-      };
-      profile.teams.push(definition);
+      const definition = definitions[index];
+      assert.ok(definition && definition.binding.teamName === name);
       const owner = createFilesystemTeamOwner({ root: profile.owner.storageRoot, ...definition });
       owner.connect('TEST-human').execute({
         commandId: `TEST-cross-seed-${index}`,
@@ -74,11 +63,12 @@ export async function prepareDesktopCrossTeamUiFixture(root: string) {
         ...original,
         handleId: `TEST-cross-handle-${index}`,
         label: labels[index],
-        scope,
+        scope: definition.scope,
         members: [{ memberId: 'lead', label: 'team-lead' }],
       });
     }
     const profileBytes = JSON.stringify(profile);
+    lease.assertCurrent();
     await writeFile(profilePath, profileBytes, { mode: 0o600 });
     assert.ok(Array.isArray(descriptor.owners) && descriptor.owners.length === 1);
     const owner = record(descriptor.owners[0]),
@@ -87,6 +77,7 @@ export async function prepareDesktopCrossTeamUiFixture(root: string) {
     assert.equal(env.LEGACY_AGENT_HOST_PROFILE_PATH, profilePath);
     env.LEGACY_AGENT_HOST_PROFILE_SHA256 = digest(profileBytes);
     const descriptorBytes = JSON.stringify(descriptor);
+    lease.assertCurrent();
     await writeFile(descriptorPath, descriptorBytes, { mode: 0o600 });
     return {
       appEnvironment: { AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: digest(descriptorBytes) },
@@ -102,14 +93,12 @@ export async function runDesktopCrossTeamUiSmoke(
   cdp: UiCdpPort,
   options: { root: string; assertOwnedRenderer(): void; evidence: Record<string, unknown> }
 ) {
-  assert.equal(await realpath(options.root), options.root);
-  assert.match(basename(options.root), /^TEST-desktop-backend-/);
-  const profile = record(await json(join(options.root, 'host-profile.json')));
-  assert.equal(profile.runtime, undefined, 'this proof qualifies product effects only');
+  const fixture = await readDesktopTaskBoardFixture(options.root, options.evidence, true);
   const steps: Record<string, unknown>[] = [],
     proof: Record<string, unknown> = {
       status: 'INCOMPLETE',
       steps,
+      unopenedRuntimeBefore: fixture.unopenedRuntime,
       scope:
         'Original existing Messages cross-Team selector/Send, target Reply through same Composer, canonical source/target receipts and reload',
       excluded: ['native provider input/response', 'cross-owner protocol', 'full M05', 'Stage2'],
@@ -213,6 +202,7 @@ export async function runDesktopCrossTeamUiSmoke(
     assert.equal(targetRows.length, 1, 'one ordinary target receipt');
     assert.equal(targetRows[0]!.phase, 'completed');
   }
+  proof.unopenedRuntimeAfterMessages = observeDesktopUnopenedCrossTeam(fixture.profile);
   await ui.clickSidebar(subjects[0]);
   await ui.waitRead(
     "document.body.innerText.includes('TEST_CROSS_TEAM_TWO')",
@@ -243,6 +233,7 @@ export async function runDesktopCrossTeamUiSmoke(
     before,
     'reload issues no new send commands'
   );
+  proof.unopenedRuntimeAfterReload = observeDesktopUnopenedCrossTeam(fixture.profile);
   proof.status = 'PASS';
   proof.commandIds = [original.commandId, reply.commandId];
   proof.conversationId = request.conversationId;
