@@ -9,12 +9,16 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
+import { OpenCodeV2CredentialScope, capturedOpenCodeV2KeysEqual, deriveCapturedOpenCodeV2Credential } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
-import { managementDigest } from '../dist/management/identity.js';
+import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
+import { testLegacyOpenCodeAuthDigest, testOpenCodeAuthMaterial } from './fixtures/opencode-auth-material.ts';
+import { canonicalManagementValue, managementDigest } from '../dist/management/identity.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
-import { deriveSecretFingerprint, secretFingerprintKdfSchema } from '../dist/management/secretFingerprint.js';
+import { secretFingerprintKdfSchema } from '../dist/management/secretFingerprint.js';
 import type { OpenCodeV2KeyOperation } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import type { StoredCredentialCommand } from '../dist/management/commandRecords.js';
 import type { createOpenCodeV2OwnedSessionClient } from '@agent-teams/provider-implementations/opencode';
@@ -81,14 +85,16 @@ function nativeBoundary(t: TestContext) {
   return calls;
 }
 
-function controlledWitnesses(t: TestContext) {
+function controlledWitnesses(t: TestContext, raw = false) {
   const pending: { finished: boolean; finish(error?: Error): void }[] = [];
   t.mock.method(crypto, 'scrypt', (...[input, salt, length, options, callback]: Parameters<typeof crypto.scrypt>) => {
     assert.ok(Buffer.isBuffer(input) && Buffer.isBuffer(salt));
     assert.equal(length, 32); assert.deepEqual(options, work);
     const finish = (error?: Error) => callback(error ?? null,
       error ? Buffer.alloc(32) : crypto.scryptSync(input, salt, length, work));
-    if (!input.toString('utf8').includes('opencode-v2-auth-witness-v1')) { finish(); return; }
+    const material = JSON.parse(input.toString('utf8')) as { domain?: string; kind?: string };
+    if (!(raw ? material.domain === 'agent-teams/opencode-ordinary-credential/v1'
+      : material.kind === 'opencode-v2-auth-witness-v1')) { finish(); return; }
     const call = { finished: false, finish(error?: Error) {
       assert.equal(call.finished, false, 'one callback for the original derivation');
       call.finished = true; finish(error);
@@ -112,7 +118,7 @@ function controlledWitnesses(t: TestContext) {
 for (const existing of [undefined, 'x'] as const) {
   test('fresh auth witnesses protect short-key ' + (existing ? 'present' : 'absent') + ' before and published state', async t => {
     const f = fixture(t, existing), calls = nativeBoundary(t);
-    const before = f.scope().digest;
+    const before = testOpenCodeAuthMaterial(f.profile, 'TEST-provider');
     const owner = new ProviderManagementCoordinator([f.profile], () => {}, f.root);
     try {
       const receipt = await bounded(owner.credentials.execute(f.command), 'original controlled Connect');
@@ -122,19 +128,21 @@ for (const existing of [undefined, 'x'] as const) {
       const progress = saved.openCodeV2;
       assert.equal(progress.phase, 'key-published');
       const descriptor = secretFingerprintKdfSchema.parse(Reflect.get(progress, 'authWitnessKdf'));
-      const vector = (digest: string) => crypto.scryptSync(JSON.stringify({ digest,
-        kind: 'opencode-v2-auth-witness-v1' }), Buffer.from(descriptor.salt, 'hex'), 32, work).toString('hex');
-      const after = f.scope().digest;
+      assert.equal(progress.authWitnessVersion, 2);
+      const vector = (material: ReturnType<typeof testOpenCodeAuthMaterial>) => crypto.scryptSync(
+        canonicalManagementValue({ domain: 'agent-teams/opencode-ordinary-credential/v1', material }),
+        Buffer.from(descriptor.salt, 'hex'), 32, work).toString('hex');
+      const after = testOpenCodeAuthMaterial(f.profile, 'TEST-provider');
       assert.equal(progress.beforeAuthDigest, vector(before));
       assert.equal(progress.authDigest, vector(after));
-      assert.notEqual(progress.beforeAuthDigest, before);
-      assert.notEqual(progress.authDigest, after);
+      assert.notEqual(progress.beforeAuthDigest, managementDigest(before));
+      assert.notEqual(progress.authDigest, managementDigest(after));
       assert.notDeepEqual(descriptor, saved.fingerprintKdf, 'command and auth witness have independent original salts');
       assert.equal(f.scope().readKey(), 'x');
       assert.equal(calls.admitted, 1); assert.equal(calls.connected, 1); assert.equal(calls.catalog, 1);
       assert.equal(calls.rollback, 0); assert.ok(calls.checked >= 1, 'after-proof checks the original native deadline');
       const bytes = f.bytes(), publicValue = JSON.stringify(receipt);
-      for (const forbidden of [before, after, '"key"', '"x"']) assert.equal(bytes.includes(forbidden), false, forbidden);
+      for (const forbidden of [managementDigest(before), managementDigest(after), '"key"', '"x"']) assert.equal(bytes.includes(forbidden), false, forbidden);
       for (const forbidden of ['authWitnessKdf', descriptor.salt, progress.beforeAuthDigest, progress.authDigest!])
         assert.equal(publicValue.includes(forbidden), false);
     } finally { await owner.close().catch(() => {}); }
@@ -142,49 +150,66 @@ for (const existing of [undefined, 'x'] as const) {
 }
 
 for (const mode of ['seal', 'before-failure', 'after-failure', 'before-receipt-drift', 'after-receipt-drift'] as const) {
-  test('registered auth witness ' + mode + ' has no late native effect or invented rejection', async t => {
-    const f = fixture(t), calls = nativeBoundary(t), cryptoControl = controlledWitnesses(t);
+  test('original raw auth preparation ' + mode + ' has no late native effect or invented rejection', async t => {
+    const f = fixture(t), calls = nativeBoundary(t), cryptoControl = controlledWitnesses(t, true);
     const before = readFileSync(f.authPath, 'utf8');
     const owner = new ProviderManagementCoordinator([f.profile], () => {}, f.root);
     let finished = false;
     const run = owner.credentials.execute(f.command).finally(() => { finished = true; });
     void run.catch(() => {});
     let replaced: string | undefined;
-    const replaceReceipt = () => {
+    const replaceReceipt = async () => {
       const original = f.store.read(f.command.commandId);
-      assert.ok(original?.kind === 'credential.set');
-      f.store.write({ ...original, phase: 'held', resourceHeld: true });
+      if (original) {
+        assert.ok(original.kind === 'credential.set');
+        f.store.write({ ...original, phase: 'held', resourceHeld: true });
+      } else {
+        // A real competing owner publishes its own command while the first raw proof is pending.
+        const competing = new CredentialCommandOwner({ store: f.store, assertCurrent() {},
+          select: () => owner.readinessTarget(f.profile),
+          perform: async () => ({ ok: true, settled: true }) });
+        const receipt = await competing.execute({ commandId: f.command.commandId,
+          profileId: f.command.profileId, configRevision: f.command.configRevision,
+          providerId: f.command.providerId, kind: 'credential.forget' });
+        assert.equal(receipt.phase, 'completed');
+      }
       replaced = f.bytes();
     };
     try {
       await until(() => cryptoControl.pending.length >= 1 || finished);
-      assert.equal(cryptoControl.pending.length, 1, 'before proof is awaited inside the registered operation');
+      assert.equal(cryptoControl.pending.length, 1, 'the original raw account proof is awaited before durable admission');
+      assert.equal(f.store.read(f.command.commandId), undefined);
       assert.equal(calls.admitted, 0, 'no native allocation before before-proof completion');
       if (mode === 'seal') {
         owner.seal();
         cryptoControl.pending[0]!.finish();
       } else if (mode === 'before-failure') cryptoControl.pending[0]!.finish(new Error('TEST crypto failure'));
-      else if (mode === 'before-receipt-drift') { replaceReceipt(); cryptoControl.pending[0]!.finish(); }
+      else if (mode === 'before-receipt-drift') { await replaceReceipt(); cryptoControl.pending[0]!.finish(); }
       else {
         cryptoControl.pending[0]!.finish();
         await until(() => cryptoControl.pending.length >= 2 || finished);
         assert.equal(cryptoControl.pending.length, 2);
         assert.equal(calls.connected, 1); assert.equal(calls.catalog, 0);
         assert.equal(f.scope().readKey(), 'x', 'native connect and actual auth publication already succeeded');
-        if (mode === 'after-receipt-drift') { replaceReceipt(); cryptoControl.pending[1]!.finish(); }
+        if (mode === 'after-receipt-drift') { await replaceReceipt(); cryptoControl.pending[1]!.finish(); }
         else cryptoControl.pending[1]!.finish(new Error('TEST after-publication crypto failure'));
       }
-      const receipt = await bounded(run, 'settle original operation');
-      assert.equal(receipt.phase, 'held');
-      const saved = f.store.read(f.command.commandId);
-      assert.ok(saved?.kind === 'credential.set');
-      assert.notEqual(saved.terminalRejection, true);
       if (mode.startsWith('after-')) {
+        const receipt = await bounded(run, 'settle original publication');
+        assert.equal(receipt.phase, 'held');
+        const saved = f.store.read(f.command.commandId);
+        assert.ok(saved?.kind === 'credential.set');
+        assert.notEqual(saved.terminalRejection, true);
         assert.equal(saved.openCodeV2?.phase, 'key-connected');
         assert.equal(f.scope().readKey(), 'x', 'failed witness does not undo confirmed auth publication');
         assert.equal(calls.connected, 1);
       } else {
-        assert.equal(saved.openCodeV2, undefined);
+        await assert.rejects(bounded(run, 'refuse unclaimed original preparation'), {
+          code: mode === 'seal' ? 'unavailable' : mode === 'before-failure' ? 'failed' : 'conflict',
+        });
+        if (mode === 'before-receipt-drift') {
+          assert.equal(f.store.read(f.command.commandId)?.kind, 'credential.forget');
+        } else assert.equal(f.store.read(f.command.commandId), undefined, 'failed preparation creates no credential claim');
         assert.equal(readFileSync(f.authPath, 'utf8'), before);
         assert.equal(calls.admitted, 0); assert.equal(calls.connected, 0);
       }
@@ -215,8 +240,7 @@ function catalogBoundary(t: TestContext, f: ReturnType<typeof fixture>, dispose:
   };
   // Replace only the existing native transport acquisition. Public catalog projection,
   // captured auth, Coordinator receipt selection and all post-await guards remain real.
-  const original = new OpenCodeV2ManagementHost(f.profile, () => true);
-  const prototype = Object.getPrototypeOf(original);
+  const prototype = Reflect.get(OpenCodeV2ManagementHost, 'prototype');
   assert.equal(typeof Reflect.get(prototype, 'nativeClient'), 'function');
   t.mock.method(prototype, 'nativeClient', async (signal: AbortSignal, deadline: number) => {
     calls.signal = signal;
@@ -229,15 +253,18 @@ function catalogBoundary(t: TestContext, f: ReturnType<typeof fixture>, dispose:
   return calls;
 }
 
-function retainedSuccess(f: ReturnType<typeof fixture>, owner: ProviderManagementCoordinator,
-  providerId: string, legacy: boolean): StoredCredentialCommand {
+function retainedSuccess(f: ReturnType<typeof fixture>, providerId: string, legacy: boolean): StoredCredentialCommand {
   const commandId = 'TEST-retained-' + providerId;
   const source = new OpenCodeV2CredentialScope(f.profile, providerId, () => true).capture();
   const descriptor = { version: 1 as const, salt: 'c'.repeat(32) };
-  const witness = legacy ? source.digest : crypto.scryptSync(JSON.stringify({ digest: source.digest,
+  const historical = testLegacyOpenCodeAuthDigest(f.profile, providerId);
+  const witness = legacy ? historical : crypto.scryptSync(JSON.stringify({ digest: historical,
     kind: 'opencode-v2-auth-witness-v1' }), Buffer.from(descriptor.salt, 'hex'), 32, work).toString('hex');
+  const coordinates = captureOpenCodeManagementCoordinates(f.profile);
+  const target = { profileId: f.profile.profileId, configRevision: f.profile.configRevision,
+    resourceId: coordinates.resourceId, selectionDigest: managementDigest({ profile: f.profile, directories: coordinates.directories }) };
   const record: StoredCredentialCommand = {
-    schemaVersion: 1, ...owner.readinessTarget(f.profile), commandId, kind: 'credential.set', providerId,
+    schemaVersion: 1, ...target, commandId, kind: 'credential.set', providerId,
     fingerprint: managementDigest({ ...f.command, commandId, providerId, key: source.readKey() }),
     phase: 'completed', resourceHeld: false, finishedAtMs: 1000,
     openCodeV2: { phase: 'probe-completed', integrationId: providerId,
@@ -263,9 +290,9 @@ function catalogFixture(t: TestContext) {
 }
 
 for (const legacy of [true, false]) {
-  test('public catalog matches ' + (legacy ? 'legacy' : 'protected') + ' originals without journal or auth writes', async t => {
+  test('public catalog matches ' + (legacy ? 'legacy' : 'historical scrypt') + ' originals without journal or auth writes', async t => {
     const f = catalogFixture(t), calls = catalogBoundary(t, f);
-    const records = ['TEST-provider', 'TEST-second'].map(id => retainedSuccess(f, f.owner, id, legacy));
+    const records = ['TEST-provider', 'TEST-second'].map(id => retainedSuccess(f, id, legacy));
     const auth = readFileSync(f.authPath, 'utf8');
     const journals = records.map(row => readFileSync(join(f.root, 'management-commands', managementDigest(row.commandId) + '.json'), 'utf8'));
     try {
@@ -283,10 +310,10 @@ for (const legacy of [true, false]) {
 
 for (const drift of ['none', 'earlier-receipt', 'earlier-auth', 'dispose-receipt', 'dispose-auth',
   'deadline-after-proof', 'deadline-after-dispose'] as const) {
-  test('catalog protected proofs are sequential and recheck ' + drift + ' after the final await', async t => {
+  test('catalog historical scrypt proofs are sequential and recheck ' + drift + ' after the final await', async t => {
     const f = catalogFixture(t);
-    const earlier = retainedSuccess(f, f.owner, 'TEST-provider', false);
-    retainedSuccess(f, f.owner, 'TEST-second', false);
+    const earlier = retainedSuccess(f, 'TEST-provider', false);
+    retainedSuccess(f, 'TEST-second', false);
     const originalBytes = readFileSync(join(f.root, 'management-commands', managementDigest(earlier.commandId) + '.json'), 'utf8');
     let clock = Date.now();
     t.mock.method(Date, 'now', () => clock);
@@ -302,11 +329,13 @@ for (const drift of ['none', 'earlier-receipt', 'earlier-auth', 'dispose-receipt
       if (drift.startsWith('dispose-')) mutate();
       if (drift === 'deadline-after-dispose') clock += f.profile.timeoutMs + 1;
     });
-    const secondDigest = new OpenCodeV2CredentialScope(f.profile, 'TEST-second', () => true).capture().digest;
-    const originalCapture = OpenCodeV2CredentialScope.prototype.capture, captures: string[] = [];
+    const second = new OpenCodeV2CredentialScope(f.profile, 'TEST-second', () => true).capture();
+    const originalCapture = OpenCodeV2CredentialScope.prototype.capture,
+      captures: ReturnType<typeof originalCapture>[] = [];
+    const capturedSecond = () => captures.some(source => capturedOpenCodeV2KeysEqual(source, second));
     t.mock.method(OpenCodeV2CredentialScope.prototype, 'capture', function (this: OpenCodeV2CredentialScope) {
       const source = originalCapture.call(this);
-      captures.push(source.digest);
+      captures.push(source);
       return source;
     });
     const controlled = controlledWitnesses(t);
@@ -316,12 +345,12 @@ for (const drift of ['none', 'earlier-receipt', 'earlier-auth', 'dispose-receipt
     try {
       await until(() => controlled.pending.length === 1 || finished);
       assert.equal(controlled.pending.length, 1, 'first provider starts exactly one witness');
-      await turn(); assert.equal(captures.includes(secondDigest), false, 'second provider is not captured or queued before first proof settles');
+      await turn(); assert.equal(capturedSecond(), false, 'second provider is not captured or queued before first proof settles');
       assert.equal(calls.disposed, 0);
       controlled.pending[0]!.finish();
       await until(() => controlled.pending.length === 2 || finished);
       assert.equal(controlled.pending.length, 2);
-      assert.equal(captures.includes(secondDigest), true);
+      assert.equal(capturedSecond(), true);
       if (drift.startsWith('earlier-')) mutate();
       if (drift === 'deadline-after-proof') clock += f.profile.timeoutMs + 1;
       assert.equal(calls.signal?.aborted, false, 'TEST uses the original clock deadline before its abort timer fires');
@@ -339,12 +368,18 @@ for (const drift of ['none', 'earlier-receipt', 'earlier-auth', 'dispose-receipt
 }
 
 test('native key operation rejects its expired original deadline after KDF before the abort timer fires', async t => {
-  const f = fixture(t), calls = catalogBoundary(t, f), controlled = controlledWitnesses(t);
+  const f = fixture(t), calls = catalogBoundary(t, f);
+  const owner = new ProviderManagementCoordinator([f.profile], () => {}, f.root);
+  const target = await owner.prepareProfileTarget(f.profile, () => {});
+  const account = await prepareOpenCodeProbeAccount({ profile: f.profile, input: f.profile.nativeModel!, target,
+    configurationPurpose: 'catalog', isCurrent: () => true, assertOperationOriginal: () => {} });
+  const controlled = controlledWitnesses(t, true);
   let clock = Date.now(); t.mock.method(Date, 'now', () => clock);
-  const host = new OpenCodeV2ManagementHost(f.profile, () => true, undefined, { retainedCommandId: 'TEST-deadline' });
+  const host = new OpenCodeV2ManagementHost(f.profile, () => true, undefined, {
+    target, account, retainedCommandId: 'TEST-deadline' });
   let finished = false;
   const run = host.keyOperation('TEST-provider', async native => {
-    await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: f.scope().digest });
+    await deriveCapturedOpenCodeV2Credential(f.scope(), { ...target.fingerprintKdf }, () => native.assertCurrent());
     native.assertCurrent();
     assert.fail('an expired original cannot continue to key publication');
   }).finally(() => { finished = true; });
@@ -360,5 +395,6 @@ test('native key operation rejects its expired original deadline after KDF befor
   } finally {
     await controlled.drain(); await bounded(Promise.allSettled([run]), 'drain expired key operation');
     await host.close();
+    await owner.close();
   }
 });

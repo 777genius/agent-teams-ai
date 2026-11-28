@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect, it } from 'vitest';
 
+import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { createFilesystemTeamOwner } from '../../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js';
 import { TeamOwnerStore } from '../../../packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js';
 import { runtimeDigest } from '../../../packages/legacy-agent-host/dist/runtime/identity.js';
@@ -27,6 +28,7 @@ import { FileTeamModelProbeIntents } from '../../../src/features/agent-backend/m
 import { JsonLocalProviderPrivateNetworkApprovalStore } from '../../../src/features/runtime-provider-management/main/readiness';
 import { parseOpenCodeQualifiedModelRef } from '../../../src/shared/utils/opencodeModelRef';
 import { readEmulatedSourceActionProbe } from '../../../tools/owned-process-broker/nativeEmulatedSourceReadiness';
+import { prepareRuntimeTemplateFixture } from '../../../packages/legacy-agent-host/tests/fixtures/prepared-runtime-templates.ts';
 
 import type { TeamLaunchRecord } from '../../../packages/legacy-agent-host/dist/team-launch/contracts.js';
 import type { BackendLaunchModelSelection } from '../../../src/features/agent-backend/contracts/launch';
@@ -85,16 +87,23 @@ await import(${JSON.stringify(pathToFileURL(source).href)});\n`;
       savedSettings: { cwd: workspace, providerId: 'opencode', model: 'test-provider/TEST-model', prompt: '', skipPermissions: false },
       grants: [{ principalId: 'TEST-human', memberName: 'user', permissions: ['read', 'admin'] },
         { principalId: member.principalId, memberName: 'alice', permissions: ['read', 'message.write'] }] }] });
+  // The same actual TEST profile namespace owns management and Runtime identities.
+  const assertWriter = () => { /* One unchanged TEST owner remains current until cleanup. */ };
+  const identityStore = new FileHostFingerprintIdentity(profile.owner.storageRoot,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertWriter);
+  const identity = identityStore.createInitial(() => {});
+  const captureFingerprintIdentity = () => { identity.assertCurrent(); return identity; };
+  const templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertWriter);
+  const probeProfile = await teamModelProbeProfile(member, identity, assertWriter);
   const definition = profile.teams[0];
   const owner = createFilesystemTeamOwner({ root: profile.owner.storageRoot, binding,
     members: definition.members, savedSettings: definition.savedSettings, grants: definition.grants,
     assertRosterEditable: members => runtime.assertRosterEditable(binding.teamId, members) });
   const team = { definition, owner, connection: owner.connect(profile.principalId) };
-  const management = new ProviderManagementCoordinator([teamModelProbeProfile(member)], () => {
-    // This finite fixture keeps one unchanged owner for the whole original action.
-  }, profile.owner.storageRoot);
+  const management = new ProviderManagementCoordinator([probeProfile], assertWriter,
+    profile.owner.storageRoot, { captureFingerprintIdentity });
   const runtime: RuntimeTeamCoordinator = new RuntimeTeamCoordinator({ profile, teams: new Map([[binding.teamId, team]]), modelReadiness: management,
-    assertWriter() { /* The same TEST owner remains current until cleanup. */ },
+    assertWriter, captureFingerprintIdentity, captureTemplates: () => templates,
     ...(options.runtimeEnabled ? {} : {
       createProvider() { assert.fail('Model preflight and capture must not allocate a Team Runtime'); } }) });
   return { root, scope, workspace, profile, team, management, runtime, async close() {
@@ -109,10 +118,10 @@ it('unchanged OpenCode readiness binds the original product roster before captur
     try {
       const handle = { handleId: 'TEST-handle' }, teamId = f.team.definition.binding.teamId;
       // Retain the old launch source explicitly; an unstarted seed's model read now returns the product source.
-      const read = () => projectLaunchModelConfiguration(prospective
-        ? f.runtime.executeLaunch(teamId, 'model.configuration.read', 'TEST-read', {})
+      const read = async () => projectLaunchModelConfiguration(prospective
+        ? await f.runtime.executeLaunch(teamId, 'model.configuration.read', 'TEST-read', {})
         : modelConfigurationFromLaunch(f.runtime.executeLaunch(teamId, 'configuration.read', 'TEST-read', {})));
-      const view = read(), roster = f.team.connection.readRoster();
+      const view = await read(), roster = f.team.connection.readRoster();
       if (prospective) {
         expect(view.source.sourceId).toMatch(/^saved-model-/);
         expect(view.source.rosterRevision).toBe(roster.revision);
@@ -122,7 +131,7 @@ it('unchanged OpenCode readiness binds the original product roster before captur
       }
       let probeCommand = '', selection: BackendLaunchModelSelection;
       const invoke = async (request: BackendOperationRequest, budget?: LocalModelReadinessContext): Promise<BackendOperationResult> => {
-        if (request.operation === 'team.launch.model.configuration.read') return { ok: true, value: read() };
+        if (request.operation === 'team.launch.model.configuration.read') return { ok: true, value: await read() };
         if (!['team.launch.probe.start', 'team.launch.probe.read', 'team.launch.probe.cancel'].includes(request.operation))
           assert.fail('Unexpected operation');
         const action = request.operation.slice('team.launch.probe.'.length) as 'start' | 'read' | 'cancel';
@@ -154,7 +163,7 @@ it('unchanged OpenCode readiness binds the original product roster before captur
         const deadline = Date.now() + 100000;
         await invoke({ handle, commandId: 'TEST-old-probe', operation: 'team.launch.probe.start', payload: selection },
           { remainingMs: () => deadline - Date.now() });
-        const selected = f.runtime.captureLaunchModelProbe(teamId, selection, 'read');
+        const selected = await f.runtime.captureLaunchModelProbe(teamId, selection, 'read');
         await f.management.probes.awaitPrepared(probeCommand, selected.context);
         expect(f.management.probes.readRetainedProbe(probeCommand, selected.context)).toMatchObject({
           phase: 'completed', ok: true, resourceHeld: false });

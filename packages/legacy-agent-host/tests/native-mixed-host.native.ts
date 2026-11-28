@@ -397,7 +397,8 @@ stream_max_retries = 0
         },
       },
     } satisfies InitialRuntimeModelAction;
-    profile.runtime!.initialModelAdmissions = [captureInitialRuntimeModelAdmission(profile, initialLaunch)];
+    profile.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(profile, initialLaunch,
+      () => t.signal.throwIfAborted())];
     const profilePath = join(root, 'profile.json');
     const profileBytes = JSON.stringify(profile);
     await writeFile(profilePath, profileBytes, { mode: 0o600 });

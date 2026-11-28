@@ -32,15 +32,15 @@ export function createProviderManagementMethods(
       'codex.metadata': (raw) => management!.codex.read(raw),
       catalog: (raw, requestId) => management!.catalog(raw, requestId),
       credential: (raw) => management!.credentials.execute(raw),
-      'credential.lookup': (raw) => management!.credentials.lookup(raw),
-      'credential.pending': (raw) => management!.pendingCredential(raw),
+      'credential.lookup': async (raw) => { await management!.prepareCredentialRead(raw); return management!.credentials.lookup(raw); },
+      'credential.pending': async (raw) => { await management!.prepareCredentialRead(raw, true); return management!.pendingCredential(raw); },
       'credential.resume': (raw) => management!.credentials.resume(raw),
       'oauth.start': (raw) => management!.oauth.start(raw),
       'oauth.read': (raw) => management!.oauth.read(raw),
       'oauth.authorization': (raw) => management!.oauth.authorization(raw),
       'oauth.complete': (raw) => management!.oauth.complete(raw),
       'oauth.cancel': (raw) => management!.oauth.cancel(raw),
-      'probe.start': (raw) => management!.probes.start(raw),
+      'probe.start': (raw) => management!.startProbe(raw),
       'probe.read': (raw) => management!.probes.read(raw),
       'probe.cancel': (raw) => management!.probes.cancel(raw),
     };
@@ -64,8 +64,18 @@ export function createProviderManagementMethods(
           try {
             if (isSealed()) throw new OpenCodeManagementError('unavailable');
             // Pure original readbacks already project pending cold operations as held.
-            if (operation !== 'probe.read' && operation !== 'oauth.read')
-              management.assertTargetAvailable(raw);
+            if (operation.startsWith('skills.') && ['skills.lookup', 'skills.pending', 'skills.trash.finish'].includes(operation))
+              await management.prepareCommandRead(raw, 'skill.mutation', operation === 'skills.pending');
+            else if (operation === 'extension.lookup' || operation === 'extension.pending')
+              await management.prepareCommandRead(raw, 'extension.mutation', operation === 'extension.pending');
+            else if (operation.startsWith('skills.') || operation.startsWith('extension.') ||
+                operation === 'claude.auth' || operation === 'claude.metadata' || operation === 'codex.metadata') {
+              const selected = z.object({ profileId: z.string(), configRevision: z.string() }).parse(raw);
+              await management.prepareSelection(selected.profileId, selected.configRevision, () => {
+                if (isSealed()) throw new OpenCodeManagementError('unavailable');
+                management.assertTargetAvailable(raw);
+              });
+            }
             return { ok: true, value: JSON.parse(JSON.stringify(await action(raw, context?.requestId))) as JsonValue };
           } catch (error) {
             return {

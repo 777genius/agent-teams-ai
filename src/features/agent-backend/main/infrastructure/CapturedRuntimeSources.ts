@@ -48,8 +48,8 @@ export function captureRuntimeSources(options: {
   foregroundCurrent(): boolean;
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
   prepareNativePublication?(input: RuntimeSourcePublishIntent): () => void;
-  prepareNativeRecovery?(): () => void;
-  prepareNativeConfiguration?(input: RuntimeConfigurationRefreshIntent): () => void;
+  prepareNativeRecovery?(): Promise<() => void> | (() => void);
+  prepareNativeConfiguration?(input: RuntimeConfigurationRefreshIntent): Promise<() => void> | (() => void);
 }): CapturedRuntimeSources {
   const grant = runtimeSourceGrantSchema.parse(structuredClone(options.grant));
   const summary = (raw: unknown) => {
@@ -70,7 +70,7 @@ export function captureRuntimeSources(options: {
   const request = async (
     operation: 'current' | 'retained' | 'publish' | 'lookup' | 'recover' | 'refreshConfiguration',
     payload: object = {},
-    beforeDispatch?: () => (() => void) | undefined
+    beforeDispatch?: () => Promise<() => void> | (() => void) | undefined
   ) => {
     const retained = operation === 'lookup' || operation === 'retained';
     const check = (outcome: 'not-dispatched' | 'unknown') => {
@@ -88,8 +88,9 @@ export function captureRuntimeSources(options: {
     check('not-dispatched');
     await options.start();
     check('not-dispatched');
-    const release = beforeDispatch?.();
+    const release = await beforeDispatch?.();
     try {
+      check('not-dispatched');
       const reply = await options.client.request(
         `runtime.source.${operation}`,
         JSON.parse(JSON.stringify({ ...payload, grant })) as JsonValue,

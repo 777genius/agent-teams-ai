@@ -168,10 +168,10 @@ test('native V2 captured allowlist and app-only preserve Team tools, original re
       const payload = { memberId };
       return { ...envelope(payload), payload };
     });
-    profile.runtime!.initialModelAdmissions = initialOpens.map(({ commandId, payload }) =>
+    profile.runtime!.initialModelAdmissions = await Promise.all(initialOpens.map(({ commandId, payload }) =>
       captureInitialRuntimeModelAdmission(profile, {
         method: 'runtime.open', teamId: scope.teamId, commandId, payload,
-      }));
+      }, () => t.signal.throwIfAborted())));
     const profilePath = join(root, 'profile.json');
     await writeFile(profilePath, JSON.stringify(profile), { mode: 0o600 });
     const profileHash = await fileHash(profilePath);

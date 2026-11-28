@@ -2,14 +2,10 @@ import { executeCapturedRuntimeControl } from './executeCapturedRuntimeControl.j
 import { executeLiveRosterMembership } from './executeLiveRosterMembership.js';
 import type { LiveRosterOperation } from './executeLiveRosterMembership.js';
 import type { CaptureModelReadinessTransfer, LocalModelReadinessAction } from './prepareTeamModelReadiness.js';
-import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import { readGroupRuntime, selectCurrentGroupEntry } from './readGroupRuntime.js';
-import type { MemberInputCapture } from './createRuntimeMemberProviderFactory.js';
-import type { TeamMcpGroupPort } from '../mcp/groupChatTools.js';
 import { runtimeLaunchMembers } from './runtimeLaunchMembers.js';
 import { createRuntimeNativeMemberCreation } from './createRuntimeNativeMemberCreation.js';
 import type {
-  NativeMemberModelPreflight,
   RetainedNativeLaunch,
 } from './createRuntimeNativeMemberCreation.js';
 import { createRuntimeWorkSyncWake } from './createRuntimeWorkSyncWake.js';
@@ -18,7 +14,6 @@ import { captureMemberProcessOrigin } from './captureRuntimeProcessOrigin.js';
 import { executeRuntimeMemberAction } from './executeRuntimeMemberAction.js';
 import type { RuntimeMemberActionOperation } from './executeRuntimeMemberAction.js';
 import type { NativeMemberActionSource } from './nativeMemberActionAdmission.js';
-import type { createHostWorkSyncComposition } from './createHostWorkSyncComposition.js';
 import { createRuntimeLifecyclePorts, closeRuntimeEntries } from './createRuntimeLifecyclePorts.js';
 import { executeRuntimeLaunch } from './executeRuntimeLaunch.js';
 import type {
@@ -30,22 +25,19 @@ import { createTeamContextPreparation } from './createTeamContextPreparation.js'
 import { prepareNativeSessionCommand, nativeSessionCommandAuthorized } from './nativeSessionCommandAdmission.js';
 import { publishNativeCommandOutput } from './publishNativeCommandOutput.js';
 import { projectRuntimeMember } from './projectRuntimeMember.js';
-import type { ProcessCustody } from './processCustody.js';
-import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
-import type { TeamMcpCrossTeamPort } from '../mcp/nativeCrossTeamContracts.js';
 import { createRuntimeTeamReadViews } from './createRuntimeTeamReadViews.js';
 import { readEntryActivitySources, isRetainedActivityBinding } from './runtimeActivitySources.js';
 import type { TeamConversationReadPort } from '../team/ownerMessageReads.js';
 import { HostInteractionControls } from './HostInteractionControls.js';
-import { createMemberEntry, installRuntimeCaptureEntries } from './createMemberEntry.js';
-import { captureInitialRuntimeMemberAdmission } from './initialRuntimeModelAdmission.js';
+import { installRuntimeCaptureEntries } from './createMemberEntry.js';
 import { projectRuntimeActivity } from './runtimeActivityProjection.js';
 import { installRuntimeTeamLaunch } from './createRuntimeTeamLaunch.js';
 import { RuntimeTeamCaptures } from './RuntimeTeamCaptures.js';
+import { RuntimeTeamInitialization } from './RuntimeTeamInitialization.js';
+import type { RuntimeTeamCoordinatorOptions } from './RuntimeTeamCoordinatorOptions.js';
 import { runtimeCaptureSourceSchema, runtimeCaptureSourceSelections } from './runtimeCaptureSource.js';
-import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
 import { ToolEvidenceWindows } from '../evidence/ToolEvidenceWindows.js';
-import { captureTeamModelProbeSelection, isCurrentCapturedTeam } from './savedTeamModelProbe.js';
+import { captureRuntimeTeamModelProbeSelection, isCurrentCapturedTeam } from './savedTeamModelProbe.js';
 import { assertCapturedRosterCurrent, assertRosterEditable, readCapturedProviderAuthority, readCreatedLaunchAdmission } from './teamRoster.js';
 import type { TeamModelProbeSelection } from './teamLaunchModelProbe.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
@@ -59,7 +51,6 @@ import { createRuntimeDeliveryPort, preflightMemberInput } from './runtimeDelive
 import type { TeamInputPreflight } from '../team/ports.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 
-import type { TeamHostProfile } from './TeamHost.js';
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
 import type {
@@ -81,6 +72,8 @@ export class RuntimeTeamCoordinator {
   private readonly retainedLaunches = new Map<string, RetainedNativeLaunch>();
   private readonly capturedTeams = new Map<string, HostedTeam>();
   private readonly captures: RuntimeTeamCaptures;
+  private readonly initialization: RuntimeTeamInitialization;
+  private initializationWake: Promise<void> | undefined;
   private readonly hostIncarnation = randomUUID();
   private readonly evidenceWindows = new ToolEvidenceWindows();
   private readonly opening = new Set<Promise<unknown>>();
@@ -90,40 +83,15 @@ export class RuntimeTeamCoordinator {
   private sealed = false;
 
   constructor(
-    private readonly options: {
-      profile: TeamHostProfile;
-      sources?: RuntimeRecipeSources;
-      modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget' | 'admitTeamProbeProfile'>;
-      teams: ReadonlyMap<string, HostedTeam>;
-      assertWriter(): void;
-      processCustody?: ProcessCustody;
-      retainedWindowsLaunch?: HostWindowsLaunch;
-      workSync?: ReturnType<typeof createHostWorkSyncComposition>;
-      nativeMemberModelPreflight?: NativeMemberModelPreflight;
-      groups?(
-        entry: MemberEntry,
-        capture: MemberInputCapture,
-        current: () => boolean
-      ): TeamMcpGroupPort;
-      crossTeam?(
-        team: HostedTeam,
-        principalId: string,
-        binding: RuntimeBinding,
-        isCurrent: () => boolean
-      ): TeamMcpCrossTeamPort;
-    } & Pick<
-      Parameters<typeof createRuntimeMemberProviderFactory>[0],
-      'createProvider' | 'promptSuggestionProviders' | 'onPromptSuggestion'
-    >
+    private readonly options: RuntimeTeamCoordinatorOptions
   ) {
     const store = new FileRuntimeStore(options.profile.owner.storageRoot);
-    const initialProfile = options.profile.runtime?.initialModelAdmissions?.length
-      ? structuredClone(options.profile) : undefined;
     this.captures = new RuntimeTeamCaptures({
       profile: options.profile,
       hostIncarnation: this.hostIncarnation,
       ...(options.modelReadiness ? { modelReadiness: options.modelReadiness } : {}),
       ...(options.sources ? { sources: options.sources } : {}),
+      ...(options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}),
       ...(options.retainedWindowsLaunch ? { retainedWindowsLaunch: options.retainedWindowsLaunch } : {}),
       teams: options.teams,
       assertCurrent: () => {
@@ -137,28 +105,16 @@ export class RuntimeTeamCoordinator {
           this.installLaunch(selected, entries, active, prepare, liveReadinessCapture),
       }, team, profiles, mode),
     });
-    this.captures.prepareRestore();
-    for (const baseProfile of options.profile.runtime?.members ?? []) {
-      const team = options.teams.get(baseProfile.teamId);
-      if (!team) throw new RuntimeOwnerError('invalid');
-      if (!this.captures.available(baseProfile.teamId)) continue;
-      const entry = createMemberEntry({
-        root: options.profile.owner.storageRoot,
-        ownerId: options.profile.owner.ownerId,
-        team,
-        baseProfile,
-      });
-      const key = this.key(entry.binding);
-      const initial = initialProfile && captureInitialRuntimeMemberAdmission(initialProfile, entry);
-      if (initial) entry.initialModelAdmission = initial;
-      if (this.entries.has(key)) throw new RuntimeOwnerError('invalid');
-      this.entries.set(key, entry);
-    }
-    if (
-      new Set([...this.entries.values()].map((entry) => runtimeDigest(entry.config))).size !==
-      this.entries.size
-    )
-      throw new RuntimeOwnerError('invalid');
+    this.initialization = new RuntimeTeamInitialization({
+      profile: options.profile, teams: options.teams, captures: this.captures, entries: this.entries,
+      install: (team, entries) => this.installLaunch(team, entries, true),
+      assertCurrent: () => {
+        options.assertWriter();
+        if (this.sealed) throw new RuntimeOwnerError('hold');
+      },
+      ...(options.initializeSources ? { prepareSources: options.initializeSources } : {}),
+    });
+    if (!options.initializeSources) this.initialization.prepare();
     this.runtime = new RuntimeOwner({
       store,
       maxInputBytes: MAX_RUNTIME_INPUT_BYTES, maxQueuedInputBytes: MAX_RUNTIME_INPUT_BYTES,
@@ -171,7 +127,7 @@ export class RuntimeTeamCoordinator {
         entries: this.entries,
         assertWriter: () => options.assertWriter(),
         assertProviderAuthority: (entry, onCurrent) => this.assertProviderAuthority(entry, onCurrent),
-        captureProcessOrigin: entry => captureMemberProcessOrigin(options.profile, entry, options.sources),
+        captureProcessOrigin: entry => captureMemberProcessOrigin(options.profile, entry, options.sources, options.captureTemplates),
         storageRoot: options.profile.owner.storageRoot,
         profileId: options.profile.owner.profileId,
         principalId: options.profile.principalId,
@@ -211,6 +167,7 @@ export class RuntimeTeamCoordinator {
           invoke: (operation, raw) =>
             createRuntimeNativeMemberCreation({
               profile: options.profile,
+              ...(options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}),
               retainedLaunches: this.retainedLaunches,
               entries: this.entries,
               runtime: this.runtime,
@@ -240,7 +197,7 @@ export class RuntimeTeamCoordinator {
         isSealed: () => this.sealed,
         beforeTeamAuthority: (entry) => {
           this.options.assertWriter();
-          this.captures.assertAvailable(entry.binding.teamId);
+          this.assertAvailable(entry.binding.teamId);
         },
         assertCurrent: (entry) => this.assertCurrent(entry),
         captureInteractions: (entry) => this.interactionControls.capture(entry),
@@ -311,7 +268,7 @@ export class RuntimeTeamCoordinator {
       entries: this.entries, launches: this.launches, retainedLaunches: this.retainedLaunches,
       runtime: this.runtime,
       assertWriter: () => options.assertWriter(),
-      assertAvailable: teamId => this.captures.assertAvailable(teamId),
+      assertAvailable: teamId => this.assertAvailable(teamId),
       isCurrent: entry => this.isCurrent(entry),
       isSealed: () => this.sealed,
     });
@@ -326,11 +283,14 @@ export class RuntimeTeamCoordinator {
       assertCurrent: (entry) => this.assertCurrent(entry),
       kick: () => this.kick(),
     });
-    for (const team of options.teams.values()) {
-      const entries = [...this.entries.values()].filter((entry) => entry.team === team);
-      if (entries.length) this.installLaunch(team, entries, true);
-    }
-    this.captures.restore();
+    if (!options.initializeSources) this.initialization.finish();
+  }
+
+  initialize(): Promise<void> { return this.initialization.initialize(); }
+
+  private assertAvailable(teamId: string): void {
+    this.initialization.assertReady();
+    this.captures.assertAvailable(teamId);
   }
 
   private installLaunch(
@@ -343,6 +303,7 @@ export class RuntimeTeamCoordinator {
     installRuntimeTeamLaunch({
       profile: this.options.profile, runtime: this.runtime, hostIncarnation: this.hostIncarnation,
       ...(this.options.sources ? { sources: this.options.sources } : {}),
+      ...(this.options.captureTemplates ? { captureTemplates: this.options.captureTemplates } : {}),
       registry: this.entries, retainedLaunches: this.retainedLaunches,
       capturedTeams: this.capturedTeams, launches: this.launches,
       ...(this.options.modelReadiness ? { modelReadiness: this.options.modelReadiness } : {}),
@@ -353,7 +314,7 @@ export class RuntimeTeamCoordinator {
   }
 
   hasCurrentCapture(teamId: string): boolean {
-    this.captures.assertAvailable(teamId);
+    this.assertAvailable(teamId);
     return isCurrentCapturedTeam(this.capturedTeams.get(teamId));
   }
 
@@ -370,20 +331,22 @@ export class RuntimeTeamCoordinator {
   }
 
   private readRetainedLaunch(teamId: string, launchId: string) {
-    this.captures.assertAvailable(teamId);
+    this.assertAvailable(teamId);
     this.options.assertWriter();
     if (this.sealed) throw new TeamLaunchError('hold', 'sealed');
     return this.retainedLaunches.get(runtimeDigest({ teamId, launchId }));
   }
 
-  executeLiveRoster(input: LiveRosterOperation) {
+  async executeLiveRoster(input: LiveRosterOperation) {
+    await this.initialization.beforeOperation(input.conversation.phase);
     return executeLiveRosterMembership({
       profile: this.options.profile, ...(this.options.sources ? { sources: this.options.sources } : {}),
+      ...(this.options.captureTemplates ? { captureTemplates: this.options.captureTemplates } : {}),
       ...(this.options.modelReadiness ? { modelReadiness: this.options.modelReadiness } : {}),
       teams: this.options.teams, capturedTeams: this.capturedTeams, retainedLaunches: this.retainedLaunches,
       entries: this.entries, runtime: this.runtime, hostIncarnation: this.hostIncarnation,
       assertCurrent: teamId => {
-        this.options.assertWriter(); this.captures.assertAvailable(teamId);
+        this.options.assertWriter(); this.assertAvailable(teamId);
         if (this.sealed) throw new TeamLaunchError('hold', 'sealed');
       },
       assertRosterEditable: (teamId, members) => this.assertRosterEditable(teamId, members),
@@ -408,17 +371,18 @@ export class RuntimeTeamCoordinator {
     nativeSource?: NativeMemberActionSource,
     readiness?: LocalModelReadinessAction
   ) {
-    this.captures.assertAvailable(teamId);
+    await this.initialization.beforeOperation(operation);
+    this.assertAvailable(teamId);
     return executeRuntimeMemberAction(
       {
         ...(nativeSource ? { nativeSource } : {}),
         ...(this.options.modelReadiness ? { modelReadiness: this.options.modelReadiness } : {}),
-        captureProcessOrigin: entry => captureMemberProcessOrigin(this.options.profile, entry, this.options.sources),
+        captureProcessOrigin: entry => captureMemberProcessOrigin(this.options.profile, entry, this.options.sources, this.options.captureTemplates),
         retainedLaunches: this.retainedLaunches,
         entries: this.entries,
         runtime: this.runtime,
         principalId: this.options.profile.principalId,
-        assertCurrent: () => { this.options.assertWriter(); this.captures.assertAvailable(teamId); },
+        assertCurrent: () => { this.options.assertWriter(); this.assertAvailable(teamId); },
         isSealed: () => this.sealed,
       },
       teamId,
@@ -457,13 +421,15 @@ export class RuntimeTeamCoordinator {
     raw: unknown,
     readiness?: CaptureModelReadinessTransfer | LocalModelReadinessAction
   ): JsonValue | Promise<JsonValue> {
-    this.captures.assertAvailable(teamId);
+    this.assertAvailable(teamId);
     return executeRuntimeLaunch(
       {
         profile: this.options.profile,
+        captureFingerprintIdentity: this.options.captureFingerprintIdentity,
         hostIncarnation: this.hostIncarnation,
         ...(this.options.modelReadiness ? { modelReadiness: this.options.modelReadiness } : {}),
         ...(this.options.sources ? { sources: this.options.sources } : {}),
+        ...(this.options.captureTemplates ? { captureTemplates: this.options.captureTemplates } : {}),
         teams: this.options.teams,
         capturedTeams: this.capturedTeams,
         launches: this.launches,
@@ -474,7 +440,7 @@ export class RuntimeTeamCoordinator {
           this.trackOpening(this.captures.capture(id, command, value, transfer)),
         hasCurrentCapture: (id) => this.hasCurrentCapture(id),
         isSealed: () => this.sealed,
-        assertCurrent: () => { this.options.assertWriter(); this.captures.assertAvailable(teamId); },
+        assertCurrent: () => { this.options.assertWriter(); this.assertAvailable(teamId); },
       },
       teamId,
       operation,
@@ -484,29 +450,22 @@ export class RuntimeTeamCoordinator {
     );
   }
 
-  captureLaunchModelProbe(
+  async captureLaunchModelProbe(
     teamId: string,
     input: TeamModelProbeSelection,
-    action: 'start' | 'read' | 'cancel'
+    action: 'start' | 'read' | 'cancel',
+    assertPreparationCurrent?: () => void
   ) {
-    this.captures.assertAvailable(teamId);
-    return captureTeamModelProbeSelection({
-      profile: this.options.profile,
-      ...(this.options.sources ? { sources: this.options.sources } : {}),
-      team: this.options.teams.get(teamId),
-      capturedTeam: this.capturedTeams.get(teamId),
-      launch: this.launches.get(teamId),
-      entries: [...this.entries.values()],
-      runtime: this.runtime,
-      retainedLaunches: this.retainedLaunches,
-      input,
-      action,
+    if (action !== 'cancel') { await this.initialize(); this.assertAvailable(teamId); }
+    return captureRuntimeTeamModelProbeSelection(this.options, {
+      capturedTeams: this.capturedTeams, launches: this.launches, entries: this.entries,
+      runtime: this.runtime, retainedLaunches: this.retainedLaunches, assertPreparationCurrent,
       assertCurrent: () => {
         this.options.assertWriter();
-        this.captures.assertAvailable(teamId);
+        if (action !== 'cancel') this.assertAvailable(teamId);
         if (this.sealed) throw new TeamLaunchError('hold', 'sealed');
       },
-    });
+    }, teamId, input, action);
   }
 
   /** Private composition evidence; this does not select current sources or expose private recipes over RPC. */
@@ -523,7 +482,7 @@ export class RuntimeTeamCoordinator {
     members: readonly import('../team/contracts.js').TeamMember[]
   ): void {
     this.options.assertWriter();
-    this.captures.assertAvailable(teamId);
+    this.assertAvailable(teamId);
     if (this.sealed) throw new RuntimeOwnerError('hold');
     for (const { team, launch, entries } of this.retainedLaunches.values()) {
       if (team.definition.binding.teamId !== teamId) continue;
@@ -548,7 +507,8 @@ export class RuntimeTeamCoordinator {
   }
 
   async settleTeamCommands(teamId: string): Promise<void> {
-    this.captures.assertAvailable(teamId);
+    await this.initialize();
+    this.assertAvailable(teamId);
     if (this.sealed) throw new RuntimeOwnerError('hold');
     const team = this.options.teams.get(teamId);
     if (!team) throw new RuntimeOwnerError('invalid');
@@ -557,6 +517,10 @@ export class RuntimeTeamCoordinator {
 
   kick(): void {
     if (this.sealed) return;
+    if (!this.initialization.ready) {
+      this.initializationWake ??= this.initialize().then(() => this.kick(), () => {});
+      return; // The original rejected initialization remains observable; cleanup never waits on its KDF.
+    }
     this.dirty = true;
     if (this.pumping) return;
     this.pumping = Promise.resolve()
@@ -607,7 +571,7 @@ export class RuntimeTeamCoordinator {
   }
 
   groupRun(teamId: string, memberName: string) {
-    this.captures.assertAvailable(teamId);
+    this.assertAvailable(teamId);
     const team = this.options.teams.get(teamId);
     const binding = team?.owner
       .crossTeamIdentity(this.options.profile.principalId)
@@ -619,7 +583,7 @@ export class RuntimeTeamCoordinator {
     });
   }
   crossTeamActiveInputs(binding: RuntimeBinding) {
-    this.captures.assertAvailable(binding.teamId);
+    this.assertAvailable(binding.teamId);
     const entry = this.entries.get(this.key(binding));
     if (!entry || !this.isCurrent(entry)) return [];
     const { record, attached } = this.runtime.readSession(binding);
@@ -644,19 +608,22 @@ export class RuntimeTeamCoordinator {
     return this.readViews.activity(teamId, kind, raw);
   }
 
-  readonly readConversation: TeamConversationReadPort = (capture, mode) =>
-    this.readViews.conversation(capture, mode);
+  readonly readConversation: TeamConversationReadPort = (capture, mode) => {
+    this.assertAvailable(capture.binding.teamId);
+    return this.readViews.conversation(capture, mode);
+  };
 
   async execute(teamId: string, operation: string, raw: unknown, commandId?: string,
     readiness?: LocalModelReadinessAction): Promise<JsonValue> {
-    this.captures.assertAvailable(teamId);
+    await this.initialization.beforeOperation(operation);
+    this.assertAvailable(teamId);
     return executeCapturedRuntimeControl(
       {
         teams: this.options.teams,
         hostIncarnation: this.hostIncarnation,
         retainedLaunches: this.retainedLaunches,
         ...(this.options.modelReadiness ? { modelReadiness: this.options.modelReadiness } : {}),
-        captureProcessOrigin: entry => captureMemberProcessOrigin(this.options.profile, entry, this.options.sources),
+        captureProcessOrigin: entry => captureMemberProcessOrigin(this.options.profile, entry, this.options.sources, this.options.captureTemplates),
         capturedTeams: this.capturedTeams,
         entries: this.entries,
         launches: this.launches,
@@ -664,7 +631,7 @@ export class RuntimeTeamCoordinator {
         interactionControls: this.interactionControls,
         principalId: this.options.profile.principalId,
         isSealed: () => this.sealed,
-        assertWriter: () => { this.options.assertWriter(); this.captures.assertAvailable(teamId); },
+        assertWriter: () => { this.options.assertWriter(); this.assertAvailable(teamId); },
         kick: () => this.kick(),
         dispatchSettled: () => this.pumping,
         closeEndpoint: (entry) => this.closeEndpoint(entry),
@@ -685,7 +652,7 @@ export class RuntimeTeamCoordinator {
   }
 
   assertNativeMessage(teamId: string, command: import('../team/contracts.js').TeamCommand) {
-    this.captures.assertAvailable(teamId);
+    this.assertAvailable(teamId);
     this.options.assertWriter();
     const team = this.options.teams.get(teamId);
     if (!team || this.sealed) throw new RuntimeOwnerError('hold');
@@ -722,7 +689,7 @@ export class RuntimeTeamCoordinator {
       ...(this.pumping ? { pumping: this.pumping } : {}),
       disposeWake: () => this.workSyncWake.dispose(),
       closeEndpoint: entry => this.closeEndpoint(entry),
-      assertUnavailableReleased: () => this.captures.assertUnavailableReleased(),
+      assertUnavailableReleased: () => { this.initialization.assertReady(); this.captures.assertUnavailableReleased(); },
     });
   }
 
@@ -746,20 +713,21 @@ export class RuntimeTeamCoordinator {
       entries: this.entries,
       delivery: this.deliveryPort(),
       assertWriter: this.options.assertWriter,
-      assertAvailable: binding => this.captures.assertAvailable(binding.teamId),
+      assertAvailable: binding => this.assertAvailable(binding.teamId),
       ...(this.options.modelReadiness ? { readiness: { retainedLaunches: this.retainedLaunches,
         probes: this.options.modelReadiness.probes } } : {}),
       closeEndpoint: (entry) => this.closeEndpoint(entry),
     });
   }
   preflightInput(input: Parameters<TeamInputPreflight>[0]): boolean {
+    this.assertAvailable(input.binding.teamId);
     const entry = this.entries.get(this.key(input.binding));
     if (!entry) throw new RuntimeOwnerError('forbidden');
     return preflightMemberInput({ entry, storageRoot: this.options.profile.owner.storageRoot,
       input, assertCurrent: () => this.assertCurrent(entry, false) });
   }
   private deliveryPort() {
-    return createRuntimeDeliveryPort(this.runtime, binding => this.captures.assertAvailable(binding.teamId));
+    return createRuntimeDeliveryPort(this.runtime, binding => this.assertAvailable(binding.teamId));
   }
   private key(binding: RuntimeBinding): string {
     return runtimeDigest(normalizeBinding(binding));
@@ -774,7 +742,7 @@ export class RuntimeTeamCoordinator {
   }
   private assertCurrent(entry: MemberEntry, requireLiveEndpoint = true): void {
     this.options.assertWriter();
-    this.captures.assertAvailable(entry.binding.teamId);
+    this.assertAvailable(entry.binding.teamId);
     assertCapturedRosterCurrent(entry.team, entry.profile.principalId);
     if (
       this.sealed ||
@@ -786,7 +754,7 @@ export class RuntimeTeamCoordinator {
   private assertProviderAuthority(entry: MemberEntry,
     onCurrent?: Parameters<typeof readCapturedProviderAuthority>[3]): 'current' | 'roster-not-applicable' {
     this.options.assertWriter();
-    this.captures.assertAvailable(entry.binding.teamId);
+    this.assertAvailable(entry.binding.teamId);
     if (this.sealed ||
       (entry.endpointExpiresAtMs !== undefined && Date.now() >= entry.endpointExpiresAtMs))
       throw new RuntimeOwnerError('forbidden');

@@ -67,6 +67,7 @@ test(
       await import('../dist/adapters/providers/OpenCodeConfigurationSource.js');
     const { captureOpenCodeV2Configuration } =
       await import('../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js');
+    const { prepareOpenCodeTestAuth } = await import('./fixtures/prepared-opencode-account.ts');
     const { openCodeV2NoToolConfig } =
       await import('../dist/adapters/providers/OpenCodeV2EmbeddedConfig.js');
     const { openCodeManagementProfileSchema } = await import('../dist/management/profile.js');
@@ -179,10 +180,11 @@ test(
     });
     management.embedded!.configurationSource =
       captureOpenCodeConfigurationSource(management).reference;
+    const auth = await prepareOpenCodeTestAuth(management, management.nativeModel!.providerId);
     const configuration = captureOpenCodeV2Configuration(
       management,
       management.nativeModel!,
-      () => true
+      () => true, 'model', undefined, auth
     );
     const server = createOpenCodeV2EmbeddedServer({
       profile: nativeProfile,

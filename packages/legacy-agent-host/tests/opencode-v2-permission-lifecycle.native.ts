@@ -61,7 +61,7 @@ test(
     timeout: 600_000,
     skip: process.env.OPENCODE_V2_PERMISSION_LIFECYCLE_GO !== '1',
   },
-  async () => {
+  async t => {
     assert.equal(process.platform, 'linux');
     assert.equal(process.arch, 'x64');
     assert.equal(process.version, 'v24.21.0');
@@ -249,10 +249,10 @@ test(
         const payload = { memberId };
         return { ...envelope(payload), payload };
       });
-      profile.runtime!.initialModelAdmissions = initialOpens.map(({ commandId, payload }) =>
+      profile.runtime!.initialModelAdmissions = await Promise.all(initialOpens.map(({ commandId, payload }) =>
         captureInitialRuntimeModelAdmission(profile, {
           method: 'runtime.open', teamId: scope.teamId, commandId, payload,
-        }));
+        }, () => t.signal.throwIfAborted())));
       const path = join(root, 'profile.json');
       await writeFile(path, JSON.stringify(profile), { mode: 0o600 });
       const profileHash = await fileHash(path);

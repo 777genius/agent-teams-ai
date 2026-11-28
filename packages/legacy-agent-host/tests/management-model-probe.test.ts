@@ -18,6 +18,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Event, Input, Session } from '@agent-teams/provider-session-contracts';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import type { ManagementCommandStore, NativeLocalReadinessEvidence } from '../src/management/commandRecords.ts';
 import type { OpenCodeManagementProfile } from '../src/management/profile.ts';
 import type { ModelProbePreparation } from '../src/management/ModelProbeOwner.ts';
@@ -922,12 +923,17 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode) {
     },
   };
   let probe: ReturnType<typeof createOpenCodeLocalModelReadiness> | undefined;
+  const management = new ProviderManagementCoordinator([profile], () => {}, root);
   try {
+    const target = await management.prepareProfileTarget(profile, () => {});
+    const account = await prepareOpenCodeProbeAccount({ profile, input, target,
+      isCurrent: () => true, assertOperationOriginal: () => {} });
+    const prepared = { target, account };
     if (mode === 'private-unapproved') {
-      assert.throws(() => createOpenCodeLocalModelReadiness(profile, input, () => true, adapters), { code: 'held' });
+      assert.throws(() => createOpenCodeLocalModelReadiness(profile, input, () => true, adapters, undefined, prepared), { code: 'held' });
       assert.equal(ordinaryRuns, 0); return;
     }
-    probe = createOpenCodeLocalModelReadiness(profile, input, () => true, adapters);
+    probe = createOpenCodeLocalModelReadiness(profile, input, () => true, adapters, undefined, prepared);
     assert.equal(ordinaryRuns, 0); assert.equal(requests.length, 0);
     const run = probe.run(new AbortController().signal, deadline);
     assert.equal(probe.run(new AbortController().signal, deadline), run, 'one admitted purpose cannot repeat either phase');
@@ -974,6 +980,7 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode) {
     assert.equal(JSON.stringify(evidence).includes('TEST-native-key'), false);
   } finally {
     if (probe) assert.equal(await probe.close(deadline), mode !== 'unclean');
+    await management.close();
     rmSync(root, { recursive: true, force: true });
   }
 }

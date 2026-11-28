@@ -1,0 +1,120 @@
+import { ManagementCommandError } from './commandRecords.js';
+import { managementValuesEqual } from './identity.js';
+import { secretFingerprintKdfSchema } from './secretFingerprint.js';
+import { deriveProtectedMaterialFingerprint } from './deriveProtectedMaterialFingerprint.js';
+import type { ManagementTarget } from './commandRecords.js';
+import type { ProviderManagementProfile } from './profile.js';
+import type { SecretFingerprint, SecretFingerprintKdf } from './secretFingerprint.js';
+
+type Coordinates = { resourceId: string; directories: unknown };
+
+/** A private, original profile proof. Reading it never derives a new identity or grants an effect. */
+export class PreparedManagementTarget {
+  readonly target: Readonly<ManagementTarget>;
+  readonly fingerprintKdf: Readonly<SecretFingerprintKdf>;
+  readonly mechanismDigest: string;
+  readonly #profile: ProviderManagementProfile;
+  readonly #assertOriginal: () => void;
+  #lost = false;
+  #observing = 0;
+
+  private constructor(
+    profile: ProviderManagementProfile,
+    coordinates: Coordinates,
+    proof: SecretFingerprint,
+    mechanismDigest: string,
+    assertOriginal: () => void
+  ) {
+    this.#profile = profile;
+    this.mechanismDigest = mechanismDigest;
+    this.#assertOriginal = assertOriginal;
+    this.fingerprintKdf = Object.freeze({ ...proof.fingerprintKdf });
+    this.target = Object.freeze({
+      profileId: profile.profileId,
+      configRevision: profile.configRevision,
+      selectionDigest: proof.fingerprint,
+      selectionFingerprintKdf: this.fingerprintKdf,
+      resourceId: coordinates.resourceId,
+    });
+    this.assertCurrent();
+    Object.freeze(this);
+  }
+
+  /** The retained callback guards profile lifetime; command deadlines stay with their owner. */
+  static async create(
+    profile: ProviderManagementProfile,
+    coordinates: Coordinates,
+    original: SecretFingerprintKdf,
+    assertOriginal: () => void,
+    assertPreparationCurrent: () => void = () => {}
+  ): Promise<PreparedManagementTarget> {
+    assertOriginal();
+    const capturedProfile = structuredClone(profile);
+    const capturedCoordinates = structuredClone(coordinates);
+    const descriptor = secretFingerprintKdfSchema.parse(original);
+    let lost = false;
+    const check = () => {
+      if (lost) throw new ManagementCommandError('held');
+      try {
+        assertOriginal();
+        if (!managementValuesEqual(profile, capturedProfile) ||
+            !managementValuesEqual(coordinates, capturedCoordinates) ||
+            !managementValuesEqual(original, descriptor))
+          throw new ManagementCommandError('held');
+      } catch (error) {
+        lost = true;
+        throw error;
+      }
+    };
+    const checkPreparation = () => { check(); assertPreparationCurrent(); };
+    checkPreparation();
+    let proof: SecretFingerprint;
+    try {
+      proof = await deriveProtectedMaterialFingerprint({
+        domain: 'agent-teams/management-target/v2',
+        profile: capturedProfile,
+        directories: capturedCoordinates.directories,
+      }, descriptor, checkPreparation);
+    } finally {
+      checkPreparation();
+    }
+    const { profileId: _profileId, configRevision: _configRevision, ...mechanism } = capturedProfile;
+    const mechanismProof = await deriveProtectedMaterialFingerprint({
+      domain: 'agent-teams/model-readiness-mechanism/v2', mechanism,
+    }, descriptor, checkPreparation);
+    checkPreparation();
+    return new PreparedManagementTarget(capturedProfile, capturedCoordinates, proof,
+      mechanismProof.fingerprint, check);
+  }
+
+  assertCurrent(): void {
+    if (this.#lost) throw new ManagementCommandError('held');
+    if (this.#observing) return;
+    try {
+      this.#assertOriginal();
+    } catch (error) {
+      this.#lost = true;
+      throw error;
+    }
+  }
+
+  /** One synchronous readonly observation. Native/effect authority must be checked again outside it. */
+  observeCurrent(profile: Readonly<ProviderManagementProfile>, read: () => boolean): boolean {
+    this.assertCurrent();
+    if (!managementValuesEqual(profile, this.#profile))
+      throw new ManagementCommandError('conflict');
+    this.#observing++;
+    try {
+      const result = read();
+      if (typeof result !== 'boolean') throw new ManagementCommandError('held');
+      return result;
+    } finally { this.#observing--; }
+  }
+
+  assertMatches(profile: Readonly<ProviderManagementProfile>): void {
+    this.assertCurrent();
+    if (!managementValuesEqual(profile, this.#profile))
+      throw new ManagementCommandError('conflict');
+    this.assertCurrent();
+  }
+}

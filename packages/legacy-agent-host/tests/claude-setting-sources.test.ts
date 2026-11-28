@@ -5,12 +5,15 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { captureRuntimeSource, compileRuntimeCapture } from '../dist/composition/runtimeCaptureSource.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import type { ClaudeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { TeamRosterConfiguration } from '../dist/team/rosterContracts.js';
 
+import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
+
 type SettingSources = NonNullable<NonNullable<ClaudeMemberProfile['nativeOptions']>['settingSources']>;
-function fixture(settingSources: SettingSources | undefined) {
+async function fixture(settingSources: SettingSources | undefined) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-claude-settings-sources-')));
   for (const name of ['project', 'home', 'config']) mkdirSync(join(root, name));
   const binding = { backendId: 'TEST-backend', teamId: 'TEST-team', teamName: 'test-settings' };
@@ -44,18 +47,21 @@ function fixture(settingSources: SettingSources | undefined) {
         role:'TEST role',workflow:'TEST workflow',mcpPolicy:{mode:'appOnly'} }} ],
   };
   const team = { definition: profile.teams[0]! };
-  const source = () => captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', roster);
-  return { root, profile, roster, team, source };
+  const identity = new FileHostFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, () => {}).createInitial(() => {});
+  const templates = await prepareRuntimeTemplateFixture(profile, () => identity);
+  const source = () => captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', roster, { ...(templates ? { templates } : {}) });
+  return { root, profile, roster, team, source, identity, templates };
 }
 
 for (const sources of [undefined, [], ['project'], ['user', 'local']] as const) {
   const label = sources === undefined ? 'omitted' : JSON.stringify(sources);
-  test(`saved launch preserves ${label} private non-MCP settings sources for appOnly and inherited members`, t => {
-    const f = fixture(sources === undefined ? undefined : [...sources]);
+  test(`saved launch preserves ${label} private non-MCP settings sources for appOnly and inherited members`, async t => {
+    const f = await fixture(sources === undefined ? undefined : [...sources]);
     t.after(() => rmSync(f.root, { recursive: true, force: true }));
     const expected = sources === undefined ? ['user', 'project', 'local'] : [...sources];
     const original = structuredClone(f.profile), source = f.source();
-    const compiled = compileRuntimeCapture(f.profile, f.team, source);
+    const compiled = compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.templates);
     for (const selected of compiled.profiles) {
       assert.equal(selected.provider, 'claude');
       if (selected.provider !== 'claude') throw new Error('TEST expected Claude');
@@ -69,21 +75,21 @@ for (const sources of [undefined, [], ['project'], ['user', 'local']] as const) 
     assert.match(worker.nativeOptions?.projectInstructions?.append ?? '', /TEST role/);
     assert.match(worker.nativeOptions?.projectInstructions?.append ?? '', /TEST workflow/);
     assert.deepEqual(f.profile, original, 'native recipes are never rewritten by a product MCP selection');
-    assert.deepEqual(compileRuntimeCapture(structuredClone(f.profile), f.team, structuredClone(source)), compiled,
+    assert.deepEqual(compileRuntimeCapture(structuredClone(f.profile), f.team, structuredClone(source), 'launch', undefined, f.templates), compiled,
       'cold capture reconstruction uses exactly the same preserved private sources');
     assert.equal(JSON.stringify(source).includes('settingSources'), false, 'private sources are not copied into product payload');
   });
 }
 
 for (const sources of [undefined, []] as const) {
-  test(`fresh Create probes use the same ${sources === undefined ? 'default' : 'explicit empty'} non-MCP sources as capture`, t => {
-    const f = fixture(sources === undefined ? undefined : [...sources]);
+  test(`fresh Create probes use the same ${sources === undefined ? 'default' : 'explicit empty'} non-MCP sources as capture`, async t => {
+    const f = await fixture(sources === undefined ? undefined : [...sources]);
     t.after(() => rmSync(f.root, { recursive: true, force: true }));
     const original = structuredClone(f.profile);
-    const captured = captureCreateTeamDraft(f.profile, {preparationId:'TEST-preparation',draft:{
+    const captured = await captureCreateTeamDraft(f.profile, {preparationId:'TEST-preparation',draft:{
       contextId:'TEST-context',teamName:'test-fresh-settings',savedSettings:{cwd:join(f.root,'project'),providerId:'anthropic'},
       members:[{name:'worker',memberSettings:{mcpPolicy:{mode:'appOnly'}}}],
-    }});
+    }}, f.identity, () => {}, true, undefined, undefined, f.templates);
     for (const row of captured.selections) {
       assert.equal(row.selection.profile.provider, 'claude');
       if (row.selection.profile.provider !== 'claude') throw new Error('TEST expected Claude probe');

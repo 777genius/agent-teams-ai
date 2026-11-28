@@ -6,10 +6,17 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { selectOpenCodeV2ConfigurationKey } from '../../composition/openCodeSelectedProviderConfiguration.js';
-import { ManagementCommandError } from '../../management/commandRecords.js';
+import { selectOpenCodeV2CapturedConfiguration } from './OpenCodeV2ConfigurationSelection.js';
+import { ManagementCommandError, storedCredentialCommandSchema, storedModelProbeSchema } from '../../management/commandRecords.js';
+import type { StoredCredentialCommand, StoredModelProbe } from '../../management/commandRecords.js';
 import { managementDigest, managementValuesEqual } from '../../management/identity.js';
-import { DeferredOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from './OpenCodeV2SelectedFileKey.js';
+import { deriveSecretFingerprint, secretFingerprintsEqual } from '../../management/secretFingerprint.js';
+import type { SecretFingerprint, SecretFingerprintKdf } from '../../management/secretFingerprint.js';
+import type { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
+import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey, isOpenCodeV2ManagedFileSpelling } from './OpenCodeV2SelectedFileKey.js';
+import type { CapturedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
 import type { OpenCodeManagementProfile } from '../../management/profile.js';
+import type { OpenCodeMemberProfile } from '../../composition/runtimeProfile.js';
 import type { BigIntStats } from 'node:fs';
 import type { captureOpenCodeConfigurationSource, OpenCodeConfigurationKeyOrigin } from './OpenCodeConfigurationSource.js';
 
@@ -29,14 +36,21 @@ function keyValue(value: unknown): value is string {
 }
 
 export interface CapturedOpenCodeV2Key {
-  /** A private equality witness, never the key or an authentication/model proof. */
-  readonly digest: string;
+  /** A private raw-source capture, never an authentication/model proof. */
   readonly present: boolean;
   isCurrent(): boolean;
   readKey(): string | undefined;
 }
 
 type KeyProfile = Pick<OpenCodeManagementProfile, 'environment' | 'accountBinding'>;
+interface RetainedInitialAccount {
+  /** The caller validates the complete initial schema and rereads its actual original. */
+  original: unknown;
+  memberId: string;
+  profile: OpenCodeMemberProfile;
+  source?: ReturnType<typeof captureOpenCodeConfigurationSource>;
+  assertOriginal(): void;
+}
 const namespace = (profile: KeyProfile, providerId: string) => managementDigest({
   accountBinding: profile.accountBinding, providerId,
   home: profile.environment.HOME, data: profile.environment.XDG_DATA_HOME,
@@ -46,11 +60,14 @@ const namespace = (profile: KeyProfile, providerId: string) => managementDigest(
 class CapturedKey implements CapturedOpenCodeV2Key {
   readonly #namespace: string;
   readonly #configurationOwner: (() => boolean) | undefined;
+  readonly #material: unknown;
   readonly isCurrent: () => boolean;
   readonly readKey: () => string | undefined;
-  constructor(authority: string, readonly digest: string, readonly present: boolean,
-    current: () => boolean, read: () => string | undefined, configurationOwner?: () => boolean) {
+  constructor(authority: string, readonly present: boolean,
+    current: () => boolean, read: () => string | undefined, material: unknown,
+    configurationOwner?: () => boolean) {
     this.#namespace = authority;
+    this.#material = structuredClone(material);
     this.#configurationOwner = configurationOwner;
     this.isCurrent = current;
     this.readKey = () => { if (!current()) held(); return read(); };
@@ -58,13 +75,210 @@ class CapturedKey implements CapturedOpenCodeV2Key {
   }
   static bind(value: CapturedOpenCodeV2Key, owner: () => boolean): CapturedOpenCodeV2Key {
     if (!(value instanceof CapturedKey) || !(#namespace in value)) held();
-    return new CapturedKey(value.#namespace, value.digest, value.present, owner, value.readKey, owner);
+    return new CapturedKey(value.#namespace, value.present, owner, value.readKey, value.#material, owner);
   }
+  static sameMaterial(left: unknown, right: unknown): boolean {
+    return left instanceof CapturedKey && right instanceof CapturedKey &&
+      #material in left && #material in right && left.#namespace === right.#namespace &&
+      managementValuesEqual(left.#material, right.#material);
+  }
+  static sameSelection(value: unknown, authority: string, material: unknown): boolean {
+    return value instanceof CapturedKey && #material in value && value.#namespace === authority &&
+      managementValuesEqual(value.#material, material);
+  }
+  static configured(auth: CapturedOpenCodeV2Key, authority: string,
+    input: { configuration: string; origin: unknown; file?: unknown; key: string },
+    current: () => boolean): CapturedOpenCodeV2Key {
+    if (!(auth instanceof CapturedKey) || !(#material in auth)) held();
+    const key = input.key;
+    return new CapturedKey(authority, true, current, () => key,
+      { kind: 'selected-config-key-v1', auth: auth.#material, ...input });
+  }
+  static async derive(value: CapturedOpenCodeV2Key, original: SecretFingerprintKdf | undefined,
+    assertOriginal: () => void): Promise<SecretFingerprint> {
+    if (!(value instanceof CapturedKey) || !(#material in value)) held();
+    const check = () => { assertOriginal(); if (!value.isCurrent()) held(); value.readKey(); };
+    check();
+    try {
+      return await deriveSecretFingerprint({
+        domain: 'agent-teams/opencode-ordinary-credential/v1', material: value.#material,
+      }, original);
+    } finally { check(); }
+  }
+  /** Only the restore-only selected-file transport may request this private historical identity. */
+  static legacyFileAuthDigest(value: CapturedOpenCodeV2Key): string {
+    if (!(value instanceof CapturedKey) || !(#material in value) || !record(value.#material) ||
+        Object.hasOwn(value.#material, 'kind') || !value.isCurrent()) return held();
+    value.readKey();
+    const result = managementDigest(value.#material);
+    if (!value.isCurrent()) return held();
+    return result;
+  }
+  /** Historical comparison only: the old fast digest never leaves this private call. */
+  static async matchesLegacyAuth(value: CapturedOpenCodeV2Key,
+    original: Readonly<StoredCredentialCommand>, assertOriginal: () => void): Promise<boolean> {
+    assertOriginal();
+    const parsed = storedCredentialCommandSchema.safeParse(original);
+    if (!parsed.success || !(value instanceof CapturedKey) || !(#material in value)) return false;
+    const expected = parsed.data, progress = expected.openCodeV2;
+    if (expected.kind !== 'credential.set' || expected.resourceHeld ||
+        expected.finishedAtMs === undefined || progress?.phase !== 'probe-completed' ||
+        progress.authWitnessVersion !== undefined || progress.authDigest === undefined ||
+        expected.selectionFingerprintKdf !== undefined ||
+        !(expected.phase === 'completed' && progress.verification?.ok === true ||
+          expected.phase === 'held' && expected.terminalRejection === true && progress.verification?.ok === false) ||
+        !record(value.#material) || value.#material.providerId !== expected.providerId ||
+        Object.hasOwn(value.#material, 'kind')) return false;
+    const check = () => {
+      assertOriginal();
+      if (!managementValuesEqual(original, expected) || !value.isCurrent()) held();
+      value.readKey();
+    };
+    check();
+    const historical = managementDigest(value.#material);
+    let witness = historical;
+    if (progress.authWitnessKdf !== undefined) {
+      try {
+        witness = (await deriveSecretFingerprint(
+          { kind: 'opencode-v2-auth-witness-v1', digest: historical }, progress.authWitnessKdf
+        )).fingerprint;
+      } finally { check(); }
+    }
+    check();
+    return secretFingerprintsEqual(progress.authDigest, witness);
+  }
+  /** Private historical formula, used only while comparing a complete retained record. */
+  private static historicalDigest(value: CapturedOpenCodeV2Key): string {
+    if (!(value instanceof CapturedKey) || !(#material in value) || !record(value.#material)) held();
+    const material = value.#material;
+    if (!Object.hasOwn(material, 'kind')) return managementDigest(material);
+    if (material.kind !== 'selected-config-key-v1' || !record(material.auth)) held();
+    const { auth, file, ...selected } = material;
+    let historicalFile: string | undefined;
+    if (file !== undefined) {
+      if (!record(file) || typeof file.identity !== 'string' || typeof file.bytes !== 'string' ||
+          !/^(?:[a-f0-9]{2})*$/u.test(file.bytes)) held();
+      historicalFile = managementDigest({ identity: file.identity,
+        bytes: createHash('sha256').update(Buffer.from(file.bytes, 'hex')).digest('hex') });
+    }
+    return managementDigest({ ...selected, auth: managementDigest(auth),
+      ...(historicalFile === undefined ? {} : { file: historicalFile }) });
+  }
+
+  /** No old digest/proof escapes this INITIAL-only, full-original comparison. */
+  static matchesInitial(options: RetainedInitialAccount): boolean {
+    const { original, memberId, source, assertOriginal } = options;
+    assertOriginal();
+    if (!record(original) || Object.hasOwn(original, 'sourceFingerprintKdf') ||
+        original.schemaVersion !== 1 || typeof original.captureDigest !== 'string') return false;
+    const targets = original.targets;
+    if (!Array.isArray(targets) || !targets.every(record) || targets.length < 1 || targets.length > 256 ||
+        targets.some(target => typeof target.memberId !== 'string') ||
+        new Set(targets.map(target => target.memberId)).size !== targets.length) return false;
+    const saved = structuredClone(original), savedTargets = structuredClone(targets),
+      profile = structuredClone(options.profile);
+    const { captureDigest, ...body } = saved;
+    if (managementDigest(body) !== captureDigest || Buffer.byteLength(JSON.stringify(saved)) > 256 * 1024 ||
+        memberId !== profile.memberId) return false;
+    const target = savedTargets.find(row => row.memberId === memberId);
+    const sourceRequired = profile.nativeGeneration !== 'v2' || profile.embedded?.configurationSource !== undefined;
+    if (!target || typeof target.accountDigest !== 'string' || !/^[a-f0-9]{64}$/u.test(target.accountDigest) ||
+        target.recipeDigest !== managementDigest(profile) || Boolean(source) !== sourceRequired ||
+        target.sourceDigest !== (source?.digest ?? managementDigest(profile.embedded?.providerConfiguration ?? null)))
+      return false;
+    const check = () => {
+      assertOriginal();
+      if (!managementValuesEqual(original, saved) || !managementValuesEqual(options.profile, profile) ||
+          source && !source.isCurrent()) held();
+    };
+    check();
+    let key: CapturedOpenCodeV2Key | undefined, deferred: DeferredOpenCodeV2FileKey | undefined;
+    if (profile.nativeGeneration === 'v2') {
+      const owner = () => { check(); return true; };
+      const selected = selectOpenCodeV2CapturedConfiguration(profile,
+        { providerId: profile.nativeOptions.providerId, modelId: profile.model }, source?.read());
+      const scope = new OpenCodeV2CredentialScope(profile, profile.nativeOptions.providerId, owner);
+      const origin = source?.selectedKeyOrigin(profile.nativeOptions.providerId);
+      if ((selected.apiKey !== undefined || selected.apiKeyFile !== undefined) && (!source || !origin)) held();
+      if (source && origin && selected?.apiKeyFile !== undefined &&
+          !isOpenCodeV2ManagedFileSpelling(selected.apiKeyFile, profile.environment.HOME!)) {
+        const auth = scope.capture();
+        const home = process.platform === 'win32' ? profile.environment.USERPROFILE : profile.environment.HOME;
+        if (!home || !isAbsolute(home)) held();
+        deferred = DeferredOpenCodeV2FileKey.capture({
+          sourceDigest: source.digest, namespaceDigest: namespace(profile, profile.nativeOptions.providerId),
+          authDigest: this.historicalDigest(auth), origin, providerId: profile.nativeOptions.providerId,
+          modelId: profile.model, cwd: profile.cwd, home, environment: profile.environment,
+          isCurrent: () => { check(); return auth.isCurrent(); },
+        });
+      } else {
+        key = source && (selected?.apiKey !== undefined || selected?.apiKeyFile !== undefined)
+          ? scope.captureConfiguration(source) : scope.capture();
+      }
+    }
+    if (key && !key.isCurrent() || deferred && !deferred.isCurrent()) held();
+    const observed = managementDigest({
+      binding: profile.accountBinding, providerId: profile.nativeOptions.providerId,
+      home: profile.environment.HOME, data: profile.environment.XDG_DATA_HOME,
+      key: key ? this.historicalDigest(key) : null, deferred: deferred?.descriptor.digest ?? null,
+    });
+    check();
+    if (key && !key.isCurrent() || deferred && !deferred.isCurrent()) held();
+    check();
+    return secretFingerprintsEqual(target.accountDigest, observed);
+  }
+
+  /** The result belongs only to this actual released legacy probe, never a fresh key capture. */
+  static retainedAccount(profile: OpenCodeManagementProfile, original: Readonly<StoredModelProbe>,
+    source: CapturedOpenCodeAccount): string {
+    if (source.key && source.fileProof) held();
+    if (source.key && (!(source.key instanceof CapturedKey) ||
+        source.key.#namespace !== namespace(profile, original.providerId))) held();
+    if (source.fileProof && (!source.configuration?.selectedFile ||
+        !AcceptedOpenCodeV2FileKey.matches(source.fileProof, source.configuration.selectedFile) ||
+        source.fileProof.encoded !== original.nativeFileKeyWitness)) held();
+    const expected = [original.readiness?.evidence.accountDigest, original.readinessScope?.accountDigest]
+      .filter((value): value is string => value !== undefined);
+    if (new Set(expected).size > 1 || !expected.length && !source.fileProof) held();
+    const observed = managementDigest({ binding: profile.accountBinding,
+      key: source.fileProof?.scopeDigest ?? (source.key ? this.historicalDigest(source.key) : null),
+      configuredKey: typeof source.configuredKey === 'string' ? source.configuredKey : null });
+    if (expected.length && !secretFingerprintsEqual(expected[0]!, observed)) held();
+    // Deferred native-file originals can contain only their accepted witness. Its scope is
+    // already retained; this branch never hashes an ordinary raw credential.
+    return expected[0] ?? observed;
+  }
+
+  static retainedFile(auth: CapturedOpenCodeV2Key,
+    input: Omit<Parameters<typeof DeferredOpenCodeV2FileKey.capture>[0], 'authDigest' | 'legacyAuthDigest'>,
+    assertOriginal: () => void): DeferredOpenCodeV2FileKey {
+    const source = DeferredOpenCodeV2FileKey.capture({ ...input,
+      authDigest: this.historicalDigest(auth),
+      legacyAuthDigest: () => this.historicalDigest(auth) });
+    return DeferredOpenCodeV2FileKey.forRetainedCheckpoint(source, assertOriginal);
+  }
+
   static accepts(value: unknown, profile: KeyProfile, providerId: string, owner: () => boolean): boolean {
     return value instanceof CapturedKey && #namespace in value &&
       value.#namespace === namespace(profile, providerId) && value.#configurationOwner === owner;
   }
 }
+
+/** Nominal captured values only; no raw credential material crosses this boundary. */
+export const capturedOpenCodeV2KeysEqual = (left: unknown, right: unknown): boolean =>
+  CapturedKey.sameMaterial(left, right);
+export const deriveCapturedOpenCodeV2Credential = (
+  key: CapturedOpenCodeV2Key, original: SecretFingerprintKdf | undefined, assertOriginal: () => void,
+): Promise<SecretFingerprint> => CapturedKey.derive(key, original, assertOriginal);
+
+/** Validated actual INITIAL originals only; never an authoring or fresh-admission API. */
+export const matchesRetainedOpenCodeInitialAccount = (options: RetainedInitialAccount): boolean =>
+  CapturedKey.matchesInitial(options);
+
+/** Full retained credential rows only; no legacy proof, key or digest is returned. */
+export const matchesRetainedOpenCodeV2LegacyAuth = (key: CapturedOpenCodeV2Key,
+  original: Readonly<StoredCredentialCommand>, assertOriginal: () => void): Promise<boolean> =>
+  CapturedKey.matchesLegacyAuth(key, original, assertOriginal);
 
 export const bindOpenCodeV2ConfigurationKey = (key: CapturedOpenCodeV2Key, owner: () => boolean) =>
   CapturedKey.bind(key, owner);
@@ -178,10 +392,11 @@ export class OpenCodeV2CredentialScope {
     if (value !== null && (!record(value) || value.type !== 'api' || !keyValue(value.key) ||
         Object.keys(value).some(key => key !== 'type' && key !== 'key'))) held();
     const key = value === null ? undefined : (value as { key: string }).key;
-    const selected = { ...primary, key, digest: managementDigest({
+    const material = {
       accountBinding: this.profile.accountBinding, providerId: this.providerId,
       namespace: [...this.roots], directories: primary.directories, value,
-    }) };
+    };
+    const selected = { ...primary, key, material };
     this.check();
     return selected;
   }
@@ -189,27 +404,44 @@ export class OpenCodeV2CredentialScope {
   capture(): CapturedOpenCodeV2Key {
     const original = this.selected();
     const isCurrent = () => {
-      try { return this.selected().digest === original.digest; }
+      try { return managementValuesEqual(this.selected().material, original.material); }
       catch { return false; }
     };
-    return new CapturedKey(namespace(this.profile, this.providerId), original.digest,
-      original.key !== undefined, isCurrent, () => original.key);
+    return new CapturedKey(namespace(this.profile, this.providerId),
+      original.key !== undefined, isCurrent, () => original.key, original.material);
   }
 
   /** Manual files are resolved by the same native owner later, never by this parent capture. */
   captureDeferredConfiguration(source: ReturnType<typeof captureOpenCodeConfigurationSource>,
-    modelId: string, cwd: string): DeferredOpenCodeV2FileKey | undefined {
+    modelId: string, cwd: string, preparedAuth?: PreparedOpenCodeV2Credential,
+    retained?: RetainedOpenCodeProbeOriginal): DeferredOpenCodeV2FileKey | undefined {
     if (!source.isCurrent()) held();
     const origin = source.selectedKeyOrigin(this.providerId);
     if (!origin || typeof origin.value !== 'string' || !origin.value.includes('{file:') ||
         isOpenCodeV2ManagedFileSpelling(origin.value, this.home)) return undefined;
     const auth = this.capture();
+    if (retained) {
+      if (!RetainedOpenCodeProbeOriginal.is(retained) || preparedAuth) held();
+      retained.assertScope(this.profile, this.providerId, modelId, cwd);
+      const home = process.platform === 'win32' ? this.profile.environment.USERPROFILE : this.home;
+      if (!home || !isAbsolute(home) || !source.isCurrent()) held();
+      return CapturedKey.retainedFile(auth, { sourceDigest: source.digest,
+        namespaceDigest: namespace(this.profile, this.providerId),
+        origin, providerId: this.providerId, modelId, cwd, home, environment: this.profile.environment,
+        isCurrent: auth.isCurrent }, () => retained.assertCurrent());
+    }
+    if (!preparedAuth) held();
+    preparedAuth.assertBinding(auth);
     const home = process.platform === 'win32' ? this.profile.environment.USERPROFILE : this.home;
     if (!home || !isAbsolute(home) || !source.isCurrent()) held();
     return DeferredOpenCodeV2FileKey.capture({ sourceDigest: source.digest,
-      namespaceDigest: namespace(this.profile, this.providerId), authDigest: auth.digest,
+      namespaceDigest: namespace(this.profile, this.providerId), authDigest: preparedAuth.digest,
       origin, providerId: this.providerId, modelId, cwd, home, environment: this.profile.environment,
-      isCurrent: auth.isCurrent });
+      legacyAuthDigest: () => CapturedKey.legacyFileAuthDigest(auth),
+      isCurrent: () => {
+        try { preparedAuth.assertBinding(auth); return auth.isCurrent(); }
+        catch { return false; }
+      } });
   }
 
   /** Exact selected config key, without publishing or replacing any auth.json entry. */
@@ -222,15 +454,12 @@ export class OpenCodeV2CredentialScope {
     const auth = this.capture();
     if (selected.apiKey !== undefined && auth.present && auth.readKey() === selected.apiKey) {
       if (!source.isCurrent()) held();
-      return auth; // Preserve the original historical matching-key digest exactly.
+      return auth; // Matching native and configured keys retain the same original raw capture.
     }
     const file = selected.apiKeyFile === undefined ? undefined : this.managedFile(origin, selected.apiKeyFile);
     const key = file?.key ?? selected.apiKey;
     if (!keyValue(key)) held();
     const { value: _rawValue, ...sourceOrigin } = origin;
-    const digest = managementDigest({ kind: 'selected-config-key-v1',
-      auth: auth.digest, configuration: source.digest, origin: sourceOrigin,
-      ...(file ? { file: file.digest } : {}), key });
     if (!source.isCurrent() || !auth.isCurrent()) held();
     const isCurrent = () => {
       try {
@@ -239,11 +468,12 @@ export class OpenCodeV2CredentialScope {
         // already fresh. Recheck it after the separate file read only.
         if (!file) return true;
         if (selected.apiKeyFile === undefined ||
-            this.managedFile(origin, selected.apiKeyFile).digest !== file.digest) return false;
+            !managementValuesEqual(this.managedFile(origin, selected.apiKeyFile).material, file.material)) return false;
         return auth.isCurrent();
       } catch { return false; }
     };
-    return new CapturedKey(namespace(this.profile, this.providerId), digest, true, isCurrent, () => key);
+    return CapturedKey.configured(auth, namespace(this.profile, this.providerId),
+      { configuration: source.digest, origin: sourceOrigin, ...(file ? { file: file.material } : {}), key }, isCurrent);
   }
 
   private managedFile(origin: OpenCodeConfigurationKeyOrigin, reference: string) {
@@ -303,8 +533,7 @@ export class OpenCodeV2CredentialScope {
       const data = bytes.subarray(0, length), key = new TextDecoder('utf-8', { fatal: true }).decode(data).trim();
       if (!keyValue(key)) held();
       this.check();
-      return { key, digest: managementDigest({ identity: original.identity,
-        bytes: createHash('sha256').update(data).digest('hex') }) };
+      return { key, material: { identity: original.identity, bytes: data.toString('hex') } };
     } catch { return held(); }
     finally { if (fd !== undefined) closeSync(fd); }
   }
@@ -321,18 +550,21 @@ export class OpenCodeV2CredentialScope {
     return ids;
   }
 
-  /** A different key requires the Host's own confirmed rejected publication digest. */
-  prepare(key: string, replaceAuthDigest?: string): { before: CapturedOpenCodeV2Key; publish(): CapturedOpenCodeV2Key } {
+  /** A different key requires the Host's own verified rejected-publication capture. */
+  prepare(key: string, replaceAuth?: CapturedOpenCodeV2Key): { before: CapturedOpenCodeV2Key; publish(): CapturedOpenCodeV2Key } {
     if (!keyValue(key)) throw new ManagementCommandError('invalid');
     const before = this.capture(), previous = before.readKey();
-    if (previous !== undefined && previous !== key && before.digest !== replaceAuthDigest) held();
+    if (previous !== undefined && previous !== key) {
+      if (!CapturedKey.sameMaterial(before, replaceAuth)) held();
+      replaceAuth!.readKey();
+    }
     let attempted = false;
     return {
       before,
       publish: () => {
         if (attempted || !before.isCurrent()) held();
         attempted = true;
-        if (previous !== key) this.write(key, before.digest);
+        if (previous !== key) this.write(key, before);
         const after = this.capture();
         if (after.readKey() !== key) held();
         return after;
@@ -344,12 +576,13 @@ export class OpenCodeV2CredentialScope {
   rollbackPublished(key: string, published: CapturedOpenCodeV2Key, before: CapturedOpenCodeV2Key): void {
     if (before.present) return;
     if (!published.isCurrent() || published.readKey() !== key) held();
-    this.write(undefined, published.digest);
+    this.write(undefined, published);
   }
 
-  private write(key: string | undefined, expected: string): void {
+  private write(key: string | undefined, expected: CapturedOpenCodeV2Key): void {
     let selected = this.selected();
-    if (selected.digest !== expected) held();
+    if (!expected.isCurrent() || !CapturedKey.sameSelection(expected,
+        namespace(this.profile, this.providerId), selected.material)) held();
     const directory = join(this.dataRoot, 'opencode');
     if (!selected.directories.length) {
       mkdirSync(directory, { mode: 0o700 });
@@ -370,7 +603,8 @@ export class OpenCodeV2CredentialScope {
       const latest = this.selected();
       // Compare immediately before publication under the Host writer lease. This is not a
       // cross-process CAS against an external CLI that does not participate in that lease.
-      if (latest.digest !== selected.digest || !managementValuesEqual(latest.store, selected.store)) held();
+      if (!managementValuesEqual(latest.material, selected.material) ||
+          !managementValuesEqual(latest.store, selected.store)) held();
       renameSync(temporary, path);
       if (process.platform !== 'win32') {
         fd = openSync(directory, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -382,5 +616,67 @@ export class OpenCodeV2CredentialScope {
       try { unlinkSync(temporary); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') held(); }
     }
+  }
+}
+
+/** An actual released markerless probe. This capability is accepted only by readonly inspection. */
+export class RetainedOpenCodeProbeOriginal {
+  readonly #profile: OpenCodeManagementProfile;
+  readonly #original: Readonly<StoredModelProbe>;
+  readonly #current: () => void;
+  #lost = false;
+
+  private constructor(profile: OpenCodeManagementProfile, original: Readonly<StoredModelProbe>,
+    current: () => void) {
+    this.#profile = structuredClone(profile);
+    this.#original = structuredClone(original);
+    this.#current = current;
+    Object.freeze(this);
+  }
+
+  static capture(profile: OpenCodeManagementProfile, original: Readonly<StoredModelProbe>,
+    readOriginal: () => Readonly<StoredModelProbe>, isCurrent: () => boolean): RetainedOpenCodeProbeOriginal {
+    const saved = storedModelProbeSchema.parse(original), captured = structuredClone(profile);
+    if (saved.selectionFingerprintKdf !== undefined || saved.phase !== 'completed' ||
+        !saved.ok || saved.resourceHeld || saved.readinessRetired || !saved.context ||
+        saved.profileId !== profile.profileId || saved.configRevision !== profile.configRevision) held();
+    const current = () => {
+      if (!isCurrent() || !managementValuesEqual(saved, original) ||
+          !managementValuesEqual(saved, readOriginal()) || !managementValuesEqual(captured, profile)) held();
+    };
+    current();
+    const result = new RetainedOpenCodeProbeOriginal(captured, saved, current);
+    result.assertCurrent();
+    return result;
+  }
+
+  static is(value: unknown): value is RetainedOpenCodeProbeOriginal {
+    return value instanceof RetainedOpenCodeProbeOriginal && #original in value;
+  }
+
+  assertCurrent(): void {
+    if (this.#lost) held();
+    try { this.#current(); } catch (error) { this.#lost = true; throw error; }
+  }
+
+  /** Pure join after the caller's original source/account observation, without another file read. */
+  assertIdentity(profile: OpenCodeManagementProfile, original: Readonly<StoredModelProbe>): void {
+    if (this.#lost || !managementValuesEqual(profile, this.#profile) || !managementValuesEqual(original, this.#original)) held();
+  }
+
+  assertScope(profile: KeyProfile, providerId: string, modelId: string, cwd: string): void {
+    if (this.#lost || this.#profile.nativeGeneration !== 'v2' || providerId !== this.#original.providerId ||
+        modelId !== this.#original.modelId || cwd !== this.#profile.cwd ||
+        profile.accountBinding !== this.#profile.accountBinding ||
+        !managementValuesEqual(profile.environment, this.#profile.environment)) held();
+  }
+
+  accountDigest(source: CapturedOpenCodeAccount): string {
+    if (this.#lost) held();
+    const modelId = this.#profile.nativeGeneration === 'v2' ? this.#original.modelId
+      : this.#original.modelId.startsWith(this.#original.providerId + '/')
+        ? this.#original.modelId.slice(this.#original.providerId.length + 1) : this.#original.modelId;
+    if (source.selection.providerId !== this.#original.providerId || source.selection.modelId !== modelId) held();
+    return CapturedKey.retainedAccount(this.#profile, this.#original, source);
   }
 }

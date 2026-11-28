@@ -6,6 +6,9 @@ import {
   captureWindowsLauncher,
   encodeLaunch,
   matchesCapturedWindowsLauncher,
+  PreparedRuntimeSourceSeeds,
+  prepareRetainedRuntimeSourceSelection,
+  prepareRuntimeSourcePublicationSelection,
   readPreparedRuntimeSourcePublication,
   readRetainedRuntimeSourceSelections,
   readRuntimeSourceConfigurationVersion,
@@ -103,19 +106,19 @@ export function prepareMainWindowsRuntimeSource(
 ): () => void {
   return (owners.get(owner) ?? unavailable()).prepare(grant, input, current);
 }
-export function prepareMainWindowsRuntimeSourceRecovery(
+export async function prepareMainWindowsRuntimeSourceRecovery(
   owner: RetainedWindowsCustody,
   grant: RuntimeSourceGrant,
   current: () => boolean
-): () => void {
+): Promise<() => void> {
   return (owners.get(owner) ?? unavailable()).prepareRecovery(grant, current);
 }
-export function prepareMainWindowsRuntimeConfiguration(
+export async function prepareMainWindowsRuntimeConfiguration(
   owner: RetainedWindowsCustody,
   grant: RuntimeSourceGrant,
   input: RuntimeConfigurationRefreshIntent,
   current: () => boolean
-): () => void {
+): Promise<() => void> {
   return (owners.get(owner) ?? unavailable()).prepareConfiguration(grant, input, current);
 }
 
@@ -125,6 +128,7 @@ export class CapturedWindowsRuntimeSources {
   private readonly grants: readonly RuntimeSourceGrant[];
   private readonly profiles: readonly SelectedWindowsProcessProfile[];
   private readonly pending = new Map<string, PendingSource>();
+  private readonly sourceProofs = new PreparedRuntimeSourceSeeds();
   private readonly recipes = new Map<
     string,
     { profile: SelectedWindowsProcessProfile; launcher: CapturedWindowsLauncher }
@@ -184,26 +188,35 @@ export class CapturedWindowsRuntimeSources {
     );
   }
 
-  prepareRecovery(rawGrant: RuntimeSourceGrant, current: () => boolean): () => void {
+  async prepareRecovery(rawGrant: RuntimeSourceGrant, current: () => boolean): Promise<() => void> {
     const grant = this.originalGrant(rawGrant);
-    const original = readPreparedRuntimeSourcePublication(this.context, grant, () => {
+    const assertCurrent = () => {
       this.assertOriginal();
       if (!current()) unavailable();
-    });
+    };
+    await prepareRuntimeSourcePublicationSelection(this.context, grant, {}, this.sourceProofs,
+      this.assertOriginal, assertCurrent);
+    assertCurrent();
+    const original = readPreparedRuntimeSourcePublication(this.context, grant, assertCurrent, this.sourceProofs);
     return original ? this.prepare(original.grant, original, current) : () => {};
   }
 
-  prepareConfiguration(
+  async prepareConfiguration(
     rawGrant: RuntimeSourceGrant,
     rawInput: RuntimeConfigurationRefreshIntent,
     current: () => boolean
-  ): () => void {
+  ): Promise<() => void> {
     const grant = this.originalGrant(rawGrant);
     const input = refreshRuntimeConfigurationSchema.parse(structuredClone({ ...rawInput, grant }));
-    const original = readRuntimeSourceConfigurationVersion(this.context, grant, input, () => {
+    const assertCurrent = () => {
       this.assertOriginal();
       if (!current()) unavailable();
-    });
+    };
+    const initial = await prepareRuntimeSourcePublicationSelection(this.context, grant, input,
+      this.sourceProofs, this.assertOriginal, assertCurrent);
+    assertCurrent();
+    const original = readRuntimeSourceConfigurationVersion(this.context, grant, input, assertCurrent,
+      this.sourceProofs, initial);
     return original ? this.prepare(original.grant, original, current) : () => {};
   }
 
@@ -280,6 +293,16 @@ export class CapturedWindowsRuntimeSources {
     };
   }
 
+  /** Existing async native verification prepares only this original before synchronous admission. */
+  async prepareSelection(admission: WindowsLaunchAdmission): Promise<void> {
+    this.assertOriginal();
+    if (admission.runtimeSourceOrigin === undefined) return;
+    const origin = runtimeSourceProcessOriginSchema.parse(structuredClone(admission.runtimeSourceOrigin));
+    await prepareRetainedRuntimeSourceSelection(this.context, this.grants, origin,
+      this.sourceProofs, this.assertOriginal);
+    this.assertOriginal();
+  }
+
   select(
     spec: ResolvedLaunchSpec,
     sha256: string,
@@ -294,8 +317,10 @@ export class CapturedWindowsRuntimeSources {
         : runtimeSourceProcessOriginSchema.parse(structuredClone(admission.runtimeSourceOrigin));
     const history = readRetainedRuntimeSourceSelections(
       this.context,
-      this.grants,
-      this.assertOriginal
+      origin ? this.grants : [],
+      this.assertOriginal,
+      this.sourceProofs,
+      origin
     );
     for (const selected of history) {
       const { record, seed } = selected;
@@ -339,7 +364,9 @@ export class CapturedWindowsRuntimeSources {
             const fresh = readRetainedRuntimeSourceSelections(
               this.context,
               this.grants,
-              this.assertOriginal
+              this.assertOriginal,
+              this.sourceProofs,
+              origin
             );
             if (
               !fresh.some(

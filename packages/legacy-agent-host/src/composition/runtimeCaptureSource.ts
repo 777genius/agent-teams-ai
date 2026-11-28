@@ -19,8 +19,11 @@ import { captureClaudeSettingSources } from './claudeSettingSources.js';
 import { captureRuntimeMcp } from './captureRuntimeMcp.js';
 import { captureRuntimeExtraArgs } from './runtimeExtraArgs.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
-import { resolveCapturedRuntimeRecipe, resolveRuntimeRecipe, runtimeProviderId } from './runtimeRecipe.js';
+import { resolveCapturedRuntimeRecipe, resolveRuntimeRecipe, runtimeRecipeSelection, runtimeProviderId } from './runtimeRecipe.js';
 import { runtimeSourceReferenceSchema } from './runtimeSourceContracts.js';
+import { assertRuntimeTemplateIdentity, captureRuntimeTemplateIdentity,
+  runtimeTemplateIdentitySchema } from './runtimeTemplateIdentity.js';
+import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
 import { RuntimeSourceUnavailable } from './runtimeSourceGrantAuthority.js';
 import type { RuntimeRecipeSources, RuntimeSourceTeamScope } from './runtimeSourceContracts.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
@@ -40,6 +43,7 @@ export const runtimeCaptureSourceSchema = z
     commandId: id,
     rosterCommandId: id,
     configurationRevision: hash,
+    templateIdentity: runtimeTemplateIdentitySchema.optional(),
     mcpCaptureVersion: z.literal(1).optional(),
     mcpRecipeReferences: capturedRuntimeMcpReferencesSchema.optional(),
     recipeSources: z.array(runtimeSourceReferenceSchema.extend({ memberId: id }).strict()).min(1).max(256).optional(),
@@ -64,6 +68,11 @@ export const runtimeCaptureSourceSchema = z
   })
   .strict();
 export type RuntimeCaptureSource = z.infer<typeof runtimeCaptureSourceSchema>;
+
+const runtimeCaptureMaterialSchema = runtimeCaptureSourceSchema.extend({
+  members: z.array(runtimeCaptureSourceSchema.shape.members.element.omit({ recipeDigest: true })).min(1).max(256),
+});
+export type RuntimeCaptureMaterial = z.infer<typeof runtimeCaptureMaterialSchema>;
 
 /** Logical member names compare a Create preflight with its later registry-assigned member IDs. */
 export function runtimeCaptureSourceSelections(source: RuntimeCaptureSource) {
@@ -102,6 +111,7 @@ function recipes(
   source: {
     savedSettings: RuntimeCaptureSource['savedSettings'];
     commandId?: string;
+    templateIdentity?: RuntimeCaptureSource['templateIdentity'];
     mcpCaptureVersion?: 1 | undefined;
     mcpRecipeReferences?: RuntimeCaptureSource['mcpRecipeReferences'];
     recipeSources?: RuntimeCaptureSource['recipeSources'];
@@ -113,8 +123,10 @@ function recipes(
   },
   teamName?: string,
   selection?: { sources: RuntimeRecipeSources; scope: RuntimeSourceTeamScope },
-  restoring = false
+  restoring = false,
+  templates?: RuntimeRecipeTemplateIdentity
 ): RuntimeMemberProfile[] {
+  assertRuntimeTemplateIdentity(source.templateIdentity, templates);
   if (
     source.savedSettings.runtimeSelectionVersion === 1 &&
     source.savedSettings.providerId === undefined
@@ -133,7 +145,7 @@ function recipes(
       runtimeCaptureCwd({ savedSettings: source.savedSettings }, member));
   }
   const resolvePrivate = (memberId: string, providerId?: TeamMemberSettings['providerId']) =>
-    resolveRuntimeRecipe(profile.runtime, teamId, memberId, providerId, restoring);
+    resolveRuntimeRecipe(profile.runtime, teamId, memberId, providerId, restoring, templates);
   const leadRecipe = resolvePrivate(lead.memberId,
     source.savedSettings.providerId ?? lead.settings.providerId);
   const leadProvider = runtimeProviderId(leadRecipe);
@@ -187,6 +199,93 @@ function recipes(
     : selected;
 }
 
+/** Resolve all recipe choices before asking the Host for an otherwise unused template proof. */
+export function runtimeCaptureUsesTemplates(profile: TeamHostProfile, teamId: string, source: {
+  savedSettings?: RuntimeCaptureSource['savedSettings'] | undefined;
+  members: readonly Pick<RuntimeCaptureSource['members'][number], 'memberId' | 'role' | 'settings'>[];
+}): boolean {
+  if (!source.savedSettings) refuse('saved-configuration-unavailable');
+  if (!isAbsolute(source.savedSettings.cwd)) refuse('workspace-invalid');
+  if (source.savedSettings.runtimeSelectionVersion === 1 && source.savedSettings.providerId === undefined)
+    refuse('runtime-selection-required');
+  const leads = source.members.filter(member => member.role === 'lead');
+  if (leads.length !== 1) refuse('capture-lead');
+  const lead = leads[0]!;
+  const selected = runtimeRecipeSelection(profile.runtime, teamId, lead.memberId,
+    source.savedSettings.providerId ?? lead.settings.providerId);
+  let needed = selected.usesTemplate;
+  for (const member of source.members) if (member !== lead) {
+    const choice = runtimeRecipeSelection(profile.runtime, teamId, member.memberId,
+      member.settings.providerId ?? selected.providerId);
+    needed = choice.usesTemplate || needed;
+  }
+  return needed;
+}
+
+/** Capture complete raw recipes without first making credential-bearing recipe fingerprints. */
+export function captureRuntimeSourceMaterial(
+  profile: TeamHostProfile,
+  team: Pick<HostedTeam, 'definition'>,
+  commandId: string,
+  rosterCommandId: string,
+  roster: TeamRosterConfiguration,
+  context: {
+    worktrees?: RuntimeCaptureSource['worktrees'];
+    deferMcp?: true;
+    mcpRecipeReferences?: RuntimeCaptureSource['mcpRecipeReferences'];
+    worktreeIntentDigest?: string;
+    worktreeBindings?: RuntimeCaptureSource['worktreeBindings'];
+    sources?: RuntimeRecipeSources;
+    templates?: RuntimeRecipeTemplateIdentity | undefined;
+    /** Even an empty array means keep the already captured seed selection. */
+    sourceReferences?: NonNullable<RuntimeCaptureSource['recipeSources']>;
+  } = {}
+) {
+  if (!roster.savedSettings) refuse('saved-configuration-unavailable');
+  if (!isAbsolute(roster.savedSettings.cwd)) refuse('workspace-invalid');
+  const templates = runtimeCaptureUsesTemplates(profile, team.definition.binding.teamId, roster)
+    ? context.templates : undefined;
+  const sourceReferences = context.sourceReferences ??
+    captureRuntimeRecipeSources(profile, team, roster, context.sources, templates);
+  const selectedRecipes = recipes(
+    profile,
+    team.definition.binding.teamId,
+    {
+      commandId,
+      savedSettings: roster.savedSettings,
+      ...(!context.deferMcp ? { mcpCaptureVersion: 1 as const } : {}),
+      ...(context.worktrees ? { worktrees: context.worktrees } : {}),
+      ...(context.mcpRecipeReferences ? { mcpRecipeReferences: context.mcpRecipeReferences } : {}),
+      ...(sourceReferences.length ? { recipeSources: sourceReferences } : {}),
+      members: roster.members,
+    },
+    team.definition.binding.teamName,
+    context.sources ? { sources: context.sources, scope: team.definition.scope } : undefined,
+    false, templates
+  );
+  const templateIdentity = captureRuntimeTemplateIdentity(templates);
+  const source = runtimeCaptureMaterialSchema.parse({
+    commandId,
+    rosterCommandId,
+    configurationRevision: roster.revision,
+    ...(templateIdentity ? { templateIdentity } : {}),
+    ...(!context.deferMcp ? { mcpCaptureVersion: 1 as const } : {}),
+    ...(context.mcpRecipeReferences ? { mcpRecipeReferences: context.mcpRecipeReferences } : {}),
+    ...(sourceReferences.length ? { recipeSources: sourceReferences } : {}),
+    savedSettings: roster.savedSettings,
+    members: roster.members.map(member => ({
+      memberId: member.memberId,
+      name: member.name,
+      role: member.role,
+      settings: member.settings,
+    })),
+    ...(context.worktrees ? { worktrees: context.worktrees } : {}),
+    ...(context.worktreeIntentDigest ? { worktreeIntentDigest: context.worktreeIntentDigest } : {}),
+    ...(context.worktreeBindings ? { worktreeBindings: context.worktreeBindings } : {}),
+  });
+  return { source, recipes: selectedRecipes };
+}
+
 /** Caller choices are persisted before deriving any native identities. No process is started here. */
 export function captureRuntimeSource(
   profile: TeamHostProfile,
@@ -201,48 +300,18 @@ export function captureRuntimeSource(
     worktreeIntentDigest?: string;
     worktreeBindings?: RuntimeCaptureSource['worktreeBindings'];
     sources?: RuntimeRecipeSources;
+    templates?: RuntimeRecipeTemplateIdentity | undefined;
     /** Even an empty array means keep the already captured seed selection. */
     sourceReferences?: NonNullable<RuntimeCaptureSource['recipeSources']>;
   } = {}
 ): RuntimeCaptureSource {
-  if (!roster.savedSettings) refuse('saved-configuration-unavailable');
-  if (!isAbsolute(roster.savedSettings.cwd)) refuse('workspace-invalid');
-  const sourceReferences = context.sourceReferences ??
-    captureRuntimeRecipeSources(profile, team, roster, context.sources);
-  const selectedRecipes = recipes(
-    profile,
-    team.definition.binding.teamId,
-    {
-      commandId,
-      savedSettings: roster.savedSettings,
-      ...(!context.deferMcp ? { mcpCaptureVersion: 1 as const } : {}),
-      ...(context.worktrees ? { worktrees: context.worktrees } : {}),
-      ...(context.mcpRecipeReferences ? { mcpRecipeReferences: context.mcpRecipeReferences } : {}),
-      ...(sourceReferences.length ? { recipeSources: sourceReferences } : {}),
-      members: roster.members,
-    },
-    team.definition.binding.teamName,
-    context.sources ? { sources: context.sources, scope: team.definition.scope } : undefined
-  );
-  return runtimeCaptureSourceSchema.parse({
-    commandId,
-    rosterCommandId,
-    configurationRevision: roster.revision,
-    ...(!context.deferMcp ? { mcpCaptureVersion: 1 as const } : {}),
-    ...(context.mcpRecipeReferences ? { mcpRecipeReferences: context.mcpRecipeReferences } : {}),
-    ...(sourceReferences.length ? { recipeSources: sourceReferences } : {}),
-    savedSettings: roster.savedSettings,
-    members: roster.members.map((member, index) => ({
-      memberId: member.memberId,
-      name: member.name,
-      role: member.role,
-      settings: member.settings,
-      recipeDigest: runtimeDigest(selectedRecipes[index]!),
+  const captured = captureRuntimeSourceMaterial(profile, team, commandId, rosterCommandId, roster, context);
+  return {
+    ...captured.source,
+    members: captured.source.members.map((member, index) => ({
+      ...member, recipeDigest: runtimeDigest(captured.recipes[index]!),
     })),
-    ...(context.worktrees ? { worktrees: context.worktrees } : {}),
-    ...(context.worktreeIntentDigest ? { worktreeIntentDigest: context.worktreeIntentDigest } : {}),
-    ...(context.worktreeBindings ? { worktreeBindings: context.worktreeBindings } : {}),
-  });
+  };
 }
 
 /** Private recipes supply executable/account/env/defaults; application data cannot select them. */
@@ -251,7 +320,8 @@ export function compileRuntimeCapture(
   team: Pick<HostedTeam, 'definition'>,
   raw: RuntimeCaptureSource,
   mode: 'launch' | 'model-preflight' | 'restore' = 'launch',
-  sources?: RuntimeRecipeSources
+  sources?: RuntimeRecipeSources,
+  templates?: RuntimeRecipeTemplateIdentity
 ) {
   const source = runtimeCaptureSourceSchema.parse(raw);
   if (Buffer.byteLength(JSON.stringify(source)) > 512 * 1024) refuse('capture-budget');
@@ -269,7 +339,7 @@ export function compileRuntimeCapture(
       source,
       team.definition.binding.teamName,
       sources ? { sources, scope: team.definition.scope } : undefined,
-      mode === 'restore'
+      mode === 'restore', templates
     );
   } catch (error) {
     if (error instanceof TeamLaunchError)
@@ -493,9 +563,10 @@ export function runtimeCaptureRecipeCandidates(
   profile: TeamHostProfile,
   teamId: string,
   source: RuntimeCaptureSource,
-  selection?: { sources: RuntimeRecipeSources; scope: RuntimeSourceTeamScope }
+  selection?: { sources: RuntimeRecipeSources; scope: RuntimeSourceTeamScope },
+  templates?: RuntimeRecipeTemplateIdentity
 ): RuntimeMemberProfile[] {
-  const selected = runtimeCaptureBaseRecipes(profile, teamId, source, selection);
+  const selected = runtimeCaptureBaseRecipes(profile, teamId, source, selection, templates);
   return source.mcpCaptureVersion === 1
     ? captureRuntimeMcp({
         recipes: selected,
@@ -519,14 +590,16 @@ export function runtimeCaptureBaseRecipes(
   profile: TeamHostProfile,
   teamId: string,
   source: RuntimeCaptureSource,
-  selection?: { sources: RuntimeRecipeSources; scope: RuntimeSourceTeamScope }
+  selection?: { sources: RuntimeRecipeSources; scope: RuntimeSourceTeamScope },
+  templates?: RuntimeRecipeTemplateIdentity
 ): RuntimeMemberProfile[] {
   return recipes(profile, teamId, {
     savedSettings: source.savedSettings,
     members: source.members,
+    ...(source.templateIdentity ? { templateIdentity: source.templateIdentity } : {}),
     ...(source.recipeSources ? { recipeSources: source.recipeSources } : {}),
     ...(source.worktrees ? { worktrees: source.worktrees } : {}),
-  }, undefined, selection).map((recipe, index) => ({
+  }, undefined, selection, false, templates).map((recipe, index) => ({
     ...recipe,
     cwd: runtimeCaptureCwd(source, source.members[index]!),
   }));
@@ -534,12 +607,13 @@ export function runtimeCaptureBaseRecipes(
 
 /** Reads only current source pointers; callers pin this result before any asynchronous preparation. */
 export function captureRuntimeRecipeSources(profile: TeamHostProfile, team: Pick<HostedTeam, 'definition'>,
-  roster: Pick<TeamRosterConfiguration, 'savedSettings' | 'members'>, sources?: RuntimeRecipeSources
+  roster: Pick<TeamRosterConfiguration, 'savedSettings' | 'members'>, sources?: RuntimeRecipeSources,
+  templates?: RuntimeRecipeTemplateIdentity
 ): NonNullable<RuntimeCaptureSource['recipeSources']> {
   if (!sources) return [];
   if (!roster.savedSettings) refuse('saved-configuration-unavailable');
   const source = { savedSettings: roster.savedSettings, members: roster.members };
-  const selected = recipes(profile, team.definition.binding.teamId, source);
+  const selected = recipes(profile, team.definition.binding.teamId, source, undefined, undefined, false, templates);
   return selected.flatMap((recipe, index) => {
     const reference = sources.currentForRecipe(team.definition.scope,
       runtimeCaptureCwd(source, source.members[index]!), recipe);

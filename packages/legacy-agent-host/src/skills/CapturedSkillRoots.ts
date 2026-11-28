@@ -7,6 +7,7 @@ import { skillDigest } from './skillPolicy.js';
 import type {
   CapturedExtensionRoots,
   CapturedSkillRootKind,
+  ExtensionManagementIdentity,
 } from '../management/captureExtensionRoots.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 
@@ -21,9 +22,10 @@ export function captureSkillRoots(
     scope: 'user' | 'project';
     rootKind: CapturedSkillRootKind;
   },
-  assertOwner: () => void
+  assertOwner: () => void,
+  identity: ExtensionManagementIdentity
 ): CapturedSkillRoots {
-  const base = captureExtensionRoots(profile, { ...selection, panel: 'skills' }, assertOwner);
+  const base = captureExtensionRoots(profile, { ...selection, panel: 'skills' }, assertOwner, identity);
   const anchor =
     selection.scope === 'project'
       ? profile.cwd

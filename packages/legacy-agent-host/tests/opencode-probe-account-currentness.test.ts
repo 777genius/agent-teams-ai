@@ -10,10 +10,11 @@ import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenC
 import { captureOpenCodeProbeAccount } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import type { TestContext } from 'node:test';
+import { prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
 
 const providerId = 'TEST-provider', modelId = 'TEST-model';
 
-function fixture(t: TestContext, configured: boolean, sourcesPresent = true) {
+async function fixture(t: TestContext, configured: boolean, sourcesPresent = true) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-probe-account-currentness-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, 'home'), data = join(root, 'data'), cwd = join(root, 'workspace'), xdg = join(root, 'config');
@@ -43,7 +44,10 @@ function fixture(t: TestContext, configured: boolean, sourcesPresent = true) {
   };
   profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
   let current = true, ownerReads = 0;
-  const account = captureOpenCodeProbeAccount(profile, { providerId, modelId }, () => { ownerReads++; return current; });
+  // Lifetime proof guards and the measured canonical source bracket are separate callbacks.
+  const prepared = await prepareOpenCodeTestAccount(profile, { providerId, modelId }, () => current);
+  const account = captureOpenCodeProbeAccount(profile, { providerId, modelId }, () => { ownerReads++; return current; },
+    undefined, undefined, undefined, prepared.account);
   assert.ok(account);
   return { root, config, configPath, authPath, profile, account, revoke: () => { current = false; },
     ownerReads: () => ownerReads, resetOwnerReads: () => { ownerReads = 0; } };
@@ -62,8 +66,8 @@ function observeReads(t: TestContext, configPath: string, authPath: string) {
   return reads;
 }
 
-test('V2 account currentness observes an already-bound configuration key once per fresh call', t => {
-  const f = fixture(t, true);
+test('V2 account currentness observes an already-bound configuration key once per fresh call', async t => {
+  const f = await fixture(t, true);
   const configuration = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true);
   assert.ok(configuration.key);
   assert.equal(configuration.key.isCurrent, configuration.isCurrent,
@@ -76,8 +80,8 @@ test('V2 account currentness observes an already-bound configuration key once pe
   }
 });
 
-test('V2 account currentness separately observes the fallback auth key and its source fences', t => {
-  const f = fixture(t, false);
+test('V2 account currentness separately observes the fallback auth key and its source fences', async t => {
+  const f = await fixture(t, false);
   const configuration = captureOpenCodeV2Configuration(f.profile, { providerId, modelId }, () => true);
   assert.equal(configuration.key, undefined);
   const reads = observeReads(t, f.configPath, f.authPath);
@@ -90,8 +94,8 @@ test('V2 account currentness separately observes the fallback auth key and its s
   assert.equal(f.account.isCurrent(), false, 'fallback auth cannot borrow configuration freshness');
 });
 
-test('V2 baseline configuration with absent source files and auth keeps both fresh source-owner fences', t => {
-  const f = fixture(t, false, false);
+test('V2 baseline configuration with absent source files and auth keeps both fresh source-owner fences', async t => {
+  const f = await fixture(t, false, false);
   const reference = f.profile.embedded!.configurationSource!;
   assert.equal(reference.files.length, 6);
   assert.ok(reference.files.every(file => !fs.existsSync(file.path)));
@@ -111,8 +115,8 @@ test('V2 baseline configuration with absent source files and auth keeps both fre
 });
 
 for (const mutation of ['owner', 'configuration'] as const) {
-  test(`V2 fallback account rejects ${mutation} revocation during the original auth read`, t => {
-    const f = fixture(t, false);
+  test(`V2 fallback account rejects ${mutation} revocation during the original auth read`, async t => {
+    const f = await fixture(t, false);
     const originalOpen = fs.openSync, originalRead = fs.readSync;
     let authFd: number | undefined, mutations = 0;
     const opening = t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
@@ -142,8 +146,8 @@ for (const mutation of ['owner', 'configuration'] as const) {
 
 for (const configured of [true, false]) {
   for (const mutation of ['owner', 'auth', 'configuration'] as const) {
-    test(`V2 ${configured ? 'configured' : 'fallback'} account reobserves ${mutation} revocation on the next call`, t => {
-      const f = fixture(t, configured);
+    test(`V2 ${configured ? 'configured' : 'fallback'} account reobserves ${mutation} revocation on the next call`, async t => {
+      const f = await fixture(t, configured);
       assert.equal(f.account.isCurrent(), true);
       if (mutation === 'owner') f.revoke();
       else if (mutation === 'auth') {

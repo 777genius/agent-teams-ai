@@ -52,6 +52,7 @@ import { teamModelProbeProfile } from '../../../packages/legacy-agent-host/src/c
 import { openCodeManagementProfileSchema } from '../../../packages/legacy-agent-host/src/management/profile';
 import { opencodeV2ModelProbeProfile } from '../../../packages/legacy-agent-host/tests/fixtures/opencode-v2-model-probe-profile';
 import { decodeClaudeCloseDiagnostics } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
+import { captureMainProbeFingerprintIdentity, prepareMainOpenCodeProbeAccount } from './fixtures/preparedOpenCodeModelProbe';
 
 import type { OpenCodeV2EmbeddedServerOptions } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedServer';
 import type { OpenCodeProbeCloseDiagnostic, OpenCodeProbeDiagnostic } from '../../../src/features/agent-backend/main/infrastructure/decodeClaudeCloseDiagnostics';
@@ -245,8 +246,10 @@ async function fixture(mode: 'http' | 'custody' | 'stop-unknown' | 'final-cut' |
     limits: { queuedInputs: 1, inputBytes: 4096, outputBytes: 8192, outputEvents: 128,
       pendingInteractions: 1, timeoutMs: 30000 },
   });
+  const fingerprintIdentity = captureMainProbeFingerprintIdentity(root);
   const management = openCodeManagementProfileSchema.parse({
-    ...teamModelProbeProfile(profile), timeoutMs: 30000, modelProbeTimeoutMs: 30000,
+    ...await teamModelProbeProfile(profile, fingerprintIdentity, () => fingerprintIdentity.assertCurrent()),
+    timeoutMs: 30000, modelProbeTimeoutMs: 30000,
   });
   const identity = { executablePath: management.executable.path, executableSha256: management.executable.sha256,
     pid, startIdentity, version: '2.1.4' as const };
@@ -294,10 +297,12 @@ async function fixture(mode: 'http' | 'custody' | 'stop-unknown' | 'final-cut' |
   };
   const observeDriver = (value: unknown) => { if (++driverFailureCount <= 2) driverFailures.push(value); };
   if (mode === 'final-cut') { cutDiagnostic.subscribe(observeCut); driverDiagnostic.subscribe(observeDriver); }
-  const probe = createOpenCodeV2ModelProbe(management, {
+  const probeInput = {
     commandId: 'TEST-original-probe', profileId: management.profileId, configRevision: management.configRevision,
     providerId: 'TEST-provider', modelId: 'TEST-model',
-  }, isCurrent);
+  };
+  const prepared = await prepareMainOpenCodeProbeAccount(management, probeInput, fingerprintIdentity, isCurrent);
+  const probe = createOpenCodeV2ModelProbe(management, probeInput, isCurrent, prepared);
   return {
     observations,
     probe, parent, disconnected: disconnected.promise, custodyReturned: custodyReturned.promise,
@@ -653,8 +658,10 @@ test.each(['complete', 'custody', 'mismatch', 'http'] as const)(
     const originalCredential = sessionCredential.captureOpenCodeV2SessionCredential;
     for (const sink of ['absent', 'healthy', 'throws'] as const) {
       const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-catalog-admission-')));
-      const management = openCodeManagementProfileSchema.parse(
-        teamModelProbeProfile(runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root))));
+      const fingerprintIdentity = captureMainProbeFingerprintIdentity(root);
+      const management = openCodeManagementProfileSchema.parse(await teamModelProbeProfile(
+        runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root)),
+        fingerprintIdentity, () => fingerprintIdentity.assertCurrent()));
       const controller = new AbortController(), failure = new Error('TEST original catalog failure');
       const records: OpenCodeProbeDiagnostic[] = [], routes: string[] = [];
       const windowStarts = new Map<string, number>(), originalCalls = new Map<string, number>();
@@ -701,9 +708,11 @@ test.each(['complete', 'custody', 'mismatch', 'http'] as const)(
               : { location, data: { providerID: 'TEST-provider', id: 'TEST-model' } };
         return new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
       });
-      const probe = createOpenCodeV2ModelProbe(management, { commandId: 'TEST-catalog', profileId: management.profileId,
-        configRevision: management.configRevision, providerId: 'TEST-provider', modelId: 'TEST-model' },
-      () => { guards++; return true; }, { readiness: { observeProvider: () => { throw failure; } } });
+      const probeInput = { commandId: 'TEST-catalog', profileId: management.profileId,
+        configRevision: management.configRevision, providerId: 'TEST-provider', modelId: 'TEST-model' };
+      const prepared = await prepareMainOpenCodeProbeAccount(management, probeInput, fingerprintIdentity);
+      const probe = createOpenCodeV2ModelProbe(management, probeInput,
+        () => { guards++; return true; }, { ...prepared, readiness: { observeProvider: () => { throw failure; } } });
       try {
         const running = probe.run(controller.signal, Date.now() + 30000);
         if (fault === 'complete') await expect(running).rejects.toBe(failure);
@@ -748,8 +757,10 @@ test.each(['connected', 'directory', 'catalog-failed', 'directory-failed', 'conn
     let baseline: unknown;
     for (const sink of ['absent', 'healthy', 'throws'] as const) {
       const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-credential-currentness-')));
-      const management = openCodeManagementProfileSchema.parse(
-        teamModelProbeProfile(runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root))));
+      const fingerprintIdentity = captureMainProbeFingerprintIdentity(root);
+      const management = openCodeManagementProfileSchema.parse(await teamModelProbeProfile(
+        runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root)),
+        fingerprintIdentity, () => fingerprintIdentity.assertCurrent()));
       const authDirectory = join(root, 'opencode'), authFile = join(authDirectory, 'auth.json');
       mkdirSync(authDirectory, { mode: 0o700 });
       const authBytes = JSON.stringify({ 'TEST-provider': { type: 'api', key: 'TEST-private-key' } });
@@ -812,10 +823,11 @@ test.each(['connected', 'directory', 'catalog-failed', 'directory-failed', 'conn
           ? { pid: identity.pid, version: identity.version } : { location, data: data[path] }),
         { headers: { 'content-type': 'application/json' } });
       });
-      const probe = createOpenCodeV2ModelProbe(management, { commandId: 'TEST-credential-timing',
-        profileId: management.profileId, configRevision: management.configRevision,
-        providerId: 'TEST-provider', modelId: 'TEST-model' }, () => { guards++; return true; },
-      { readiness: { observeProvider: () => { throw attested; } } });
+      const probeInput = { commandId: 'TEST-credential-timing', profileId: management.profileId,
+        configRevision: management.configRevision, providerId: 'TEST-provider', modelId: 'TEST-model' };
+      const prepared = await prepareMainOpenCodeProbeAccount(management, probeInput, fingerprintIdentity);
+      const probe = createOpenCodeV2ModelProbe(management, probeInput, () => { guards++; return true; },
+        { ...prepared, readiness: { observeProvider: () => { throw attested; } } });
       try {
         const running = probe.run(parent.signal, Date.now() + 30000);
         expect(probe.run(parent.signal)).toBe(running);
@@ -1223,8 +1235,10 @@ test.each(['refused', 'accepted', 'threw', 'revoked-open'] as const)(
     const originalDiagnostic = probeDiagnostics.createOpenCodeProbeDiagnostic;
     for (const sink of ['absent', 'healthy', 'throws'] as const) {
       const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-probe-handoff-')));
-      const management = openCodeManagementProfileSchema.parse(
-        teamModelProbeProfile(runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root))));
+      const fingerprintIdentity = captureMainProbeFingerprintIdentity(root);
+      const management = openCodeManagementProfileSchema.parse(await teamModelProbeProfile(
+        runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root)),
+        fingerprintIdentity, () => fingerprintIdentity.assertCurrent()));
       const records: OpenCodeProbeDiagnostic[] = [], operations: string[] = [];
       const phasePositions = new Map<string, number>();
       const opened = Promise.withResolvers<void>(), releaseOpen = Promise.withResolvers<void>();
@@ -1290,9 +1304,11 @@ test.each(['refused', 'accepted', 'threw', 'revoked-open'] as const)(
               : { location, data: { providerID: 'TEST-provider', id: 'TEST-model' } };
         return new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
       });
-      const probe = createOpenCodeV2ModelProbe(management, { commandId: 'TEST-handoff', profileId: management.profileId,
-        configRevision: management.configRevision, providerId: 'TEST-provider', modelId: 'TEST-model' },
-      () => { operations.push('current'); return current; });
+      const probeInput = { commandId: 'TEST-handoff', profileId: management.profileId,
+        configRevision: management.configRevision, providerId: 'TEST-provider', modelId: 'TEST-model' };
+      const prepared = await prepareMainOpenCodeProbeAccount(management, probeInput, fingerprintIdentity, () => current);
+      const probe = createOpenCodeV2ModelProbe(management, probeInput,
+        () => { operations.push('current'); return current; }, prepared);
       try {
         const signal = new AbortController().signal, running = probe.run(signal);
         expect(probe.run(signal)).toBe(running);

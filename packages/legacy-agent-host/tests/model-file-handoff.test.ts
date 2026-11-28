@@ -6,7 +6,12 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
-import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import type { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
+import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
 import { AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
   openCodeV2SelectedSourceReference, selectedFilePaths } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
@@ -22,13 +27,13 @@ import { assertMemberModelReadinessFileHandoffsAvailable, attachMemberModelReadi
 import type { PreparedModelReadinessReference } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
-import type { ProviderManagementProfile } from '../dist/management/profile.js';
+import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import { ToolEvidenceWindows } from '../dist/evidence/ToolEvidenceWindows.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { runtimeDigest as digest } from '../dist/runtime/identity.js';
-import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
+
 import type { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { Driver } from './native-member-actions-fixture.ts';
 
@@ -72,10 +77,24 @@ async function fixture(t: TestContext) {
       delivery: member.delivery, config: { tenantId: binding.backendId, projectId: 'TEST-project',
         sessionId: profile.sessionId, generation: 1, configRevision: profile.configRevision, requiredCapabilities: ['tools'] } });
   }
-  const first = entries.get('A')!, firstProfile = teamModelProbeProfile(first.profile);
-  assert.equal(firstProfile.provider, 'opencode'); if (firstProfile.provider !== 'opencode') assert.fail();
-  const source = captureOpenCodeV2Configuration(firstProfile,
-    { providerId: 'test-local', modelId: 'TEST-model' }, () => true).selectedFile;
+  const identity = new FileHostFingerprintIdentity(root,
+    { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {}).createInitial(() => {});
+  const parent = new ProviderManagementCoordinator([], () => {}, root,
+    { captureFingerprintIdentity: () => identity });
+  const profiles = new Map<string, OpenCodeManagementProfile>();
+  const memberProfiles = new Map<string, OpenCodeManagementProfile>();
+  const accounts = new Map<string, PreparedOpenCodeAccount>();
+  for (const entry of entries.values()) {
+    const profile = await teamModelProbeProfile(entry.profile, identity, identity.assertCurrent);
+    assert.ok(profile.provider === 'opencode');
+    const target = await parent.prepareProfileTarget(profile, () => {});
+    const account = await prepareOpenCodeProbeAccount({ profile,
+      input: { providerId: 'test-local', modelId: 'TEST-model' }, target,
+      isCurrent: () => true, assertOperationOriginal() {} });
+    profiles.set(profile.profileId, profile); memberProfiles.set(entry.profile.memberId, profile);
+    accounts.set(entry.profile.memberId, account);
+  }
+  const source = accounts.get('A')!.configuration?.selectedFile;
   assert.ok(source);
   const policy = { kind: 'protected' as const, key: { version: 1 as const, salt: '1'.repeat(32) },
     files: { version: 1 as const, salt: '2'.repeat(32) } };
@@ -88,28 +107,33 @@ async function fixture(t: TestContext) {
   await materialization.prepareIssue(key, issuer, request, password);
   const nativeProof = AcceptedOpenCodeV2FileKey.accept(source, materialization.issue(key, issuer), issuer,
     () => true, { policy, password, request });
-  const profiles = new Map([...entries.values()].map(entry => {
-    const profile = teamModelProbeProfile(entry.profile); return [profile.profileId, profile];
-  }));
-  const target = (profile: ProviderManagementProfile) => ({ profileId: profile.profileId,
-    configRevision: profile.configRevision, selectionDigest: digest(profile), resourceId: digest(profile.accountBinding) });
   const records = new FileManagementCommandStore(root);
   const probes = new ModelProbeOwner({ store: records, fence: new ManagementResourceFence(records.list()),
-    assertWriter() {}, select(profileId, configRevision) {
+    assertWriter() {}, select(profileId, configRevision, original) {
       const profile = profiles.get(profileId); assert.ok(profile); assert.equal(configRevision, profile.configRevision);
-      return target(profile);
+      return parent.readinessTarget(profile, original);
     }, prepare: () => ({ timeoutMs: 30000, run: async () => true, close: async () => true,
       nativeFileKeyWitness: () => nativeProof }) });
-  const management = { probes, readinessTarget: target, admitTeamProbeProfile() { assert.fail('TEST unexpected new probe'); } };
+  const management: TeamProbeManagement & ReadinessManagement = {
+    probes, readinessTarget: parent.readinessTarget.bind(parent),
+    captureFingerprintIdentity: parent.captureFingerprintIdentity.bind(parent),
+    prepareProfileTarget: parent.prepareProfileTarget.bind(parent),
+    admitTeamProbeProfile: parent.admitTeamProbeProfile.bind(parent),
+    prepareSelection: parent.prepareSelection.bind(parent),
+    prepareTeamProbeAdmission: parent.prepareTeamProbeAdmission.bind(parent),
+    readinessMechanismDigest: parent.readinessMechanismDigest.bind(parent),
+  };
   const prepared = new Map<string, PreparedModelReadinessReference>();
   for (const entry of entries.values()) {
-    const profile = teamModelProbeProfile(entry.profile), commandId = `TEST-probe-${entry.profile.memberId}`;
+    const profile = memberProfiles.get(entry.profile.memberId)!, commandId = `TEST-probe-${entry.profile.memberId}`;
+    const account = await accounts.get(entry.profile.memberId)!.withFileKey(profile, nativeProof, () => {});
     const context = digest(commandId), cutoff = Date.now() + 30000;
     probes.startPrepared({ commandId, context, profileId: profile.profileId, configRevision: profile.configRevision,
       providerId: 'test-local', modelId: 'TEST-model' }, () => true, undefined,
     { schemaVersion: 1, kind: 'native', teamBindingDigest: digest(binding), actionDigest: digest(commandId),
       selectionDigest: digest({ providerId: 'test-local', modelId: 'TEST-model' }), sourceRevision: 'TEST-source',
-      rosterRevision: 'TEST-roster', mechanismDigest: modelReadinessMechanismDigest(profile), workspace: root,
+      rosterRevision: 'TEST-roster', mechanismDigest: parent.readinessMechanismDigest(profile.profileId, profile.configRevision),
+      accountDigest: account.digest, workspace: root,
       cutoff, destinationKeys: [digest({ launchId: 'TEST-run', memberId: entry.profile.memberId })] });
     await probes.awaitPrepared(commandId, context);
     const pair = await capturePreparedModelReference({ management, profile: entry.profile,
@@ -149,7 +173,7 @@ async function fixture(t: TestContext) {
       await runtime.stopCapturedSession(entry.binding);
       entry.endpoint?.revoke(); await entry.endpoint?.close();
     }
-    await probes.close(); rmSync(root, { recursive: true, force: true });
+    await probes.close(); await parent.close(); rmSync(root, { recursive: true, force: true });
   });
   const selected = (entry: MemberEntry) => ({ binding: entry.binding,
     configRevision: entry.profile.configRevision, configurationDigest: digest(entry.profile) });
@@ -258,14 +282,24 @@ test('production factory takes before its first worktree await and keeps the ori
   const replacementPair = await capturePreparedModelReference({ management: f.management, profile: entry.profile,
     commandId: first.reference.commandId, context: first.reference.context, kind: 'native', isCurrent: () => true });
   assert.notEqual(first.fileKey?.proof, replacementPair.fileKey?.proof);
-  const original = f.install(entry), opening = f.launch.startMember('A'); assert.ok(opening);
-  await Promise.resolve();
-  assert.equal(entry.modelReadinessFileHandoff, undefined, 'take is synchronous before the first worktree await');
-  assert.equal(f.contexts.length, 0, 'provider has not yet been constructed');
-  const replacement = f.install(entry, replacementPair);
-  settleMemberModelReadinessFileHandoff({ ...f.options(entry), handoff: original });
-  assert.equal(entry.modelReadinessFileHandoff, replacement, 'late cleanup cannot clear a different slot');
-  await opening;
+  const original = f.install(entry);
+  let observed = false;
+  // Observe the actual first worktree read, after asynchronous preclaim preparation has finished.
+  Object.defineProperty(entry, 'liveRosterCapture', { configurable: true, get() {
+    if (observed || entry.modelReadinessFileHandoff !== undefined) return undefined;
+    observed = true;
+    assert.equal(entry.modelReadinessFileHandoff, undefined, 'take is synchronous before the first worktree await');
+    assert.equal(f.contexts.length, 0, 'provider has not yet been constructed');
+    const replacement = f.install(entry, replacementPair);
+    settleMemberModelReadinessFileHandoff({ ...f.options(entry), handoff: original });
+    assert.equal(entry.modelReadinessFileHandoff, replacement, 'late cleanup cannot clear a different slot');
+    return undefined;
+  } });
+  try {
+    const opening = f.launch.startMember('A'); assert.ok(opening);
+    await opening;
+    assert.equal(observed, true, 'the original factory reached its first worktree read');
+  } finally { delete entry.liveRosterCapture; }
   assert.equal(f.contexts[0]?.readinessFileKey, first.fileKey?.proof);
   assert.notEqual(f.contexts[0]?.readinessFileKey, replacementPair.fileKey?.proof);
   assert.equal(f.runtime.readCapturedSession(entry.binding).record?.phase, 'allocated');

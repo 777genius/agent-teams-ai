@@ -280,10 +280,10 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
       coordination = captureNativeCoordinationFixture(profile);
     }
     const initialOpen = { commandId: 'TEST-open', payload: { memberId: 'carol-id' } };
-    profile.runtime!.initialModelAdmissions = [captureInitialRuntimeModelAdmission(profile, {
+    profile.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(profile, {
       method: 'runtime.open', teamId: scope.teamId, ...initialOpen,
       ...(coordination ? { prepared: [coordination.initialReadiness] } : {}),
-    })];
+    }, () => signal?.throwIfAborted())];
     const profilePath = join(root, 'profile.json');
     const bytes = JSON.stringify(profile);
     await writeFile(profilePath, bytes, { mode: 0o600 });

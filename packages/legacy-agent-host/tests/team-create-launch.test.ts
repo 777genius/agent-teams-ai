@@ -27,11 +27,13 @@ import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDra
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { CreateTeamLaunchCoordinator } from '../dist/composition/CreateTeamLaunchCoordinator.js';
 import { HostTeamProjectContexts } from '../dist/team-project-context/HostTeamProjectContexts.js';
-import { ClaudeManagementCoordinator } from '../dist/composition/ClaudeManagementCoordinator.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/OpenCodeLocalModelReadiness.js';
 import { captureOpenCodeReadinessOrigin } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
-import { executeTeamModelProbe } from '../dist/composition/teamLaunchModelProbe.js';
+import { executeTeamModelProbe, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
 import { actualCaptureReadinessCommandId } from '../dist/team-launch/launchReadiness.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
@@ -41,6 +43,7 @@ import { TeamRegistry } from '../dist/team-registry/TeamRegistry.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { digest } from '../dist/team/identity.js';
 import { runtimeSourceSelectionFixture } from './fixtures/runtime-source-selection.ts';
+import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 import { stoppedDefinitionMembers } from './projectTeamFixture.ts';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { HostedTeam } from '../dist/composition/MemberEntry.js';
@@ -49,12 +52,15 @@ import type { TeamLaunchRecord, TeamLaunchSummary } from '../dist/team-launch/co
 import type { RuntimeSessionRecord } from '../dist/runtime/contracts.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
 import type { ProviderManagementProfile } from '../dist/management/profile.js';
-import type { LocalModelReadinessPreparation, ReadinessSourceReference } from '../dist/management/commandRecords.js';
+import type { LocalModelReadinessPreparation, ReadinessSourceReference, ManagementTarget } from '../dist/management/commandRecords.js';
+import type { ModelProbeInput, ModelProbePreparation, NativeModelProbePurpose } from '../dist/management/ModelProbeOwner.js';
+import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
+import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 for (const provider of ['claude', 'opencode'] as const) test(`per-project Create retains logical navigation and allocates only its original ${provider} child`, async () => {
-  const f = fixture(false, provider);
+  const f = await fixture(false, provider);
   f.input.draft.savedSettings.projectContextMode = 'per_project';
   try {
     await f.coordinator.prepare('start', f.input, f.origin()); await f.green();
@@ -113,7 +119,7 @@ function readinessReference(path: string, root: string): ReadinessSourceReferenc
   }) };
 }
 
-function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude', worktree = false) {
+async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude', worktree = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-create-launch-')));
   for (const name of ['project', 'home', 'config']) mkdirSync(join(root, name));
   const profile: TeamHostProfile = {
@@ -194,7 +200,15 @@ function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude'
   const assertCurrent = () => {
     if (!current) throw new TeamLaunchError('hold', 'TEST-writer');
   };
-  const sources = withSources ? runtimeSourceSelectionFixture(profile, assertCurrent) : undefined;
+  // The fixture owns a fresh TEST root; production header-adoption policy is not bypassed.
+  const identity = new FileHostFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertCurrent)
+    .createInitial(assertCurrent);
+  const captureFingerprintIdentity = () => { identity.assertCurrent(); return identity; };
+  const sources = withSources
+    ? await runtimeSourceSelectionFixture(profile, assertCurrent, captureFingerprintIdentity) : undefined;
+  let templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertCurrent);
+  const captureTemplates = () => templates;
   const openedExecutables: string[] = [], probeProfiles: string[] = [];
   const allocatedMembers = new Map<string, number>();
   let resolveAllocated!: () => void;
@@ -250,7 +264,8 @@ function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude'
     new RuntimeTeamCoordinator({
       profile,
       modelReadiness,
-      ...(sources ? { sources: sources.index } : {}),
+      captureFingerprintIdentity, captureTemplates,
+      ...(sources ? { sources: sources.index, initializeSources: () => sources.index.initialize() } : {}),
       teams,
       assertWriter: assertCurrent,
       createProvider: (context) => {
@@ -298,64 +313,116 @@ function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude'
       },
     });
   let runtime: RuntimeTeamCoordinator;
-  const claude = new ClaudeManagementCoordinator([], assertCurrent);
-  const targets = new ProviderManagementCoordinator([], assertCurrent, root);
+  const targets = new ProviderManagementCoordinator([], assertCurrent, root, { captureFingerprintIdentity });
+  const claude = targets.claude;
   const profiles = new Map<string, ProviderManagementProfile>();
   const store = new FileManagementCommandStore(root);
-  const pending: Array<(ok: boolean) => void> = [];
+  const pending: Array<{ commandId: string; resolve(ok: boolean): void }> = [];
+  let legacyTarget: ManagementTarget | undefined;
+  const native = (
+    input: ModelProbeInput, ownerCurrent: () => boolean, purpose?: NativeModelProbePurpose,
+    origin?: Parameters<ModelProbePreparation>[3],
+    prepared?: Parameters<typeof createOpenCodeLocalModelReadiness>[5]
+  ) => {
+    const ordinary = {
+      timeoutMs: 90000,
+      run: () => {
+        spends++;
+        probeProfiles.push(input.profileId);
+        return new Promise<boolean>(resolve => pending.push({ commandId: input.commandId, resolve }));
+      },
+      close: async () => {
+        const index = pending.findIndex(row => row.commandId === input.commandId);
+        if (index >= 0) pending.splice(index, 1)[0]!.resolve(false);
+        return true;
+      },
+    };
+    const selected = profiles.get(input.profileId);
+    if (selected?.provider !== 'opencode') return ordinary;
+    assert.equal(purpose, 'native-local-readiness-v1');
+    assert.ok(origin);
+    assert.ok(prepared);
+    return createOpenCodeLocalModelReadiness(selected, input, ownerCurrent, {
+      ordinary(observe) { return { ...ordinary, async run() {
+        observe({ id: input.providerId, npm: '@ai-sdk/openai-compatible',
+          options: { baseURL: 'https://example.test/v1', apiKey: 'TEST-only-key' } });
+        return ordinary.run();
+      } }; },
+      coordination() { assert.fail('keyed TEST source cannot start an authless coordination probe'); },
+      fetchImpl: async () => { assert.fail('keyed TEST source cannot discover metadata'); },
+    }, origin, prepared);
+  };
   const probes = new ModelProbeOwner({
     store,
     fence: new ManagementResourceFence(store.list()),
     assertWriter: assertCurrent,
-    select: (id, revision) => {
+    select: (id, revision, original) => {
+      if (legacyTarget?.profileId === id) return legacyTarget;
       const selected = profiles.get(id);
-      return selected?.provider === 'opencode' ? targets.readinessTarget(selected) : claude.target(id, revision);
+      return selected?.provider === 'opencode'
+        ? targets.readinessTarget(selected, original) : claude.target(id, revision, original);
     },
     readinessOriginCurrent(origin, input, isCurrent = () => true) {
       const selected = profiles.get(input.profileId);
       return selected?.provider === 'opencode' &&
         captureOpenCodeReadinessOrigin(origin, selected, input.providerId, isCurrent).isCurrent();
     },
-    prepare: (input, current, purpose, origin) => {
-      const ordinary = {
-      timeoutMs: 90000,
-      run: () => {
-        spends++;
-        probeProfiles.push(input.profileId);
-        return new Promise<boolean>((resolve) => pending.push(resolve));
-      },
-      close: async () => true,
-      };
-      const selected = profiles.get(input.profileId);
-      if (selected?.provider !== 'opencode') return ordinary;
-      assert.equal(purpose, 'native-local-readiness-v1');
-      assert.ok(origin);
-      return createOpenCodeLocalModelReadiness(selected, input, current, {
-        ordinary(observe) { return { ...ordinary, async run() {
-          observe({ id: input.providerId, npm: '@ai-sdk/openai-compatible',
-            options: { baseURL: 'https://example.test/v1', apiKey: 'TEST-only-key' } });
-          return ordinary.run();
-        } }; },
-        coordination() { assert.fail('keyed TEST source cannot start an authless coordination probe'); },
-        fetchImpl: async () => { assert.fail('keyed TEST source cannot discover metadata'); },
-      }, origin);
-    },
+    prepare: native,
   });
-  const modelReadiness = { probes, readinessTarget: targets.readinessTarget.bind(targets),
-    admitTeamProbeProfile(value: ProviderManagementProfile) {
+  const modelReadiness: TeamProbeManagement & ReadinessManagement = {
+    probes, captureFingerprintIdentity,
+    readinessTarget: targets.readinessTarget.bind(targets),
+    readinessMechanismDigest: targets.readinessMechanismDigest.bind(targets),
+    prepareSelection: targets.prepareSelection.bind(targets),
+    admitTeamProbeProfile(value) {
       profiles.set(value.profileId, structuredClone(value));
-      if (value.provider === 'claude') claude.admitProbeProfile(value);
-      else if (value.provider === 'opencode') targets.admitTeamProbeProfile(value);
-      else assert.fail('TEST-fixture-provider');
+      targets.admitTeamProbeProfile(value);
+    },
+    async prepareProfileTarget(value, assertOperation) {
+      modelReadiness.admitTeamProbeProfile(value);
+      return targets.prepareProfileTarget(value, assertOperation);
+    },
+    async prepareTeamProbeAdmission(value, request, assertOperation, source, purpose, origin) {
+      const selected = structuredClone(value), original = structuredClone({ request, source, purpose, origin });
+      const target = await modelReadiness.prepareProfileTarget(selected, assertOperation);
+      const isCurrent = () => {
+        try {
+          assertCurrent(); target.assertMatches(selected);
+          return managementValuesEqual(profiles.get(selected.profileId), selected);
+        } catch { return false; }
+      };
+      const check = () => {
+        assertOperation();
+        assert.equal(isCurrent(), true);
+        assert.deepEqual({ request, source, purpose, origin }, original);
+      };
+      check();
+      const account = selected.provider === 'opencode' ? await prepareOpenCodeProbeAccount({
+        profile: selected, input: request, target, inputMode: 'probe', isCurrent,
+        assertOperationOriginal: check, ...(origin ? { capturedOrigin: origin } : {}),
+      }) : undefined;
+      check();
+      let consumed = false;
+      const prepare: ModelProbePreparation = (next, ownerCurrent, nextPurpose, nextOrigin) => {
+        assert.equal(consumed, false);
+        assert.equal(ownerCurrent() && isCurrent(), true);
+        assert.deepEqual({ request: next, source, purpose: nextPurpose, origin: nextOrigin }, original);
+        account?.assertCurrent();
+        consumed = true;
+        return native(next, ownerCurrent, nextPurpose, nextOrigin, account ? { target, account } : undefined);
+      };
+      // Only the original native driver is controlled; target/account derivation and Owner are real.
+      return { prepare, account: account?.hasAccount() ? account : undefined };
     },
   };
   runtime = createRuntime();
+  await runtime.initialize();
   const projects = new HostTeamProjectContexts({ principalId: profile.principalId, registry,
     team: id => teams.get(id), store: team => projectStores.get(team.definition.binding.teamId)!, assertCurrent,
     assertStopped: team => runtime.assertRosterEditable(team.definition.binding.teamId, stoppedDefinitionMembers(team.definition.members)) });
   const createCoordinator = () =>
     new CreateTeamLaunchCoordinator({
-      profile,
+      profile, captureTemplates,
       ...(sources ? { sources: sources.index } : {}),
       registry,
       projects,
@@ -393,6 +460,10 @@ function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude'
     root,
     profile,
     sources,
+    identity, captureTemplates,
+    async prepareTemplates() { templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertCurrent); },
+    assertCurrent,
+    seedLegacyTarget: (value: ManagementTarget | undefined) => { legacyTarget = value; },
     openedExecutables,
     probeProfiles,
     input,
@@ -444,8 +515,12 @@ function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude'
       }
     },
     async green() {
-      pending.shift()!(true);
-      await tick();
+      const selected = pending.shift();
+      assert.ok(selected, 'TEST original native probe must be running');
+      selected.resolve(true);
+      const original = store.read(selected.commandId);
+      assert.ok(original?.kind === 'model.probe' && original.context);
+      await probes.awaitPrepared(original.commandId, original.context);
     },
     invalidate() {
       current = false;
@@ -453,6 +528,7 @@ function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude'
     async restart() {
       await runtime.close();
       runtime = createRuntime();
+      await runtime.initialize();
       coordinator = createCoordinator();
     },
     async close() {
@@ -466,10 +542,10 @@ function fixture(withSources = false, provider: 'claude' | 'opencode' = 'claude'
 }
 
 test('published source is shared by Create preflight and launch, while retained model defaults survive another publication', async () => {
-  const f = fixture(true);
+  const f = await fixture(true);
   try {
     const selected = await f.sources!.publish('TEST-source-B');
-    const preview = captureCreateTeamDraft(f.profile, f.input, true, f.sources!.index);
+    const preview = await captureCreateTeamDraft(f.profile, f.input, f.identity, f.assertCurrent, true, f.sources!.index, undefined, f.captureTemplates());
     assert.ok(preview.selections.every(row => row.selection.profile.executable.path === selected.executable.path));
     await f.coordinator.prepare('start', f.input);
     await f.green();
@@ -481,7 +557,7 @@ test('published source is shared by Create preflight and launch, while retained 
     const originalSources = f.runtime.readLaunchSourceSelections(created.creation.record.teamId, created.launch.launchId);
     assert.ok(originalSources.every(row => row.revision === selected.selection.revision));
     await f.sources!.publish('TEST-source-C');
-    const retained = f.runtime.captureLaunchModelProbe(created.creation.record.teamId, {
+    const retained = await f.runtime.captureLaunchModelProbe(created.creation.record.teamId, {
       launchId: created.launch.launchId,
       rosterRevision: created.launch.rosterRevision,
       memberId: team.definition.members[0]!.memberId,
@@ -498,7 +574,7 @@ test('published source is shared by Create preflight and launch, while retained 
 });
 
 test('source publication invalidates old Create proof but exact cancellation still settles its original intent', async () => {
-  const f = fixture(true);
+  const f = await fixture(true);
   try {
     await f.sources!.publish('TEST-source-B');
     const running = await f.coordinator.prepare('start', f.input);
@@ -518,19 +594,42 @@ test('source publication invalidates old Create proof but exact cancellation sti
 });
 
 test('legacy seed probe receipts remain cancellable after the first source publication', async () => {
-  const f = fixture(true);
+  const f = await fixture(true);
   try {
     const initial = await f.coordinator.prepare('read', f.input);
-    const seed = captureCreateTeamDraft(f.profile, f.input);
-    const selection = seed.selections[0]!.selection;
-    const context = digest({ draftDigest: seed.draftDigest, preparationId: f.input.preparationId, selection });
-    f.probes.start({
-      commandId: initial.probes[0]!.commandId,
-      profileId: selection.profile.profileId, configRevision: selection.profile.configRevision,
-      providerId: selection.providerId, modelId: selection.model, context,
-      ...(selection.effort === undefined ? {} : { effort: selection.effort }),
-      ...(selection.context === undefined ? {} : { modelContext: selection.context }),
-    });
+    const seed = await captureCreateTeamDraft(f.profile, f.input, f.identity, f.assertCurrent, true, undefined, undefined, f.captureTemplates());
+    const recipe = seed.selections[0]!.recipe;
+    // Historical profile IDs used raw JSON insertion order; the old draft/context used sorted digest.
+    const key = 'team-probe-' + createHash('sha256').update(JSON.stringify(recipe)).digest('hex');
+    const legacyProfile: ProviderManagementProfile = {
+      ...teamModelProbeMechanism(recipe), profileId: key, configRevision: key,
+    };
+    if (legacyProfile.provider !== 'claude') assert.fail('TEST legacy seed is Claude');
+    const selection = { ...seed.selections[0]!.selection, profile: legacyProfile };
+    const draftDigest = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
+      draft: seed.input.draft, templates: f.profile.runtime!.providerTemplates });
+    const context = digest({ draftDigest, preparationId: f.input.preparationId, selection });
+    const roots = Object.fromEntries([
+      ['cwd', legacyProfile.cwd], ['home', legacyProfile.environment.HOME!],
+      ['config', legacyProfile.environment.CLAUDE_CONFIG_DIR!],
+    ].map(([name, path]) => {
+      const stat = lstatSync(path!);
+      return [name, { path, dev: stat.dev, ino: stat.ino }];
+    }));
+    f.modelReadiness.admitTeamProbeProfile(legacyProfile);
+    f.seedLegacyTarget({ profileId: key, configRevision: key,
+      resourceId: managementDigest({ provider: 'claude', config: roots.config }),
+      selectionDigest: managementDigest({ profile: legacyProfile, roots }) });
+    try {
+      f.probes.start({
+        commandId: initial.probes[0]!.commandId,
+        profileId: key, configRevision: key,
+        providerId: selection.providerId, modelId: selection.model, context,
+        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+        ...(selection.context === undefined ? {} : { modelContext: selection.context }),
+      });
+    } finally { f.seedLegacyTarget(undefined); }
+    assert.equal(f.store.read(initial.probes[0]!.commandId)!.selectionFingerprintKdf, undefined);
     assert.equal((await f.coordinator.prepare('read', f.input)).probes[0]!.phase, 'running');
     await f.sources!.publish('TEST-legacy-to-B');
     assert.equal((await f.coordinator.prepare('cancel', f.input)).probes[0]!.phase, 'cancelled');
@@ -539,7 +638,7 @@ test('legacy seed probe receipts remain cancellable after the first source publi
 });
 
 test('an interrupted published Create preserves B and permits an explicit proved fresh Launch on C', async () => {
-  const f = fixture(true);
+  const f = await fixture(true);
   try {
     await f.sources!.publish('TEST-source-B');
     await f.coordinator.prepare('start', f.input);
@@ -570,12 +669,12 @@ test('an interrupted published Create preserves B and permits an explicit proved
     const cold = f.coordinator.lookup('TEST-source-create', renewed)!;
     assert.equal(cold.partialCreated, true);
     assert.equal(cold.launch.launchId, partial.launch.launchId);
-    const view = f.runtime.executeLaunch(teamId, 'model.configuration.read', 'TEST-next-model-read', {}) as {
+    const view = await f.runtime.executeLaunch(teamId, 'model.configuration.read', 'TEST-next-model-read', {}) as {
       source: { sourceId: string; rosterRevision: string };
       members: Array<{ memberId: string }>;
     };
     assert.ok(view.source.sourceId.startsWith('saved-model-'));
-    const checked = f.runtime.captureLaunchModelProbe(teamId, {
+    const checked = await f.runtime.captureLaunchModelProbe(teamId, {
       launchId: view.source.sourceId, rosterRevision: view.source.rosterRevision,
       memberId: view.members[0]!.memberId, model: 'TEST-model',
       draft: { providerId: 'anthropic', target: { kind: 'lead' }, workspace: join(f.root, 'project') },
@@ -585,7 +684,7 @@ test('an interrupted published Create preserves B and permits an explicit proved
     assert.equal(checked.isCurrent(), true);
     const nativeProfile = checked.profile!;
     if (nativeProfile.provider !== 'claude') assert.fail('expected Claude probe');
-    f.claude.admitProbeProfile(nativeProfile);
+    await f.modelReadiness.prepareProfileTarget(nativeProfile, () => { assert.equal(checked.isCurrent(), true); });
     const probeId = { commandId: 'TEST-fresh-launch-model', profileId: nativeProfile.profileId,
       configRevision: nativeProfile.configRevision };
     f.probes.start({ ...probeId, providerId: 'anthropic', modelId: checked.model, context: checked.context }, checked.isCurrent);
@@ -614,7 +713,7 @@ test('an interrupted published Create preserves B and permits an explicit proved
 
 // Unauthorized or unsupported input becoming a Team, probe spend or captured session makes this red.
 test('draft preflight rejects unsupported intent and foreign context before Team writes or probe spend', async () => {
-  const f = fixture();
+  const f = await fixture();
   try {
     for (const change of [
       (input: CreateTeamLaunchPreparationInput) => {
@@ -657,7 +756,7 @@ test('draft preflight rejects unsupported intent and foreign context before Team
 
 // Reads/duplicates spending twice, stale proof authorizing a Team, or changed drafts escaping the original record makes this red.
 test('preparation reuses original scoped probe, binds the full draft and requires an unexpired green record', async () => {
-  const f = fixture();
+  const f = await fixture();
   try {
     const empty = await f.coordinator.prepare('read', f.input);
     assert.equal(empty.ready, false);
@@ -692,7 +791,7 @@ test('preparation reuses original scoped probe, binds the full draft and require
 
 // A replaced cwd retaining the old green admission would authorize a different project inode.
 test('submit revalidates the original green target identity before any registry mutation', async () => {
-  const f = fixture();
+  const f = await fixture();
   try {
     await f.coordinator.prepare('start', f.input);
     await f.green();
@@ -709,7 +808,7 @@ test('submit revalidates the original green target identity before any registry 
 
 // A fresh preparation may renew proof, but a lost original running receipt must never spend again.
 test('cancelled original proof is retained and a new preparation renews without allocating a Team', async () => {
-  const f = fixture();
+  const f = await fixture();
   try {
     await f.coordinator.prepare('start', f.input);
     const cancelled = await f.coordinator.prepare('cancel', f.input);
@@ -739,7 +838,7 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
     { provider: 'opencode', worktree: false },
     { provider: 'opencode', worktree: true },
   ] as const) {
-    const f = fixture(false, provider, worktree);
+    const f = await fixture(false, provider, worktree);
     const preparationProbeCount = provider === 'opencode' ? 2 : 1;
     try {
       assert.equal(f.coordinator.lookup('TEST-create', f.input), null);
@@ -776,7 +875,7 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
         const before = records.read<TeamLaunchRecord>(path)!;
         assert.equal(before.readiness?.groups.length, preparationProbeCount, 'each original project recipe retains its own preparation');
         const cutoff = before.readiness!.capture!.cutoff;
-        const configuration = f.runtime.executeLaunch(teamId, 'configuration.read', 'TEST-actual-read',
+        const configuration = await f.runtime.executeLaunch(teamId, 'configuration.read', 'TEST-actual-read',
           { launchId: expected.launchId }) as {
           members: Array<{ memberId: string; selected: { workspace: string; model: string; effort?: string } | null }>;
         };
@@ -904,7 +1003,7 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
 
 // A forged captured owner reaching the new host-scoped entrypoints makes this red.
 test('Host creation methods reject a foreign captured owner without any native allocation', async () => {
-  const f = fixture();
+  const f = await fixture();
   const input = new PassThrough(),
     output = new PassThrough();
   const lines = createInterface({ input: output });
@@ -947,7 +1046,7 @@ test('Host creation methods reject a foreign captured owner without any native a
 });
 
 test('Create compiles the same mixed-provider form into private member model checks without Team or native allocation', async () => {
-  const f = fixture();
+  const f = await fixture();
   try {
     const claude = f.profile.runtime!.providerTemplates![0]!;
     const common = {
@@ -1012,7 +1111,8 @@ test('Create compiles the same mixed-provider form into private member model che
         },
       },
     ];
-    const first = captureCreateTeamDraft(f.profile, f.input);
+    await f.prepareTemplates();
+    const first = await captureCreateTeamDraft(f.profile, f.input, f.identity, f.assertCurrent, true, undefined, undefined, f.captureTemplates());
     assert.deepEqual(
       first.selections.map(({ selection }) => [
         selection.profile.provider,
@@ -1038,11 +1138,16 @@ test('Create compiles the same mixed-provider form into private member model che
       first.selections.map((row) => row.selection.effort),
       ['medium', 'ultra', 'low']
     );
-    assert.deepEqual(captureCreateTeamDraft(f.profile, f.input), first);
+    const same = await captureCreateTeamDraft(f.profile, f.input, f.identity, f.assertCurrent, true, undefined, undefined, f.captureTemplates());
+    const { assertCurrent: firstCurrent, ...firstValue } = first;
+    const { assertCurrent: sameCurrent, ...sameValue } = same;
+    assert.deepEqual(sameValue, firstValue);
+    firstCurrent(); sameCurrent();
     f.profile.runtime!.providerTemplates![1]!.accountBinding = 'TEST-new-account';
-    assert.notEqual(captureCreateTeamDraft(f.profile, f.input).draftDigest, first.draftDigest);
+    await f.prepareTemplates();
+    assert.notEqual((await captureCreateTeamDraft(f.profile, f.input, f.identity, f.assertCurrent, true, undefined, undefined, f.captureTemplates())).draftDigest, first.draftDigest);
     f.input.draft.members[1]!.memberSettings.model = 'foreign/TEST-open';
-    const foreign = captureCreateTeamDraft(f.profile, f.input).selections[2]!.selection;
+    const foreign = (await captureCreateTeamDraft(f.profile, f.input, f.identity, f.assertCurrent, true, undefined, undefined, f.captureTemplates())).selections[2]!.selection;
     assert.deepEqual(
       [foreign.providerId, foreign.model, foreign.profile.accountBinding],
       ['foreign', 'TEST-open', 'TEST-opencode-account']
@@ -1056,12 +1161,12 @@ test('Create compiles the same mixed-provider form into private member model che
 });
 
 test('worktree draft model preflight accepts existing controls without creating Git worktrees or a Team', async () => {
-  const f = fixture();
+  const f = await fixture();
   try {
     const input = structuredClone(f.input);
     input.draft.savedSettings.worktree = 'TEST-named';
     input.draft.members[0]!.memberSettings.isolation = 'worktree';
-    const captured = captureCreateTeamDraft(f.profile, input);
+    const captured = await captureCreateTeamDraft(f.profile, input, f.identity, f.assertCurrent, true, undefined, undefined, f.captureTemplates());
     assert.equal(captured.selections.length, 2);
     assert.equal(existsSync(join(f.root, 'teams')), false);
     assert.equal(existsSync(join(f.root, '.host-worktrees')), false);

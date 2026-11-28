@@ -18,6 +18,8 @@ import type { HostWindowsLaunch } from '../../owned-process/HostWindowsLaunch.js
 import type { RuntimeSourceProcessOrigin } from '../../composition/runtimeSourceProcessOrigin.js';
 import type { RuntimeProcessOutput } from '../../runtime/providerActivityContracts.js';
 import type { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
+import type { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
+import type { PreparedOpenCodeV2EmbeddedCheckpoint } from './OpenCodeV2EmbeddedCheckpoint.js';
 
 /** Host-authenticated, optional native observation; never transports a product command. */
 export interface MemberPromptSuggestionBinding {
@@ -57,6 +59,9 @@ export interface MemberProviderContext {
   assertReadinessCredential?(scopeDigest: string): void;
   /** Nominal original selected-file proof; never a serialized selector or new allocation grant. */
   readinessFileKey?: AcceptedOpenCodeV2FileKey;
+  /** Original preclaim proofs; native open only consumes them. */
+  preparedOpenCodeAccount?: PreparedOpenCodeAccount;
+  preparedOpenCodeCheckpoint?: PreparedOpenCodeV2EmbeddedCheckpoint;
   /** Team-fenced physical capture; original Runtime input is checked by the outer MCP wrapper. */
   canCaptureRegisteredProcess?(): boolean;
   readCheckpoint(reference: string, request: OpenConfig): Promise<unknown>;

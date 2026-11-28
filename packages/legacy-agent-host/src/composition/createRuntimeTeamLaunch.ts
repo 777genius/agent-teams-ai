@@ -7,10 +7,11 @@ import type { MemberEntry, HostedTeam } from './MemberEntry.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import { inspectMemberModelReadiness, readMemberModelReadinessFileKey,
   settleMemberModelReadinessFileHandoff } from './prepareTeamModelReadiness.js';
-import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
+import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import { restoreNativeRuntimeEntries } from './restoreNativeRuntimeEntries.js';
 import { restoreLiveRosterRuntimeEntries } from './captureLiveRosterMember.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { TeamHostProfile } from './TeamHost.js';
@@ -25,7 +26,7 @@ export function createRuntimeTeamLaunch(options: {
   principalId: string;
   hostIncarnation: string;
   runtime: RuntimeOwner;
-  modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget'>;
+  modelReadiness?: ReadinessManagement;
   isCurrent(entry: MemberEntry): boolean;
   isSealed(): boolean;
   assertWriter(): void;
@@ -160,10 +161,11 @@ export function createRuntimeTeamLaunch(options: {
 export function installRuntimeTeamLaunch(options: {
   profile: TeamHostProfile; runtime: RuntimeOwner; hostIncarnation: string;
   sources?: RuntimeRecipeSources;
+  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
   registry: Map<string, MemberEntry>;
   retainedLaunches: Map<string, RetainedNativeLaunch>;
   capturedTeams: Map<string, HostedTeam>; launches: Map<string, TeamLaunchOwner>;
-  modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget'>;
+  modelReadiness?: ReadinessManagement;
   isCurrent(entry: MemberEntry): boolean; isSealed(): boolean; assertWriter(): void;
   trackOpening<T>(pending: Promise<T>): Promise<T>; onProgress(): void;
 }, team: HostedTeam, entries: MemberEntry[], active: boolean, prepare = false,
@@ -172,7 +174,8 @@ export function installRuntimeTeamLaunch(options: {
   const key = runtimeDigest({ teamId: team.definition.binding.teamId, launchId });
   let captured = options.retainedLaunches.get(key);
   if (!captured) {
-    restoreNativeRuntimeEntries({ profile: options.profile, team, entries, registry: options.registry });
+    restoreNativeRuntimeEntries({ profile: options.profile, team, entries, registry: options.registry,
+      ...(options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}) });
     captured = { team, entries, launch: createRuntimeTeamLaunch({
       root: options.profile.owner.storageRoot, team, entries,
       principalId: options.profile.principalId, hostIncarnation: options.hostIncarnation,
@@ -182,6 +185,7 @@ export function installRuntimeTeamLaunch(options: {
       trackOpening: options.trackOpening, onProgress: options.onProgress,
     }) };
     restoreLiveRosterRuntimeEntries({ profile: options.profile, team, entries, registry: options.registry,
+      ...(options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}),
       ...(options.sources ? { sources: options.sources } : {}), restoring: true });
     if (!prepare) options.retainedLaunches.set(key, captured);
   }

@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { ClaudeManagementCoordinator } from '../dist/composition/ClaudeManagementCoordinator.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { ClaudeManagementHost } from '../dist/adapters/providers/ClaudeManagementHost.js';
 import type { ClaudeManagementProfile } from '../dist/management/profile.js';
 
@@ -152,7 +154,12 @@ test('coordinator current guard is observed before Host creation without changin
   const lines = captureManagementDiagnostics(t);
   const { root, selected } = await profile();
   try {
-    const coordinator = new ClaudeManagementCoordinator([selected], () => {});
+    const identity = new FileHostFingerprintIdentity(root,
+      { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {});
+    const original = identity.createInitial(() => {});
+    const targets = new PreparedManagementTargets(() => original);
+    const coordinator = new ClaudeManagementCoordinator([selected], () => {}, targets);
+    await coordinator.prepareTarget(selected, () => {});
     const probe = coordinator.prepareProbe({ profileId: selected.profileId, configRevision: selected.configRevision,
       commandId: 'TEST-original-command', providerId: 'anthropic', modelId: 'opus' }, () => false);
     await assert.rejects(probe.run(new AbortController().signal), { code: 'held' });

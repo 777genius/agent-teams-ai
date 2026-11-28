@@ -19,7 +19,9 @@ import { openCodeManagementProfileSchema, providerManagementProfileSchema } from
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
-import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
+import { teamModelIdentityMaterial } from '../dist/composition/prepareTeamModelIdentity.js';
+import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
+import { captureOpenCodeTestFingerprintIdentity, prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
 import { opencodeV2ModelProbeProfile } from './fixtures/opencode-v2-model-probe-profile.ts';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import type { ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
@@ -29,10 +31,11 @@ const supported =
   ['linux', 'darwin', 'win32'].includes(process.platform) &&
   ['x64', 'arm64'].includes(process.arch) &&
   !(process.platform === 'linux' && process.arch === 'arm64');
-function fixture(model = 'TEST-model', timeoutMs = 30000) {
+async function fixture(model = 'TEST-model', timeoutMs = 30000) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-model-probe-')));
   const profile = runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root, model, timeoutMs));
-  const management = teamModelProbeProfile(profile);
+  const identity = captureOpenCodeTestFingerprintIdentity(root);
+  const management = await teamModelProbeProfile(profile, identity, () => {});
   assert.equal(management.provider, 'opencode');
   if (management.provider !== 'opencode') throw Error('TEST expected OpenCode');
   const input = {
@@ -44,6 +47,8 @@ function fixture(model = 'TEST-model', timeoutMs = 30000) {
   };
   return {
     root,
+    identity,
+    initialFiles: readdirSync(root),
     profile,
     management,
     input,
@@ -54,23 +59,26 @@ function fixture(model = 'TEST-model', timeoutMs = 30000) {
 for (const [selected, expected] of [[1000, 1000], [30000, 30000], [30001, 30001],
   [60000, 60000], [90000, 90000], [120000, 90000]] as const) {
   test(`embedded V2 startup policy selects ${expected}ms from the original ${selected}ms runtime`,
-    { skip: !supported }, t => {
-      const f = fixture('TEST-model', selected); t.after(f.cleanup);
-      const before = structuredClone(f.profile), derived = teamModelProbeProfile(f.profile);
+    { skip: !supported }, async t => {
+      const f = await fixture('TEST-model', selected); t.after(f.cleanup);
+      const before = structuredClone(f.profile), derived = await teamModelProbeProfile(f.profile, f.identity, () => {});
       assert.equal(openCodeManagementProfileSchema.parse(derived).timeoutMs, expected);
       assert.equal(derived.modelProbeTimeoutMs, 90000, 'the outer model probe allowance never increases');
       assert.deepEqual(f.profile, before, 'derivation cannot mutate the selected runtime');
-      const originalKey = `team-probe-${runtimeDigest(f.profile)}`;
-      if (expected <= 30000) assert.equal(derived.profileId, originalKey, 'unchanged policy keeps its identity');
-      else assert.notEqual(derived.profileId, originalKey, 'a changed policy cannot collide with retained profile bytes');
+      const proof = await deriveSecretFingerprint({ domain: 'agent-teams/team-model-profile-v2',
+        ownerId: f.identity.value.ownerId, profileId: f.identity.value.profileId,
+        material: teamModelIdentityMaterial([{ startupPolicy: expected > 30000 ? 'opencode-v2-probe-budget-v1' : null }, f.profile]),
+      }, { ...f.identity.value.fingerprintKdf });
+      assert.equal(derived.profileId, `team-probe-v2-${proof.fingerprintKdf.salt}-${proof.fingerprint}`,
+        'the selected startup policy is bound to the full original Runtime profile');
       assert.equal(derived.configRevision, derived.profileId);
-      assert.deepEqual(teamModelProbeProfile(structuredClone(f.profile)), derived, 'equal recipes keep equal policy identities');
+      assert.deepEqual(await teamModelProbeProfile(structuredClone(f.profile), f.identity, () => {}), derived, 'equal recipes keep equal policy identities');
     });
 }
 
 for (const provider of ['opencode', 'claude', 'codex'] as const) {
   for (const [selected, expected] of [[1000, 1000], [120000, 30000]] as const) {
-    test(`${provider} legacy Team probe retains its ${expected}ms startup policy and identity`, t => {
+    test(`${provider} ordinary Team probe retains its ${expected}ms startup policy with a protected identity`, async t => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-legacy-probe-policy-')));
       t.after(() => rmSync(root, { recursive: true, force: true }));
       const { nativeGeneration: _generation, embedded: _embedded, endpoint: _endpoint,
@@ -83,9 +91,11 @@ for (const provider of ['opencode', 'claude', 'codex'] as const) {
             : { protocolRevision: '0.169.0', environment: { ...base.environment, CODEX_HOME: root },
               nativeOptions: { approvalPolicy: 'never', sandbox: 'read-only' } }),
       });
-      const derived = providerManagementProfileSchema.parse(teamModelProbeProfile(profile));
+      const identity = captureOpenCodeTestFingerprintIdentity(root);
+      const derived = providerManagementProfileSchema.parse(await teamModelProbeProfile(profile, identity, () => {}));
       assert.equal(derived.timeoutMs, expected); assert.equal(derived.modelProbeTimeoutMs, 90000);
-      assert.equal(derived.profileId, `team-probe-${runtimeDigest(profile)}`);
+      assert.match(derived.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
+      assert.deepEqual(await teamModelProbeProfile(structuredClone(profile), identity, () => {}), derived);
       assert.equal(derived.configRevision, derived.profileId);
     });
   }
@@ -94,7 +104,7 @@ for (const provider of ['opencode', 'claude', 'codex'] as const) {
 for (const clean of [true, false]) {
   test(`changed V2 startup policy ${clean ? 'requalifies through real registration and cold replay' : 'cannot bypass unknown original resource custody'}`,
     { skip: !supported }, async t => {
-      const f = fixture('TEST-model', 120000); t.after(f.cleanup);
+      const f = await fixture('TEST-model', 120000); t.after(f.cleanup);
       const current = openCodeManagementProfileSchema.parse(f.management);
       const legacyKey = `team-probe-${runtimeDigest(f.profile)}`;
       const legacy = { ...current, profileId: legacyKey, configRevision: legacyKey, timeoutMs: 30000 };
@@ -107,24 +117,29 @@ for (const clean of [true, false]) {
       const input = (profile: OpenCodeManagementProfile, commandId: string) => ({ commandId,
         profileId: profile.profileId, configRevision: profile.configRevision, providerId: 'TEST-provider',
         modelId: 'TEST-model', context: runtimeDigest(commandId) });
-      const scope = (profile: OpenCodeManagementProfile): ModelReadinessProbeScope => ({
+      const scope = (profile: OpenCodeManagementProfile, mechanismDigest: string): ModelReadinessProbeScope => ({
         schemaVersion: 1, kind: 'native', teamBindingDigest: runtimeDigest('TEST-team'),
         actionDigest: runtimeDigest('TEST-action'), selectionDigest: runtimeDigest('TEST-selection'),
         sourceRevision: 'TEST-source', rosterRevision: 'TEST-roster', workspace: f.root,
-        mechanismDigest: modelReadinessMechanismDigest(profile), cutoff: Date.now() + 90000,
+        mechanismDigest, cutoff: Date.now() + 90000,
         destinationKeys: ['TEST-member'],
       });
-      const original = input(legacy, 'TEST-old-policy-probe'), originalScope = scope(legacy);
-      const fresh = input(current, 'TEST-new-policy-probe'), freshScope = scope(current);
-      const coordinator = new ProviderManagementCoordinator([legacy], () => {}, storage);
+      const original = input(legacy, 'TEST-old-policy-probe');
+      const fresh = input(current, 'TEST-new-policy-probe');
+      const coordinator = new ProviderManagementCoordinator([legacy], () => {}, storage,
+        { captureFingerprintIdentity: () => f.identity });
       let cold: ProviderManagementCoordinator | undefined;
       try {
+        await coordinator.prepareProfileTarget(legacy, () => {});
+        const originalScope = scope(legacy, coordinator.readinessMechanismDigest(legacy.profileId, legacy.configRevision));
         coordinator.probes.startPrepared(original, () => true, undefined, originalScope, prepare);
         await coordinator.probes.awaitPrepared(original.commandId, original.context);
         const retained = records.read(original.commandId)!;
         assert.equal(retained.resourceHeld, !clean);
         coordinator.admitTeamProbeProfile(current);
         coordinator.admitTeamProbeProfile(structuredClone(current));
+        await coordinator.prepareProfileTarget(current, () => {});
+        const freshScope = scope(current, coordinator.readinessMechanismDigest(current.profileId, current.configRevision));
         assert.notEqual(coordinator.readinessTarget(current).selectionDigest,
           coordinator.readinessTarget(legacy).selectionDigest, 'old proof cannot become a new-policy proof');
         assert.equal(coordinator.readinessTarget(current).resourceId,
@@ -146,15 +161,18 @@ for (const clean of [true, false]) {
         await coordinator.probes.awaitPrepared(fresh.commandId, fresh.context);
         const qualified = coordinator.probes.captureReadinessReference(fresh.commandId, fresh.context,
           () => ({ target: coordinator.readinessTarget(current), originCurrent: true }));
-        assert.equal(qualified.mechanismDigest, modelReadinessMechanismDigest(current));
+        assert.equal(qualified.mechanismDigest, coordinator.readinessMechanismDigest(current.profileId, current.configRevision));
         assert.equal(runs, 2); assert.equal(closes, 2);
         await coordinator.close();
-        cold = new ProviderManagementCoordinator([current], () => {}, storage);
+        cold = new ProviderManagementCoordinator([current], () => {}, storage,
+          { captureFingerprintIdentity: () => f.identity });
         cold.admitTeamProbeProfile(structuredClone(current));
+        await cold.prepareProfileTarget(current, () => {});
         const replayed = cold.probes.startPrepared(fresh, () => true, undefined, freshScope, prepare);
         assert.equal(replayed.ok, true); assert.equal(runs, 2, 'cold replay never spends a new native request');
         const retry = input(current, 'TEST-new-policy-explicit-recheck');
-        cold.probes.startPrepared(retry, () => true, undefined, scope(current), prepare);
+        cold.probes.startPrepared(retry, () => true, undefined,
+          scope(current, cold.readinessMechanismDigest(current.profileId, current.configRevision)), prepare);
         await cold.probes.awaitPrepared(retry.commandId, retry.context);
         assert.equal(cold.probes.read({ commandId: retry.commandId,
           profileId: retry.profileId, configRevision: retry.configRevision })?.ok, true);
@@ -171,8 +189,8 @@ for (const clean of [true, false]) {
 test(
   'embedded V2 model probe carries its immutable model and engine selection',
   { skip: !supported },
-  (t) => {
-    const f = fixture();
+  async (t) => {
+    const f = await fixture();
     t.after(f.cleanup);
     const parsed = openCodeManagementProfileSchema.parse(f.management);
     assert.equal(parsed.nativeGeneration, 'v2');
@@ -199,8 +217,8 @@ test(
 );
 
 test('private native config preserves selected declarations and running A while a new source B invalidates pending captures',
-  { skip: !supported }, t => {
-    const f = fixture();
+  { skip: !supported }, async t => {
+    const f = await fixture();
     t.after(f.cleanup);
     mkdirSync(join(f.root, 'opencode'));
     writeFileSync(join(f.root, 'opencode/opencode.json'), JSON.stringify({
@@ -243,7 +261,7 @@ test(
   'embedded V2 derives an explicit probe choice without allocation or foreign provider configuration',
   { skip: !supported },
   async (t) => {
-    const f = fixture();
+    const f = await fixture();
     t.after(f.cleanup);
     let allocations = 0;
     assert.throws(
@@ -266,7 +284,9 @@ test(
       { modelId: 'foreign' },
       { effort: 'low' as const },
     ]) {
-      const probe = createOpenCodeV2ModelProbe(f.management, { ...f.input, ...change }, () => true);
+      const selectedInput = { ...f.input, ...change };
+      const prepared = await prepareOpenCodeTestAccount(f.management, selectedInput, () => true, { inputMode: 'probe' });
+      const probe = createOpenCodeV2ModelProbe(f.management, selectedInput, () => true, prepared);
       assert.equal(await probe.close(), true);
     }
     const configured = { ...f.management, embedded: { ...f.management.embedded!,
@@ -290,6 +310,7 @@ test(
       assert.equal(Boolean(fallback.embedded?.providerConfiguration), providerId === configured.nativeModel!.providerId);
     }
     assert.equal(configured.variant, 'high', 'selection does not mutate the original profile');
+    const prepared = await prepareOpenCodeTestAccount(f.management, f.input, () => true, { inputMode: 'probe' });
     for (const change of [
       { providerId: '' },
       { modelId: '' },
@@ -297,12 +318,12 @@ test(
       { modelContext: 'one-million' as const },
     ])
       assert.throws(
-        () => createOpenCodeV2ModelProbe(f.management, { ...f.input, ...change }, () => true),
+        () => createOpenCodeV2ModelProbe(f.management, { ...f.input, ...change }, () => true, prepared),
         { code: 'invalid' }
       );
     assert.deepEqual(
       readdirSync(f.root),
-      [],
+      f.initialFiles,
       'selection preparation must allocate no namespace or process'
     );
   }
@@ -313,7 +334,7 @@ test(
   { skip: !supported },
   async (t) => {
     for (const change of ['owner', 'auth', 'configuration', 'manual-owner', 'manual-configuration'] as const) {
-      const f = fixture();
+      const f = await fixture();
       t.after(f.cleanup);
       const manual = change.startsWith('manual-');
       if (manual) f.management.environment.USERPROFILE = f.root;
@@ -327,12 +348,13 @@ test(
         f.management.embedded!.configurationSource =
           captureOpenCodeConfigurationSource(f.management).reference;
       }
+      let current = true;
+      const prepared = await prepareOpenCodeTestAccount(f.management, f.input, () => current, { inputMode: 'probe' });
       if (change === 'owner')
-        assert.throws(() => createOpenCodeV2ModelProbe(f.management, f.input, () => false),
+        assert.throws(() => createOpenCodeV2ModelProbe(f.management, f.input, () => false, prepared),
           { code: 'held' });
       const before = readdirSync(f.root);
-      let current = true;
-      const probe = createOpenCodeV2ModelProbe(f.management, f.input, () => current);
+      const probe = createOpenCodeV2ModelProbe(f.management, f.input, () => current, prepared);
       assert.equal(probe.nativeFileKeyWitness?.(), undefined, 'preparation cannot issue a native file witness');
       assert.deepEqual(readdirSync(f.root), before, 'preparation is allocation-free');
       if (change === 'owner' || change === 'manual-owner') current = false;
@@ -364,19 +386,20 @@ test(
   'cancelled V2 probe cannot start a child after its owner has closed',
   { skip: !supported },
   async (t) => {
-    const f = fixture();
+    const f = await fixture();
     t.after(f.cleanup);
-    const probe = createOpenCodeV2ModelProbe(f.management, f.input, () => true);
+    const prepared = await prepareOpenCodeTestAccount(f.management, f.input, () => true, { inputMode: 'probe' });
+    const probe = createOpenCodeV2ModelProbe(f.management, f.input, () => true, prepared);
     assert.equal(await probe.close(), true);
     await assert.rejects(probe.run(new AbortController().signal));
-    assert.deepEqual(readdirSync(f.root), []);
+    assert.deepEqual(readdirSync(f.root), f.initialFiles);
   }
 );
 
 for (const change of ['writer', 'sealed', 'namespace', 'selection'] as const) {
   test(`V2 Team probe checks its writer once per target observation and refuses ${change} changes`,
     { skip: !supported }, async (t) => {
-      const f = fixture();
+      const f = await fixture();
       t.after(f.cleanup);
       const data = join(f.root, 'TEST-account-data');
       mkdirSync(data);
@@ -386,9 +409,10 @@ for (const change of ['writer', 'sealed', 'namespace', 'selection'] as const) {
       const coordinator = new ProviderManagementCoordinator([f.management], () => {
         writerChecks++;
         if (!writerCurrent) throw new Error('TEST writer revoked');
-      }, f.root);
-      const prepare = coordinator.prepareTeamProbe(f.management);
-      const probe = prepare(f.input, () => {
+      }, f.root, { captureFingerprintIdentity: () => f.identity });
+      const prepared = await coordinator.prepareTeamProbeAdmission(f.management, f.input, () => {});
+      writerChecks = 0;
+      const probe = prepared.prepare(f.input, () => {
         observations.push(writerChecks);
         writerChecks = 0;
         return selectionCurrent;
@@ -445,8 +469,8 @@ test('native model admission requires its declared variant and a still-current o
 test(
   'only embedded 2.1.4 maps the existing Launch manual/bypass choice to native tool approval',
   { skip: !supported },
-  (t) => {
-    const f = fixture();
+  async (t) => {
+    const f = await fixture();
     t.after(f.cleanup);
     for (const [permissions, mode] of [
       ['manual', 'manual'],
@@ -489,7 +513,7 @@ test(
       assert.throws(() => applyLaunchConfiguration(old, { permissions }), {
         reason: 'launch-option-unsupported',
       });
-    assert.throws(() => teamModelProbeProfile(old), { reason: 'probe-v2-unsupported' });
+    await assert.rejects(teamModelProbeProfile(old, f.identity, () => {}), { reason: 'probe-v2-unsupported' });
   }
 );
 
@@ -498,7 +522,7 @@ test(
   { skip: !supported },
   async (t) => {
     for (const model of ['TEST-model', 'TEST-provider/auto']) {
-      const f = fixture(model);
+      const f = await fixture(model);
       t.after(f.cleanup);
       const input = {
         launchId: 'TEST-launch',
@@ -511,29 +535,33 @@ test(
       const selectedModel = selected.model;
       assert.equal(selectedModel, model);
       if (typeof selectedModel !== 'string') throw Error('TEST expected captured model');
-      const management = teamModelProbeProfile(selected);
+      const management = await teamModelProbeProfile(selected, f.identity, () => {});
       assert.equal(management.provider, 'opencode');
       if (management.provider !== 'opencode') throw Error('TEST expected OpenCode');
       assert.equal(management.variant, 'high');
       assert.deepEqual(management.nativeModel, { providerId: 'TEST-provider', modelId: model });
-      const coordinator = new ProviderManagementCoordinator([management], () => {}, f.root);
+      const coordinator = new ProviderManagementCoordinator([management], () => {}, f.root,
+        { captureFingerprintIdentity: () => f.identity });
       const before = readdirSync(f.root);
       const nativeInput = { ...f.input, profileId: management.profileId,
         configRevision: management.configRevision, modelId: selectedModel };
       try {
+        const admitted = await coordinator.prepareTeamProbeAdmission(management, nativeInput, () => {});
+        const publicInput = { ...nativeInput, modelId: 'TEST-provider/' + selectedModel };
+        const prepared = await prepareOpenCodeTestAccount(management, publicInput, () => true, { inputMode: 'probe' });
         const probes = [
-          coordinator.prepareTeamProbe(management)(nativeInput, () => true),
-          createOpenCodeV2ModelProbe(management,
-            { ...nativeInput, modelId: 'TEST-provider/' + selectedModel }, () => true),
+          admitted.prepare(nativeInput, () => true),
+          createOpenCodeV2ModelProbe(management, publicInput, () => true, prepared),
         ];
         for (const probe of probes) {
           assert.deepEqual(readdirSync(f.root), before, 'Default probe preparation allocates no child or namespace');
           assert.equal(await probe.close(), true);
         }
       } finally { await coordinator.close(); }
+      const prepared = await prepareOpenCodeTestAccount(management, nativeInput, () => true);
       for (const modelId of ['', 'x'.repeat(257), 'TEST-provider/'])
         assert.throws(
-          () => createOpenCodeV2ModelProbe(management, { ...f.input, modelId }, () => true),
+          () => createOpenCodeV2ModelProbe(management, { ...f.input, modelId }, () => true, prepared),
           { code: 'invalid' }
         );
       assert.equal(selected.model, model, 'native model identity remains unchanged');
@@ -546,3 +574,38 @@ test(
     }
   }
 );
+
+for (const loss of ['writer', 'header'] as const) {
+  test('a live selection cannot revoke the original ' + loss + ' and still authorize a native probe effect',
+    { skip: !supported }, async t => {
+      const f = await fixture();
+      t.after(f.cleanup);
+      let writerCurrent = true, revokeDuringSelection = false, revoked = false;
+      let afterRevocation: string[] | undefined;
+      const coordinator = new ProviderManagementCoordinator([f.management], () => {
+        if (!writerCurrent) throw new Error('TEST original writer revoked');
+      }, f.root, { captureFingerprintIdentity: () => f.identity });
+      const prepared = await coordinator.prepareTeamProbeAdmission(f.management, f.input, () => {});
+      const probe = prepared.prepare(f.input, () => {
+        if (revokeDuringSelection && !revoked) {
+          revoked = true;
+          if (loss === 'writer') writerCurrent = false;
+          else rmSync(join(f.root, '.host-fingerprint-identity.json'));
+          afterRevocation = readdirSync(f.root).sort();
+        }
+        return true;
+      });
+      try {
+        revokeDuringSelection = true;
+        await assert.rejects(probe.run(new AbortController().signal), { code: 'held' });
+        assert.equal(revoked, true, 'the loss occurs inside an otherwise successful live selection');
+        assert.deepEqual(readdirSync(f.root).sort(), afterRevocation,
+          'the first namespace/native effect must not occur after the original guard is revoked');
+        assert.equal(await probe.close(), true);
+      } finally {
+        writerCurrent = true;
+        await probe.close();
+        await coordinator.close();
+      }
+    });
+}

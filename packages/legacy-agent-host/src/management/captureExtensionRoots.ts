@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { ManagementCommandError } from './commandRecords.js';
+import { ManagementCommandError, storedManagementCommandSchema } from './commandRecords.js';
+import { managementValuesEqual } from './identity.js';
+import { secretFingerprintKdfSchema } from './secretFingerprint.js';
+import type { ManagementTarget, StoredManagementCommand } from './commandRecords.js';
 
 import type { ProviderManagementProfile } from './profile.js';
 
@@ -12,23 +15,80 @@ export interface ExtensionRootSelection {
   readonly scope: 'user' | 'global' | 'project' | 'local';
   readonly rootKind?: CapturedSkillRootKind;
 }
-export interface CapturedExtensionRoots {
-  readonly targetId: string;
+export interface ExtensionManagementIdentity {
+  readonly target: ManagementTarget;
+  /** Actual stored row only. The owner retains and rereads its full original in assertOwner. */
+  readonly original?: StoredManagementCommand;
+}
+export interface CapturedExtensionRootPaths {
   readonly projectRoot: string | null;
   readonly rootPath: string;
   assertCurrent(): void;
   /** Private owner-side containment check. It never turns a caller path into authority. */
   assertDescendant(path: string): void;
 }
+export interface CapturedExtensionRoots extends CapturedExtensionRootPaths {
+  readonly targetId: string;
+}
+
+/** Existing native inventory needs original paths, but does not issue a mutation target. */
+export function captureExtensionReadRoots(
+  profile: ProviderManagementProfile,
+  selection: ExtensionRootSelection,
+  assertOwner: () => void
+): CapturedExtensionRootPaths {
+  assertOwner();
+  return captureRootPaths(profile, selection, structuredClone({ profile, selection }), assertOwner).paths;
+}
 
 /** Resolve only from an already captured native profile and the original existing UI selection. */
 export function captureExtensionRoots(
   profile: ProviderManagementProfile,
   selection: ExtensionRootSelection,
-  assertOwner: () => void
+  assertOwner: () => void,
+  identity: ExtensionManagementIdentity
 ): CapturedExtensionRoots {
   assertOwner();
   const captured = structuredClone({ profile, selection });
+  const selectedTarget = () => ({
+    profileId: identity.target.profileId, configRevision: identity.target.configRevision,
+    selectionDigest: identity.target.selectionDigest, resourceId: identity.target.resourceId,
+    ...(identity.target.selectionFingerprintKdf
+      ? { selectionFingerprintKdf: { ...identity.target.selectionFingerprintKdf } } : {}),
+  });
+  const target = selectedTarget();
+  const retained = identity.original === undefined ? undefined : storedManagementCommandSchema.parse(identity.original);
+  const legacy = target.selectionFingerprintKdf === undefined;
+  if (target.profileId !== profile.profileId || target.configRevision !== profile.configRevision ||
+      !/^[a-f0-9]{64}$/u.test(target.selectionDigest) ||
+      legacy && (!retained || retained.selectionFingerprintKdf !== undefined ||
+        retained.kind !== 'skill.mutation' && retained.kind !== 'extension.mutation') ||
+      !legacy && !secretFingerprintKdfSchema.safeParse(target.selectionFingerprintKdf).success ||
+      retained && (retained.profileId !== target.profileId || retained.configRevision !== target.configRevision ||
+        retained.resourceId !== target.resourceId ||
+        !managementValuesEqual(retained.selectionFingerprintKdf, target.selectionFingerprintKdf)))
+    throw new ManagementCommandError('conflict');
+  const observed = captureRootPaths(profile, selection, captured, assertOwner, () => {
+    if (!managementValuesEqual(selectedTarget(), target) ||
+        !managementValuesEqual(identity.original, retained))
+      throw new ManagementCommandError('held');
+  });
+  const { rootPath } = observed.paths;
+  const targetId = createHash('sha256')
+    .update(JSON.stringify(legacy
+      ? { captured, roots: observed.roots, rootPath }
+      : { version: 2, target, selection: captured.selection, roots: observed.roots, rootPath }))
+    .digest('hex');
+  return Object.freeze({ targetId, ...observed.paths });
+}
+
+function captureRootPaths(
+  profile: ProviderManagementProfile,
+  selection: ExtensionRootSelection,
+  captured: { profile: ProviderManagementProfile; selection: ExtensionRootSelection },
+  assertOwner: () => void,
+  assertIdentity?: () => void
+) {
   const { scope, panel, rootKind } = captured.selection;
   if (
     !['plugins', 'skills', 'mcp'].includes(panel) ||
@@ -97,6 +157,10 @@ export function captureExtensionRoots(
   };
   const assertCurrent = () => {
     assertOwner();
+    if (!managementValuesEqual(profile, captured.profile) ||
+        !managementValuesEqual(selection, captured.selection))
+      throw new ManagementCommandError('held');
+    assertIdentity?.();
     for (const [path, expected] of roots) {
       const stat = lstatSync(path);
       if (
@@ -111,11 +175,7 @@ export function captureExtensionRoots(
     check(rootPath);
   };
   assertCurrent();
-  const targetId = createHash('sha256')
-    .update(JSON.stringify({ captured, roots: [...roots], rootPath }))
-    .digest('hex');
-  return Object.freeze({
-    targetId,
+  const paths: CapturedExtensionRootPaths = Object.freeze({
     projectRoot,
     rootPath,
     assertCurrent,
@@ -127,4 +187,5 @@ export function captureExtensionRoots(
       check(path);
     },
   });
+  return { paths, roots: [...roots] };
 }

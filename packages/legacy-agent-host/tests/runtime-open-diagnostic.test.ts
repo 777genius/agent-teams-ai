@@ -835,10 +835,10 @@ function profile(root: string): TeamHostProfile {
 
 
 async function composedHost(t: TestContext, action: (context: MemberProviderContext) => Promise<Awaited<ReturnType<DriverFactory['open']>>>,
-  configure?: (selected: TeamHostProfile) => void) {
+  configure?: (selected: TeamHostProfile) => void | Promise<void>) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-factory-open-diagnostic-')));
   const selected = profile(root), input = new PassThrough(), output = new PassThrough();
-  configure?.(selected);
+  await configure?.(selected);
   const replies = new Map<number, { resolve(value: unknown): void; reject(error: unknown): void }>();
   let pending = '', sequence = 0, providerCalls = 0;
   output.on('data', (chunk: Buffer) => {
@@ -900,7 +900,7 @@ test('real factory retains the original readiness refusal before a provider repo
       assert.equal(context.canAllocate(), false, 'fresh readiness refuses the changed original source');
       assert.equal(context.canAllocate(), false, 'a later guard cannot replace the first diagnostic');
       throw original;
-    }, selected => {
+    }, async selected => {
       const previous = selected.runtime!.members[0]!, root = selected.owner.storageRoot;
       selected.runtime!.members = [{
         provider: 'opencode', protocolRevision: '1.19.4',
@@ -912,10 +912,10 @@ test('real factory retains the original readiness refusal before a provider repo
         limits: previous.limits,
       }];
       writeFileSync(join(root, 'opencode.json'), '{}');
-      selected.runtime!.initialModelAdmissions = [captureInitialRuntimeModelAdmission(selected, {
+      selected.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(selected, {
         method: 'runtime.open', teamId: previous.teamId, commandId: 'TEST-original-open',
         payload: { memberId: previous.memberId },
-      })];
+      }, () => t.signal.throwIfAborted())];
     });
     await f.open();
     assert.equal(f.providerCalls(), 1);

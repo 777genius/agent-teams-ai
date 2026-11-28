@@ -8,6 +8,9 @@ import { memberSettingsSchema, savedTeamSettingsSchema } from '../team/rosterSch
 import { runtimeDigest } from '../runtime/identity.js';
 import { captureRuntimeExtraArgs } from './runtimeExtraArgs.js';
 import { resolveRuntimeRecipe } from './runtimeRecipe.js';
+import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
+import { assertRuntimeTemplateIdentity, captureRuntimeTemplateIdentity,
+  runtimeTemplateIdentitySchema } from './runtimeTemplateIdentity.js';
 import { RuntimeSourceUnavailable } from './runtimeSourceGrantAuthority.js';
 import { compileRuntimeMemberProfile, runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
 import {
@@ -26,6 +29,7 @@ const id = z.string().min(1).max(256);
 export const nativeMemberRuntimeCaptureSchema = z
   .object({
     schemaVersion: z.literal(1),
+    templateIdentity: runtimeTemplateIdentitySchema.optional(),
     commandId: id,
     configurationRevision: hash,
     launchId: id,
@@ -50,7 +54,8 @@ export function nativeMemberCaptureSource(
   team: HostedTeam,
   input: NativeMemberCreationInput,
   expected: NativeMemberCreationView,
-  leadProvider: NativeMemberRuntimeCapture['leadProvider']
+  leadProvider: NativeMemberRuntimeCapture['leadProvider'],
+  templates?: RuntimeRecipeTemplateIdentity
 ) {
   const original =
     team.capture === undefined ? undefined : runtimeCaptureSourceSchema.safeParse(team.capture);
@@ -63,8 +68,10 @@ export function nativeMemberCaptureSource(
   if (!savedSettings || !isAbsolute(savedSettings.cwd))
     throw new TeamLaunchError('hold', 'native-member-workspace');
   const { name, ...settings } = input.member;
+  const templateIdentity = captureRuntimeTemplateIdentity(templates);
   return {
     schemaVersion: 1 as const,
+    ...(templateIdentity ? { templateIdentity } : {}),
     commandId: input.commandId,
     configurationRevision: expected.revision,
     launchId: team.launchId ?? team.definition.scope.runId,
@@ -84,14 +91,16 @@ export function nativeMemberBaseRecipe(
   profile: TeamHostProfile,
   teamId: string,
   source: Omit<NativeMemberRuntimeCapture, 'mcpRecipeReference' | 'recipeDigest'>,
-  restoring = false
+  restoring = false,
+  templates?: RuntimeRecipeTemplateIdentity
 ) {
+  assertRuntimeTemplateIdentity(source.templateIdentity, templates);
   const recipe = resolveRuntimeRecipe(
     profile.runtime,
     teamId,
     source.member.memberId,
     source.member.settings.providerId,
-    restoring
+    restoring, templates
   );
   return {
     ...captureRuntimeExtraArgs([recipe], source.savedSettings.extraCliArgs)[0]!,
@@ -103,7 +112,8 @@ export function compileNativeMemberRuntimeCapture(
   profile: TeamHostProfile,
   team: HostedTeam,
   raw: unknown,
-  restoring = false
+  restoring = false,
+  templates?: RuntimeRecipeTemplateIdentity
 ) {
   const capture = nativeMemberRuntimeCaptureSchema.parse(raw);
   if (capture.mcpRecipeReference.memberId !== capture.member.memberId)
@@ -112,7 +122,7 @@ export function compileNativeMemberRuntimeCapture(
   if (restoring) validateCapturedRuntimeMcpRecipe(
     store, capture.commandId, capture.mcpRecipeReference, capture.savedSettings.cwd
   );
-  const base = nativeMemberBaseRecipe(profile, team.definition.binding.teamId, capture, restoring);
+  const base = nativeMemberBaseRecipe(profile, team.definition.binding.teamId, capture, restoring, templates);
   const selected = loadCapturedRuntimeMcpRecipe(
     store,
     capture.commandId,

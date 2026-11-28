@@ -31,6 +31,8 @@ import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { JsonValue } from '../contracts.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import { runtimeRecipeSelection } from './runtimeRecipe.js';
 
 export interface RetainedNativeLaunch {
   team: HostedTeam;
@@ -57,6 +59,7 @@ export function createRuntimeNativeMemberCreation(options: {
   runtime: RuntimeOwner;
   preflight?: NativeMemberModelPreflight;
   retainedWindowsLaunch?: HostWindowsLaunch;
+  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
   assertCurrent(): void;
   trackOpening<T>(pending: Promise<T>): Promise<T>;
 }) {
@@ -88,14 +91,17 @@ export function createRuntimeNativeMemberCreation(options: {
           if (!options.preflight) throw new TeamOwnerError('hold');
           const leadProvider =
             sourceEntry.profile.provider === 'claude' ? 'anthropic' : sourceEntry.profile.provider;
-          const intent = nativeMemberCaptureSource(retained.team, input, expected, leadProvider);
+          const selected = runtimeRecipeSelection(options.profile.runtime, team.definition.binding.teamId,
+            expected.memberId, input.member.providerId);
+          const templates = selected.usesTemplate ? options.captureTemplates?.() : undefined;
+          const intent = nativeMemberCaptureSource(retained.team, input, expected, leadProvider, templates);
           const base = nativeMemberBaseRecipe(
             options.profile,
             team.definition.binding.teamId,
-            intent
+            intent, false, templates
           );
           // Default inheritLead policy uses the admitted lead's frozen selection, never target ambient MCP.
-          const selected = [inheritNativeMemberMcp(base, sourceEntry.profile)];
+          const recipes = [inheritNativeMemberMcp(base, sourceEntry.profile)];
           const store = new TeamOwnerStore(
             options.profile.owner.storageRoot,
             team.definition.binding.teamName
@@ -104,7 +110,8 @@ export function createRuntimeNativeMemberCreation(options: {
             store,
             commandId: input.commandId,
             baseRecipes: [base],
-            selectedRecipes: selected,
+            selectedRecipes: recipes,
+            templates,
             ...(options.retainedWindowsLaunch ? { retainedWindowsLaunch: options.retainedWindowsLaunch } : {}),
             assertCurrent: current,
             withAuthority: (callback) => owner.withPrepared(original, input, callback),
@@ -122,7 +129,7 @@ export function createRuntimeNativeMemberCreation(options: {
             ...intent,
             mcpRecipeReference: reference,
             recipeDigest: runtimeDigest(selectedRecipe),
-          });
+          }, false, templates);
           const targetTeam = nativeMemberHostedTeam(
             retained.team,
             compiled.capture.member,
