@@ -1,6 +1,6 @@
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { managementValuesEqual } from '../management/identity.js';
-import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
+import { modelProbeInputSchema, nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
 import { teamModelProbeProfile, teamModelProbeMechanism } from './teamLaunchModelProbe.js';
 import { capturePreparedModelReference } from './prepareTeamModelReadiness.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
@@ -34,8 +34,8 @@ export async function prepareTeamModelReadiness(options: {
     options.management === management && options.commandId === commandId && options.context === context &&
     options.cutoff === cutoff && options.isCurrent === isCurrent &&
     managementValuesEqual(raw, options.profile) && managementValuesEqual(originalScope, options.scope) &&
-    managementValuesEqual(originalPrepared, options.prepared) &&
-    managementValuesEqual(processOrigin, options.processOrigin);
+    managementValuesEqual({ prepared: originalPrepared, processOrigin },
+      { prepared: options.prepared, processOrigin: options.processOrigin });
   const check = () => { if (!current()) held(); };
   check();
   const owner = management.probes;
@@ -48,8 +48,8 @@ export async function prepareTeamModelReadiness(options: {
     if (profile.provider !== 'opencode') held();
     if (existing.providerId !== raw.nativeOptions.providerId || existing.modelId !== raw.model ||
         existing.effort !== profile.variant || existing.modelContext !== undefined ||
-        originalPrepared && (!managementValuesEqual(originalPrepared.anchor, existing.localModelReadinessPreparation) ||
-          !managementValuesEqual(originalPrepared.origin, existing.localModelReadinessOrigin)))
+        originalPrepared && !managementValuesEqual({ anchor: originalPrepared.anchor, origin: originalPrepared.origin },
+          { anchor: existing.localModelReadinessPreparation, origin: existing.localModelReadinessOrigin }))
       throw new ManagementCommandError('conflict');
     await owner.awaitPrepared(commandId, context);
     check();
@@ -68,10 +68,10 @@ export async function prepareTeamModelReadiness(options: {
     if (profile.provider !== 'opencode') held();
     const target = await management.prepareProfileTarget(profile, assertOriginal);
     assertOriginal();
-    const input = { commandId, profileId: profile.profileId,
+    const input = modelProbeInputSchema.parse({ commandId, profileId: profile.profileId,
       configRevision: profile.configRevision, context,
       providerId: raw.nativeOptions.providerId, modelId: raw.model,
-      ...(profile.variant === undefined ? {} : { effort: profile.variant }) };
+      ...(profile.variant === undefined ? {} : { effort: profile.variant }) });
     const purpose = originalPrepared?.origin ? nativeLocalReadinessPurpose : undefined;
     const admission = await management.prepareTeamProbeAdmission(profile, input,
       assertOriginal, processOrigin, purpose, originalPrepared?.origin);
