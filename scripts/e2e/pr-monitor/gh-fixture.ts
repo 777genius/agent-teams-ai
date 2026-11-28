@@ -10,22 +10,26 @@ assert(statePath && auditPath, 'Owned GitHub fixture configuration is required.'
 const state = parseFixtureState(readFileSync(statePath, 'utf8'));
 const args = process.argv.slice(2);
 appendFileSync(auditPath, JSON.stringify({ args, phase: state.phase }) + '\n');
-if (args[0] === 'api' && args[5] === '/user') {
+if (args[0] === 'api' && args[6] === '/user') {
   assert.deepEqual(args, [
     'api',
     '--hostname',
     'github.com',
     '--method',
     'GET',
+    '--include',
     '/user',
     '--jq',
     '{login: .login}',
   ]);
   if (state.cliAuthenticated === false) {
     process.stderr.write('TEST authentication required');
-    process.exit(1);
+    process.exit(4);
   }
-  process.stdout.write(JSON.stringify({ login: 'TEST-user' }));
+  process.stdout.write(
+    'HTTP/2.0 200 Fixture\r\nContent-Type: application/json\r\n\r\n' +
+      JSON.stringify({ login: 'TEST-user' })
+  );
   process.exit(0);
 }
 assert.deepEqual(args.slice(0, 6), [

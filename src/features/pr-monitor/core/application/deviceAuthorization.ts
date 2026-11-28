@@ -232,18 +232,28 @@ export function createDeviceAuthorization(options: {
       )
         throw new GitHubAuthorizationError('Sign in again.');
       current();
+      let candidate =
+        replacement?.previous.refreshToken === previous.refreshToken &&
+        replacement.previous.accountId === previous.accountId &&
+        replacement.previous.clientId === previous.clientId
+          ? replacement
+          : null;
       if (
-        replacement?.previous.refreshToken !== previous.refreshToken ||
-        replacement.previous.accountId !== previous.accountId ||
-        replacement.previous.clientId !== previous.clientId
+        !candidate ||
+        (candidate.credential.expiresAt !== undefined &&
+          candidate.credential.expiresAt <= options.now())
       ) {
-        if (previous.refreshExpiresAt !== undefined && previous.refreshExpiresAt <= options.now())
+        const source = candidate?.credential ?? previous;
+        if (
+          !source.refreshToken ||
+          (source.refreshExpiresAt !== undefined && source.refreshExpiresAt <= options.now())
+        )
           throw new GitHubAuthorizationError('Sign in again.');
         const response = object(
           await options.issuer.exchange(
             {
               client_id: options.configuration.clientId,
-              refresh_token: previous.refreshToken,
+              refresh_token: source.refreshToken,
               grant_type: 'refresh_token',
             },
             signal
@@ -259,9 +269,9 @@ export function createDeviceAuthorization(options: {
         if (!next.refreshToken) throw new GitHubAuthorizationError('Invalid refresh response.');
         // GitHub has already retired the previous pair. Retain this candidate privately
         // through transient verification/storage failures; no reader can use it yet.
-        replacement = { previous, credential: next };
+        candidate = { previous, credential: next };
+        replacement = candidate;
       }
-      const candidate = replacement;
       try {
         const accountId = await options.issuer.identity(candidate.credential.accessToken, signal);
         current();

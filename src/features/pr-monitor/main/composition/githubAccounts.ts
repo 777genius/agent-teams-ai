@@ -63,7 +63,7 @@ export function createGitHubAccounts(options: {
       const loaded = await options.store.read();
       if (connection !== authority || connection.signal.aborted)
         throw new Error('GitHub disconnected.');
-      saved = loaded;
+      if (saved === undefined) saved = loaded;
     }
     if (!saved || saved.clientId !== options.configuration?.clientId)
       throw new Error('Sign in again.');
@@ -103,7 +103,11 @@ export function createGitHubAccounts(options: {
     flow,
     async beginLogin() {
       flow.cancel();
+      // A new sign-in retires readers, but cancellation does not sign out the
+      // previously stored account. A prior explicit/terminal retirement stays null.
+      const previous = saved;
       retireConnection();
+      saved = previous;
       const connection = authority;
       if (!flow.configured) return flow.begin();
       const available = !options.store.available || (await options.store.available());

@@ -1,16 +1,51 @@
 import { execCli } from '@main/utils/childProcess';
 import { buildMergedCliPath } from '@main/utils/cliPathMerge';
 
-import { findGitHubCli } from './ghTransport';
+import { findGitHubCli, parseGhResponse } from './ghTransport';
+
+const unavailable = () => new Error('GitHub account could not be verified. Try again.');
+
+function accountFromResponse(output: string, successful: boolean): string | null {
+  let response: ReturnType<typeof parseGhResponse>;
+  try {
+    response = parseGhResponse(output);
+  } catch {
+    throw unavailable();
+  }
+  if (response.status === 401) return null;
+  if (!successful || response.status !== 200) throw unavailable();
+  const value = response.body;
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('login' in value) ||
+    typeof value.login !== 'string' ||
+    !/^[a-z\d][a-z\d-]{0,38}$/i.test(value.login)
+  )
+    throw unavailable();
+  return value.login.toLowerCase();
+}
 
 /** Probe the credential gh actually uses; /user works before auth status gained JSON in 2.81. */
 export async function authenticatedGhAccount(signal?: AbortSignal): Promise<string | null> {
+  if (signal?.aborted) throw unavailable();
   const binary = findGitHubCli();
-  if (!binary || signal?.aborted) return null;
+  if (!binary) return null;
+  let stdout: string;
   try {
-    const { stdout } = await execCli(
+    ({ stdout } = await execCli(
       binary,
-      ['api', '--hostname', 'github.com', '--method', 'GET', '/user', '--jq', '{login: .login}'],
+      [
+        'api',
+        '--hostname',
+        'github.com',
+        '--method',
+        'GET',
+        '--include',
+        '/user',
+        '--jq',
+        '{login: .login}',
+      ],
       {
         env: {
           ...process.env,
@@ -24,19 +59,17 @@ export async function authenticatedGhAccount(signal?: AbortSignal): Promise<stri
         stdoutMaxBuffer: 32 * 1024,
         stderrMaxBuffer: 4096,
       }
-    );
-    if (signal?.aborted) return null;
-    const value: unknown = JSON.parse(stdout);
-    if (
-      !value ||
-      typeof value !== 'object' ||
-      !('login' in value) ||
-      typeof value.login !== 'string' ||
-      !/^[a-z\d][a-z\d-]{0,38}$/i.test(value.login)
-    )
-      return null;
-    return value.login.toLowerCase();
-  } catch {
-    return null;
+    ));
+  } catch (error) {
+    if (signal?.aborted) throw unavailable();
+    if (error && typeof error === 'object') {
+      // gh documents exit 4 for authentication required; stderr is not an authority signal.
+      if ('code' in error && error.code === 4) return null;
+      if ('stdout' in error && typeof error.stdout === 'string')
+        return accountFromResponse(error.stdout, false);
+    }
+    throw unavailable();
   }
+  if (signal?.aborted) throw unavailable();
+  return accountFromResponse(stdout, true);
 }

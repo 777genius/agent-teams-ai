@@ -185,6 +185,38 @@ describe('project account boundary', () => {
     finish(true);
     expect(await pending).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
   });
+  it.each(['initial', 'final'] as const)(
+    'withholds data on a transient %s account probe and retries with the existing grant',
+    async (phase) => {
+      const f = fixture();
+      await f.feature.connect(request);
+      if (phase === 'final') f.isCurrent.mockResolvedValueOnce(true);
+      f.isCurrent.mockRejectedValueOnce(new Error('Account could not be verified.'));
+      await expect(f.feature.list(request)).rejects.toThrow('Account could not be verified.');
+      expect(f.list).toHaveBeenCalledTimes(phase === 'initial' ? 0 : 1);
+      expect(await f.feature.describe(request)).toMatchObject({ value: { connected: true } });
+      expect(await f.feature.list(request)).toEqual({ ok: true, value: page });
+      expect(f.connectAccount).toHaveBeenCalledOnce();
+    }
+  );
+  it('revokes confirmed provider access loss without letting an unavailable final probe mask it', async () => {
+    const f = fixture();
+    await f.feature.connect(request);
+    f.isCurrent
+      .mockResolvedValueOnce(true)
+      .mockRejectedValue(new Error('Account could not be verified.'));
+    f.list.mockResolvedValue({
+      ok: false,
+      error: { kind: 'unauthorized', message: 'Safe.', retryAt: null },
+    });
+    expect(await f.feature.list(request)).toMatchObject({
+      ok: false,
+      error: { kind: 'sign_in_required' },
+    });
+    expect(f.isCurrent).toHaveBeenCalledOnce();
+    expect(await f.feature.describe(request)).toMatchObject({ value: { connected: false } });
+    expect(await f.feature.list(request)).toMatchObject({ error: { kind: 'consent_required' } });
+  });
   it.each(['unauthorized', 'forbidden', 'not_found'] as const)(
     'revokes a grant on definitive provider %s even when the account stays current',
     async (kind) => {

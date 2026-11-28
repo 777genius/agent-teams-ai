@@ -7,14 +7,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { githubCredentialStore } from '../../../src/features/pr-monitor/main/infrastructure/githubCredentialStore';
 
-const storage = vi.hoisted(() => ({ available: true, fail: false, writeFail: false }));
+const storage = vi.hoisted(() => ({
+  available: true,
+  fail: false,
+  writeFail: false,
+  rejectContent: null as ((contents: string) => boolean) | null,
+  beforeWrite: null as (() => Promise<void>) | null,
+  afterWrite: null as (() => Promise<void>) | null,
+}));
 vi.mock('@main/utils/atomicWrite', async (importOriginal) => {
   const original = await importOriginal<typeof import('@main/utils/atomicWrite')>();
   return {
     ...original,
     atomicWriteAsync: async (...args: Parameters<typeof original.atomicWriteAsync>) => {
-      if (storage.writeFail) throw new Error('TEST_ATOMIC_WRITE_FAILED');
-      return original.atomicWriteAsync(...args);
+      if (storage.writeFail || storage.rejectContent?.(args[1]))
+        throw new Error('TEST_ATOMIC_WRITE_FAILED');
+      const before = storage.beforeWrite;
+      storage.beforeWrite = null;
+      await before?.();
+      await original.atomicWriteAsync(...args);
+      const after = storage.afterWrite;
+      storage.afterWrite = null;
+      await after?.();
     },
   };
 });
@@ -33,11 +47,30 @@ beforeEach(() => {
   storage.available = true;
   storage.fail = false;
   storage.writeFail = false;
+  storage.rejectContent = null;
+  storage.beforeWrite = null;
+  storage.afterWrite = null;
 });
 const owned: string[] = [];
 afterEach(async () => {
   await Promise.all(owned.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
+
+function holdNextWrite(stage: 'beforeWrite' | 'afterWrite') {
+  let entered!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  storage[stage] = async () => {
+    entered();
+    await held;
+  };
+  return { started, release };
+}
 
 describe('isolated GitHub credential custody', () => {
   it('encrypts access and refresh tokens, isolates generic IPC, and removes them on sign out', async () => {
@@ -118,7 +151,7 @@ describe('isolated GitHub credential custody', () => {
     ).toEqual(next);
     expect(JSON.parse(await fs.readFile(path.join(root, 'api-keys.json'), 'utf8'))).toHaveLength(1);
   });
-  it('rejects ambiguous legacy records until a successful retry leaves only its credential', async () => {
+  it('keeps ambiguous legacy credentials unreadable when their atomic replacement fails', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pr-monitor-vault-duplicate-TEST-'));
     owned.push(root);
     const vault = new ApiKeyService(root, { requireSecureBackend: true });
@@ -133,91 +166,129 @@ describe('isolated GitHub credential custody', () => {
     await vault.save({ ...entry, value: JSON.stringify({ ...credential, accountId: '456' }) });
     const store = githubCredentialStore(vault);
     await expect(store.read()).rejects.toThrow('ambiguous');
-    const removal = vi
-      .spyOn(vault, 'delete')
-      .mockRejectedValueOnce(new Error('TEST_DELETE_FAILED'));
+    // A legacy delete of the duplicate would succeed; fail only the replacement write.
+    storage.rejectContent = (contents) => contents.includes('GitHub for Pull Requests');
     const next = { ...credential, accountId: '789' };
-    await expect(store.save(next)).rejects.toThrow('TEST_DELETE_FAILED');
+    await expect(store.save(next)).rejects.toThrow('TEST_ATOMIC_WRITE_FAILED');
     await expect(store.read()).rejects.toThrow('ambiguous');
+    await expect(
+      githubCredentialStore(new ApiKeyService(root, { requireSecureBackend: true })).read()
+    ).rejects.toThrow('ambiguous');
+    expect(await vault.list()).toHaveLength(2);
+    storage.rejectContent = null;
     await store.save(next);
-    expect(removal).toHaveBeenCalledTimes(2);
     expect(await vault.list()).toHaveLength(1);
     expect(
       await githubCredentialStore(new ApiKeyService(root, { requireSecureBackend: true })).read()
     ).toEqual(next);
   });
-  it('stops before replacement if cancellation arrives during duplicate cleanup', async () => {
+  it('preserves the previous credential when cancellation arrives after replacement publication', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pr-monitor-vault-cancel-TEST-'));
+    owned.push(root);
+    const vault = new ApiKeyService(root, { requireSecureBackend: true });
+    const store = githubCredentialStore(vault);
+    const previous = { accessToken: 'TEST_OLD', clientId: 'TEST_CLIENT', accountId: '123' };
+    await store.save(previous);
+    const [{ id }] = await vault.list();
     const abort = new AbortController();
-    const keys = [
-      { id: 'old', envVarName: 'PR_MONITOR_GITHUB_DEVICE_LOGIN' },
-      { id: 'duplicate', envVarName: 'PR_MONITOR_GITHUB_DEVICE_LOGIN' },
-    ];
-    let finish!: () => void;
-    const vault = {
-      list: vi.fn(async () => [...keys]),
-      readValueById: vi.fn(),
-      getStorageStatus: vi.fn(),
-      save: vi.fn(async () => {
-        const saved = { id: 'new', envVarName: 'PR_MONITOR_GITHUB_DEVICE_LOGIN' };
-        keys.push(saved);
-        return saved;
-      }),
-      delete: vi.fn(async (id: string) => {
-        if (id === 'duplicate')
-          await new Promise<void>((resolve) => {
-            finish = resolve;
-          });
-        keys.splice(
-          keys.findIndex((item) => item.id === id),
-          1
-        );
-      }),
-    };
-    const store = githubCredentialStore(vault as unknown as ApiKeyService);
-    const pending = store.save(
-      { accessToken: 'TEST', clientId: 'TEST_CLIENT', accountId: '123' },
-      abort.signal
-    );
-    await vi.waitFor(() => expect(vault.delete).toHaveBeenCalledWith('duplicate'));
+    const held = holdNextWrite('afterWrite');
+    const pending = store.save({ ...previous, accountId: '456' }, abort.signal);
+    const rejected = expect(pending).rejects.toThrow('aborted');
+    await held.started;
     abort.abort();
-    finish();
-    await expect(pending).rejects.toThrow('cancelled');
-    expect(keys).toEqual([{ id: 'old', envVarName: 'PR_MONITOR_GITHUB_DEVICE_LOGIN' }]);
-    expect(vault.save).not.toHaveBeenCalled();
+    held.release();
+    await rejected;
+    expect(await vault.list()).toMatchObject([{ id }]);
+    expect(await store.read()).toEqual(previous);
+    expect(
+      await githubCredentialStore(new ApiKeyService(root, { requireSecureBackend: true })).read()
+    ).toEqual(previous);
   });
-  it('serializes sign-out behind a cancelled pending credential write', async () => {
-    const abort = new AbortController();
-    const keys: { id: string; envVarName: string }[] = [];
-    let finish!: () => void;
-    const vault = {
-      list: vi.fn(async () => keys),
-      readValueById: vi.fn(),
-      delete: vi.fn(async (id: string) => {
-        keys.splice(
-          keys.findIndex((item) => item.id === id),
-          1
-        );
-      }),
-      save: vi.fn(async () => {
-        await new Promise<void>((resolve) => {
-          finish = resolve;
-        });
-        const saved = { id: 'private', envVarName: 'PR_MONITOR_GITHUB_DEVICE_LOGIN' };
-        keys.push(saved);
-        return saved;
-      }),
-    };
-    const store = githubCredentialStore(vault as unknown as ApiKeyService);
-    const pending = store.save(
-      { accessToken: 'TEST', clientId: 'TEST_CLIENT', accountId: '123' },
-      abort.signal
+  it('cancels before atomic publication without partially repairing duplicate credentials', async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), 'pr-monitor-vault-cancel-duplicates-TEST-')
     );
-    await vi.waitFor(() => expect(vault.save).toHaveBeenCalled());
+    owned.push(root);
+    const vault = new ApiKeyService(root, { requireSecureBackend: true });
+    const credential = { accessToken: 'TEST_OLD', clientId: 'TEST_CLIENT', accountId: '123' };
+    for (const accountId of ['123', '456'])
+      await vault.save({
+        name: 'TEST',
+        envVarName: 'PR_MONITOR_GITHUB_DEVICE_LOGIN',
+        scope: 'user',
+        value: JSON.stringify({ ...credential, accountId }),
+      });
+    const store = githubCredentialStore(vault);
+    const abort = new AbortController();
+    const held = holdNextWrite('beforeWrite');
+    const pending = store.save({ ...credential, accountId: '789' }, abort.signal);
+    const rejected = expect(pending).rejects.toThrow('aborted');
+    await held.started;
     abort.abort();
-    const removal = store.clear();
-    finish();
-    await expect(pending).rejects.toThrow('cancelled');
-    await removal;
-    expect(keys).toEqual([]);
+    held.release();
+    await rejected;
+    expect(await vault.list()).toHaveLength(2);
+    await expect(
+      githubCredentialStore(new ApiKeyService(root, { requireSecureBackend: true })).read()
+    ).rejects.toThrow('ambiguous');
+  });
+  it.each(['sign-out', 'newer-sign-in'] as const)(
+    'orders %s after rollback of a cancelled replacement',
+    async (nextAction) => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pr-monitor-vault-order-TEST-'));
+      owned.push(root);
+      const store = githubCredentialStore(new ApiKeyService(root, { requireSecureBackend: true }));
+      const previous = { accessToken: 'TEST_OLD', clientId: 'TEST_CLIENT', accountId: '123' };
+      const next = { ...previous, accessToken: 'TEST_LATEST', accountId: '789' };
+      await store.save(previous);
+      const abort = new AbortController();
+      const held = holdNextWrite('afterWrite');
+      const pending = store.save({ ...previous, accountId: '456' }, abort.signal);
+      const rejected = expect(pending).rejects.toThrow('aborted');
+      await held.started;
+      abort.abort();
+      const later = nextAction === 'sign-out' ? store.clear() : store.save(next);
+      held.release();
+      await rejected;
+      await later;
+      expect(
+        await githubCredentialStore(new ApiKeyService(root, { requireSecureBackend: true })).read()
+      ).toEqual(nextAction === 'sign-out' ? null : next);
+    }
+  );
+  it('serializes generic saves and deletes using each preceding committed snapshot', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pr-monitor-vault-concurrent-TEST-'));
+    owned.push(root);
+    const vault = new ApiKeyService(root, { requireSecureBackend: true });
+    const entry = {
+      name: 'TEST',
+      envVarName: 'TEST',
+      scope: 'user' as const,
+      value: 'TEST_PRIVATE',
+    };
+    const previous = await vault.save(entry);
+    const held = holdNextWrite('beforeWrite');
+    const first = vault.save({ ...entry, envVarName: 'TEST_A' });
+    await held.started;
+    const second = vault.save({ ...entry, envVarName: 'TEST_B' });
+    const removal = vault.delete(previous.id);
+    held.release();
+    await Promise.all([first, second, removal]);
+    const fresh = new ApiKeyService(root, { requireSecureBackend: true });
+    expect((await fresh.list()).map((item) => item.envVarName).sort()).toEqual([
+      'TEST_A',
+      'TEST_B',
+    ]);
+    storage.writeFail = true;
+    await expect(vault.save({ ...entry, envVarName: 'TEST_FAILED' })).rejects.toThrow(
+      'TEST_ATOMIC_WRITE_FAILED'
+    );
+    storage.writeFail = false;
+    await vault.save({ ...entry, envVarName: 'TEST_C' });
+    expect((await vault.list()).map((item) => item.envVarName).sort()).toEqual([
+      'TEST_A',
+      'TEST_B',
+      'TEST_C',
+    ]);
   });
 });

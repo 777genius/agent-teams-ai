@@ -236,6 +236,43 @@ describe('backendless GitHub device authorization', () => {
     await expect(pending).rejects.toThrow('disconnected');
     expect(f.save).not.toHaveBeenCalled();
   });
+  it.each(['identity', 'storage'] as const)(
+    'rotates an expired retained pair after a transient %s failure without reusing the consumed token',
+    async (stage) => {
+      const f = fixture();
+      f.issuer.exchange.mockResolvedValueOnce(access).mockResolvedValueOnce({
+        ...access,
+        access_token: 'TEST_LATER_ACCESS',
+        refresh_token: 'TEST_LATER_REFRESH',
+      });
+      const previous = {
+        accessToken: 'TEST_OLD',
+        refreshToken: 'TEST_CONSUMED_REFRESH',
+        clientId: configuration.clientId,
+        accountId: '123',
+      };
+      (stage === 'identity' ? f.issuer.identity : f.save).mockRejectedValueOnce(
+        new Error('TEST_TRANSIENT')
+      );
+      await expect(f.flow.refresh(previous, new AbortController().signal)).rejects.toThrow(
+        'TEST_TRANSIENT'
+      );
+      f.advance(access.expires_in * 1000 + 1);
+      const renewed = await f.flow.refresh(previous, new AbortController().signal);
+      expect(f.issuer.exchange).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ refresh_token: access.refresh_token }),
+        expect.any(AbortSignal)
+      );
+      expect(f.issuer.identity).toHaveBeenNthCalledWith(
+        2,
+        'TEST_LATER_ACCESS',
+        expect.any(AbortSignal)
+      );
+      expect(renewed.accessToken).toBe('TEST_LATER_ACCESS');
+      expect(f.save).toHaveBeenLastCalledWith(renewed, expect.any(AbortSignal));
+    }
+  );
   it.each(['expired', 'rejected'] as const)(
     'distinguishes %s refresh authority from transient failure',
     async (reason) => {

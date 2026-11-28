@@ -29,9 +29,12 @@ provider URL, shell command, token or arbitrary repository. Non-local contexts
 and non-GitHub remotes fail with a safe, actionable result.
 
 Connect GitHub reads the active credential's authenticated identity with
-`gh api --hostname github.com --method GET /user --jq '{login: .login}'`.
-The adapter requires a successful command and validates the bounded JSON login;
-an absent, malformed or failed response is never accepted as an account. The API
+`gh api --hostname github.com --method GET --include /user --jq '{login: .login}'`.
+The adapter requires a successful HTTP 200 command and validates the bounded
+JSON login. A missing CLI, the documented authentication-required exit code 4,
+or an included HTTP 401 confirms loss of that identity. Rate limits, transient
+failures and malformed responses withhold the result while preserving the grant
+for a later retry; subprocess diagnostics never reach the renderer. The API
 command is already available in GitHub CLI 2.80, before `auth status --json` was
 introduced in 2.81. A valid signed-in CLI account is preferred. The
 adapter uses existing CLI discovery, PATH and bounded subprocess helpers;
@@ -82,10 +85,12 @@ The token vault reuses `ApiKeyService` through a dedicated main-only instance in
 renderer-accessible. It opts into a strict secure-backend policy: missing/locked
 system keychain, encryption failure or insecure persisted record is rejected.
 The existing local fallback policy remains unchanged for unrelated callers.
-Serialized replacement updates one record through the vault's atomic write;
-failed writes preserve the preceding record and cache. Ambiguous legacy records
-are never selected automatically. Post-await cancellation checks remove a new
-credential if login was canceled during replacement. Sign out and Forget saved
+One per-instance queue serializes vault mutations. Replacement and duplicate
+cleanup commit as one atomic encrypted snapshot; failed writes preserve the
+preceding records and cache. Ambiguous legacy records remain unreadable until
+replacement succeeds. Cancellation is checked before publication; if it arrives
+after publication, the queue restores the encrypted preimage before any later
+write or sign-out. Sign out and Forget saved
 sign-in retire device access before deletion; a failed deletion cannot reload
 that credential in the same process. The user can retry deletion or complete an
 explicit new sign-in, and independent CLI access remains available. Disconnect
@@ -97,6 +102,7 @@ Official protocol references:
 - [OAuth App device authorization](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
 - [GitHub CLI authenticated API](https://cli.github.com/manual/gh_api)
 - [GitHub CLI 2.80 API command source](https://github.com/cli/cli/blob/v2.80.0/pkg/cmd/api/api.go)
+- [GitHub CLI 2.80 exit-code handling](https://github.com/cli/cli/blob/v2.80.0/internal/ghcmd/cmd.go)
 - [GitHub CLI 2.81 JSON status introduction](https://github.com/cli/cli/releases/tag/v2.81.0)
 
 ## Process and UI boundaries

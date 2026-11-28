@@ -3,11 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const host = vi.hoisted(() => ({ exec: vi.fn(), find: vi.fn() }));
 vi.mock('@main/utils/childProcess', () => ({ execCli: host.exec }));
 vi.mock('@main/utils/cliPathMerge', () => ({ buildMergedCliPath: () => '/TEST/bin' }));
-vi.mock('../../../src/features/pr-monitor/main/infrastructure/ghTransport', () => ({
-  findGitHubCli: host.find,
+vi.mock('@main/utils/runtimePathBinaryResolver', () => ({
+  findFirstRuntimePathBinaryCandidate: host.find,
 }));
 
 import { authenticatedGhAccount } from '../../../src/features/pr-monitor/main/infrastructure/ghAccount';
+
+const unavailable = 'GitHub account could not be verified. Try again.';
+const response = (status: number, body: string) =>
+  `HTTP/2.0 ${status} Fixture\r\nContent-Type: application/json\r\n\r\n${body}`;
 
 beforeEach(() => {
   host.exec.mockReset();
@@ -18,13 +22,23 @@ describe('GitHub CLI active credential identity', () => {
   it('supports gh 2.80 without status JSON and requests only the authenticated login', async () => {
     host.exec.mockImplementation(async (_binary: string, args: string[]) => {
       if (args.includes('--json')) throw new Error('unknown flag: --json');
-      return { stdout: '{"login":"First-Account"}\n' };
+      return { stdout: response(200, '{"login":"First-Account"}\n') };
     });
     const signal = new AbortController().signal;
     expect(await authenticatedGhAccount(signal)).toBe('first-account');
     expect(host.exec).toHaveBeenCalledWith(
       '/TEST/bin/gh',
-      ['api', '--hostname', 'github.com', '--method', 'GET', '/user', '--jq', '{login: .login}'],
+      [
+        'api',
+        '--hostname',
+        'github.com',
+        '--method',
+        'GET',
+        '--include',
+        '/user',
+        '--jq',
+        '{login: .login}',
+      ],
       expect.objectContaining({
         signal,
         timeout: 20_000,
@@ -42,8 +56,8 @@ describe('GitHub CLI active credential identity', () => {
 
   it('rechecks the live credential so callers can fence an account switch', async () => {
     host.exec
-      .mockResolvedValueOnce({ stdout: '{"login":"first-account"}' })
-      .mockResolvedValueOnce({ stdout: '{"login":"second-account"}' });
+      .mockResolvedValueOnce({ stdout: response(200, '{"login":"first-account"}') })
+      .mockResolvedValueOnce({ stdout: response(200, '{"login":"second-account"}') });
     expect(await authenticatedGhAccount()).toBe('first-account');
     expect(await authenticatedGhAccount()).toBe('second-account');
     expect(host.exec).toHaveBeenCalledTimes(2);
@@ -60,26 +74,68 @@ describe('GitHub CLI active credential identity', () => {
     '{"login":"https://example.test"}',
     '{"login":"' + 'a'.repeat(40) + '"}',
     'not-json',
-  ])('rejects a malformed or missing authenticated identity: %s', async (stdout) => {
-    host.exec.mockResolvedValue({ stdout });
-    expect(await authenticatedGhAccount()).toBeNull();
+  ])('withholds an unconfirmed identity without declaring sign-out: %s', async (body) => {
+    host.exec.mockResolvedValue({ stdout: response(200, body) });
+    await expect(authenticatedGhAccount()).rejects.toThrow(new Error(unavailable));
   });
 
   it('does not accept stdout from a failed authenticated request or expose its diagnostics', async () => {
     host.exec.mockRejectedValue({
-      stdout: '{"login":"previous-account"}',
+      stdout: response(200, '{"login":"previous-account"}'),
       stderr: 'PRIVATE_AUTH_DIAGNOSTIC',
+      code: 1,
+    });
+    await expect(authenticatedGhAccount()).rejects.toThrow(new Error(unavailable));
+  });
+
+  it('recognizes the documented authentication-required exit without inspecting stderr', async () => {
+    host.exec.mockRejectedValue({ code: 4, stderr: 'PRIVATE_AUTH_DIAGNOSTIC' });
+    expect(await authenticatedGhAccount()).toBeNull();
+  });
+
+  it('recognizes a confirmed HTTP 401 from a failed request', async () => {
+    host.exec.mockRejectedValue({
+      stdout: response(401, '{"message":"PRIVATE_AUTH_DIAGNOSTIC"}'),
       code: 1,
     });
     expect(await authenticatedGhAccount()).toBeNull();
   });
 
-  it('does not spawn when the CLI is absent or the request is already cancelled', async () => {
+  it.each([400, 403, 404, 429, 500, 503])(
+    'keeps HTTP %s distinct from confirmed authentication loss',
+    async (status) => {
+      host.exec.mockRejectedValue({
+        stdout: response(status, '{"message":"PRIVATE_PROVIDER_DETAIL"}'),
+        code: 1,
+      });
+      await expect(authenticatedGhAccount()).rejects.toThrow(new Error(unavailable));
+    }
+  );
+
+  it.each([
+    { code: 1, stderr: 'authentication temporarily unavailable: PRIVATE' },
+    { code: 'ETIMEDOUT', stderr: 'PRIVATE' },
+    { code: 1, stdout: 'PRIVATE malformed response' },
+  ])('treats unavailable or malformed probe diagnostics as retryable', async (error) => {
+    host.exec.mockRejectedValue(error);
+    await expect(authenticatedGhAccount()).rejects.toThrow(new Error(unavailable));
+  });
+
+  it('does not accept a successful command without an HTTP response', async () => {
+    host.exec.mockResolvedValue({ stdout: '{"login":"previous-account"}' });
+    await expect(authenticatedGhAccount()).rejects.toThrow(new Error(unavailable));
+  });
+
+  it('does not spawn when the CLI is absent', async () => {
     host.find.mockReturnValueOnce(null);
     expect(await authenticatedGhAccount()).toBeNull();
+    expect(host.exec).not.toHaveBeenCalled();
+  });
+
+  it('does not interpret an already cancelled probe as authentication loss', async () => {
     const controller = new AbortController();
     controller.abort();
-    expect(await authenticatedGhAccount(controller.signal)).toBeNull();
+    await expect(authenticatedGhAccount(controller.signal)).rejects.toThrow(new Error(unavailable));
     expect(host.exec).not.toHaveBeenCalled();
   });
 
@@ -87,8 +143,8 @@ describe('GitHub CLI active credential identity', () => {
     const controller = new AbortController();
     host.exec.mockImplementation(async () => {
       controller.abort();
-      return { stdout: '{"login":"previous-account"}' };
+      return { stdout: response(200, '{"login":"previous-account"}') };
     });
-    expect(await authenticatedGhAccount(controller.signal)).toBeNull();
+    await expect(authenticatedGhAccount(controller.signal)).rejects.toThrow(new Error(unavailable));
   });
 });

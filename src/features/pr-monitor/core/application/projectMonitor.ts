@@ -172,9 +172,9 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     if (!current()) return changed();
     const response = await operation(reader, repo, combined);
     if (!current()) return changed();
-    const finalAccount = await lease.account.isCurrent(combined);
+    const finalAccount = accessLost(response) ? false : await lease.account.isCurrent(combined);
     if (!current()) return changed();
-    if (!finalAccount || accessLost(response)) {
+    if (!finalAccount) {
       lease.abort.abort();
       grants.delete(repoKey);
       return monitorFailure(

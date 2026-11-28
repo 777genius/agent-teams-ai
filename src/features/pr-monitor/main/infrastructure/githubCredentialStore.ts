@@ -3,7 +3,10 @@ import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyServ
 
 /** A dedicated ApiKeyService instance is never registered in generic renderer IPC. */
 export function githubCredentialStore(
-  vault: Pick<ApiKeyService, 'list' | 'readValueById' | 'save' | 'delete' | 'getStorageStatus'>
+  vault: Pick<
+    ApiKeyService,
+    'list' | 'readValueById' | 'replaceByEnvVarName' | 'delete' | 'getStorageStatus'
+  >
 ) {
   let writes = Promise.resolve();
   function serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -51,23 +54,15 @@ export function githubCredentialStore(
     save(credential: OAuthCredential, signal?: AbortSignal) {
       return serialize(async () => {
         if (signal?.aborted) throw new Error('Sign-in cancelled.');
-        const [previous, ...duplicates] = await entries();
-        if (signal?.aborted) throw new Error('Sign-in cancelled.');
-        for (const duplicate of duplicates) {
-          await vault.delete(duplicate.id);
-          if (signal?.aborted) throw new Error('Sign-in cancelled.');
-        }
-        const saved = await vault.save({
-          id: previous?.id,
-          name: 'GitHub for Pull Requests',
-          envVarName: marker,
-          value: JSON.stringify(credential),
-          scope: 'user',
-        });
-        if (signal?.aborted) {
-          await vault.delete(saved.id);
-          throw new Error('Sign-in cancelled.');
-        }
+        await vault.replaceByEnvVarName(
+          {
+            name: 'GitHub for Pull Requests',
+            envVarName: marker,
+            value: JSON.stringify(credential),
+            scope: 'user',
+          },
+          signal
+        );
       });
     },
     clear() {

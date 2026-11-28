@@ -102,6 +102,57 @@ function deviceFixture(override: Partial<OAuthCredential> = {}) {
 }
 
 describe('native GitHub account lifecycle', () => {
+  it('does not overwrite a renewed credential with a slower cold-start vault read', async () => {
+    const f = deviceFixture({ expiresAt: 100_001 });
+    const previous = await f.store.read();
+    let finish!: (value: OAuthCredential | null) => void;
+    f.store.read.mockReset();
+    f.store.read
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      )
+      .mockResolvedValueOnce(previous);
+    const slow = f.accounts.connect(new AbortController().signal);
+    await vi.waitFor(() => expect(f.store.read).toHaveBeenCalledOnce());
+    const fast = await f.connection();
+    expect(f.issuer.exchange).toHaveBeenCalledOnce();
+    finish(previous);
+    expect(await slow).toMatchObject({ ok: true, value: { kind: 'device' } });
+    expect(f.issuer.exchange).toHaveBeenCalledOnce();
+    expect(f.store.save).toHaveBeenCalledOnce();
+    await fast.read();
+    expect(f.fetcher).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        headers: expect.objectContaining({ authorization: 'Bearer TEST_NEW_ACCESS' }),
+      })
+    );
+  });
+  it.each([false, true])(
+    'keeps the prior stored account after a new sign-in is abandoned (already loaded: %s)',
+    async (alreadyLoaded) => {
+      const f = deviceFixture();
+      const old = alreadyLoaded ? await f.connection() : null;
+      expect(await f.accounts.beginLogin()).toMatchObject({ ok: true });
+      f.accounts.flow.cancel();
+      if (old) {
+        expect(await old.account.isCurrent(new AbortController().signal)).toBe(false);
+        await expect(old.read()).rejects.toThrow('disconnected');
+      }
+      const restored = await f.connection();
+      await restored.read();
+      expect(f.store.save).not.toHaveBeenCalled();
+      expect(f.fetcher).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: 'Bearer TEST_OLD_ACCESS' }),
+        })
+      );
+    }
+  );
   it('prefers a valid CLI account and binds the resulting reader to that account', async () => {
     const cliAccount = vi.fn(async () => 'first-account' as string | null);
     const store = { read: vi.fn(), save: vi.fn(), clear: vi.fn() };
@@ -215,6 +266,12 @@ describe('native GitHub account lifecycle', () => {
       error: { kind: 'sign_in_required' },
     });
     expect(f.store.read).toHaveBeenCalledOnce();
+    await f.accounts.beginLogin();
+    f.accounts.flow.cancel();
+    expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
+      error: { kind: 'sign_in_required' },
+    });
+    expect(f.store.read).toHaveBeenCalledOnce();
     f.cliAccount.mockResolvedValueOnce('TEST_CLI');
     expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
       value: { kind: 'cli' },
@@ -239,6 +296,12 @@ describe('native GitHub account lifecycle', () => {
         f.issuer.identity.mockRejectedValue(new GitHubAuthorizationError('Sign in again.'));
       await expect(connection.read()).rejects.toBeInstanceOf(GitHubAuthorizationError);
       expect(await connection.account.isCurrent(new AbortController().signal)).toBe(false);
+      expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
+        error: { kind: 'sign_in_required' },
+      });
+      expect(f.store.read).toHaveBeenCalledOnce();
+      await f.accounts.beginLogin();
+      f.accounts.flow.cancel();
       expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
         error: { kind: 'sign_in_required' },
       });
