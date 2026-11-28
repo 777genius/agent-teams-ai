@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+
+import { hasCommittedPeerRead } from '../../scripts/e2e/opencode-peer-read-proof.ts';
+
+type Row = Record<string, unknown>;
+type Kind = 'seed' | 'challenge' | 'ack';
+type Fixture = Omit<
+  Parameters<typeof hasCommittedPeerRead>[0],
+  'receipt' | 'message' | 'replyAction' | 'replies'
+> & {
+  receipt: Row;
+  message: Row;
+  replyAction: Row | undefined;
+  replies: Row[];
+};
+const nonce = '10000000-0000-4000-8000-000000000001';
+const otherNonce = '10000000-0000-4000-8000-000000000002';
+const timestamp = '2026-11-28T19:42:08.624Z';
+
+function fixture(kind: Kind = 'seed', reverse = false): Fixture {
+  const from = reverse ? 'bob' : 'alice',
+    to = reverse ? 'alice' : 'bob';
+  const currentNonce = reverse ? otherNonce : nonce;
+  const candidate: NonNullable<Fixture['candidate']> = {
+    from,
+    to,
+    seedMessageId: 'TEST-seed-' + from,
+  };
+  const message: Row =
+    kind === 'seed'
+      ? {
+          messageId: candidate.seedMessageId,
+          from: 'user',
+          to: from,
+          text: 'PEER_SEED:' + from + ':' + to + ':' + currentNonce,
+        }
+      : kind === 'challenge'
+        ? { messageId: 'TEST-challenge-' + from, from, to, text: 'CHALLENGE:' + currentNonce }
+        : { messageId: 'TEST-ack-' + from, from: to, to: from, text: 'ACK:' + currentNonce };
+  message.read = true;
+  const text =
+    kind === 'seed'
+      ? 'Sent the requested peer challenge CHALLENGE:' + currentNonce + ' to ' + to + '.'
+      : 'ACK:' + currentNonce;
+  const replyAction =
+    kind === 'ack'
+      ? undefined
+      : {
+          kind: kind === 'seed' ? 'seed-report' : 'ack',
+          nonce: currentNonce,
+          completedToolResult: true,
+          callId: 'TEST-call-' + kind,
+          messageId: (kind === 'seed' ? 'TEST-report-' : 'TEST-ack-') + from,
+          from: message.to,
+          to: message.from,
+          text,
+        };
+  const replies = replyAction
+    ? [
+        {
+          messageId: replyAction.messageId,
+          from: replyAction.from,
+          to: replyAction.to,
+          text,
+          source: 'runtime_delivery',
+          relayOfMessageId: message.messageId,
+          summary: 'Peer challenge sent',
+        },
+      ]
+    : [];
+  // The failing Linux receipt had these null native fields for BOTH visible
+  // replies. Its intentionally silent ACK had exact native parent/child proof.
+  const receipt: Row = {
+    inboxMessageId: message.messageId,
+    acceptanceUnknown: false,
+    acceptedAt: timestamp,
+    runtimePromptMessageId: 'TEST-native-prompt',
+    deliveredUserMessageId: kind === 'ack' ? 'TEST-native-prompt' : null,
+    observedAssistantMessageId: kind === 'ack' ? 'TEST-native-child' : null,
+    status: kind === 'ack' ? 'unanswered' : 'responded',
+    responseState: kind === 'ack' ? 'empty_assistant_turn' : 'responded_visible_message',
+    visibleReplyMessageId: replyAction?.messageId ?? null,
+    visibleReplyInbox: replyAction?.to ?? null,
+    visibleReplyCorrelation: replyAction ? 'relayOfMessageId' : null,
+    inboxReadCommittedAt: timestamp,
+    inboxReadCommitError: null,
+    cancelledAt: null,
+  };
+  return { receipt, message, candidate, nonce: currentNonce, replyAction, replies };
+}
+
+test.each(['seed', 'challenge'] as const)(
+  'commits the physical %s reply without optional native observation',
+  (kind) => {
+    assert.equal(hasCommittedPeerRead(fixture(kind)), true);
+  }
+);
+
+test.each(['seed', 'challenge', 'ack'] as const)(
+  'the independent reverse-direction %s keeps its own proof',
+  (kind) => {
+    assert.equal(hasCommittedPeerRead(fixture(kind, true)), true);
+  }
+);
+
+test('visible proof also accepts an independently observed native child', () => {
+  const f = fixture();
+  Object.assign(f.receipt, {
+    deliveredUserMessageId: 'TEST-native-prompt',
+    observedAssistantMessageId: 'TEST-native-child',
+  });
+  assert.equal(hasCommittedPeerRead(f), true);
+});
+
+test('the original silent ACK needs no visible reply', () => {
+  assert.equal(hasCommittedPeerRead(fixture('ack')), true);
+});
+
+test('silent ACK proof follows the latest accepted prompt, not an older attempt', () => {
+  const f = fixture('ack');
+  f.receipt.lastRuntimePromptMessageId = 'TEST-native-prompt-2';
+  assert.equal(hasCommittedPeerRead(f), false);
+  f.receipt.deliveredUserMessageId = 'TEST-native-prompt-2';
+  assert.equal(hasCommittedPeerRead(f), true);
+});
+
+test.each([
+  ['acceptanceUnknown', true],
+  ['acceptanceUnknown', undefined],
+  ['acceptedAt', null],
+  ['acceptedAt', ' '],
+  ['runtimePromptMessageId', null],
+  ['runtimePromptMessageId', ' '],
+  ['inboxMessageId', 'TEST-other-inbound'],
+  ['inboxReadCommittedAt', null],
+  ['inboxReadCommittedAt', ' '],
+  ['inboxReadCommitError', 'failed'],
+  ['inboxReadCommitError', undefined],
+  ['cancelledAt', timestamp],
+] as const)('all proof channels refuse invalid %s = %s', (field, value) => {
+  for (const kind of ['seed', 'challenge', 'ack'] as const) {
+    const f = fixture(kind);
+    f.receipt[field] = value;
+    assert.equal(hasCommittedPeerRead(f), false, kind);
+  }
+});
+
+test('missing or malformed scoped receipts and unread physical inputs cannot pass', () => {
+  const f = fixture();
+  for (const receipt of [null, undefined, [], 'responded']) {
+    assert.equal(hasCommittedPeerRead({ ...f, receipt }), false);
+  }
+  for (const message of [
+    null,
+    undefined,
+    { ...f.message, read: false },
+    { ...f.message, messageId: '' },
+  ]) {
+    assert.equal(hasCommittedPeerRead({ ...f, message }), false);
+  }
+});
+
+test.each([
+  ['messageId', 'TEST-other-inbound'],
+  ['from', 'mallory'],
+  ['to', 'mallory'],
+  ['text', 'CHALLENGE:' + otherNonce],
+] as const)('an unrelated original %s cannot borrow a receipt', (field, value) => {
+  for (const kind of ['seed', 'challenge', 'ack'] as const) {
+    const f = fixture(kind);
+    f.message[field] = value;
+    assert.equal(hasCommittedPeerRead(f), false, kind);
+  }
+});
+
+test('foreign nonce, reversed direction, missing candidate and replaced seed all remain pending', () => {
+  const f = fixture();
+  assert.equal(hasCommittedPeerRead({ ...f, nonce: otherNonce }), false);
+  for (const candidate of [
+    undefined,
+    { from: 'bob', to: 'alice' },
+    { from: 'alice', to: 'alice' },
+    { from: 'alice', to: 'bob', seedMessageId: 'TEST-other-seed' },
+  ] as const) {
+    assert.equal(hasCommittedPeerRead({ ...f, candidate }), false);
+  }
+});
+
+test.each([
+  ['status', 'accepted'],
+  ['responseState', 'responded_plain_text'],
+  ['visibleReplyMessageId', 'TEST-other-reply'],
+  ['visibleReplyInbox', 'mallory'],
+  ['visibleReplyCorrelation', 'plain_assistant_text'],
+] as const)('a visible response cannot borrow mismatched ledger %s', (field, value) => {
+  for (const kind of ['seed', 'challenge'] as const) {
+    const f = fixture(kind);
+    f.receipt[field] = value;
+    assert.equal(hasCommittedPeerRead(f), false, kind);
+  }
+});
+
+test('a visible read needs one physical reply and an independent completed tool result', () => {
+  for (const kind of ['seed', 'challenge'] as const) {
+    const f = fixture(kind);
+    for (const replies of [undefined, [], [f.replies[0], f.replies[0]], [null]]) {
+      assert.equal(hasCommittedPeerRead({ ...f, replies }), false, kind);
+    }
+    for (const replyAction of [
+      undefined,
+      null,
+      [],
+      { ...f.replyAction, completedToolResult: false },
+    ]) {
+      assert.equal(hasCommittedPeerRead({ ...f, replyAction }), false, kind);
+    }
+  }
+});
+
+test.each([
+  ['messageId', 'TEST-other-reply'],
+  ['from', 'mallory'],
+  ['to', 'mallory'],
+  ['text', 'ACK:' + otherNonce],
+  ['source', 'user_sent'],
+  ['relayOfMessageId', 'TEST-other-inbound'],
+] as const)('a visible response cannot borrow physical reply %s', (field, value) => {
+  for (const kind of ['seed', 'challenge'] as const) {
+    const f = fixture(kind);
+    f.replies[0]![field] = value;
+    assert.equal(hasCommittedPeerRead(f), false, kind);
+  }
+});
+
+test('the independent human report retains its nonempty summary requirement', () => {
+  const f = fixture();
+  f.replies[0]!.summary = ' ';
+  assert.equal(hasCommittedPeerRead(f), false);
+});
+
+test.each([
+  ['kind', 'challenge'],
+  ['nonce', otherNonce],
+  ['messageId', 'TEST-other-reply'],
+  ['messageId', ' '],
+  ['from', 'mallory'],
+  ['to', 'mallory'],
+  ['text', 'ACK:' + otherNonce],
+] as const)('the physical reply cannot borrow independent tool action %s', (field, value) => {
+  for (const kind of ['seed', 'challenge'] as const) {
+    const f = fixture(kind);
+    f.replyAction![field] = value;
+    assert.equal(hasCommittedPeerRead(f), false, kind);
+  }
+});
+
+test.each([
+  ['deliveredUserMessageId', null],
+  ['deliveredUserMessageId', 'TEST-old-prompt'],
+  ['observedAssistantMessageId', null],
+  ['observedAssistantMessageId', ' '],
+  ['status', 'responded'],
+  ['responseState', 'prompt_delivered_no_assistant_message'],
+] as const)('silent ACK refuses missing or unrelated native proof %s', (field, value) => {
+  const f = fixture('ack');
+  f.receipt[field] = value;
+  assert.equal(hasCommittedPeerRead(f), false);
+});
+
+test('an ACK cannot use visible status alone to bypass its native child proof', () => {
+  const f = fixture('ack');
+  Object.assign(f.receipt, {
+    status: 'responded',
+    responseState: 'responded_visible_message',
+    deliveredUserMessageId: null,
+    observedAssistantMessageId: null,
+  });
+  assert.equal(hasCommittedPeerRead(f), false);
+});

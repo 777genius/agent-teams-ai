@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const getSavedRequest = vi.hoisted(() => vi.fn());
 const getData = vi.hoisted(() => vi.fn());
 const aliveList = vi.hoisted(() => vi.fn());
+const stop = vi.hoisted(() => vi.fn());
+const processAlive = vi.hoisted(() => vi.fn());
 const preparePreview = vi.hoisted(() => vi.fn());
 const saveTemplate = vi.hoisted(() => vi.fn());
 const recheckSave = vi.hoisted(() => vi.fn());
@@ -80,7 +82,7 @@ const storeState = vi.hoisted(() => {
 vi.mock('@renderer/api', () => ({
   isElectronMode: () => true,
   api: {
-    teams: { getSavedRequest, getData, aliveList },
+    teams: { getSavedRequest, getData, aliveList, stop, processAlive },
     tokenUsage: {
       getBudgetStatus: async () => ({
         period: {
@@ -127,9 +129,6 @@ vi.mock('@features/recent-projects/renderer', () => ({
 }));
 vi.mock('@features/external-agent-connection/renderer', () => ({
   ExternalAgentPromptAction: () => null,
-}));
-vi.mock('@renderer/components/team/useTeamStopControl', () => ({
-  useTeamStopControl: () => ({ isStopping: () => false, stopTeam: vi.fn() }),
 }));
 vi.mock('@renderer/components/team/dialogs/teamRelaunchFlow', () => ({
   executeTeamRelaunch: vi.fn(),
@@ -221,11 +220,15 @@ beforeEach(() => {
   getSavedRequest.mockReset();
   getData.mockReset();
   aliveList.mockReset();
+  stop.mockReset();
+  processAlive.mockReset();
   preparePreview.mockReset();
   saveTemplate.mockReset();
   recheckSave.mockReset();
   listTemplates.mockReset();
   aliveList.mockResolvedValue([]);
+  stop.mockResolvedValue(undefined);
+  processAlive.mockResolvedValue(false);
   getSavedRequest.mockResolvedValue({
     runtimeSelectionVersion: 1,
     description: 'First team',
@@ -387,4 +390,109 @@ describe('TeamListView custom team template actions', () => {
     expect(document.body.textContent).toContain('customTemplates.library.title');
     expect(preparePreview).not.toHaveBeenCalled();
   });
+});
+
+describe('TeamListView Stop refresh', () => {
+  it.each([
+    {
+      case: 'a new live run after successful Stop',
+      failStop: false,
+      probe: false,
+      refreshed: ['alpha'],
+      status: 'running',
+    },
+    {
+      case: 'a new live run after a lost Stop response',
+      failStop: true,
+      probe: false,
+      refreshed: ['alpha'],
+      status: 'running',
+    },
+    {
+      case: 'a confirmed stopped team',
+      failStop: false,
+      probe: false,
+      refreshed: [],
+      status: 'offline',
+    },
+    {
+      case: 'an unavailable refresh after successful Stop',
+      failStop: false,
+      probe: false,
+      refreshed: null,
+      status: 'unknown',
+    },
+    {
+      case: 'a failed Stop with a live team',
+      failStop: true,
+      probe: true,
+      refreshed: ['alpha'],
+      status: 'running',
+    },
+    {
+      case: 'an unconfirmed Stop with unavailable reads',
+      failStop: true,
+      probe: null,
+      refreshed: null,
+      status: 'unknown',
+    },
+  ])(
+    'preserves refreshed state and actions for $case',
+    async ({ failStop, probe, refreshed, status }) => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      let settleStop!: () => void;
+      stop.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            settleStop = () =>
+              failStop ? reject(new Error('TEST Stop response lost')) : resolve();
+          })
+      );
+      aliveList.mockResolvedValue(['alpha']);
+      await renderView();
+      const readsBeforeStop = aliveList.mock.calls.length;
+      expect(alphaCard().textContent).toContain('list.status.running');
+      expect(buttonByLabel('list.actions.stopTeam', alphaCard()).disabled).toBe(false);
+
+      await act(async () => {
+        buttonByLabel('list.actions.stopTeam', alphaCard()).click();
+        await Promise.resolve();
+      });
+      expect(stop).toHaveBeenCalledExactlyOnceWith('alpha');
+      expect(aliveList).toHaveBeenCalledTimes(readsBeforeStop);
+      const stopping = buttonByLabel('list.actions.stopping', alphaCard());
+      expect(stopping.disabled).toBe(true);
+      act(() => stopping.click());
+      expect(stop).toHaveBeenCalledTimes(1);
+
+      if (probe === null) processAlive.mockRejectedValue(new Error('TEST probe unavailable'));
+      else processAlive.mockResolvedValue(probe);
+      if (refreshed === null) aliveList.mockRejectedValue(new Error('TEST alive list unavailable'));
+      else aliveList.mockResolvedValue(refreshed);
+      await act(async () => {
+        settleStop();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(stop).toHaveBeenCalledExactlyOnceWith('alpha');
+      expect(processAlive).toHaveBeenCalledTimes(failStop ? 1 : 0);
+      expect(aliveList).toHaveBeenCalledTimes(readsBeforeStop + 1);
+      const card = alphaCard();
+      expect(card.textContent).toContain(
+        status === 'unknown' ? 'list.aggregate.unknown' : `list.status.${status}`
+      );
+      const labels = Array.from(card.querySelectorAll('button')).map((button) =>
+        button.getAttribute('aria-label')
+      );
+      expect(labels.includes('list.actions.stopTeam')).toBe(status === 'running');
+      expect(labels.includes('list.actions.launchTeam')).toBe(status === 'offline');
+      expect(labels).not.toContain('list.actions.stopping');
+      if (status === 'running')
+        expect(buttonByLabel('list.actions.stopTeam', card).disabled).toBe(false);
+      if (status === 'offline')
+        expect(buttonByLabel('list.actions.launchTeam', card).disabled).toBe(false);
+      expect(storeState.openTeamTab).not.toHaveBeenCalled();
+      expect(errors).toHaveBeenCalledTimes(failStop ? (probe === null ? 2 : 1) : 0);
+    }
+  );
 });
