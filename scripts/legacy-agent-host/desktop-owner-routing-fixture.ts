@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path';
 
 import { digest, fileDigest } from './desktop-backend-fixture.ts';
-import { readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
+import {
+  observeDesktopUnopenedCrossTeam,
+  readDesktopTaskBoardFixture,
+} from './desktop-claude-native-selection.ts';
+import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
 import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
 
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
@@ -174,6 +178,11 @@ export async function prepareDesktopOwnerRoutingContinuation(fixture: Fixture) {
   await writeFile(join(proofRoot, 'owner-b-profile.json'), bBytes, { flag: 'wx', mode: 0o600 });
   return {
     unopenedRuntimeBeforeContinuation: observed.unopenedRuntime,
+    observeUnopenedRuntime() {
+      const original = readTeamHostProfile(fixture.profilePath, digest(originalProfileBytes));
+      assert.deepEqual(original, observed.profile);
+      return observeDesktopUnopenedCrossTeam(original);
+    },
     proofRoot,
     bRoot,
     bProfilePath,
