@@ -18,7 +18,11 @@ export interface RepositoryStatus {
   readonly repository: RepositoryKey;
   readonly connected: boolean;
   readonly accountKind?: 'cli' | 'device';
-  readonly login?: { readonly available: boolean; readonly permissionNotice: string };
+  readonly login?: {
+    readonly available: boolean;
+    readonly permissionNotice: string;
+    readonly installationUrl?: string;
+  };
 }
 export type MonitorError = Omit<ReaderError, 'kind'> & {
   readonly kind:

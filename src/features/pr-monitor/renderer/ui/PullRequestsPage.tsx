@@ -31,6 +31,7 @@ interface PullRequestsPageProps {
 }
 
 export function PullRequestsPage(props: PullRequestsPageProps): React.JSX.Element {
+  const installationUrl = props.repository?.login?.installationUrl;
   return (
     <section
       aria-label="Pull Requests"
@@ -104,6 +105,16 @@ export function PullRequestsPage(props: PullRequestsPageProps): React.JSX.Elemen
                     {props.repository.login.permissionNotice} Sign-in is saved encrypted on this
                     device. Sign out removes the saved connection.
                   </p>
+                  {installationUrl && (
+                    <Button
+                      variant="outline"
+                      className="h-auto max-w-full whitespace-normal"
+                      onClick={() => props.onOpenUrl(installationUrl)}
+                      disabled={props.loading || props.loginBusy || props.login !== null}
+                    >
+                      Choose repositories on GitHub
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     onClick={props.onSignIn}

@@ -1,9 +1,14 @@
 import type { GitHubLoginConfiguration } from '../../core/application/deviceAuthorization';
 
+const DESKTOP_GITHUB_CLIENT_ID = 'Iv23liJbw2OUhvsXiYjV';
+
 /** Public registration metadata only. Never use another app's client ID/secret. */
 export function githubLoginConfiguration(): GitHubLoginConfiguration | null {
-  const clientId = process.env.AGENT_TEAMS_GITHUB_CLIENT_ID?.trim();
-  const kind = process.env.AGENT_TEAMS_GITHUB_APP_KIND;
+  const clientIdOverride = process.env.AGENT_TEAMS_GITHUB_CLIENT_ID;
+  const kindOverride = process.env.AGENT_TEAMS_GITHUB_APP_KIND;
+  const hasOverride = clientIdOverride !== undefined || kindOverride !== undefined;
+  const clientId = (hasOverride ? clientIdOverride : DESKTOP_GITHUB_CLIENT_ID)?.trim();
+  const kind = hasOverride ? kindOverride : 'github-app';
   if (
     !clientId ||
     !/^[a-z\d_.-]{10,100}$/i.test(clientId) ||
@@ -14,8 +19,13 @@ export function githubLoginConfiguration(): GitHubLoginConfiguration | null {
     ? {
         clientId,
         scope: '',
-        permissionNotice:
-          'GitHub will show the app permissions and repositories you authorize. Pull Requests uses only read requests.',
+        permissionNotice: hasOverride
+          ? 'GitHub will show the app permissions you authorize. Pull Requests uses only read requests.'
+          : 'Choose repositories on GitHub to install the app or update its access, then sign in here. The app requests read access to pull requests, checks, workflows and commit statuses.',
+        ...(!hasOverride && {
+          installationUrl:
+            'https://github.com/apps/agent-teams-desktop-pr-monitor/installations/new',
+        }),
       }
     : {
         clientId,

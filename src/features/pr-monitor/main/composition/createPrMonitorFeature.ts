@@ -53,6 +53,7 @@ export function createPrMonitorFeature(
     login: {
       available: accounts.flow.configured,
       permissionNotice: accounts.flow.permissionNotice,
+      installationUrl: accounts.flow.installationUrl,
     },
   });
   let loginOwner: { scope: object; projectId: string; attemptId: string } | null = null;

@@ -86,13 +86,31 @@ successful refresh invalidates the preceding token pair, the replacement stays
 private in main while a transient identity/storage failure is retried. Terminal
 refresh rejection retires the account and exposes the sign-in action again.
 
-Configure the public client ID with `AGENT_TEAMS_GITHUB_CLIENT_ID` and set
-`AGENT_TEAMS_GITHUB_APP_KIND=github-app`. The dedicated App must enable Device
-Flow and have read permissions for Pull requests, Checks, Actions, Commit
-statuses and Metadata. Install it for repositories to monitor; organization
-approval may be required. Expiring user tokens and refresh are supported. No
-other application's client ID is borrowed. Without registered configuration the
-UI reports that sign-in is not configured and offers the authenticated CLI route.
+The default registration is
+[Agent Teams Desktop PR Monitor](https://github.com/apps/agent-teams-desktop-pr-monitor),
+owned by `777genius`: App ID `5970965`, public Client ID `Iv23liJbw2OUhvsXiYjV`.
+It enables Device Flow and requests read permissions for Pull requests, Checks,
+Actions, Commit statuses and Metadata, with no webhook or callback server.
+Desktop selects this GitHub App without environment setup. Expiring user tokens
+and refresh are supported.
+
+The disconnected desktop sign-in area offers **Choose repositories on GitHub**.
+It opens the App's installation page through the existing external-link action;
+the user chooses the repository access on GitHub, then starts sign-in in Desktop.
+Opening this page does not install the App or start authentication automatically.
+The renderer receives only the public installation URL and permission notice,
+never the App's Client ID or any credential. Custom registrations omit this link.
+
+A custom registration must set both `AGENT_TEAMS_GITHUB_CLIENT_ID` and
+`AGENT_TEAMS_GITHUB_APP_KIND`. Partial, blank or invalid overrides disable the
+fallback instead of mixing a custom kind with the built-in Client ID. Hosts and
+fixtures can still inject `configuration: null` to disable Device Flow explicitly.
+
+Registration alone does not authorize a user or grant access to a repository.
+The App must be installed for the repositories to monitor, with any required
+organization approval, and the user must authorize it. No App private key,
+installation or user grant was created as part of this configuration change;
+production authorization and native end-to-end qualification remain separate.
 
 An authorized OAuth App can instead use `AGENT_TEAMS_GITHUB_APP_KIND=oauth-app`.
 Its `repo` scope permits more than read-only access, which the login UI discloses.

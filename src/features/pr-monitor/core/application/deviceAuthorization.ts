@@ -6,6 +6,7 @@ export interface GitHubLoginConfiguration {
   readonly clientId: string;
   readonly scope: string;
   readonly permissionNotice: string;
+  readonly installationUrl?: string;
 }
 export interface OAuthCredential {
   readonly accessToken: string;
@@ -106,6 +107,7 @@ export function createDeviceAuthorization(options: {
     reset,
     configured: options.configuration !== null,
     permissionNotice: options.configuration?.permissionNotice ?? '',
+    installationUrl: options.configuration?.installationUrl,
     async begin(): Promise<MonitorResult<DeviceLogin>> {
       cancel();
       if (!options.configuration) return missing();

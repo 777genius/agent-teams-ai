@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createPrMonitorFeature } from '../../../src/features/pr-monitor/main/composition/createPrMonitorFeature';
+import { createGitHubAccounts } from '../../../src/features/pr-monitor/main/composition/githubAccounts';
 
 import type { DeviceLogin, MonitorResult } from '../../../src/features/pr-monitor/contracts';
 
@@ -26,7 +27,7 @@ vi.mock('../../../src/features/pr-monitor/main/composition/githubReaders', () =>
   createGitHubReaders: () => ({ get: vi.fn(), dispose: vi.fn() }),
 }));
 vi.mock('../../../src/features/pr-monitor/main/composition/githubAccounts', () => ({
-  createGitHubAccounts: () => ({
+  createGitHubAccounts: vi.fn(() => ({
     flow: {
       configured: true,
       permissionNotice: 'TEST',
@@ -37,7 +38,7 @@ vi.mock('../../../src/features/pr-monitor/main/composition/githubAccounts', () =
     connect: vi.fn(),
     signOut: vi.fn(),
     dispose: vi.fn(),
-  }),
+  })),
 }));
 
 describe('native login ownership across context replacement', () => {
@@ -59,6 +60,9 @@ describe('native login ownership across context replacement', () => {
           getStorageStatus: vi.fn(),
         },
       }
+    );
+    expect(createGitHubAccounts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ configuration: null })
     );
     const view: DeviceLogin = {
       attemptId: 'TEST-current',
