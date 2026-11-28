@@ -471,8 +471,11 @@ test('selected stable V1 executes native tools through Host and retains cold rec
         wireProtocolRevision: '1.19.4', nodeVersion: process.version, nodeDigest,
         providerDigest, hostSourceDigest, hostDistDigest, steps,
         hosts: hosts.map(({ exitCode, signalCode, stdoutValid, diagnosticBytes }) =>
-          ({ exitCode, signalCode, stdoutValid, ...(!qualified ? { diagnosticBytes } : {}) })),
-        ...(!qualified && initialRuntime ? { initialRuntime } : {}),
+          ({ exitCode, signalCode, stdoutValid, diagnosticBytes })),
+        ...(initialRuntime ? { initialRuntime: qualified ? {
+          phase: initialRuntime.phase, sealed: initialRuntime.sealed, custody: initialRuntime.custody,
+          nativeReady: initialRuntime.nativeReady, attached: initialRuntime.attached,
+        } : initialRuntime } : {}),
         ...(!qualified && initialRuntimeOpen ? { initialRuntimeOpen } : {}),
         modelOrigin: 'localhost-scripted', modelRequests: model?.observations.length ?? 0,
         coordination: coordination?.evidence ?? { status: 'unqualified', cleanup: null },

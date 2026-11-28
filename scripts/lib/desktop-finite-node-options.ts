@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 
 type NodeEnvironment = Record<string, string | undefined>;
 
+const finiteGo600Environment = { GOMAXPROCS: '2', GOMEMLIMIT: '600MiB', GOGC: '50' } as const;
+
+function assertFiniteGo600Environment(environment: Readonly<NodeEnvironment>): void {
+  for (const [key, value] of Object.entries(finiteGo600Environment))
+    assert.equal(environment[key], value, `Go600 finite TEST startup requires its fixed ${key}`);
+}
+
 /** Fixed optional app resource budget for admitted finite Linux proofs, never ambient Node flags. */
 export function desktopFiniteHeapNodeOptions(
   environment: Readonly<NodeEnvironment> = process.env,
@@ -10,13 +17,17 @@ export function desktopFiniteHeapNodeOptions(
 ): '--max-old-space-size=1536' | undefined {
   const selected = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536;
   const selectedUv4 = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4;
-  if (selected === undefined && selectedUv4 === undefined) return undefined;
-  assert.ok(selected === undefined || selectedUv4 === undefined, 'finite TEST heap requires exactly one selector');
-  assert.equal(selected ?? selectedUv4, '1', 'finite TEST heap requires its exact selector');
+  const selectedGo600 = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600;
+  const selectors = [selected, selectedUv4, selectedGo600].filter(value => value !== undefined);
+  if (selectors.length === 0) return undefined;
+  assert.equal(selectors.length, 1, 'finite TEST heap requires exactly one selector');
+  assert.equal(selectors[0], '1', 'finite TEST heap requires its exact selector');
   assert.equal(platform, 'linux', 'finite TEST heap requires Linux');
   assert.equal(arch, 'x64', 'finite TEST heap requires x64');
   assert.equal(environment.LEGACY_DESKTOP_BACKEND_GO, '1', 'finite TEST heap requires explicit launch admission');
   const mode = environment.LEGACY_DESKTOP_PROOF_MODE;
+  if (selectedGo600 !== undefined)
+    assert.equal(mode, 'task-board-cross-team-ui', 'Go600 finite TEST heap requires the exact emulated cross-team UI mode');
   if (mode === 'opencode-v2-management-ui' || mode === 'native-mixed-create-launch-ui') {
     assert.equal(selectedUv4, undefined, '1536 MiB UV4 finite TEST heap requires an emulated UI mode');
     assert.equal(environment.LEGACY_DESKTOP_EMULATED_ONLY, undefined,
@@ -49,7 +60,9 @@ export function desktopFiniteHeapAppEnvironment(
   const options = desktopFiniteHeapNodeOptions(environment);
   return options === undefined ? {} : {
     NODE_OPTIONS: options,
-    ...(environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4 === '1'
+    ...(environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600 === '1'
+      ? { ...finiteGo600Environment, LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600: '1', UV_THREADPOOL_SIZE: '4' }
+      : environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4 === '1'
       ? { LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4: '1', UV_THREADPOOL_SIZE: '4' }
       : { LEGACY_DESKTOP_TEST_FINITE_HEAP_1536: '1' }),
     LEGACY_DESKTOP_BACKEND_GO: '1',
@@ -87,14 +100,17 @@ export function normalizeDesktopDevNodeOptions(
   arch: string = process.arch
 ): void {
   const finite = desktopFiniteHeapNodeOptions(environment, platform, arch);
-  const fixedWorkerPool = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4 === '1';
+  const fixedGo = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600 === '1';
+  const fixedWorkerPool = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4 === '1' || fixedGo;
   if (finite !== undefined)
     assert.equal(environment.NODE_OPTIONS, finite, 'finite TEST startup requires only its exact Node option');
   if (fixedWorkerPool)
     assert.equal(environment.UV_THREADPOOL_SIZE, '4', '1536 MiB UV4 finite TEST startup requires its fixed worker pool');
+  if (fixedGo) assertFiniteGo600Environment(environment);
   normalize(environment, finite === undefined ? undefined : 1536);
   if (finite !== undefined)
     assert.equal(environment.NODE_OPTIONS, finite, 'finite TEST startup must retain its fixed Node option');
   if (fixedWorkerPool)
     assert.equal(environment.UV_THREADPOOL_SIZE, '4', '1536 MiB UV4 finite TEST startup must retain its fixed worker pool');
+  if (fixedGo) assertFiniteGo600Environment(environment);
 }

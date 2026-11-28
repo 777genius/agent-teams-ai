@@ -24,6 +24,7 @@ export function verifyNativeV1VersionReceipt(
     'nativeDigest', 'nativeIntegrity', 'wireProtocolRevision', 'nodeVersion', 'nodeDigest',
     'providerDigest', 'hostSourceDigest', 'hostDistDigest', 'steps', 'hosts', 'modelOrigin',
     'modelRequests', 'coordination', 'preferencesSelection', 'vendorAuthQualified', 'desktopQualified', 'releaseQualified',
+    'initialRuntime',
     ...(expectedUpdate ? ['managedUpdate'] : []),
   ];
   assert.deepEqual(Object.keys(r).sort(), keys.sort(), 'no missing proof or extra private diagnostics');
@@ -48,10 +49,18 @@ export function verifyNativeV1VersionReceipt(
   assert.deepEqual(r.steps, expectedUpdate
     ? [...V1_VERSION_HOST_STEPS.slice(0, 2), 'managed_update_preserved_pending_native_session', ...V1_VERSION_HOST_STEPS.slice(2)]
     : [...V1_VERSION_HOST_STEPS]);
-  assert.deepEqual(r.hosts, [
-    { exitCode: 0, signalCode: null, stdoutValid: true },
-    { exitCode: 0, signalCode: null, stdoutValid: true },
-  ]);
+  assert.ok(Array.isArray(r.hosts));
+  assert.equal(r.hosts.length, 2);
+  for (const host of r.hosts) {
+    assert.ok(host !== null && typeof host === 'object' && !Array.isArray(host));
+    const { diagnosticBytes, ...proof } = host as Record<string, unknown>;
+    assert.deepEqual(proof, { exitCode: 0, signalCode: null, stdoutValid: true });
+    assert.ok(typeof diagnosticBytes === 'number' && Number.isSafeInteger(diagnosticBytes) && diagnosticBytes >= 0,
+      'only a finite diagnostic byte count accompanies each original clean Host exit');
+  }
+  assert.deepEqual(r.initialRuntime, {
+    phase: 'allocated', sealed: false, custody: 'owned', nativeReady: true, attached: true,
+  });
   assert.equal(r.modelOrigin, 'localhost-scripted');
   assert.equal(r.modelRequests, 8);
   assert.deepEqual(r.coordination, { status: 'unqualified', cleanup: null });

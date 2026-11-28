@@ -803,10 +803,6 @@ export const TeamListView = memo(function TeamListView({
             runtimeActive: true,
             errorClass: success ? 'none' : classifyAnalyticsError(error),
           });
-          if (success)
-            setAliveRead(
-              (prev) => prev && { ...prev, names: prev.names.filter((name) => name !== teamName) }
-            );
         },
       });
     },

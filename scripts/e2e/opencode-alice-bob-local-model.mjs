@@ -16,6 +16,7 @@ import { CdpClient } from './comment-notification/cdp.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
+import { hasCommittedPeerRead } from './opencode-peer-read-proof.ts';
 
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -120,13 +121,8 @@ async function settleSeed(nonce, snapshot) {
   if (report.messageId !== completed.messageId || report.text !== completed.text ||
       typeof report.summary !== 'string' || !report.summary.trim()) return false;
   const receipt = await receiptFor(seeds[0], snapshot.members[from], snapshot.runId);
-  const promptId = receipt?.lastRuntimePromptMessageId ?? receipt?.runtimePromptMessageId;
-  const committed = receipt?.acceptanceUnknown === false && Boolean(receipt.acceptedAt) &&
-    Boolean(promptId) && receipt.deliveredUserMessageId === promptId &&
-    Boolean(receipt.observedAssistantMessageId) && receipt.status === 'responded' &&
-    receipt.visibleReplyMessageId === report.messageId && receipt.visibleReplyInbox === 'user' &&
-    receipt.visibleReplyCorrelation === 'relayOfMessageId' &&
-    Boolean(receipt.inboxReadCommittedAt) && receipt.inboxReadCommitError === null && !receipt.cancelledAt;
+  const committed = hasCommittedPeerRead({ receipt, message: seeds[0], candidate, nonce,
+    replyAction: completed, replies: reports });
   if (seeds[0].read !== true || !committed) return false;
   return { nonce, seedMessageId, replyMessageId: report.messageId, member: from,
     inboxRead: true, committed: true, ledgerStatus: receipt.status, responseState: receipt.responseState };
@@ -175,17 +171,15 @@ async function settleMessages(messages, snapshot) {
         x.from === m.from && x.to === m.to && x.text === m.text);
       const recipient = snapshot.members[m.to];
       const receipt = await receiptFor(m, recipient, snapshot.runId);
-      const promptId = receipt?.lastRuntimePromptMessageId ?? receipt?.runtimePromptMessageId;
-      const accepted = receipt?.acceptanceUnknown === false && Boolean(receipt?.acceptedAt) &&
-        receipt?.deliveredUserMessageId === promptId && Boolean(promptId) &&
-        Boolean(receipt?.observedAssistantMessageId);
-      const observed = receipt?.status === 'responded' ||
-        (m.text.startsWith('ACK:') && receipt?.status === 'unanswered' &&
-          receipt?.responseState === 'empty_assistant_turn');
+      const [kind, nonce] = m.text.split(':');
+      const replies = kind === 'CHALLENGE' ? (await inbox(m.from)).filter(x =>
+        x.from === m.to && x.to === m.from && x.text === 'ACK:' + nonce) : [];
+      const committed = hasCommittedPeerRead({ receipt,
+        message: physical.length === 1 ? physical[0] : null, candidate: candidates.get(nonce), nonce,
+        replyAction: actions.get('ack:' + nonce), replies });
       return { id: m.messageId, from: m.from, to: m.to,
         inboxRead: physical.length === 1 && physical[0].read === true,
-        committed: Boolean(accepted && observed && receipt?.inboxReadCommittedAt &&
-          receipt?.inboxReadCommitError === null && !receipt?.cancelledAt),
+        committed,
         ledgerStatus: receipt?.status ?? null, responseState: receipt?.responseState ?? null };
     }));
     return checks.length === 4 && checks.every(c => c.inboxRead && c.committed) ? checks : false;

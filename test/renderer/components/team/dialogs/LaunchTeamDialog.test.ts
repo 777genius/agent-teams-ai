@@ -105,6 +105,7 @@ const createTeamDraftMock = vi.hoisted(() => ({
 
 const storeState = {
   activeContextId: 'TEST-local',
+  isContextSwitching: false,
   appConfig: { general: { multimodelEnabled: true } },
   cliStatus: { providers: [] } as TestCliStatus,
   cliStatusLoading: false,
@@ -2212,6 +2213,97 @@ describe('LaunchTeamDialog', () => {
     }
   );
 
+  it.each(['unchanged', 'retired', 'switching-before-read', 'switching-after-read'] as const)(
+    'keeps save-only Create at its original context through the folder read (%s)',
+    async (context) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      createTeamDraftMock.state.launchTeam = false;
+      createTeamDraftMock.state.soloTeam = true;
+      createTeamDraftMock.state.cwdMode = 'custom';
+      createTeamDraftMock.state.customCwd = '/tmp/TEST-original-create';
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const onCreate = vi.fn(async () => {}),
+        onClose = vi.fn(),
+        onOpenTeam = vi.fn();
+      const submit = () =>
+        Array.from(host.querySelectorAll('button')).find(
+          (button) => button.textContent?.trim() === 'Create'
+        )!;
+      let finishFolder!: () => void;
+      const folder = new Promise<void>((resolve) => {
+        finishFolder = resolve;
+      });
+      try {
+        await act(async () => {
+          root.render(
+            React.createElement(CreateTeamDialog, {
+              open: true,
+              canCreate: true,
+              provisioningErrorsByTeam: {},
+              existingTeamNames: [],
+              activeTeams: [],
+              onCreate,
+              onClose,
+              onOpenTeam,
+            })
+          );
+          await flush();
+        });
+        await flushCustomFolderProbe();
+        expect(submit().disabled, host.textContent ?? '').toBe(false);
+        const readsBeforeCreate = vi.mocked(api.projectFolder!.getState).mock.calls.length;
+        vi.mocked(api.projectFolder!.getState).mockImplementationOnce(async () => {
+          await folder;
+          return { state: 'exists' } as any;
+        });
+        storeState.isContextSwitching = context === 'switching-before-read';
+        await act(async () => {
+          submit().click();
+          await flush();
+        });
+        expect(api.teams.createConfig).not.toHaveBeenCalled();
+        if (context === 'retired') {
+          storeState.activeContextId = 'TEST-other';
+          invalidateContextScopedRequestEpoch();
+          storeState.activeContextId = 'TEST-local';
+          invalidateContextScopedRequestEpoch();
+        }
+        storeState.isContextSwitching = context === 'switching-after-read';
+        await act(async () => {
+          finishFolder();
+          await flush();
+        });
+        if (context === 'unchanged') {
+          expect(api.teams.createConfig).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+              teamName: 'team-alpha',
+              cwd: '/tmp/TEST-original-create',
+              command: { commandId: expect.any(String), idempotencyKey: expect.any(String) },
+            })
+          );
+        } else {
+          expect(api.teams.createConfig).not.toHaveBeenCalled();
+          expect(host.textContent).toMatch(/Team context .*Create\./);
+          expect(onClose).not.toHaveBeenCalled();
+          expect(onOpenTeam).not.toHaveBeenCalled();
+        }
+        expect(api.projectFolder!.getState).toHaveBeenCalledTimes(
+          readsBeforeCreate + (context === 'switching-before-read' ? 0 : 1)
+        );
+        expect(onCreate).not.toHaveBeenCalled();
+      } finally {
+        finishFolder();
+        storeState.isContextSwitching = false;
+        vi.mocked(api.projectFolder!.getState)
+          .mockReset()
+          .mockResolvedValue({ state: 'exists' } as any);
+        await act(async () => root.unmount());
+      }
+    }
+  );
+
   it('does not persist a late project A default while saving config-only project B', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.mocked(computeModelMock).mockImplementation(computeEffectiveTeamModel);
@@ -3030,6 +3122,7 @@ describe('LaunchTeamDialog', () => {
     prepareHelperFixture.real = false;
     prepareHelperFixture.onLayout = null;
     storeState.activeContextId = 'TEST-local';
+    storeState.isContextSwitching = false;
     vi.mocked(computeModelMock).mockImplementation((...args) =>
       prepareHelperFixture.real ? computeEffectiveTeamModel(...args) : args[0] || undefined
     );

@@ -15,9 +15,10 @@ function fixture(): Record<string, unknown> {
     providerDigest: 'd'.repeat(64), hostSourceDigest: 'e'.repeat(64), hostDistDigest: 'f'.repeat(64),
     steps: [...V1_VERSION_HOST_STEPS],
     hosts: [
-      { exitCode: 0, signalCode: null, stdoutValid: true },
-      { exitCode: 0, signalCode: null, stdoutValid: true },
+      { exitCode: 0, signalCode: null, stdoutValid: true, diagnosticBytes: 0 },
+      { exitCode: 0, signalCode: null, stdoutValid: true, diagnosticBytes: 0 },
     ],
+    initialRuntime: { phase: 'allocated', sealed: false, custody: 'owned', nativeReady: true, attached: true },
     modelOrigin: 'localhost-scripted', modelRequests: 8,
     coordination: { status: 'unqualified', cleanup: null },
     preferencesSelection: { defaultModelId: 'TEST-local/TEST-model-B', contextTokens: 64000, outputTokens: 1024 },
@@ -34,6 +35,7 @@ for (const [key, wrong] of Object.entries({
   platform: 'darwin-arm64', status: 'INCOMPLETE', cleanup: false, nativeDigest: '',
   nodeVersion: 'v22.16.0', wireProtocolRevision: 'latest', modelRequests: 9,
   coordination: { status: 'PASS', cleanup: true },
+  initialRuntime: { phase: 'allocated', sealed: false, custody: 'owned', nativeReady: false, attached: true },
   preferencesSelection: { defaultModelId: 'TEST-local/TEST-model', contextTokens: 64000, outputTokens: 2000 },
   nativeIntegrity: 'sha512-aA==', modelOrigin: 'paid-provider', releaseQualified: true,
   vendorAuthQualified: true, desktopQualified: true, steps: V1_VERSION_HOST_STEPS.slice(0, 4),
@@ -52,6 +54,34 @@ test('receipt validator refuses reordered stages and unknown diagnostic data', (
   assert.throws(() => verifyNativeV1VersionReceipt({ ...fixture(), rawError: 'TEST-private' }, head, version, build));
   assert.throws(() => verifyNativeV1VersionReceipt({ ...fixture(),
     coordination: { status: 'unqualified', cleanup: null, rawError: 'TEST-private' } }, head, version, build));
+});
+
+
+test('initial Runtime diagnostics retain exact ready state and reject missing or private fields', () => {
+  const original = fixture().initialRuntime as Record<string, unknown>;
+  for (const [key, wrong] of Object.entries({
+    phase: 'held', sealed: true, custody: 'unknown', nativeReady: false, attached: false,
+    diagnostic: 'TEST-private', rawError: 'TEST-private',
+  })) {
+    assert.throws(() => verifyNativeV1VersionReceipt({ ...fixture(),
+      initialRuntime: { ...original, [key]: wrong } }, head, version, build));
+    if (Object.hasOwn(original, key)) {
+      const missing = { ...original }; delete missing[key];
+      assert.throws(() => verifyNativeV1VersionReceipt({ ...fixture(), initialRuntime: missing }, head, version, build));
+    }
+  }
+});
+
+test('Host diagnostics accept only sanitized finite counters alongside the unchanged exit proofs', () => {
+  const withHost = (host: unknown) => ({ ...fixture(),
+    hosts: [host, { exitCode: 0, signalCode: null, stdoutValid: true, diagnosticBytes: 0 }] });
+  const clean = { exitCode: 0, signalCode: null, stdoutValid: true };
+  assert.doesNotThrow(() => verifyNativeV1VersionReceipt(withHost({ ...clean, diagnosticBytes: 123 }), head, version, build));
+  for (const diagnosticBytes of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '0', undefined])
+    assert.throws(() => verifyNativeV1VersionReceipt(withHost({ ...clean, diagnosticBytes }), head, version, build));
+  assert.throws(() => verifyNativeV1VersionReceipt(withHost(clean), head, version, build));
+  assert.throws(() => verifyNativeV1VersionReceipt(withHost({ ...clean,
+    diagnosticBytes: 0, stderr: 'TEST-private' }), head, version, build));
 });
 
 const expectedUpdate = { electronVersion: '44.10.1', electronSha256: '8'.repeat(64) };
