@@ -29,18 +29,37 @@ provider URL, shell command, token or arbitrary repository. Non-local contexts
 and non-GitHub remotes fail with a safe, actionable result.
 
 Connect GitHub reads the active credential's authenticated identity with
-`gh api --hostname github.com --method GET --include /user --jq '{login: .login}'`.
+`gh api --hostname github.com --method GET --include /user --jq '{id: .id}'`.
 The adapter requires a successful HTTP 200 command and validates the bounded
-JSON login. A missing CLI, the documented authentication-required exit code 4,
+JSON durable numeric user ID. A missing CLI, the documented authentication-required exit code 4,
 or an included HTTP 401 confirms loss of that identity. Rate limits, transient
 failures and malformed responses withhold the result while preserving the grant
 for a later retry; subprocess diagnostics never reach the renderer. The API
 command is already available in GitHub CLI 2.80, before `auth status --json` was
 introduced in 2.81. A valid signed-in CLI account is preferred. The
-adapter uses existing CLI discovery, PATH and bounded subprocess helpers;
-credentials remain with GitHub CLI. Identity is checked before and after each
-list/detail operation. Switching CLI accounts invalidates the repository grant
-and discards the result, including a revocation during the final identity check.
+adapter uses existing CLI discovery, PATH and bounded subprocess helpers.
+
+Each repository GET first obtains the current credential through the official
+`gh auth token --hostname github.com` command. Main holds it only for that request,
+checks `/user` with the same credential and requires the granted durable user ID.
+Both the identity check and repository GET receive the exact token through a
+private child-process `GH_TOKEN` environment. The token never enters command-line
+arguments, global environment, logs, renderer DTOs, the reader cache or persistent
+storage. Inherited CLI tracing is disabled and raw subprocess errors are replaced
+at the boundary because they can contain token output. The shared process helper
+only owns discovery, environment construction and HTTP-output parsing.
+
+This explicitly revises the initial token-free draft: separate identity probes
+cannot detect an A→B→A account switch around a repository request. Binding that
+request to its validated credential prevents B's private data from entering A's
+reader even during such a switch. Identity is still checked before and after each
+list/detail operation; an observed change or revocation retires the grant. The
+change uses the already authorized account and does not add GitHub permissions.
+
+CLI 2.80 supports this path without newer JSON auth-status options. Current
+refreshable CLI credentials may rotate before their nominal expiry. Main therefore
+reacquires the credential for each request and leaves refresh to GitHub CLI; it
+does not cache token output for a grant's lifetime or refresh an environment token.
 
 Grants are keyed by project ID and repository within the admitted context, so
 another worktree or changed remote requires its own consent. Consent intent is
@@ -86,11 +105,16 @@ renderer-accessible. It opts into a strict secure-backend policy: missing/locked
 system keychain, encryption failure or insecure persisted record is rejected.
 The existing local fallback policy remains unchanged for unrelated callers.
 One per-instance queue serializes vault mutations. Replacement and duplicate
-cleanup commit as one atomic encrypted snapshot; failed writes preserve the
-preceding records and cache. Ambiguous legacy records remain unreadable until
-replacement succeeds. Cancellation is checked before publication; if it arrives
-after publication, the queue restores the encrypted preimage before any later
-write or sign-out. Sign out and Forget saved
+cleanup commit as one atomic encrypted snapshot, synced before publication;
+failed preparation preserves the preceding records and cache. Ambiguous legacy
+records remain unreadable until replacement succeeds. Each publication attempt
+checks cancellation immediately before a synchronous rename, without yielding
+between the two. Cancellation observed before that check leaves the previous
+snapshot intact. A successful rename commits the replacement; later cancellation
+does not turn the fulfilled save into a failure or trigger another disk write.
+Subsequent sign-out or replacement stays ordered in the same queue. Secure-vault
+read and JSON errors are retryable failures; only an absent file means there is
+no saved credential. Failed initial reads do not poison later retries. Sign out and Forget saved
 sign-in retire device access before deletion; a failed deletion cannot reload
 that credential in the same process. The user can retry deletion or complete an
 explicit new sign-in, and independent CLI access remains available. Disconnect
@@ -101,6 +125,10 @@ Official protocol references:
 - [GitHub App device authorization](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user)
 - [OAuth App device authorization](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
 - [GitHub CLI authenticated API](https://cli.github.com/manual/gh_api)
+- [GitHub CLI token export](https://cli.github.com/manual/gh_auth_token)
+- [GitHub CLI environment precedence](https://cli.github.com/manual/gh_help_environment)
+- [GitHub CLI expiring credentials](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli#using-expiring-refreshable-tokens)
+- [GitHub CLI 2.80 token command source](https://github.com/cli/cli/blob/v2.80.0/pkg/cmd/auth/token/token.go)
 - [GitHub CLI 2.80 API command source](https://github.com/cli/cli/blob/v2.80.0/pkg/cmd/api/api.go)
 - [GitHub CLI 2.80 exit-code handling](https://github.com/cli/cli/blob/v2.80.0/internal/ghcmd/cmd.go)
 - [GitHub CLI 2.81 JSON status introduction](https://github.com/cli/cli/releases/tag/v2.81.0)

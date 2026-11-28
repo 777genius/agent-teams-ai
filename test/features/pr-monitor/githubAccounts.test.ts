@@ -328,4 +328,112 @@ describe('native GitHub account lifecycle', () => {
       })
     );
   });
+  it.each(['identity', 'storage'] as const)(
+    'preserves rotated recovery after a transient %s failure and an abandoned replacement login',
+    async (stage) => {
+      const f = deviceFixture();
+      const previous = await f.connection();
+      f.advance(120_000);
+      (stage === 'identity' ? f.issuer.identity : f.store.save).mockRejectedValueOnce(
+        new Error('TEST_TEMPORARY_FAILURE')
+      );
+      await expect(previous.read()).rejects.toThrow('TEST_TEMPORARY_FAILURE');
+      expect(f.issuer.exchange).toHaveBeenCalledOnce();
+      expect(await f.accounts.beginLogin()).toMatchObject({ ok: true });
+      f.accounts.flow.cancel();
+      expect(await previous.account.isCurrent(new AbortController().signal)).toBe(false);
+      const restored = await f.connection();
+      await restored.read();
+      expect(f.issuer.exchange).toHaveBeenCalledOnce();
+      expect(f.store.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          accessToken: 'TEST_NEW_ACCESS',
+          refreshToken: 'TEST_NEW_REFRESH',
+        }),
+        expect.any(AbortSignal)
+      );
+      expect(f.fetcher).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: 'Bearer TEST_NEW_ACCESS' }),
+        })
+      );
+    }
+  );
+  it.each(['identity', 'storage'] as const)(
+    'returns a retryable failure for unavailable device %s verification without requiring another login',
+    async (stage) => {
+      const f = deviceFixture();
+      (stage === 'identity' ? f.issuer.identity : f.store.read).mockRejectedValueOnce(
+        new Error('TEST_PRIVATE_TRANSIENT_DETAIL')
+      );
+      const result = await f.accounts.connect(new AbortController().signal);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'offline' } });
+      expect(JSON.stringify(result)).not.toContain('TEST_PRIVATE');
+      expect(f.store.clear).not.toHaveBeenCalled();
+      expect(f.issuer.exchange).not.toHaveBeenCalled();
+      expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
+        ok: true,
+        value: { kind: 'device' },
+      });
+    }
+  );
+  it.each(['revoked', 'changed'] as const)(
+    'requires a new sign-in after confirmed %s device identity without reloading retired credentials',
+    async (reason) => {
+      const f = deviceFixture();
+      if (reason === 'revoked')
+        f.issuer.identity.mockRejectedValueOnce(new GitHubAuthorizationError('TEST_REVOKED'));
+      else f.issuer.identity.mockResolvedValueOnce('456');
+      expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
+        error: { kind: 'sign_in_required' },
+      });
+      expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
+        error: { kind: 'sign_in_required' },
+      });
+      expect(f.store.read).toHaveBeenCalledOnce();
+      expect(f.fetcher).not.toHaveBeenCalled();
+    }
+  );
+  it('discards private rotated recovery on explicit sign-out', async () => {
+    const f = deviceFixture();
+    const previous = await f.connection();
+    f.advance(120_000);
+    f.issuer.identity.mockRejectedValueOnce(new Error('TEST_OFFLINE'));
+    await expect(previous.read()).rejects.toThrow('TEST_OFFLINE');
+    await f.accounts.signOut();
+    expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
+      error: { kind: 'sign_in_required' },
+    });
+    expect(f.issuer.exchange).toHaveBeenCalledOnce();
+    expect(f.store.save).not.toHaveBeenCalled();
+    expect(f.store.clear).toHaveBeenCalledOnce();
+  });
+  it('does not revive account authority when an earlier committed save settles after sign-out', async () => {
+    const f = deviceFixture();
+    const originalSave = f.store.save.getMockImplementation()!;
+    let release!: () => void;
+    let committed = false;
+    f.store.save.mockImplementationOnce(async (next) => {
+      await originalSave(next);
+      committed = true;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    const begun = await f.accounts.beginLogin();
+    if (!begun.ok) throw new Error('Fixture failed');
+    f.advance(5000);
+    const completed = f.accounts.flow.poll(begun.value.attemptId);
+    await vi.waitFor(() => expect(committed).toBe(true));
+    await f.accounts.signOut();
+    release();
+    expect(await completed).toMatchObject({ ok: true, value: { status: 'connected' } });
+    expect(await f.accounts.connect(new AbortController().signal)).toMatchObject({
+      error: { kind: 'sign_in_required' },
+    });
+    expect(f.store.clear).toHaveBeenCalledOnce();
+    expect(f.store.read).not.toHaveBeenCalled();
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
 });

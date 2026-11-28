@@ -9,7 +9,14 @@ const auditPath = process.env.PR_MONITOR_E2E_AUDIT;
 assert(statePath && auditPath, 'Owned GitHub fixture configuration is required.');
 const state = parseFixtureState(readFileSync(statePath, 'utf8'));
 const args = process.argv.slice(2);
+const token = 'TEST_PRIVATE_CLI_ACCESS';
 appendFileSync(auditPath, JSON.stringify({ args, phase: state.phase }) + '\n');
+if (args[0] === 'auth') {
+  assert.deepEqual(args, ['auth', 'token', '--hostname', 'github.com']);
+  if (!state.cliAuthenticated) process.exit(4);
+  process.stdout.write(token + '\n');
+  process.exit(0);
+}
 if (args[0] === 'api' && args[6] === '/user') {
   assert.deepEqual(args, [
     'api',
@@ -20,15 +27,15 @@ if (args[0] === 'api' && args[6] === '/user') {
     '--include',
     '/user',
     '--jq',
-    '{login: .login}',
+    '{id: .id}',
   ]);
   if (state.cliAuthenticated === false) {
     process.stderr.write('TEST authentication required');
     process.exit(4);
   }
+  if (process.env.GH_TOKEN !== undefined) assert.equal(process.env.GH_TOKEN, token);
   process.stdout.write(
-    'HTTP/2.0 200 Fixture\r\nContent-Type: application/json\r\n\r\n' +
-      JSON.stringify({ login: 'TEST-user' })
+    'HTTP/2.0 200 Fixture\r\nContent-Type: application/json\r\n\r\n' + JSON.stringify({ id: 123 })
   );
   process.exit(0);
 }
@@ -42,6 +49,9 @@ assert.deepEqual(args.slice(0, 6), [
 ]);
 const url = new URL(args[6], 'https://api.github.com');
 assert(url.pathname.toLowerCase().startsWith('/repos/test/fixture/'), 'Escaped sandbox repository');
+// The Device Flow fixture also reuses these provider responses after checking its Bearer token.
+if (state.cliAuthenticated)
+  assert.equal(process.env.GH_TOKEN, token, 'Unbound CLI repository read');
 const respond = (status: number, body: unknown, headers: Record<string, string> = {}) => {
   process.stdout.write(
     `HTTP/2.0 ${status} Fixture\r\nContent-Type: application/json\r\n` +

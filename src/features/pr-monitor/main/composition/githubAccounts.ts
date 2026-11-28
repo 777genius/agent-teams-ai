@@ -49,8 +49,11 @@ export function createGitHubAccounts(options: {
     newId: randomUUID,
     async save(credential, signal) {
       if (signal.aborted) throw new Error('Sign-in cancelled.');
+      const connection = authority;
       await options.store.save(credential, signal);
-      if (signal.aborted) throw new Error('Sign-in cancelled.');
+      // A fulfilled store write has committed. Later cancellation cannot undo it,
+      // and an older completion must not revive a retired account authority.
+      if (connection !== authority || connection.signal.aborted) return;
       if (saved && saved.accountId !== credential.accountId) retireConnection();
       saved = credential;
     },
@@ -66,7 +69,7 @@ export function createGitHubAccounts(options: {
       if (saved === undefined) saved = loaded;
     }
     if (!saved || saved.clientId !== options.configuration?.clientId)
-      throw new Error('Sign in again.');
+      throw new GitHubAuthorizationError('Sign in again.');
     if (accountId !== undefined && saved.accountId !== accountId)
       throw new GitHubAuthorizationError('GitHub account changed.');
     if (saved.expiresAt !== undefined && saved.expiresAt <= now() + 60_000) {
@@ -75,7 +78,7 @@ export function createGitHubAccounts(options: {
           .refresh(saved, AbortSignal.any([connection.signal, AbortSignal.timeout(30_000)]))
           .catch((error: unknown) => {
             if (error instanceof GitHubAuthorizationError && connection === authority) {
-              flow.cancel();
+              flow.reset();
               retireConnection();
             }
             throw error;
@@ -130,16 +133,22 @@ export function createGitHubAccounts(options: {
           ok: true,
           value: {
             kind: 'cli',
-            createReader: (repository) => options.readers.get(createGhTransport(repository)),
+            createReader: (repository) =>
+              options.readers.get(createGhTransport(repository, identity)),
             isCurrent: async (checkSignal) =>
               !checkSignal.aborted && (await cliAccount(checkSignal)) === identity,
           },
         };
+      if (!options.configuration)
+        return monitorFailure(
+          'not_configured',
+          'GitHub sign-in is not configured in this build. Use a signed-in GitHub CLI account.'
+        );
       try {
         const credential = await token(connection);
         if ((await issuer.identity(credential.accessToken, signal)) !== credential.accountId)
-          throw new Error('GitHub account changed.');
-        if (connection !== authority || connection.signal.aborted)
+          throw new GitHubAuthorizationError('GitHub account changed.');
+        if (signal.aborted || connection !== authority || connection.signal.aborted)
           throw new Error('GitHub disconnected.');
         return {
           ok: true,
@@ -158,23 +167,34 @@ export function createGitHubAccounts(options: {
               saved?.accountId === credential.accountId,
           },
         };
-      } catch {
+      } catch (error) {
+        if (signal.aborted) return monitorFailure('aborted', 'GitHub connection was cancelled.');
+        if (error instanceof GitHubAuthorizationError) {
+          if (connection === authority) {
+            flow.reset();
+            retireConnection();
+          }
+          return monitorFailure(
+            'sign_in_required',
+            'No signed-in GitHub CLI account was found. Sign in to GitHub to continue.'
+          );
+        }
+        if (connection !== authority || connection.signal.aborted)
+          return monitorFailure('aborted', 'GitHub connection was cancelled.');
         return monitorFailure(
-          options.configuration ? 'sign_in_required' : 'not_configured',
-          options.configuration
-            ? 'No signed-in GitHub CLI account was found. Sign in to GitHub to continue.'
-            : 'GitHub sign-in is not configured in this build. Use a signed-in GitHub CLI account.'
+          'offline',
+          'GitHub access could not be verified. Check your connection and system keychain, then try again.'
         );
       }
     },
     async signOut() {
-      flow.cancel();
+      flow.reset();
       retireConnection();
       saved = null;
       await options.store.clear();
     },
     dispose() {
-      flow.cancel();
+      flow.reset();
       authority.abort();
       saved = null;
     },

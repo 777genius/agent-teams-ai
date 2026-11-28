@@ -118,7 +118,7 @@ export function createPrMonitorFeature(
         const owner = loginOwner;
         const result = await accounts.flow.poll(request.attemptId);
         if (loginOwner !== owner || projects.currentScope() !== scope)
-          return monitorFailure('aborted', 'GitHub sign-in was cancelled.');
+          return monitorFailure('aborted', 'This GitHub sign-in view is no longer active.');
         if (result.ok && result.value.status === 'connected') {
           loginOwner = null;
           const connection = await feature.connect(request);

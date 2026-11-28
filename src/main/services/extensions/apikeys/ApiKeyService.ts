@@ -19,6 +19,7 @@ import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { createLogger } from '@shared/utils/logger';
 import { safeStorage } from 'electron';
 
+import type { AtomicWriteOptions } from '@main/utils/atomicWrite';
 import type {
   ApiKeyEntry,
   ApiKeyLookupResult,
@@ -101,21 +102,17 @@ export class ApiKeyService {
       const keys = previous.filter(
         (key) => key.envVarName !== request.envVarName || key.id === first?.id
       );
-      const saved = await this.saveSnapshot({ ...request, id: first?.id }, keys, signal);
-      if (signal?.aborted) {
-        // The atomic publish may have completed while cancellation was arriving.
-        // Restore the encrypted preimage while later mutations still wait in the queue.
-        await this.writeStore(previous);
-        signal.throwIfAborted();
-      }
-      return saved;
+      return this.saveSnapshot({ ...request, id: first?.id }, keys, {
+        signal,
+        durability: 'strict',
+      });
     });
   }
 
   private async saveSnapshot(
     request: ApiKeySaveRequest,
     keys: StoredApiKey[],
-    signal?: AbortSignal
+    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> = {}
   ): Promise<ApiKeyEntry> {
     if (!request.name?.trim()) throw new Error('Key name is required');
     if (!request.envVarName?.trim()) throw new Error('Environment variable name is required');
@@ -159,7 +156,7 @@ export class ApiKeyService {
       });
     }
 
-    await this.writeStore(keys, signal);
+    await this.writeStore(keys, options);
     const saved = keys[request.id ? keys.findIndex((k) => k.id === request.id) : keys.length - 1];
     return {
       id: saved.id,
@@ -473,14 +470,19 @@ export class ApiKeyService {
 
   private readStore(): Promise<StoredApiKey[]> {
     if (this.cache) return Promise.resolve(this.cache);
-    this.initialRead ??= this.loadStore();
+    this.initialRead ??= this.loadStore().catch((error: unknown) => {
+      this.initialRead = undefined;
+      throw error;
+    });
     return this.initialRead;
   }
 
   private async loadStore(): Promise<StoredApiKey[]> {
     try {
       const raw = await fs.readFile(this.filePath, 'utf-8');
-      const data = JSON.parse(raw);
+      const data: unknown = JSON.parse(raw);
+      if (this.policy.requireSecureBackend && !Array.isArray(data))
+        throw new Error('Stored credentials are invalid.');
       const keys: StoredApiKey[] = Array.isArray(data) ? data : [];
 
       // Fix file permissions if insecure
@@ -493,7 +495,9 @@ export class ApiKeyService {
       }
 
       this.cache = keys;
-    } catch {
+    } catch (error) {
+      const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
+      if (this.policy.requireSecureBackend && !missing) throw error;
       this.cache = [];
     }
     return this.cache;
@@ -528,10 +532,13 @@ export class ApiKeyService {
     return migrated;
   }
 
-  private async writeStore(keys: StoredApiKey[], signal?: AbortSignal): Promise<void> {
+  private async writeStore(
+    keys: StoredApiKey[],
+    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> = {}
+  ): Promise<void> {
     await atomicWriteAsync(this.filePath, JSON.stringify(keys, null, 2), {
       mode: 0o600,
-      beforeCommit: signal ? async () => signal.throwIfAborted() : undefined,
+      ...options,
     });
 
     if (process.platform !== 'win32') {

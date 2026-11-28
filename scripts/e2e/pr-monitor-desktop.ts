@@ -405,6 +405,8 @@ async function run() {
     `window.electronAPI.prMonitor.get(${JSON.stringify({ ...request, number: 3 })})`
   );
   assert(!JSON.stringify(safe).includes('TEST_SECRET_PROVIDER_PAYLOAD'));
+  assert(!JSON.stringify(safe).includes('TEST_PRIVATE_CLI_ACCESS'));
+  assert(!(await text()).includes('TEST_PRIVATE_CLI_ACCESS'));
   await setPhase('unauthorized');
   await click(button('Refresh'));
   await until(

@@ -87,8 +87,8 @@ export function PullRequestsPage(props: PullRequestsPageProps): React.JSX.Elemen
           <h2 className="mb-2 font-medium">Connect GitHub for this repository</h2>
           <p className="mb-4 max-w-2xl text-sm text-text-secondary">
             Read pull requests, checks and reviews for this project. A signed-in GitHub CLI account
-            is preferred; its credentials stay with GitHub CLI. Repository access ends when you
-            disconnect or close the app.
+            is preferred. This app uses its credential for the requested reads and does not save it.
+            Repository access ends when you disconnect or close the app.
           </p>
           {props.native ? (
             <div className="space-y-3">

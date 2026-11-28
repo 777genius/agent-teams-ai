@@ -60,6 +60,11 @@ export function createDeviceAuthorization(options: {
   const cancel = () => {
     pending?.abort.abort();
     pending = null;
+  };
+  // Abandoning a new login must not discard the only unconsumed refresh pair
+  // for the previously connected account. Explicit retirement clears both.
+  const reset = () => {
+    cancel();
     refreshEpoch = {};
     replacement = null;
   };
@@ -98,6 +103,7 @@ export function createDeviceAuthorization(options: {
   }
   return {
     cancel,
+    reset,
     configured: options.configuration !== null,
     permissionNotice: options.configuration?.permissionNotice ?? '',
     async begin(): Promise<MonitorResult<DeviceLogin>> {
@@ -206,8 +212,10 @@ export function createDeviceAuthorization(options: {
         if (pending !== current || current.abort.signal.aborted)
           return monitorFailure('aborted', 'GitHub sign-in was cancelled.');
         await options.save(saved, current.abort.signal);
-        if (pending !== current) return monitorFailure('aborted', 'GitHub sign-in was cancelled.');
-        cancel();
+        // Persistence owns the cancellation boundary. A fulfilled save committed;
+        // cancelling a later view must not turn it into a failed write or clear
+        // a replacement login that has already started.
+        if (pending === current) reset();
         return { ok: true, value: { status: 'connected' } };
       } catch {
         if (pending === current) cancel();

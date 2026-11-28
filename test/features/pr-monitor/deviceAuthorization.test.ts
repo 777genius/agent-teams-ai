@@ -141,6 +141,32 @@ describe('backendless GitHub device authorization', () => {
     expect(await pending).toMatchObject({ error: { kind: 'aborted' } });
     expect(f.save).not.toHaveBeenCalled();
   });
+  it('keeps a fulfilled commit successful and leaves a later login attempt active', async () => {
+    const f = fixture();
+    await f.flow.begin();
+    f.advance(5000);
+    f.issuer.exchange.mockResolvedValueOnce(access);
+    let release!: () => void;
+    let committed = false;
+    f.save.mockImplementationOnce(async () => {
+      committed = true;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    const completed = f.flow.poll('test-attempt');
+    await vi.waitFor(() => expect(committed).toBe(true));
+    f.flow.cancel();
+    expect(await f.flow.begin()).toMatchObject({ ok: true });
+    release();
+    expect(await completed).toEqual({ ok: true, value: { status: 'connected' } });
+    f.advance(5000);
+    expect(await f.flow.poll('test-attempt')).toMatchObject({
+      ok: true,
+      value: { status: 'pending' },
+    });
+    expect(f.issuer.exchange).toHaveBeenCalledTimes(2);
+  });
   it('rejects concurrent polls and keeps denied-provider details private', async () => {
     const f = fixture();
     await f.flow.begin();
@@ -231,7 +257,7 @@ describe('backendless GitHub device authorization', () => {
       new AbortController().signal
     );
     await vi.waitFor(() => expect(f.issuer.identity).toHaveBeenCalledOnce());
-    f.flow.cancel();
+    f.flow.reset();
     finish('123');
     await expect(pending).rejects.toThrow('disconnected');
     expect(f.save).not.toHaveBeenCalled();

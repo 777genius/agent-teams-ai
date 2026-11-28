@@ -1,7 +1,6 @@
 import { execCli } from '@main/utils/childProcess';
-import { buildMergedCliPath } from '@main/utils/cliPathMerge';
 
-import { findGitHubCli, parseGhResponse } from './ghTransport';
+import { findGitHubCli, ghEnvironment, parseGhResponse } from './ghProcess';
 
 const unavailable = () => new Error('GitHub account could not be verified. Try again.');
 
@@ -18,19 +17,21 @@ function accountFromResponse(output: string, successful: boolean): string | null
   if (
     !value ||
     typeof value !== 'object' ||
-    !('login' in value) ||
-    typeof value.login !== 'string' ||
-    !/^[a-z\d][a-z\d-]{0,38}$/i.test(value.login)
+    !('id' in value) ||
+    typeof value.id !== 'number' ||
+    !Number.isSafeInteger(value.id) ||
+    value.id <= 0
   )
     throw unavailable();
-  return value.login.toLowerCase();
+  return String(value.id);
 }
 
-/** Probe the credential gh actually uses; /user works before auth status gained JSON in 2.81. */
-export async function authenticatedGhAccount(signal?: AbortSignal): Promise<string | null> {
+async function probeAccount(
+  binary: string,
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal
+): Promise<string | null> {
   if (signal?.aborted) throw unavailable();
-  const binary = findGitHubCli();
-  if (!binary) return null;
   let stdout: string;
   try {
     ({ stdout } = await execCli(
@@ -44,16 +45,10 @@ export async function authenticatedGhAccount(signal?: AbortSignal): Promise<stri
         '--include',
         '/user',
         '--jq',
-        '{login: .login}',
+        '{id: .id}',
       ],
       {
-        env: {
-          ...process.env,
-          PATH: buildMergedCliPath(binary),
-          GH_PROMPT_DISABLED: '1',
-          GH_NO_UPDATE_NOTIFIER: '1',
-          GH_PAGER: 'cat',
-        },
+        env,
         signal,
         timeout: 20_000,
         stdoutMaxBuffer: 32 * 1024,
@@ -72,4 +67,41 @@ export async function authenticatedGhAccount(signal?: AbortSignal): Promise<stri
   }
   if (signal?.aborted) throw unavailable();
   return accountFromResponse(stdout, true);
+}
+
+/** A connection probe; repository IO separately binds the exact credential to this durable ID. */
+export async function authenticatedGhAccount(signal?: AbortSignal): Promise<string | null> {
+  if (signal?.aborted) throw unavailable();
+  const binary = findGitHubCli();
+  return binary ? probeAccount(binary, ghEnvironment(binary), signal) : null;
+}
+
+/** Short-lived main-only capability. Never retain it in a grant, DTO, cache, log or store. */
+export async function authenticatedGhCredential(signal?: AbortSignal): Promise<{
+  readonly accountId: string;
+  readonly binary: string;
+  readonly env: NodeJS.ProcessEnv;
+} | null> {
+  if (signal?.aborted) throw unavailable();
+  const binary = findGitHubCli();
+  if (!binary) return null;
+  let stdout: string;
+  try {
+    ({ stdout } = await execCli(binary, ['auth', 'token', '--hostname', 'github.com'], {
+      env: ghEnvironment(binary),
+      signal,
+      timeout: 20_000,
+      stdoutMaxBuffer: 4096,
+      stderrMaxBuffer: 4096,
+    }));
+  } catch {
+    // execCli errors can carry the token in stdout. Never propagate that object.
+    throw unavailable();
+  }
+  if (signal?.aborted) throw unavailable();
+  const token = stdout.trim();
+  if (!token || token.length > 4096 || /[^\x21-\x7e]/.test(token)) throw unavailable();
+  const env = ghEnvironment(binary, token);
+  const accountId = await probeAccount(binary, env, signal);
+  return accountId === null ? null : { accountId, binary, env };
 }
