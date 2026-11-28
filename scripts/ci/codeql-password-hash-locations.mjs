@@ -261,10 +261,16 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
       if (!path) return undefined;
       if (location.uriBaseId !== undefined) {
         if (typeof location.uriBaseId !== 'string') return undefined;
-        const base = run.originalUriBaseIds?.[location.uriBaseId];
-        // The standard absolute checkout base is accepted internally, never emitted.
-        if (!row(base) || base.uriBaseId !== undefined || base.uri !== checkoutUrl)
-          return undefined;
+        // CodeQL's portable source-root convention uses the caller's checkout
+        // only when the entire map is absent. Never override an explicit map.
+        const configuredCheckout =
+          location.uriBaseId === '%SRCROOT%' && run.originalUriBaseIds === undefined;
+        if (!configuredCheckout) {
+          const base = run.originalUriBaseIds?.[location.uriBaseId];
+          // The standard absolute checkout base is accepted internally, never emitted.
+          if (!row(base) || base.uriBaseId !== undefined || base.uri !== checkoutUrl)
+            return undefined;
+        }
       }
       return tracked.has(path) ? path : undefined;
     };
