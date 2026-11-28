@@ -293,6 +293,159 @@ for (const selfIndex of [1, -1, 0.5, '0', null]) {
   });
 }
 
+// URI/region-only projection of github/codeql-action's producer fixture:
+// https://github.com/github/codeql-action/blob/915412ff23e8b7659517e607487dbeae018f2934/src/testdata/fingerprinting.input.sarif
+// Blob c9d5de32f8515bced14b66cd757352a88b42ab46. Its legacy driver/rule is
+// deliberately not imported: the collector retains its exact CodeQL/rule gate.
+function codeqlSourceRootFixture() {
+  const source = fixture(),
+    run = source.runs[0],
+    result = run.results[0];
+  run.artifacts = [
+    { location: { uri: 'testFile1.js', uriBaseId: '%SRCROOT%', index: 0 } },
+    { location: { uri: 'testFile2.js', uriBaseId: '%SRCROOT%', index: 1 } },
+  ];
+  const locations = [
+    {
+      physicalLocation: {
+        artifactLocation: { uri: 'testFile1.js', uriBaseId: '%SRCROOT%', index: 0 },
+        region: { startLine: 1, startColumn: 1, endColumn: 10 },
+      },
+    },
+    { physicalLocation: { artifactLocation: { index: 1 }, region: { startLine: 2 } } },
+  ];
+  result.locations = [locations[0]];
+  result.relatedLocations = [locations[1]];
+  result.codeFlows[0].threadFlows[0].locations = locations.map((location) => ({ location }));
+  return source;
+}
+const producerOptions = { ...options, trackedPaths: ['testFile1.js', 'testFile2.js'] };
+
+test('CodeQL source-root producer: omitted absolute base retains all four coordinates', () => {
+  const report = collect(codeqlSourceRootFixture(), producerOptions);
+  assert.equal(report.status, 'complete');
+  assert.equal(report.counts.omitted, 0);
+  assert.deepEqual(report.results[0].locations, [
+    {
+      kind: 'locations',
+      locationIndex: 0,
+      path: 'testFile1.js',
+      startLine: 1,
+      startColumn: 1,
+      endColumn: 10,
+    },
+    { kind: 'relatedLocations', locationIndex: 0, path: 'testFile2.js', startLine: 2 },
+    {
+      kind: 'flow',
+      codeFlowIndex: 0,
+      threadFlowIndex: 0,
+      locationIndex: 0,
+      path: 'testFile1.js',
+      startLine: 1,
+      startColumn: 1,
+      endColumn: 10,
+    },
+    {
+      kind: 'flow',
+      codeFlowIndex: 0,
+      threadFlowIndex: 0,
+      locationIndex: 1,
+      path: 'testFile2.js',
+      startLine: 2,
+    },
+  ]);
+  assert.deepEqual(report.provenance, producerOptions.provenance);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE|file:|SRCROOT|snippet|contents/);
+});
+
+test('CodeQL source-root producer: an explicit matching checkout base remains valid', () => {
+  const source = codeqlSourceRootFixture();
+  source.runs[0].originalUriBaseIds = {
+    '%SRCROOT%': { uri: pathToFileURL(options.workspace + '/').href },
+  };
+  const report = collect(source, producerOptions);
+  assert.equal(report.status, 'complete');
+  assert.equal(report.results[0].locations.length, 4);
+});
+
+for (const [name, mapping] of [
+  ['null map', null],
+  ['array map', []],
+  ['malformed map', privateText],
+  ['empty map', {}],
+  ['missing canonical key', { OTHER: { uri: pathToFileURL(options.workspace + '/').href } }],
+  ['null canonical binding', { '%SRCROOT%': null }],
+  ['redacted explicit binding', { '%SRCROOT%': {} }],
+  ['explicit foreign root', { '%SRCROOT%': { uri: 'file:///PRIVATE-other/' } }],
+  [
+    'contradicting binding',
+    { '%SRCROOT%': { uri: pathToFileURL(options.workspace + '/').href, uriBaseId: 'ROOT' } },
+  ],
+  [
+    'chained binding',
+    {
+      '%SRCROOT%': { uri: 'src/', uriBaseId: 'ROOT' },
+      ROOT: { uri: pathToFileURL(options.workspace + '/').href },
+    },
+  ],
+]) {
+  test('CodeQL source-root producer: no fallback over ' + name, () => {
+    const source = codeqlSourceRootFixture();
+    source.runs[0].originalUriBaseIds = mapping;
+    const report = collect(source, producerOptions);
+    assert.equal(report.status, 'partial');
+    assert.equal(report.results[0].locations.length, 0);
+    assert.doesNotMatch(JSON.stringify(report), /PRIVATE|file:|SRCROOT|snippet|contents/);
+  });
+}
+
+test('CodeQL source-root producer: only the exact canonical base gets the configured checkout', () => {
+  for (const uriBaseId of ['SRCROOT', '%srcroot%', privateText]) {
+    const source = codeqlSourceRootFixture(),
+      run = source.runs[0];
+    for (const artifact of run.artifacts) artifact.location.uriBaseId = uriBaseId;
+    run.results[0].locations[0].physicalLocation.artifactLocation.uriBaseId = uriBaseId;
+    const report = collect(source, producerOptions);
+    assert.equal(report.status, 'partial');
+    assert.equal(report.results[0].locations.length, 0);
+  }
+});
+
+test('CodeQL source-root producer: checkout mapping cannot override an indexed URI conflict', () => {
+  const source = codeqlSourceRootFixture();
+  source.runs[0].results[0].locations[0].physicalLocation.artifactLocation.index = 1;
+  const report = collect(source, producerOptions);
+  assert.equal(report.status, 'partial');
+  assert.equal(
+    report.results[0].locations.some((location) => location.path === 'testFile1.js'),
+    false
+  );
+});
+
+test('CodeQL source-root producer: tracked-path allowlist and safe relative URI checks remain mandatory', () => {
+  const untracked = collect(codeqlSourceRootFixture(), options);
+  assert.equal(untracked.status, 'partial');
+  assert.equal(untracked.results[0].locations.length, 0);
+  for (const uri of [
+    '../PRIVATE',
+    '%2e%2e/PRIVATE',
+    'file:///TEST-checkout/testFile1.js',
+    'testFile1.js?PRIVATE',
+  ]) {
+    const source = codeqlSourceRootFixture(),
+      run = source.runs[0];
+    run.artifacts[0].location.uri = uri;
+    run.results[0].locations[0].physicalLocation.artifactLocation.uri = uri;
+    const report = collect(source, producerOptions);
+    assert.equal(report.status, 'partial');
+    assert.equal(
+      report.results[0].locations.some((location) => location.path === 'testFile1.js'),
+      false
+    );
+    assert.doesNotMatch(JSON.stringify(report), /PRIVATE|file:|SRCROOT|snippet|contents/);
+  }
+});
+
 for (const uri of [
   '/etc/secret',
   'C:/secret',

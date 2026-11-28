@@ -329,7 +329,7 @@ export function useTaskDetailSession({
       return;
     }
     if (!original.entry.fullToken) return;
-    const clarificationValue = original.task.needsClarification;
+    const { needsClarification: clarificationValue, clarificationRequestId } = original.task;
     let token: TaskDetailReadToken = {
       ...original.entry.fullToken,
       scope: { ...original.entry.fullToken.scope },
@@ -350,7 +350,12 @@ export function useTaskDetailSession({
     const observe = () => {
       if (clarification.current.pending !== intent) return;
       const next = clarification.current.origin === intent.origin ? readClarification() : null;
-      if (!next || next.task.needsClarification !== clarificationValue || !next.entry.fullToken) {
+      if (
+        !next ||
+        next.task.needsClarification !== clarificationValue ||
+        next.task.clarificationRequestId !== clarificationRequestId ||
+        !next.entry.fullToken
+      ) {
         intent.cancel();
         return;
       }
