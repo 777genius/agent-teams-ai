@@ -292,7 +292,7 @@ async function runCase(
       teamId,
       commandId: 'TEST-goal-launch-' + suffix,
     };
-    profile.runtime.initialModelAdmissions = [captureInitialRuntimeModelAdmission(profile, action)];
+    profile.runtime.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(profile, action)];
     const profileBytes = JSON.stringify(profile);
     const profilePath = join(root, 'profile.json');
     await writeFile(profilePath, profileBytes, { mode: 0o600 });

@@ -41,7 +41,7 @@ async function initialFixture(t: TestContext) {
     });
   });
   const close = async () => {
-    await f.launch.close();
+    f.launch.seal();
     for (const entry of f.entries.values()) await f.runtime.stopCapturedSession(entry.binding);
   };
   try {

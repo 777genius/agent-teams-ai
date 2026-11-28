@@ -304,8 +304,8 @@ for (const change of ['configuration', 'selection'] as const) {
       profile: f.profile, input: f.input, target, isCurrent: f.isCurrent,
       assertOperationOriginal: f.assertLifetime,
     });
-    assert.ok(first.configuration?.key); assert.ok(first.credential); assert.ok(first.authCredential);
     const configuration = first.configuration, selection = { providerId, modelId };
+    assert.ok(configuration?.key); assert.ok(first.credential); assert.ok(first.authCredential);
     const captured: CapturedOpenCodeAccount = {
       selection, configuration, configuredKey: 'TEST-configured-key', key: configuration.key,
       authKey: new OpenCodeV2CredentialScope(f.profile, providerId, f.isCurrent).capture(),

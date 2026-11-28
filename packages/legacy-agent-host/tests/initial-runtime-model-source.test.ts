@@ -105,7 +105,12 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
     if (!team) {
       const owner = createFilesystemTeamOwner({ root, binding,
         members: definition.members.map(({ memberId, name, role }) => ({ memberId, name, role })),
-        grants: definition.grants });
+        grants: definition.grants.map(({ principalId, memberName, permissions, revoked }) => ({
+          principalId,
+          memberName,
+          permissions,
+          ...(revoked === undefined ? {} : { revoked }),
+        })) });
       team = { definition, owner, connection: owner.connect(profile.principalId) };
     }
     const entry = createMemberEntry({ root, ownerId: profile.owner.ownerId, team, baseProfile: member });
@@ -144,8 +149,8 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
         configRevision: member.configRevision, configurationDigest: runtimeDigest(member) }),
     };
   };
-  t.after(async () => {
-    try { await launch?.close(); }
+  t.after(() => {
+    try { launch?.seal(); }
     finally { rmSync(root, { recursive: true, force: true }); }
   });
   return { root, home, data, store, authPath, configPath, member, profile, action,

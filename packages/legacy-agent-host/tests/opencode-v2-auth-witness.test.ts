@@ -240,16 +240,18 @@ function catalogBoundary(t: TestContext, f: ReturnType<typeof fixture>, dispose:
   };
   // Replace only the existing native transport acquisition. Public catalog projection,
   // captured auth, Coordinator receipt selection and all post-await guards remain real.
-  const prototype = Reflect.get(OpenCodeV2ManagementHost, 'prototype');
-  assert.equal(typeof Reflect.get(prototype, 'nativeClient'), 'function');
-  t.mock.method(prototype, 'nativeClient', async (signal: AbortSignal, deadline: number) => {
+  const prototype = OpenCodeV2ManagementHost.prototype;
+  const original = Object.getOwnPropertyDescriptor(prototype, 'nativeClient');
+  assert.ok(original && typeof original.value === 'function');
+  t.after(() => { Object.defineProperty(prototype, 'nativeClient', original); });
+  Object.defineProperty(prototype, 'nativeClient', { ...original, value: async (signal: AbortSignal, deadline: number) => {
     calls.signal = signal;
     return { client, ready: { pid: 1234 }, config: { endpoint: f.profile.endpoint,
       directory: f.profile.cwd, version: '2.1.4', signal, deadline,
       readPassword: () => 'TEST-finite-peer-password',
       fetchImpl: async () => { assert.fail('TEST catalog and deadline guards cannot issue credential requests'); },
     } };
-  });
+  } });
   return calls;
 }
 

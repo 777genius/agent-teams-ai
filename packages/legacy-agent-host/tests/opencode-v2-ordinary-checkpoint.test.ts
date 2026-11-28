@@ -143,8 +143,11 @@ test('sealed closing capture retains already-issued nominal evidence without ren
     nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest,
   });
   assert.deepEqual(result, { ok: true, value: expected });
+  assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint({
+    result: { ok: true, value: nativeCheckpoint },
+    nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest,
+  }), { ok: false, code: 'unavailable' });
   for (const change of [
-    { credential: undefined },
     { scopeDigest: 'f'.repeat(64) },
     { nativeSessionId: 'ses_TESTforeign' },
   ]) {
