@@ -105,3 +105,127 @@ Open gates: independent review; exact fixture implementation/formatting/types/ca
 ## Completed source review before implementation publication
 
 Provider R2 independently approved the exact R1 plan and complete Host test candidate; root R3 reviewed the full plan and test diff. The seven original files are byte-identical at b749, Goal245d, Stage1 `36df9dceba8b080e876952fdce619af447c797c0`, Goal `7dfc005b1e5db473bda5531be9cbf90eaaebdbc3`, and target `2c80a5e765778d4b31f3c028916f90c184bc8a1d`. This closes the initial source-compatibility and independent-review gates above, not the implementation or execution gates. The complete R2 review is SHA-256 `36f116ceec3876c7606b4fe52fedd51ce79629bf02b9f2b0bf194fde2931cc43`. Recheck newer source before applying.
+
+# Taskboard unopened Cross-Team policies — reviewed Linux emulated-input amendment
+
+Status: approved implementation-plan amendment, published before its implementation. R1: provider_team_parity authored the complete Linux producer/consumer correction. R2: frontend_parity independently reviewed the exact 17,258-byte proposal and ten-path manifest. R3: root independently read the full proposal, original smoke/evidence/workflow joins and installed-package selection boundary. The original proposal SHA256 is `6d6b57cbf785a36fc95553b30f1515ad38227e6e6d1b2be2c48414ad3264cd37`; its seven-path candidate remains frozen until the revised ten-path source is separately reviewed. No implementation or execution qualification is claimed by this plan.
+
+Source checkpoint: correction-branch `71e41febc6870d636b3ab764dee6c1b394a8ee2c`; the seven frozen baselines are independently byte-equal to both that head and `36df9dceba8b080e876952fdce619af447c797c0`. Incoming lifecycle/store cache guards remain untouched. Goal integration, Family C and vendor qualification are outside this amendment.
+
+## 1. Proven producer and consumer chain
+
+The existing `.github/workflows/host-emulated-acceptance.yml` Cross-Team matrix lane runs Linux x64 and maps to `task-board-cross-team-ui`. Its frozen install goes through `install-dependencies-with-retry.mjs`, whose actual arguments are `install --frozen-lockfile` plus the allowed child-concurrency option. The action `prepare-host-emulated-inputs` exports Host/Node/Corepack/process-launch inputs and `LEGACY_DESKTOP_EMULATED_ONLY=1`; it exports no Claude executable.
+
+The actual admission guard explicitly rejects every inherited `LEGACY_DESKTOP_CLAUDE_PATH`, including an empty value, before fixture preparation. The frozen candidate instead requires that variable in the Cross-Team composition. Supplying it from the workflow would violate the existing guard. Selecting a file alone also leaves the next blocker: the smoke entrypoint's emulated-only branch requires `profile.runtime === undefined`.
+
+The evidence chain has two further exact joins. `captureDesktopProofScope` currently derives `runtimeConfigured` only from a finite-provider runtime mode, so it would falsely record false for the new two-policy profile. The workflow's final strict `receipt.emulation` comparison independently expects that same false value for Cross-Team. These require explicit changes, not a weakened comparison or a misleading record.
+
+The original macOS source Desktop lane is different. Its existing `ci.yml` input step resolves the pinned Claude SDK native binary, checks its SHA and supplies `LEGACY_DESKTOP_CLAUDE_PATH`. That explicit selection stays unchanged. The only other direct `prepareDesktopProofFixture` caller found is the existing ordinary `team-ui` fixture test; it does not enter Cross-Team selection. The only current `captureDesktopProofScope` caller is the smoke entrypoint. The standalone `cross-team-ui` mode remains outside the emulated mode allowlist.
+
+## 2. Exact Linux selection from the existing installed closure
+
+Add the narrow selector in the already-counted `desktop-claude-native-selection.ts`, called only from the existing Cross-Team branch of `desktop-proof-fixture.ts`. It does not run a command.
+
+For `LEGACY_DESKTOP_EMULATED_ONLY === '1'`, require exactly `mode === 'task-board-cross-team-ui'`, Linux x64, and absence of the Claude environment selector. Preserve the current environment admission check; do not add a permitted key or change the action. Reject an invalid emulated flag rather than treating an empty/other value as native mode. The repository input is the original smoke caller's repository path, not an environment-selected package root.
+
+Use the same deterministic pnpm relationship already present in `qualify-linux-process-sdk.ts` and the original macOS input step:
+
+```ts
+providerRoot = realpath(join(repo,
+  'packages/legacy-agent-host/node_modules/@agent-teams/provider-implementations'));
+sdkRoot = realpath(resolve(providerRoot, '../../@anthropic-ai/claude-agent-sdk'));
+nativeRoot = realpath(resolve(sdkRoot, '../claude-agent-sdk-linux-x64'));
+executable = join(nativeRoot, 'claude');
+```
+
+Read only those package metadata files. Require provider package name `@agent-teams/provider-implementations` and its SDK dependency `0.3.305`; SDK name `@anthropic-ai/claude-agent-sdk`, version `0.3.305` and matching Linux x64 optional dependency; native package name `@anthropic-ai/claude-agent-sdk-linux-x64`, version `0.3.305` and actual Linux/x64/glibc metadata. These are present in the current installed package and lockfile. A missing optional package refuses this fixture; it never initiates installation, download or a search for another executable.
+
+Keep this metadata read finite: at most the three exact regular package.json files, each bounded to 64 KiB with a bounded read and an over-limit refusal. Canonicalize only the prescribed package symlink joins, then require each selected leaf's canonical path and regular-file identity. The final executable must be the `claude` leaf at that exact resolved native package root, nonempty, regular and at most the existing qualification's 512 MiB input bound. Hash it using the existing streaming fileDigest and require:
+
+`86cb722ab68348877dba7971e4d0c659919e05e6228c05e006e83da320e656ef`.
+
+The current `desktopClaudeSha256()` already contains that Linux pin; do not alter either existing platform pin. Pnpm hardlinks are allowed: the current installed file has multiple links. Do not copy/chmod the binary or impose a new one-link requirement. The selected path is passed to the same original two-peer builder and its physical-byte validator. No `--version`, SDK import that starts a process, native query, PATH lookup, NODE_PATH lookup, user installation, sentinel, emulator, alternate platform binary or fallback is authorized.
+
+The local read-only inventory found a 290,532,720-byte installed executable with this exact SHA and matching package metadata. That establishes the local installed input, not a CI/native execution result. The existing lockfile and frozen install establish the CI dependency recipe; actual future runner selection still must verify the real files.
+
+For the non-emulated path preserve the original explicit `LEGACY_DESKTOP_CLAUDE_PATH` requirement and existing platform pin/current file checks. Missing or blank selection refuses; it does not switch to the Linux installed-closure branch. The native macOS matrix continues to use its exact original input. Other proof modes do not call this selector.
+
+## 3. Same two policies and same pre-start publication
+
+The selector changes only where the Linux Cross-Team fixture obtains its already-pinned physical executable. Keep every frozen candidate field: exactly Alpha/Beta lead profiles, distinct TEST account bindings and private HOME/config/tmp directories; actual captured Node; exhaustive TEST localhost-only environment; no tools; unchanged limits; full native principal grants before Team owner initialization; unbound base board members; and no management/template/readiness substitute.
+
+The existing single ProfileWriterLease still encloses the Cross-Team Team owner initialization and profile/descriptor publication. The existing strict full-profile parse, same physical pin updates, exact base/profile checks and closed validator remain. Missing selected input fails before the Cross-Team overlay publishes authority. Base fixture setup may already exist, as it does today; this is not a claim of zero filesystem effects.
+
+Read-only Runtime observation keeps the existing fenced adapter, actual original binding, absent-or-single unopened/closed record rules and no `tx.put`. Normal read-lock/directories are permitted; no Runtime row, native session or readiness receipt is synthesized. File hashing and metadata capture do not open the selected provider.
+
+## 4. Factor the complete existing smoke validation phase
+
+The current smoke entrypoint is exactly 800 LF lines. Do not add an exception, compress unrelated code or use formatting tricks to fit the new branch.
+
+Move its complete existing pre-spawn emulated validation phase into the already-counted `desktop-proof-fixture.ts`. A private TEST composition helper receives the original prepared fixture, exact mode/emulated flag and the existing optional management/runtime fixture references. Use the real verifier parameter types, not casts to invented fixture authority. It returns a boolean fact that is true only after successful validation of the exact unopened Cross-Team scope.
+
+Preserve branch behavior:
+
+- An existing emulated runtime fixture still calls the same `verifyDesktopEmulatedRuntimeFixture`.
+- In the emulated `task-board-cross-team-ui` branch, require no management/runtime peer fixture and call the SAME `readDesktopTaskBoardFixture` with `requireCrossTeam=true`, `fixture.pins` and the actual `fixture.node`. This permits only the exhaustive two-peer profile, checks physical files and observes the original unopened Runtime records.
+- Every other emulated-only mode retains the existing `profile.runtime === undefined` assertion, the same management or Skills verifier where applicable, and the same profile/descriptor management-absence assertions elsewhere.
+- Non-emulated behavior stays unchanged.
+
+The smoke entrypoint retains one awaited call at the same pre-spawn position. Keep the later emulated-runtime verifier call in its original UI branch: it is a separate existing check, not dead code. Imports of the three existing verifiers can move/reuse their existing modules; the inspected modules do not import `desktop-proof-fixture.ts`, and their ordinary imports already occur in the smoke entrypoint. Check the actual revised import graph and strict types before execution.
+
+No provider creation, app start, native callback, new timeout, owner, journal or lifecycle operation moves into this helper. The current native-child checks before the first canonical read and after the UI remain at their original positions and still receive no allowed peer for Cross-Team.
+
+## 5. Truthful evidence and exact workflow verifier
+
+Add `desktop-proof-evidence.ts` as an explicit ninth path. Pass the actual validated unopened-policy fact from the preceding helper into the sole `captureDesktopProofScope` call. A true fact is valid only for emulated `task-board-cross-team-ui`, with both emulated management/runtime mode flags false.
+
+For that case the unchanged emulation record keys become:
+
+```ts
+{ only: true, runtimeConfigured: true, managementConfigured: false }
+```
+
+The existing later checks still append their actual `noNativeHostChildrenBeforeUi` and `noNativeHostChildren` observations. Add no synthetic process fact. The scope wording states two captured unopened input policies and original Taskboard/Cross-Team/Host persistence. Keep `provider sessions`, vendor authentication, native model execution and full Stage1/release/default activation excluded. Other modes retain their exact existing evidence.
+
+Add `.github/workflows/host-emulated-acceptance.yml` as the explicit tenth path, verification block only. Change only the existing expected field:
+
+```ts
+runtimeConfigured: runtime || crossTeam
+```
+
+Keep the `runtime` variable itself unchanged. Its value controls real finite-runtime proof branches and management expectations; folding Cross-Team into it would be incorrect. Keep `managementConfigured: mode === 'emulated-management-ui' || codexLogin || runtime || skills` unchanged. Do not add a general extra-field allowance or skip the strict deep equality.
+
+Preserve inputs/action/env whitelist, `nativeProviders: 'forbidden'`, checkout/dirty/source-freeze checks, zero-native-child facts, cleanup/remaining-process assertions, every existing screenshot/receipt/F08/three-owner-epoch assertion, matrix entries, triggers, timeouts and run counts. The separate Review-only `runtimeConfigured:false` assertion is unrelated and remains exact. The summary's `nativeProviders:'not executed'`, vendorAuthQualified:false and releaseQualified:false remain.
+
+The existing input action's description concerns the inputs it emits: it still captures no vendor executable. The new selector only reads an already installed binary to bind an unopened profile. It creates no exception allowing vendor execution. The original process checks are finite observations, not a proof of arbitrary future absence or a vendor authentication/inference qualification.
+
+## 6. Finite manifest — ten repository paths
+
+Retain the original seven paths and their reviewed semantics:
+
+1. `packages/legacy-agent-host/tests/runtime-team-host.test.ts` — unchanged full candidate da020d9fff92f6f28d7c05db9fa83930f002f3690341cd0f7efdfd24b0e6cf2e.
+2. `scripts/legacy-agent-host/desktop-claude-native-selection.ts` — add only the exact installed-closure selector above; preserve builder/validator/record observation.
+3. `scripts/legacy-agent-host/desktop-cross-team-ui-smoke.ts` — preserve frozen candidate.
+4. `scripts/legacy-agent-host/desktop-proof-fixture.ts` — select the exact input branch; own the extracted pre-spawn validation phase.
+5. `scripts/legacy-agent-host/desktop-task-board-ui-smoke.ts` — preserve frozen candidate.
+6. `scripts/legacy-agent-host/desktop-host-routing-proof.ts` — preserve frozen candidate.
+7. `scripts/legacy-agent-host/desktop-owner-routing-fixture.ts` — preserve frozen candidate, original A binding and explicit empty owner B.
+8. `scripts/legacy-agent-host/desktop-backend-smoke.ts` — extract only the complete existing validation phase, call it at the same location and forward its factual result.
+9. `scripts/legacy-agent-host/desktop-proof-evidence.ts` — exact mode-specific evidence above.
+10. `.github/workflows/host-emulated-acceptance.yml` — one strict expected-field expression only.
+
+The original source-provenance closure already includes selection, proof fixture, smoke and evidence modules. No additional provenance-list file is needed. The workflow is the existing exact-checkout runner/verifier; no new runner or module is introduced. This count excludes the separately published plan document. Any further file requirement must be reviewed before editing it.
+
+## 7. Preserved full-candidate review and qualification gates
+
+The six full fixture candidates were read, and the unchanged full Host test candidate is pinned to its earlier complete R2. All seven frozen baselines/candidate hashes were independently checked at the source checkpoint. No additional source blocker was found in the complete two-peer construction, before-owner grants, single lease, profile/descriptor pins, unchanged UI actions/deadlines, F08 target, original-only Runtime observation or owner-B noninheritance.
+
+Cross-Team before/after/reload observations remain in its existing proof, F08 remains in its proof, and the pre-continuation observation remains an assertion plus return value. The current continuation caller does not serialize that return value; do not claim a saved receipt for it. The existing continuation still checks exact captured Hosts and zero native children in each cold epoch and preserves original cleanup/rollback.
+
+After the completed independent R2/R3 and normal publication of this amendment, prepare a revised full candidate without overwriting the seven-path freeze. Review its exact diff, import graph, all ten hashes and formatted physical line counts. The smoke/evidence modules must independently satisfy the existing line guard.
+
+Retain the published actual-Host four-case gate and adjacent existing admission regressions, then the existing admission/fixture tests and normal strict script types. Existing environment tests must still reject inherited vendor selectors. The ordinary Team fixture test must still produce no runtime/management. No assertion, inherited compiler option or guard is disabled.
+
+Finite future boundary checks must cover: (a) the exact installed Linux selection with an absent vendor selector; (b) an inherited or blank selector under emulated admission refusing; (c) wrong/missing SDK metadata, missing native package or wrong canonical leaf/bytes refusing without a fallback or executable invocation; (d) non-emulated missing selection refusing and explicit native macOS selection preserving the original path; (e) wrong/missing/extra runtime members and any management/native-ready state refusing in the closed scope; (f) the truthful three initial evidence fields and original strict verifier; (g) unchanged other emulated mode branches; and (h) original Cross-Team UI, F08, owner continuation and cleanup with zero provider sessions. Any temporary finite verification driver must call the actual exported TEST boundary, be retained with its exact source/command/results, and remain outside the repository; no copied validator or fake successful IPC result is acceptable. If a new repository test path is required, amend this manifest first.
+
+Do not claim these checks ran during source review. Actual Node/build/types/format/cap results, the corrected real fixture preparation, original Linux emulated acceptance and original macOS acceptance remain open. No additional CI dispatch, retry, native probe, vendor version, time budget or release qualification is authorized here.
