@@ -1,6 +1,6 @@
 import { normalizeRuntimeDelivery, findRuntimeInput, runtimeAdmission } from './runtimeDelivery.js';
 import { commitRuntimeInput } from './commitRuntimeInput.js';
-import { prepareSessionOpen } from './prepareSessionOpen.js';
+import { RuntimeOpenPreparation } from './RuntimeOpenPreparation.js';
 import { preparedInputProof, prepareRuntimeInput, recordContextEpoch } from './inputPreparation.js';
 import { randomUUID } from 'node:crypto';
 import { createRuntimeOpenDiagnostic } from '../diagnostics/runtimeOpenDiagnostic.js';
@@ -33,6 +33,7 @@ import type {
   RuntimeDelivery,
   RuntimeInput,
   RuntimeOwnerOptions,
+  RuntimePreparedOpen,
   RuntimeSessionRecord,
   RuntimeTransaction,
 } from './contracts.js';
@@ -49,6 +50,7 @@ export class RuntimeOwner {
   private readonly closes = new Map<string, Promise<RuntimeSessionRecord>>();
   private readonly controls = new Map<string, Set<Promise<unknown>>>();
   private readonly checkpoints: CheckpointCoordinator;
+  private readonly opening: RuntimeOpenPreparation;
   private readonly activity: RuntimeActivityCoordinator;
   private readonly maxQueued: number;
   private readonly maxBytes: number;
@@ -83,6 +85,12 @@ export class RuntimeOwner {
       ...(options.checkpointIdleTimeoutMs === undefined
         ? {}
         : { idleTimeoutMs: options.checkpointIdleTimeoutMs }),
+    });
+    this.opening = new RuntimeOpenPreparation({ ...options, store: this.activity }, this.checkpoints, {
+      empty: binding => this.empty(binding),
+      hasInFlight: binding => this.drivers.has(this.key(binding)) ||
+        !!this.controls.get(this.key(binding))?.size || this.closes.has(this.key(binding)),
+      allocate: (binding, config, authority, prepared) => this.allocate(binding, config, authority, prepared),
     });
   }
 
@@ -128,10 +136,7 @@ export class RuntimeOwner {
   }
   async restoreSession(request: RestoreSessionRequest, assertAuthority?: () => void): Promise<RuntimeSessionRecord> {
     assertAuthority?.();
-    const prepared = this.checkpoints.prepareRestore(request);
-    return prepared.allocate
-      ? this.allocate(prepared.record.binding, prepared.config, assertAuthority)
-      : prepared.record;
+    return this.opening.restore(request, assertAuthority);
   }
 
   readSession(binding: RuntimeBinding): {
@@ -193,37 +198,14 @@ export class RuntimeOwner {
     assertAuthority?: () => void,
     freshSource?: RuntimeBinding
   ): Promise<RuntimeSessionRecord> {
-    const binding = normalizeBinding(input.binding);
-    const config = normalizeOpenConfig(input.config);
-    const fingerprint = runtimeDigest({
-      profileId: this.options.profileId,
-      config,
-    });
-    const prepared = this.activity.fenced(binding, (tx) => {
-      assertAuthority?.();
-      this.authorize(binding, 'admit');
-      return prepareSessionOpen({
-        tx,
-        binding,
-        config,
-        fingerprint,
-        hostIncarnation: this.options.hostIncarnation,
-        empty: () => this.empty(binding),
-        ...(freshSource ? { freshSource } : {}),
-        hasInFlight: (sibling) =>
-          this.drivers.has(this.key(sibling)) ||
-          !!this.controls.get(this.key(sibling))?.size ||
-          this.closes.has(this.key(sibling)),
-      });
-    });
-    if (!prepared.allocate) return prepared.record;
-    return this.allocate(binding, config, assertAuthority);
+    return this.opening.open(input, assertAuthority, freshSource);
   }
 
   private async allocate(
     binding: RuntimeBinding,
     config: OpenConfig,
-    assertAuthority?: () => void
+    assertAuthority?: () => void,
+    prepared?: RuntimePreparedOpen
   ): Promise<RuntimeSessionRecord> {
     const observeOpen = createRuntimeOpenDiagnostic({
       profileId: this.options.profileId, configuration: config, source: 'runtime',
@@ -232,7 +214,7 @@ export class RuntimeOwner {
     try {
       assertAuthority?.();
       openPhase = 'driver-open';
-      const opened = await this.options.driverFactory.open(config, assertAuthority);
+      const opened = await (prepared ?? this.options.driverFactory).open(config, assertAuthority);
       openPhase = 'session-ref';
       this.drivers.set(this.key(binding), opened.driver);
       if (
@@ -546,8 +528,9 @@ export class RuntimeOwner {
     }>(binding, (tx) => {
       assertAuthority?.();
       if (!capturedCleanup) this.authorize(binding, 'control');
+      const preparing = this.opening.retire(binding);
       const saved = tx.get();
-      const record = saved ?? (capturedCleanup ? this.empty(binding) : this.record(tx));
+      const record = saved ?? (capturedCleanup || preparing ? this.empty(binding) : this.record(tx));
       const before = saved ? runtimeDigest(saved) : undefined;
       // Repeated cleanup preserves settled debt bytes without skipping any owned control/close work.
       const persistStop = () => { if (runtimeDigest(record) !== before) tx.put(record); };

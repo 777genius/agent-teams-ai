@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 
 import { applyLaunchConfiguration, buildOpenCodeCoordinationConfig, buildOpenCodeCoordinationEnvironment,
   buildOpenCodeManagementEnvironment, captureWindowsLauncher, RetainedWindowsCustody, runtimeMemberProfileSchema,
-  selectOpenCodeCoordinationProvider, teamModelProbeProfile, windowsLaunchSpec } from '@agent-teams/legacy-agent-host/owned-process';
+  selectOpenCodeCoordinationProvider, teamModelProbeMechanism, windowsLaunchSpec } from '@agent-teams/legacy-agent-host/owned-process';
 import { expect, it, vi } from 'vitest';
 
 import { createCodexMemberProvider } from '../../../packages/legacy-agent-host/dist/adapters/providers/CodexMemberProvider.js';
@@ -376,7 +376,8 @@ it('Main admits actual V1 policy construction and member-derived management with
       remote: { type: 'http' as const, url: 'https://example.invalid/selected', headers: { Authorization: 'TEST-private' } },
     }, mcpPolicyPlugin: f.plugin };
     const actual = constructedProfile(createProcess => createOpenCodeMemberProvider(memberContext(selected), { createProcess }));
-    const management = teamModelProbeProfile(base);
+    const management = { ...teamModelProbeMechanism(base),
+      profileId: 'TEST-environment-probe', configRevision: 'TEST-environment-revision' };
     if (management.provider !== 'opencode') throw new Error('TEST management recipe');
     const probe = constructedProfile(createProcess => new OpenCodeManagementHost(management,
       { canAllocate: () => true, isCurrent: () => true }, { createProcess }));
@@ -422,7 +423,8 @@ for (const unavailable of ['unknown-layout', 'missing-default'] as const) {
       const policy = constructedProfile(createProcess => createOpenCodeMemberProvider(memberContext({
         ...base, capturedMcpServers: {}, mcpPolicyPlugin: f.plugin }), { createProcess }));
       const ordinary = constructedProfile(createProcess => createOpenCodeMemberProvider(memberContext(legacy), { createProcess }));
-      const management = teamModelProbeProfile(base);
+      const management = { ...teamModelProbeMechanism(base),
+        profileId: 'TEST-environment-probe', configRevision: 'TEST-environment-revision' };
       if (management.provider !== 'opencode') throw new Error('TEST management recipe');
       const probe = constructedProfile(createProcess => new OpenCodeManagementHost(management,
         { canAllocate: () => true, isCurrent: () => true }, { createProcess }));

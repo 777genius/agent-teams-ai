@@ -53,7 +53,9 @@ export class CredentialCommandOwner {
     private readonly options: {
       store: CredentialCommandStore;
       assertCurrent(): void;
-      select(profileId: string, configRevision: string): CredentialTarget;
+      select(profileId: string, configRevision: string, original?: ManagementTarget): CredentialTarget;
+      prepareSelection?(input: { profileId: string; configRevision: string },
+        assertOriginal: () => void, original?: StoredManagementCommand): Promise<void>;
       perform(
         command: CredentialCommand,
         target: CredentialTarget,
@@ -61,7 +63,8 @@ export class CredentialCommandOwner {
         assertOriginal: () => void,
       ): Promise<{ ok: boolean; settled: boolean; rejected?: boolean }>;
       fence?: ManagementResourceFence;
-      validate?(command: CredentialCommand): void | Promise<void>;
+      validate?(command: CredentialCommand, assertOriginal: () => void): void | Promise<void>;
+      assertPrepared?(command: CredentialCommand): void;
     }
   ) {
     this.fence = options.fence ?? new ManagementResourceFence(options.store.list());
@@ -73,8 +76,8 @@ export class CredentialCommandOwner {
       .strict()
       .parse(raw);
     this.options.assertCurrent();
-    const target = this.options.select(input.profileId, input.configRevision);
     const saved = this.options.store.read(input.commandId);
+    const target = this.options.select(input.profileId, input.configRevision, saved);
     if (!saved) return null;
     if (
       saved.kind !== 'credential.set' &&
@@ -90,16 +93,16 @@ export class CredentialCommandOwner {
   pending(raw: unknown): CredentialCommandReceipt | null {
     const input = z.object({ profileId: id, configRevision: id, providerId: id }).strict().parse(raw);
     this.options.assertCurrent();
-    const target = this.options.select(input.profileId, input.configRevision);
     const matches: StoredCredentialCommand[] = [];
     for (const row of this.options.store.list()) {
-      if (row.kind !== 'credential.set' || row.profileId !== target.profileId ||
-          row.configRevision !== target.configRevision || row.providerId !== input.providerId ||
+      if (row.kind !== 'credential.set' || row.profileId !== input.profileId ||
+          row.configRevision !== input.configRevision || row.providerId !== input.providerId ||
           row.phase === 'completed' || row.terminalRejection === true) continue;
-      assertManagementTarget(row, target);
+      assertManagementTarget(row, this.options.select(input.profileId, input.configRevision, row));
       matches.push(row);
     }
     if (matches.length > 1) throw new ManagementCommandError('conflict');
+    if (!matches.length) this.options.select(input.profileId, input.configRevision);
     return matches[0] ? this.receipt(matches[0]) : null;
   }
 
@@ -107,23 +110,33 @@ export class CredentialCommandOwner {
   async resume(raw: unknown): Promise<CredentialCommandReceipt> {
     const command = credentialCommandSchema.parse(raw);
     this.options.assertCurrent();
-    const target = { ...this.options.select(command.profileId, command.configRevision) };
     const original = this.options.store.read(command.commandId);
     if (!original) throw new ManagementCommandError('conflict');
+    if (this.options.prepareSelection) await this.prepareSelection(command, original);
+    const target = { ...this.options.select(command.profileId, command.configRevision, original) };
     return this.replay(command, target, original);
   }
 
   async execute(raw: unknown): Promise<CredentialCommandReceipt> {
     const command = credentialCommandSchema.parse(raw);
     this.options.assertCurrent();
-    const target = { ...this.options.select(command.profileId, command.configRevision) };
     const previous = this.options.store.read(command.commandId);
+    if (this.options.prepareSelection) await this.prepareSelection(command, previous);
+    const target = { ...this.options.select(command.profileId, command.configRevision, previous) };
     if (previous) return this.replay(command, target, previous);
-    const validation = this.options.validate?.(command);
+    let preparationLost = false;
+    const assertUnclaimed = () => {
+      if (preparationLost) throw new ManagementCommandError('held');
+      try {
+        this.options.assertCurrent();
+        assertManagementTarget(target, this.options.select(command.profileId, command.configRevision));
+        if (this.options.store.read(command.commandId)) throw new ManagementCommandError('conflict');
+      } catch (error) { preparationLost = true; throw error; }
+    };
+    const validation = this.options.validate?.(command, assertUnclaimed);
     if (validation) await validation;
-    this.options.assertCurrent();
-    assertManagementTarget(target, this.options.select(command.profileId, command.configRevision));
-    if (this.options.store.read(command.commandId)) throw new ManagementCommandError('conflict');
+    assertUnclaimed();
+    this.options.assertPrepared?.(command);
     this.fence.reserve(target.resourceId, command.commandId);
     let saved: StoredCredentialCommand;
     let claimWriteAttempted = false;
@@ -131,10 +144,8 @@ export class CredentialCommandOwner {
       const proof = command.kind === 'credential.set'
         ? await this.fingerprint(command)
         : { fingerprint: managementDigest(command) };
-      this.options.assertCurrent();
-      assertManagementTarget(target, this.options.select(command.profileId, command.configRevision));
-      // Another namespace may have claimed this command ID during derivation.
-      if (this.options.store.read(command.commandId)) throw new ManagementCommandError('conflict');
+      assertUnclaimed();
+      this.options.assertPrepared?.(command);
       saved = {
         schemaVersion: 1,
         commandId: command.commandId,
@@ -143,6 +154,8 @@ export class CredentialCommandOwner {
         kind: command.kind,
         providerId: command.providerId,
         selectionDigest: target.selectionDigest,
+        ...(target.selectionFingerprintKdf ?
+          { selectionFingerprintKdf: structuredClone(target.selectionFingerprintKdf) } : {}),
         resourceId: target.resourceId,
         ...proof,
         phase: 'claimed',
@@ -210,6 +223,22 @@ export class CredentialCommandOwner {
     }
   }
 
+  private async prepareSelection(command: CredentialCommand, original?: StoredManagementCommand): Promise<void> {
+    const captured = structuredClone(original);
+    let lost = false;
+    const check = () => {
+      if (lost) throw new ManagementCommandError('held');
+      try {
+        this.options.assertCurrent();
+        if (!managementValuesEqual(captured ?? null, this.options.store.read(command.commandId) ?? null))
+          throw new ManagementCommandError('conflict');
+      } catch (error) { lost = true; throw error; }
+    };
+    check();
+    await this.options.prepareSelection?.(command, check, original);
+    check();
+  }
+
   private async fingerprint(command: CredentialCommand, original?: SecretFingerprintKdf): Promise<SecretFingerprint> {
     try {
       return await deriveSecretFingerprint(command, original);
@@ -233,7 +262,7 @@ export class CredentialCommandOwner {
       ? managementDigest(command)
       : (await this.fingerprint(command, identity.fingerprintKdf)).fingerprint;
     this.options.assertCurrent();
-    assertManagementTarget(target, this.options.select(command.profileId, command.configRevision));
+    assertManagementTarget(target, this.options.select(command.profileId, command.configRevision, original));
     const latest = this.options.store.read(command.commandId);
     if (!latest || latest.kind !== command.kind ||
         !managementValuesEqual(identity, this.commandIdentity(latest)) ||
@@ -251,6 +280,7 @@ export class CredentialCommandOwner {
       kind: saved.kind,
       providerId: saved.providerId,
       selectionDigest: saved.selectionDigest,
+      selectionFingerprintKdf: saved.selectionFingerprintKdf ? { ...saved.selectionFingerprintKdf } : undefined,
       resourceId: saved.resourceId,
       fingerprint: saved.fingerprint,
       fingerprintKdf: saved.fingerprintKdf ? { ...saved.fingerprintKdf } : undefined,

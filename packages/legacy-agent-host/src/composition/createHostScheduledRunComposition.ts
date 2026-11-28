@@ -12,6 +12,7 @@ import type { HostedTeam } from './MemberEntry.js';
 /** Main-only schedule facade. No renderer generic-operation or MCP registration. */
 export function createHostScheduledRunComposition(options: ConstructorParameters<typeof HostScheduledRuns>[0] & {
   teams: ReadonlyMap<string, HostedTeam>;
+  initializeSources?(): Promise<void>;
 }) {
   const runs = new HostScheduledRuns(options), methods: Record<string, HostMethod> = {};
   for (const operation of ['start', 'read', 'cancel'] as const)
@@ -26,6 +27,9 @@ export function createHostScheduledRunComposition(options: ConstructorParameters
           if (operation === 'start') {
             const selected = scheduledRunInputSchema.parse(input.payload);
             if (selected.runId !== input.commandId) throw new RuntimeOwnerError('conflict');
+            if (options.initializeSources) await options.initializeSources();
+            options.assertWriter();
+            if (options.teams.get(input.binding.scope.teamId) !== team) throw new RuntimeOwnerError('forbidden');
             return { ok: true, value: json(runs.start(team, selected)) };
           }
           const { runId, scheduleId } = scheduledRunKeySchema.parse(input.payload);

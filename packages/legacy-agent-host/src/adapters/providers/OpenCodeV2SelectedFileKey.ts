@@ -147,14 +147,20 @@ export function parseOpenCodeV2SelectedFileDescriptor(value: unknown): OpenCodeV
 export class DeferredOpenCodeV2FileKey {
   readonly #namespace: string;
   readonly #owner: (() => boolean) | undefined;
+  readonly #legacyAuthDigest: (() => string) | undefined;
+  readonly #legacyRestore: boolean;
   private constructor(readonly descriptor: OpenCodeV2SelectedFileDescriptor,
-    readonly isCurrent: () => boolean, owner?: () => boolean) {
-    this.#namespace = descriptor.namespaceDigest; this.#owner = owner; Object.freeze(this);
+    readonly isCurrent: () => boolean, owner?: () => boolean,
+    legacyAuthDigest?: () => string, legacyRestore = false) {
+    this.#namespace = descriptor.namespaceDigest; this.#owner = owner;
+    this.#legacyAuthDigest = legacyAuthDigest; this.#legacyRestore = legacyRestore; Object.freeze(this);
   }
   static capture(input: {
     sourceDigest: string; namespaceDigest: string; authDigest: string; origin: OpenCodeConfigurationKeyOrigin;
     providerId: string; modelId: string; cwd: string; home: string; environment: Readonly<Record<string, string>>;
     isCurrent(): boolean;
+    /** Private compatibility material; used only by an exact retained-checkpoint preparation. */
+    legacyAuthDigest?(): string;
   }): DeferredOpenCodeV2FileKey {
     if (!input.isCurrent() || typeof input.origin.value !== 'string' || !input.origin.value.includes('{file:')) return held();
     const { value: rawKey, ...origin } = input.origin;
@@ -166,11 +172,28 @@ export class DeferredOpenCodeV2FileKey {
     });
     const descriptor = parseOpenCodeV2SelectedFileDescriptor({ ...body, digest: digest(body) });
     if (!input.isCurrent()) return held();
-    return new DeferredOpenCodeV2FileKey(descriptor, input.isCurrent);
+    return new DeferredOpenCodeV2FileKey(descriptor, input.isCurrent, undefined, input.legacyAuthDigest);
   }
   static bind(value: DeferredOpenCodeV2FileKey, owner: () => boolean): DeferredOpenCodeV2FileKey {
     if (!this.is(value)) return held();
-    return new DeferredOpenCodeV2FileKey(value.descriptor, owner, owner);
+    return new DeferredOpenCodeV2FileKey(value.descriptor, owner, owner, value.#legacyAuthDigest, value.#legacyRestore);
+  }
+  /** Retained verification transport only. Fresh and catalog native policies reject this source. */
+  static forRetainedCheckpoint(value: DeferredOpenCodeV2FileKey,
+    assertOriginal: () => void): DeferredOpenCodeV2FileKey {
+    if (!this.is(value) || value.#legacyRestore || !value.#legacyAuthDigest) return held();
+    const check = () => { assertOriginal(); if (!value.isCurrent()) return held(); };
+    check();
+    const { digest: _digest, ...original } = value.descriptor;
+    const body = { ...original, authDigest: value.#legacyAuthDigest() };
+    const descriptor = parseOpenCodeV2SelectedFileDescriptor({ ...body, digest: digest(body) });
+    check();
+    return new DeferredOpenCodeV2FileKey(descriptor, () => {
+      try { check(); return true; } catch { return false; }
+    }, value.#owner, undefined, true);
+  }
+  static isLegacyRestore(value: unknown): boolean {
+    return this.is(value) && value.#legacyRestore;
   }
   static is(value: unknown): value is DeferredOpenCodeV2FileKey {
     return value instanceof DeferredOpenCodeV2FileKey && #namespace in value;
@@ -274,6 +297,7 @@ export function parseOpenCodeV2FilePolicy(value: unknown, mode: OpenCodeV2Select
 /** Only the original fresh child chooses salts. Restore cannot infer an algorithm from absence. */
 export function originalOpenCodeV2FilePolicy(source: DeferredOpenCodeV2FileKey, mode: OpenCodeV2SelectedFileMode,
   original?: AcceptedOpenCodeV2FileKey | Readonly<{ kind: 'legacy-checkpoint' }>): OpenCodeV2FilePolicy | undefined {
+  if (DeferredOpenCodeV2FileKey.isLegacyRestore(source) && (mode !== 'restore' || original === undefined)) return held();
   if (mode === 'catalog') return original === undefined ? undefined : held();
   if (original instanceof AcceptedOpenCodeV2FileKey) {
     if (!AcceptedOpenCodeV2FileKey.matches(original, source) || !original.filesCurrent()) return held();

@@ -18,6 +18,7 @@ import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts
 import { desktopTaskBoardAssignmentReadyExpression } from './desktop-task-comment-input-target.ts';
 import { runDesktopTaskBoardAttachmentsUi } from './desktop-task-board-attachments-ui.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
+import { captureDesktopCodexCostReply } from './desktop-native-commands-ui-proof.ts';
 import { projectDesktopCodexLoginFailure } from './desktop-codex-login-ui-proof.ts';
 import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailure } from './desktop-backend-failures.ts';
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
@@ -5551,3 +5552,177 @@ test('module request activity malformed and unobserved events cannot create nega
   assert.equal(JSON.stringify(f.evidence).includes('PRIVATE'), false);
   assert.equal(JSON.stringify(f.evidence).includes('TEST-private-id'), false);
 });
+
+type CodexCostCaptureMode = 'narrow-sidebar' | 'already-fullscreen' | 'layout-expands-card' |
+  'card-read-refusal' | 'screenshot-refusal';
+
+function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
+  const reply = { messageId: 'TEST-original-cost-reply', text: 'TEST original Codex cost report' };
+  const fullScreenSelector = 'button[role="switch"][aria-label="Full Screen"]';
+  const cardSelector = `[data-timeline-row-key="${reply.messageId}"] article.activity-timeline-card`;
+  const headerSelector = cardSelector + ' > div[role="button"]';
+  const originalFullScreen = mode === 'already-fullscreen';
+  let fullScreen = originalFullScreen, expanded = false, headerTop = fullScreen ? 130 : 6;
+  let owners = 0, screenshots = 0, failureRaised = false;
+  const postFailureActions: string[] = [];
+  const failure = new Error('TEST original cost capture refusal');
+  const screenshot = { kind: 'TEST-original-cost-screenshot' };
+  const steps: Record<string, unknown>[] = [], wheelDeltas: number[] = [], cardReadLayouts: boolean[] = [];
+  const rectangle = (x: number, y: number, width: number, height: number) =>
+    ({ x, y, width, height, top: y, bottom: y + height, left: x, right: x + width });
+  const element = (kind: string, bounds: () => ReturnType<typeof rectangle>) => ({
+    kind, tagName: kind === 'switch' ? 'BUTTON' : 'DIV', parentElement: null as object | null,
+    disabled: false, clientTop: 0, clientLeft: 0,
+    get textContent() { return kind === 'body' ? (expanded ? reply.text : '') : kind === 'switch' ? 'Full Screen' : '/cost'; },
+    get innerText() { return kind === 'body' && expanded ? reply.text : '/cost'; },
+    get clientHeight() { return bounds().height; },
+    get clientWidth() { return bounds().width; },
+    get offsetHeight() { return bounds().height; },
+    get offsetWidth() { return bounds().width; },
+    get scrollHeight() { return kind === 'viewport' ? 1200 : bounds().height; },
+    getBoundingClientRect: bounds,
+    getClientRects() { return [bounds()]; },
+    getAttribute(name: string): string | null {
+      if (kind === 'switch' && name === 'aria-checked') return String(fullScreen);
+      if (kind === 'card' && name === 'data-expanded') return String(expanded);
+      if (kind === 'row' && name === 'data-timeline-row-key') return reply.messageId;
+      return null;
+    },
+    matches() { return false; },
+    closest() { return null; },
+    getAnimations() { return []; },
+    contains(value: unknown) {
+      let current = value;
+      while (current && typeof current === 'object') {
+        if (current === this) return true;
+        current = (current as { parentElement?: unknown }).parentElement;
+      }
+      return false;
+    },
+  });
+  const root = element('root', () => rectangle(0, 0, 1200, 900));
+  const viewport = element('viewport', () => rectangle(20, 110, fullScreen ? 1100 : 300, fullScreen ? 600 : 16));
+  const row = element('row', () => rectangle(20, headerTop, fullScreen ? 1100 : 300, 80));
+  const card = element('card', row.getBoundingClientRect);
+  const header = element('header', () => rectangle(20, headerTop, fullScreen ? 1100 : 300, expanded ? 40 : 64));
+  const body = element('body', () => rectangle(40, headerTop + 44, 240, 20));
+  const toggle = element('switch', () => rectangle(250, 80, 40, 20));
+  viewport.parentElement = root; row.parentElement = viewport; card.parentElement = row;
+  header.parentElement = card; body.parentElement = card; toggle.parentElement = root;
+  const textNode = { textContent: reply.text, parentElement: body };
+  const within = (node: ReturnType<typeof element>, x: number, y: number) => {
+    const r = node.getBoundingClientRect();
+    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  };
+  const hit = (x: number, y: number) => {
+    if (within(toggle, x, y)) return toggle;
+    if (!within(viewport, x, y)) return null;
+    if (within(header, x, y)) return header;
+    return expanded && within(body, x, y) ? body : viewport;
+  };
+  const query = (selector: string) => {
+    if (selector === fullScreenSelector) return [toggle];
+    if (selector === headerSelector) return [header];
+    if (selector === cardSelector) {
+      cardReadLayouts.push(fullScreen);
+      if (fullScreen && mode === 'card-read-refusal') { failureRaised = true; throw failure; }
+      return [card];
+    }
+    if (selector === '[data-timeline-row-key]') return [row];
+    assert.fail('Unexpected or unscoped cost lookup: ' + selector);
+  };
+  const document = {
+    documentElement: root, fonts: { status: 'loaded' }, querySelectorAll: query,
+    querySelector(selector: string) { return query(selector)[0] ?? null; },
+    elementFromPoint: hit,
+    createTreeWalker(start: unknown, kind: number) {
+      const nodes = kind === 1 && start === row ? [card, header, ...(expanded ? [body] : [])]
+        : kind === 4 && start === body && expanded ? [textNode] : [];
+      let index = 0;
+      return { nextNode() { return nodes[index++] ?? null; } };
+    },
+    createRange() {
+      let selected = false;
+      return { selectNodeContents(node: unknown) { assert.equal(node, textNode); selected = true; },
+        getClientRects() { assert.equal(selected, true); return [body.getBoundingClientRect()]; } };
+    },
+  };
+  let pressed: ReturnType<typeof element> | null = null;
+  const cdp = {
+    async evaluate(expression: string): Promise<unknown> {
+      if (failureRaised) postFailureActions.push('evaluate');
+      return runInNewContext(expression, { document, innerHeight: 900, innerWidth: 1200,
+        NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
+        getComputedStyle(node: unknown) { return { visibility: 'visible', opacity: '1', pointerEvents: 'auto',
+          overflowY: node === viewport ? 'auto' : 'visible', overflowX: node === viewport ? 'hidden' : 'visible' }; },
+      }) as unknown;
+    },
+    async send(method: string, params?: Record<string, unknown>): Promise<unknown> {
+      if (failureRaised) postFailureActions.push(method);
+      if (method === 'Page.bringToFront') return {};
+      assert.equal(method, 'Input.dispatchMouseEvent', 'the cost capture cannot send text or invoke a business action');
+      assert.ok(params);
+      if (params.type === 'mouseMoved') return {};
+      if (params.type === 'mouseWheel') {
+        assert.equal(within(viewport, Number(params.x), Number(params.y)), true);
+        const delta = Number(params.deltaY); assert.ok(Number.isFinite(delta));
+        wheelDeltas.push(delta); headerTop -= delta;
+        return {};
+      }
+      const target = hit(Number(params.x), Number(params.y));
+      assert.ok(target === toggle || target === header, 'physical input must hit the original control');
+      if (params.type === 'mousePressed') { assert.equal(pressed, null); pressed = target; return {}; }
+      assert.equal(params.type, 'mouseReleased'); assert.equal(pressed, target); pressed = null;
+      if (target === toggle) {
+        fullScreen = !fullScreen; headerTop = fullScreen ? 130 : 86;
+        if (fullScreen && mode === 'layout-expands-card') expanded = true;
+      } else expanded = !expanded;
+      return {};
+    },
+  };
+  const assertOwnedRenderer = () => { owners++; };
+  const step = (value: Record<string, unknown>) => steps.push(value);
+  const ui = createDesktopUiControls(cdp, { assertOwnedRenderer, step });
+  return { reply, steps, wheelDeltas, cardReadLayouts, failure, screenshot, originalFullScreen, postFailureActions,
+    fullScreen: () => fullScreen, screenshots: () => screenshots, owners: () => owners,
+    run: () => captureDesktopCodexCostReply(cdp, ui, reply, { assertOwnedRenderer, step,
+      async screenshot() {
+        screenshots++; assert.equal(fullScreen, true); assert.equal(expanded, true);
+        if (mode === 'screenshot-refusal') { failureRaised = true; throw failure; }
+        return screenshot;
+      },
+    }),
+  };
+}
+
+for (const mode of ['narrow-sidebar', 'already-fullscreen', 'layout-expands-card',
+  'card-read-refusal', 'screenshot-refusal'] as const) {
+  test('original Codex cost capture opens its existing viewport before expansion: ' + mode,
+    { timeout: 5000 }, async () => {
+      const f = codexCostCaptureFixture(mode);
+      const refused = mode === 'card-read-refusal' || mode === 'screenshot-refusal';
+      if (refused) await assert.rejects(f.run(), error => error === f.failure);
+      else assert.equal(await f.run(), f.screenshot);
+      assert.equal(f.fullScreen(), refused ? true : f.originalFullScreen,
+        'restore on success; preserve the failure layout for existing owned-app teardown');
+      assert.deepEqual(f.postFailureActions, [], 'original failure propagates without further UI or business calls');
+      assert.ok(f.owners() > 0);
+      assert.ok(f.cardReadLayouts.length > 0 && f.cardReadLayouts.every(Boolean), 'read original card state after layout settles');
+      assert.deepEqual(f.wheelDeltas, [], 'the original full-fit predicate succeeds before any ineffective wheel input');
+      const clicks = f.steps.filter(row => row.action === 'mouseClick');
+      assert.equal(clicks.filter(row => row.label === 'open original fullscreen chat for cost report').length,
+        f.originalFullScreen ? 0 : 1);
+      assert.equal(clicks.filter(row => row.label === 'restore original chat after cost report').length,
+        f.originalFullScreen || refused ? 0 : 1);
+      assert.equal(clicks.filter(row => row.label === 'expand original Codex /cost report once').length,
+        mode === 'layout-expands-card' || mode === 'card-read-refusal' ? 0 : 1);
+      const visibility = f.steps.filter(row => row.assertion === 'exact native reply fully visible within all clipped ancestors');
+      assert.equal(visibility.length, mode === 'card-read-refusal' ? 0 : 1);
+      if (visibility.length) {
+        const observation = visibility[0]!.observation as { visible: boolean; messageId: string; text: string };
+        assert.equal(observation.visible, true); assert.equal(observation.messageId, f.reply.messageId);
+        assert.equal(observation.text, f.reply.text);
+      }
+      assert.equal(f.screenshots(), mode === 'card-read-refusal' ? 0 : 1);
+    });
+}

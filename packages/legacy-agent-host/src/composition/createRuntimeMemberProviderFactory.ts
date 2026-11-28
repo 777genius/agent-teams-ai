@@ -1,5 +1,7 @@
 import type { TeamMcpGroupPort } from '../mcp/groupChatTools.js';
 import { createMemberAttachmentPort } from './createMemberAttachmentPort.js';
+import { prepareRuntimeOpenCodeMember } from './prepareRuntimeOpenCodeMember.js';
+import type { PreparedRuntimeMemberProvider } from './prepareRuntimeOpenCodeMember.js';
 import { createCapturedPromptSuggestionBinding } from './createCapturedPromptSuggestionBinding.js';
 import type {
   CapturedPromptSuggestionNotice,
@@ -63,7 +65,8 @@ export function createRuntimeMemberProviderFactory(options: {
   principalId: string;
   hostIncarnation: string;
   windows: ToolEvidenceWindows;
-  modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget'>;
+  modelReadiness?: Pick<ProviderManagementCoordinator,
+    'probes' | 'readinessTarget' | 'prepareProfileTarget' | 'captureFingerprintIdentity'>;
   readinessLaunch?(entry: MemberEntry): TeamLaunchOwner | undefined;
   processCustody?: ProcessCustody;
   retainedWindowsLaunch?: HostWindowsLaunch;
@@ -109,8 +112,11 @@ export function createRuntimeMemberProviderFactory(options: {
   onPromptSuggestion?: (notice: CapturedPromptSuggestionNotice) => void;
 }): RuntimeOwnerOptions['driverFactory'] {
   const beforeTeamAuthority = options.beforeTeamAuthority;
-  return {
-    open: async (request, assertAllocation) => {
+  const open = async (
+    request: Parameters<RuntimeOwnerOptions['driverFactory']['open']>[0],
+    assertAllocation?: () => void,
+    prepared?: PreparedRuntimeMemberProvider
+  ): ReturnType<RuntimeOwnerOptions['driverFactory']['open']> => {
       const observeOpen = createRuntimeOpenDiagnostic({
         profileId: options.profileId,
         configuration: request,
@@ -131,6 +137,10 @@ export function createRuntimeMemberProviderFactory(options: {
         );
         if (!entry || options.isSealed() || entry.provider || !assertAllocation)
           throw new RuntimeOwnerError('hold');
+        if (entry.profile.provider === 'opencode') {
+          if (!prepared || prepared.entry !== entry) throw new RuntimeOwnerError('hold');
+          prepared.assertCurrent();
+        } else if (prepared) throw new RuntimeOwnerError('hold');
         // A selected V2 member must never fall through to the legacy V1 provider.
         // The owned embedded engine is selected by trusted composition only.
         // Other V2 execution surfaces still require an explicitly injected owner.
@@ -173,6 +183,7 @@ export function createRuntimeMemberProviderFactory(options: {
               assertCurrent: authority.assertCurrent,
             })
           : undefined;
+        if (prepared && readinessFileKey !== prepared.readinessFileKey) throw new RuntimeOwnerError('hold');
         openPhase = 'worktree';
         await assertRuntimeWorktree(entry);
         openPhase = 'authority';
@@ -237,6 +248,7 @@ export function createRuntimeMemberProviderFactory(options: {
           // Generic allocation may read a separate Launch store; only the nominal default guard joins Team.
           return consumeMemberModelReadiness({
             ...(options.modelReadiness ? { management: options.modelReadiness } : {}),
+            ...(prepared ? { preparedAccount: prepared.account } : {}),
             launch,
             entry,
             hostIncarnation: options.hostIncarnation,
@@ -247,6 +259,7 @@ export function createRuntimeMemberProviderFactory(options: {
         })();
         const setupCurrent = () => {
           try {
+            prepared?.assertRuntimeCurrent();
             // canAllocate closes its authority check immediately before this synchronous read.
             const state = options.readRuntime(entry.binding);
             if (state.record?.phase === 'opening' && !state.attached) {
@@ -398,6 +411,8 @@ export function createRuntimeMemberProviderFactory(options: {
                   : createOpenCodeMemberProvider)
           )({
             profile: entry.profile,
+            ...(prepared ? { preparedOpenCodeAccount: prepared.account,
+              ...(prepared.checkpoint ? { preparedOpenCodeCheckpoint: prepared.checkpoint } : {}) } : {}),
             ...(processOrigin ? { processOrigin } : {}),
             request,
             endpoint,
@@ -418,7 +433,9 @@ export function createRuntimeMemberProviderFactory(options: {
             attachments: attachmentDelivery.port,
             ...(promptSuggestions ? { promptSuggestions } : {}),
             ...(subagents ? { subagents } : {}),
-            isCurrent: authority.isCurrent,
+            isCurrent: prepared ? () => {
+              try { prepared.assertRuntimeCurrent(); return authority.isCurrent(); } catch { return false; }
+            } : authority.isCurrent,
             canAllocate: readiness ? canAllocate : authority.canAllocate,
             ...(readiness?.kind === 'preparation' && readiness.assertReadinessCredential
               ? { assertReadinessCredential: readiness.assertReadinessCredential }
@@ -494,6 +511,7 @@ export function createRuntimeMemberProviderFactory(options: {
         observeOpen(openPhase, error);
         throw error;
       }
-    },
   };
+  return { open, prepareOpen: (request, context) =>
+    prepareRuntimeOpenCodeMember(options, request, context, open) };
 }

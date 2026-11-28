@@ -1,11 +1,13 @@
 import { captureOpenCodeReadinessOrigin } from './OpenCodeReadinessOrigin.js';
 import { captureOpenCodeConfigurationSource } from './OpenCodeConfigurationSource.js';
 import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
-import { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfiguration.js';
+import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
+import { PreparedManagementTarget } from '../../management/PreparedManagementTarget.js';
+import { deriveSecretFingerprint } from '../../management/secretFingerprint.js';
 import { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
 import { closeCoordinationByDeadline } from './OpenCodeCoordinationEndpoint.js';
 import { ManagementCommandError, nativeLocalReadinessEvidenceSchema } from '../../management/commandRecords.js';
-import { managementDigest } from '../../management/identity.js';
+import { managementDigest, managementValuesEqual } from '../../management/identity.js';
 import { resolveOpenCodeEnvironment } from './resolveOpenCodeEnvironment.js';
 
 import type { NativeCoordinationObservation } from './OpenCodeCoordinationProbe.js';
@@ -87,8 +89,14 @@ export function createOpenCodeLocalModelReadiness(
     coordination(provider: Row, key: string | undefined, isCurrent: () => boolean): NativeReadinessCoordination | undefined;
     fetchImpl?: typeof fetch;
   },
-  origin?: LocalModelReadinessOrigin
+  origin?: LocalModelReadinessOrigin,
+  prepared?: Readonly<{ target: PreparedManagementTarget; account: PreparedOpenCodeAccount }>
 ): NativeModelProbe & { nativeFileKeyWitness(): AcceptedOpenCodeV2FileKey | undefined } {
+  if (!prepared || !(prepared.target instanceof PreparedManagementTarget) ||
+      !(prepared.account instanceof PreparedOpenCodeAccount)) return held();
+  const target = prepared.target, account = prepared.account;
+  target.assertMatches(profile);
+  account.assertTarget(target);
   const source = captureOpenCodeConfigurationSource(profile,
     profile.nativeGeneration === 'v2' ? profile.embedded?.configurationSource : undefined, ownerCurrent);
   const policyOrigin = origin ? captureOpenCodeReadinessOrigin(origin, profile, input.providerId, ownerCurrent) : undefined;
@@ -121,20 +129,25 @@ export function createOpenCodeLocalModelReadiness(
   const selectedModel = input.modelId.startsWith(input.providerId + '/')
     ? input.modelId.slice(input.providerId.length + 1) : input.modelId;
   if (!selectedModel || selectedModel.length > 256) invalid();
+  account.assertSelection({ providerId: input.providerId, modelId: selectedModel });
+  account.assertConfiguredKey(configuredKey);
   const knownMissing = configuredIds.has(input.providerId) &&
     (policyOrigin ? !policyOrigin.policy : !compatible || !selectedUrl);
   if (policyOrigin?.invalid && (policyOrigin.policy || configuredIds.has(input.providerId))) held();
   if (selectedUrl && network(selectedUrl.hostname).privateNetwork && !policyOrigin?.privateNetworkApproved) held();
   const localCandidate = Boolean(selectedUrl && network(selectedUrl.hostname).loopback &&
     !hasConfiguredKey);
-  const nativeConfiguration = profile.nativeGeneration === 'v2' && profile.embedded?.configurationSource
-    ? captureOpenCodeV2Configuration(profile, { providerId: input.providerId, modelId: selectedModel },
-      ownerCurrent, 'model', { source, config: raw }) : undefined;
+  const nativeConfiguration = profile.nativeGeneration === 'v2' ? account.configuration : undefined;
+  if (profile.nativeGeneration === 'v2' && !nativeConfiguration) held();
   const selectedFile = nativeConfiguration?.selectedFile;
   const needsKey = !selectedFile && (localCandidate || profile.nativeGeneration === 'v2');
   const fallbackKey = needsKey && !nativeConfiguration?.key
     ? new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).capture() : undefined;
   const key = needsKey ? nativeConfiguration?.key ?? fallbackKey : undefined;
+  if (key) {
+    if (!account.credential) return held();
+    account.credential.assertMatches(key);
+  } else if (account.credential) held();
   const v2Fallback = profile.nativeGeneration === 'v2' ? fallbackKey : undefined;
   const baseline = profile.nativeGeneration === 'v2' && profile.nativeModel?.providerId === input.providerId
     ? profile.embedded?.providerConfiguration : undefined;
@@ -152,15 +165,21 @@ export function createOpenCodeLocalModelReadiness(
     contextTokens: null, parameterCount: null, configuredContextTokens: null, trainedContextTokens: null,
     contextSource: 'unknown' };
   const reasons = new Set<Reason>();
-  let effective: Row | undefined, effectiveDigest: string | undefined;
+  let effective: Row | undefined;
   let fileProof: AcceptedOpenCodeV2FileKey | undefined;
   let closed = false;
   let released = false;
   // This local V2 fallback repeats source/owner checks on both sides of auth.
   // Policy keeps its own owner bracket and its original position before the key.
-  const current = () => !closed && (v2Fallback !== undefined || ownerCurrent() && source.isCurrent()) &&
-    (policyOrigin?.isCurrent() ?? true) && (key?.isCurrent() ?? true) &&
-    (selectedFile?.isCurrent() ?? true) && (fileProof?.filesCurrent() ?? true);
+  const current = () => {
+    if (closed) return false;
+    try {
+      account.assertIdentity();
+      return (v2Fallback !== undefined || ownerCurrent() && source.isCurrent()) &&
+        (policyOrigin?.isCurrent() ?? true) && (key?.isCurrent() ?? true) &&
+        (selectedFile?.isCurrent() ?? true) && (fileProof?.filesCurrent() ?? true);
+    } catch { return false; }
+  };
   const observeProvider = (value: unknown, nativeFileProof?: AcceptedOpenCodeV2FileKey) => {
     if (!current()) held();
     if (!object(value) || Buffer.byteLength(JSON.stringify(value)) > 256 * 1024) return held();
@@ -188,26 +207,25 @@ export function createOpenCodeLocalModelReadiness(
       } else if (nativeFileProof !== undefined) return held();
       else if (key?.present) {
         if (!observed || typeof next.credentialScopeDigest !== 'string' ||
-            !/^[a-f0-9]{64}$/.test(next.credentialScopeDigest) || next.credentialScopeDigest !== key.digest) held();
+            !/^[a-f0-9]{64}$/.test(next.credentialScopeDigest) || next.credentialScopeDigest !== account.credential?.digest) held();
       } else if (observed || typeof nextOptions.apiKey === 'string' && nextOptions.apiKey && !baselineKeyMatched) held();
     }
     if (policyOrigin?.policy?.hasConfiguredApiKey && (v2
       ? !(fileProof || key?.present || baselineKeyMatched)
       : typeof nextOptions.apiKey !== 'string' || !nextOptions.apiKey)) held();
     if (!current()) held();
-    const digest = managementDigest(next);
-    if (effectiveDigest !== undefined && digest !== effectiveDigest) held();
+    if (effective !== undefined && !managementValuesEqual(next, effective)) held();
     if (typeof nextOptions.apiKey === 'string' && nextOptions.apiKey.length > 0) {
       applicable = false; preset = 'custom'; metadata.provider = preset;
     }
-    effective = next; effectiveDigest = digest;
+    effective = next;
     return applicable;
   };
   const ordinary = adapters.ordinary(observeProvider, current); // Construction is effect-free.
   const timeoutMs = Math.min(profile.modelProbeTimeoutMs ?? 90000, ordinary.timeoutMs, 90000);
   const abort = new AbortController();
   let deadline = 0, running: Promise<boolean> | undefined, closing: Promise<boolean> | undefined;
-  let ordinaryStarted = false, ordinaryClean = false;
+  let ordinaryStarted = false, ordinaryClean = false, evidenceFinalizing = false;
   let coordination: NativeReadinessCoordination | undefined, coordinationClean = false;
   let evidence: Evidence | undefined;
   const check = (signal: AbortSignal) => {
@@ -317,8 +335,29 @@ export function createOpenCodeLocalModelReadiness(
       return;
     }
   };
-  const finish = (ordinaryConfirmed: boolean, result: Evidence['coordination']): boolean => {
-    if (policyOrigin && !current()) held();
+  const nativeClean = () => (!ordinaryStarted || ordinaryClean) && (!coordination || coordinationClean);
+  const finish = async (ordinaryConfirmed: boolean, result: Evidence['coordination'],
+    signal: AbortSignal): Promise<boolean> => {
+    check(signal);
+    if (!nativeClean()) held();
+    // No native work follows this point. Only the actual crypto callback owns its queue resources.
+    evidenceFinalizing = true;
+    const assertFinalizing = () => { check(signal); if (!nativeClean()) held(); };
+    let effectiveDigest: string | undefined;
+    if (effective !== undefined) {
+      try {
+        effectiveDigest = (await deriveSecretFingerprint({
+          domain: 'agent-teams/opencode-effective-provider/v2', provider: effective,
+        }, { ...target.fingerprintKdf })).fingerprint;
+      } finally { assertFinalizing(); }
+    }
+    let completedAccount = account;
+    if (fileProof) {
+      try { completedAccount = await account.withFileKey(profile, fileProof, assertFinalizing); }
+      finally { assertFinalizing(); }
+    }
+    if (!completedAccount.hasAccount()) return held();
+    assertFinalizing();
     if (!ordinaryConfirmed) reasons.add('ordinary-unconfirmed');
     if (metadata.tools === false) reasons.add('tools-unsupported');
     if (metadata.contextTokens !== null && metadata.contextTokens < 16384) reasons.add('context-too-small');
@@ -338,8 +377,7 @@ export function createOpenCodeLocalModelReadiness(
         baseUrl: selectedUrl?.toString() ?? null, effort: input.effort ?? null, limits: input.limits ?? null }),
       configurationDigest: managementDigest({ source: source.digest, effective: effectiveDigest ?? null,
         ...(policyOrigin ? { origin: policyOrigin.digest } : {}) }),
-      accountDigest: managementDigest({ binding: profile.accountBinding, key: fileProof?.scopeDigest ?? key?.digest ?? null,
-        configuredKey: typeof configuredKey === 'string' ? configuredKey : null }), metadata,
+      accountDigest: completedAccount.digest, metadata,
     });
     return !block;
   };
@@ -348,18 +386,18 @@ export function createOpenCodeLocalModelReadiness(
         originalDeadline <= Date.now() || originalDeadline - Date.now() > timeoutMs) return held();
     deadline = originalDeadline;
     const combined = AbortSignal.any([signal, abort.signal]); check(combined);
-    if (knownMissing) { reasons.add('provider-unavailable'); return finish(false, 'unavailable'); }
+    if (knownMissing) { reasons.add('provider-unavailable'); return finish(false, 'unavailable', combined); }
     ordinaryStarted = true;
     const confirmed = await ordinary.run(combined, deadline); check(combined);
     ordinaryClean = await closeCoordinationByDeadline(ordinary.close(deadline), deadline); check(combined);
     if (!ordinaryClean) return held();
-    if (!confirmed) return finish(false, 'unavailable');
+    if (!confirmed) return finish(false, 'unavailable', combined);
     if (!effective) return held();
-    if (!applicable) { reasons.add('not-applicable'); return finish(true, 'not-applicable'); }
+    if (!applicable) { reasons.add('not-applicable'); return finish(true, 'not-applicable', combined); }
     await inspectBefore(combined); check(combined);
     if (reasons.has('provider-unavailable') || reasons.has('model-missing') ||
         metadata.tools === false || metadata.contextTokens !== null && metadata.contextTokens < 16384)
-      return finish(true, 'unavailable');
+      return finish(true, 'unavailable', combined);
     coordination = adapters.coordination(effective, key?.readKey(), current); check(combined);
     let outcome: Evidence['coordination'];
     if (!coordination) {
@@ -375,7 +413,7 @@ export function createOpenCodeLocalModelReadiness(
       else if (observation.status === 'unavailable') reasons.add('coordination-unavailable');
     }
     await inspectAfter(combined); check(combined);
-    return finish(true, outcome);
+    return finish(true, outcome, combined);
   }
   return {
     timeoutMs,
@@ -384,6 +422,10 @@ export function createOpenCodeLocalModelReadiness(
     nativeFileKeyWitness: () => released && ordinaryClean && evidence?.decision === 'allow' ? fileProof : undefined,
     close: originalDeadline => {
       closed = true; abort.abort();
+      if (evidenceFinalizing && nativeClean()) {
+        released = true;
+        return closing ??= Promise.resolve(true);
+      }
       const work = async () => {
         await running?.catch(() => {});
         const clean = await Promise.all([

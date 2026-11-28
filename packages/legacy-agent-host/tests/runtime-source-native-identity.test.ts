@@ -14,11 +14,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { CodexManagementHost } from '../dist/adapters/providers/CodexManagementHost.js';
 import { createCodexMemberProvider } from '../dist/adapters/providers/CodexMemberProvider.js';
 import { RuntimeSourceNativeVersion } from '../dist/adapters/providers/RuntimeSourceNativeVersion.js';
-import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { createTestRuntimeSourceIndex } from './fixtures/protected-runtime-source-index.ts';
+import type { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
@@ -119,7 +121,7 @@ function fixture(t: TestContext, provider: 'codex' | 'claude' | 'opencode' = 'co
     teamScopes: [],
   };
   const assertWriter = () => lease.assertCurrent();
-  const index = new RuntimeSourceIndex(profile, assertWriter),
+  const index = createTestRuntimeSourceIndex(profile, assertWriter),
     store = new FileManagementCommandStore(root);
   const candidate = (
     name: string,
@@ -138,10 +140,10 @@ function fixture(t: TestContext, provider: 'codex' | 'claude' | 'opencode' = 'co
       },
     };
   };
-  const input = (name: string, selected = candidate(name)) => ({
+  const input = async (name: string, selected = candidate(name)) => ({
     grant,
     commandId: name,
-    expectedRevision: index.current({ grant }).revision,
+    expectedRevision: (await index.current({ grant })).revision,
     candidate: selected,
   });
   return {
@@ -175,7 +177,7 @@ test('source hashing yields to original Host control and rejects a replaced path
   skip: process.platform === 'win32' ? 'POSIX file replacement fixture' : false,
 }, async t => {
   for (const scenario of ['seal', 'replace'] as const) {
-    const f = fixture(t), input = f.input('TEST-async-' + scenario);
+    const f = fixture(t), input = (await f.input('TEST-async-' + scenario));
     const path = input.candidate.executable.path;
     const bytes = Buffer.concat([readFileSync(path), Buffer.from('#' + 'x'.repeat(2 * 1024 * 1024) + '\n')]);
     writeFileSync(path, bytes, { mode: 0o700 });
@@ -192,7 +194,7 @@ test('source hashing yields to original Host control and rejects a replaced path
         }
       } catch (error) { controlError = error; }
     };
-    const index = new RuntimeSourceIndex(f.profile, f.assertWriter, {
+    const index = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
       assertCleanupWriter: f.assertWriter,
       createNativeCheck: () => ({
         run: async () => {
@@ -215,11 +217,11 @@ test('source hashing yields to original Host control and rejects a replaced path
       assert.equal(outcome.error.reason, 'source-changed');
       assert.equal(admitted, false);
       assert.equal(nativeRuns, scenario === 'seal' ? 0 : 1);
-      assert.equal(index.current({ grant: f.grant }).revision, input.expectedRevision);
+      assert.equal((await index.current({ grant: f.grant })).revision, input.expectedRevision);
       const original = f.store.read(input.commandId)!;
       assert.equal(original.phase, 'held');
       assert.equal(original.resourceHeld, false);
-      const cold = new RuntimeSourceIndex(f.profile, f.assertWriter, {
+      const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
         createNativeCheck: () => assert.fail('refusal replay cannot allocate a new verifier'),
       });
       assert.equal((await cold.publish(input, () => assert.fail('refusal replay cannot admit'))).phase, 'held');
@@ -238,7 +240,7 @@ test('V1 preferences publish once, retain lost-ACK A and apply only the actual s
   } };
   const preferencesB = { defaultModelId: 'TEST-other/chosen', modelLimitOverrides: {} };
   const input = { grant: f.grant, commandId: 'TEST-preferences-A',
-    expectedRevision: f.index.current({ grant: f.grant }).revision,
+    expectedRevision: (await f.index.current({ grant: f.grant })).revision,
     openCodePreferences: preferencesA };
   const write = FileManagementCommandStore.prototype.write;
   const fault = t.mock.method(FileManagementCommandStore.prototype, 'write',
@@ -252,8 +254,8 @@ test('V1 preferences publish once, retain lost-ACK A and apply only the actual s
     assert.equal(JSON.parse(admitted.environment.OPENCODE_CONFIG_CONTENT!).model, preferencesA.defaultModelId);
   }), /TEST preferences lost ACK/);
   fault.mock.restore();
-  const cold = new RuntimeSourceIndex(f.profile, f.assertWriter);
-  const original = cold.lookup({ grant: f.grant, commandId: input.commandId });
+  const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
+  const original = (await cold.lookup({ grant: f.grant, commandId: input.commandId }));
   assert.equal(original?.phase, 'published');
   assert.deepEqual(await cold.refreshConfiguration({ ...input, openCodePreferences: preferencesB },
     () => assert.fail('original retry must not re-admit B')), original);
@@ -293,7 +295,10 @@ test('V1 preferences publish once, retain lost-ACK A and apply only the actual s
   const selectedConfig = JSON.parse(explicit.environment.OPENCODE_CONFIG_CONTENT!);
   assert.deepEqual(selectedConfig.provider['TEST-other'].models.chosen.limit, { context: 64000, output: 2000 });
   assert.deepEqual(selectedConfig.provider['TEST-local'].models.default.limit, { context: 9000, output: 90 });
-  const probe = teamModelProbeProfile(explicit);
+  const identity = new FileHostFingerprintIdentity(f.root,
+    { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId }, f.assertWriter).readExisting();
+  assert.ok(identity);
+  const probe = await teamModelProbeProfile(explicit, identity, f.assertWriter);
   assert(probe.provider === 'opencode');
   assert.deepEqual(probe.managedPreferences, preferencesA);
   assert.equal(probe.environment.OPENCODE_CONFIG_CONTENT, explicit.environment.OPENCODE_CONFIG_CONTENT);
@@ -307,7 +312,7 @@ test('V1 preferences publish once, retain lost-ACK A and apply only the actual s
       defaultModelId: `${'x'.repeat(257)}/model`, modelLimitOverrides: {},
     } }, () => assert.fail('unrepresentable default')));
   assert.equal(f.store.read('TEST-preferences-invalid'), undefined, 'invalid default reserves no recovery command');
-  assert.equal(cold.current({ grant: f.grant }).revision, next.selection!.revision);
+  assert.equal((await cold.current({ grant: f.grant })).revision, next.selection!.revision);
   assert.deepEqual(f.reads(), [], 'preference capture never starts the model or version executable');
   await cold.close();
   await f.index.close();
@@ -320,7 +325,7 @@ test(
   },
   async (t) => {
     const f = fixture(t),
-      input = f.input('TEST-native-selection');
+      input = (await f.input('TEST-native-selection'));
     const nativeInput = {
       grant: input.grant,
       commandId: input.commandId,
@@ -332,8 +337,8 @@ test(
     };
     const published = await f.index.publish(nativeInput, () => {});
     assert.equal(published.phase, 'published');
-    await f.index.publish(f.input('TEST-later-selection'), () => {});
-    const cold = new RuntimeSourceIndex(f.profile, f.assertWriter);
+    await f.index.publish((await f.input('TEST-later-selection')), () => {});
+    const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
     assert.deepEqual(await cold.publish(input, () => assert.fail('full replay')), published);
     assert.deepEqual(
       await cold.publish(nativeInput, () => assert.fail('native replay')),
@@ -443,7 +448,7 @@ test(
       };
     };
     const first = await f.index.publish(
-      f.input('TEST-v2-first', candidate('TEST-v2-first', '2.9.0')),
+      (await f.input('TEST-v2-first', candidate('TEST-v2-first', '2.9.0'))),
       () => {}
     );
     const full = {
@@ -471,13 +476,13 @@ test(
     assert.equal(selected.selection?.cliVersion, '2.9.1');
     assert.equal(selected.selection?.engineVersion, '2.1.4');
     await f.index.publish(
-      f.input(
+      (await f.input(
         'TEST-v2-later',
         candidate('TEST-v2-later', '2.9.2', original.executable, originalEngine)
-      ),
+      )),
       () => {}
     );
-    const cold = new RuntimeSourceIndex(f.profile, f.assertWriter);
+    const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
     assert.deepEqual(await cold.publish(native, () => assert.fail('native replay')), selected);
     assert.deepEqual(await cold.publish(full, () => assert.fail('full replay')), selected);
     assert.deepEqual(f.reads(), ['TEST-v2-first', 'TEST-v2-next', 'TEST-v2-later']);
@@ -490,9 +495,9 @@ test(
       } },
     }), { mode: 0o600 });
     writeConfig('TEST-config-A');
-    assert.equal(cold.current({ grant: f.grant }).configurationCurrent, false);
+    assert.equal((await cold.current({ grant: f.grant })).configurationCurrent, false);
     const refresh = { grant: f.grant, commandId: 'TEST-config-refresh',
-      expectedRevision: cold.current({ grant: f.grant }).revision };
+      expectedRevision: (await cold.current({ grant: f.grant })).revision };
     const write = FileManagementCommandStore.prototype.write;
     const fault = t.mock.method(FileManagementCommandStore.prototype, 'write',
       function (this: FileManagementCommandStore, row: Parameters<typeof write>[0]) {
@@ -508,12 +513,12 @@ test(
       assert.ok(!JSON.stringify(admitted).includes('TEST-config-secret'));
     }), /TEST config lost ACK/);
     fault.mock.restore();
-    const afterAckLoss = new RuntimeSourceIndex(f.profile, f.assertWriter);
-    const originalRefresh = afterAckLoss.lookup({ grant: f.grant, commandId: refresh.commandId });
+    const afterAckLoss = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
+    const originalRefresh = (await afterAckLoss.lookup({ grant: f.grant, commandId: refresh.commandId }));
     assert.equal(originalRefresh?.phase, 'published');
-    assert.equal(afterAckLoss.current({ grant: f.grant }).configurationCurrent, true);
+    assert.equal((await afterAckLoss.current({ grant: f.grant })).configurationCurrent, true);
     writeConfig('TEST-config-B');
-    assert.equal(afterAckLoss.current({ grant: f.grant }).configurationCurrent, false);
+    assert.equal((await afterAckLoss.current({ grant: f.grant })).configurationCurrent, false);
     assert.deepEqual(await afterAckLoss.refreshConfiguration(refresh, () => assert.fail('config replay')),
       originalRefresh, 'lost ACK recovers only original publication even after its source changes');
     const next = await afterAckLoss.refreshConfiguration({ ...refresh, commandId: 'TEST-config-next',
@@ -522,7 +527,7 @@ test(
       assert.equal(admitted.nativeModel?.modelId, 'TEST-config-B');
     });
     assert.notEqual(next.selection?.revision, originalRefresh?.selection?.revision);
-    assert.deepEqual(afterAckLoss.lookup({ grant: f.grant, commandId: refresh.commandId }), originalRefresh);
+    assert.deepEqual((await afterAckLoss.lookup({ grant: f.grant, commandId: refresh.commandId })), originalRefresh);
     assert.ok(!readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8').includes('TEST-config-secret'));
     assert.equal(f.reads().length, 5, 'two publications verify native CLI once; replay has no process effect');
     await f.index.close();
@@ -539,7 +544,7 @@ test(
   },
   async (t) => {
     const f = fixture(t),
-      input = f.input('TEST-selected');
+      input = (await f.input('TEST-selected'));
     const result = await f.index.publish(input, () => {
       assert.equal(f.reads().length, 1);
     });
@@ -547,7 +552,7 @@ test(
     assert.equal(result.selection?.cliVersion, '0.162.0');
     assert.deepEqual(f.reads(), ['TEST-selected']);
     assert.deepEqual(
-      await new RuntimeSourceIndex(f.profile, f.assertWriter).publish(input, () =>
+      await createTestRuntimeSourceIndex(f.profile, f.assertWriter).publish(input, () =>
         assert.fail('re-admission')
       ),
       result
@@ -567,17 +572,17 @@ test(
   },
   async (t) => {
     const f = fixture(t),
-      initial = f.index.current({ grant: f.grant });
+      initial = (await f.index.current({ grant: f.grant }));
     await assert.rejects(
       f.index.publish(
-        f.input('TEST-unqualified', f.candidate('TEST-unqualified', '0.163.0')),
+        (await f.input('TEST-unqualified', f.candidate('TEST-unqualified', '0.163.0'))),
         () => {}
       ),
       { reason: 'unqualified-version' }
     );
     assert.deepEqual(f.reads(), []);
     if (process.platform !== 'darwin' || process.arch !== 'arm64') {
-      const unsupported = f.input('TEST-unsupported-tuple', f.candidate('TEST-unsupported-tuple', '0.169.0'));
+      const unsupported = (await f.input('TEST-unsupported-tuple', f.candidate('TEST-unsupported-tuple', '0.169.0')));
       await assert.rejects(f.index.publish(unsupported, () => assert.fail('unqualified source cannot admit')),
         { reason: 'unqualified-version' });
       assert.equal(f.store.read(unsupported.commandId), undefined, 'tuple refusal precedes publication reservation');
@@ -610,39 +615,39 @@ test(
       } }), { reason: 'unqualified-version' });
       assert.equal(allocations, 0);
       assert.deepEqual(f.reads(), [], 'unqualified direct profiles cannot run a version or app-server child');
-      assert.deepEqual(f.index.current({ grant: f.grant }), initial);
+      assert.deepEqual((await f.index.current({ grant: f.grant })), initial);
     }
     const staticRefusals = [];
     for (const failure of ['missing', 'changed']) {
-      const input = f.input(`TEST-static-${failure}`), path = input.candidate.executable.path;
+      const input = (await f.input(`TEST-static-${failure}`)), path = input.candidate.executable.path;
       const bytes = readFileSync(path);
       if (failure === 'missing') rmSync(path);
       else writeFileSync(path, Buffer.concat([bytes, Buffer.from('\n# changed before admission\n')]));
       await assert.rejects(f.index.publish(input, () => assert.fail('static refusal cannot admit')),
         { reason: 'source-changed' });
-      assert.deepEqual(f.index.lookup({ grant: f.grant, commandId: input.commandId }),
+      assert.deepEqual((await f.index.lookup({ grant: f.grant, commandId: input.commandId })),
         { commandId: input.commandId, phase: 'held', reason: 'source-changed' });
       assert.equal(f.store.read(input.commandId)?.resourceHeld, false);
-      assert.deepEqual(f.index.current({ grant: f.grant }), initial);
+      assert.deepEqual((await f.index.current({ grant: f.grant })), initial);
       assert.deepEqual(f.reads(), [], 'static refusal precedes every native allocation');
       writeFileSync(path, bytes, { mode: 0o700 });
       assert.equal((await f.index.publish(input, () => assert.fail('original refusal is immutable'))).phase, 'held');
       staticRefusals.push(input);
     }
     const mismatch = await f.index.publish(
-      f.input('TEST-mismatch', f.candidate('TEST-mismatch', '0.162.0', '0.161.0')),
+      (await f.input('TEST-mismatch', f.candidate('TEST-mismatch', '0.162.0', '0.161.0'))),
       () => assert.fail('native mismatch')
     );
     assert.equal(mismatch.phase, 'held');
     assert.equal(mismatch.reason, 'native-version-mismatch');
     await assert.rejects(
       f.index.publish(
-        f.input('TEST-mutating', f.candidate('TEST-mutating', '0.162.0', '0.162.0', true)),
+        (await f.input('TEST-mutating', f.candidate('TEST-mutating', '0.162.0', '0.162.0', true))),
         () => assert.fail('changed bytes')
       ),
       { reason: 'source-changed' }
     );
-    assert.deepEqual(f.index.current({ grant: f.grant }), initial);
+    assert.deepEqual((await f.index.current({ grant: f.grant })), initial);
     assert.equal(f.store.read('TEST-mutating')?.resourceHeld, false);
     const repaired = await f.index.publish({ ...staticRefusals[0]!, commandId: 'TEST-explicit-static-repair' }, () => {});
     assert.equal(repaired.phase, 'published');
@@ -656,15 +661,15 @@ test(
   { skip: process.platform === 'win32' ? 'POSIX process fixture' : false },
   async (t) => {
     const f = fixture(t),
-      input = f.input('TEST-prepared-recovery');
+      input = (await f.input('TEST-prepared-recovery'));
     await interruptPrepared(t, f.index, input);
     assert.equal(f.store.read(input.commandId)?.phase, 'prepared');
     await assert.rejects(
-      f.index.publish(f.input('TEST-replacement'), () => {}),
+      f.index.publish((await f.input('TEST-replacement')), () => {}),
       { code: 'held' }
     );
     assert.deepEqual(f.reads(), []);
-    const cold = new RuntimeSourceIndex(f.profile, f.assertWriter);
+    const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter);
     const recovered = await cold.recover({ grant: f.grant }, () => {});
     assert.equal(recovered?.commandId, input.commandId);
     assert.equal(recovered?.phase, 'published');
@@ -679,7 +684,7 @@ test(
 
 test('source recovery refuses missing, changed and ambiguous durable intent snapshots', async (t) => {
   const f = fixture(t),
-    input = f.input('TEST-original-intent');
+    input = (await f.input('TEST-original-intent'));
   await interruptPrepared(t, f.index, input);
   const receipt = f.store.read(input.commandId)!;
   assert(receipt.kind === 'runtime.source');
@@ -725,16 +730,16 @@ test(
   },
   async (t) => {
     const f = fixture(t),
-      input = f.input('TEST-before-admission');
+      input = (await f.input('TEST-before-admission'));
     await assert.rejects(
       f.index.publish(input, () => {
         throw new Error('TEST-interrupted-after-verification');
       })
     );
-    assert.equal(f.index.lookup({ grant: f.grant, commandId: input.commandId })?.phase, 'verified');
+    assert.equal((await f.index.lookup({ grant: f.grant, commandId: input.commandId }))?.phase, 'verified');
     assert.equal(
       (
-        await new RuntimeSourceIndex(f.profile, f.assertWriter).recover(
+        await createTestRuntimeSourceIndex(f.profile, f.assertWriter).recover(
           { grant: f.grant },
           () => {}
         )
@@ -748,10 +753,10 @@ test(
 
 test('unknown cleanup is retained; only the original live handle may settle it without rerunning native verification', async (t) => {
   const f = fixture(t),
-    input = f.input('TEST-held');
+    input = (await f.input('TEST-held'));
   let runs = 0,
     closes = 0;
-  const index = new RuntimeSourceIndex(f.profile, f.assertWriter, {
+  const index = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
     createNativeCheck: () => ({
       run: async () => {
         runs++;
@@ -765,7 +770,7 @@ test('unknown cleanup is retained; only the original live handle may settle it w
     phase: 'held',
     reason: 'cleanup-unconfirmed',
   });
-  const cold = new RuntimeSourceIndex(f.profile, f.assertWriter, {
+  const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
     createNativeCheck: () => {
       assert.fail('cold recovery cannot adopt or relaunch');
     },
@@ -780,7 +785,7 @@ test('unknown cleanup is retained; only the original live handle may settle it w
   const { reason: _reason, nativeVersion: _version, seedNativeVersion: _seed, ...claimed } = held;
   // Fault injection at the durable claim boundary: no observation or cleanup was recorded.
   f.store.write({ ...claimed, phase: 'verifying', resourceHeld: true });
-  assert.deepEqual(cold.lookup({ grant: f.grant, commandId: input.commandId }), {
+  assert.deepEqual((await cold.lookup({ grant: f.grant, commandId: input.commandId })), {
     commandId: input.commandId,
     phase: 'held',
     reason: 'native-outcome-unknown',
@@ -798,9 +803,9 @@ test('unknown cleanup is retained; only the original live handle may settle it w
 });
 
 test('a later shutdown can confirm the same retained version check after an unconfirmed close', async (t) => {
-  const f = fixture(t), input = f.input('TEST-close-recovery');
+  const f = fixture(t), input = (await f.input('TEST-close-recovery'));
   let runs = 0, closes = 0, released = false;
-  const index = new RuntimeSourceIndex(f.profile, f.assertWriter, {
+  const index = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
     createNativeCheck: () => ({
       run: async () => { runs++; return { nativeVersion: '0.162.0' }; },
       close: async () => { closes++; return released; },
@@ -819,7 +824,7 @@ test('a later shutdown can confirm the same retained version check after an unco
   await index.close();
   assert.equal(closes, 3);
   await assert.rejects(index.publish({ ...input, commandId: 'TEST-after-close' }, () => {}), { code: 'held' });
-  const cold = new RuntimeSourceIndex(f.profile, f.assertWriter, {
+  const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
     createNativeCheck: () => assert.fail('cold recovery cannot repeat the version process'),
   });
   assert.equal((await cold.publish(input, () => assert.fail('original outcome stays held'))).phase, 'held');
@@ -833,13 +838,13 @@ test(
   },
   async (t) => {
     const f = fixture(t),
-      input = f.input('TEST-shutdown');
+      input = (await f.input('TEST-shutdown'));
     let sealed = false,
       signalStarted!: () => void;
     const started = new Promise<void>((resolve) => {
       signalStarted = resolve;
     });
-    const index = new RuntimeSourceIndex(
+    const index = createTestRuntimeSourceIndex(
       f.profile,
       () => {
         f.assertWriter();
@@ -868,7 +873,7 @@ test(
     const receipt = f.store.read(input.commandId)!;
     assert.equal(receipt.resourceHeld, false);
     assert.equal(receipt.phase, 'held');
-    const cold = new RuntimeSourceIndex(f.profile, f.assertWriter, {
+    const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
       createNativeCheck: () => {
         assert.fail('shutdown replay cannot allocate');
       },
@@ -885,12 +890,12 @@ test(
   async (t) => {
     const f = fixture(t, 'claude');
     const refused = await f.index.publish(
-      f.input('TEST-new-version', f.candidate('TEST-new-version', '2.1.35')),
+      (await f.input('TEST-new-version', f.candidate('TEST-new-version', '2.1.35'))),
       () => assert.fail('unqualified CLI')
     );
     assert.equal(refused.reason, 'unqualified-version');
     assert.deepEqual(f.reads(), ['TEST-seed']);
-    const accepted = await f.index.publish(f.input('TEST-new-bytes'), () => {});
+    const accepted = await f.index.publish((await f.input('TEST-new-bytes')), () => {});
     assert.equal(accepted.phase, 'published');
     assert.deepEqual(f.reads(), ['TEST-seed', 'TEST-seed', 'TEST-new-bytes']);
     await f.index.close();
@@ -905,7 +910,7 @@ test(
   async (t) => {
     const f = fixture(t, 'opencode');
     const selected = await f.index.publish(
-      f.input('TEST-v1-update', f.candidate('TEST-v1-update', '1.19.5')),
+      (await f.input('TEST-v1-update', f.candidate('TEST-v1-update', '1.19.5'))),
       () => {}
     );
     assert.equal(selected.phase, 'published');
@@ -914,7 +919,7 @@ test(
     assert.equal(selected.selection?.engineVersion, undefined);
     await assert.rejects(
       f.index.publish(
-        f.input('TEST-v1-too-old', f.candidate('TEST-v1-too-old', '1.15.9')),
+        (await f.input('TEST-v1-too-old', f.candidate('TEST-v1-too-old', '1.15.9'))),
         () => {}
       ),
       { reason: 'unqualified-version' }

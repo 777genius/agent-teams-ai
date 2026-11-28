@@ -1,30 +1,12 @@
+import type {
+  AutonomousGoalOptions,
+  GoalControl,
+  GoalStatus as AutonomousGoalStatus,
+} from '@agent-teams/legacy-agent-host/team/contracts';
+
 /** Human opt-in only. The Host derives objective identity and authority from the original message. */
-export interface AutonomousGoalOptions {
-  durationHours: number;
-  maxAttempts: number;
-}
-
-export interface AutonomousGoalStatus {
-  goalId: string;
-  revision: number;
-  disposition: 'active' | 'finalizing' | 'accepted' | 'stopped';
-  startedAt: string;
-  deadlineAt: string;
-  attemptLimit: number;
-  attemptsUsed: number;
-  reason?: string;
-  resultMessageId?: string;
-  published?: boolean;
-  canResume?: boolean;
-}
-
-export interface AutonomousGoalControl {
-  goalId: string;
-  expectedRevision: number;
-  action: 'stop' | 'resume' | 'extend';
-  deadlineAt?: string;
-  attemptLimit?: number;
-}
+export type { AutonomousGoalOptions, AutonomousGoalStatus };
+export type AutonomousGoalControl = Omit<GoalControl, 'commandId'>;
 
 export const DEFAULT_AUTONOMOUS_GOAL_OPTIONS: Readonly<AutonomousGoalOptions> = {
   durationHours: 12,
@@ -59,6 +41,16 @@ export function readAutonomousGoalOptions(value: unknown): AutonomousGoalOptions
     durationHours: integer(source.durationHours, 1, 24),
     maxAttempts: integer(source.maxAttempts, 1, 1000),
   };
+}
+
+/** Shared advisory validation; the Host independently validates the accepted command. */
+export function isAutonomousGoalOptions(value: unknown): value is AutonomousGoalOptions {
+  try {
+    readAutonomousGoalOptions(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function readAutonomousGoalControl(value: unknown): AutonomousGoalControl {

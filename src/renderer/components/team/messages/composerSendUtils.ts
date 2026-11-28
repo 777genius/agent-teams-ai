@@ -1,7 +1,7 @@
 import {
   type AutonomousGoalOptions,
+  isAutonomousGoalOptions,
   isHostTeamSelectionKey,
-  readAutonomousGoalOptions,
 } from '@features/agent-backend/contracts';
 import { serializeChipsWithText } from '@renderer/types/inlineChip';
 import {
@@ -214,13 +214,7 @@ export function isPreparedSendAllowed(
     (!original || JSON.stringify(original) !== JSON.stringify(request))
   )
     return false;
-  if (content.autonomousGoal) {
-    try {
-      readAutonomousGoalOptions(content.autonomousGoal);
-    } catch {
-      return false;
-    }
-  }
+  if (content.autonomousGoal && !isAutonomousGoalOptions(content.autonomousGoal)) return false;
   if (
     content.autonomousGoal &&
     (crossTeam ||

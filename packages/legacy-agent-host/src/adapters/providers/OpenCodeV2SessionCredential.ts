@@ -4,6 +4,7 @@ import { ManagementCommandError } from '../../management/commandRecords.js';
 import { isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
   OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
+import { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
 import type { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
 import type { createOpenCodeV2EmbeddedServer } from './OpenCodeV2EmbeddedServer.js';
 
@@ -25,6 +26,7 @@ export function captureOpenCodeV2SessionCredential(
   profile: Pick<OpenCodeManagementProfile, 'environment' | 'accountBinding'>,
   providerId: string,
   isCurrent: () => boolean,
+  preparedCredential: PreparedOpenCodeV2Credential | undefined,
   selectedKey?: CapturedOpenCodeV2Key,
   selectedFile?: DeferredOpenCodeV2FileKey,
   observePhase?: (phase: `credential-${'catalog' | 'directory' | 'connect' | 'restore' | 'dispose'}-${'start' | 'returned'}`) => void,
@@ -36,10 +38,22 @@ export function captureOpenCodeV2SessionCredential(
   if (selectedFile !== undefined && (selectedKey !== undefined ||
       !isOpenCodeV2DeferredConfigurationKey(selectedFile, profile, providerId, isCurrent))) held();
   const captured = selectedFile ? undefined : selectedKey ?? new OpenCodeV2CredentialScope(profile, providerId, isCurrent).capture();
+  if (selectedFile) { if (preparedCredential) held(); }
+  else {
+    if (!PreparedOpenCodeV2Credential.is(preparedCredential) || !captured) return held();
+    preparedCredential.assertBinding(captured);
+  }
   let prepared: Promise<Witness> | undefined;
   let fileProof: AcceptedOpenCodeV2FileKey | undefined;
-  const current = selectedFile ? () => selectedFile.isCurrent() && (fileProof?.filesCurrent() ?? true) : captured!.isCurrent;
-  const check = () => { if (!current()) held(); };
+  const check = () => {
+    if (selectedFile) {
+      if (!selectedFile.isCurrent() || !(fileProof?.filesCurrent() ?? true)) held();
+    } else {
+      preparedCredential!.assertBinding(captured!);
+      if (!captured!.isCurrent()) held();
+    }
+  };
+  const current = () => { try { check(); return true; } catch { return false; } };
   async function prepare(config: CredentialTransport, owner: NativeClient, restored?: Awaited<ReturnType<NativeClient['readSession']>>,
     nativeFile?: (integrationId: string) => NativeFileBinding): Promise<Witness> {
     check();
@@ -47,7 +61,7 @@ export function captureOpenCodeV2SessionCredential(
       if (restored?.credential !== undefined) return held();
       return undefined;
     }
-    if (!selectedFile && restored && restored.credential?.scopeDigest !== captured!.digest) return held();
+    if (!selectedFile && restored && restored.credential?.scopeDigest !== preparedCredential!.digest) return held();
     observe('credential-catalog-start');
     const catalog = await owner.readCatalog(providerId);
     observe('credential-catalog-returned');
@@ -84,7 +98,7 @@ export function captureOpenCodeV2SessionCredential(
         const connected = source ? await key.connectSelectedSource(source.reference, acceptProof) : await key.connectKey(captured!.readKey()!);
         observe('credential-connect-returned');
         if (source && !fileProof) return held();
-        witness = { scopeDigest: source ? fileProof!.scopeDigest : captured!.digest, credentialId: connected.credentialId };
+        witness = { scopeDigest: source ? fileProof!.scopeDigest : preparedCredential!.digest, credentialId: connected.credentialId };
       }
       check();
     } catch (error) { failed = true; failure = error; }

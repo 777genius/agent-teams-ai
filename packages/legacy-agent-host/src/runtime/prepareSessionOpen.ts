@@ -13,6 +13,8 @@ export function prepareSessionOpen(options: {
   hostIncarnation: string;
   empty(): RuntimeSessionRecord;
   freshSource?: RuntimeBinding;
+  /** Readonly eligibility before private preparation; no opening intent is published. */
+  readOnly?: boolean;
   hasInFlight(binding: RuntimeBinding): boolean;
 }): { record: RuntimeSessionRecord; allocate: boolean } {
   const { tx, binding, config, fingerprint, freshSource } = options;
@@ -37,12 +39,12 @@ export function prepareSessionOpen(options: {
   }
   if (prior?.sealed) throw new RuntimeOwnerError('hold');
   assertGenerationAvailable(tx, binding, config, !!freshSource);
-  const record = prior ?? options.empty();
+  const record = options.readOnly ? structuredClone(prior ?? options.empty()) : prior ?? options.empty();
   record.hostIncarnation = options.hostIncarnation;
   record.config = config;
   record.openFingerprint = fingerprint;
   record.phase = 'opening';
   record.custody = 'unknown';
-  tx.put(record, 'growth'); // Opening intent precedes native allocation.
+  if (!options.readOnly) tx.put(record, 'growth'); // Opening intent precedes native allocation.
   return { record, allocate: true };
 }

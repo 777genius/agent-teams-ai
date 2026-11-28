@@ -1,7 +1,4 @@
-import {
-  isHostTeamSelectionKey,
-  readAutonomousGoalOptions,
-} from '@features/agent-backend/contracts';
+import { isAutonomousGoalOptions, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useStore } from '@renderer/store';
 
 import { restoredAutonomousGoalRequest } from './composerSendUtils';
@@ -46,14 +43,7 @@ export function useComposerAutonomousGoal(
     draft.revisionContext === null &&
     !context.nativeCommand &&
     draft.actionMode !== 'ask';
-  let goalOptionsValid = true;
-  if (draft.autonomousGoal) {
-    try {
-      readAutonomousGoalOptions(draft.autonomousGoal);
-    } catch {
-      goalOptionsValid = false;
-    }
-  }
+  let goalOptionsValid = !draft.autonomousGoal || isAutonomousGoalOptions(draft.autonomousGoal);
   if (content.restoredOrigin?.autonomousGoalRequest && !original) goalOptionsValid = false;
   const goalRestrictionReason = !goalOptionsValid
     ? content.restoredOrigin?.autonomousGoalRequest

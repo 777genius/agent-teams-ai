@@ -277,9 +277,9 @@ test(
         },
       };
       const initialOpen = { commandId: 'TEST-open', payload: { memberId: 'carol-id' } };
-      profile.runtime!.initialModelAdmissions = [captureInitialRuntimeModelAdmission(profile, {
+      profile.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(profile, {
         method: 'runtime.open', teamId: scope.teamId, ...initialOpen,
-      })];
+      }, () => t.signal.throwIfAborted())];
       const profilePath = join(root, 'profile.json');
       const profileBytes = JSON.stringify(profile);
       await writeFile(profilePath, profileBytes, { mode: 0o600 });

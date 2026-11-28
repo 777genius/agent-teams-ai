@@ -8,6 +8,9 @@ import {
 } from '../management/commandRecords.js';
 import { providerManagementProfileSchema } from '../management/profile.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { RuntimeSourcePreparation } from './RuntimeSourcePreparation.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { applyOpenCodeRuntimeSource } from './applyOpenCodeRuntimeSource.js';
 import { readOpenCodeConfiguredModel, selectOpenCodeV2ProviderConfiguration } from './openCodeSelectedProviderConfiguration.js';
@@ -29,7 +32,7 @@ import { qualifiedCodexProtocolRevision, RuntimeSourceAdmissionError } from './r
 import { runtimeSourceProcessOriginSchema, runtimeSourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import { RuntimeSourceUnavailable, readOriginalRuntimeSourcePublication, sameRuntimeSourceGrantAuthority,
-  createStoredRuntimeSourcePublicationValidator,
+  createStoredRuntimeSourcePublicationValidator, readStoredRuntimeSourcePublication, originalRuntimeSourceSelectionDigest,
   validateRuntimeSourceHistory, selectRuntimeSourceSeed, runtimeSourceNativeIdentityMatches,
   runtimeSourceGrantMatchesScope, assertRuntimeSourceScopeAvailable } from './runtimeSourceGrantAuthority.js';
 import type { RuntimeSourceRecord } from '../adapters/profile/FileRuntimeSourceIndex.js';
@@ -64,6 +67,7 @@ function fail(code: 'invalid' | 'conflict' | 'held'): never {
 export class RuntimeSourceIndex implements RuntimeRecipeSources {
   private readonly store: FileRuntimeSourceIndex;
   private readonly commands: ManagementCommandStore;
+  private readonly preparation: RuntimeSourcePreparation;
   private readonly validatePublication = createStoredRuntimeSourcePublicationValidator();
   private readonly pending = new Map<
     string,
@@ -78,6 +82,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     private readonly assertWriter: () => void,
     private readonly options: {
       processCustody?: RegisteredProcessRootSource;
+      captureFingerprintIdentity?(): CapturedHostFingerprintIdentity;
       assertCleanupWriter?(): void;
       createNativeCheck?(
         seed: ProviderManagementProfile,
@@ -88,6 +93,10 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   ) {
     this.store = new FileRuntimeSourceIndex(profile.owner.storageRoot, assertWriter);
     this.commands = new FileManagementCommandStore(profile.owner.storageRoot);
+    this.preparation = new RuntimeSourcePreparation({ profile, commands: this.commands,
+      read: () => this.read(), assertCurrent: () => { this.assertWriter(); if (this.sealed) fail('held'); },
+      ...(options.captureFingerprintIdentity ? { captureFingerprintIdentity: options.captureFingerprintIdentity } : {}),
+    });
     const index = this.read();
     for (const receipt of this.commands.list()) {
       if (
@@ -101,7 +110,16 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     }
   }
 
-  current(raw: unknown): RuntimeSourceSummary {
+  initialize(): Promise<void> { return this.preparation.initialize(); }
+  assertFingerprintIdentityCreationEligible(): void { this.preparation.assertFingerprintIdentityCreationEligible(); }
+
+  async current(raw: unknown): Promise<RuntimeSourceSummary> {
+    const { grant: requested } = runtimeSourceReadSchema.parse(raw), grant = this.bindGrant(requested);
+    await this.preparation.prepare(grant);
+    return this.currentPrepared({ grant });
+  }
+
+  private currentPrepared(raw: unknown): RuntimeSourceSummary {
     const { grant: requested } = runtimeSourceReadSchema.parse(raw),
       grant = this.bindGrant(requested),
       seed = this.seed(grant),
@@ -124,10 +142,10 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     return summary;
   }
 
-  retained(raw: unknown): RuntimeSourceSummary[] {
-    const { grant: requested } = runtimeSourceReadSchema.parse(raw),
-      grant = this.bindGrant(requested),
-      seed = this.seed(grant);
+  async retained(raw: unknown): Promise<RuntimeSourceSummary[]> {
+    const { grant: requested } = runtimeSourceReadSchema.parse(raw), grant = this.bindGrant(requested);
+    await this.preparation.prepare(grant);
+    const seed = this.seed(grant);
     const records = this.read().records.filter((row) => row.grant.targetId === grant.targetId);
     if (records.some((row) => runtimeDigest(row.grant) !== runtimeDigest(grant))) fail('conflict');
     for (const record of records) this.retainedSeed(record);
@@ -137,7 +155,15 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     ];
   }
 
-  lookup(raw: unknown): RuntimeSourcePublication | null {
+  async lookup(raw: unknown): Promise<RuntimeSourcePublication | null> {
+    const { grant: requested, commandId } = runtimeSourceLookupSchema.parse(raw),
+      grant = this.bindGrant(requested, commandId);
+    if (!this.commands.read(commandId)) return null;
+    await this.preparation.prepare(grant, commandId);
+    return this.lookupPrepared({ grant, commandId });
+  }
+
+  private lookupPrepared(raw: unknown): RuntimeSourcePublication | null {
     const { grant: requested, commandId } = runtimeSourceLookupSchema.parse(raw),
       grant = this.bindGrant(requested, commandId),
       seed = this.seed(grant);
@@ -146,7 +172,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     if (
       saved.kind !== 'runtime.source' ||
       saved.sourceId !== grant.targetId ||
-      saved.selectionDigest !== this.seedRevision(grant, seed)
+      saved.selectionDigest !== originalRuntimeSourceSelectionDigest(saved, grant, seed, this.preparation.proofs)
     )
       fail('conflict');
     const record = this.read().records.find((row) => row.commandId === commandId);
@@ -184,6 +210,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     if (!unfinished.length) return null;
     if (unfinished.length !== 1) return fail('held');
     const saved = unfinished[0]!;
+    await this.preparation.prepare(grant, saved.commandId);
     const input = this.publicationSnapshot(saved, grant);
     return this.publish(input, admit);
   }
@@ -192,7 +219,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     saved: StoredRuntimeSourceCommand,
     grant: RuntimeSourceGrant
   ): PublishRuntimeSource {
-    const input = readOriginalRuntimeSourcePublication(saved, value => this.seed(value));
+    const input = readOriginalRuntimeSourcePublication(saved, value => this.seed(value), this.preparation.proofs);
     if (runtimeDigest(input.grant) !== runtimeDigest(grant)) return fail('held');
     return input;
   }
@@ -204,7 +231,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     const command = commandId === undefined ? undefined : this.commands.read(commandId);
     if (command && command.kind !== 'runtime.source') return fail('conflict');
     let original = command?.publicationJson
-      ? readOriginalRuntimeSourcePublication(command, value => this.seed(value)).grant : retained;
+      ? readStoredRuntimeSourcePublication(command).grant : retained;
     if (original && retained && command && (command.phase !== 'held' || command.resourceHeld) &&
         runtimeDigest(original) !== runtimeDigest(retained)) return fail('held');
     if (!original) {
@@ -212,8 +239,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
         row.kind === 'runtime.source' && row.sourceId === grant.targetId &&
         row.phase !== 'published' && (row.phase !== 'held' || row.resourceHeld));
       if (unfinished.length > 1) return fail('held');
-      if (unfinished[0]) original = readOriginalRuntimeSourcePublication(
-        unfinished[0], value => this.seed(value)).grant;
+      if (unfinished[0]) original = readStoredRuntimeSourcePublication(unfinished[0]).grant;
     }
     if (!original) return grant;
     if (!sameRuntimeSourceGrantAuthority(original, grant)) return fail('conflict');
@@ -226,7 +252,10 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   ): Promise<RuntimeSourcePublication> {
     this.assertWriter();
     if (this.sealed) fail('held');
-    const input = this.capturePublication(raw);
+    const requested = publishRuntimeSourceRequestSchema.parse(structuredClone(raw));
+    requested.grant = this.bindGrant(requested.grant, requested.commandId);
+    await this.preparation.prepare(requested.grant, requested.commandId, true);
+    const input = this.capturePublication(requested);
     const fingerprint = runtimeDigest(input),
       pending = this.pending.get(input.commandId);
     if (pending) {
@@ -252,6 +281,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     if (this.sealed) fail('held');
     const input = refreshRuntimeConfigurationSchema.parse(raw);
     input.grant = this.bindGrant(input.grant, input.commandId);
+    await this.preparation.prepare(input.grant, input.commandId, true);
     const seed = this.seed(input.grant);
     const prior = this.commands.read(input.commandId);
     if (prior) {
@@ -262,7 +292,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       return this.publish(original, admit);
     }
     if (seed.provider !== 'opencode') fail('invalid');
-    if (this.current({ grant: input.grant }).revision !== input.expectedRevision) fail('conflict');
+    if (this.currentPrepared({ grant: input.grant }).revision !== input.expectedRevision) fail('conflict');
     const previous = this.read().records.find(record => record.grant.targetId === input.grant.targetId &&
       record.revision === input.expectedRevision);
     const candidate: RuntimeSourceCandidate = { ...(previous?.candidate ??
@@ -336,10 +366,10 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       if (prior.kind !== 'runtime.source' || prior.fingerprint !== fingerprint) fail('conflict');
       if (prior.phase === 'held' && prior.resourceHeld)
         await this.settleRetainedCleanup(prior, seed, input.candidate);
-      const known = this.lookup({ grant: input.grant, commandId: input.commandId });
+      const known = this.lookupPrepared({ grant: input.grant, commandId: input.commandId });
       if (known?.phase === 'published' || known?.phase === 'held') return known;
     }
-    if (this.current({ grant: input.grant }).revision !== input.expectedRevision) fail('conflict');
+    if (this.currentPrepared({ grant: input.grant }).revision !== input.expectedRevision) fail('conflict');
     assertRuntimeSourceQualification(seed, input.candidate);
     if ((input.intent === 'configuration' && !input.candidate.openCodeConfiguration && !input.candidate.openCodePreferences) ||
         (input.candidate.openCodeConfiguration && input.candidate.openCodeConfiguration.scope !==
@@ -355,7 +385,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     const record: RuntimeSourceRecord = { ...selection, revision: runtimeDigest(selection) };
     // Reject an unrepresentable selected default before reserving its publication command.
     const managementProfile = this.managementProfile(record, seed);
-    let receipt: StoredRuntimeSourceCommand = storedRuntimeSourceCommandSchema.parse({
+    let receipt: StoredRuntimeSourceCommand = prior ?? storedRuntimeSourceCommandSchema.parse({
       schemaVersion: 1,
       kind: 'runtime.source',
       commandId: input.commandId,
@@ -363,7 +393,8 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       configRevision: seed.configRevision,
       providerId: seed.provider,
       fingerprint,
-      selectionDigest: this.seedRevision(input.grant, seed),
+      selectionDigest: this.preparation.current(seed).selectionDigest(input.grant),
+      selectionFingerprintKdf: this.preparation.current(seed).fingerprintKdf,
       resourceId: input.grant.targetId,
       resourceHeld: false,
       sourceId: input.grant.targetId,
@@ -418,7 +449,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       throw new RuntimeSourceAdmissionError(reason);
     }
     try {
-      const known = this.lookup({ grant: input.grant, commandId: input.commandId });
+      const known = this.lookupPrepared({ grant: input.grant, commandId: input.commandId });
       if (known?.phase === 'published') return known;
       // No await separates original fd/path checks from the existing atomic publication.
       // Admission preserves auth/config bindings and cannot replace an admitted profile ID.
@@ -578,6 +609,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
 
   /** Ineligible profiles remain known refusals; their original commands and fences are not removed. */
   retainedManagementState() {
+    this.preparation.assertInitialized();
     const profiles: ProviderManagementProfile[] = [];
     const unavailable: { profileId: string; configRevision: string }[] = [];
     for (const record of this.read().records) {
@@ -596,6 +628,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     projectPath: string,
     recipe: RuntimeMemberProfile
   ): RuntimeSourceReference | undefined {
+    this.preparation.assertInitialized();
     const index = this.read();
     const available = index.current
       .map((pointer) => index.records.find((row) => row.revision === pointer.revision)!)
@@ -617,6 +650,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     projectPath: string,
     recipe: RuntimeMemberProfile
   ): RuntimeMemberProfile {
+    this.preparation.assertInitialized();
     const record = this.read().records.find(
       (row) => row.grant.targetId === reference.sourceId && row.revision === reference.revision
     );
@@ -659,11 +693,12 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
 
   /** Source-management IDs already name one immutable revision; this does not consult the current pointer. */
   managementProcessOrigin(profile: ProviderManagementProfile): RuntimeSourceProcessOrigin | undefined {
+    this.preparation.assertInitialized();
     const record = this.read().records.find(row => profile.profileId === `runtime-source:${row.revision}` &&
       profile.configRevision === `runtime-source:${row.revision}`);
     if (!record) return undefined;
     const seed = this.retainedSeed(record);
-    if (runtimeDigest(this.managementProfile(record, seed)) !== runtimeDigest(profile)) fail('held');
+    if (!managementValuesEqual(this.managementProfile(record, seed), profile)) fail('held');
     return this.managementOrigin(record, seed);
   }
 
@@ -673,6 +708,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   assertReferenceAvailable(reference: RuntimeSourceReference, scope: RuntimeSourceTeamScope, projectPath: string): void {
+    this.preparation.assertInitialized();
     const record = this.read().records.find(row =>
       row.grant.targetId === reference.sourceId && row.revision === reference.revision);
     if (!record || !this.matchesScope(record.grant, scope, projectPath)) fail('held');
@@ -687,7 +723,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   private retainedSeed(record: RuntimeSourceRecord): ProviderManagementProfile {
     const seed = this.seed(record.grant, true), receipt = this.commands.read(record.commandId);
     if (!receipt || receipt.kind !== 'runtime.source') return fail('held');
-    if (receipt.selectionDigest !== this.seedRevision(record.grant, seed))
+    if (receipt.selectionDigest !== originalRuntimeSourceSelectionDigest(receipt, record.grant, seed, this.preparation.proofs))
       throw new RuntimeSourceUnavailable();
     assertRuntimeSourceQualification(seed, record.candidate);
     if (record.candidate.nativeCli && !this.identityMatches(seed, record.candidate, receipt)) fail('held');
@@ -700,7 +736,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   private seedRevision(grant: RuntimeSourceGrant, seed: ProviderManagementProfile): string {
-    return runtimeDigest({ grant, seed });
+    return this.preparation.initialRevision(grant, seed);
   }
 
   private summary(

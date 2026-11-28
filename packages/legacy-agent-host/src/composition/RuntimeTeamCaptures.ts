@@ -4,22 +4,27 @@ import { z } from 'zod';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
+import { ManagementCommandError } from '../management/commandRecords.js';
+import { HostFingerprintIdentityUnavailable } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
-import { validateLaunchRecord } from '../team-launch/validateLaunchRecord.js';
-import { validateMemberSelectionChain } from '../team-launch/memberActions.js';
-import { validateNativeLaunchAdditions } from '../team-launch/nativeLaunchAddition.js';
-import { liveRosterSegment, liveRosterValidationRecord } from '../team-launch/liveRosterMembership.js';
+import { liveRosterSegment } from '../team-launch/liveRosterMembership.js';
 import { createMemberEntry } from './createMemberEntry.js';
 import { restoreNativeRuntimeEntries, validateRetainedNativeRuntimeEntries } from './restoreNativeRuntimeEntries.js';
 import { restoreLiveRosterRuntimeEntries, validateRetainedLiveRuntimeEntries } from './captureLiveRosterMember.js';
 import { RuntimeSourceUnavailable } from './runtimeSourceGrantAuthority.js';
+import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
+import { readRuntimeCaptureRecord, assertRuntimeCaptureRecordScope,
+  readRetainedRuntimeCaptureSource } from './retainedRuntimeCapture.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
+import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import { effectId } from '../team/identity.js';
 import { prepareWorktreeLaunch } from '../team-launch/worktreePreparation.js';
 import { prepareReadinessCapture } from '../team-launch/launchReadiness.js';
 import { captureLaunchModelReadiness } from './prepareTeamModelReadiness.js';
 import type { CaptureModelReadinessTransfer } from './prepareTeamModelReadiness.js';
 import type { LiveReadinessCapture } from '../team-launch/launchReadiness.js';
-import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
+import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import { prepareCapturedRuntimeMcpRecipes } from './capturedRuntimeMcpRecipes.js';
 import { captureRuntimeSourceProcessOrigin } from './captureRuntimeProcessOrigin.js';
 import {
@@ -34,11 +39,11 @@ import {
   captureRuntimeSource,
   compileRuntimeCapture,
   runtimeCaptureSourceSchema,
-  validateRuntimeCaptureMcpArtifacts,
   runtimeCaptureRegistration,
   runtimeCaptureBaseRecipes,
   runtimeCaptureRecipeCandidates,
   captureRuntimeRecipeSources,
+  runtimeCaptureUsesTemplates,
 } from './runtimeCaptureSource.js';
 import type { HostedTeam } from './MemberEntry.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
@@ -64,8 +69,9 @@ export class RuntimeTeamCaptures {
     private readonly options: {
       profile: TeamHostProfile;
       hostIncarnation: string;
-      modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget'>;
+      modelReadiness?: ReadinessManagement;
       sources?: RuntimeRecipeSources;
+      captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
       retainedWindowsLaunch?: HostWindowsLaunch;
       teams: ReadonlyMap<string, HostedTeam>;
       assertCurrent(): void;
@@ -109,7 +115,8 @@ export class RuntimeTeamCaptures {
           throw new RuntimeSourceUnavailable();
         this.preflightEntries(team, seeds, seedRecord);
         for (const row of sourceRows) {
-          const compiled = compileRuntimeCapture(this.options.profile, team, row.source, 'restore', this.options.sources);
+          const templates = this.templateIdentity(team, row.source, () => this.source(team, row.registration), true);
+          const compiled = compileRuntimeCapture(this.options.profile, team, row.source, 'restore', this.options.sources, templates);
           this.preflightEntries(capturedTeam(team, row.source, row.registration), compiled.profiles,
             this.record(this.store(team), row.registration.launchId));
         }
@@ -134,9 +141,11 @@ export class RuntimeTeamCaptures {
         throw new RuntimeSourceUnavailable();
     }
     const registry = new Map(entries.map(entry => [runtimeDigest(normalizeBinding(entry.binding)), entry]));
-    restoreNativeRuntimeEntries({ profile: this.options.profile, team: projected, entries, registry, restoring: true });
+    restoreNativeRuntimeEntries({ profile: this.options.profile, team: projected, entries, registry, restoring: true,
+      captureTemplates: () => this.preparedTemplates(true) });
     restoreLiveRosterRuntimeEntries({ profile: this.options.profile, team: projected, entries, registry,
-      ...(this.options.sources ? { sources: this.options.sources } : {}), restoring: true });
+      ...(this.options.sources ? { sources: this.options.sources } : {}), restoring: true,
+      captureTemplates: () => this.preparedTemplates(true) });
   }
 
   available(teamId: string): boolean {
@@ -246,7 +255,8 @@ export class RuntimeTeamCaptures {
       if (source.rosterCommandId !== input.rosterCommandId)
         throw new TeamLaunchError('conflict', 'capture-command');
       // Registration replay rechecks current admin authority and the exact original payload.
-      const compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources);
+      const templates = this.templateIdentity(team, source, () => this.source(team, prior));
+      const compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources, templates);
       team.owner.registerRuntime(operator, compiled.registration);
       this.restoreCapture(
         team,
@@ -270,14 +280,22 @@ export class RuntimeTeamCaptures {
     }
     if (original?.readiness?.capture?.phase === 'retired')
       throw new TeamLaunchError('hold', 'capture-readiness-retired');
+    const freshTemplates = !original && runtimeCaptureUsesTemplates(this.options.profile, teamId, roster)
+      ? this.options.captureTemplates?.() : undefined;
     let intent = original
       ? runtimeCaptureSourceSchema.parse(
           original.worktreePreparation?.intent ?? original.definition.capture
         )
       : captureRuntimeSource(this.options.profile, team, commandId, input.rosterCommandId, roster, {
-          deferMcp: true,
+          deferMcp: true, templates: freshTemplates,
           ...(this.options.sources ? { sources: this.options.sources } : {}),
         });
+    const templates = original ? this.templateIdentity(team, intent, () => {
+      const record = this.record(store, launchId);
+      this.assertRecordScope(team, record);
+      if (!record) throw new TeamLaunchError('hold', 'capture-record');
+      return runtimeCaptureSourceSchema.parse(record.worktreePreparation?.intent ?? record.definition.capture);
+    }) : freshTemplates;
     if (
       intent.commandId !== commandId ||
       intent.rosterCommandId !== input.rosterCommandId ||
@@ -291,7 +309,7 @@ export class RuntimeTeamCaptures {
       this.options.assertCurrent();
       this.assertAvailable(teamId);
       if (!original && runtimeDigest(intent.recipeSources ?? []) !== runtimeDigest(
-        captureRuntimeRecipeSources(this.options.profile, team, roster, this.options.sources)))
+        captureRuntimeRecipeSources(this.options.profile, team, roster, this.options.sources, templates)))
         throw new TeamLaunchError('hold', 'capture-source-selection-changed');
       if (
         team.connection.readRoster().revision !== intent.configurationRevision ||
@@ -300,7 +318,7 @@ export class RuntimeTeamCaptures {
       )
         throw new TeamLaunchError('hold', 'capture-authority-changed');
       // Initial intent binds original templates/accounts/options; final MCP reads wait for the actual cwd.
-      compileRuntimeCapture(this.options.profile, team, intent, 'model-preflight', this.options.sources);
+      compileRuntimeCapture(this.options.profile, team, intent, 'model-preflight', this.options.sources, templates);
       const retained = this.record(store, launchId)?.readiness?.capture;
       if (retained && (retained.phase === 'retired' || Date.now() >= retained.cutoff))
         throw new TeamLaunchError('hold', 'capture-readiness-expired');
@@ -309,7 +327,7 @@ export class RuntimeTeamCaptures {
     let liveReadinessCapture: LiveReadinessCapture | undefined;
     if (!original && readiness) {
       if (!this.options.modelReadiness) throw new TeamLaunchError('hold', 'capture-readiness-unavailable');
-      const initial = compileRuntimeCapture(this.options.profile, team, intent, 'model-preflight', this.options.sources);
+      const initial = compileRuntimeCapture(this.options.profile, team, intent, 'model-preflight', this.options.sources, templates);
       const prepared = await captureLaunchModelReadiness({ management: this.options.modelReadiness,
         team, source: intent, profiles: initial.profiles, principalId: operator,
         hostIncarnation: this.options.hostIncarnation, transfer: readiness, admittedAt,
@@ -328,19 +346,19 @@ export class RuntimeTeamCaptures {
     ) => {
       const prepared = { ...intent, ...context };
       const selection = this.options.sources ? { sources: this.options.sources, scope: team.definition.scope } : undefined;
-      const baseRecipes = runtimeCaptureBaseRecipes(this.options.profile, teamId, prepared, selection);
+      const baseRecipes = runtimeCaptureBaseRecipes(this.options.profile, teamId, prepared, selection, templates);
       const selectedRecipes = runtimeCaptureRecipeCandidates(this.options.profile, teamId, {
         ...prepared,
         mcpCaptureVersion: 1,
-      }, selection);
+      }, selection, templates);
       const mcpRecipeReferences = await prepareCapturedRuntimeMcpRecipes({
         store,
         commandId,
         baseRecipes,
-        selectedRecipes,
+        selectedRecipes, templates,
         assertCurrent,
         processOrigin: member => captureRuntimeSourceProcessOrigin(this.options.profile,
-          team.definition.scope, teamId, intent, member, this.options.sources),
+          team.definition.scope, teamId, intent, member, this.options.sources, templates),
         ...(this.options.retainedWindowsLaunch ? { retainedWindowsLaunch: this.options.retainedWindowsLaunch } : {}),
         withAuthority: (action) =>
           team.owner.withLaunchAuthority(operator, 'control', () => {
@@ -355,7 +373,7 @@ export class RuntimeTeamCaptures {
         commandId,
         input.rosterCommandId,
         roster,
-        { ...context, mcpRecipeReferences, sourceReferences: intent.recipeSources ?? [],
+        { ...context, templates, mcpRecipeReferences, sourceReferences: intent.recipeSources ?? [],
           ...(this.options.sources ? { sources: this.options.sources } : {}) }
       );
     };
@@ -388,7 +406,7 @@ export class RuntimeTeamCaptures {
           commandId,
           input.rosterCommandId,
           roster,
-          { worktrees, deferMcp: true, sourceReferences: intent.recipeSources ?? [],
+          { worktrees, deferMcp: true, templates, sourceReferences: intent.recipeSources ?? [],
             ...(this.options.sources ? { sources: this.options.sources } : {}) }
         );
         team.owner.withLaunchAuthority(operator, 'control', () => {
@@ -435,7 +453,7 @@ export class RuntimeTeamCaptures {
         ? runtimeCaptureSourceSchema.parse(original.definition.capture)
         : await finalizeSource();
     }
-    const compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources);
+    const compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources, templates);
     assertCurrent();
     const registration: TeamRuntimeCapture = {
       commandId,
@@ -472,73 +490,52 @@ export class RuntimeTeamCaptures {
   }
 
   private record(store: TeamOwnerStore, launchId: string): TeamLaunchRecord | undefined {
-    const path = `launches/${runtimeDigest(launchId)}.json`;
-    let stat;
+    return readRuntimeCaptureRecord(store, launchId);
+  }
+  private assertRecordScope(team: HostedTeam, record: TeamLaunchRecord | undefined): void {
+    assertRuntimeCaptureRecordScope(team, record);
+  }
+  private preparedTemplates(restoring: boolean) {
     try {
-      stat = lstatSync(join(store.directory, path));
+      const templates = this.options.captureTemplates?.();
+      if (!templates && restoring) throw new RuntimeSourceUnavailable();
+      return templates;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      this.options.assertCurrent();
+      if (restoring && (error instanceof HostFingerprintIdentityUnavailable ||
+          error instanceof ManagementCommandError && error.code === 'held' ||
+          error instanceof RuntimeOwnerError && error.code === 'hold' ||
+          error instanceof TeamLaunchError && error.code === 'hold'))
+        throw new RuntimeSourceUnavailable();
       throw error;
     }
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024)
-      throw new TeamLaunchError('hold', 'capture-record');
-    const record = store.read<TeamLaunchRecord>(path);
-    if (
-      !record ||
-      record.schemaVersion !== 1 ||
-      !record.definition ||
-      record.definition.launchId !== launchId ||
-      record.fingerprint !== runtimeDigest(record.definition)
-    )
-      throw new TeamLaunchError('hold', 'capture-record');
-    validateLaunchRecord(liveRosterValidationRecord(record), record.fingerprint, record.definition.members.length);
-    validateNativeLaunchAdditions(record);
-    validateMemberSelectionChain(record);
-    return record;
   }
 
-  private assertRecordScope(team: HostedTeam, record: TeamLaunchRecord | undefined): void {
-    for (const member of record?.definition.members ?? []) {
-      if (!member.binding) continue;
-      const binding = normalizeBinding(member.binding);
-      if (binding.backendId !== team.definition.binding.backendId ||
-          binding.teamId !== team.definition.binding.teamId || binding.runId !== record!.definition.launchId ||
-          binding.memberId !== member.memberId)
-        throw new TeamLaunchError('hold', 'capture-binding');
-    }
+  private templateIdentity(team: HostedTeam, source: RuntimeCaptureSource,
+    readOriginal: () => RuntimeCaptureSource, restoring = false): RuntimeRecipeTemplateIdentity | undefined {
+    if (source.templateIdentity !== undefined) return this.preparedTemplates(restoring);
+    return RetainedRuntimeRecipeOriginal.capture({
+      teamId: team.definition.binding.teamId,
+      memberIds: source.members.map(member => member.memberId),
+      original: source, readOriginal,
+      assertCurrent: () => {
+        this.options.assertCurrent();
+        this.assertAvailable(team.definition.binding.teamId);
+      },
+    });
   }
 
   private source(team: HostedTeam, registration: TeamRuntimeCapture) {
-    const record = this.record(this.store(team), registration.launchId);
-    this.assertRecordScope(team, record);
-    if (
-      !record ||
-      (record.worktreePreparation &&
-        record.worktreePreparation.completedSourceDigest !==
-          runtimeDigest(record.definition.capture))
-    )
-      throw new TeamLaunchError('hold', 'capture-record');
-    const source = runtimeCaptureSourceSchema.parse(record.definition.capture);
-    if (
-      source.commandId !== registration.commandId ||
-      source.configurationRevision !== registration.configurationRevision
-    )
-      throw new TeamLaunchError('hold', 'capture-source');
-    const expected = runtimeCaptureRegistration(team, source);
-    if (expected.launchId !== registration.launchId ||
-        runtimeDigest(expected.members) !== runtimeDigest(registration.members))
-      throw new TeamLaunchError('hold', 'capture-binding');
-    validateRuntimeCaptureMcpArtifacts(this.options.profile, team, source);
-    return source;
+    return readRetainedRuntimeCaptureSource(this.options.profile, team, registration);
   }
-
   private restoreCapture(
     team: HostedTeam,
     registration: TeamRuntimeCapture,
     activate: boolean
   ): void {
-    const source = this.source(team, registration),
-      compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources);
+    const source = this.source(team, registration);
+    const templates = this.templateIdentity(team, source, () => this.source(team, registration));
+    const compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources, templates);
     if (
       compiled.registration.launchId !== registration.launchId ||
       runtimeDigest(compiled.registration.members) !== runtimeDigest(registration.members)

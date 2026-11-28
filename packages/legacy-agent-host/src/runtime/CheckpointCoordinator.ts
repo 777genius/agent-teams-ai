@@ -1,5 +1,7 @@
 import type { OpenConfig } from '@agent-teams/provider-session-contracts';
 import { RuntimeOwnerError } from './contracts.js';
+import { captureRuntimeOpenOriginal } from './RuntimeOpenPreparation.js';
+import type { RuntimeOpenOriginal } from './RuntimeOpenPreparation.js';
 import {
   checkpointFingerprint,
   checkpointJson,
@@ -225,10 +227,14 @@ export class CheckpointCoordinator {
     });
   }
 
-  prepareRestore(request: RestoreSessionRequest): {
+  prepareRestore(request: RestoreSessionRequest, preparation?: {
+    readOnly?: boolean;
+    assertOriginal?(tx: RuntimeTransaction): void;
+  }): {
     record: RuntimeSessionRecord;
     config: OpenConfig;
     allocate: boolean;
+    original?: RuntimeOpenOriginal;
   } {
     if (!this.options.storage) throw new RuntimeOwnerError('hold');
     const binding = normalizeBinding(request.binding),
@@ -240,6 +246,7 @@ export class CheckpointCoordinator {
     return this.options.store.fenced(binding, (tx) => {
       this.authorize(binding, 'admit');
       this.authorize(sourceBinding, 'read');
+      preparation?.assertOriginal?.(tx);
       const prior = tx.get();
       if (prior?.openFingerprint) {
         if (
@@ -263,6 +270,12 @@ export class CheckpointCoordinator {
       record.phase = 'opening';
       record.custody = 'unknown';
       record.restoredFrom = { reference: request.reference, sourceBinding };
+      if (preparation?.readOnly) {
+        const { digest, ...body } = payload;
+        if (payload.reference !== request.reference || checkpointPayloadDigest(body) !== digest)
+          throw new RuntimeOwnerError('hold');
+        return { record, config, allocate: true, original: captureRuntimeOpenOriginal(tx, payload) };
+      }
       tx.put(record, 'growth'); // The original selected opening intent precedes factory/native effects.
       return { record, config, allocate: true };
     });

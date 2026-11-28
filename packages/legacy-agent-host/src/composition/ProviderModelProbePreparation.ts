@@ -1,7 +1,7 @@
 import { ManagementCommandError } from '../management/commandRecords.js';
 import type { LocalModelReadinessOrigin } from '../management/commandRecords.js';
 import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
-import type { ModelProbeInput, NativeModelProbe, NativeModelProbePurpose } from '../management/ModelProbeOwner.js';
+import type { ModelProbeInput, ModelProbePreparation, NativeModelProbe, NativeModelProbePurpose } from '../management/ModelProbeOwner.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
 import type { RegisteredProcessRootSource } from '../process/registeredProcessContracts.js';
 import type { OpenCodeManagementHost } from '../adapters/providers/OpenCodeManagementHost.js';
@@ -15,8 +15,12 @@ import { createOpenCodeLocalModelReadiness } from '../adapters/providers/OpenCod
 import type { NativeReadinessCoordination } from '../adapters/providers/OpenCodeLocalModelReadiness.js';
 import { closeCoordinationByDeadline } from '../adapters/providers/OpenCodeCoordinationEndpoint.js';
 import type { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
+import { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
+import { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { prepareOpenCodeProbeAccount } from './openCodeProbeAccount.js';
 
-interface ProviderModelProbePreparationPorts {
+export interface ProviderModelProbePreparationPorts {
   processCustody: RegisteredProcessRootSource | undefined;
   assertCurrent(): void;
   captureTargetCurrent(current: () => boolean): () => boolean;
@@ -29,28 +33,86 @@ interface ProviderModelProbePreparationPorts {
   endReplacement(): void;
 }
 
+type PreparedProbeAccount = Readonly<{
+  target: PreparedManagementTarget;
+  account: PreparedOpenCodeAccount;
+}>;
+
+/** Known account material is prepared before the original owner attaches or durably admits work. */
+export async function prepareOpenCodeModelProbeAdmission(
+  profile: OpenCodeManagementProfile,
+  input: ModelProbeInput,
+  target: PreparedManagementTarget,
+  ports: ProviderModelProbePreparationPorts,
+  assertOperationOriginal: () => void,
+  purpose?: NativeModelProbePurpose,
+  origin?: LocalModelReadinessOrigin
+): Promise<Readonly<{ account: PreparedOpenCodeAccount | undefined; prepare: ModelProbePreparation }>> {
+  const original = structuredClone({ input, purpose, origin });
+  const current = () => {
+    try { ports.assertCurrent(); target.assertMatches(profile); return true; }
+    catch { return false; }
+  };
+  const check = () => {
+    assertOperationOriginal();
+    if (!current() || !managementValuesEqual({ input, purpose, origin }, original))
+      throw new ManagementCommandError('held');
+  };
+  check();
+  const account = await prepareOpenCodeProbeAccount({
+    profile, input, inputMode: 'probe', target, isCurrent: current,
+    assertOperationOriginal: check, ...(origin ? { capturedOrigin: origin } : {}),
+  });
+  check();
+  let consumed = false;
+  const prepare: ModelProbePreparation = (next, ownerCurrent, nextPurpose, nextOrigin) => {
+    if (consumed || !target.observeCurrent(profile, () => {
+      if (!current() || !ownerCurrent() ||
+          !managementValuesEqual({ input: next, purpose: nextPurpose, origin: nextOrigin }, original)) return false;
+      account.assertCurrent();
+      return true;
+    })) throw new ManagementCommandError('held');
+    consumed = true;
+    return prepareOpenCodeModelProbe(profile, next, ownerCurrent, ports,
+      nextPurpose, undefined, nextOrigin, { target, account });
+  };
+  check();
+  return Object.freeze({ account: account.hasAccount() ? account : undefined, prepare });
+}
+
 /** Preparation only. The Coordinator retains the admitted process selection, queue and cache. */
 export function prepareOpenCodeModelProbe(profile: OpenCodeManagementProfile, input: ModelProbeInput,
   isCurrent: () => boolean, ports: ProviderModelProbePreparationPorts,
   purpose?: NativeModelProbePurpose,
   observeProvider?: (provider: unknown, fileProof?: AcceptedOpenCodeV2FileKey) => boolean,
-  origin?: LocalModelReadinessOrigin): NativeModelProbe {
+  origin?: LocalModelReadinessOrigin,
+  prepared?: PreparedProbeAccount): NativeModelProbe {
+  if (!prepared || !(prepared.target instanceof PreparedManagementTarget) ||
+      !(prepared.account instanceof PreparedOpenCodeAccount)) throw new ManagementCommandError('held');
+  const { target, account } = prepared;
+  if (!target.observeCurrent(profile, () => {
+    if (!isCurrent()) return false;
+    account.assertTarget(target);
+    return true;
+  })) throw new ManagementCommandError('held');
   if (purpose === nativeLocalReadinessPurpose) {
     const model = input.modelId.startsWith(input.providerId + '/') ? input.modelId : input.providerId + '/' + input.modelId;
     const limits = profile.nativeGeneration === 'v2' ? undefined
       : input.limits ?? selectedOpenCodeManagedLimits(profile.managedPreferences, model);
     const selected = { ...input, ...(limits ? { limits } : {}) };
     return createOpenCodeLocalModelReadiness(profile, selected, isCurrent, {
-      ordinary: (observe, current) => prepareOpenCodeModelProbe(profile, selected, current, ports, undefined, observe),
+      ordinary: (observe, current) => prepareOpenCodeModelProbe(profile, selected, current, ports, undefined, observe, undefined, prepared),
       coordination: (provider, key, current) => profile.nativeGeneration === 'v2'
         ? createOpenCodeV2ModelProbe(profile, selected, current, {
+          target: prepared.target, account: prepared.account,
           ...(ports.processCustody ? { processCustody: ports.processCustody } : {}),
           coordination: true, readiness: { expectedProvider: provider } })
         : prepareCoordination(profile, selected, current, ports, { provider, ...(key === undefined ? {} : { key }) }),
-    }, origin);
+    }, origin, prepared);
   }
   if (profile.nativeGeneration === 'v2') {
-    return createOpenCodeV2ModelProbe(profile, input, ports.captureTargetCurrent(isCurrent), { ...(ports.processCustody ? { processCustody: ports.processCustody } : {}),
+    return createOpenCodeV2ModelProbe(profile, input, ports.captureTargetCurrent(isCurrent), {
+      target: prepared.target, account: prepared.account, ...(ports.processCustody ? { processCustody: ports.processCustody } : {}),
       ...(purpose ? { coordination: true } : {}), ...(observeProvider ? { readiness: { observeProvider } } : {}) });
   }
   const timeoutMs = profile.modelProbeTimeoutMs ?? 90000;

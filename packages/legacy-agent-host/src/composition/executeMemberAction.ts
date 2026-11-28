@@ -15,8 +15,9 @@ import { attachMemberModelReadiness, captureActionModelReadiness,
   assertPreparedMemberModelReadiness, installMemberModelReadinessFileKey,
   settleMemberModelReadinessFileHandoff } from './prepareTeamModelReadiness.js';
 import type { LocalModelReadinessAction, PreparedModelReadinessReference } from './prepareTeamModelReadiness.js';
-import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
-import { teamModelProbeProfile } from './teamLaunchModelProbe.js';
+import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
+import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
+import { teamModelProbeMechanism } from './teamLaunchModelProbe.js';
 import { captureInitialRuntimeRestart } from './initialRuntimeModelAdmission.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 
@@ -68,7 +69,7 @@ export function executeMemberAction(
     entry: MemberEntry;
     launch: Launch;
     runtime: RuntimeOwner;
-    modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget' | 'admitTeamProbeProfile'>;
+    modelReadiness?: TeamProbeManagement & ReadinessManagement;
     captureProcessOrigin?(entry: MemberEntry): RuntimeSourceProcessOrigin | undefined;
     principalId: string;
     assertWriter(): void;
@@ -190,35 +191,39 @@ export function executeMemberAction(
   let prepared: ReturnType<typeof captureActionModelReadiness> | undefined;
   let prepareNativeSource: (() => Promise<void>) | undefined;
   let nativeSourcePrepared = false;
-  let initialRestart: ReturnType<typeof captureInitialRuntimeRestart>;
+  let initialRestart: Awaited<ReturnType<typeof captureInitialRuntimeRestart>>;
   let reference: PreparedModelReadinessReference | undefined;
   if (entry.profile.provider === 'opencode' && input.action === 'restart') {
     if (profile.provider !== 'opencode') throw new RuntimeOwnerError('hold');
-    if (options.admission && authorized) initialRestart = captureInitialRuntimeRestart({
-      launch, entry, input, actorDigest, profile, binding, assertCurrent: current, authorized });
-    if (!initialRestart) {
+    const capture = (management: TeamProbeManagement & ReadinessManagement,
+      nativeSource?: Awaited<ReturnType<typeof captureNativeRestartReadiness>>) =>
+      captureActionModelReadiness({ management, launch,
+      targets: [{ entry, profile, binding }], commandId, payload: readinessPayload, actorDigest, admittedAt,
+      ...(options.captureProcessOrigin ? { captureProcessOrigin: options.captureProcessOrigin } : {}),
+      ...(readiness ? { readiness } : {}), ...(nativeSource ? { nativeSource } : {}),
+      ...(authorized ? { authorized } : {}), assertCurrent: current,
+    });
+    if (options.admission) {
+      const cutoff = admittedAt + (teamModelProbeMechanism(profile).modelProbeTimeoutMs ?? 90000);
+      prepareNativeSource = async () => {
+        if (nativeSourcePrepared) return;
+        current();
+        if (authorized) initialRestart = await captureInitialRuntimeRestart({
+          launch, entry, input, actorDigest, profile, binding, assertCurrent: current, authorized });
+        current();
+        if (initialRestart) { nativeSourcePrepared = true; return; }
+        if (!options.modelReadiness) throw new RuntimeOwnerError('hold');
+        const management = options.modelReadiness;
+        if (Date.now() >= cutoff) throw new RuntimeOwnerError('hold');
+        const nativeSource = await captureNativeRestartReadiness({ management, launch, entry, isCurrent, cutoff });
+        current();
+        if (Date.now() >= cutoff) throw new RuntimeOwnerError('hold');
+        prepared = capture(management, nativeSource);
+        nativeSourcePrepared = true;
+      };
+    } else {
       if (!options.modelReadiness) throw new RuntimeOwnerError('hold');
-      const management = options.modelReadiness;
-      const capture = (nativeSource?: Awaited<ReturnType<typeof captureNativeRestartReadiness>>) =>
-        captureActionModelReadiness({ management, launch,
-        targets: [{ entry, profile, binding }], commandId, payload: readinessPayload, actorDigest, admittedAt,
-        ...(options.captureProcessOrigin ? { captureProcessOrigin: options.captureProcessOrigin } : {}),
-        ...(readiness ? { readiness } : {}), ...(nativeSource ? { nativeSource } : {}),
-        ...(authorized ? { authorized } : {}), assertCurrent: current,
-      });
-      if (options.admission) {
-        const cutoff = admittedAt + (teamModelProbeProfile(profile).modelProbeTimeoutMs ?? 90000);
-        prepareNativeSource = async () => {
-          if (nativeSourcePrepared) return;
-          current();
-          if (Date.now() >= cutoff) throw new RuntimeOwnerError('hold');
-          const nativeSource = await captureNativeRestartReadiness({ management, launch, entry, isCurrent, cutoff });
-          current();
-          if (Date.now() >= cutoff) throw new RuntimeOwnerError('hold');
-          prepared = capture(nativeSource);
-          nativeSourcePrepared = true;
-        };
-      } else prepared = capture();
+      prepared = capture(options.modelReadiness);
     }
   } else if (entry.profile.provider === 'opencode') launch.retireModelReadiness(input.memberId);
   const cancelOriginalPreparation = async () => {
@@ -260,6 +265,7 @@ export function executeMemberAction(
       if (prepareNativeSource && !nativeSourcePrepared) await prepareNativeSource();
     },
     ...(prepared || prepareNativeSource ? { async prepareSelected() {
+      if (initialRestart) return;
       if (!prepared) throw new RuntimeOwnerError('hold');
       reference = (await prepared.prepare()).get(input.memberId);
       if (!reference) throw new RuntimeOwnerError('hold');

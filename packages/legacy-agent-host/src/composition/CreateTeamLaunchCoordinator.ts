@@ -1,15 +1,18 @@
 import { runtimeDigest } from '../runtime/identity.js';
-import { modelReadinessMechanismDigest, localModelReadinessCaptureSchema } from '../team-launch/launchReadiness.js';
+import { localModelReadinessCaptureSchema } from '../team-launch/launchReadiness.js';
 import type { LocalModelReadinessCapture } from '../team-launch/launchReadiness.js';
 import type { CreationModelReadinessTransfer } from './prepareTeamModelReadiness.js';
 import { digest, effectId } from '../team/identity.js';
 import { teamRosterRevision } from '../team/rosterSchema.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { captureReadinessPreparation, originalReadinessSubset } from '../adapters/providers/OpenCodeReadinessOrigin.js';
-import type { LocalModelReadinessPreparation } from '../management/commandRecords.js';
-import { ManagementCommandError } from '../management/commandRecords.js';
-import { captureCreateTeamDraft } from './captureCreateTeamDraft.js';
-import { captureTeamProbePreparation } from './captureTeamProbePreparation.js';
+import type { LocalModelReadinessPreparation, StoredModelProbe } from '../management/commandRecords.js';
+import { ManagementCommandError, localModelReadinessPreparationSchema } from '../management/commandRecords.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
+import { captureCreateTeamDraft, captureLegacyCreateTeamProbeIdentity, captureRetainedCreateTeamDraft } from './captureCreateTeamDraft.js';
+import type { CapturedCreateTeamDraft } from './captureCreateTeamDraft.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
@@ -39,6 +42,8 @@ export class CreateTeamLaunchCoordinator {
     private readonly options: {
       profile: TeamHostProfile;
       sources?: RuntimeRecipeSources;
+      captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
+      initializeSources?(): Promise<void>;
       registry: Pick<TeamRegistry, 'create' | 'lookup'> & Partial<Pick<TeamRegistry, 'list'>>;
       projects?: HostTeamProjectContexts;
       runtime: Pick<RuntimeTeamCoordinator, 'executeLaunch' | 'readLaunchAdmission'> &
@@ -49,13 +54,19 @@ export class CreateTeamLaunchCoordinator {
     }
   ) {}
 
-  private captureDraft(raw: unknown, validateWorkspace = true) {
+  private input(raw: unknown) {
     this.options.assertCurrent();
-    return captureCreateTeamDraft(
-      this.options.profile,
-      raw,
-      validateWorkspace,
-      this.options.sources
+    const input = createTeamLaunchPreparationInputSchema.parse(raw);
+    if (!this.options.profile.creation?.contextIds.includes(input.draft.contextId))
+      throw new TeamLaunchError('forbidden', 'creation-context');
+    return input;
+  }
+
+  private original(input: ReturnType<typeof createTeamLaunchPreparationInputSchema.parse>, memberName: string) {
+    return this.options.management.probes.readPreparationContextual(
+      this.probeCommand(input.preparationId, memberName), this.probeContext(input, memberName),
+      (original, readOriginal) => captureLegacyCreateTeamProbeIdentity(
+        this.options.profile, input, memberName, this.options.assertCurrent, original, readOriginal)
     );
   }
 
@@ -65,109 +76,226 @@ export class CreateTeamLaunchCoordinator {
     origin?: LocalModelReadinessPreparation
   ): Promise<CreateTeamLaunchPreparationSnapshot> {
     if (action === 'cancel') return this.cancelPreparation(raw);
-    const admittedAt = Date.now();
-    const captured = this.captureDraft(raw);
-    const { input, draftDigest } = captured;
-    const anchorCommandId = this.probeCommand(input.preparationId, captured.selections[0]!.memberName);
-    const original = this.options.management.probes.readPreparation(anchorCommandId);
-    const prepared = action === 'start' && origin ? captureReadinessPreparation(origin, {
-      kind: 'create', owner: this.options.profile.owner, contextId: input.draft.contextId,
-      commandId: input.preparationId, selection: input, anchorCommandId, original, admittedAt,
-      workspaces: captured.selections.filter(row => row.selection.profile.provider === 'opencode')
-        .map(row => row.selection.profile.cwd),
-      targets: captured.selections.filter(row => row.selection.profile.provider === 'opencode')
-        .map(row => ({ workspace: row.selection.profile.cwd, providerId: row.selection.providerId })),
-    }) : undefined;
-    const groups = new Map<string, ProviderModelProbeSnapshot | null>();
-    let advanced = false;
-    const probes: CreateTeamLaunchPreparationSnapshot['probes'] = [];
-    for (const row of captured.selections) {
-      const first = captured.selections.find((candidate) => candidate.key === row.key)!;
-      // Excluding the draft digest binds a reused preparation ID to its first original context.
-      const commandId = this.probeCommand(input.preparationId, first.memberName);
-      const { profile, providerId, model, effort, context } = row.selection;
-      this.options.management.admitTeamProbeProfile(profile);
-      const identity = {
-        commandId,
-        profileId: profile.profileId,
-        configRevision: profile.configRevision,
+    return (await this.prepareModels(action, raw, origin)).snapshot;
+  }
+
+  private async prepareModels(
+    action: 'start' | 'read', raw: unknown, origin?: LocalModelReadinessPreparation,
+    assertSubmissionCurrent: () => void = () => {}
+  ): Promise<{ snapshot: CreateTeamLaunchPreparationSnapshot; captured: CapturedCreateTeamDraft;
+    contexts: ReadonlyMap<string, string>; assertOriginal(): void }> {
+    const admittedAt = Date.now(), input = this.input(raw), owner = this.options.management.probes;
+    const actor = structuredClone({ owner: this.options.profile.owner, principalId: this.options.profile.principalId });
+    const readiness = action === 'start' && origin ? localModelReadinessPreparationSchema.parse(origin) : undefined;
+    const anchorCommandId = this.probeCommand(input.preparationId, 'team-lead');
+    const anchorContext = this.probeContext(input, 'team-lead');
+    const originalAnchor = this.original(input, 'team-lead');
+    const checkInput = () => {
+      this.options.assertCurrent();
+      if (!this.options.profile.creation?.contextIds.includes(input.draft.contextId) ||
+          !managementValuesEqual(input, createTeamLaunchPreparationInputSchema.parse(raw)) ||
+          !managementValuesEqual(actor, { owner: this.options.profile.owner, principalId: this.options.profile.principalId }) ||
+          readiness && !managementValuesEqual(readiness.origin, origin?.origin))
+        throw new TeamLaunchError('conflict', 'creation-source-changed');
+    };
+    const execute = async (ownedCurrent: () => boolean, bindAnchor: (context: string) => void) => {
+      let cutoff = readiness
+        ? originalAnchor?.localModelReadinessPreparation?.expiresAt ?? admittedAt + readiness.remainingMs
+        : Infinity;
+      const assertPreparation = () => {
+        checkInput();
+        assertSubmissionCurrent();
+        if (!ownedCurrent() || Date.now() >= cutoff)
+          throw new TeamLaunchError('hold', 'creation-readiness-expired');
       };
-      const expected = this.probeContext(input, first.memberName);
-      const originalInput = {
-        ...identity,
-        providerId,
-        modelId: model,
-        context: expected,
-        ...(effort === undefined ? {} : { effort }),
-        ...(context === undefined ? {} : { modelContext: context }),
+      const anchorUnchanged = () => {
+        assertPreparation();
+        if (!managementValuesEqual(originalAnchor, this.original(input, 'team-lead')))
+          throw new TeamLaunchError('conflict', 'creation-original-changed');
       };
-      const current = () => {
-        try {
-          return this.captureDraft(raw).draftDigest === draftDigest;
-        } catch {
-          return false;
+      assertPreparation();
+      bindAnchor(originalAnchor?.context ?? anchorContext);
+      let legacy: CapturedCreateTeamDraft | undefined;
+      if (originalAnchor && originalAnchor.selectionFingerprintKdf === undefined)
+        legacy = captureRetainedCreateTeamDraft(
+          this.options.profile, input, originalAnchor, checkInput, anchorUnchanged,
+          () => owner.readPreparationContextual(anchorCommandId,
+            originalAnchor.preparationContext ?? originalAnchor.context ?? anchorContext), true, this.options.sources
+        );
+      // Historical rows remain qualified with their original recipes. Only an absent group needs a fresh proof.
+      let needsProtected = !legacy;
+      if (legacy) {
+        const seen = new Set<string>();
+        let precedingReady = true;
+        for (const row of legacy.selections) {
+          if (seen.has(row.key)) continue;
+          seen.add(row.key);
+          const saved = this.original(input, row.memberName);
+          if (saved?.selectionFingerprintKdf !== undefined || !saved && action === 'start' && precedingReady)
+            needsProtected = true;
+          precedingReady = precedingReady && !!saved && saved.phase === 'completed' && saved.ok &&
+            !saved.readinessRetired && Date.now() < saved.expiresAt;
         }
-      };
-      let saved = groups.get(row.key);
-      if (saved === undefined) {
-        saved = this.options.management.probes.read(identity);
-        if (
-          saved &&
-          ((saved.context !== expected &&
-            saved.context !== this.legacyProbeContext(input, first.memberName)) ||
-            saved.modelId !== model ||
-            saved.effort !== effort ||
-            saved.modelContext !== context)
-        )
-          throw new TeamLaunchError('conflict', 'creation-probe-selection');
-        if (saved?.context) originalInput.context = saved.context;
-        // Existing start replay validates the original target inode/account selection.
-        // No await separates read and this same-ID replay under the single profile writer;
-        // a query can never take the absent-intent allocation branch here.
-        if (saved) saved = this.options.management.probes.startPrepared(originalInput, current,
-          undefined, undefined, captureTeamProbePreparation(this.options.management, profile, row.processOrigin));
-        if (action === 'start' && !advanced && !saved) {
-          // Earlier probes must be green before the next shared account fence can be admitted.
-          if (probes.every((probe) => probe.ok)) {
-            if (original.anchor && !prepared) throw new TeamLaunchError('hold', 'creation-origin-required');
-            const origin = prepared && profile.provider === 'opencode'
+      }
+      let captured = legacy!;
+      if (needsProtected) {
+        assertPreparation();
+        if (this.options.initializeSources) await this.options.initializeSources();
+        anchorUnchanged();
+        captured = await captureCreateTeamDraft(this.options.profile, input,
+          this.options.management.captureFingerprintIdentity(), checkInput, true,
+          this.options.sources, assertPreparation, this.options.captureTemplates);
+      }
+      assertPreparation();
+      if (legacy) {
+        legacy.assertCurrent();
+        if (!managementValuesEqual(legacy.sourceSelections, captured.sourceSelections) ||
+            !managementValuesEqual(legacy.selections.map(row => ({ memberName: row.memberName, recipe: row.recipe })),
+              captured.selections.map(row => ({ memberName: row.memberName, recipe: row.recipe }))))
+          throw new TeamLaunchError('conflict', 'creation-source-changed');
+        const retainedScope = legacy.selections.map(row => this.original(input, row.memberName))
+          .filter((value): value is Readonly<StoredModelProbe> =>
+            !!value && value.selectionFingerprintKdf === undefined && value.readinessScope?.kind === 'create');
+        if (retainedScope.some(value => value.readinessScope!.sourceRevision !== legacy!.draftDigest))
+          throw new TeamLaunchError('conflict', 'creation-source-changed');
+        // This is the exact already-retained locator, never a newly minted weak credential identity.
+        if (retainedScope.length) captured = { ...captured, draftDigest: legacy.draftDigest };
+      }
+      const { draftDigest } = captured;
+      const originalPreparation = owner.readPreparation(anchorCommandId);
+      const prepared = readiness ? captureReadinessPreparation(readiness, {
+        kind: 'create', owner: actor.owner, contextId: input.draft.contextId,
+        commandId: input.preparationId, selection: input, anchorCommandId, original: originalPreparation, admittedAt,
+        workspaces: captured.selections.filter(row => row.selection.profile.provider === 'opencode')
+          .map(row => row.selection.profile.cwd),
+        targets: captured.selections.filter(row => row.selection.profile.provider === 'opencode')
+          .map(row => ({ workspace: row.selection.profile.cwd, providerId: row.selection.providerId })),
+      }) : undefined;
+      if (prepared) cutoff = Math.min(cutoff, prepared.anchor.expiresAt);
+      assertPreparation();
+      const groups = new Map<string, ProviderModelProbeSnapshot | null>();
+      const contexts = new Map<string, string>();
+      const originalChecks: (() => void)[] = [];
+      const probes: CreateTeamLaunchPreparationSnapshot['probes'] = [];
+      let advanced = false;
+      for (const row of captured.selections) {
+        const first = captured.selections.find(candidate => candidate.key === row.key)!;
+        const commandId = this.probeCommand(input.preparationId, first.memberName);
+        const expected = this.probeContext(input, first.memberName);
+        let saved = groups.get(row.key);
+        if (saved === undefined) {
+          const original = this.original(input, first.memberName);
+          const historical = original?.selectionFingerprintKdf === undefined && original !== null;
+          const selected = historical
+            ? legacy?.selections.find(value => value.memberName === first.memberName)
+            : first;
+          if (!selected) throw new TeamLaunchError('conflict', 'creation-probe-selection');
+          const { profile, providerId, model, effort, context } = selected.selection;
+          const originalInput = {
+            commandId, profileId: profile.profileId, configRevision: profile.configRevision,
+            providerId, modelId: model, context: original?.context ?? expected,
+            ...(effort === undefined ? {} : { effort }),
+            ...(context === undefined ? {} : { modelContext: context }),
+          };
+          contexts.set(row.key, originalInput.context);
+          const sourceCurrent = () => {
+            try { checkInput(); captured.assertCurrent(); return true; } catch { return false; }
+          };
+          const assertOriginal = () => {
+            assertPreparation();
+            if (!sourceCurrent() || !managementValuesEqual(original, this.original(input, first.memberName)))
+              throw new TeamLaunchError('conflict', 'creation-original-changed');
+          };
+          if (original) {
+            if (original.profileId !== profile.profileId || original.configRevision !== profile.configRevision ||
+                original.providerId !== providerId || original.modelId !== model ||
+                original.effort !== effort || original.modelContext !== context)
+              throw new TeamLaunchError('conflict', 'creation-probe-selection');
+            assertOriginal();
+            if (historical) this.options.management.admitTeamProbeProfile(profile);
+            else await this.options.management.prepareProfileTarget(profile, assertOriginal);
+            assertOriginal();
+            // A full original read brackets the await. The fallback cannot allocate if the row disappears.
+            const replay = () => {
+              assertOriginal();
+              return owner.startPrepared(originalInput, () => {
+                try { assertOriginal(); return true; } catch { return false; }
+              }, undefined, undefined, () => { throw new TeamLaunchError('hold', 'creation-original-missing'); });
+            };
+            saved = replay();
+            originalChecks.push(() => { replay(); });
+          } else saved = null;
+          if (action === 'start' && !advanced && !saved && probes.every(probe => probe.ok)) {
+            if (!needsProtected) throw new TeamLaunchError('hold', 'creation-protected-profile');
+            if (originalPreparation.anchor && !prepared)
+              throw new TeamLaunchError('hold', 'creation-origin-required');
+            const nativeOrigin = prepared && profile.provider === 'opencode'
               ? originalReadinessSubset(prepared.origin, profile.cwd, providerId) : undefined;
-            const scope = profile.provider === 'opencode' ? {
-              schemaVersion: 1 as const, kind: 'create' as const,
-              actionDigest: runtimeDigest({ preparationId: input.preparationId, draftDigest }),
-              selectionDigest: runtimeDigest(input), sourceRevision: draftDigest,
-              rosterRevision: runtimeDigest(input.draft), mechanismDigest: modelReadinessMechanismDigest(profile),
-              workspace: profile.cwd,
-              cutoff: prepared?.anchor.expiresAt ?? admittedAt + (profile.modelProbeTimeoutMs ?? 90000),
-              destinationKeys: captured.selections.filter(candidate => candidate.key === row.key)
-                .map(candidate => runtimeDigest(candidate.memberName)),
-            } : undefined;
-            saved = this.options.management.probes.startPrepared(originalInput, current,
-              prepared ? { anchor: prepared.anchor, ...(origin ? { origin } : {}) } : undefined, scope,
-              captureTeamProbePreparation(this.options.management, profile, row.processOrigin));
+            const admit = async (groupCurrent: () => boolean, bindContext: (context: string) => void) => {
+              const assertGroup = () => {
+                assertOriginal();
+                if (!groupCurrent()) throw new TeamLaunchError('hold', 'creation-original-changed');
+              };
+              assertGroup();
+              bindContext(expected);
+              const bundle = await this.options.management.prepareTeamProbeAdmission(
+                profile, originalInput, assertGroup, first.processOrigin,
+                nativeOrigin ? nativeLocalReadinessPurpose : undefined, nativeOrigin
+              );
+              assertGroup();
+              const scope = profile.provider === 'opencode' ? {
+                schemaVersion: 1 as const, kind: 'create' as const,
+                actionDigest: runtimeDigest({ preparationId: input.preparationId, draftDigest }),
+                selectionDigest: runtimeDigest(input), sourceRevision: draftDigest,
+                rosterRevision: runtimeDigest(input.draft),
+                mechanismDigest: this.options.management.readinessMechanismDigest(profile.profileId, profile.configRevision),
+                workspace: profile.cwd,
+                cutoff: prepared?.anchor.expiresAt ?? admittedAt + (profile.modelProbeTimeoutMs ?? 90000),
+                destinationKeys: captured.selections.filter(candidate => candidate.key === row.key)
+                  .map(candidate => runtimeDigest(candidate.memberName)),
+                ...(bundle.account?.hasAccount() ? { accountDigest: bundle.account.digest } : {}),
+              } : undefined;
+              // The native lifetime retains its own claimed group, not the outer preparation-only anchor.
+              return owner.startPrepared(originalInput, () => groupCurrent() && sourceCurrent(),
+                prepared ? { anchor: prepared.anchor, ...(nativeOrigin ? { origin: nativeOrigin } : {}) } : undefined,
+                scope, bundle.prepare);
+            };
+            saved = commandId === anchorCommandId
+              ? await admit(ownedCurrent, bindAnchor)
+              : await owner.prepareContextual(commandId, expected, {
+                  operation: 'create-model-group', input, profile, processOrigin: first.processOrigin,
+                  ...(readiness ? { origin: readiness.origin } : {}),
+                }, admit, this.options.profile.owner);
             advanced = true;
           }
+          groups.set(row.key, saved);
         }
-        groups.set(row.key, saved);
+        const { model, effort, context } = row.selection;
+        probes.push({ memberName: row.memberName, commandId, model,
+          ...(effort === undefined ? {} : { effort }), ...(context === undefined ? {} : { context }),
+          phase: saved?.phase ?? 'not-started',
+          ok: !!saved?.ok && saved.phase === 'completed' && Date.now() < saved.expiresAt,
+          expiresAt: saved?.expiresAt ?? 0 });
       }
-      probes.push({
-        memberName: row.memberName,
-        commandId,
-        model,
-        ...(effort === undefined ? {} : { effort }),
-        ...(context === undefined ? {} : { context }),
-        phase: saved?.phase ?? 'not-started',
-        ok: !!saved?.ok && saved.phase === 'completed' && Date.now() < saved.expiresAt,
-        expiresAt: saved?.expiresAt ?? 0,
-      });
-    }
-    this.options.assertCurrent();
-    return {
-      preparationId: input.preparationId,
-      draftDigest,
-      ready: probes.every((probe) => probe.ok),
-      probes,
+      assertPreparation();
+      captured.assertCurrent();
+      return { snapshot: { preparationId: input.preparationId, draftDigest,
+        ready: probes.every(probe => probe.ok), probes }, captured, contexts,
+        assertOriginal() { assertPreparation(); captured.assertCurrent(); for (const check of originalChecks) check(); } };
     };
+    if (action === 'read') return execute(() => {
+      try {
+        return managementValuesEqual(originalAnchor, this.original(input, 'team-lead'));
+      } catch { return false; }
+    }, context => {
+      if (originalAnchor && originalAnchor.context !== context)
+        throw new TeamLaunchError('conflict', 'creation-probe-selection');
+    });
+    return owner.prepareContextual(anchorCommandId, anchorContext, {
+      operation: 'create-model-preparation', input, actor,
+      templates: structuredClone(this.options.profile.runtime?.providerTemplates ?? []),
+      ...(readiness ? { origin: readiness.origin } : {}),
+    }, execute, this.options.profile.owner);
   }
 
   private probeCommand(preparationId: string, memberName: string): string {
@@ -193,68 +321,49 @@ export class CreateTeamLaunchCoordinator {
     });
   }
 
-  private legacyProbeContext(
-    input: ReturnType<typeof createTeamLaunchPreparationInputSchema.parse>,
-    memberName: string
-  ): string {
-    const seed = captureCreateTeamDraft(this.options.profile, input, false);
-    const row = seed.selections.find((value) => value.memberName === memberName);
-    if (!row) throw new TeamLaunchError('conflict', 'creation-probe-selection');
-    return digest({
-      draftDigest: seed.draftDigest,
-      preparationId: input.preparationId,
-      selection: row.selection,
-    });
-  }
-
   private async cancelPreparation(raw: unknown): Promise<CreateTeamLaunchPreparationSnapshot> {
-    this.options.assertCurrent();
-    const input = createTeamLaunchPreparationInputSchema.parse(raw);
-    if (!this.options.profile.creation?.contextIds.includes(input.draft.contextId))
-      throw new TeamLaunchError('forbidden', 'creation-context');
+    const input = this.input(raw);
+    const actor = structuredClone({ owner: this.options.profile.owner, principalId: this.options.profile.principalId });
+    const current = () => {
+      this.options.assertCurrent();
+      if (!this.options.profile.creation?.contextIds.includes(input.draft.contextId) ||
+          !managementValuesEqual(input, createTeamLaunchPreparationInputSchema.parse(raw)) ||
+          !managementValuesEqual(actor, { owner: this.options.profile.owner, principalId: this.options.profile.principalId }))
+        throw new TeamLaunchError('conflict', 'creation-source-changed');
+    };
     const probes: CreateTeamLaunchPreparationSnapshot['probes'] = [];
-    const members = [
-      { name: 'team-lead', model: input.draft.savedSettings.model },
-      ...input.draft.members.map((member) => ({
-        name: member.name,
-        model: member.memberSettings.model,
-      })),
-    ];
+    const members = [{ name: 'team-lead', model: input.draft.savedSettings.model },
+      ...input.draft.members.map(member => ({ name: member.name, model: member.memberSettings.model }))];
+    let retainedDigest: string | undefined;
     for (const member of members) {
+      current();
       const commandId = this.probeCommand(input.preparationId, member.name);
-      let context = this.probeContext(input, member.name),
-        saved;
+      const context = this.probeContext(input, member.name);
+      // With no durable row this read still refuses a foreign pending context.
+      const original = this.original(input, member.name);
+      retainedDigest ??= original?.readinessScope?.sourceRevision;
+      let saved: ProviderModelProbeSnapshot | null;
       try {
-        saved = this.options.management.probes.readContextual(commandId, context);
+        saved = await this.options.management.probes.cancelContextual(commandId, context,
+          (savedOriginal, readOriginal) => captureLegacyCreateTeamProbeIdentity(
+            this.options.profile, input, member.name, current, savedOriginal, readOriginal));
       } catch (error) {
-        if (!(error instanceof ManagementCommandError) || error.code !== 'conflict') throw error;
-        context = this.legacyProbeContext(input, member.name);
-        saved = this.options.management.probes.readContextual(commandId, context);
+        current();
+        if (original || !(error instanceof ManagementCommandError) || error.code !== 'conflict' ||
+            this.original(input, member.name) !== null) throw error;
+        saved = null; // Same-context pending was retired; absence is still the existing not-started state.
       }
-      if (saved) saved = await this.options.management.probes.cancelContextual(commandId, context);
-      probes.push({
-        memberName: member.name,
-        commandId,
+      current();
+      probes.push({ memberName: member.name, commandId,
         model: saved?.modelId ?? member.model ?? '__provider_default__',
         ...(saved?.effort === undefined ? {} : { effort: saved.effort }),
         ...(saved?.modelContext === undefined ? {} : { context: saved.modelContext }),
-        phase: saved?.phase ?? 'not-started',
-        ok: false,
-        expiresAt: saved?.expiresAt ?? 0,
-      });
+        phase: saved?.phase ?? 'not-started', ok: false, expiresAt: saved?.expiresAt ?? 0 });
     }
-    this.options.assertCurrent();
-    return {
-      preparationId: input.preparationId,
-      draftDigest: digest({
-        owner: this.options.profile.owner,
-        principalId: this.options.profile.principalId,
-        draft: input.draft,
-        templates: this.options.profile.runtime?.providerTemplates ?? [],
-      }),
-      ready: false,
-      probes,
-    };
+    current();
+    return { preparationId: input.preparationId,
+      draftDigest: retainedDigest ?? this.probeContext(input, 'team-lead'),
+      ready: false, probes };
   }
 
   /** Read-only original admission, before considering renewal or a finite proof's expiry. */
@@ -374,18 +483,17 @@ export class CreateTeamLaunchCoordinator {
 
   private async submitNew(commandId: string, raw: unknown, captureCutoff?: number): Promise<CreateTeamLaunchSubmitResult> {
     const ids = this.children(commandId);
-    const selected = this.captureDraft(raw),
-      { input } = selected;
-    const prepared = await this.prepare('read', input);
+    const preparedModels = await this.prepareModels('read', raw, undefined, () => {
+      if (captureCutoff !== undefined && Date.now() >= captureCutoff)
+        throw new TeamLaunchError('hold', 'creation-readiness-expired');
+    });
+    const { captured: selected, snapshot: prepared, contexts } = preparedModels;
+    const { input } = selected;
     if (!prepared.ready) throw new TeamLaunchError('conflict', 'creation-probe-required');
     if (captureCutoff !== undefined && Date.now() >= captureCutoff)
       throw new TeamLaunchError('hold', 'creation-readiness-expired');
     this.options.assertCurrent();
-    if (
-      selected.draftDigest !== prepared.draftDigest ||
-      this.captureDraft(raw).draftDigest !== prepared.draftDigest
-    )
-      throw new TeamLaunchError('conflict', 'creation-source-changed');
+    preparedModels.assertOriginal();
     const creation = this.options.registry.create(commandId, input.draft);
     if (creation.phase !== 'published') throw new TeamLaunchError('hold', 'creation-pending');
     const team = this.options.team(creation.record.teamId);
@@ -425,7 +533,7 @@ export class CreateTeamLaunchCoordinator {
       probes: selected.selections.filter(row => row.selection.profile.provider === 'opencode').map(row => {
         const first = selected.selections.find(candidate => candidate.key === row.key)!;
         return { memberName: row.memberName, commandId: this.probeCommand(input.preparationId, first.memberName),
-          context: this.probeContext(input, first.memberName) };
+          context: contexts.get(row.key) ?? this.probeContext(input, first.memberName) };
       }),
     } : undefined;
     if (transfer && execution.proof) {

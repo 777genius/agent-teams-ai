@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
-import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import type { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
+import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
+import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
 import { AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
   openCodeV2SelectedSourceReference, selectedFilePaths } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
@@ -22,13 +28,13 @@ import { assertMemberModelReadinessFileHandoffsAvailable, attachMemberModelReadi
 import type { PreparedModelReadinessReference } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
-import type { ProviderManagementProfile } from '../dist/management/profile.js';
+import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import { ToolEvidenceWindows } from '../dist/evidence/ToolEvidenceWindows.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { runtimeDigest as digest } from '../dist/runtime/identity.js';
-import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
+
 import type { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { Driver } from './native-member-actions-fixture.ts';
 
@@ -72,10 +78,24 @@ async function fixture(t: TestContext) {
       delivery: member.delivery, config: { tenantId: binding.backendId, projectId: 'TEST-project',
         sessionId: profile.sessionId, generation: 1, configRevision: profile.configRevision, requiredCapabilities: ['tools'] } });
   }
-  const first = entries.get('A')!, firstProfile = teamModelProbeProfile(first.profile);
-  assert.equal(firstProfile.provider, 'opencode'); if (firstProfile.provider !== 'opencode') assert.fail();
-  const source = captureOpenCodeV2Configuration(firstProfile,
-    { providerId: 'test-local', modelId: 'TEST-model' }, () => true).selectedFile;
+  const identity = new FileHostFingerprintIdentity(root,
+    { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {}).createInitial(() => {});
+  const parent = new ProviderManagementCoordinator([], () => {}, root,
+    { captureFingerprintIdentity: () => identity });
+  const profiles = new Map<string, OpenCodeManagementProfile>();
+  const memberProfiles = new Map<string, OpenCodeManagementProfile>();
+  const accounts = new Map<string, PreparedOpenCodeAccount>();
+  for (const entry of entries.values()) {
+    const profile = await teamModelProbeProfile(entry.profile, identity, identity.assertCurrent);
+    assert.ok(profile.provider === 'opencode');
+    const target = await parent.prepareProfileTarget(profile, () => {});
+    const account = await prepareOpenCodeProbeAccount({ profile,
+      input: { providerId: 'test-local', modelId: 'TEST-model' }, target,
+      isCurrent: () => true, assertOperationOriginal() {} });
+    profiles.set(profile.profileId, profile); memberProfiles.set(entry.profile.memberId, profile);
+    accounts.set(entry.profile.memberId, account);
+  }
+  const source = accounts.get('A')!.configuration?.selectedFile;
   assert.ok(source);
   const policy = { kind: 'protected' as const, key: { version: 1 as const, salt: '1'.repeat(32) },
     files: { version: 1 as const, salt: '2'.repeat(32) } };
@@ -88,28 +108,33 @@ async function fixture(t: TestContext) {
   await materialization.prepareIssue(key, issuer, request, password);
   const nativeProof = AcceptedOpenCodeV2FileKey.accept(source, materialization.issue(key, issuer), issuer,
     () => true, { policy, password, request });
-  const profiles = new Map([...entries.values()].map(entry => {
-    const profile = teamModelProbeProfile(entry.profile); return [profile.profileId, profile];
-  }));
-  const target = (profile: ProviderManagementProfile) => ({ profileId: profile.profileId,
-    configRevision: profile.configRevision, selectionDigest: digest(profile), resourceId: digest(profile.accountBinding) });
   const records = new FileManagementCommandStore(root);
   const probes = new ModelProbeOwner({ store: records, fence: new ManagementResourceFence(records.list()),
-    assertWriter() {}, select(profileId, configRevision) {
+    assertWriter() {}, select(profileId, configRevision, original) {
       const profile = profiles.get(profileId); assert.ok(profile); assert.equal(configRevision, profile.configRevision);
-      return target(profile);
+      return parent.readinessTarget(profile, original);
     }, prepare: () => ({ timeoutMs: 30000, run: async () => true, close: async () => true,
       nativeFileKeyWitness: () => nativeProof }) });
-  const management = { probes, readinessTarget: target, admitTeamProbeProfile() { assert.fail('TEST unexpected new probe'); } };
+  const management: TeamProbeManagement & ReadinessManagement = {
+    probes, readinessTarget: parent.readinessTarget.bind(parent),
+    captureFingerprintIdentity: parent.captureFingerprintIdentity.bind(parent),
+    prepareProfileTarget: parent.prepareProfileTarget.bind(parent),
+    admitTeamProbeProfile: parent.admitTeamProbeProfile.bind(parent),
+    prepareSelection: parent.prepareSelection.bind(parent),
+    prepareTeamProbeAdmission: parent.prepareTeamProbeAdmission.bind(parent),
+    readinessMechanismDigest: parent.readinessMechanismDigest.bind(parent),
+  };
   const prepared = new Map<string, PreparedModelReadinessReference>();
   for (const entry of entries.values()) {
-    const profile = teamModelProbeProfile(entry.profile), commandId = `TEST-probe-${entry.profile.memberId}`;
+    const profile = memberProfiles.get(entry.profile.memberId)!, commandId = `TEST-probe-${entry.profile.memberId}`;
+    const account = await accounts.get(entry.profile.memberId)!.withFileKey(profile, nativeProof, () => {});
     const context = digest(commandId), cutoff = Date.now() + 30000;
     probes.startPrepared({ commandId, context, profileId: profile.profileId, configRevision: profile.configRevision,
       providerId: 'test-local', modelId: 'TEST-model' }, () => true, undefined,
     { schemaVersion: 1, kind: 'native', teamBindingDigest: digest(binding), actionDigest: digest(commandId),
       selectionDigest: digest({ providerId: 'test-local', modelId: 'TEST-model' }), sourceRevision: 'TEST-source',
-      rosterRevision: 'TEST-roster', mechanismDigest: modelReadinessMechanismDigest(profile), workspace: root,
+      rosterRevision: 'TEST-roster', mechanismDigest: parent.readinessMechanismDigest(profile.profileId, profile.configRevision),
+      accountDigest: account.digest, workspace: root,
       cutoff, destinationKeys: [digest({ launchId: 'TEST-run', memberId: entry.profile.memberId })] });
     await probes.awaitPrepared(commandId, context);
     const pair = await capturePreparedModelReference({ management, profile: entry.profile,
@@ -149,7 +174,7 @@ async function fixture(t: TestContext) {
       await runtime.stopCapturedSession(entry.binding);
       entry.endpoint?.revoke(); await entry.endpoint?.close();
     }
-    await probes.close(); rmSync(root, { recursive: true, force: true });
+    await probes.close(); await parent.close(); rmSync(root, { recursive: true, force: true });
   });
   const selected = (entry: MemberEntry) => ({ binding: entry.binding,
     configRevision: entry.profile.configRevision, configurationDigest: digest(entry.profile) });
@@ -207,9 +232,14 @@ test('historical native Restart permits own retirement but never renews the orig
   const assertCurrent = f.options(entry).assertCurrent;
   const isCurrent = () => { try { assertCurrent(); return true; } catch { return false; } };
   const options = { management: f.management, launch: f.launch, entry, isCurrent, cutoff: Date.now() + 30000 };
-  const nativeSource = await captureNativeRestartReadiness(options);
-  const originalProbe = f.records.read(nativeSource.reference.commandId);
+  const reference = f.prepared.get('A')!.reference;
+  const originalProbe = f.records.read(reference.commandId);
   assert.ok(originalProbe?.kind === 'model.probe');
+  const freshSource = PreparedModelReadinessSource.read(f.management, entry.profile, originalProbe);
+  const nativeSource = await captureNativeRestartReadiness(options);
+  const consumerRollbackSource = await captureNativeRestartReadiness(options);
+  assert.equal(PreparedModelReadinessSource.read(f.management, entry.profile, originalProbe), freshSource,
+    'historical capture never replaces the fresh allocation cache');
   assert.equal(originalProbe.readinessRetired, undefined);
   captureActionModelReadiness({ management: f.management, launch: f.launch,
     targets: [{ entry, profile: entry.profile, binding: entry.binding }], commandId: 'TEST-original-restart',
@@ -223,44 +253,116 @@ test('historical native Restart permits own retirement but never renews the orig
   assert.ok(retiredProbe?.kind === 'model.probe');
   assert.deepEqual(retiredProbe, { ...originalProbe, readinessRetired: true });
   assert.doesNotThrow(nativeSource.assertCurrent, 'physical cleanup may retire the original probe');
+  assert.doesNotThrow(consumerRollbackSource.assertCurrent);
   await assert.rejects(capturePreparedModelReference({ management: f.management, profile: entry.profile,
     commandId: nativeSource.reference.commandId, context: nativeSource.reference.context,
     kind: 'native', isCurrent }), { code: 'held' });
   const retiredSource = await captureNativeRestartReadiness(options);
   assert.doesNotThrow(retiredSource.assertCurrent);
+  assert.equal(PreparedModelReadinessSource.read(f.management, entry.profile, originalProbe), freshSource);
+  assert.throws(() => PreparedModelReadinessSource.read(f.management, entry.profile, retiredProbe), { code: 'held' });
 
-  await t.test('other selected consumer metadata still holds after retirement', t => {
+  await t.test('other selected consumer metadata permanently holds its captured proof after retirement', async t => {
+    const rejected = await captureNativeRestartReadiness(options);
     const read = f.launch.readModelReadinessSource.bind(f.launch);
     const changed = t.mock.method(f.launch, 'readModelReadinessSource',
       (input: Parameters<TeamLaunchOwner['readModelReadinessSource']>[0]) => {
         const source = read(input); assert.ok(source);
         return { ...source, consumer: { ...source.consumer, actorDigest: digest('TEST-other-actor') } };
       });
-    try { assert.throws(retiredSource.assertCurrent, { code: 'held' }); }
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
     finally { changed.mock.restore(); }
-    assert.doesNotThrow(retiredSource.assertCurrent);
+    assert.throws(rejected.assertCurrent, { code: 'held' }, 'restoring original bytes cannot revive a lost proof');
   });
-  await t.test('an originally retired consumer cannot become active again', t => {
+  await t.test('an originally retired consumer cannot become active again', async t => {
+    const rejected = await captureNativeRestartReadiness(options);
     const read = f.launch.readModelReadinessSource.bind(f.launch);
     const changed = t.mock.method(f.launch, 'readModelReadinessSource',
       (input: Parameters<TeamLaunchOwner['readModelReadinessSource']>[0]) => {
         const source = read(input); assert.ok(source);
         return { ...source, consumer: { ...source.consumer, disposition: 'consumed' as const } };
       });
-    try { assert.throws(retiredSource.assertCurrent, { code: 'held' }); }
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
     finally { changed.mock.restore(); }
-    assert.doesNotThrow(retiredSource.assertCurrent);
+    assert.throws(rejected.assertCurrent, { code: 'held' }, 'restoring original bytes cannot revive a lost proof');
   });
-  await t.test('an originally retired probe cannot lose its retirement flag', () => {
+  await t.test('an originally retired probe cannot lose its retirement flag', async () => {
+    const rejected = await captureNativeRestartReadiness(options);
     const { readinessRetired: _retired, ...active } = retiredProbe;
     f.records.write(active);
-    try { assert.throws(retiredSource.assertCurrent, { code: 'held' }); }
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
     finally { f.records.write(retiredProbe); }
-    assert.doesNotThrow(retiredSource.assertCurrent);
+    assert.throws(rejected.assertCurrent, { code: 'held' }, 'restoring original bytes cannot revive a lost proof');
   });
+  await t.test('a consumer observed retiring after capture cannot roll back to the captured active row', t => {
+    const read = f.launch.readModelReadinessSource.bind(f.launch);
+    const changed = t.mock.method(f.launch, 'readModelReadinessSource',
+      (input: Parameters<TeamLaunchOwner['readModelReadinessSource']>[0]) => {
+        const source = read(input); assert.ok(source);
+        return { ...source, consumer: { ...source.consumer, disposition: 'consumed' as const } };
+      });
+    try { assert.throws(consumerRollbackSource.assertCurrent, { code: 'held' }); }
+    finally { changed.mock.restore(); }
+    assert.throws(consumerRollbackSource.assertCurrent, { code: 'held' });
+  });
+  await t.test('owner admission loss cannot be undone for a captured historical source', async () => {
+    const rejected = await captureNativeRestartReadiness(options);
+    f.denied.add('A');
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
+    finally { f.denied.delete('A'); }
+    assert.throws(rejected.assertCurrent, { code: 'held' });
+  });
+  await t.test('runtime profile replacement permanently holds only the observing source', async () => {
+    const rejected = await captureNativeRestartReadiness(options), profile = entry.profile;
+    entry.profile = { ...profile, configRevision: 'TEST-replaced-revision' };
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
+    finally { entry.profile = profile; }
+    assert.throws(rejected.assertCurrent, { code: 'held' });
+  });
+  assert.doesNotThrow(nativeSource.assertCurrent, 'the separate positive proof never observed a foreign source');
+  assert.doesNotThrow(retiredSource.assertCurrent, 'the separate already-retired proof remains valid');
   assert.equal(f.contexts.length, 1, 'historical inspections never allocate another provider');
   assert.equal([...f.records.list()].length, 2, 'historical inspections never create another probe');
 });
+
+for (const loss of ['account', 'selected-file'] as const) {
+  test('historical native Restart keeps protected ' + loss + ' refusal after restoration', async t => {
+    const f = await fixture(t), entry = f.entries.get('A')!;
+    f.install(entry);
+    const opening = f.launch.startMember('A'); assert.ok(opening); await opening;
+    const assertCurrent = f.options(entry).assertCurrent;
+    const isCurrent = () => { try { assertCurrent(); return true; } catch { return false; } };
+    const options = { management: f.management, launch: f.launch, entry, isCurrent, cutoff: Date.now() + 30000 };
+    const nativeSource = await captureNativeRestartReadiness(options);
+    captureActionModelReadiness({ management: f.management, launch: f.launch,
+      targets: [{ entry, profile: entry.profile, binding: entry.binding }], commandId: 'TEST-retired-source-loss',
+      payload: { memberId: 'A' }, actorDigest: digest('TEST-native'), nativeSource, assertCurrent });
+    await f.management.probes.cancelRetained(nativeSource.reference.commandId, nativeSource.reference.context);
+    assert.doesNotThrow(nativeSource.assertCurrent);
+    const originalProbe = f.records.read(nativeSource.reference.commandId);
+    const directory = join(f.root, 'data', 'opencode'), existed = existsSync(directory);
+    const path = loss === 'account' ? join(directory, 'auth.json') : join(f.root, 'TEST-selected.key');
+    const originalBytes = existsSync(path) ? readFileSync(path) : undefined;
+    if (loss === 'account' && !existed) mkdirSync(directory);
+    writeFileSync(path, loss === 'account'
+      ? JSON.stringify({ 'test-local': { type: 'api', key: 'TEST-replaced-account-key' } })
+      : 'TEST-replaced-selected-file', { mode: 0o600 });
+    try { assert.throws(nativeSource.assertCurrent, { code: 'held' }); }
+    finally {
+      if (originalBytes) writeFileSync(path, originalBytes, { mode: 0o600 });
+      else rmSync(path);
+      if (loss === 'account' && !existed) rmSync(directory, { recursive: true });
+    }
+    assert.throws(nativeSource.assertCurrent, { code: 'held' });
+    if (loss === 'account') {
+      const recaptured = await captureNativeRestartReadiness(options);
+      assert.doesNotThrow(recaptured.assertCurrent, 'the restored account is valid only for a separately captured source');
+    }
+    assert.deepEqual(f.records.read(nativeSource.reference.commandId), originalProbe);
+    assert.equal(f.contexts.length, 1);
+    assert.equal([...f.records.list()].length, 2);
+  });
+}
 
 test('all-target reservation refuses before changing an earlier member and never overwrites equal proof', async t => {
   const f = await fixture(t), a = f.entries.get('A')!, b = f.entries.get('B')!;
@@ -322,14 +424,24 @@ test('production factory takes before its first worktree await and keeps the ori
   const replacementPair = await capturePreparedModelReference({ management: f.management, profile: entry.profile,
     commandId: first.reference.commandId, context: first.reference.context, kind: 'native', isCurrent: () => true });
   assert.notEqual(first.fileKey?.proof, replacementPair.fileKey?.proof);
-  const original = f.install(entry), opening = f.launch.startMember('A'); assert.ok(opening);
-  await Promise.resolve();
-  assert.equal(entry.modelReadinessFileHandoff, undefined, 'take is synchronous before the first worktree await');
-  assert.equal(f.contexts.length, 0, 'provider has not yet been constructed');
-  const replacement = f.install(entry, replacementPair);
-  settleMemberModelReadinessFileHandoff({ ...f.options(entry), handoff: original });
-  assert.equal(entry.modelReadinessFileHandoff, replacement, 'late cleanup cannot clear a different slot');
-  await opening;
+  const original = f.install(entry);
+  let observed = false;
+  // Observe the actual first worktree read, after asynchronous preclaim preparation has finished.
+  Object.defineProperty(entry, 'liveRosterCapture', { configurable: true, get() {
+    if (observed || entry.modelReadinessFileHandoff !== undefined) return undefined;
+    observed = true;
+    assert.equal(entry.modelReadinessFileHandoff, undefined, 'take is synchronous before the first worktree await');
+    assert.equal(f.contexts.length, 0, 'provider has not yet been constructed');
+    const replacement = f.install(entry, replacementPair);
+    settleMemberModelReadinessFileHandoff({ ...f.options(entry), handoff: original });
+    assert.equal(entry.modelReadinessFileHandoff, replacement, 'late cleanup cannot clear a different slot');
+    return undefined;
+  } });
+  try {
+    const opening = f.launch.startMember('A'); assert.ok(opening);
+    await opening;
+    assert.equal(observed, true, 'the original factory reached its first worktree read');
+  } finally { delete entry.liveRosterCapture; }
   assert.equal(f.contexts[0]?.readinessFileKey, first.fileKey?.proof);
   assert.notEqual(f.contexts[0]?.readinessFileKey, replacementPair.fileKey?.proof);
   assert.equal(f.runtime.readCapturedSession(entry.binding).record?.phase, 'allocated');

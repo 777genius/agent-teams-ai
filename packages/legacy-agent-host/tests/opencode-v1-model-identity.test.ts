@@ -9,12 +9,15 @@ import { OpenCodeManagementHost } from '../dist/adapters/providers/OpenCodeManag
 import { runOpenCodeModelProbe } from '../dist/adapters/providers/runOpenCodeModelProbe.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
-import { captureTeamProbePreparation } from '../dist/composition/captureTeamProbePreparation.js';
+import { hasV1NativeModelProbeIdentity } from '../dist/composition/captureTeamProbePreparation.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
+import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { captureNativeRestartReadiness, capturePreparedModelReference } from '../dist/composition/prepareTeamModelReadiness.js';
 import { preflightNativeMemberModel } from '../dist/composition/preflightNativeMemberModel.js';
 import { compileRuntimeMemberProfile } from '../dist/composition/runtimeCaptureSource.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
-import { teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
+import { teamModelProbeProfile, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { applyTeamModelProbeSelection } from '../dist/composition/teamModelProbeRecipe.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
@@ -35,6 +38,16 @@ function fixture(t: TestContext, model = nestedModel) {
   const { embedded: _embedded, nativeGeneration: _generation, ...common } = opencodeV2ModelProbeProfile(root, model);
   const member = runtimeMemberProfileSchema.parse({ ...common, protocolRevision: '1.19.4' });
   return { root, member, before: structuredClone(member) };
+}
+function fingerprintIdentity(root: string) {
+  return new FileHostFingerprintIdentity(root,
+    { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {}).createInitial(() => {});
+}
+function historicalProfile(member: RuntimeMemberProfile) {
+  const prefix = member.provider === 'opencode' && member.model.startsWith(member.nativeOptions.providerId + '/')
+    ? 'team-probe-v1-native-model-' : 'team-probe-';
+  const key = prefix + runtimeDigest(member);
+  return { ...teamModelProbeMechanism(member), profileId: key, configRevision: key };
 }
 function pair(member: RuntimeMemberProfile) {
   assert.equal(member.provider, 'opencode');
@@ -115,8 +128,11 @@ test('V1 private preparation probes the exact native model through the ordinary 
     _signal: AbortSignal, _timeout: number, current?: () => boolean
   ) => runOpenCodeModelProbe(client, { ...input, cwd: f.root,
     ...(current ? { isCurrent: current } : {}) }));
-  const profiles = [nestedModel, 'auto'].map(model => teamModelProbeProfile({ ...f.member, model }));
+  const identity = fingerprintIdentity(storage);
+  const profiles = await Promise.all([nestedModel, 'auto'].map(model =>
+    teamModelProbeProfile({ ...f.member, model }, identity, identity.assertCurrent)));
   const owner = new ProviderManagementCoordinator(profiles, () => {}, storage, {
+    captureFingerprintIdentity: () => identity,
     createProcess: (_profile, current) => {
       assert.equal(current(), true);
       return { launch: () => assert.fail('TEST native process must never start'),
@@ -128,7 +144,8 @@ test('V1 private preparation probes the exact native model through the ordinary 
       const input = { profileId: profile.profileId, configRevision: profile.configRevision,
         commandId: `TEST-private-${index}`, providerId, modelId: index === 0 ? nestedModel : 'auto', effort: 'high' } satisfies ModelProbeInput;
       const original = structuredClone(input);
-      const probe = owner.prepareTeamProbe(profile)(input, () => true);
+      const admission = await owner.prepareTeamProbeAdmission(profile, input, () => {});
+      const probe = admission.prepare(input, () => true);
       assert.equal(await probe.run(new AbortController().signal), true);
       assert.equal(await probe.close(), true);
       assert.deepEqual(input, original, 'the original stored request remains the native pair');
@@ -140,32 +157,31 @@ test('V1 private preparation probes the exact native model through the ordinary 
   } finally { await owner.close(); }
 });
 
-test('only ambiguous private V1 probe identities change, preserving account resources and normal fallback', async t => {
+test('protected V1 probe identities preserve the native-prefix distinction and original account resources', async t => {
   const f = fixture(t), storage = join(f.root, 'store'); mkdirSync(storage);
-  const profile = teamModelProbeProfile(f.member);
+  const identity = fingerprintIdentity(storage);
+  const profile = await teamModelProbeProfile(f.member, identity, identity.assertCurrent);
   assert.ok(profile.provider === 'opencode', 'the captured V1 member has an OpenCode probe profile');
   const oldKey = 'team-probe-' + runtimeDigest(f.member);
   const legacy = { ...profile, profileId: oldKey, configRevision: oldKey };
   const plainMember = { ...f.member, model: 'auto' };
-  const plain = teamModelProbeProfile(plainMember);
-  assert.match(profile.profileId, /^team-probe-v1-native-model-[a-f0-9]{64}$/u);
+  const plain = await teamModelProbeProfile(plainMember, identity, identity.assertCurrent);
+  assert.match(profile.profileId, /^team-probe-v1-native-model-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
   assert.equal(profile.configRevision, profile.profileId);
-  assert.equal(plain.profileId, 'team-probe-' + runtimeDigest(plainMember));
-  assert.equal(captureTeamProbePreparation({} as Parameters<typeof captureTeamProbePreparation>[0], plain), undefined);
-  assert.throws(() => captureTeamProbePreparation({} as Parameters<typeof captureTeamProbePreparation>[0], profile),
-    { reason: 'probe-source-owner' });
-  const owner = new ProviderManagementCoordinator([profile, legacy, plain], () => {}, storage);
-  try {
-    assert.equal(owner.readinessTarget(profile).resourceId, owner.readinessTarget(legacy).resourceId);
-    assert.deepEqual(profile.environment, legacy.environment);
-    assert.equal(profile.accountBinding, legacy.accountBinding);
-  } finally { await owner.close(); }
+  assert.match(plain.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
+  assert.equal(hasV1NativeModelProbeIdentity(profile), true);
+  assert.equal(hasV1NativeModelProbeIdentity(legacy), false, 'the old ambiguous native proof remains unqualified');
+  assert.equal(hasV1NativeModelProbeIdentity(plain), false);
+  assert.equal(captureOpenCodeManagementCoordinates(profile).resourceId,
+    captureOpenCodeManagementCoordinates(legacy).resourceId);
+  assert.deepEqual(profile.environment, legacy.environment);
+  assert.equal(profile.accountBinding, legacy.accountBinding);
 });
 
 for (const invalid of ['other-native-model', 'pre-fix-identity'] as const)
 test(`V1 private readiness refuses ${invalid} for capture and native Restart`, async t => {
   const f = fixture(t), storage = join(f.root, 'store'); mkdirSync(storage);
-  const profile = teamModelProbeProfile(f.member);
+  const profile = historicalProfile(f.member);
   const oldKey = 'team-probe-' + runtimeDigest(f.member);
   const legacy = { ...profile, profileId: oldKey, configRevision: oldKey };
   const profiles = new Map([[profile.profileId, profile], [legacy.profileId, legacy]]);
@@ -189,7 +205,9 @@ test(`V1 private readiness refuses ${invalid} for capture and native Restart`, a
       const current = profiles.get(profileId); assert.ok(current); assert.equal(current.configRevision, configRevision);
       return target(current);
     }, prepare() { throw Error('TEST retained reads cannot run another probe'); } });
-  const management = { probes, readinessTarget: target };
+  const management: ReadinessManagement = { probes, readinessTarget: target,
+    prepareProfileTarget: async () => { throw Error('TEST historical readiness cannot prepare a fresh target'); },
+    captureFingerprintIdentity: () => { throw Error('TEST historical readiness cannot create a Header'); } };
   const capture = () => capturePreparedModelReference({ management,
     profile: f.member, commandId: saved.commandId, context, kind: 'native', isCurrent: () => true });
   const originalReference = () => probes.captureReadinessReference(saved.commandId, context,
@@ -226,12 +244,13 @@ test(`V1 private readiness refuses ${invalid} for capture and native Restart`, a
 });
 
 for (const available of [true, false])
-test(`native-member V1 nested preflight ${available ? 'uses the captured private factory' : 'refuses a missing private factory'}`, async t => {
+test(`native-member V1 nested preflight ${available ? 'uses the captured private factory' : 'refuses unavailable private preparation'}`, async t => {
   const f = fixture(t), storage = join(f.root, 'store'); mkdirSync(storage);
-  const coordinator = new ProviderManagementCoordinator([], () => {}, storage);
-  const management = available ? coordinator : { probes: coordinator.probes,
-    admitTeamProbeProfile: coordinator.admitTeamProbeProfile.bind(coordinator),
-    readinessTarget: coordinator.readinessTarget.bind(coordinator) };
+  const identity = fingerprintIdentity(storage);
+  const coordinator = new ProviderManagementCoordinator([], () => {}, storage,
+    { captureFingerprintIdentity: () => identity });
+  if (!available) rmSync(join(storage, '.host-fingerprint-identity.json'));
+  const management = coordinator;
   let probe: NativeModelProbe | undefined;
   const stop = new Error('TEST stop before durable admission or native execution');
   const start = t.mock.method(coordinator.probes, 'startPrepared',
@@ -255,7 +274,7 @@ test(`native-member V1 nested preflight ${available ? 'uses the captured private
         team: { principalId: 'TEST-lead', authorityRevision: 1, actorId: 'TEST-lead', memberName: 'lead',
           role: 'lead', source: binding, original, mode: 'do', fingerprint: runtimeDigest('TEST-team-authority'),
           cause: { ...original, binding, messageCommandId: 'TEST-message-command' } } },
-    }), available ? error => error === stop : { reason: 'probe-source-owner' });
+    }), available ? error => error === stop : { code: 'held' });
     assert.equal(start.mock.callCount(), available ? 1 : 0);
     assert.deepEqual([...new FileManagementCommandStore(storage).list()], []);
     if (probe) assert.equal(await probe.close(), true);

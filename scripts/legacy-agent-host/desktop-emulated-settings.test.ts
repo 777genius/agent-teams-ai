@@ -7,6 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
+import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { ClaudeAuthenticationCoordinator } from '../../packages/legacy-agent-host/dist/composition/ClaudeAuthenticationCoordinator.js';
 import { ClaudeManagementCoordinator } from '../../packages/legacy-agent-host/dist/composition/ClaudeManagementCoordinator.js';
 import { ClaudeAuthConversation } from '../../packages/legacy-agent-host/dist/adapters/providers/ClaudeAuthConversation.js';
@@ -16,6 +17,7 @@ import { NativeExtensionCoordinator } from '../../packages/legacy-agent-host/dis
 import { captureNativeExtensionTarget } from '../../packages/legacy-agent-host/dist/extensions/captureNativeExtensionTarget.js';
 import { claudeManagementProfileSchema } from '../../packages/legacy-agent-host/dist/management/profile.js';
 import { ManagementResourceFence } from '../../packages/legacy-agent-host/dist/management/ManagementResourceFence.js';
+import { PreparedManagementTargets } from '../../packages/legacy-agent-host/dist/management/PreparedManagementTargets.js';
 import { ModelProbeOwner } from '../../packages/legacy-agent-host/dist/management/ModelProbeOwner.js';
 import { desktopNodeScriptHeader, digest, fileDigest } from './desktop-backend-fixture.ts';
 import { projectDesktopMixedSettingsFailure } from './desktop-backend-failures.ts';
@@ -66,9 +68,15 @@ await import(process.argv[2]==='auth'?${JSON.stringify(pathToFileURL(authSource)
   });
   const effects = async (): Promise<Row[]> => (await readFile(effectsPath, 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
   const store = new FileManagementCommandStore(join(root, 'hoststore'));
-  const management = new ClaudeManagementCoordinator([profile], () => {});
+  const fingerprintIdentity = new FileHostFingerprintIdentity(join(root, 'hoststore'),
+    { ownerId: 'TEST-settings-owner', profileId: 'TEST-settings-host' }, () => {})
+    .createInitial(() => assert.deepEqual([...store.list()], []));
+  const assertCurrent = () => fingerprintIdentity.assertCurrent();
+  const management = new ClaudeManagementCoordinator([profile], assertCurrent,
+    new PreparedManagementTargets(() => fingerprintIdentity));
+  await management.prepareSelection(profile.profileId, profile.configRevision, assertCurrent);
   t.after(() => management.close());
-  return { root, peerRoot, profile, store, management, effects };
+  return { root, peerRoot, profile, store, management, effects, fingerprintIdentity, assertCurrent };
 }
 
 for (const kind of ['extensions', 'saved-import'] as const)
@@ -144,7 +152,8 @@ test('finite extensions run through original Host ownership, persist four comman
   const mcpRemoval = owner.capture({ ...identity, panel: 'mcp', scope: inventory[0]!.scope });
   for (const selection of [mcp, mcpRemoval]) {
     const target = captureNativeExtensionTarget(f.profile,
-      { panel: selection.panel, scope: selection.scope }, () => {});
+      { panel: selection.panel, scope: selection.scope }, f.assertCurrent,
+      { target: f.management.target(f.profile.profileId, f.profile.configRevision) });
     assert.equal(target.targetId, selection.targetId);
     assert.equal(target.nativeUserConfigPath, nativeConfig);
     assert.equal(target.rootPath, join(f.peerRoot, 'config'));
@@ -199,7 +208,7 @@ test('saved-import finite metadata and actual original probe receipt preserve mo
   assert.deepEqual(await auth.read(identity), {
     ...identity, loggedIn: true, authMethod: 'api_key', canLogin: false, canLogout: false,
   });
-  const probeProfile = teamModelProbeProfile(runtimeMemberProfileSchema.parse({
+  const probeProfile = await teamModelProbeProfile(runtimeMemberProfileSchema.parse({
     provider: 'claude', teamId: 'TEST-team', memberId: 'TEST-member', principalId: 'TEST-principal',
     sessionId: 'TEST-session', generation: 1, configRevision: 'TEST-runtime-selection',
     executable: f.profile.executable, cwd: f.profile.cwd, accountBinding: f.profile.accountBinding,
@@ -208,15 +217,15 @@ test('saved-import finite metadata and actual original probe receipt preserve mo
     nativeOptions: { settingSources: [...f.profile.settingSources!], effort: 'low' },
     limits: { queuedInputs: 1, inputBytes: 65536, outputBytes: 65536, outputEvents: 32,
       pendingInteractions: 1, timeoutMs: 5000 },
-  }));
+  }), f.fingerprintIdentity, f.assertCurrent);
   assert.equal(probeProfile.provider, 'claude');
   if (probeProfile.provider !== 'claude') throw new Error('Original Claude probe required');
   assert.equal(probeProfile.environment.TEST_PEER_ROLE, 'runtime');
   assert.deepEqual(probeProfile.settingSources, f.profile.settingSources);
   assert.deepEqual(probeProfile.executable, f.profile.executable);
-  f.management.admitProbeProfile(probeProfile);
+  await f.management.prepareTarget(probeProfile, f.assertCurrent);
   const probes = new ModelProbeOwner({ store: f.store, fence: new ManagementResourceFence(f.store.list()),
-    assertWriter: () => {}, select: (id, revision) => f.management.target(id, revision),
+    assertWriter: f.assertCurrent, select: (id, revision) => f.management.target(id, revision),
     prepare: (input, current) => f.management.prepareProbe(input, current) });
   t.after(() => probes.close());
   const input = { profileId: probeProfile.profileId, configRevision: probeProfile.configRevision,
@@ -394,8 +403,15 @@ async function runtimeReadinessFixture(t: TestContext, createProcess?: RuntimeRe
     return bytes.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
   };
   const store = new FileManagementCommandStore(join(root, 'hoststore'));
-  const management = own(new ClaudeManagementCoordinator([profile], () => {}, createProcess));
-  return { root, peerRoot, profile, wrapper, store, management, effects, own, assertSentinels };
+  const fingerprintIdentity = new FileHostFingerprintIdentity(join(root, 'hoststore'),
+    { ownerId: 'TEST-runtime-readiness-owner', profileId: 'TEST-runtime-readiness-host' }, () => {})
+    .createInitial(() => assert.deepEqual([...store.list()], []));
+  const assertCurrent = () => fingerprintIdentity.assertCurrent();
+  const management = own(new ClaudeManagementCoordinator([profile], assertCurrent,
+    new PreparedManagementTargets(() => fingerprintIdentity), createProcess));
+  await management.prepareSelection(profile.profileId, profile.configRevision, assertCurrent);
+  return { root, peerRoot, profile, wrapper, store, management, effects, own, assertSentinels,
+    fingerprintIdentity, assertCurrent };
 }
 
 test('shared finite runtime peer answers the original Host auth status and closes its original child', { timeout: 15000 }, async t => {
@@ -493,7 +509,7 @@ test('shared finite SDK metadata and one resolved model probe preserve effort, c
   assert.deepEqual(metadata.models[0]!.supportedEffortLevels, ['low', 'medium', 'high']);
   assert.equal((await f.effects()).filter(row => row.event === 'input').length, 0);
   assert.deepEqual([...f.store.list()], [], 'metadata does not establish model execution');
-  const derived = teamModelProbeProfile(runtimeMemberProfileSchema.parse({
+  const derived = await teamModelProbeProfile(runtimeMemberProfileSchema.parse({
     provider: 'claude', teamId: 'TEST-team', memberId: 'TEST-member', principalId: 'TEST-principal',
     sessionId: 'TEST-session', generation: 1, configRevision: 'TEST-runtime-readiness-selection',
     executable: f.profile.executable, cwd: f.profile.cwd, accountBinding: f.profile.accountBinding,
@@ -502,7 +518,7 @@ test('shared finite SDK metadata and one resolved model probe preserve effort, c
     nativeOptions: { settingSources: [...f.profile.settingSources!], effort: 'low', context: 'one-million' },
     limits: { queuedInputs: 1, inputBytes: 65536, outputBytes: 65536, outputEvents: 32,
       pendingInteractions: 1, timeoutMs: 5000 },
-  }));
+  }), f.fingerprintIdentity, f.assertCurrent);
   assert.equal(derived.provider, 'claude');
   if (derived.provider !== 'claude') throw new Error('Original Claude probe required');
   // This new finite fixture uses a five-second bound; production profile derivation stays unchanged.
@@ -511,9 +527,9 @@ test('shared finite SDK metadata and one resolved model probe preserve effort, c
   assert.equal(probeProfile.environment.TEST_PEER_ROLE, 'runtime');
   assert.deepEqual(probeProfile.executable, f.profile.executable);
   assert.deepEqual(probeProfile.settingSources, f.profile.settingSources);
-  f.management.admitProbeProfile(probeProfile);
+  await f.management.prepareTarget(probeProfile, f.assertCurrent);
   const probes = f.own(new ModelProbeOwner({ store: f.store, fence: new ManagementResourceFence(f.store.list()),
-    assertWriter: () => {}, select: (id, revision) => f.management.target(id, revision),
+    assertWriter: f.assertCurrent, select: (id, revision) => f.management.target(id, revision),
     prepare: (input, current) => f.management.prepareProbe(input, current) }));
   const input = { profileId: probeProfile.profileId, configRevision: probeProfile.configRevision,
     commandId: 'TEST-resolved-runtime-probe', providerId: 'anthropic', modelId: selectedModel,

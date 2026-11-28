@@ -20,7 +20,8 @@ import { OpenCodeCoordinationEndpoint, coordinationServer, closeCoordinationByDe
 import { captureCoordinationConfiguration, runNativeCoordination, readNativeCoordination } from './OpenCodeCoordinationProbe.js';
 import { attestOpenCodeV2ModelSelection } from './OpenCodeV2ModelSelection.js';
 import { captureOpenCodeV2SessionCredential } from './OpenCodeV2SessionCredential.js';
-import { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfiguration.js';
+import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
+import { PreparedManagementTarget } from '../../management/PreparedManagementTarget.js';
 import { createOpenCodeProbeCloseDiagnostic, createOpenCodeProbeDiagnostic } from './createClaudeCloseDiagnostic.js';
 import { createOpenCodeCurrentnessTiming } from './OpenCodeCurrentnessTiming.js';
 
@@ -44,8 +45,9 @@ export function createOpenCodeV2ModelProbe(
   raw: OpenCodeManagementProfile,
   input: ModelProbeInput,
   isCurrent: () => boolean,
-  options: { processCustody?: RegisteredProcessRootSource; coordination?: true;
-    readiness?: { observeProvider?(provider: unknown, fileProof?: AcceptedOpenCodeV2FileKey): void; expectedProvider?: Record<string, unknown> } } = {}
+  options: { target: PreparedManagementTarget; account: PreparedOpenCodeAccount;
+    processCustody?: RegisteredProcessRootSource; coordination?: true;
+    readiness?: { observeProvider?(provider: unknown, fileProof?: AcceptedOpenCodeV2FileKey): void; expectedProvider?: Record<string, unknown> } }
 ): NativeModelProbe & { wasRejected(): boolean; coordinationObservation(): NativeCoordinationObservation | undefined } {
   const profile = selectOpenCodeV2ManagementModel(openCodeManagementProfileSchema.parse(raw), input);
   if (
@@ -59,7 +61,10 @@ export function createOpenCodeV2ModelProbe(
   )
     throw new ManagementCommandError('invalid');
   const { embedded } = profile;
-  const captured = managementDigest({ profile, commandId: input.commandId,
+  if (!(options.target instanceof PreparedManagementTarget) ||
+      !(options.account instanceof PreparedOpenCodeAccount)) return unavailable();
+  const captured = managementDigest({ kind: 'opencode-model-probe-v2',
+    selectionDigest: options.target.target.selectionDigest, commandId: input.commandId,
     ...(options.readiness ? { readinessPhase: options.coordination ? 'coordination' : 'ordinary' } : {}) });
   const observePhase = options.coordination ? undefined
     : createOpenCodeProbeDiagnostic(profile, input.commandId, captured);
@@ -150,7 +155,7 @@ export function createOpenCodeV2ModelProbe(
   const coordination = options.coordination ? new OpenCodeCoordinationEndpoint() : undefined;
   const coordinationSource = coordination && !options.readiness
     ? captureCoordinationConfiguration(profile, input, contextCurrent) : undefined;
-  const configuration = captureOpenCodeV2Configuration(profile, profile.nativeModel, contextCurrent);
+  const configuration = options.account.configuration ?? unavailable();
   const noTool = openCodeV2NoToolConfig(profile, configuration.configuration);
   const configured = configuration.configuration;
   const observedProvider: Record<string, unknown> = configured ? {
@@ -167,22 +172,41 @@ export function createOpenCodeV2ModelProbe(
     finishCredentialCurrentness = undefined;
     finish?.();
   };
-  const credential = captureOpenCodeV2SessionCredential(profile, input.providerId,
-    configuration.isCurrent, configuration.key, configuration.selectedFile, observePhase ? phase => {
-      observePhase(phase);
-      const window = phase === 'credential-catalog-start' ? 'credential-catalog'
-        : phase === 'credential-directory-start' ? 'credential-directory'
-          : phase === 'credential-connect-start' ? 'credential-connect' : undefined;
-      if (window) {
-        closeCredentialCurrentness();
-        finishCredentialCurrentness = currentnessTiming.begin(window);
-      } else if (phase === 'credential-catalog-returned' || phase === 'credential-directory-returned'
-          || phase === 'credential-connect-returned' || phase === 'credential-dispose-start') {
-        closeCredentialCurrentness();
-      }
-    } : undefined);
-  const current = coordinationSource
-    ? () => credential.isCurrent() && coordinationSource.isCurrent() : credential.isCurrent;
+  let capturedCredential: ReturnType<typeof captureOpenCodeV2SessionCredential> | undefined;
+  if (!options.target.observeCurrent(raw, () => {
+    if (!contextCurrent()) return false;
+    options.account.assertTarget(options.target);
+    options.account.assertSelection(profile.nativeModel!);
+    capturedCredential = captureOpenCodeV2SessionCredential(profile, input.providerId,
+      configuration.isCurrent, options.account.credential, configuration.key, configuration.selectedFile, observePhase ? phase => {
+        observePhase(phase);
+        const window = phase === 'credential-catalog-start' ? 'credential-catalog'
+          : phase === 'credential-directory-start' ? 'credential-directory'
+            : phase === 'credential-connect-start' ? 'credential-connect' : undefined;
+        if (window) {
+          closeCredentialCurrentness();
+          finishCredentialCurrentness = currentnessTiming.begin(window);
+        } else if (phase === 'credential-catalog-returned' || phase === 'credential-directory-returned'
+            || phase === 'credential-connect-returned' || phase === 'credential-dispose-start') {
+          closeCredentialCurrentness();
+        }
+      } : undefined);
+    return capturedCredential.isCurrent();
+  })) return unavailable();
+  const credential = capturedCredential ?? unavailable();
+  const current = () => {
+    try {
+      const observed = options.target.observeCurrent(raw, () => {
+        if (!contextCurrent()) return false;
+        options.account.assertIdentity();
+        return credential.isCurrent() && (coordinationSource?.isCurrent() ?? true);
+      });
+      if (!observed) return false;
+      // A callback may revoke the writer/header while returning true. Effect authority is fresh.
+      options.target.assertCurrent();
+      return true;
+    } catch { return false; }
+  };
   let nativeCredential: OpenCodeV2OwnedSessionSelection['credential'];
   const assertCurrent = (signal?: AbortSignal) => {
     signal?.throwIfAborted();

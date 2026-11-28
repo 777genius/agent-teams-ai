@@ -1,5 +1,3 @@
-import type { UseComposerDraftResult } from './composerDraftTypes';
-export type { UseComposerDraftResult } from './composerDraftTypes';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { composerDraftRepository } from '@renderer/services/composerDraftRepository';
@@ -49,12 +47,13 @@ import type {
 
 export type { ComposerBeginAttemptResult } from './useComposerDraftAttempt';
 export type { ComposerDraftContent } from '@renderer/types/composerDraft';
+export type UseComposerDraftResult = ReturnType<typeof useComposerDraft>;
 
 const DEBOUNCE_MS = 400;
 export function useComposerDraft(
   address: ComposerDraftAddress,
   repository: ComposerDraftRepository = composerDraftRepository
-): UseComposerDraftResult {
+) {
   const addressKey = composerDraftAddressKey(address);
   const [state, setState] = useState<LocalDraftState>(() => ({
     addressKey,

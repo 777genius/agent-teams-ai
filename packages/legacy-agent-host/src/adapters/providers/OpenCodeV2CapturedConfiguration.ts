@@ -1,9 +1,9 @@
-import { selectOpenCodeV2CatalogConfiguration, selectOpenCodeV2ProviderConfiguration } from '../../composition/openCodeSelectedProviderConfiguration.js';
+import { selectOpenCodeV2CapturedConfiguration } from './OpenCodeV2ConfigurationSelection.js';
 import {
   captureOpenCodeConfigurationSource,
   OpenCodeConfigurationError,
 } from './OpenCodeConfigurationSource.js';
-import { bindOpenCodeV2ConfigurationKey, OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
+import { bindOpenCodeV2ConfigurationKey, OpenCodeV2CredentialScope, RetainedOpenCodeProbeOriginal } from './OpenCodeV2CredentialScope.js';
 import { managementDigest } from '../../management/identity.js';
 import { DeferredOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
 
@@ -11,6 +11,7 @@ import type { OpenCodeV2EmbeddedProfile } from '../../composition/openCodeV2Embe
 import type { OpenCodeMemberProfile } from '../../composition/runtimeProfile.js';
 import type { OpenCodeManagementProfile } from '../../management/profile.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
+import type { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
 
 type Configuration = NonNullable<OpenCodeV2EmbeddedProfile['providerConfiguration']>;
 const jsonRecord = (value: Configuration[string] | undefined): Configuration =>
@@ -25,14 +26,13 @@ export function captureOpenCodeV2Configuration(
   selection: { providerId: string; modelId: string },
   ownerCurrent: () => boolean,
   purpose: 'model' | 'catalog' = 'model',
-  existing?: { source: ReturnType<typeof captureOpenCodeConfigurationSource>; config: Record<string, unknown> }
+  existing?: { source: ReturnType<typeof captureOpenCodeConfigurationSource>; config: Record<string, unknown> },
+  preparedAuth?: PreparedOpenCodeV2Credential,
+  retained?: RetainedOpenCodeProbeOriginal
 ) {
+  if (retained && (!RetainedOpenCodeProbeOriginal.is(retained) || purpose !== 'model' || preparedAuth)) invalid();
   const profile = structuredClone(raw),
     embedded = profile.embedded;
-  const originalProvider =
-    'profileId' in profile ? profile.nativeModel?.providerId : profile.nativeOptions.providerId;
-  const baseline =
-    selection.providerId === originalProvider ? embedded?.providerConfiguration : undefined;
   if (existing && (!embedded?.configurationSource ||
       managementDigest(embedded.configurationSource) !== existing.source.digest ||
       !existing.source.matchesConfiguration(existing.config))) invalid();
@@ -41,36 +41,14 @@ export function captureOpenCodeV2Configuration(
     ? captureOpenCodeConfigurationSource(profile, embedded.configurationSource, ownerCurrent)
     : undefined);
   const config = existing ? structuredClone(existing.config) : source?.read();
-  const prepared: ReturnType<typeof selectOpenCodeV2ProviderConfiguration> = config
-    ? (purpose === 'catalog' ? selectOpenCodeV2CatalogConfiguration : selectOpenCodeV2ProviderConfiguration)(
-        config, selection, profile.environment
-      )
-    : {};
-  const overlay = prepared.configuration;
-  const configuration: Configuration | undefined =
-    baseline || overlay
-      ? {
-          ...baseline,
-          ...overlay,
-          ...(baseline?.settings || overlay?.settings
-            ? {
-                settings: { ...jsonRecord(baseline?.settings), ...jsonRecord(overlay?.settings) },
-              }
-            : {}),
-          ...(baseline?.models || overlay?.models
-            ? {
-                models: { ...jsonRecord(baseline?.models), ...jsonRecord(overlay?.models) },
-              }
-            : {}),
-        }
-      : undefined;
-  if (Buffer.byteLength(JSON.stringify(configuration ?? {})) > 256 * 1024) invalid();
+  const prepared = selectOpenCodeV2CapturedConfiguration(profile, selection, config, purpose);
+  const configuration = prepared.configuration;
   let key: CapturedOpenCodeV2Key | undefined;
   let selectedFile: DeferredOpenCodeV2FileKey | undefined;
   if (prepared.apiKey !== undefined || prepared.apiKeyFile !== undefined) {
     if (!source) return invalid();
     const scope = new OpenCodeV2CredentialScope(profile, selection.providerId, ownerCurrent);
-    selectedFile = scope.captureDeferredConfiguration(source, selection.modelId, profile.cwd);
+    selectedFile = scope.captureDeferredConfiguration(source, selection.modelId, profile.cwd, preparedAuth, retained);
     if (!selectedFile) key = scope.captureConfiguration(source);
     // The original explicit config key wins; only the existing native credential owner receives it.
     const settings = jsonRecord(configuration?.settings);

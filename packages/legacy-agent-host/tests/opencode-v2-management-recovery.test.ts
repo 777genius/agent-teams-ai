@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
-import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
+import { OpenCodeV2CredentialScope, deriveCapturedOpenCodeV2Credential } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
@@ -13,6 +13,8 @@ import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwne
 import { managementDigest } from '../dist/management/identity.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { testLegacyOpenCodeAuthDigest } from './fixtures/opencode-auth-material.ts';
 
 function testProfile(root: string) {
   return openCodeManagementProfileSchema.parse({
@@ -34,7 +36,7 @@ test('new and legacy rejected publications admit corrected Connect only across t
     admissions++;
     throw new Error('TEST ends at original native admission; no native connection is simulated');
   });
-  for (const encoding of ['protected', 'legacy'] as const)
+  for (const encoding of ['protected', 'legacy', 'wrapped-legacy'] as const)
   for (const scenario of ['same-account', 'account-changed', 'home-changed', 'key-changed', 'later-success', 'unknown'] as const) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-key-revision-')));
     const profile = testProfile(root), store = new FileManagementCommandStore(root);
@@ -42,7 +44,9 @@ test('new and legacy rejected publications admit corrected Connect only across t
       const path = profile.environment[key]!, stat = statSync(path);
       return [key, { path, dev: stat.dev, ino: stat.ino }];
     }));
-    const target = { profileId: profile.profileId, configRevision: profile.configRevision,
+    const preparation = encoding === 'protected' ? new ProviderManagementCoordinator([profile], () => {}, root) : undefined;
+    const preparedTarget = await preparation?.prepareProfileTarget(profile, () => {});
+    const target = preparedTarget?.target ?? { profileId: profile.profileId, configRevision: profile.configRevision,
       selectionDigest: managementDigest({ profile, directories }), resourceId: managementDigest(directories.XDG_DATA_HOME) };
     let accepted = false, beforeDigest = '', afterDigest = '';
     // Controlled native progress goes through the real command owner, validator, private auth publication and journal.
@@ -52,15 +56,18 @@ test('new and legacy rejected publications admit corrected Connect only across t
         if (command.kind !== 'credential.set') throw new Error('TEST only sets its own key');
         const scope = new OpenCodeV2CredentialScope(profile, command.providerId, () => true);
         const publication = scope.prepare(command.key);
-        beforeDigest = publication.before.digest;
-        const before = await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: beforeDigest });
+        beforeDigest = testLegacyOpenCodeAuthDigest(profile, command.providerId);
+        const before = await deriveCapturedOpenCodeV2Credential(publication.before,
+          preparedTarget ? { ...preparedTarget.fingerprintKdf } : undefined, () => {});
         const base = { integrationId: 'TEST-integration', nativeNamespace: managementDigest({ profile, commandId: command.commandId }),
-          beforeAuthDigest: before.fingerprint, authWitnessKdf: before.fingerprintKdf };
+          beforeAuthDigest: before.fingerprint, authWitnessKdf: before.fingerprintKdf,
+          authWitnessVersion: 2 as const };
         progress({ ...base, phase: 'key-intent' });
         const connected = { ...base, credentialId: 'cred_TEST' };
         progress({ ...connected, phase: 'key-connected' });
-        afterDigest = publication.publish().digest;
-        const after = await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: afterDigest }, before.fingerprintKdf);
+        const publishedAuth = publication.publish();
+        afterDigest = testLegacyOpenCodeAuthDigest(profile, command.providerId);
+        const after = await deriveCapturedOpenCodeV2Credential(publishedAuth, before.fingerprintKdf, () => {});
         const published = { ...connected, authDigest: after.fingerprint };
         progress({ ...published, phase: 'key-published' });
         const verification = { commandId: 'TEST-verify-' + command.commandId, modelId: 'TEST-provider/TEST-model' };
@@ -71,16 +78,26 @@ test('new and legacy rejected publications admit corrected Connect only across t
     });
     const originalCommand = { profileId: profile.profileId, configRevision: profile.configRevision,
       providerId: 'TEST-provider', commandId: 'TEST-rejected', kind: 'credential.set' as const, key: 'TEST-rejected-key' };
-    const originalReceipt = await originalOwner.execute(originalCommand);
-    if (encoding === 'legacy') {
-      // Seed a pre-upgrade original. Fresh publication above must use the new format;
-      // cold recovery below may only read these exact markerless auth-witness bytes.
-      const record = store.read(originalCommand.commandId);
+    const executeOriginal = async (command: typeof originalCommand) => {
+      const receipt = await originalOwner.execute(command);
+      const record = store.read(command.commandId);
       assert.ok(record?.kind === 'credential.set' && record.openCodeV2?.phase === 'probe-completed');
-      const legacy = { ...record.openCodeV2, beforeAuthDigest: beforeDigest, authDigest: afterDigest };
-      delete legacy.authWitnessKdf;
-      store.write({ ...record, openCodeV2: legacy });
-    }
+      assert.equal(record.openCodeV2.authWitnessVersion, 2, 'only the current format may advance through the real owner');
+      if (encoding !== 'protected') {
+        // Independently author an exact historical original AFTER current publication has settled.
+        // Its legacy target above is derived from the original full profile and actual directory identities.
+        const { authWitnessVersion: _version, authWitnessKdf, ...progress } = record.openCodeV2;
+        assert.ok(authWitnessKdf);
+        const before = encoding === 'legacy' ? beforeDigest
+          : (await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: beforeDigest }, authWitnessKdf)).fingerprint;
+        const after = encoding === 'legacy' ? afterDigest
+          : (await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: afterDigest }, authWitnessKdf)).fingerprint;
+        store.write({ ...record, openCodeV2: { ...progress, beforeAuthDigest: before, authDigest: after,
+          ...(encoding === 'wrapped-legacy' ? { authWitnessKdf } : {}) } });
+      }
+      return receipt;
+    };
+    const originalReceipt = await executeOriginal(originalCommand);
     const originalRecord = store.read(originalCommand.commandId);
     const selected = { ...profile, profileId: 'runtime-source:' + 'c'.repeat(64), configRevision: 'c'.repeat(64) };
     if (scenario === 'account-changed') selected.accountBinding = 'TEST-other-account';
@@ -92,7 +109,7 @@ test('new and legacy rejected publications admit corrected Connect only across t
       JSON.stringify({ 'TEST-provider': { type: 'api', key: 'TEST-independent-key' } }), { mode: 0o600 });
     if (scenario === 'later-success') {
       accepted = true;
-      assert.equal((await originalOwner.execute({ ...originalCommand, commandId: 'TEST-later-success' })).phase, 'completed');
+      assert.equal((await executeOriginal({ ...originalCommand, commandId: 'TEST-later-success' })).phase, 'completed');
     }
     // A cold Coordinator restores the original retained profile alongside the newly selected source profile.
     const owner = new ProviderManagementCoordinator([profile, selected], () => {}, root);
@@ -107,12 +124,14 @@ test('new and legacy rejected publications admit corrected Connect only across t
         await assert.rejects(owner.credentials.execute(command), { code: scenario === 'unknown' ? 'conflict' : 'held' });
         assert.equal(admissions, 0, scenario);
       }
+      await owner.prepareCredentialRead({ profileId: profile.profileId, configRevision: profile.configRevision,
+        commandId: originalCommand.commandId });
       assert.deepEqual(owner.credentials.lookup({ profileId: profile.profileId, configRevision: profile.configRevision,
         commandId: originalCommand.commandId }), originalReceipt);
       assert.deepEqual(store.read(originalCommand.commandId), originalRecord, 'new source never rewrites the original receipt');
       assert.equal(new OpenCodeV2CredentialScope(profile, originalCommand.providerId, () => true).capture().readKey(),
         scenario === 'key-changed' ? 'TEST-independent-key' : originalCommand.key);
-    } finally { await owner.close(); rmSync(root, { recursive: true, force: true }); }
+    } finally { await owner.close(); await preparation?.close(); rmSync(root, { recursive: true, force: true }); }
   }
 });
 
@@ -267,7 +286,7 @@ test('overlapping V2 status and directory reads preserve the active owner and or
   }
 });
 
-test('catalog compatibility preserves original credential, configuration and owner boundaries', t => {
+test('catalog compatibility preserves original credential, configuration and owner boundaries', async t => {
   for (const mode of ['stored-key', 'config-key', 'file-key', 'nondefault', 'configured-other',
     'retained', 'directory', 'key-appeared', 'revoked', 'source-changed'] as const) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-catalog-boundary-')));
@@ -288,17 +307,32 @@ test('catalog compatibility preserves original credential, configuration and own
       profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
     }
     let current = true;
-    const host = new OpenCodeV2ManagementHost(profile, () => current, undefined, {
+    const management = new ProviderManagementCoordinator([profile], () => {}, root);
+    const target = await management.prepareProfileTarget(profile, () => {});
+    const selectedProvider = mode === 'nondefault' || mode === 'configured-other' ? 'TEST-other' : providerId;
+    const account = await prepareOpenCodeProbeAccount({ profile, target,
+      input: { providerId: selectedProvider, modelId: profile.nativeModel!.modelId },
+      configurationPurpose: 'catalog', isCurrent: () => current, assertOperationOriginal: () => {} });
+    const create = () => new OpenCodeV2ManagementHost(profile, () => current, undefined, {
+      target, account,
       ...(mode === 'directory' ? {} : { catalogProviderId: mode === 'nondefault' ? 'TEST-other' : providerId }),
       ...(mode === 'retained' ? { retainedCommandId: 'TEST-retained' } : {}),
       ...(mode === 'configured-other' ? { configurationProviderId: 'TEST-other' } : {}),
     });
+    if (mode === 'configured-other') {
+      assert.throws(create, { code: 'held' }, 'a foreign prepared account cannot become the catalog credential');
+      await management.close();
+      continue;
+    }
+    const host = create();
     if (mode === 'key-appeared') key();
     if (mode === 'revoked') current = false;
     if (mode === 'source-changed') writeFileSync(configuration, '{}');
     assert.equal(host.matchesCatalog(mode === 'directory' ? providerId : undefined), false, mode);
     if (mode === 'revoked') assert.equal(host.matchesCatalog(providerId), true,
       'exact-mode matching keeps its existing behavior; original reads still enforce currentness');
+    await host.close();
+    await management.close();
   }
 });
 

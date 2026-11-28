@@ -3,7 +3,7 @@ import { useId, useRef, useState } from 'react';
 import {
   DEFAULT_AUTONOMOUS_GOAL_OPTIONS,
   HostTeamOperationError,
-  readAutonomousGoalOptions,
+  isAutonomousGoalOptions,
 } from '@features/agent-backend/contracts';
 import { controlAutonomousGoal } from '@features/agent-backend/renderer';
 import { api } from '@renderer/api';
@@ -42,46 +42,32 @@ const Limits = ({
   const id = useId();
   return (
     <div className="grid grid-cols-2 gap-3">
-      <div className="space-y-1">
-        <Label htmlFor={`${id}-hours`}>{extending ? 'Hours from now' : 'Hours'}</Label>
-        <Input
-          id={`${id}-hours`}
-          type="number"
-          min={1}
-          max={24}
-          step={1}
-          value={value.durationHours}
-          disabled={disabled}
-          onChange={(event) => onChange({ ...value, durationHours: Number(event.target.value) })}
-        />
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor={`${id}-attempts`}>
-          {extending ? 'Total automatic attempts' : 'Automatic attempts'}
-        </Label>
-        <Input
-          id={`${id}-attempts`}
-          type="number"
-          min={1}
-          max={1000}
-          step={1}
-          value={value.maxAttempts}
-          disabled={disabled}
-          onChange={(event) => onChange({ ...value, maxAttempts: Number(event.target.value) })}
-        />
-      </div>
+      {(
+        [
+          ['hours', 'Hours', 'Hours from now'],
+          ['attempts', 'Automatic attempts', 'Total automatic attempts'],
+        ] as const
+      ).map(([name, label, extensionLabel]) => {
+        const field = name === 'hours' ? 'durationHours' : 'maxAttempts';
+        return (
+          <div key={name} className="space-y-1">
+            <Label htmlFor={`${id}-${name}`}>{extending ? extensionLabel : label}</Label>
+            <Input
+              id={`${id}-${name}`}
+              type="number"
+              min={1}
+              max={name === 'hours' ? 24 : 1000}
+              step={1}
+              value={value[field]}
+              disabled={disabled}
+              onChange={(event) => onChange({ ...value, [field]: Number(event.target.value) })}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 };
-
-function valid(options: AutonomousGoalOptions): boolean {
-  try {
-    readAutonomousGoalOptions(options);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Explicit per-message selection; persistence belongs to the original composer draft. */
 export const ContinueUntilDoneControl = ({
@@ -125,7 +111,7 @@ export const ContinueUntilDoneControl = ({
         {value ? (
           <>
             <Limits value={value} onChange={onChange} disabled={disabled} />
-            {!valid(value) ? (
+            {!isAutonomousGoalOptions(value) ? (
               <p role="alert">Choose 1–24 hours and 1–1,000 automatic attempts.</p>
             ) : null}
           </>
@@ -210,7 +196,7 @@ export const AutonomousGoalStatusNotice = ({
         currentGoal.current.goalId === captured.goalId
       );
     };
-    if (!current() || (!retry && action === 'extend' && !valid(limits))) return;
+    if (!current() || (!retry && action === 'extend' && !isAutonomousGoalOptions(limits))) return;
     const request: AutonomousGoalControl =
       retry && original.current
         ? original.current.request
@@ -286,28 +272,25 @@ export const AutonomousGoalStatusNotice = ({
       {pending ? <p>Updating continuation…</p> : null}
       {editable ? (
         <div className="flex flex-wrap gap-2">
-          {goal.disposition !== 'stopped' ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending || error !== null}
-              onClick={() => void run('stop')}
-            >
-              Stop continuation
-            </Button>
-          ) : null}
-          {goal.canResume ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending || error !== null}
-              onClick={() => void run('resume')}
-            >
-              Resume continuation
-            </Button>
-          ) : null}
+          {(
+            [
+              ['stop', goal.disposition !== 'stopped', 'Stop continuation'],
+              ['resume', goal.canResume, 'Resume continuation'],
+            ] as const
+          ).map(([action, visible, label]) =>
+            visible ? (
+              <Button
+                key={action}
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending || error !== null}
+                onClick={() => void run(action)}
+              >
+                {label}
+              </Button>
+            ) : null
+          )}
           <Popover>
             <PopoverTrigger asChild>
               <Button
@@ -330,7 +313,7 @@ export const AutonomousGoalStatusNotice = ({
               <Button
                 type="button"
                 size="sm"
-                disabled={pending || error !== null || !valid(limits)}
+                disabled={pending || error !== null || !isAutonomousGoalOptions(limits)}
                 onClick={() => void run('extend')}
               >
                 Apply extension
@@ -342,27 +325,19 @@ export const AutonomousGoalStatusNotice = ({
       {error ? (
         <div role="alert" className="space-y-2">
           <p>{error}</p>
-          {original.current ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={() => void run(original.current!.request.action, true)}
-            >
-              Check original request
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={() => void refresh()}
-            >
-              Refresh status
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={
+              original.current
+                ? () => void run(original.current!.request.action, true)
+                : () => void refresh()
+            }
+          >
+            {original.current ? 'Check original request' : 'Refresh status'}
+          </Button>
         </div>
       ) : null}
     </div>

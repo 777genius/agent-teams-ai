@@ -39,7 +39,8 @@ export class ExtensionMutationOwner {
       readonly fence?: ManagementResourceFence;
       assertCurrent(): void;
       select(
-        input: Pick<Input, 'profileId' | 'configRevision' | 'targetId' | 'panel' | 'scope'>
+        input: Pick<Input, 'profileId' | 'configRevision' | 'targetId' | 'panel' | 'scope'>,
+        original?: ManagementTarget
       ): ManagementTarget;
       perform(
         command: NativeExtensionCommand,
@@ -58,8 +59,8 @@ export class ExtensionMutationOwner {
       .strict()
       .parse(raw);
     this.options.assertCurrent();
-    const target = this.options.select(input);
     const saved = this.options.store.read(input.commandId);
+    const target = this.options.select(input, saved);
     if (!saved) return null;
     if (
       saved.kind !== 'extension.mutation' ||
@@ -80,7 +81,6 @@ export class ExtensionMutationOwner {
       .refine(matchingSelection)
       .parse(raw);
     this.options.assertCurrent();
-    const target = this.options.select(input);
     const digest = managementDigest({
       targetId: input.targetId,
       panel: input.panel,
@@ -94,6 +94,7 @@ export class ExtensionMutationOwner {
         row.intentDigest === digest &&
         (row.phase === 'claimed' || row.phase === 'held')
     );
+    const target = this.options.select(input, matches[0]);
     if (!matches.length) return null;
     if (matches.length !== 1) throw new ManagementCommandError('held');
     const original = matches[0]!;
@@ -104,9 +105,9 @@ export class ExtensionMutationOwner {
   async execute(raw: unknown): Promise<ExtensionMutationReceipt> {
     const input = extensionMutationSchema.parse(raw);
     this.options.assertCurrent();
-    const target = this.options.select(input),
-      fingerprint = managementDigest(input);
     const previous = this.options.store.read(input.commandId);
+    const target = this.options.select(input, previous),
+      fingerprint = managementDigest(input);
     if (previous) {
       if (
         previous.kind !== 'extension.mutation' ||
@@ -143,6 +144,7 @@ export class ExtensionMutationOwner {
       configRevision: target.configRevision,
       providerId: 'anthropic',
       selectionDigest: target.selectionDigest,
+      ...(target.selectionFingerprintKdf ? { selectionFingerprintKdf: structuredClone(target.selectionFingerprintKdf) } : {}),
       resourceId: target.resourceId,
       fingerprint,
       targetId: input.targetId,

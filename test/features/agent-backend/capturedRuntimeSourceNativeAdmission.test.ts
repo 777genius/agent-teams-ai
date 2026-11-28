@@ -152,3 +152,37 @@ it('the actual existing effects/pins callsite keeps one read and original failur
     else { expect(errors).toHaveLength(1); expect(errors[0]).toBe(error); }
   }
 });
+
+for (const operation of ['recover', 'refreshConfiguration'] as const)
+  for (const revoked of ['owner', 'foreground'] as const)
+    it(`awaited ${operation} preparation rechecks ${revoked} and releases its exact pending grant before dispatch`, async () => {
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      let owner = true, foreground = true, active = false;
+      const revoke = vi.fn(() => { active = false; });
+      const prepare = vi.fn(async () => {
+        entered.resolve(); await release.promise;
+        active = true;
+        return revoke;
+      });
+      const request = vi.fn(async (): Promise<JsonValue> => ({ ok: true, value: null }));
+      const sources = captureRuntimeSources({
+        grant, client: { request }, start: async () => {},
+        ownerAvailable: () => owner, foregroundCurrent: () => foreground,
+        ...(operation === 'recover' ? { prepareNativeRecovery: prepare } :
+          { prepareNativeConfiguration: prepare }),
+      });
+      const pending = operation === 'recover' ? sources.recover() :
+        sources.refreshConfiguration({ commandId: input.commandId, expectedRevision: input.expectedRevision });
+      const refused = expect(pending).rejects.toThrow();
+      try {
+        await entered.promise;
+        expect(request).not.toHaveBeenCalled();
+        if (revoked === 'owner') owner = false;
+        else foreground = false;
+      } finally { release.resolve(); }
+      await refused;
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(revoke).toHaveBeenCalledTimes(1);
+      expect(active).toBe(false);
+      expect(request).not.toHaveBeenCalled();
+    });

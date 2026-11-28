@@ -18,6 +18,8 @@ import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { JsonValue } from '../contracts.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { TeamHostProfile } from './TeamHost.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
 import { attachMemberModelReadiness, captureActionModelReadiness,
   capturePreparedModelReference, prepareCapturedLaunchReadiness, prepareMemberModelReadiness,
@@ -25,21 +27,23 @@ import { attachMemberModelReadiness, captureActionModelReadiness,
   installMemberModelReadinessFileKey, settleMemberModelReadinessFileHandoff } from './prepareTeamModelReadiness.js';
 import type { CaptureModelReadinessTransfer, LocalModelReadinessAction,
   PreparedModelReadinessReference } from './prepareTeamModelReadiness.js';
-import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
+import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
+import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import { applyLaunchConfiguration, launchConfigurationSchema } from './launchConfiguration.js';
 import { attachInitialRuntimeModelAdmission } from './initialRuntimeModelAdmission.js';
 import { captureMemberProcessOrigin } from './captureRuntimeProcessOrigin.js';
 
-export type RuntimeLaunchAsyncOperation = 'capture' | 'start' | 'retry';
+export type RuntimeLaunchAsyncOperation = 'capture' | 'start' | 'retry' | 'model.configuration.read';
 export type RuntimeLaunchSyncOperation =
   | 'read'
   | 'configuration.read'
-  | 'model.configuration.read'
   | 'restorations.read'
   | 'resume.prepare';
 export type RuntimeLaunchOperation = RuntimeLaunchAsyncOperation | RuntimeLaunchSyncOperation;
 interface LaunchComposition {
   profile: TeamHostProfile;
+  captureFingerprintIdentity(): CapturedHostFingerprintIdentity;
+  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
   hostIncarnation: string;
   sources?: RuntimeRecipeSources;
   teams: ReadonlyMap<string, HostedTeam>;
@@ -48,7 +52,7 @@ interface LaunchComposition {
   retainedLaunches: ReadonlyMap<string, { team: HostedTeam; launch: TeamLaunchOwner; entries?: MemberEntry[] }>;
   entries: ReadonlyMap<string, MemberEntry>;
   runtime: RuntimeOwner;
-  modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget' | 'admitTeamProbeProfile'>;
+  modelReadiness?: TeamProbeManagement & ReadinessManagement;
   capture(teamId: string, commandId: string, raw: unknown, transfer?: CaptureModelReadinessTransfer): Promise<string>;
   hasCurrentCapture(teamId: string): boolean;
   isSealed(): boolean;
@@ -92,13 +96,15 @@ export function executeRuntimeLaunch(
       retainedLaunches: options.retainedLaunches, entries: [...options.entries.values()], runtime: options.runtime,
     });
     if (options.hasCurrentCapture(teamId) && !prospective())
-      return modelConfigurationFromLaunch(
+      return Promise.resolve(modelConfigurationFromLaunch(
         executeRuntimeLaunch(options, teamId, 'configuration.read', commandId, {})
-      );
+      ));
     const team = options.teams.get(teamId);
     if (!team) throw new TeamLaunchError('invalid', 'team');
     return readSavedTeamModelConfiguration({
       profile: options.profile,
+      captureFingerprintIdentity: options.captureFingerprintIdentity,
+      ...(options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}),
       ...(options.sources ? { sources: options.sources } : {}),
       team,
       assertCurrent: () => {
@@ -206,7 +212,7 @@ export function executeRuntimeLaunch(
       return { entry, profile, binding: entry.binding };
     });
     action = captureActionModelReadiness({ management: options.modelReadiness, launch, targets,
-      captureProcessOrigin: entry => captureMemberProcessOrigin(options.profile, entry, options.sources),
+      captureProcessOrigin: entry => captureMemberProcessOrigin(options.profile, entry, options.sources, options.captureTemplates),
       commandId, payload: raw, actorDigest, readiness, assertCurrent: assertStartCurrent });
   } else if (pendingOpenCode.length && !readiness && pendingOpenCode.every(entry =>
       entry.initialModelAdmission !== undefined && entry.selection === undefined)) {

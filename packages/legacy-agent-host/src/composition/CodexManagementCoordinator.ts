@@ -1,15 +1,18 @@
+import { readLegacyManagementTarget } from '../management/readLegacyManagementTarget.js';
 import { realpathSync, statSync } from 'node:fs';
 import { z } from 'zod';
 
 import { CodexManagementHost } from '../adapters/providers/CodexManagementHost.js';
 import { CodexLoginConversation } from '../adapters/providers/CodexLoginConversation.js';
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
-import { managementDigest } from '../management/identity.js';
+import { managementDigest, managementValuesEqual } from '../management/identity.js';
 import { codexManagementProfileSchema } from '../management/profile.js';
 
 import type { CodexManagementProfile } from '../management/profile.js';
 import type { CodexMetadataSnapshot } from '../management/contracts.js';
 import type { ManagementTarget } from '../management/commandRecords.js';
+import type { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
+import type { PreparedManagementTargets } from '../management/PreparedManagementTargets.js';
 import type { ModelProbeInput, NativeModelProbe } from '../management/ModelProbeOwner.js';
 import type { OAuthNativeConversation } from '../management/OAuthOperationOwner.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
@@ -26,6 +29,7 @@ export class CodexManagementCoordinator {
   constructor(
     profiles: CodexManagementProfile[],
     private readonly assertWriter: () => void,
+    private readonly targets: PreparedManagementTargets,
     private readonly createProcess?: CapturedNativeProcessFactory
   ) {
     this.profiles = new Map(
@@ -84,7 +88,7 @@ export class CodexManagementCoordinator {
     if (this.sealed) throw new ManagementCommandError('held');
     const profile = codexManagementProfileSchema.parse(raw);
     const previous = this.profiles.get(profile.profileId);
-    if (previous && managementDigest(previous) !== managementDigest(profile))
+    if (previous && !managementValuesEqual(previous, profile))
       throw new ManagementCommandError('conflict');
     if (!previous) this.profiles.set(profile.profileId, structuredClone(profile));
   }
@@ -140,8 +144,37 @@ export class CodexManagementCoordinator {
     return profile;
   }
 
-  target(profileId: string, configRevision: string): ManagementTarget {
+  async prepareTarget(
+    profile: CodexManagementProfile,
+    assertOperation: () => void
+  ): Promise<PreparedManagementTarget> {
+    this.admitProbeProfile(profile);
+    const selected = this.select(profile.profileId, profile.configRevision);
+    return this.targets.prepare(
+      selected,
+      () => this.captureCoordinates(selected),
+      () => {
+        if (!managementValuesEqual(this.select(selected.profileId, selected.configRevision), selected))
+          throw new ManagementCommandError('conflict');
+      },
+      assertOperation
+    );
+  }
+
+  async prepareSelection(profileId: string, configRevision: string, assertOperation: () => void) {
+    return this.prepareTarget(this.select(profileId, configRevision), assertOperation);
+  }
+
+  target(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget {
     const profile = this.select(profileId, configRevision);
+    return original && original.selectionFingerprintKdf === undefined
+      ? readLegacyManagementTarget(profile, this.captureCoordinates(profile), original, 'roots')
+      : this.targets.current(profile).target;
+  }
+
+  private captureCoordinates(
+    profile: CodexManagementProfile
+  ): { resourceId: string; directories: unknown } {
     const roots = Object.fromEntries(
       ['cwd', 'HOME', 'CODEX_HOME'].map((key) => {
         const path = key === 'cwd' ? profile.cwd : profile.environment[key]!;
@@ -152,13 +185,8 @@ export class CodexManagementCoordinator {
       })
     );
     return {
-      profileId,
-      configRevision,
-      selectionDigest: managementDigest({ profile, roots }),
-      resourceId: managementDigest({
-        provider: 'codex',
-        root: roots.CODEX_HOME,
-      }),
+      resourceId: managementDigest({ provider: 'codex', root: roots.CODEX_HOME }),
+      directories: roots,
     };
   }
 
@@ -173,6 +201,9 @@ export class CodexManagementCoordinator {
       .strict()
       .parse(raw);
     const profile = this.select(input.profileId, input.configRevision);
+    await this.prepareTarget(profile, () => {
+      this.select(profile.profileId, profile.configRevision);
+    });
     return this.enqueue(profile, (host) =>
       host.read(input.includeModels === true, input.includeRateLimits === true)
     );

@@ -6,6 +6,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { managementValuesEqual } from '../dist/management/identity.js';
+import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
+import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
+import type { ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
 import { preflightNativeMemberModel } from '../dist/composition/preflightNativeMemberModel.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
@@ -259,9 +266,18 @@ async function fixture(
     sessions: ControlledSession[] = [];
   let probe = 0;
   const probeStore = new FileManagementCommandStore(root);
-  const targets = new ProviderManagementCoordinator([], () => {}, root);
+  const identity = new FileHostFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, () => {}).createInitial(() => {});
+  const captureFingerprintIdentity = () => { identity.assertCurrent(); return identity; };
+  const templates = await PreparedRuntimeRecipeTemplates.prepare({
+    templates: profile.runtime!.providerTemplates!, identity, assertCurrent: () => identity.assertCurrent(),
+  });
+  const targets = new ProviderManagementCoordinator([], () => {}, root, { captureFingerprintIdentity });
   const selectedProfiles = new Map<string, ProviderManagementProfile>();
   const probeAdmissions: { opens: number; closed: number }[] = [];
+  const native: ModelProbePreparation = () => ({ timeoutMs: 90000,
+    async run() { probeAdmissions.push({ opens: contexts.length, closed: sessions.filter(row => row.closed).length }); return true; },
+    async close() { return true; } });
   const probes = new ModelProbeOwner({ store: probeStore,
     fence: new ManagementResourceFence(probeStore.list()), assertWriter() {},
     select(profileId, configRevision) {
@@ -269,23 +285,56 @@ async function fixture(
       assert.ok(selected?.provider === 'opencode' && selected.configRevision === configRevision);
       return targets.readinessTarget(selected);
     },
-    prepare() { return { timeoutMs: 90000,
-      async run() { probeAdmissions.push({ opens: contexts.length, closed: sessions.filter(row => row.closed).length }); return true; },
-      async close() { return true; } }; },
+    prepare: native,
   });
-  const modelReadiness = { probes,
+  const modelReadiness: TeamProbeManagement & ReadinessManagement = { probes, captureFingerprintIdentity,
     admitTeamProbeProfile(selected: ProviderManagementProfile) {
       selectedProfiles.set(selected.profileId, structuredClone(selected));
       targets.admitTeamProbeProfile(selected);
     },
     readinessTarget: targets.readinessTarget.bind(targets),
+    readinessMechanismDigest: targets.readinessMechanismDigest.bind(targets),
+    prepareSelection: targets.prepareSelection.bind(targets),
+    async prepareProfileTarget(selected, assertOperation) {
+      modelReadiness.admitTeamProbeProfile(selected);
+      return targets.prepareProfileTarget(selected, assertOperation);
+    },
+    async prepareTeamProbeAdmission(value, request, assertOperation, source, purpose, origin) {
+      const selected = structuredClone(value), original = structuredClone({ request, source, purpose, origin });
+      const target = await modelReadiness.prepareProfileTarget(selected, assertOperation);
+      const isCurrent = () => {
+        try {
+          identity.assertCurrent(); target.assertMatches(selected);
+          return managementValuesEqual(selectedProfiles.get(selected.profileId), selected);
+        } catch { return false; }
+      };
+      const check = () => {
+        assertOperation();
+        assert.equal(isCurrent(), true);
+        assert.deepEqual({ request, source, purpose, origin }, original);
+      };
+      check();
+      const account = selected.provider === 'opencode' ? await prepareOpenCodeProbeAccount({
+        profile: selected, input: request, target, inputMode: 'probe', isCurrent,
+        assertOperationOriginal: check, ...(origin ? { capturedOrigin: origin } : {}),
+      }) : undefined;
+      check();
+      let consumed = false;
+      const prepare: ModelProbePreparation = (next, current, nextPurpose, nextOrigin) => {
+        assert.equal(consumed, false); assert.equal(current() && isCurrent(), true);
+        assert.deepEqual({ request: next, source, purpose: nextPurpose, origin: nextOrigin }, original);
+        account?.assertCurrent(); consumed = true;
+        return native(next, current, nextPurpose, nextOrigin);
+      };
+      return { prepare, account: account?.hasAccount() ? account : undefined };
+    },
   };
   const store = new TeamOwnerStore(root, binding.teamName);
   let path = `launches/${runtimeDigest('TEST-run')}.json`;
   const create = () =>
     new RuntimeTeamCoordinator({
       profile,
-      modelReadiness,
+      modelReadiness, captureFingerprintIdentity, captureTemplates: () => templates,
       teams: new Map([[binding.teamId, team]]),
       assertWriter() {},
       nativeMemberModelPreflight: async (input) => {

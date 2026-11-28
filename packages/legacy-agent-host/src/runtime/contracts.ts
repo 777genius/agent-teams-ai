@@ -109,10 +109,30 @@ export interface RuntimeStore {
   fenced<T>(binding: RuntimeBinding, action: (transaction: RuntimeTransaction) => T): T;
 }
 
+/** Private preclaim material. It is not an SPI capability or a public Runtime command. */
+export interface RuntimeOpenPreparationContext {
+  readonly binding: RuntimeBinding;
+  /** Checks this same original admission while preparation is pending; never retain as a lifetime guard. */
+  assertCurrent(): void;
+  readonly checkpoint?: {
+    readonly value: unknown;
+    /** Before claim reads the captured original; after claim retains the existing opening-session reader. */
+    readCheckpoint(reference: string, request: OpenConfig): Promise<unknown>;
+  };
+}
+
+export interface RuntimePreparedOpen {
+  /** Same captured provider proof, rechecked at the existing claim fence. */
+  assertCurrent(): void;
+  open(config: OpenConfig, assertAuthority?: () => void): ReturnType<DriverFactory['open']>;
+}
+
 export interface RuntimeOwnerOptions {
   store: RuntimeStore;
   driverFactory: {
-    open(config: Parameters<DriverFactory['open']>[0], assertAuthority?: () => void): ReturnType<DriverFactory['open']>;
+    open(config: OpenConfig, assertAuthority?: () => void): ReturnType<DriverFactory['open']>;
+    /** Undefined preserves synchronous admission for providers without protected preparation. */
+    prepareOpen?(config: OpenConfig, context: RuntimeOpenPreparationContext): Promise<RuntimePreparedOpen> | undefined;
   };
   profileId: string;
   hostIncarnation: string;

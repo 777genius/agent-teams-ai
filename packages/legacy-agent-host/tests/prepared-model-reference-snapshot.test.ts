@@ -11,7 +11,8 @@ import { captureTeamAccountRead } from '../dist/composition/captureTeamAccountRe
 import { attachMemberModelReadiness, capturePreparedModelReference, inspectMemberModelReadiness } from '../dist/composition/prepareTeamModelReadiness.js';
 import { captureRuntimeControlAuthority } from '../dist/composition/runtimeControlAuthority.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
-import { teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
+import { teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
+import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
@@ -34,7 +35,10 @@ async function prepared(t: TestContext) {
     nativeOptions: { providerId: 'TEST-provider', agent: 'build' }, limits: previous.limits,
   });
   entry.baseProfile = structuredClone(entry.profile);
-  const profile = teamModelProbeProfile(entry.profile), commandId = 'TEST-one-retained-probe', context = runtimeDigest('TEST-context');
+  // Exact historical metadata-only receipt: this path has no Header or credential preparation.
+  const key = 'team-probe-' + runtimeDigest(entry.profile);
+  const profile = { ...teamModelProbeMechanism(entry.profile), profileId: key, configRevision: key };
+  const commandId = 'TEST-one-retained-probe', context = runtimeDigest('TEST-context');
   const target = { profileId: profile.profileId, configRevision: profile.configRevision,
     selectionDigest: runtimeDigest(profile), resourceId: runtimeDigest('TEST-resource') };
   const records = new FileManagementCommandStore(f.root);
@@ -50,7 +54,9 @@ async function prepared(t: TestContext) {
   const probes = new ModelProbeOwner({ store: records, fence: new ManagementResourceFence(records.list()),
     assertWriter() {}, select: () => target, prepare() { throw Error('TEST readiness read cannot prepare or allocate'); } });
   let targetEffect = () => {};
-  const management = { probes, readinessTarget: () => { targetEffect(); return target; } };
+  const management: ReadinessManagement = { probes, readinessTarget: () => { targetEffect(); return target; },
+    prepareProfileTarget: async () => { throw Error('TEST metadata-only capture cannot prepare a target'); },
+    captureFingerprintIdentity: () => { throw Error('TEST metadata-only capture cannot access a Header'); } };
   const current = captureRuntimeControlAuthority({ entry, principalId: 'profile-admin',
     assertWriter() {}, isSealed: () => false });
   const withAccountRead = captureTeamAccountRead({ entry, principalId: 'profile-admin', assertCurrent: current });
@@ -180,5 +186,11 @@ test('the original consumer refuses a changed reference even when its fresh prob
   const captured = inspectMemberModelReadiness(inspection);
   f.records.write({ ...f.saved, fingerprint: runtimeDigest('TEST-replaced-reference') });
   assert.throws(captured.assertCurrent, { code: 'held' });
+  assert.equal(fs.existsSync(f.lock), false);
+  f.records.write(f.saved);
+  await f.capture();
+  const next = inspectMemberModelReadiness(inspection);
+  assert.doesNotThrow(next.assertCurrent, 'an explicit new inspection can use the restored original');
+  assert.throws(captured.assertCurrent, { code: 'held' }, 'the prior inspector keeps its observed refusal');
   assert.equal(fs.existsSync(f.lock), false);
 });
