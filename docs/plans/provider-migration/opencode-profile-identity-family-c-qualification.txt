@@ -1,0 +1,511 @@
+# Family C future qualification commands — finite source expansion r2
+# DOCUMENT ONLY. None of these commands was executed by this checkpoint.
+# Run sequentially from the actual integrated repo root, after reviewed plan publication and implementation.
+# Use the repository corepack/pnpm11.22 and exact Host Node24.21.0 for Host commands; normal Main toolchain/native ABI for Vitest.
+# Preserve all original cutoffs, GO/artifact/native/source rules and cleanup. No historical PASS transfers.
+# Expected cohort sizes: foundation3, Stage1Host23, conditionalGoal5, Main21, preservedHost5, preservedMain5.
+
+# Fresh actual distribution / strict scopes
+corepack pnpm --filter @agent-teams/legacy-agent-host build
+corepack pnpm --filter @agent-teams/legacy-agent-host typecheck:test
+corepack pnpm typecheck
+corepack pnpm typecheck:legacy-host-scripts
+
+# Three NEW actual foundation tests; exclude timing cases until the later explicit gate.
+corepack pnpm exec node --test --test-concurrency=1 --test-name-pattern='^(?!.*C-TIME-0[1-7]).*$' \
+  packages/legacy-agent-host/tests/opencode-profile-identity-codecs.test.ts \
+  packages/legacy-agent-host/tests/opencode-profile-identity-preparation.test.ts \
+  packages/legacy-agent-host/tests/opencode-profile-identity-store.test.ts
+
+# Stage1 Host component edits, exact23.
+corepack pnpm exec node --test --test-concurrency=1 \
+  packages/legacy-agent-host/tests/captured-runtime-mcp-recipes.test.ts \
+  packages/legacy-agent-host/tests/management-command-store.test.ts \
+  packages/legacy-agent-host/tests/management-credentials.test.ts \
+  packages/legacy-agent-host/tests/management-identity.test.ts \
+  packages/legacy-agent-host/tests/management-model-probe-original.test.ts \
+  packages/legacy-agent-host/tests/management-model-probe.test.ts \
+  packages/legacy-agent-host/tests/management-oauth-durable-cleanup.test.ts \
+  packages/legacy-agent-host/tests/management-oauth.test.ts \
+  packages/legacy-agent-host/tests/opencode-local-readiness-currentness.test.ts \
+  packages/legacy-agent-host/tests/opencode-model-probe.test.ts \
+  packages/legacy-agent-host/tests/opencode-probe-account-currentness.test.ts \
+  packages/legacy-agent-host/tests/opencode-v2-model-probe.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-native-identity.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-probe-origins.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-process-selections.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-selection.test.ts \
+  packages/legacy-agent-host/tests/runtime-team-host.test.ts \
+  packages/legacy-agent-host/tests/runtime-worktree-capture.test.ts \
+  packages/legacy-agent-host/tests/saved-team-model-probe.test.ts \
+  packages/legacy-agent-host/tests/team-create-launch.test.ts \
+  packages/legacy-agent-host/tests/team-launch.test.ts \
+  packages/legacy-agent-host/tests/windows-finite-process-routing.test.ts \
+  packages/legacy-agent-host/tests/windows-provider-routing.test.ts
+
+# Preserved real A/B/lease/queue/original controls, exact5; no rewrites.
+corepack pnpm exec node --test --test-concurrency=1 \
+  packages/legacy-agent-host/tests/management-secret-fingerprint.test.ts \
+  packages/legacy-agent-host/tests/opencode-v2-credential-scope.test.ts \
+  packages/legacy-agent-host/tests/profile-writer.test.ts \
+  packages/legacy-agent-host/tests/runtime-open-diagnostic.test.ts \
+  packages/legacy-agent-host/tests/secret-fingerprint-capacity.test.ts
+
+# Main / renderer component edits, exact21.
+corepack pnpm exec vitest run --maxWorkers=1 \
+  test/features/agent-backend/capturedHostClient.test.ts \
+  test/features/agent-backend/capturedHostCustodyDeadline.test.ts \
+  test/features/agent-backend/capturedOpenCodeLaunchTransfer.test.ts \
+  test/features/agent-backend/capturedProviderManagement.test.ts \
+  test/features/agent-backend/capturedRuntimeSourceNativeAdmission.test.ts \
+  test/features/agent-backend/capturedWindowsSelection.test.ts \
+  test/features/agent-backend/capturedWindowsSourceHistory.test.ts \
+  test/features/agent-backend/capturedWindowsSourcePending.test.ts \
+  test/features/agent-backend/desktopTeamPreparation.test.ts \
+  test/features/agent-backend/recoverCapturedHost.test.ts \
+  test/features/agent-backend/skillsManagementTransport.test.ts \
+  test/features/runtime-provider-management/capturedManagementClient.test.ts \
+  test/features/runtime-provider-management/capturedModelProbe.test.ts \
+  test/features/runtime-provider-management/capturedProviderCredentials.test.ts \
+  test/features/runtime-provider-management/capturedProviderOAuth.test.ts \
+  test/features/runtime-provider-management/fileProviderOAuthIntentStore.test.ts \
+  test/features/runtime-provider-management/nativeStatusIpcAuthority.test.ts \
+  test/renderer/features/runtime-provider-management/RuntimeProviderManagementPanelView.test.ts \
+  test/renderer/features/runtime-provider-management/RuntimeProviderOnboardingView.test.ts \
+  test/renderer/features/runtime-provider-management/useRuntimeProviderManagement.test.ts \
+  test/renderer/features/runtime-provider-management/useRuntimeProviderOnboarding.test.ts
+
+# Preserved Main readiness / selector controls, exact5.
+corepack pnpm exec vitest run --maxWorkers=1 \
+  src/features/runtime-provider-management/renderer/hooks/runtimeProviderManagementInternals.test.ts \
+  test/features/agent-backend/capturedTeamPreparation.test.ts \
+  test/features/agent-backend/desktopOpenCodeReadinessEnvironment.test.ts \
+  test/features/agent-backend/draftModelProbeTransport.test.ts \
+  test/features/agent-backend/hostProjectDefinitionReadiness.test.ts
+
+# ONLY AFTER actual authorized normal Goal merge + integrated checks; shared fixture is not a standalone test.
+corepack pnpm exec node --test --test-concurrency=1 \
+  packages/legacy-agent-host/tests/autonomous-goal-controls.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-evidence.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-intake.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-isolation.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-restore.test.ts
+
+# Normal Stage1 changed-file formatting; review actual caps after formatter.
+corepack pnpm exec prettier --check \
+  packages/legacy-agent-host/package.json \
+  packages/legacy-agent-host/src/adapters/profile/FileOpenCodeProfileIdentityStore.ts \
+  packages/legacy-agent-host/src/adapters/profile/FileRuntimeSourceIndex.ts \
+  packages/legacy-agent-host/src/adapters/providers/MemberProvider.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeCoordinationProbe.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeLocalModelReadiness.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeMemberProvider.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2CredentialScope.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedMemberProvider.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2ManagementHost.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2MemberProvider.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2ModelProbe.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2SessionCredential.ts \
+  packages/legacy-agent-host/src/cli.ts \
+  packages/legacy-agent-host/src/composition/CapturedInteractionPreview.ts \
+  packages/legacy-agent-host/src/composition/CreateTeamLaunchCoordinator.ts \
+  packages/legacy-agent-host/src/composition/MemberEntry.ts \
+  packages/legacy-agent-host/src/composition/ProviderManagementCoordinator.ts \
+  packages/legacy-agent-host/src/composition/ProviderModelProbePreparation.ts \
+  packages/legacy-agent-host/src/composition/RuntimeSourceIndex.ts \
+  packages/legacy-agent-host/src/composition/RuntimeTeamCaptures.ts \
+  packages/legacy-agent-host/src/composition/RuntimeTeamCoordinator.ts \
+  packages/legacy-agent-host/src/composition/TeamHost.ts \
+  packages/legacy-agent-host/src/composition/TeamLaunchComposition.ts \
+  packages/legacy-agent-host/src/composition/captureCreateTeamDraft.ts \
+  packages/legacy-agent-host/src/composition/captureLiveRosterMember.ts \
+  packages/legacy-agent-host/src/composition/captureRuntimeProcessOrigin.ts \
+  packages/legacy-agent-host/src/composition/capturedRuntimeMcpRecipes.ts \
+  packages/legacy-agent-host/src/composition/createHostProviderManagementComposition.ts \
+  packages/legacy-agent-host/src/composition/createMemberEntry.ts \
+  packages/legacy-agent-host/src/composition/createProviderManagementMethods.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeLifecyclePorts.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeMemberProviderFactory.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeNativeMemberCreation.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeSourceMethods.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeTeamLaunch.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeTeamReadViews.ts \
+  packages/legacy-agent-host/src/composition/executeCapturedRuntimeControl.ts \
+  packages/legacy-agent-host/src/composition/executeLiveRosterMembership.ts \
+  packages/legacy-agent-host/src/composition/executeMemberAction.ts \
+  packages/legacy-agent-host/src/composition/executeNativeMemberAction.ts \
+  packages/legacy-agent-host/src/composition/executeRuntimeLaunch.ts \
+  packages/legacy-agent-host/src/composition/executeTeamLaunch.ts \
+  packages/legacy-agent-host/src/composition/initialRuntimeModelAdmission.ts \
+  packages/legacy-agent-host/src/composition/liveRuntimeCaptureSchema.ts \
+  packages/legacy-agent-host/src/composition/nativeMemberRuntimeCapture.ts \
+  packages/legacy-agent-host/src/composition/openCodeProbeAccount.ts \
+  packages/legacy-agent-host/src/composition/openCodeProfileIdentity.ts \
+  packages/legacy-agent-host/src/composition/openCodeProfileIdentityContracts.ts \
+  packages/legacy-agent-host/src/composition/preflightNativeMemberModel.ts \
+  packages/legacy-agent-host/src/composition/prepareOpenCodeProfileIdentity.ts \
+  packages/legacy-agent-host/src/composition/prepareTeamModelReadiness.ts \
+  packages/legacy-agent-host/src/composition/readLeadObservation.ts \
+  packages/legacy-agent-host/src/composition/readProfile.ts \
+  packages/legacy-agent-host/src/composition/readTeamConversation.ts \
+  packages/legacy-agent-host/src/composition/restoreNativeRuntimeEntries.ts \
+  packages/legacy-agent-host/src/composition/runtimeActivitySources.ts \
+  packages/legacy-agent-host/src/composition/runtimeCaptureSource.ts \
+  packages/legacy-agent-host/src/composition/runtimeLaunchMembers.ts \
+  packages/legacy-agent-host/src/composition/runtimeProfile.ts \
+  packages/legacy-agent-host/src/composition/runtimeRecipe.ts \
+  packages/legacy-agent-host/src/composition/runtimeSourceContracts.ts \
+  packages/legacy-agent-host/src/composition/runtimeSourceGrantAuthority.ts \
+  packages/legacy-agent-host/src/composition/runtimeSourceProcessOrigin.ts \
+  packages/legacy-agent-host/src/composition/runtimeSourceQualification.ts \
+  packages/legacy-agent-host/src/composition/savedTeamModelProbe.ts \
+  packages/legacy-agent-host/src/composition/teamHostProfile.ts \
+  packages/legacy-agent-host/src/composition/teamLaunchModelProbe.ts \
+  packages/legacy-agent-host/src/composition/teamModelProbeRecipe.ts \
+  packages/legacy-agent-host/src/composition/teamRoster.ts \
+  packages/legacy-agent-host/src/composition/verifyRuntimeSourceCandidate.ts \
+  packages/legacy-agent-host/src/contracts.ts \
+  packages/legacy-agent-host/src/index.ts \
+  packages/legacy-agent-host/src/management/CredentialCommandOwner.ts \
+  packages/legacy-agent-host/src/management/ModelProbeOwner.ts \
+  packages/legacy-agent-host/src/management/OAuthOperationOwner.ts \
+  packages/legacy-agent-host/src/management/captureExtensionRoots.ts \
+  packages/legacy-agent-host/src/management/commandIdentity.ts \
+  packages/legacy-agent-host/src/management/commandRecords.ts \
+  packages/legacy-agent-host/src/management/contracts.ts \
+  packages/legacy-agent-host/src/management/profile.ts \
+  packages/legacy-agent-host/src/owned-process/RetainedWindowsCustody.ts \
+  packages/legacy-agent-host/src/owned-process/hostCustody.ts \
+  packages/legacy-agent-host/src/skills/CapturedSkillRoots.ts \
+  packages/legacy-agent-host/src/skills/SkillCoordinator.ts \
+  packages/legacy-agent-host/src/skills/contracts.ts \
+  packages/legacy-agent-host/src/skills/skillRecords.ts \
+  packages/legacy-agent-host/src/team-launch/TeamLaunchOwner.ts \
+  packages/legacy-agent-host/src/team-launch/contracts.ts \
+  packages/legacy-agent-host/src/team-launch/validateLaunchRecord.ts \
+  packages/legacy-agent-host/tests/captured-runtime-mcp-recipes.test.ts \
+  packages/legacy-agent-host/tests/management-command-store.test.ts \
+  packages/legacy-agent-host/tests/management-credentials.test.ts \
+  packages/legacy-agent-host/tests/management-identity.test.ts \
+  packages/legacy-agent-host/tests/management-model-probe-original.test.ts \
+  packages/legacy-agent-host/tests/management-model-probe.test.ts \
+  packages/legacy-agent-host/tests/management-oauth-durable-cleanup.test.ts \
+  packages/legacy-agent-host/tests/management-oauth.test.ts \
+  packages/legacy-agent-host/tests/native-mixed-host.native.ts \
+  packages/legacy-agent-host/tests/native-opencode-host.native.ts \
+  packages/legacy-agent-host/tests/opencode-local-readiness-currentness.test.ts \
+  packages/legacy-agent-host/tests/opencode-model-probe.test.ts \
+  packages/legacy-agent-host/tests/opencode-probe-account-currentness.test.ts \
+  packages/legacy-agent-host/tests/opencode-profile-identity-codecs.test.ts \
+  packages/legacy-agent-host/tests/opencode-profile-identity-preparation.test.ts \
+  packages/legacy-agent-host/tests/opencode-profile-identity-store.test.ts \
+  packages/legacy-agent-host/tests/opencode-v2-embedded-host.native.ts \
+  packages/legacy-agent-host/tests/opencode-v2-model-probe.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-native-identity.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-probe-origins.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-process-selections.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-selection.test.ts \
+  packages/legacy-agent-host/tests/runtime-team-host.test.ts \
+  packages/legacy-agent-host/tests/runtime-worktree-capture.test.ts \
+  packages/legacy-agent-host/tests/saved-team-model-probe.test.ts \
+  packages/legacy-agent-host/tests/team-create-launch.test.ts \
+  packages/legacy-agent-host/tests/team-launch.test.ts \
+  packages/legacy-agent-host/tests/windows-finite-process-routing.test.ts \
+  packages/legacy-agent-host/tests/windows-provider-routing.test.ts \
+  src/features/agent-backend/main/application/BackendOwnerRouter.ts \
+  src/features/agent-backend/main/composition/DesktopBackendFeature.ts \
+  src/features/agent-backend/main/composition/DesktopBackendManagementTargets.ts \
+  src/features/agent-backend/main/composition/createCapturedHostClient.ts \
+  src/features/agent-backend/main/composition/createDesktopProviderManagementPort.ts \
+  src/features/agent-backend/main/composition/recoverCapturedHost.ts \
+  src/features/agent-backend/main/infrastructure/CapturedHostClient.ts \
+  src/features/agent-backend/main/infrastructure/CapturedHostClientState.ts \
+  src/features/agent-backend/main/infrastructure/CapturedProviderManagement.ts \
+  src/features/agent-backend/main/infrastructure/CapturedRuntimeSources.ts \
+  src/features/agent-backend/main/infrastructure/CapturedWindowsCustody.ts \
+  src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources.ts \
+  src/features/agent-backend/main/infrastructure/capturedRuntimeSourceGrant.ts \
+  src/features/agent-backend/main/infrastructure/capturedWindowsSourceAssociation.ts \
+  src/features/agent-backend/main/infrastructure/selectedHostProfile.ts \
+  src/features/runtime-provider-management/contracts/api.ts \
+  src/features/runtime-provider-management/core/application/runtimeProviderManagementUseCases.ts \
+  src/features/runtime-provider-management/main/adapters/input/registerRuntimeProviderManagementIpc.ts \
+  src/features/runtime-provider-management/main/adapters/output/CapturedModelProbe.ts \
+  src/features/runtime-provider-management/main/adapters/output/CapturedProviderOAuth.ts \
+  src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderManagementClient.ts \
+  src/features/runtime-provider-management/main/adapters/output/withCapturedClaudeAuthentication.ts \
+  src/features/runtime-provider-management/main/composition/createRuntimeProviderManagementFeature.ts \
+  src/features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore.ts \
+  src/features/runtime-provider-management/preload/createRuntimeProviderManagementBridge.ts \
+  src/features/runtime-provider-management/renderer/hooks/maskRuntimeProviderStateForScope.ts \
+  src/features/runtime-provider-management/renderer/hooks/runtimeProviderConnectionUi.ts \
+  src/features/runtime-provider-management/renderer/hooks/runtimeProviderManagementTypes.ts \
+  src/features/runtime-provider-management/renderer/hooks/runtimeProviderOnboardingInternals.ts \
+  src/features/runtime-provider-management/renderer/hooks/useRuntimeProviderManagement.ts \
+  src/features/runtime-provider-management/renderer/hooks/useRuntimeProviderOnboarding.ts \
+  src/features/runtime-provider-management/renderer/ui/RuntimeProviderOnboardingView.tsx \
+  src/features/runtime-provider-management/renderer/ui/RuntimeProviderSupplementalStatus.tsx \
+  src/main/ipc/agentBackend.ts \
+  src/main/services/extensions/skills/CapturedSkills.ts \
+  test/features/agent-backend/capturedHostClient.test.ts \
+  test/features/agent-backend/capturedHostCustodyDeadline.test.ts \
+  test/features/agent-backend/capturedOpenCodeLaunchTransfer.test.ts \
+  test/features/agent-backend/capturedProviderManagement.test.ts \
+  test/features/agent-backend/capturedRuntimeSourceNativeAdmission.test.ts \
+  test/features/agent-backend/capturedWindowsSelection.test.ts \
+  test/features/agent-backend/capturedWindowsSourceHistory.test.ts \
+  test/features/agent-backend/capturedWindowsSourcePending.test.ts \
+  test/features/agent-backend/desktopTeamPreparation.test.ts \
+  test/features/agent-backend/recoverCapturedHost.test.ts \
+  test/features/agent-backend/skillsManagementTransport.test.ts \
+  test/features/runtime-provider-management/capturedManagementClient.test.ts \
+  test/features/runtime-provider-management/capturedModelProbe.test.ts \
+  test/features/runtime-provider-management/capturedProviderCredentials.test.ts \
+  test/features/runtime-provider-management/capturedProviderOAuth.test.ts \
+  test/features/runtime-provider-management/fileProviderOAuthIntentStore.test.ts \
+  test/features/runtime-provider-management/nativeStatusIpcAuthority.test.ts \
+  test/renderer/features/runtime-provider-management/RuntimeProviderManagementPanelView.test.ts \
+  test/renderer/features/runtime-provider-management/RuntimeProviderOnboardingView.test.ts \
+  test/renderer/features/runtime-provider-management/useRuntimeProviderManagement.test.ts \
+  test/renderer/features/runtime-provider-management/useRuntimeProviderOnboarding.test.ts
+
+# Normal Main / renderer typed lint under existing configuration.
+corepack pnpm lint:ci:files \
+  src/features/agent-backend/main/application/BackendOwnerRouter.ts \
+  src/features/agent-backend/main/composition/DesktopBackendFeature.ts \
+  src/features/agent-backend/main/composition/DesktopBackendManagementTargets.ts \
+  src/features/agent-backend/main/composition/createCapturedHostClient.ts \
+  src/features/agent-backend/main/composition/createDesktopProviderManagementPort.ts \
+  src/features/agent-backend/main/composition/recoverCapturedHost.ts \
+  src/features/agent-backend/main/infrastructure/CapturedHostClient.ts \
+  src/features/agent-backend/main/infrastructure/CapturedHostClientState.ts \
+  src/features/agent-backend/main/infrastructure/CapturedProviderManagement.ts \
+  src/features/agent-backend/main/infrastructure/CapturedRuntimeSources.ts \
+  src/features/agent-backend/main/infrastructure/CapturedWindowsCustody.ts \
+  src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources.ts \
+  src/features/agent-backend/main/infrastructure/capturedRuntimeSourceGrant.ts \
+  src/features/agent-backend/main/infrastructure/capturedWindowsSourceAssociation.ts \
+  src/features/agent-backend/main/infrastructure/selectedHostProfile.ts \
+  src/features/runtime-provider-management/contracts/api.ts \
+  src/features/runtime-provider-management/core/application/runtimeProviderManagementUseCases.ts \
+  src/features/runtime-provider-management/main/adapters/input/registerRuntimeProviderManagementIpc.ts \
+  src/features/runtime-provider-management/main/adapters/output/CapturedModelProbe.ts \
+  src/features/runtime-provider-management/main/adapters/output/CapturedProviderOAuth.ts \
+  src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderManagementClient.ts \
+  src/features/runtime-provider-management/main/adapters/output/withCapturedClaudeAuthentication.ts \
+  src/features/runtime-provider-management/main/composition/createRuntimeProviderManagementFeature.ts \
+  src/features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore.ts \
+  src/features/runtime-provider-management/preload/createRuntimeProviderManagementBridge.ts \
+  src/features/runtime-provider-management/renderer/hooks/maskRuntimeProviderStateForScope.ts \
+  src/features/runtime-provider-management/renderer/hooks/runtimeProviderConnectionUi.ts \
+  src/features/runtime-provider-management/renderer/hooks/runtimeProviderManagementTypes.ts \
+  src/features/runtime-provider-management/renderer/hooks/runtimeProviderOnboardingInternals.ts \
+  src/features/runtime-provider-management/renderer/hooks/useRuntimeProviderManagement.ts \
+  src/features/runtime-provider-management/renderer/hooks/useRuntimeProviderOnboarding.ts \
+  src/features/runtime-provider-management/renderer/ui/RuntimeProviderOnboardingView.tsx \
+  src/features/runtime-provider-management/renderer/ui/RuntimeProviderSupplementalStatus.tsx \
+  src/main/ipc/agentBackend.ts \
+  src/main/services/extensions/skills/CapturedSkills.ts \
+  test/features/agent-backend/capturedHostClient.test.ts \
+  test/features/agent-backend/capturedHostCustodyDeadline.test.ts \
+  test/features/agent-backend/capturedOpenCodeLaunchTransfer.test.ts \
+  test/features/agent-backend/capturedProviderManagement.test.ts \
+  test/features/agent-backend/capturedRuntimeSourceNativeAdmission.test.ts \
+  test/features/agent-backend/capturedWindowsSelection.test.ts \
+  test/features/agent-backend/capturedWindowsSourceHistory.test.ts \
+  test/features/agent-backend/capturedWindowsSourcePending.test.ts \
+  test/features/agent-backend/desktopTeamPreparation.test.ts \
+  test/features/agent-backend/recoverCapturedHost.test.ts \
+  test/features/agent-backend/skillsManagementTransport.test.ts \
+  test/features/runtime-provider-management/capturedManagementClient.test.ts \
+  test/features/runtime-provider-management/capturedModelProbe.test.ts \
+  test/features/runtime-provider-management/capturedProviderCredentials.test.ts \
+  test/features/runtime-provider-management/capturedProviderOAuth.test.ts \
+  test/features/runtime-provider-management/fileProviderOAuthIntentStore.test.ts \
+  test/features/runtime-provider-management/nativeStatusIpcAuthority.test.ts \
+  test/renderer/features/runtime-provider-management/RuntimeProviderManagementPanelView.test.ts \
+  test/renderer/features/runtime-provider-management/RuntimeProviderOnboardingView.test.ts \
+  test/renderer/features/runtime-provider-management/useRuntimeProviderManagement.test.ts \
+  test/renderer/features/runtime-provider-management/useRuntimeProviderOnboarding.test.ts
+
+# Host production typed lint; actual nearest package project, no rule suppression.
+corepack pnpm lint:ci:files \
+  packages/legacy-agent-host/src/adapters/profile/FileOpenCodeProfileIdentityStore.ts \
+  packages/legacy-agent-host/src/adapters/profile/FileRuntimeSourceIndex.ts \
+  packages/legacy-agent-host/src/adapters/providers/MemberProvider.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeCoordinationProbe.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeLocalModelReadiness.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeMemberProvider.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2CredentialScope.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedMemberProvider.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2ManagementHost.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2MemberProvider.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2ModelProbe.ts \
+  packages/legacy-agent-host/src/adapters/providers/OpenCodeV2SessionCredential.ts \
+  packages/legacy-agent-host/src/cli.ts \
+  packages/legacy-agent-host/src/composition/CapturedInteractionPreview.ts \
+  packages/legacy-agent-host/src/composition/CreateTeamLaunchCoordinator.ts \
+  packages/legacy-agent-host/src/composition/MemberEntry.ts \
+  packages/legacy-agent-host/src/composition/ProviderManagementCoordinator.ts \
+  packages/legacy-agent-host/src/composition/ProviderModelProbePreparation.ts \
+  packages/legacy-agent-host/src/composition/RuntimeSourceIndex.ts \
+  packages/legacy-agent-host/src/composition/RuntimeTeamCaptures.ts \
+  packages/legacy-agent-host/src/composition/RuntimeTeamCoordinator.ts \
+  packages/legacy-agent-host/src/composition/TeamHost.ts \
+  packages/legacy-agent-host/src/composition/TeamLaunchComposition.ts \
+  packages/legacy-agent-host/src/composition/captureCreateTeamDraft.ts \
+  packages/legacy-agent-host/src/composition/captureLiveRosterMember.ts \
+  packages/legacy-agent-host/src/composition/captureRuntimeProcessOrigin.ts \
+  packages/legacy-agent-host/src/composition/capturedRuntimeMcpRecipes.ts \
+  packages/legacy-agent-host/src/composition/createHostProviderManagementComposition.ts \
+  packages/legacy-agent-host/src/composition/createMemberEntry.ts \
+  packages/legacy-agent-host/src/composition/createProviderManagementMethods.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeLifecyclePorts.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeMemberProviderFactory.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeNativeMemberCreation.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeSourceMethods.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeTeamLaunch.ts \
+  packages/legacy-agent-host/src/composition/createRuntimeTeamReadViews.ts \
+  packages/legacy-agent-host/src/composition/executeCapturedRuntimeControl.ts \
+  packages/legacy-agent-host/src/composition/executeLiveRosterMembership.ts \
+  packages/legacy-agent-host/src/composition/executeMemberAction.ts \
+  packages/legacy-agent-host/src/composition/executeNativeMemberAction.ts \
+  packages/legacy-agent-host/src/composition/executeRuntimeLaunch.ts \
+  packages/legacy-agent-host/src/composition/executeTeamLaunch.ts \
+  packages/legacy-agent-host/src/composition/initialRuntimeModelAdmission.ts \
+  packages/legacy-agent-host/src/composition/liveRuntimeCaptureSchema.ts \
+  packages/legacy-agent-host/src/composition/nativeMemberRuntimeCapture.ts \
+  packages/legacy-agent-host/src/composition/openCodeProbeAccount.ts \
+  packages/legacy-agent-host/src/composition/openCodeProfileIdentity.ts \
+  packages/legacy-agent-host/src/composition/openCodeProfileIdentityContracts.ts \
+  packages/legacy-agent-host/src/composition/preflightNativeMemberModel.ts \
+  packages/legacy-agent-host/src/composition/prepareOpenCodeProfileIdentity.ts \
+  packages/legacy-agent-host/src/composition/prepareTeamModelReadiness.ts \
+  packages/legacy-agent-host/src/composition/readLeadObservation.ts \
+  packages/legacy-agent-host/src/composition/readProfile.ts \
+  packages/legacy-agent-host/src/composition/readTeamConversation.ts \
+  packages/legacy-agent-host/src/composition/restoreNativeRuntimeEntries.ts \
+  packages/legacy-agent-host/src/composition/runtimeActivitySources.ts \
+  packages/legacy-agent-host/src/composition/runtimeCaptureSource.ts \
+  packages/legacy-agent-host/src/composition/runtimeLaunchMembers.ts \
+  packages/legacy-agent-host/src/composition/runtimeProfile.ts \
+  packages/legacy-agent-host/src/composition/runtimeRecipe.ts \
+  packages/legacy-agent-host/src/composition/runtimeSourceContracts.ts \
+  packages/legacy-agent-host/src/composition/runtimeSourceGrantAuthority.ts \
+  packages/legacy-agent-host/src/composition/runtimeSourceProcessOrigin.ts \
+  packages/legacy-agent-host/src/composition/runtimeSourceQualification.ts \
+  packages/legacy-agent-host/src/composition/savedTeamModelProbe.ts \
+  packages/legacy-agent-host/src/composition/teamHostProfile.ts \
+  packages/legacy-agent-host/src/composition/teamLaunchModelProbe.ts \
+  packages/legacy-agent-host/src/composition/teamModelProbeRecipe.ts \
+  packages/legacy-agent-host/src/composition/teamRoster.ts \
+  packages/legacy-agent-host/src/composition/verifyRuntimeSourceCandidate.ts \
+  packages/legacy-agent-host/src/contracts.ts \
+  packages/legacy-agent-host/src/index.ts \
+  packages/legacy-agent-host/src/management/CredentialCommandOwner.ts \
+  packages/legacy-agent-host/src/management/ModelProbeOwner.ts \
+  packages/legacy-agent-host/src/management/OAuthOperationOwner.ts \
+  packages/legacy-agent-host/src/management/captureExtensionRoots.ts \
+  packages/legacy-agent-host/src/management/commandIdentity.ts \
+  packages/legacy-agent-host/src/management/commandRecords.ts \
+  packages/legacy-agent-host/src/management/contracts.ts \
+  packages/legacy-agent-host/src/management/profile.ts \
+  packages/legacy-agent-host/src/owned-process/RetainedWindowsCustody.ts \
+  packages/legacy-agent-host/src/owned-process/hostCustody.ts \
+  packages/legacy-agent-host/src/skills/CapturedSkillRoots.ts \
+  packages/legacy-agent-host/src/skills/SkillCoordinator.ts \
+  packages/legacy-agent-host/src/skills/contracts.ts \
+  packages/legacy-agent-host/src/skills/skillRecords.ts \
+  packages/legacy-agent-host/src/team-launch/TeamLaunchOwner.ts \
+  packages/legacy-agent-host/src/team-launch/contracts.ts \
+  packages/legacy-agent-host/src/team-launch/validateLaunchRecord.ts
+
+# Host component TEST typed lint with its actual strict test project; no rule suppression.
+corepack pnpm lint:ci:files --parser-options '{"projectService":false,"project":"./packages/legacy-agent-host/tsconfig.test.json"}' \
+  packages/legacy-agent-host/tests/captured-runtime-mcp-recipes.test.ts \
+  packages/legacy-agent-host/tests/management-command-store.test.ts \
+  packages/legacy-agent-host/tests/management-credentials.test.ts \
+  packages/legacy-agent-host/tests/management-identity.test.ts \
+  packages/legacy-agent-host/tests/management-model-probe-original.test.ts \
+  packages/legacy-agent-host/tests/management-model-probe.test.ts \
+  packages/legacy-agent-host/tests/management-oauth-durable-cleanup.test.ts \
+  packages/legacy-agent-host/tests/management-oauth.test.ts \
+  packages/legacy-agent-host/tests/opencode-local-readiness-currentness.test.ts \
+  packages/legacy-agent-host/tests/opencode-model-probe.test.ts \
+  packages/legacy-agent-host/tests/opencode-probe-account-currentness.test.ts \
+  packages/legacy-agent-host/tests/opencode-profile-identity-codecs.test.ts \
+  packages/legacy-agent-host/tests/opencode-profile-identity-preparation.test.ts \
+  packages/legacy-agent-host/tests/opencode-profile-identity-store.test.ts \
+  packages/legacy-agent-host/tests/opencode-v2-model-probe.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-native-identity.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-probe-origins.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-process-selections.test.ts \
+  packages/legacy-agent-host/tests/runtime-source-selection.test.ts \
+  packages/legacy-agent-host/tests/runtime-team-host.test.ts \
+  packages/legacy-agent-host/tests/runtime-worktree-capture.test.ts \
+  packages/legacy-agent-host/tests/saved-team-model-probe.test.ts \
+  packages/legacy-agent-host/tests/team-create-launch.test.ts \
+  packages/legacy-agent-host/tests/team-launch.test.ts \
+  packages/legacy-agent-host/tests/windows-finite-process-routing.test.ts \
+  packages/legacy-agent-host/tests/windows-provider-routing.test.ts
+
+# All THREE edited native fixture sources: typed lint only, no native execution; actual test project includes tests/**/*.ts.
+corepack pnpm lint:ci:files --parser-options '{"projectService":false,"project":"./packages/legacy-agent-host/tsconfig.test.json"}' \
+  packages/legacy-agent-host/tests/native-mixed-host.native.ts \
+  packages/legacy-agent-host/tests/native-opencode-host.native.ts \
+  packages/legacy-agent-host/tests/opencode-v2-embedded-host.native.ts
+
+# ONLY AFTER Goal integration: format exact Goal files.
+corepack pnpm exec prettier --check \
+  packages/legacy-agent-host/src/composition/CapturedReviewWorkspaces.ts \
+  packages/legacy-agent-host/src/composition/assertGoalWorkspaceIsolation.ts \
+  packages/legacy-agent-host/src/composition/captureGoalCompletionEvidence.ts \
+  packages/legacy-agent-host/src/composition/createGoalWorkSync.ts \
+  packages/legacy-agent-host/src/composition/createNativeGoalConnection.ts \
+  packages/legacy-agent-host/src/composition/readGoalProgressEvidence.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-controls.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-evidence.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-intake.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-isolation.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-restore.test.ts \
+  packages/legacy-agent-host/tests/fixtures/autonomous-goal-host.ts
+
+# ONLY AFTER Goal integration: typed lint six Host production joins.
+corepack pnpm lint:ci:files \
+  packages/legacy-agent-host/src/composition/CapturedReviewWorkspaces.ts \
+  packages/legacy-agent-host/src/composition/assertGoalWorkspaceIsolation.ts \
+  packages/legacy-agent-host/src/composition/captureGoalCompletionEvidence.ts \
+  packages/legacy-agent-host/src/composition/createGoalWorkSync.ts \
+  packages/legacy-agent-host/src/composition/createNativeGoalConnection.ts \
+  packages/legacy-agent-host/src/composition/readGoalProgressEvidence.ts
+
+# ONLY AFTER Goal integration: typed lint five tests and real shared fixture.
+corepack pnpm lint:ci:files --parser-options '{"projectService":false,"project":"./packages/legacy-agent-host/tsconfig.test.json"}' \
+  packages/legacy-agent-host/tests/autonomous-goal-controls.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-evidence.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-intake.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-isolation.test.ts \
+  packages/legacy-agent-host/tests/autonomous-goal-restore.test.ts \
+  packages/legacy-agent-host/tests/fixtures/autonomous-goal-host.ts
+
+# Unchanged source-size predicate; no baseline/exception update.
+corepack pnpm guard:source-file-size
+
+# Timing: after actual valid codec fixtures and source/unit gates, select all seven named cases twice.
+# The test runner preserves each original production cutoff; a refusal is not an availability PASS.
+corepack pnpm exec node --test --test-concurrency=1 --test-name-pattern='C-TIME-0[1-7]' packages/legacy-agent-host/tests/opencode-profile-identity-preparation.test.ts
+corepack pnpm exec node --test --test-concurrency=1 --test-name-pattern='C-TIME-0[1-7]' packages/legacy-agent-host/tests/opencode-profile-identity-preparation.test.ts
+
+# Native fixture commands are NOT an instruction to synthesize environment/GO pins.
+# First use each existing normal runtime owner/runner to produce and verify its original artifact, source/dist, runtime and receipt inputs.
+# Retain actual test/per-operation deadlines; missing pinned runtime is an open gate.
+# native-opencode requires actual LEGACY_NATIVE_OPENCODE_HOST_GO and provider/observer/source/dist pins.
+# native-mixed requires actual LEGACY_NATIVE_MIXED_HOST_GO and original provider/runtime/source/dist pins.
+# V2 embedded requires actual OPENCODE_V2_EMBEDDED_HOST_GO and complete original embedded/source/receipt/custody pins.
+corepack pnpm exec node --test --test-concurrency=1 packages/legacy-agent-host/tests/native-mixed-host.native.ts
+corepack pnpm exec node --test --test-concurrency=1 packages/legacy-agent-host/tests/native-opencode-host.native.ts
+corepack pnpm exec node --test --test-concurrency=1 packages/legacy-agent-host/tests/opencode-v2-embedded-host.native.ts
+
+# Existing native-source typing is covered by typecheck:legacy-host-scripts above.
+# Any parser-project mismatch must be corrected using the actual existing project, never an untyped lint bypass.
+# No broad native rerun, manual workflow dispatch, skip-as-PASS, hidden timeout increase or new module is authorized here.
