@@ -77,6 +77,10 @@ import {
 import { resetCreateTeamDraft } from '@renderer/services/resetCreateTeamDraft';
 import { useStore } from '@renderer/store';
 import { createLoadingMultimodelCliStatus } from '@renderer/store/slices/cliInstallerSlice';
+import {
+  captureContextScopedRequestEpoch,
+  isContextScopedRequestEpochCurrent,
+} from '@renderer/store/utils/contextScopedRequestEpoch';
 import { resolveAnthropicProviderRuntimeSelection } from '@renderer/utils/anthropicRuntimeSelection';
 import { isGeminiUiFrozen } from '@renderer/utils/geminiUiFreeze';
 import { describeMemberLaunchFailureReason } from '@renderer/utils/memberLaunchFailureReasonText';
@@ -2157,6 +2161,9 @@ export const CreateTeamDialog = ({
     if (!launchTeam) {
       void (async () => {
         try {
+          const epoch = captureContextScopedRequestEpoch();
+          if (useStore.getState().isContextSwitching)
+            throw new Error('Team context changed before Create.');
           if (!syncModelsWithLead) {
             persistCurrentMemberRuntimePreferences(members);
           }
@@ -2165,6 +2172,8 @@ export const CreateTeamDialog = ({
             cwd: effectiveCwd,
             projectFolder: api.projectFolder,
           });
+          if (!isContextScopedRequestEpochCurrent(epoch) || useStore.getState().isContextSwitching)
+            throw new Error('Team context changed before Create.');
           const created = await gatewayBindings.run(() =>
             createConfig({
               runtimeSelectionVersion: request.runtimeSelectionVersion,

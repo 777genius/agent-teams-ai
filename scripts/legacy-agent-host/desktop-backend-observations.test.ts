@@ -548,6 +548,88 @@ test('1536 MiB UV4 finite original fixture admits only its fixed app environment
   assert.throws(() => assertDesktopProofEnvironment(false), /provider-emulation refuses LEGACY_DESKTOP_TEST_FINITE_HEAP_8192/);
 });
 
+test('1536 MiB UV4 Go600 profile validates its closed cross-team context and fixed resources before and after normalization', () => {
+  const admitted: Record<string, string | undefined> = {
+    LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+    LEGACY_DESKTOP_PROOF_MODE: 'task-board-cross-team-ui', LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600: '1',
+    NODE_OPTIONS: '--max-old-space-size=1536', UV_THREADPOOL_SIZE: '4',
+    GOMAXPROCS: '2', GOMEMLIMIT: '600MiB', GOGC: '50',
+  };
+  const normalized = { ...admitted }, minima: Array<number | undefined> = [];
+  normalizeDesktopDevNodeOptions(normalized, (environment, minimum) => {
+    minima.push(minimum); originalDevNodeOptions(environment, minimum);
+  }, 'linux', 'x64');
+  assert.deepEqual(minima, [1536]);
+  assert.deepEqual(normalized, admitted);
+  assert.equal(desktopFiniteHeapNodeOptions(normalized, 'linux', 'x64'), '--max-old-space-size=1536');
+  const refuse = (changes: Record<string, string | undefined>, platform = 'linux', arch = 'x64') => {
+    const environment = { ...admitted, ...changes }, before = { ...environment };
+    let reachedNormalizer = false;
+    assert.throws(() => normalizeDesktopDevNodeOptions(environment, () => { reachedNormalizer = true; }, platform, arch));
+    assert.equal(reachedNormalizer, false);
+    assert.deepEqual(environment, before);
+  };
+  for (const value of ['', '0', 'true', '600', '1 ', '1\n'])
+    refuse({ LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600: value });
+  for (const key of ['LEGACY_DESKTOP_TEST_FINITE_HEAP_1536', 'LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4'])
+    for (const value of ['0', '1']) refuse({ [key]: value });
+  for (const key of ['LEGACY_DESKTOP_BACKEND_GO', 'LEGACY_DESKTOP_EMULATED_ONLY'])
+    for (const value of [undefined, '', '0']) refuse({ [key]: value });
+  for (const mode of [undefined, '', 'team-ui', 'task-board-ui', 'task-board-cross-team-ui ',
+    ...finiteEmulatedUiModes.filter(mode => mode !== 'task-board-cross-team-ui'),
+    'native-launch-ui', 'opencode-v2-management-ui', 'native-mixed-create-launch-ui'])
+    refuse({ LEGACY_DESKTOP_PROOF_MODE: mode });
+  for (const key of ['NODE_OPTIONS', 'UV_THREADPOOL_SIZE', 'GOMAXPROCS', 'GOMEMLIMIT', 'GOGC']) {
+    for (const value of [undefined, '', '0', admitted[key] + ' ']) refuse({ [key]: value });
+    assert.throws(() => normalizeDesktopDevNodeOptions({ ...admitted }, (environment, minimum) => {
+      originalDevNodeOptions(environment, minimum); environment[key] = 'changed';
+    }, 'linux', 'x64'), 'resource drift after normalization must fail');
+  }
+  refuse({ NODE_OPTIONS: '--max-old-space-size=1536 --require=/TEST/ambient.cjs' });
+  refuse({ NODE_OPTIONS: '--max-old-space-size=512' });
+  refuse({ AGENT_TEAMS_DISABLE_SOURCEMAPS: '0' });
+  refuse({}, 'darwin', 'x64'); refuse({}, 'linux', 'arm64'); refuse({}, 'win32', 'x64');
+});
+
+test('Go600 cross-team fixture replaces ambient Go flags only for its exact selector and preserves ordinary and older profiles', {
+  skip: process.platform !== 'linux' || process.arch !== 'x64',
+}, (t) => {
+  const controlled = (key: string) => key.startsWith('LEGACY_DESKTOP_') ||
+    ['NODE_OPTIONS', 'UV_THREADPOOL_SIZE', 'GOMAXPROCS', 'GOMEMLIMIT', 'GOGC', 'AGENT_TEAMS_DISABLE_SOURCEMAPS'].includes(key);
+  const original = Object.fromEntries(Object.entries(process.env).filter(([key]) => controlled(key)));
+  for (const key of Object.keys(original)) delete process.env[key];
+  t.after(() => {
+    for (const key of Object.keys(process.env)) if (controlled(key)) delete process.env[key];
+    Object.assign(process.env, original);
+  });
+  Object.assign(process.env, { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+    LEGACY_DESKTOP_PROOF_MODE: 'task-board-cross-team-ui', LEGACY_DESKTOP_TEST_DISPLAY: ':97',
+    LEGACY_DESKTOP_TEST_XAUTHORITY: '/TEST/Xauthority', NODE_OPTIONS: '--require=/TEST/ambient.cjs',
+    UV_THREADPOOL_SIZE: '128', GOMAXPROCS: '99', GOMEMLIMIT: '99GiB', GOGC: 'off' });
+  const environment = () => desktopBackendEnvironment('/TEST/finite-root', '/TEST/node', '/TEST/descriptor.json', 'a'.repeat(64));
+  const ordinary = environment();
+  for (const key of ['NODE_OPTIONS', 'UV_THREADPOOL_SIZE', 'GOMAXPROCS', 'GOMEMLIMIT', 'GOGC'])
+    assert.equal(Object.hasOwn(ordinary, key), false);
+  process.env.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600 = '1';
+  assert.doesNotThrow(() => assertDesktopProofEnvironment(false));
+  const selected = environment();
+  assert.deepEqual(selected, { ...ordinary, NODE_OPTIONS: '--max-old-space-size=1536', UV_THREADPOOL_SIZE: '4',
+    GOMAXPROCS: '2', GOMEMLIMIT: '600MiB', GOGC: '50', LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600: '1',
+    LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1', LEGACY_DESKTOP_PROOF_MODE: 'task-board-cross-team-ui' });
+  const uiEnvironment = { ...selected };
+  normalizeDesktopDevNodeOptions(uiEnvironment, originalDevNodeOptions);
+  assert.deepEqual(uiEnvironment, selected);
+  delete process.env.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600;
+  assert.deepEqual(environment(), ordinary);
+  for (const key of ['LEGACY_DESKTOP_TEST_FINITE_HEAP_1536', 'LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4']) {
+    process.env[key] = '1';
+    const legacy = environment();
+    for (const resource of ['GOMAXPROCS', 'GOMEMLIMIT', 'GOGC']) assert.equal(Object.hasOwn(legacy, resource), false);
+    assert.equal(legacy.NODE_OPTIONS, '--max-old-space-size=1536');
+    delete process.env[key];
+  }
+});
+
 test('original finite V2 fixture and dev startup retain only the validated 1536 MiB context', {
   skip: process.platform !== 'linux' || process.arch !== 'x64',
 }, (t) => {
