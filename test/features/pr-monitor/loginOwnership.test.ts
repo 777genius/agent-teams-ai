@@ -54,7 +54,7 @@ describe('native login ownership across context replacement', () => {
         vault: {
           list: vi.fn(),
           readValueById: vi.fn(),
-          save: vi.fn(),
+          replaceByEnvVarName: vi.fn(),
           delete: vi.fn(),
           getStorageStatus: vi.fn(),
         },

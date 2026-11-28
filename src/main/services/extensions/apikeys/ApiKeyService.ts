@@ -10,6 +10,7 @@
  */
 
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -425,7 +426,6 @@ export class ApiKeyService {
     const candidates = ['/etc/machine-id', '/var/lib/dbus/machine-id'];
     for (const p of candidates) {
       try {
-        const { readFileSync } = require('node:fs') as typeof import('node:fs');
         const id = readFileSync(p, 'utf-8').trim();
         if (id) return id;
       } catch {

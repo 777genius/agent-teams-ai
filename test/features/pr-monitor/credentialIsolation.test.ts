@@ -20,7 +20,7 @@ vi.mock('@main/utils/atomicWrite', async (importOriginal) => {
   return {
     ...original,
     atomicWriteAsync: async (...args: Parameters<typeof original.atomicWriteAsync>) => {
-      if (storage.writeFail || storage.rejectContent?.(args[1]))
+      if (storage.writeFail || storage.rejectContent?.(args[1].toString()))
         throw new Error('TEST_ATOMIC_WRITE_FAILED');
       const before = storage.beforeWrite;
       storage.beforeWrite = null;
