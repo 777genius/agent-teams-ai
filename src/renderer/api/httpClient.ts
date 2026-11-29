@@ -37,6 +37,7 @@ import {
   type UpsertOrganizationRelationRequest,
   type UpsertOrganizationUnitRequest,
 } from '@features/organizations/contracts';
+import { createPrMonitorHttpClient } from '@features/pr-monitor';
 import { createReviewFlowHttpApi } from '@features/review-flow/renderer/http';
 import { createHttpTeamGroupChatsAPI } from '@features/team-group-chats';
 import { DESKTOP_ONLY_TEAM_MEMBER_SETTINGS_API } from '@features/team-provisioning/contracts';
@@ -383,7 +384,7 @@ export class HttpAPIClient implements ElectronAPI {
     }
   }
 
-  private async post<T>(path: string, body?: unknown): Promise<T> {
+  private async post<T>(path: string, body?: unknown, reviveDates = true): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
@@ -393,7 +394,7 @@ export class HttpAPIClient implements ElectronAPI {
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
-      return this.parseJson<T>(res);
+      return this.parseJson<T>(res, reviveDates);
     } finally {
       clearTimeout(timeout);
     }
@@ -469,6 +470,8 @@ export class HttpAPIClient implements ElectronAPI {
     (_callback: (event: unknown, snapshot: CodexAccountSnapshotDto) => void): (() => void) =>
     () =>
       undefined;
+
+  prMonitor = createPrMonitorHttpClient((url, body) => this.post(url, body, false));
 
   getDashboardRecentProjects = (): Promise<DashboardRecentProjectsPayload> =>
     this.get<DashboardRecentProjectsPayload>('/api/dashboard/recent-projects');

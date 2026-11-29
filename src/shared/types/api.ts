@@ -158,6 +158,7 @@ import type {
 import type { NativeNextPromptApi } from '@features/native-prompt-suggestions/contracts';
 import type { NotificationChannelsApi } from '@features/notification-channels/contracts';
 import type { OrganizationsElectronApi } from '@features/organizations/contracts';
+import type { PrMonitorApi } from '@features/pr-monitor/contracts';
 import type { ProjectFolderElectronApi } from '@features/project-folder/contracts';
 import type { RecentProjectsElectronApi } from '@features/recent-projects/contracts';
 import type { ReviewFlowElectronApi } from '@features/review-flow/contracts';
@@ -876,6 +877,7 @@ export interface ElectronAPI
     DesktopShellApi {
   teamGroupChats: TeamGroupChatsAPI;
   customTeamTemplates: CustomTeamTemplatesApi;
+  prMonitor: PrMonitorApi;
   reviewFlow: ReviewFlowElectronApi;
   announcements: AnnouncementsApi;
   gatewayProvider: GatewayProviderApi;
