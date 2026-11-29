@@ -7,7 +7,11 @@
  * Shared between preload and renderer processes.
  */
 import type { CliArgsValidationResult } from '../utils/cliArgsParser';
-import type { ClaudeRootFolderSelection, ClaudeRootInfo, WslClaudeRootCandidate } from './claudeRoot';
+import type {
+  ClaudeRootFolderSelection,
+  ClaudeRootInfo,
+  WslClaudeRootCandidate,
+} from './claudeRoot';
 import type { CliInstallerAPI, OpenCodeRuntimeAPI } from './cliInstaller';
 import type { TelemetryAPI, WindowsElevationStatus } from './desktopShell';
 import type { EditorAPI, EditorFileChangeEvent, ProjectAPI } from './editor';
@@ -141,6 +145,7 @@ import type {
 } from '@features/member-work-sync/contracts';
 import type { NotificationChannelsApi } from '@features/notification-channels/contracts';
 import type { OrganizationsElectronApi } from '@features/organizations/contracts';
+import type { PrMonitorApi } from '@features/pr-monitor/contracts';
 import type { ProjectFolderElectronApi } from '@features/project-folder/contracts';
 import type { RecentProjectsElectronApi } from '@features/recent-projects/contracts';
 import type { ReviewFlowElectronApi } from '@features/review-flow/contracts';
@@ -171,7 +176,11 @@ import type {
   SessionsPaginationOptions,
   SubagentDetail,
 } from '@main/types';
-export type { ClaudeRootFolderSelection, ClaudeRootInfo, WslClaudeRootCandidate } from './claudeRoot';
+export type {
+  ClaudeRootFolderSelection,
+  ClaudeRootInfo,
+  WslClaudeRootCandidate,
+} from './claudeRoot';
 export type {
   SentryTelemetryContext,
   SentryTelemetryStatus,
@@ -179,9 +188,7 @@ export type {
   WindowsElevationStatus,
 } from './desktopShell';
 
-// =============================================================================
 // Cost Calculation Types
-// =============================================================================
 
 /**
  * Detailed cost breakdown by token type for a session or chunk
@@ -835,6 +842,7 @@ export interface ElectronAPI
     ProjectFolderElectronApi {
   teamGroupChats: TeamGroupChatsAPI;
   customTeamTemplates: CustomTeamTemplatesApi;
+  prMonitor: PrMonitorApi;
   reviewFlow: ReviewFlowElectronApi;
   announcements: AnnouncementsApi;
   gatewayProvider: GatewayProviderApi;
