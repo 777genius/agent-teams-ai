@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { prepareProcessFixture } from './desktop-native-process-fixture.ts';
 import { prepareDesktopCrossTeamUiFixture } from './desktop-cross-team-ui-smoke.ts';
+import { prepareDesktopOversizedCommentUiFixture } from './desktop-oversized-comment-ui-smoke.ts';
 import { readDesktopTaskBoardFixture, selectDesktopCrossTeamExecutable } from './desktop-claude-native-selection.ts';
 import { verifyDesktopEmulatedManagementFixture } from './desktop-emulated-management-fixture.ts';
 import { verifyDesktopEmulatedRuntimeFixture } from './desktop-emulated-runtime-fixture.ts';
@@ -52,6 +53,7 @@ export async function prepareDesktopProofFixture(
 ): Promise<
   Awaited<ReturnType<typeof prepareDesktopBackendFixture>> & {
     activitySource?: CapturedActivitySource;
+    oversizedCommentSeed?: Awaited<ReturnType<typeof prepareDesktopOversizedCommentUiFixture>>;
     claudeCheckpointUpgrade?: DesktopClaudeCheckpointUpgrade;
     codexResume?: Awaited<ReturnType<typeof prepareDesktopCodexResumeFixture>>['codexResume'];
     openCodeV2?: { model: string; modelId: string; displayName: string };
@@ -217,6 +219,9 @@ export async function prepareDesktopProofFixture(
     });
   }
   if (mode === 'skills-ui') return prepareDesktopSkillsFixture(fixture);
+  const oversizedCommentSeed = mode === 'task-board-cross-team-ui'
+    ? await prepareDesktopOversizedCommentUiFixture(fixture.root, fixture.uiSeed!)
+    : undefined;
   if (mode === 'task-board-cross-team-ui' || mode === 'cross-team-ui') {
     const executable = await selectDesktopCrossTeamExecutable(repo, mode);
     const overlay = await prepareDesktopCrossTeamUiFixture(fixture.root, {
@@ -227,7 +232,9 @@ export async function prepareDesktopProofFixture(
     Object.assign(fixture.pins, overlay.pins);
   }
   if (mode === 'native-extensions-ui') return prepareDesktopNativeExtensionsFixture(fixture);
-  return mode === 'task-board-cross-team-ui' ? prepareDesktopOwnerRoutingSource(fixture) : fixture;
+  return mode === 'task-board-cross-team-ui'
+    ? Object.assign(await prepareDesktopOwnerRoutingSource(fixture), { oversizedCommentSeed })
+    : fixture;
 }
 
 /** The original complete validation phase, before app spawn or any native allowance. */

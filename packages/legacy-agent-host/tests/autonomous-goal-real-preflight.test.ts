@@ -79,4 +79,3 @@ test('actual goal preflight refuses unsupported Linux 0.169 before account probi
   assert.deepEqual(await readdir(f.work), []);
   assert.equal(await readFile(f.auth, 'utf8'), '{}');
 });
-

@@ -224,4 +224,3 @@ test('fixed wall deadline permits one kill only while the original captured lead
   assert.equal(calls.filter(call => call.signal === 'SIGKILL' && call.pid < 0).length, 1);
   assert.equal(f.output().includes('PASS  codex'), false);
 });
-

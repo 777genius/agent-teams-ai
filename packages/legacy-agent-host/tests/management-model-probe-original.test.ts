@@ -70,8 +70,15 @@ function fixture(t: TestContext) {
     aborts = 0;
   let retirementWriteFault: 'before' | 'after' | undefined;
   let failWriteAfterCommit = false;
+  let finalReadInterference: 'released replacement' | 'missing original' | 'read unavailable' | undefined;
+  let finalReadUnavailable = false;
+  const finalReadFailure = new Error('TEST final original read unavailable');
   const store: ManagementCommandStore = {
     read: (commandId) => {
+      if (finalReadUnavailable) {
+        finalReadUnavailable = false;
+        throw finalReadFailure;
+      }
       if (refuseRead) throw new Error('TEST original receipt read unavailable');
       return base.read(commandId);
     },
@@ -88,6 +95,20 @@ function fixture(t: TestContext) {
       }
       base.write(record);
       if (failWriteAfterCommit) throw new Error('TEST original write acknowledgement unavailable');
+      if (
+        record.kind === 'model.probe' && record.phase === 'cancelled' &&
+        !record.resourceHeld && record.readinessRetired && finalReadInterference
+      ) {
+        const released = record;
+        const interference = finalReadInterference;
+        finalReadInterference = undefined;
+        queueMicrotask(() => {
+          if (interference === 'released replacement')
+            base.write({ ...released, expiresAt: released.expiresAt + 1_000 });
+          else if (interference === 'missing original') unlinkSync(file());
+          else finalReadUnavailable = true;
+        });
+      }
     },
   };
   const fence = new ManagementResourceFence(store.list());
@@ -166,6 +187,10 @@ function fixture(t: TestContext) {
     setRetirementWriteFault: (value: 'before' | 'after') => {
       retirementWriteFault = value;
     },
+    setFinalReadInterference: (value: typeof finalReadInterference) => {
+      finalReadInterference = value;
+    },
+    finalReadFailure,
     aborts: () => aborts,
     counts: () => ({ ownWrites, runs, closes, evidenceReads }),
   };
@@ -311,11 +336,15 @@ test('original owner cancellation may retire its own receipt while native comple
   await f.closeStarted.promise;
   assert.equal(f.read().readinessRetired, true);
   assert.equal(current(), false);
+  const retiringCurrent = captureRead(f.owner);
+  assert.equal(retiringCurrent(), true, 'an exact acknowledged retirement remains readable');
   f.result.resolve(true);
   f.closed.resolve(true);
   await cancellation;
   assert.equal(current(), false);
+  assert.equal(retiringCurrent(), true, 'confirmed final publication may advance this retired read');
   await f.owner.close();
+  assert.equal(retiringCurrent(), false, 'owner sealing still retires the read');
   const saved = f.read();
   assert.equal(saved.phase, 'cancelled');
   assert.equal(saved.ok, false);
@@ -839,4 +868,76 @@ test('team cleanup retires an exact cold released original without native work',
   await f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination);
   assert.deepEqual(f.read(), { ...completed, readinessRetired: true });
   assert.deepEqual(f.counts(), { ...counts, ownWrites: counts.ownWrites + 1 });
+});
+
+for (const failure of ['released replacement', 'missing original', 'read unavailable'] as const) {
+  test(`retained cancellation keeps post-close ${failure} uncertainty after its active entry is removed`, async (t) => {
+    const f = fixture(t);
+    f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+    const cancellation = cancellationFailure(f.owner.cancelRetained(input.commandId, input.context));
+    await f.closeStarted.promise;
+    const retired = f.read();
+    assert.equal(retired.readinessRetired, true);
+    const retiringCurrent = captureRead(f.owner);
+    const completed: StoredModelProbe = { ...retired, phase: 'cancelled', resourceHeld: false, ok: false };
+    f.setFinalReadInterference(failure);
+    f.result.resolve(true);
+    f.closed.resolve(true);
+    const first = await cancellation;
+    if (failure === 'read unavailable') assert.equal(first, f.finalReadFailure);
+    else assertFailureCode(first, 'held');
+
+    const retained = f.bytes();
+    const counts = f.counts();
+    assert.deepEqual(counts, { ownWrites: 3, runs: 1, closes: 1, evidenceReads: 0 });
+    assert.equal(f.aborts(), 1);
+    if (failure === 'missing original') assert.deepEqual(retained, []);
+    else assert.deepEqual(f.read(), failure === 'released replacement'
+      ? { ...completed, expiresAt: completed.expiresAt + 1_000 } : completed);
+
+    assertFailureCode(await cancellationFailure(f.owner.cancelRetained(input.commandId, input.context)), 'held');
+    await assert.rejects(f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination), {
+      code: 'held',
+    });
+    await f.owner.cancelTeamPreparations('8'.repeat(64));
+    assert.deepEqual(f.bytes(), retained, 'known final-observation debt cannot rewrite the foreign or missing row');
+    assert.deepEqual(f.counts(), counts, 'retry cannot repeat native close, evidence or durable publication');
+
+    f.base.write(completed);
+    const restored = f.bytes();
+    assert.equal(retiringCurrent(), false, 'the live writer observed loss before this first retired read');
+    assert.equal(retiringCurrent(), false, 'exact released-row restoration cannot revive that read');
+    assertFailureCode(await cancellationFailure(f.owner.cancelRetained(input.commandId, input.context)), 'held');
+    await assert.rejects(f.owner.close(), { code: 'held' });
+    assert.deepEqual(f.bytes(), restored);
+    assert.deepEqual(f.counts(), counts);
+    assert.equal(f.aborts(), 1, 'logical observation debt does not repeat physical cleanup');
+  });
+}
+
+test('joined retained cancellations cannot clear the first final-read failure after storage recovers', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+  const first = cancellationFailure(f.owner.cancelRetained(input.commandId, input.context));
+  await f.closeStarted.promise;
+  const retiringCurrent = captureRead(f.owner);
+  const second = cancellationFailure(f.owner.cancelRetained(input.commandId, input.context));
+  f.setFinalReadInterference('read unavailable');
+  f.result.resolve(true);
+  f.closed.resolve(true);
+  assert.equal(await first, f.finalReadFailure, 'the first waiter retains its original thrown error');
+  assertFailureCode(await second, 'held');
+  const retained = f.bytes();
+  const counts = f.counts();
+  assert.deepEqual(counts, { ownWrites: 4, runs: 1, closes: 1, evidenceReads: 0 });
+  assert.equal(f.read().phase, 'cancelled');
+  assert.equal(f.read().resourceHeld, false);
+  assert.equal(f.read().readinessRetired, true);
+  assert.equal(retiringCurrent(), false, 'a joined waiter cannot revive the captured live writer');
+  assertFailureCode(await cancellationFailure(f.owner.cancelRetained(input.commandId, input.context)), 'held');
+  await assert.rejects(f.owner.cancelTeamPreparations(cleanupTeam), { code: 'held' });
+  await assert.rejects(f.owner.close(), { code: 'held' });
+  assert.deepEqual(f.bytes(), retained);
+  assert.deepEqual(f.counts(), counts);
+  assert.equal(f.aborts(), 1);
 });

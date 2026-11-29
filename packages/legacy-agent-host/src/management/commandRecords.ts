@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modelSelectionSchema } from '../modelSelection.js';
+import { managementValuesEqual } from './identity.js';
 import { storedSkillCommandSchema } from '../skills/skillRecords.js';
 import { managementCommandIdentityShape as common } from './commandIdentity.js';
 import { storedExtensionCommandSchema } from '../extensions/extensionRecords.js';
@@ -12,29 +13,6 @@ import type { SecretFingerprintKdf } from './secretFingerprint.js';
 
 const id = z.string().min(1).max(256);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-
-export const modelProbeCommandIdSchema = z.string().min(1).max(256);
-export const modelProbeIdentitySchema = z.object({ commandId: modelProbeCommandIdSchema, profileId: modelProbeCommandIdSchema, configRevision: modelProbeCommandIdSchema }).strict();
-const startSchema = modelProbeIdentitySchema
-  .extend({
-    providerId: modelProbeCommandIdSchema,
-    modelId: modelSelectionSchema,
-    limits: modelProbeLimitsSchema.optional(),
-    effort: z
-      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-      .optional(),
-    modelContext: z.enum(['model-default', 'one-million']).optional(),
-    context: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-  })
-  .strict();
-export type ModelProbeInput = z.infer<typeof startSchema>;
-export const modelProbeInputSchema = startSchema;
-export const modelProbeCoordinationIdentitySchema = modelProbeIdentitySchema.extend({
-  context: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
 
 export const storedCredentialCommandSchema = z
   .object({
@@ -399,4 +377,43 @@ export function selectTeamProbeCleanup(
     else commands.set(row.commandId, row);
   }
   return { commands: [...commands.values()], held };
+}
+
+/** A read follows only its captured live writer's full acknowledged row. */
+export function createProbeReader(
+  active: ReadonlyMap<string, { saved: StoredModelProbe; originalLost?: true }>,
+  assertAdmission: () => void
+) {
+  return (original: Readonly<StoredModelProbe> | null,
+    readOriginal: () => Readonly<StoredModelProbe> | null
+  ): (() => boolean) => {
+    const entry = original ? active.get(original.commandId) : undefined;
+    let lost = !!entry && !managementValuesEqual(entry.saved, original);
+    return () => {
+      if (lost) return false;
+      try {
+        assertAdmission();
+        const current = readOriginal();
+        assertAdmission();
+        lost = !!entry?.originalLost ||
+          (entry !== undefined && entry.saved.readinessRetired !== original?.readinessRetired) ||
+          !managementValuesEqual(current, entry?.saved ?? original);
+        return !lost;
+      } catch { lost = true; return false; }
+    };
+  };
+}
+
+export function validateOriginalModelProbe(
+  saved: StoredManagementCommand | undefined,
+  input: Pick<ManagementTarget, 'profileId' | 'configRevision'>
+): StoredModelProbe | undefined {
+  if (!saved) return undefined;
+  if (
+    saved.kind !== 'model.probe' ||
+    saved.profileId !== input.profileId ||
+    saved.configRevision !== input.configRevision
+  )
+    throw new ManagementCommandError('conflict');
+  return saved;
 }
