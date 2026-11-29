@@ -41,7 +41,7 @@ export function createGhTransport(
       // gh returns nonzero for HTTP errors while retaining the included response.
       const output =
         error && typeof error === 'object' && 'stdout' in error ? error.stdout : undefined;
-      if (typeof output === 'string' && /^HTTP\//.test(output)) {
+      if (typeof output === 'string' && output.startsWith('HTTP/')) {
         try {
           const response = parseGhResponse(output);
           if (response.status >= 400) return response;

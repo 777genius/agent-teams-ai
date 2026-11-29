@@ -2,13 +2,15 @@ import { Button } from '@renderer/components/ui/button';
 
 import type { DeviceLogin, MonitorError } from '../../contracts';
 
-export function GitHubLoginPanel(props: {
-  login: DeviceLogin | null;
-  error: MonitorError | null;
-  busy: boolean;
-  onCancel(): void;
-  onOpenUrl(url: string): void;
-}): React.JSX.Element | null {
+export function GitHubLoginPanel(
+  props: Readonly<{
+    login: DeviceLogin | null;
+    error: MonitorError | null;
+    busy: boolean;
+    onCancel(): void;
+    onOpenUrl(url: string): void;
+  }>
+): React.JSX.Element | null {
   if (!props.login && !props.error) return null;
   return (
     <section aria-label="GitHub sign-in" className="rounded-lg border border-border p-5">

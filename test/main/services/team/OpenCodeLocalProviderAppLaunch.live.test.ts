@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
@@ -6,6 +6,11 @@ import * as path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  type LocalProviderOwnerTarget,
+  readLocalProviderOwnerReceipt,
+  readLocalProviderOwnerTarget,
+} from '../../../../scripts/e2e/opencode-diagnostics/readiness-probe-receipt';
 import {
   inspectOpenCodeLocalModelRuntimeReadiness,
   OpenCodeLocalProviderConnector,
@@ -860,6 +865,124 @@ describe('OpenCode local provider fixture', () => {
     }
   });
 
+  it.each(['saved', 'blocked', 'logging-failed', 'missing-root', 'relative-root'] as const)(
+    'retains the exact owner before/after cleanup without replacing Stop failure (capture=%s)',
+    async (capture) => {
+      const blocked = capture === 'blocked';
+      const unavailableRoot = capture === 'missing-root' || capture === 'relative-root';
+      const root = await fs.realpath(
+        await fs.mkdtemp(path.join(os.tmpdir(), 'TEST-owner-cleanup-'))
+      );
+      const owned = createLocalProviderLiveCase(root);
+      owned.teamName = 'opencode-local-provider-restart-1795955512320';
+      const target = { teamId: owned.teamName, runId: randomUUID() };
+      const binding = { ...target, ownerId: randomUUID(), controllerInstanceId: 'TEST-lease' };
+      const primary = path.join(
+        owned.teamsBasePath,
+        owned.teamName,
+        '.opencode-runtime/lanes/primary'
+      );
+      const dataRoot = path.join(root, 'runtime-data');
+      const key = createHash('sha256')
+        .update(JSON.stringify({ runId: target.runId, teamId: target.teamId }))
+        .digest('hex')
+        .slice(0, 32);
+      const directory = path.join(dataRoot, 'opencode/v2/runs', key);
+      const info = vi.spyOn(console, 'info').mockImplementation((message: unknown) => {
+        if (
+          capture === 'logging-failed' &&
+          typeof message === 'string' &&
+          message.includes(' owner observation: ')
+        )
+          throw new Error('fixture diagnostic logger failed');
+      });
+      try {
+        await fs.mkdir(primary, { recursive: true });
+        await fs.mkdir(directory, { recursive: true });
+        await fs.writeFile(
+          path.join(primary, 'manifest.json'),
+          JSON.stringify({
+            schemaVersion: 1,
+            data: { schemaVersion: 1, teamName: owned.teamName, activeRunId: target.runId },
+          })
+        );
+        await fs.writeFile(
+          path.join(directory, 'control.json'),
+          JSON.stringify({
+            schema: 1,
+            protocol: 1,
+            binding,
+            process: { pid: 1234, startTicks: '9876:2' },
+            challenge: 'DO_NOT_COPY_SECRET',
+          })
+        );
+        await fs.writeFile(
+          path.join(directory, 'state.json'),
+          JSON.stringify({ binding, state: 'active' })
+        );
+        if (blocked) await fs.mkdir(path.join(root, 'owner-before-cleanup.json'));
+        const dispose = vi.fn(async () => undefined);
+        owned.harness = {
+          ...(capture === 'missing-root'
+            ? {}
+            : { runtimeDataDirectory: capture === 'relative-root' ? 'relative' : dataRoot }),
+          dispose,
+          svc: {
+            stopTeam: async () => {
+              if (!blocked) {
+                const before = JSON.parse(
+                  await fs.readFile(path.join(root, 'owner-before-cleanup.json'), 'utf8')
+                ) as { target?: unknown; runState?: string; observation: string };
+                if (unavailableRoot) {
+                  expect(before.observation).toBe('data_root_unavailable');
+                } else {
+                  expect(before.target).toEqual(target);
+                  expect(before.runState).toBe('active');
+                }
+              }
+              await fs.writeFile(
+                path.join(directory, 'state.json'),
+                JSON.stringify({ binding, state: 'stopped' })
+              );
+              await fs.rm(primary, { recursive: true });
+              throw new Error('strict Stop rejected');
+            },
+          },
+        };
+        const error = await cleanupLocalProviderLiveCase(owned, () => false).catch(
+          (cause: unknown) => cause
+        );
+        expect(error).toBeInstanceOf(AggregateError);
+        expect((error as AggregateError).errors).toHaveLength(1);
+        expect((error as Error).message).toContain('strict Stop rejected');
+        expect(dispose).toHaveBeenCalledTimes(1);
+        const afterText = await fs.readFile(path.join(root, 'owner-after-cleanup.json'), 'utf8');
+        const after = JSON.parse(afterText) as {
+          target?: unknown;
+          runState?: string;
+          authority: string;
+          observation: string;
+        };
+        if (unavailableRoot) {
+          expect(after.observation).toBe('data_root_unavailable');
+          expect(after.target).toBeUndefined();
+        } else {
+          expect(after.target).toEqual(target);
+          expect(after.runState).toBe('stopped');
+        }
+        expect(after.authority).toBe('observation_only');
+        expect(afterText).not.toContain('DO_NOT_COPY_SECRET');
+        if (blocked)
+          expect(info).toHaveBeenCalledWith(
+            '[OpenCodeLocalProviderAppLaunch.live] before-cleanup owner observation: capture_unavailable'
+          );
+      } finally {
+        info.mockRestore();
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    }
+  );
+
   it('keeps both warning spies intact when Stop finishes after a spy replacement', async () => {
     const teamsBasePath = await fs.mkdtemp(path.join(os.tmpdir(), 'TEST-stop-warning-owner-'));
     const teamName = 'TEST-warning-owner';
@@ -1206,6 +1329,7 @@ interface LocalProviderLiveCase {
   harness: {
     svc: Pick<OpenCodeLiveHarness['svc'], 'stopTeam'>;
     dispose: () => Promise<void>;
+    runtimeDataDirectory?: string;
   } | null;
   fakeServer: Pick<FakeOpenAiCompatibleServer, 'close'> | null;
   teamName: string | null;
@@ -1463,6 +1587,19 @@ function cleanupLocalProviderLiveCase(
   owned.closed = true;
   const warningSpy = vi.mocked(console.warn);
   owned.cleanupPromise = (async () => {
+    const ownerHarness = owned.harness;
+    const dataRoot = ownerHarness?.runtimeDataDirectory;
+    const ownerTarget =
+      typeof dataRoot === 'string' && path.isAbsolute(dataRoot) && owned.teamName
+        ? await readLocalProviderOwnerTarget(owned.teamsBasePath, owned.teamName).catch(() => null)
+        : null;
+    if (ownerHarness)
+      await captureLocalProviderOwnerDiagnostic(
+        owned.tempDir,
+        dataRoot,
+        ownerTarget,
+        'before-cleanup'
+      );
     const errors: unknown[] = [];
     const attempt = async (stage: string, operation: () => Promise<unknown>, timeoutMs: number) => {
       try {
@@ -1544,6 +1681,13 @@ function cleanupLocalProviderLiveCase(
       }
     }
 
+    if (ownerHarness)
+      await captureLocalProviderOwnerDiagnostic(
+        owned.tempDir,
+        dataRoot,
+        ownerTarget,
+        'after-cleanup'
+      );
     if (owned.pending.size === 0) {
       if (isCurrentCase() && getTeamsBasePath() === owned.teamsBasePath) {
         setClaudeBasePathOverride(null);
@@ -1569,6 +1713,38 @@ function cleanupLocalProviderLiveCase(
     }
   })();
   return owned.cleanupPromise;
+}
+
+async function captureLocalProviderOwnerDiagnostic(
+  caseDirectory: string,
+  dataRoot: string | undefined,
+  target: LocalProviderOwnerTarget | null,
+  phase: 'before-cleanup' | 'after-cleanup'
+): Promise<void> {
+  let observation = 'capture_unavailable';
+  try {
+    const receipt =
+      typeof dataRoot !== 'string' || !path.isAbsolute(dataRoot)
+        ? { authority: 'observation_only', observation: 'data_root_unavailable' }
+        : target
+          ? await readLocalProviderOwnerReceipt(dataRoot, target)
+          : { authority: 'observation_only', observation: 'target_unavailable' };
+    await fs.writeFile(
+      path.join(caseDirectory, `owner-${phase}.json`),
+      `${JSON.stringify({ phase, ...receipt }, null, 2)}\n`,
+      { flag: 'wx', mode: 0o600 }
+    );
+    observation = receipt.observation;
+  } catch {
+    // Diagnostics never replace the original failure or prevent owned cleanup.
+  }
+  try {
+    console.info(
+      `[OpenCodeLocalProviderAppLaunch.live] ${phase} owner observation: ${observation}`
+    );
+  } catch {
+    // A replaced diagnostic logger must not interrupt cleanup either.
+  }
 }
 
 function deferOwnedLocalProviderServerClose(

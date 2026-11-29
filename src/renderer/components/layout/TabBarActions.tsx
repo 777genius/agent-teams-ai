@@ -1,4 +1,3 @@
-import { PrMonitorAction } from '@features/pr-monitor/renderer';
 /**
  * TabBarActions - Right-side action buttons for the tab bar row.
  * Extracted from TabBar to render once (not per-pane).
@@ -8,6 +7,7 @@ import { PrMonitorAction } from '@features/pr-monitor/renderer';
 import { useEffect, useId, useMemo, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { PrMonitorAction } from '@features/pr-monitor/renderer';
 import { useAttentionInbox } from '@features/user-attention/renderer';
 import { isElectronMode } from '@renderer/api';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';

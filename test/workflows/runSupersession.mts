@@ -35,6 +35,7 @@ export const RUN_SUPERSESSION_POLICY = {
     'opencode-desktop-e2e',
     'opencode-local-provider-app-launch',
     'opencode-v2-cold-dashboard-e2e',
+    'pr-monitor-desktop-e2e',
     'provider-real-runtime-e2e',
     'project-scoped-team-history-desktop-e2e',
     'prepare-updater-native-inputs',

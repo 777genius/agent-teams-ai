@@ -30,7 +30,7 @@ interface PullRequestsPageProps {
   onOpenUrl(url: string): void;
 }
 
-export function PullRequestsPage(props: PullRequestsPageProps): React.JSX.Element {
+export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.JSX.Element {
   const installationUrl = props.repository?.login?.installationUrl;
   return (
     <section

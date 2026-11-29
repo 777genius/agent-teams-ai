@@ -1,4 +1,3 @@
-import { createPrMonitorHttpClient } from '@features/pr-monitor';
 /**
  * HTTP-based implementation of ElectronAPI for browser mode.
  *
@@ -37,6 +36,7 @@ import {
   type UpsertOrganizationRelationRequest,
   type UpsertOrganizationUnitRequest,
 } from '@features/organizations/contracts';
+import { createPrMonitorHttpClient } from '@features/pr-monitor';
 import { createHttpTeamGroupChatsAPI } from '@features/team-group-chats';
 import { DESKTOP_ONLY_TEAM_MEMBER_SETTINGS_API } from '@features/team-provisioning/contracts';
 import {

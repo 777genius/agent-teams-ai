@@ -1,4 +1,3 @@
-import { registerPrMonitorHttp, type PrMonitorFeature } from '@features/pr-monitor/main';
 /**
  * HTTP Route Registration Orchestrator.
  *
@@ -17,6 +16,7 @@ import {
   type OrganizationsFeatureFacade,
   registerOrganizationsHttp,
 } from '@features/organizations/main';
+import { type PrMonitorFeature, registerPrMonitorHttp } from '@features/pr-monitor/main';
 import {
   type RecentProjectsFeatureFacade,
   registerRecentProjectsHttp,

@@ -1,5 +1,4 @@
 import { pathToFileURL } from 'node:url';
-import type { createGatewayLaunchRuntime } from '@main/services/gateway/createGatewayLaunchRuntime';
 // Increase the shared UV thread pool before async I/O to avoid Windows startup stalls.
 process.env.UV_THREADPOOL_SIZE ??= '16';
 // Stabilize userData before Electron storage and early Sentry initialization.
@@ -12,6 +11,7 @@ import {
 import { earlyAnnouncementsProfile } from './bootstrapAnnouncementsProfile';
 import './sentryBootstrap';
 import { composeGatewayProviderRuntime } from '@main/services/gateway/composeGatewayProviderRuntime';
+import type { createGatewayLaunchRuntime } from '@main/services/gateway/createGatewayLaunchRuntime';
 import { cleanupOrphanedDeterministicBootstrapSpecs } from '@main/services/team/provisioning/TeamProvisioningBootstrapSpec';
 
 import {

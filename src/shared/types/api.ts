@@ -1,4 +1,3 @@
-import type { PrMonitorApi } from '@features/pr-monitor/contracts';
 /**
  * IPC API type definitions for Electron preload bridge.
  *
@@ -146,6 +145,7 @@ import type {
 } from '@features/member-work-sync/contracts';
 import type { NotificationChannelsApi } from '@features/notification-channels/contracts';
 import type { OrganizationsElectronApi } from '@features/organizations/contracts';
+import type { PrMonitorApi } from '@features/pr-monitor/contracts';
 import type { ProjectFolderElectronApi } from '@features/project-folder/contracts';
 import type { RecentProjectsElectronApi } from '@features/recent-projects/contracts';
 import type { ReviewFlowElectronApi } from '@features/review-flow/contracts';

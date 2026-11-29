@@ -12,12 +12,7 @@ import { githubLoginConfiguration } from '../infrastructure/githubLoginConfigura
 import { createGitHubAccounts } from './githubAccounts';
 import { createGitHubReaders } from './githubReaders';
 
-import type {
-  MonitorResponse,
-  MonitorResult,
-  ProjectRequest,
-  RepositoryStatus,
-} from '../../contracts';
+import type { MonitorResponse, MonitorResult, RepositoryStatus } from '../../contracts';
 import type { ProjectContext } from '../adapters/output/projectRepositories';
 
 export interface PrMonitorFeature {
@@ -134,9 +129,7 @@ export function createPrMonitorFeature(
       if (!isProjectRequest(request))
         return monitorFailure('invalid_request', 'Invalid project selection.');
       try {
-        return enabled
-          ? await feature.connect(request as ProjectRequest)
-          : await feature.disconnect(request as ProjectRequest);
+        return enabled ? await feature.connect(request) : await feature.disconnect(request);
       } catch {
         return unavailable();
       }
