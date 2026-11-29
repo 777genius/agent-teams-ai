@@ -744,6 +744,7 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       RUNTIME_PROVIDER_MANAGEMENT_DIRECTORY,
       { runtimeId: 'opencode' }
     );
+    expect(restored.error).toBeUndefined();
     const restoredProvider = restored.directory?.entries.find((row) => row.providerId === 'TEST-api');
     expect(restoredProvider?.state, JSON.stringify({
       directoryPresent: restored.directory !== undefined,

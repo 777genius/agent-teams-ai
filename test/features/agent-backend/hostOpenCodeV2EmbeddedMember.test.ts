@@ -161,8 +161,8 @@ async function fixture(image = true) {
       if (disposalFailure) throw new Error('TEST disposal failed');
     },
   };
-  controlled.client = () => client;
-  controlled.server = () => ({
+  controlled.client = vi.fn(() => client);
+  controlled.server = vi.fn(() => ({
     async start() {
       return ready;
     },
@@ -174,7 +174,7 @@ async function fixture(image = true) {
     readPassword: () => 'TEST-private',
     stopOwned: stop,
     confirmStopped: stop,
-  });
+  }));
   let delegateContext: MemberProviderContext | undefined, ownedSession: OpenCodeV2OwnedSession | undefined;
   controlled.capture = (context) => {
     delegateContext = context;
@@ -252,6 +252,8 @@ async function fixture(image = true) {
     modelId: selection.model.id,
   }, fingerprintIdentity, context.isCurrent);
   context.preparedOpenCodeAccount = prepared.account;
+  expect(controlled.server).not.toHaveBeenCalled();
+  expect(controlled.client).not.toHaveBeenCalled();
   const provider = createOpenCodeV2EmbeddedMemberProvider(context);
   return {
     provider,

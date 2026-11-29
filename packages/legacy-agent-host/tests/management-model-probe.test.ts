@@ -325,8 +325,10 @@ test('model probe claims before native work and returns original result without 
     'native-builtin-alias', 'native-remote-alias', 'native-model-drift',
     'tools-false', 'context-small', 'ollama-loaded', 'model-missing', 'inventory-unavailable',
     'native-rejected', 'native-unavailable', 'native-missing', 'ordinary-failed',
-    'key-drift', 'source-drift', 'unclean', 'private-unapproved'] as const)
+    'key-drift', 'source-drift', 'unclean', 'private-unapproved'] as const) {
+    t.diagnostic('local-readiness mode=' + mode);
     await syntheticLocalReadiness(mode, message => t.diagnostic(message));
+  }
 });
 
 test('typed Thinking cannot replace the original coordination answer or bypass provenance and budgets', async () => {
@@ -1001,16 +1003,19 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode, diagnostic: (me
     report('body-error', error);
     throw error;
   } finally {
-    if (probe) {
-      mark('close-entered');
-      let clean: boolean;
-      try { clean = await probe.close(deadline); }
-      catch (error) { report('close-error', error); throw error; }
-      mark('close-returned');
-      if (bodyFailed || clean !== (mode !== 'unclean')) report('close-result', undefined, clean);
-      assert.equal(clean, mode !== 'unclean');
+    try {
+      if (probe) {
+        mark('close-entered');
+        let clean: boolean;
+        try { clean = await probe.close(deadline); }
+        catch (error) { report('close-error', error); throw error; }
+        mark('close-returned');
+        if (bodyFailed || clean !== (mode !== 'unclean')) report('close-result', undefined, clean);
+        assert.equal(clean, mode !== 'unclean');
+      }
+    } finally {
+      try { await management.close(); }
+      finally { rmSync(root, { recursive: true, force: true }); }
     }
-    await management.close();
-    rmSync(root, { recursive: true, force: true });
   }
 }

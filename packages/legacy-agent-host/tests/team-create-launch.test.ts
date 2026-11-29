@@ -39,6 +39,7 @@ import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpen
 import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
 import { actualCaptureReadinessCommandId } from '../dist/team-launch/launchReadiness.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
@@ -913,6 +914,18 @@ test('cancelled original proof is retained and a new preparation renews without 
 
 // Renewal changing registry identity, duplicate starts/prompts, or old expired proof blocking original read makes this red.
 test('submit uses original registry/roster/capture/start receipts and recovers same-ID admission after proof expiry', async (t) => {
+  const openSession = RuntimeOwner.prototype.openSession;
+  t.mock.method(RuntimeOwner.prototype, 'openSession', function (
+    this: RuntimeOwner, ...args: Parameters<RuntimeOwner['openSession']>
+  ) {
+    const original = openSession.apply(this, args);
+    void original.catch(error => {
+      try { t.diagnostic('original Runtime open rejected: ' +
+        (error instanceof Error ? error.stack ?? error.message : String(error)).slice(0, 8192)); }
+      catch { /* Evidence cannot alter settlement of the original Promise. */ }
+    });
+    return original;
+  });
   for (const { provider, worktree } of [
     { provider: 'claude', worktree: false },
     { provider: 'opencode', worktree: false },

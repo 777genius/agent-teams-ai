@@ -32,7 +32,7 @@ import { captureOpenCodeManagementCoordinates } from '../dist/composition/captur
 import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
-import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
+import { attachLaunchReadiness, modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
@@ -648,9 +648,9 @@ for (const fileVersion of [1, 2] as const)
     assert.equal(opened.ok, true, JSON.stringify(opened)); assert.equal(f.opens(), 1);
     assert.ok(originalFile);
     const originalContext = f.contexts[0]!, account = originalContext.preparedOpenCodeAccount;
-    const source = account?.configuration?.selectedFile;
-    assert.ok(source);
+    assert.ok(account?.configuration?.selectedFile);
     const nativeCheckpoint = controlledOpenCodeCheckpoint(), originalProof = originalFile;
+    const source = account.configuration.selectedFile;
     f.session().checkpoint = () => fileVersion === 1
       ? { ok: true, value: { kind: 'opencode-v2-file-checkpoint', version: 1,
           checkpoint: nativeCheckpoint, nativeFileKeyWitness: originalProof.encoded } }
@@ -2277,15 +2277,12 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
   assert.equal(selected.skipped, false);
   const actorDigest = runtimeDigest(owner.withLaunchAuthority(f.selected.principalId, 'control',
     revision => ({ principalId: f.selected.principalId, revision })));
-  launch.attachModelReadiness({ reference, consumer: {
+  const original = attachLaunchReadiness(base, { reference, consumer: {
     memberId: member.memberId, actionId: f.command.commandId, actorDigest, inputDigest: runtimeDigest(f.target),
     binding: f.runtimeBinding, baseConfigurationDigest: runtimeDigest(member), configurationDigest: runtimeDigest(member),
     configRevision: member.configRevision, cutoff: reference.expiresAt, groupCommandId: reference.commandId,
   } });
-  const original = readLaunch(), consumer = original.readiness!.consumers[0]!;
-  const originalBytes = readFileSync(join(launchStore.directory, launchPath), 'utf8');
-  const probePath = join(f.root, 'management-commands', managementDigest(commandId) + '.json');
-  const probeBytes = readFileSync(probePath);
+  const consumer = original.readiness!.consumers[0]!;
   assert.equal(consumer.disposition, 'pending'); assert.equal(consumer.initialProfile, undefined);
   const runtimeStore = new FileRuntimeStore(f.root), historicalBinding = normalizeBinding(f.runtimeBinding);
   const bindingDigest = runtimeDigest(historicalBinding);
@@ -2301,10 +2298,10 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
     assert.equal(runtimeStore.readConversation(historicalBinding), undefined);
     for (const path of runtimePaths) assert.throws(() => lstatSync(path), { code: 'ENOENT' });
   });
+  const probePath = join(f.root, 'management-commands', managementDigest(commandId) + '.json');
+  const probeBytes = readFileSync(probePath);
+  // First-publish the historical fixture after real cleanup and before cold reconstruction.
   await f.restart('completed', () => {
-    assert.deepEqual(readFileSync(probePath), probeBytes);
-    assert.equal(readLaunch().readiness!.consumers.find(row => row.consumerId === consumer.consumerId)?.disposition,
-      'retired', 'current Host seal retires the pending consumer');
     assert.equal(f.opens(), 0);
     assert.equal(f.sessions.length, 0);
     runtimeStore.fenced(historicalBinding, tx => {
@@ -2326,18 +2323,17 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
       for (const path of runtimePaths) rmSync(path, { force: true });
       assert.deepEqual(tx.siblings(), []);
     });
-    // Install the exact historical cold input after the current Host has correctly sealed its own work.
     launchStore.fenced(() => {
-      const path = join(launchStore.directory, launchPath), temporary = path + '.TEST-historical';
-      writeFileSync(temporary, originalBytes, { mode: 0o600, flag: 'wx' });
-      fs.renameSync(temporary, path);
+      assert.deepEqual(launchStore.read<TeamLaunchRecord>(launchPath), base);
+      assert.deepEqual(readFileSync(probePath), probeBytes);
+      launchStore.write(launchPath, original);
     });
   });
   const ready = await f.rpc('runtime.read', f.target) as { ok: boolean };
   assert.equal(ready.ok, true, JSON.stringify(ready));
   assert.deepEqual(runtimeStore.fenced(historicalBinding, tx => tx.siblings()), []);
+  assert.deepEqual(readFileSync(probePath), probeBytes);
   assert.equal(f.opens(), 0); assert.deepEqual(readLaunch(), original);
-  assert.deepEqual(readFileSync(probePath), probeBytes, 'the ordinary initialization read preserves the historical probe');
   return { ...f, reference, probeStore, readLaunch, consumerId: consumer.consumerId,
     cutoff: consumer.cutoff, seedRuns: () => seedRuns };
 }

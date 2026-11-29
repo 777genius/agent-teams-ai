@@ -59,7 +59,10 @@ for (const lifecycle of ['active', 'trashed'] as const) {
       assert.ok(member.delivery);
       assert.equal(Object.hasOwn(member, 'launchPolicy'), false);
       const delivery = structuredClone(member.delivery);
-      const opened: Array<ReturnType<typeof open>> = [];
+      const opened: Array<{
+        host: ReturnType<typeof createTeamHost>; input: PassThrough; output: PassThrough;
+        lines: ReturnType<typeof createInterface>;
+      }> = [];
       let providerCalls = 0, sequence = 0;
       function open() {
         const input = new PassThrough(), output = new PassThrough();

@@ -38,31 +38,24 @@ async function fixture() {
     timeoutMs: 1000,
   };
   let current = true;
-  const assertOwner = () => {
+  const assertCurrent = () => {
     if (!current) throw new Error('TEST owner revoked');
   };
   const identity = new FileHostFingerprintIdentity(
     root,
-    { ownerId: 'TEST-owner', profileId: 'TEST-native-extensions-host' },
-    assertOwner
-  ).createInitial(assertOwner);
-  const directories = [home, config, project].map((path) => {
+    { ownerId: 'TEST-extension-owner', profileId: 'TEST-extension-host' },
+    assertCurrent
+  ).createInitial(() => {});
+  const directories = [home, config, project].map((path): [string, { dev: number; ino: number }] => {
     const { dev, ino } = lstatSync(path);
-    return { path, dev, ino };
+    return [path, { dev, ino }];
   });
-  const preparedTarget = await PreparedManagementTarget.create(
+  const prepared = await PreparedManagementTarget.create(
     profile,
-    {
-      resourceId: managementDigest({
-        kind: 'TEST-native-extension-resource',
-        accountBinding: profile.accountBinding,
-        config,
-      }),
-      directories,
-    },
-    identity.value.fingerprintKdf,
+    { resourceId: managementDigest({ account: profile.accountBinding, home, config }), directories },
+    { ...identity.value.fingerprintKdf },
     () => {
-      assertOwner();
+      assertCurrent();
       identity.assertCurrent();
     }
   );
@@ -79,10 +72,10 @@ async function fixture() {
     profile,
     { panel: 'mcp', scope: 'global' },
     () => {
-      assertOwner();
-      preparedTarget.assertMatches(profile);
+      assertCurrent();
+      prepared.assertMatches(profile);
     },
-    preparedTarget.target,
+    prepared.target,
     () => port
   );
   return {

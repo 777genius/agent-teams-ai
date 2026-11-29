@@ -559,6 +559,26 @@ export class ModelProbeOwner {
     return this.snapshot(saved);
   }
 
+  /** A read follows only its captured live writer's full acknowledged row. */
+  captureReadCurrent(original: Readonly<StoredModelProbe> | null,
+    readOriginal: () => Readonly<StoredModelProbe> | null
+  ): () => boolean {
+    const entry = original ? this.active.get(original.commandId) : undefined;
+    let lost = !!entry && !managementValuesEqual(entry.saved, original);
+    return () => {
+      if (lost) return false;
+      try {
+        this.assertAdmission();
+        const current = readOriginal();
+        this.assertAdmission();
+        lost = !!entry?.originalLost ||
+          (entry !== undefined && entry.saved.readinessRetired !== original?.readinessRetired) ||
+          !managementValuesEqual(current, entry?.saved ?? original);
+        return !lost;
+      } catch { lost = true; return false; }
+    };
+  }
+
   /** Private original selection only; this read grants no fresh target or native readiness. */
   readPreparationContextual(commandId: string, context: string,
     legacyIdentity?: (original: Readonly<StoredModelProbe>, readOriginal: () => unknown) =>
