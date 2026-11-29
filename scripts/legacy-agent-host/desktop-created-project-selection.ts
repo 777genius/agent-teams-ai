@@ -112,9 +112,9 @@ function observeDesktopProjectRegistryExecution(records: StoredTeamCreation[],
   assert.equal(logical.projectContextMode, 'per_project');
   const relationMatches = (value: typeof logical) => value.projectContext &&
     (value.projectContext.logicalTeamId === logical.teamId || value.projectContext.logicalHandleId === logical.binding.handleId);
-  assert.equal(catalog.held.some(value => relationMatches(value.record)), false, 'no held original project copy');
+  assert.equal(catalog.held.some(value => value.phase === 'held' && relationMatches(value.record)), false, 'no held original project copy');
   const children = catalog.teams.filter(relationMatches);
-  for (const child of children) {
+  for (const child of [...children, ...catalog.held.map(value => value.record).filter(relationMatches)]) {
     assert.equal(child.projectContext!.logicalTeamId, logical.teamId);
     assert.equal(child.projectContext!.logicalHandleId, logical.binding.handleId);
     assert.equal(child.contextId, expected.contextId);
@@ -122,7 +122,7 @@ function observeDesktopProjectRegistryExecution(records: StoredTeamCreation[],
   const selected = children.filter(value => value.projectContext!.projectPath === expected.projectPath);
   assert.ok(selected.length <= 1, 'at most one exact selected canonical workspace, never first child');
   const execution = selected[0];
-  if (!execution) return { logical: structuredClone(logical), execution: undefined };
+  if (!execution || catalog.held.some(value => relationMatches(value.record))) return { logical: structuredClone(logical), execution: undefined };
   assert.notEqual(execution.teamId, logical.teamId); assert.notEqual(execution.binding.handleId, logical.binding.handleId);
   assert.equal(execution.projectContextMode, 'shared');
   return { logical: structuredClone(logical), execution: structuredClone(execution) };

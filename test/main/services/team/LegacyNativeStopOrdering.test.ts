@@ -20,6 +20,7 @@ import {
   captureDesktopNativeStopWorkSyncFence,
   createDesktopWorkSyncSourceAdmission,
 } from '../../../../src/main/composition/createDesktopStoppedImportContext';
+import { nativeReleaseDigest } from '../../../../src/main/services/team/provisioning/LegacyNativeStopCensus';
 import { readLegacyNativeStopRelease } from '../../../../src/main/services/team/provisioning/LegacyNativeStopRelease';
 import {
   prepareNativeStopTeamFlow,
@@ -430,6 +431,7 @@ describe.skipIf(process.platform === 'win32')(
     );
 
     it('does not promote completed bootstrap when the original physical release is unconfirmed', async () => {
+      const warnSpy = vi.mocked(console.warn);
       const f = fixture();
       vi.mocked(f.ports.killTeamProcessAndWait).mockImplementationOnce(async () => {
         f.events.push('native-stop-unconfirmed');
@@ -439,9 +441,27 @@ describe.skipIf(process.platform === 'win32')(
       expect(f.events).toContain('drain-unlocked');
       expect(f.ports.cleanupRun).not.toHaveBeenCalled();
       expect(f.readProof()).toBeNull();
+      expect(warnSpy.mock.calls).toEqual([
+        [
+          '[Service:TeamProvisioning]',
+          'Native Stop release refused ' +
+            JSON.stringify({
+              schemaVersion: 1,
+              targetDigest: nativeReleaseDigest({
+                teamName: f.teamName,
+                runId: f.run.runId,
+              }),
+              stage: 'proof-process-release',
+              reason: 'rejected',
+              attempt: 1,
+            }),
+        ],
+      ]);
+      warnSpy.mockClear();
     });
 
     it('does not publish completed bootstrap from a changed original during the actual drain', async () => {
+      const warnSpy = vi.mocked(console.warn);
       const f = fixture(),
         entered = deferred(),
         release = deferred();
@@ -467,6 +487,23 @@ describe.skipIf(process.platform === 'win32')(
       expect(f.ports.cleanupRun).not.toHaveBeenCalled();
       expect(f.ports.killTeamProcessAndWait).toHaveBeenCalledOnce();
       expect(f.readProof()).toBeNull();
+      expect(warnSpy.mock.calls).toEqual([
+        [
+          '[Service:TeamProvisioning]',
+          'Native Stop release refused ' +
+            JSON.stringify({
+              schemaVersion: 1,
+              targetDigest: nativeReleaseDigest({
+                teamName: f.teamName,
+                runId: f.run.runId,
+              }),
+              stage: 'proof-census',
+              reason: 'native-artifact',
+              attempt: 1,
+            }),
+        ],
+      ]);
+      warnSpy.mockClear();
     });
 
     it('waits for physical writer and audit tails outside the lock, then publishes once and fences a queued original writer', async () => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,9 @@ import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailu
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
 import { readNativeProviderArtifact } from '../../packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
 import { readDesktopFiniteMembershipPeers } from './desktop-live-membership-controlled.ts';
+import { FileTeamRegistryStore } from '../../packages/legacy-agent-host/dist/adapters/team-registry/FileTeamRegistryStore.js';
+import { projectTeamFixture } from '../../packages/legacy-agent-host/tests/projectTeamFixture.ts';
+import { observeDesktopProjectExecution, selectDesktopProjectExecution } from './desktop-created-project-selection.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -5843,3 +5847,144 @@ for (const mode of ['narrow-sidebar', 'already-fullscreen', 'layout-expands-card
       assert.equal(f.screenshots(), mode === 'card-read-refusal' ? 0 : 1);
     });
 }
+
+function projectPublicationOracleFixture(t: Parameters<typeof projectTeamFixture>[0]) {
+  const f = projectTeamFixture(t), logical = f.create().record;
+  const store = new FileTeamRegistryStore(f.root, () => f.lease.assertCurrent());
+  const directory = join(store.directory, 'records');
+  const journalBytes = () => readdirSync(directory).sort().map(name => ({ name, bytes: readFileSync(join(directory, name)) }));
+  const discovery = () => ({ state: 'ready', bindings: f.registry.list(f.contextId).teams.map(value => ({
+    handle: { handleId: value.binding.handleId }, ownerResourceRef: 'TEST-original-opaque-owner',
+    teamResourceRef: `TEST-opaque-team:${value.teamId}`, projectContextMode: value.projectContextMode,
+    ...(value.projectContext ? { projectContext: { logicalHandleId: value.projectContext.logicalHandleId,
+      projectPath: value.projectContext.projectPath, workContextId: value.projectContext.workContextId } } : {}),
+  })) });
+  const expected = (projectPath: string) => ({ profile: f.profile, contextId: f.contextId, projectPath,
+    ownerResourceRef: 'TEST-original-opaque-owner' });
+  return { f, logical, store, journalBytes, discovery, expected };
+}
+
+test('Desktop project oracle waits for a real persisted pending copy and then selects only its exact publication', t => {
+  const { f, logical, store, journalBytes, discovery, expected } = projectPublicationOracleFixture(t);
+  f.prepare(logical, 'TEST-existing-project');
+  const existing = f.child(logical);
+  const projectPath = join(f.root, 'TEST-pending-project'); mkdirSync(projectPath);
+  const captured: { records?: ReturnType<FileTeamRegistryStore['readAll']>; count: number } = { count: 0 };
+  const write = FileTeamRegistryStore.prototype.write;
+  const observer = t.mock.method(FileTeamRegistryStore.prototype, 'write', function (
+    this: FileTeamRegistryStore, record: Parameters<FileTeamRegistryStore['write']>[0]
+  ) {
+    write.call(this, record);
+    if (this.directory === store.directory && record.phase === 'pending' &&
+        record.projectContext?.logicalTeamId === logical.teamId && record.projectContext.projectPath === projectPath) {
+      captured.count++; captured.records = this.readAll();
+    }
+  });
+  try { f.prepare(logical, 'TEST-publish-original-project', projectPath); }
+  finally { observer.mock.restore(); }
+  assert.equal(captured.count, 1); assert.ok(captured.records);
+  const pending = captured.records;
+  const pendingRows = pending.filter(value => value.phase === 'pending');
+  assert.equal(pendingRows.length, 1);
+  const originalPending = pendingRows[0]!;
+  assert.equal(originalPending.bootstrapPublished, false);
+  const execution = f.child(logical, projectPath), published = store.readAll(), connections = discovery();
+  assert.equal(published.find(value => value.commandId === originalPending.commandId)!.phase, 'published');
+  const before = journalBytes();
+  assert.equal(observeDesktopProjectExecution(pending, expected(projectPath), logical.teamName, connections), undefined);
+  assert.equal(observeDesktopProjectExecution(pending, expected(f.project), logical.teamName, connections), undefined,
+    'a related pending sibling also prevents accepting the existing published child');
+  assert.throws(() => selectDesktopProjectExecution(pending, expected(projectPath), logical.teamName, connections),
+    { message: /^one exact published project execution and binding/ });
+  assert.deepEqual(selectDesktopProjectExecution(published, expected(projectPath), logical.teamName, connections),
+    { logical, execution });
+  assert.deepEqual(selectDesktopProjectExecution(published, expected(f.project), logical.teamName, connections),
+    { logical, execution: existing });
+  const foreignOwner = structuredClone(connections);
+  foreignOwner.bindings.find(value => value.handle.handleId === logical.binding.handleId)!.ownerResourceRef = 'TEST-foreign-owner';
+  assert.throws(() => observeDesktopProjectExecution(pending, expected(projectPath), logical.teamName, foreignOwner));
+  assert.throws(() => observeDesktopProjectExecution(pending, expected(projectPath), logical.teamName,
+    { ...connections, unavailableOwners: [{ ownerResourceRef: expected(projectPath).ownerResourceRef }] }));
+  assert.throws(() => observeDesktopProjectExecution(pending,
+    { ...expected(projectPath), contextId: 'TEST-foreign-context' }, logical.teamName, connections));
+  for (const mutation of [{ ownerId: 'TEST-foreign-owner' }, { fingerprint: 'f'.repeat(64) },
+    { bootstrapPublished: true }, { phase: 'unknown' }]) {
+    const changed = structuredClone(pending);
+    Object.assign(changed.find(value => value.commandId === originalPending.commandId)!, mutation);
+    assert.throws(() => observeDesktopProjectExecution(changed, expected(projectPath), logical.teamName, connections));
+  }
+  assert.deepEqual(store.readAll(), published);
+  assert.deepEqual(journalBytes(), before, 'passive observations cannot publish, repair or replace registry bytes');
+});
+
+test('Desktop project oracle immediately refuses a real held bootstrap without accepting another published child', t => {
+  const { f, logical, store, journalBytes, discovery, expected } = projectPublicationOracleFixture(t);
+  f.prepare(logical, 'TEST-existing-before-held');
+  const projectPath = join(f.root, 'TEST-held-project'); mkdirSync(projectPath);
+  const interference: { marker?: string; count: number } = { count: 0 };
+  const write = FileTeamRegistryStore.prototype.write;
+  const observer = t.mock.method(FileTeamRegistryStore.prototype, 'write', function (
+    this: FileTeamRegistryStore, record: Parameters<FileTeamRegistryStore['write']>[0]
+  ) {
+    write.call(this, record);
+    if (this.directory === store.directory && record.phase === 'pending' &&
+        record.projectContext?.logicalTeamId === logical.teamId && record.projectContext.projectPath === projectPath) {
+      interference.count++;
+      const directory = join(f.root, 'teams', record.definition.binding.teamName, '.host-owner');
+      mkdirSync(directory, { recursive: true });
+      interference.marker = join(directory, 'state.json');
+      writeFileSync(interference.marker, '{}', { flag: 'wx', mode: 0o600 });
+    }
+  });
+  try { assert.throws(() => f.prepare(logical, 'TEST-original-held-project', projectPath), { code: 'hold' }); }
+  finally { observer.mock.restore(); }
+  assert.equal(interference.count, 1); assert.ok(interference.marker);
+  const records = store.readAll(), held = records.find(value => value.projectContext?.projectPath === projectPath);
+  assert.ok(held); assert.equal(held.phase, 'held'); assert.equal(held.bootstrapPublished, false);
+  assert.equal(f.teams.has(held.record.teamId), false, 'failed admission cannot attach the new Team owner');
+  const connections = discovery(), before = journalBytes(), marker = readFileSync(interference.marker);
+  for (const selected of [projectPath, f.project]) {
+    assert.throws(() => observeDesktopProjectExecution(records, expected(selected), logical.teamName, connections),
+      { message: /^no held original project copy/, actual: true, expected: false });
+  }
+  assert.deepEqual(journalBytes(), before);
+  assert.deepEqual(readFileSync(interference.marker), marker, 'the original held namespace is not repaired or deleted');
+});
+
+test('Desktop project oracle refuses each partially foreign parent tuple even when its pending row is self-consistent', t => {
+  for (const foreignField of ['logicalTeamId', 'logicalHandleId'] as const) {
+    const { f, logical, store, journalBytes, discovery, expected } = projectPublicationOracleFixture(t);
+    const relation = { logicalTeamId: logical.teamId, logicalHandleId: logical.binding.handleId,
+      projectKey: 'a'.repeat(64), projectPath: f.project, workContextId: 'TEST-original-project-work' };
+    relation[foreignField] = 'TEST-foreign-parent';
+    const commandId = 'TEST-partial-parent-' + foreignField;
+    const captured: { records?: ReturnType<FileTeamRegistryStore['readAll']>; count: number } = { count: 0 };
+    const write = FileTeamRegistryStore.prototype.write;
+    const observer = t.mock.method(FileTeamRegistryStore.prototype, 'write', function (
+      this: FileTeamRegistryStore, record: Parameters<FileTeamRegistryStore['write']>[0]
+    ) {
+      write.call(this, record);
+      if (this.directory === store.directory && record.commandId === commandId && record.phase === 'pending') {
+        captured.count++; captured.records = this.readAll();
+      }
+    });
+    try {
+      const created = f.registry.createProjectContext(commandId, { contextId: f.contextId,
+        teamName: 'TEST-partial-parent-' + foreignField,
+        savedSettings: { cwd: f.project, projectContextMode: 'shared' }, members: [] }, relation);
+      assert.equal(created.phase, 'published');
+    } finally { observer.mock.restore(); }
+    assert.equal(captured.count, 1); assert.ok(captured.records);
+    const pending = captured.records;
+    const record = pending.find(value => value.commandId === commandId)!;
+    assert.equal(record.phase, 'pending'); assert.equal(record.bootstrapPublished, false);
+    assert.deepEqual(record.record.projectContext, relation);
+    assert.ok(f.registry.list(f.contextId).teams.some(value => value.teamId === record.record.teamId),
+      'the actual registry accepts its own schema, original fingerprint and derived record');
+    const connections = discovery(), before = journalBytes();
+    assert.throws(() => observeDesktopProjectExecution(pending, expected(f.project), logical.teamName, connections),
+      { code: 'ERR_ASSERTION', actual: 'TEST-foreign-parent',
+        expected: foreignField === 'logicalTeamId' ? logical.teamId : logical.binding.handleId });
+    assert.deepEqual(journalBytes(), before, 'refusing the partial parent tuple cannot touch its original receipt');
+  }
+});

@@ -109,8 +109,7 @@ export function inspectGoalWaits(
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     const lastAttempt = attempts.at(-1);
     const lastObserved = Date.parse(latest.receipt.receivedAt);
-    const anchor = Math.max(Date.parse(first.receipt.receivedAt), lastObserved,
-      lastAttempt ? Date.parse(lastAttempt.createdAt) : 0);
+    const anchor = Math.max(lastObserved, lastAttempt ? Date.parse(lastAttempt.createdAt) : 0);
     const unreported = attempts.filter(attempt => Date.parse(attempt.createdAt) >= lastObserved && !rows.some(row =>
       row.receipt.nativeInput.original.inputId === attempt.inputId));
     const description = `CI run ${latest.wait.repository}#${latest.wait.runId} at commit ${latest.wait.expectedCommit}` +

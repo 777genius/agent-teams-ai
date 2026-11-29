@@ -1,4 +1,5 @@
 /** Main filesystem readiness capture without Electron service composition. */
+export { captureManagedProviderRuntimePreferences } from './application/captureManagedProviderRuntimePreferences';
 export {
   isPrivateNetworkRuntimeLocalProviderUrl,
   normalizeRuntimeLocalProviderTarget,
