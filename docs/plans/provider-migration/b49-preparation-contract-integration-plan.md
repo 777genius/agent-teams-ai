@@ -549,3 +549,53 @@ core274 unique /243 edits /62 test edits becomes core275 unique /244 edits /63 t
 The real existing capturedHostClient suite and its service/custody helper remain the execution destinations. The published L01/L02/L05 controls cover metadata start, same binding, public timeout versus strict terminal settlement, current original admission and unchanged native cleanup. Preserve the separately owned L03/G2 and selected source/BASE cases; no new guessed test file or timing scenario is introduced. Root must read back the exact integrated Goal/Stage1 source and apply cohesive hunks, then run the normal formatter, unchanged size guards, type/build gates and finite existing test cohorts against a fresh matching Host build. New closed API cases are acceptance controls, not a manufactured baseline RED caused only by missing exports. No source-only review, old build or mocked native primitive is a native PASS.
 
 <!-- END EXACT C-FOLLOWUP-10 -->
+
+## Additive implementation amendment R9: actual prepared launcher contexts
+
+The six existing production paths below extend R8 without changing its preserved matrices or earlier literals. The effective core is 281 unique paths / 250 edits (178 production, 63 test, 8 document, 1 workflow, 23 dependency and 8 preservation paths). The effective combined scope is 302 unique paths / 271 edits (189 production, 73 test, 8 document, 1 workflow, 23 dependency and 8 preservation paths). No new production module, test module, workflow, exception or native invocation is added.
+
+<!-- BEGIN EXACT C11-R9 -->
+# C11 / R9 - carry the actual prepared launcher into existing provider contexts
+
+Status: NEW finite implementation amendment to the published Family C plan at 677dcc275bd6e7b35bc079358438b7df0334c123. The source candidates are retained in memory only during the executor outage. This amendment adds six existing production paths; it introduces no module, public RPC, wire field, owner, map, queue, header, timeout or alternative material algorithm. Root must publish this additive amendment through normal hooks before applying those six files. Other previously authorized implementation joins continue.
+
+## 1. Exact missing producer-to-consumer route
+
+The reviewed Runtime/Launch preclaim and scheduled ActiveRun design assigns the actual qualification handle to those same owners. Their completed value must reach the actual provider constructors. The current MemberProviderContext and ScheduledRunProviderContext carry the bridge and final process origin but have no field for that private value. The three process-backed member adapters still call HostWindowsLaunch.port with four arguments, and both scheduled process constructors use the old two-argument wrapper. A well-shaped source/digest cannot fill this missing nominal route.
+
+Add the optional private field preparedLauncher?: PreparedHostLauncher to MemberProviderContext in existing MemberProvider.ts and to ScheduledRunProviderContext in existing ScheduledRunProvider.ts. Import the type from the same existing owned-process/HostWindowsLaunch.ts. Optional describes the legitimate standalone and in-process branches only. Actual Main-backed process construction requires the same completed nominal; omission cannot select a legacy or unqualified Main branch.
+
+The actual Runtime factory supplies that value only after its SAME RuntimeOpenPreparation callback has joined the qualifier result and confirmed settlement, including actual selected source/BASE finalizers. The new explicit RuntimeSessionPreparation continuation is consumed only after TeamLaunch's existing claim and full original recheck. The scheduled producer supplies its SAME ActiveRun-owned value. A public fast rejection never releases either owner's actual pending work. These owner/producer files and their existing settlement tests are already counted in C; this amendment does not move preparation into a synchronous provider constructor.
+
+Extend existing capturedNativeProcessFactory(bridge, origin, qualification?) with the third private value. Its existing strict origin capture remains. In the SAME module add the small closed capturedWindowsProcessPort helper: absence of a bridge preserves the standalone path; a bridge without qualification refuses before constructing a CapturedProcess; otherwise call that bridge's port(profile, current, captureCurrent, origin, qualification). The real port remains responsible for its private issuer token, actual same binding/header/source checks and prospective frame admission. The helper never creates, adopts or certifies a nominal.
+
+ClaudeMemberProvider forwards the value at its one actual retained Windows port. CodexMemberProvider forwards it both at its retained process port and its separate readCodexMcpCatalog process factory. OpenCodeMemberProvider forwards it at its actual V1 process port. ScheduledRunProvider forwards it to both its session process factory and its Codex catalog process factory. Each receives the exact same private object from its existing owner; no extra preparation is started in these adapters.
+
+The earlier capturedRuntimeMcpRecipes Codex catalogue executes before Runtime open. Its existing processOrigin(selectedProfile) callback gains a sibling preparedLauncher(selectedProfile) callback, and the same third factory argument is forwarded for that exact selected profile. The callback returns an already completed private value from the actual selected owner; it performs no new async work. An array of members cannot reuse one arbitrary member's qualification. Existing historical artifact reads still return before fresh catalogue construction.
+
+The bounded immutable census also found the two existing createHostProviderManagementComposition sites: bare source native-check construction and selected management captureProcess. That file is already an edit. Both must consume the actual per-operation completed qualification from their SAME source/catalog/credential/OAuth/probe preparation owner. Do not bind an undefined qualifier permanently at metadata startup or qualify eagerly to fill the field. Their actual ownership/finalizer integration remains required alongside these downstream forwarders.
+
+OpenCodeV2EmbeddedMemberProvider is unchanged. Its actual in-process branch has no retained Windows process call and does not start launcher work merely because the Host has a bridge. Claude/Codex source identity algorithms remain their separately selected historical branches. The new qualification does not substitute for account, profile, template, BASE, source or readiness proofs.
+
+## 2. Exact existing path delta
+
+All immutable source observations below are from remote 677dcc275bd6e7b35bc079358438b7df0334c123:
+
+- packages/legacy-agent-host/src/adapters/providers/MemberProvider.ts: blob 4a6f0ca52d15537e67236d3e9191e71bfd56a71e; SHA256 0ed68cf29197183a4774192a613901e9b2e0becc712e9ac10929f38bd29ca6df; 87 LF.
+- packages/legacy-agent-host/src/adapters/providers/ClaudeMemberProvider.ts: blob 97bdb81c565426910d17b54675357d9bc19762db; SHA256 13631c862eb7b7467e2e225bd8f69aa61e0f8b57776306012bba7b3ebe2b8ce5; 203 LF.
+- packages/legacy-agent-host/src/adapters/providers/CodexMemberProvider.ts: blob 48e9decc6ff6344234ac03df9ddc4090d260cd71; SHA256 9a221fd80ff7e39159b534be0e56c35ed3bdfd1cec5280cf2d5f3e036a238b67; 370 LF.
+- packages/legacy-agent-host/src/adapters/providers/OpenCodeMemberProvider.ts: blob 046fa413d99035bf47365efb92c737143f82a332; SHA256 6061f51e4537a966b3c33c595d2538cb0a7be1bf1fdce0975a0e07eeecb0f3f1; 516 LF.
+- packages/legacy-agent-host/src/adapters/providers/ScheduledRunProvider.ts: blob e6861511417070c9202458253a16a3ffb20216ae; SHA256 77cb82d6c1938b3f858b4b65484c9ab123ec6b0c8e4bab2c20793b6708f51c08; 166 LF.
+- packages/legacy-agent-host/src/composition/capturedRuntimeMcpRecipes.ts: blob 91de45c7fb2dabff50f2da5d253a1c9c480f1f5d; SHA256 a110c4b66982e2e13769b5d2c0bdde1eba253705f72afee66c89af58a93c6684; 299 LF.
+
+Root independently verified that all six are absent from the published 296-path combined ledger. Promote none from a guessed prior role: add exactly these six existing production edits. The shared capturedNativeProcessFactory.ts is already an explicit edit (base blob 6eed54e3253a8e714cdc984835c74474d7edb054); it adds no unique path. The resulting root-verified arithmetic is core 281 unique /250 edits /178 production /63 tests, and combined 302 unique /271 edits /189 production /73 tests. Both keep 8 docs, 1 workflow, 23 dependencies and 8 preservation paths. Historical matrices remain unchanged; append this delta.
+
+## 3. Existing qualification placements and limits
+
+Use the already approved windows-provider-routing.test.ts for exact same-object forwarding, missing/foreign private proof refusing before native allocation, standalone compatibility, Codex's secondary catalog route and the V2 no-launcher positive. Use runtime-open-preparation.test.ts for public rejection versus actual settlement and explicit preparation-to-claim handoff; use scheduled-run-host.test.ts for SAME ActiveRun preparation/publication/cancel ownership and its two downstream process uses. These are existing counted paths under packages/legacy-agent-host/tests; no new test module or blanket native invocation is added. Tests must obtain the private value from the actual closed qualifier fixture; a cast or arbitrary digest is not a positive nominal.
+
+Preserve each actual parent's original admission cutoff and native allocation budget. The separately reviewed HostWindowsLaunch correction carries its own per-request admitted cutoff through the preparing RemotePending; stable source/header validation for an already running process and original cleanup do not expire with a past allocation window. A scheduled start and a native-MCP owner without an actual numeric application cutoff receive no invented application deadline: the existing private-channel deadline is anchored once before queueing when no parent cutoff exists. Existing real parent cutoffs are always forwarded and may only shorten that channel budget. This is an existing-path correction to the same bridge, not another R9 path or an increased timeout.
+
+All seven complete candidate files and the exact patch are retained under V8 key cold-launcher-context-forwarding-r9-draft-r2. Raw candidate lengths are 89, 204, 371, 518, 168, 41 and 301 LF in the candidate manifest's order; these are not a formatter, typecheck or runtime PASS. The source-size rule remains 800 physical LF with the same 139 frozen exceptions. Root owns final composition, actual formatting, focused qualification, hooks and publication after executor recovery.
+
+<!-- END EXACT C11-R9 -->
