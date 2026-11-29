@@ -55,3 +55,65 @@ Existing test edits (three): packages/legacy-agent-host/tests/runtime-team-host.
 Independent review must check complete candidate bytes, source provenance and original contracts; root reviews the combined diff twice, including the three-way merge and final post-hook bytes. Run the normal pinned Host production build and complete test type graph, affected Host files, actual Windows source/history/currentness cohort, original retained-probe debt controls, canonical script/Main typing and lint, format/whitespace, source-size and Team Provisioning guards as applicable. Preserve unsuccessful/resource-limited outcomes as unqualified; no stale compiled-output GREEN, compiler substitution, relaxed schema/assertion/timeout or new native budget. Do not mistake finite Windows port tests for physical Windows/Desktop qualification.
 
 Use normal local commits and hooks, expected-head nonforced publication, then ordinary current-source CI. No manual workflow dispatch, rerun or cancellation. Merge only applicable correction/Goal PRs into Stage 1 after real required checks; keep #982 open, ready, unmerged and auto-merge disabled. No main merge, release, default-runtime activation or genuine provider invocation is introduced by this plan.
+
+
+## 29 November 2026 amendment: align existing fixtures with actual preparation contracts
+
+Status: proposed test-only follow-up; publish this reviewed amendment before changing the five test files below. The observed Creation-page job is 141191460420 at Goal ba6918c6375aadfe146a22190856106c445bd950. Its Main test typecheck failed before the UI fixture ran: 18 TypeScript diagnostics belong to exactly FOUR Main test files, not five. The saved original log is 64,530 bytes, SHA256 3e99815d599e57ab3082bd35d11196316ece96052f8cdff63b50704c80be04a7. The fifth file addresses separate observed Host test expectations; it is not another diagnostic from that Main typecheck.
+
+The four Main originals were byte-identical between integration 38fb64bc21d8dc16389afb157b92ca94ae40897e and root 165814b81de7324b28f0b74d7e30d8923bd73113 when read. Preserve the incoming Goal and b02 changes when applying this amendment to the subsequently merged tree. Do not replace whole files from an older snapshot. This is source/design analysis, not an executed result for the current tree.
+
+### Exact finite manifest
+
+1. test/capturedSkills.test.ts
+2. test/features/agent-backend/capturedWindowsSourceProofLifetime.test.ts
+3. test/features/agent-backend/hostOpenCodeV2SessionCredentialDiagnostics.test.ts
+4. test/features/agent-backend/nativeExtensionsNativeExtensionProcess.test.ts
+5. packages/legacy-agent-host/tests/saved-team-model-probe.test.ts
+
+Only these five existing tests and this existing plan are deliberate edits. There is no production, dependency, compiler, workflow, native budget or timeout change. Preserve the reviewed b49 production contracts, protected identity algorithms, original lifetime checks, guarded action-context handoff, current unavailable-target behavior and final Goal initialization/clone boundary.
+
+### 1. Skills uses an actual prepared management target
+
+captureSkillRoots now requires the existing fourth ExtensionManagementIdentity argument. Its real captureExtensionRoots consumer accepts a fresh protected ManagementTarget or an actual historical original; a fresh unmarked DTO is not valid authority. The fixture's current hard-coded selectionDigest/resourceId does not become valid by adding an argument.
+
+Make the existing fixture asynchronous and prepare its actual Claude profile through the existing ProviderManagementCoordinator.prepareProfileTarget using the fixture's real temporary storage and original-currentness guard. Consume that real prepared target, including its selectionFingerprintKdf, through the existing SkillCoordinator managementTarget port; retain the actual selected-target/currentness checks and existing original argument when applicable. Do not fabricate a descriptor, nominal, legacy command, digest, root identity or native process. Retain the wrapped durable store, fence and exact beforeEffect/afterRoute seams used by the existing tests.
+
+Await this setup at its existing callers, mark synchronous test callbacks async where necessary, and use Awaited<ReturnType<typeof fixture>> for the fixture-dependent helper type. Register each actual coordinator for cleanup before its first preparation await. Make the existing teardown asynchronous: await actual coordinator.close on setup or assertion failure and remove TEST roots in finally. Some Skills controls deliberately retain held durable rows; only the actual held-row-associated OpenCodeManagementError('held') is an expected close refusal. Unexpected cleanup errors still fail, and cleanup never changes a held record or claims a clean result. Preserve all existing filesystem, original receipt, no-replay, held outcome, import-byte, watcher and IPC assertions. Preparation may create the normal identity metadata in the TEST storage root; it must not create the absent Skills target directory or run a provider.
+
+In the four-rootKinds case, pass the actual prepared Claude target into the deliberately incompatible Codex-root negative. Separately prepare the actual Codex profile with its TEST CODEX_HOME through the existing coordinator API and pass its actual target into the Codex positive. Do not make the negative pass because of an invalid placeholder target, or reuse Claude authority for the Codex positive.
+
+### 2. Recursive filenames have an explicit UTF-8 overload
+
+In capturedWindowsSourceProofLifetime.test.ts, add encoding: 'utf8' to the existing recursive readdirSync options. Keep the same sorted physical file census, stat/read operations and exact before/after comparison. Do not cast a string-or-Buffer union, drop entries or change the original physical replacement/header/retained-proof assertions.
+
+### 3. Credential diagnostics retain real captured and prepared material
+
+The observer is now the seventh argument to captureOpenCodeV2SessionCredential, so infer Phase from parameter index 6. A raw CapturedOpenCodeV2Key no longer has a digest. For each existing TEST auth-file scenario, retain the real OpenCodeV2CredentialScope capture and await PreparedOpenCodeV2Credential.fresh with its actual original-currentness guard. Take scopeDigest from that real prepared value.
+
+Inject the real PreparedOpenCodeV2Credential class into the existing VM context, because the extracted production function performs its nominal check. Pass the prepared value as argument four, leave selectedKey and selectedFile undefined for this ordinary auth-file scenario, and pass the optional observer as argument seven. The helper may make its own real raw capture and must verify material binding normally. Do not pass the ordinary auth capture as a configured selected-key nominal or replace the preparation check with a mock.
+
+Keep all 12 scenarios and all three observer modes. Preserve identical prepare-Promise reuse, original operation/disposal error identity and precedence, restored-object identity, exact phase order, currentness-observation equivalence across observer modes, one actual injected-client disposal and unchanged auth-file bytes. Include the new awaited preparation within the fixture's existing temporary-root cleanup boundary. Keep the real cryptographic preparation and the existing native-client substitution; no native transport runs.
+
+### 4. Native Extension Process receives the real target before its existing process seam
+
+The current constructor takes ManagementTarget as argument four and the existing CapturedProcess factory as argument five. Make this fixture asynchronous, prepare the exact captured Claude profile through the real ProviderManagementCoordinator against a dedicated TEST storage root and its original-currentness guard, and pass the resulting target in that position. Preserve the existing process-port injection as argument five.
+
+Retain every current executable/cwd/scope/target assertion, the owner and physical-directory replacement negatives, once-only dispatch, release/unknown distinction, late-revocation behavior and bounded diagnostic-output control. Register the preparation coordinator and the actual NativeExtensionProcess for cleanup as soon as they exist; await both owned cleanup paths even on setup or assertion failure, then remove the TEST roots in finally. Preserve the deliberately unconfirmed process-close result; teardown does not turn it into a physical release. The real target preparation performs no provider launch. Do not suppress target validation, add a cast, manufacture an old command or replace the native process wrapper under test.
+
+### 5. Host expectations distinguish first failure from retained identity loss
+
+The independent source analysis is recorded in checkpoints/provider/20261129-restored/saved-team-windows-expectations-r1/REVIEW-R1.md, SHA256 edf4634b8ff4f6b3b5905e8fc987a93b13b9812eb3069ef4745a61f30ce6e1b5. Two observed failing Host cases contain three exact expectation sites:
+
+- Physical configuration-directory replacement: expect ManagementCommandError code held. PreparedManagementTargets compares the actual captured physical coordinates; replacement is loss of that original. Keep the preceding positive read, the exact completed cancelContextual result, runs === 1 and all following controls.
+- In each of the two repeated-inspector blocks in assertRetainedProductRosterTransfer, preserve identity equality with the injected Error on the FIRST assertCurrent call. Change only the SECOND call on that same inspector to expect code held. inspectMemberModelReadiness retains refusalObserved after the first failure and refuses before another timing observation. Keep the existing timing/observation counts and all surrounding error and no-effect assertions.
+
+Do not alter production error classification, reset the retained inspector, repeat preparation or introduce retries. Keep every adjacent b02/Goal journal, template, PATH and initialization correction.
+
+### Qualification and publication
+
+First independently review the exact candidate against the actual merged originals and this amendment. Apply only the five test changes after normal publication of the reviewed plan. The historical Main compiler failure and the separate actual Host failures are the baseline evidence; an import, setup or stale-build failure must not be reported as a behavioral regression.
+
+Root then runs the canonical pinned Host build when required by these imports, the unchanged complete Main test typecheck, the four affected Main Vitest files and the existing saved-team-model-probe cohort with their normal deadlines. Use the current supported Node/runtime and the normal Host test path, not a substituted compiler or stale dist. Confirm that setup reaches the original assertions; clearing TypeScript diagnostics alone does not qualify the real prepared-target fixtures. Do not add casts, ignore diagnostics, weaken schema checks or change test/native timeouts to make the gate green.
+
+Run the normal scoped formatting/lint/type and applicable source-size/provisioning gates, preserving unrelated source formatting and existing production caps. Commit through normal hooks and publish with expected-head nonforced verification, then rely on ordinary current-source CI. No manual workflow rerun/dispatch/cancellation, new provider invocation or claim of Desktop/native qualification is introduced here.

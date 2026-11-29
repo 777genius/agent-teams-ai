@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 const diagnosticPrefix = 'TEST_OPENCODE_V2_DIAGNOSTIC ';
 const snapshotEvent = 'agent-teams:opencode-v2:read-snapshot-settled';
+const stopEvent = 'agent-teams:opencode-v2:owner-stop-initiated';
+const stopObservation = { branch: 'probe-refused', clock: 'host-monotonic', observedAtMs: 30103 };
 const closeChannel = 'agent-teams:opencode-v2:driver-close-failed';
 const binding = 'a'.repeat(64);
 const failure = { trustedBinding: binding, stage: 'protocol-dispose', outcome: 'threw' };
@@ -46,6 +48,10 @@ function fixture() {
       for (const listener of processEvents.rawListeners(snapshotEvent)) Reflect.apply(listener, processEvents, [value]);
     },
     snapshotListeners: () => processEvents.listenerCount(snapshotEvent),
+    stop: (value: unknown) => {
+      for (const listener of processEvents.rawListeners(stopEvent)) Reflect.apply(listener, processEvents, [value]);
+    },
+    stopListeners: () => processEvents.listenerCount(stopEvent),
     stopHost: () => { processEvents.emit('exit', 0); },
     rows: () => writes.map(line => JSON.parse(line.slice(diagnosticPrefix.length)) as Entry),
     close() {
@@ -60,7 +66,7 @@ function accept(capture: Capture, value: Entry, epoch = 3) {
 }
 
 function otherFailures(actual: ReturnType<typeof fixture>) {
-  actual.snapshot(snapshotFailure);
+  actual.snapshot(snapshotFailure); actual.stop(stopObservation);
   channel('agent-teams:opencode-v2:read-cut-failed').publish({ stage: 'after-log', reason: 'transport_failure',
     elapsedMs: 1, deadlineExpired: false, aborted: false });
   channel('agent-teams:opencode-v2:metadata-read-failed').publish({ stage: 'admission', reason: 'held',
@@ -140,7 +146,7 @@ test('driver close and all existing failures survive the ordinary cap within ori
     for (let index = 0; index < 500; index++) channel('undici:request:create').publish({
       request: { origin: 'http://127.0.0.1:12345', path: '/api/info', method: 'GET' },
     });
-    assert.equal(actual.rows().filter(row => row.event === 'request').length, 250);
+    assert.equal(actual.rows().filter(row => row.event === 'request').length, 249);
     assert.equal(actual.rows().filter(row => row.event === 'trace-limit').length, 1);
     channel(closeChannel).publish(failure); otherFailures(actual);
     assert.equal(actual.writes.length, 257, 'one fewer ordinary row reserves the new failure without raising total rows');
@@ -150,10 +156,10 @@ test('driver close and all existing failures survive the ordinary cap within ori
     for (const line of actual.writes) capture.accept(Buffer.from(line), 3);
     capture.accept(Buffer.from('legacy-agent-host: runtime-open ' + JSON.stringify({ source: 'runtime',
       phase: 'driver-open', category: 'held', observedAtMs: 1000 }) + '\n'), 3);
-    assert.equal(capture.entries.filter(row => row.event === 'request').length, 249);
+    assert.equal(capture.entries.filter(row => row.event === 'request').length, 248);
     assert.equal(capture.entries.length, 257);
     for (const event of ['driver-close-failed', 'host-probe-close-failed', 'metadata-read-failed',
-      'read-cut-failed', 'readiness-refused', 'read-snapshot-settled', 'runtime-open-failed', 'trace-limit']) {
+      'read-cut-failed', 'readiness-refused', 'read-snapshot-settled', 'v2-stop-initiated', 'runtime-open-failed', 'trace-limit']) {
       assert.equal(capture.entries.filter(row => row.event === event).length, 1, event);
     }
     assert.ok(capture.entries.every(row => Buffer.byteLength(JSON.stringify(row)) + 1 <= 513));
@@ -171,10 +177,12 @@ test('receipt reserves driver failure under byte pressure without expanding trac
       contentEncoding: 'deflate', stage: 'configuration', code: 'UND_ERR_BODY_TIMEOUT', exitCode: 255, signal: 'SIGSEGV' };
     for (let index = 0; index < 1000; index++) accept(capture, pressure, index < 500 ? 1 : 2);
     const ordinary = capture.entries.length;
-    assert.ok(ordinary < 249 && ordinary > 0, 'the byte bound is exercised before the row bound');
+    assert.ok(ordinary < 248 && ordinary > 0, 'the byte bound is exercised before the row bound');
     accept(capture, { event: 'driver-close-failed', atMs: 1, ...failure });
+    accept(capture, { event: 'v2-stop-initiated', ...stopObservation });
     accept(capture, { event: 'trace-limit', atMs: 2 });
-    assert.equal(capture.entries.length, ordinary + 2);
+    assert.equal(capture.entries.length, ordinary + 3);
+    assert.equal(capture.entries.filter(row => row.event === 'v2-stop-initiated').length, 1);
     assert.equal(capture.entries.filter(row => row.event === 'driver-close-failed').length, 1);
     assert.ok(capture.entries.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) <= 64 * 1024);
     assert.ok(capture.entries.every(row => Buffer.byteLength(JSON.stringify(row)) + 1 <= 513));
@@ -321,7 +329,7 @@ test('read-cut final reason survives ordinary saturation without new rows, subsc
       child: 5, request: 4096, route: 'credential-remove', method: 'DELETE', durationMs: 3600000,
       status: 599, contentEncoding: 'deflate', stage: 'configuration', code: 'UND_ERR_BODY_TIMEOUT',
       exitCode: 255, signal: 'SIGSEGV' });
-    assert.ok(pressure.entries.length < 249, 'byte pressure precedes the ordinary row ceiling');
+    assert.ok(pressure.entries.length < 248, 'byte pressure precedes the ordinary row ceiling');
     accept(pressure, { event: 'read-cut-failed', atMs: 3600000, ...readCut,
       reason: 'native_session_binding_mismatch', finalReason: 'native_session_binding_mismatch', elapsedMs: 60_000 });
     assert.equal(pressure.entries.filter(row => row.event === 'read-cut-failed').length, 1);
@@ -424,4 +432,46 @@ test('snapshot success pressure cannot evict the original failure or expand any 
     assert.equal(bounded.entries.length, 1);
     assert.ok(Buffer.byteLength(JSON.stringify(bounded.entries[0])) + 1 <= 513);
   } finally { actual.close(); }
+});
+
+test('first V2 stop initiation is private, projected once across epochs, and removed on Host exit', () => {
+  const actual = fixture(); let getters = 0;
+  try {
+    actual.stop(stopObservation);
+    assert.equal(actual.stopListeners(), 0); assert.equal(actual.writes.length, 0, 'loading remains passive');
+    actual.start(); assert.equal(actual.stopListeners(), 1);
+    const capture = actual.capture(), row = { event: 'v2-stop-initiated', ...stopObservation };
+    const invalidFields = [
+      ...['TEST-private', null, ['seal']].map(branch => ({ ...stopObservation, branch })),
+      ...['host-wall', 'TEST-private', null].map(clock => ({ ...stopObservation, clock })),
+      ...[-1, 0.5, Number.MAX_SAFE_INTEGER + 1, null, '30103'].map(observedAtMs => ({ ...stopObservation, observedAtMs }))];
+    for (const value of [null, [], 'TEST-private', {}, Object.create(stopObservation), ...invalidFields]) actual.stop(value);
+    for (const value of invalidFields) accept(capture, { event: 'v2-stop-initiated', atMs: 1, ...value });
+    for (const key of Object.keys(stopObservation)) actual.stop(Object.defineProperty({ ...stopObservation }, key, {
+      get() { getters++; throw new Error('TEST-diagnostic-getter'); },
+    }));
+    actual.stop(new Proxy({}, { getOwnPropertyDescriptor() { throw new Error('TEST-descriptor'); } }));
+    accept(capture, { ...row, discarded: 'x'.repeat(600) });
+    assert.equal(getters, 0); assert.equal(actual.writes.length, 0); assert.equal(capture.entries.length, 0);
+    actual.stop(Object.defineProperty({ ...stopObservation }, 'rawError', {
+      get() { getters++; throw new Error('TEST-ignored-getter'); },
+    }));
+    actual.stop({ ...stopObservation, branch: 'seal' });
+    assert.equal(getters, 0); assert.equal(actual.writes.length, 1);
+    assert.deepEqual(actual.rows(), [row], 'the stop has only one explicitly labelled Host monotonic timestamp');
+    const bytes = Buffer.from(actual.writes[0]!);
+    capture.accept(bytes.subarray(0, 17), 2); capture.accept(bytes.subarray(17), 2);
+    accept(capture, { ...row, branch: 'cleanup', atMs: 10, rawError: 'TEST-private' }, 3);
+    assert.deepEqual(capture.entries, [{ epoch: 2, ...row }], 'later epochs cannot replace the first initiating branch');
+    assert.equal(Object.hasOwn(capture.entries[0]!, 'atMs'), false);
+    const bounded = actual.capture(), worst = { ...row, observedAtMs: Number.MAX_SAFE_INTEGER };
+    const raw = diagnosticPrefix + JSON.stringify({ ...worst, atMs: 3_600_000, rawError: 'TEST-private' });
+    assert.ok(Buffer.byteLength(raw) <= 512); bounded.accept(Buffer.from(raw + '\n'), 3);
+    assert.deepEqual(bounded.entries, [{ epoch: 3, ...worst }]);
+    assert.ok(Buffer.byteLength(JSON.stringify(bounded.entries[0])) + 1 <= 513);
+    actual.stopHost(); assert.equal(actual.stopListeners(), 0); assert.equal(actual.snapshotListeners(), 0);
+    actual.stopHost(); assert.equal(actual.stopListeners(), 0, 'observer cleanup remains idempotent');
+  } finally { actual.close(); }
+  actual.stop(stopObservation);
+  assert.equal(actual.writes.length, 1, 'no finite TEST callback remains subscribed');
 });

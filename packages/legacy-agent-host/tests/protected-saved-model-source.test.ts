@@ -62,7 +62,7 @@ async function fixture(t: TestContext) {
     accountBinding: 'TEST-private-account',
     executable: { path: join(root, 'TEST-never-launched-native'), sha256: 'c'.repeat(64) },
     environment: { HOME: root, CLAUDE_CONFIG_DIR: root, TEST_PRIVATE: 'TEST-private-key' },
-    extraArgs: ['--debug', 'TEST-private-argument'], nativeTools: [], autoAllowedTools: [],
+    extraArgs: ['--debug=TEST-private-argument'], nativeTools: [], autoAllowedTools: [],
     nativeOptions: { projectInstructions: { append: 'TEST private instructions' } },
     limits: { queuedInputs: 1, inputBytes: 4096, outputBytes: 8192,
       outputEvents: 100, pendingInteractions: 1, timeoutMs: 1000 },
@@ -90,8 +90,12 @@ async function fixture(t: TestContext) {
   };
   const owner = createFilesystemTeamOwner({
     root, binding: definition.binding, savedSettings: definition.savedSettings!,
-    members: definition.members.map(member => ({ ...member, settings: member.settings ?? {} })),
-    grants: definition.grants,
+    members: definition.members.map(({ delivery, ...member }: TeamHostProfile['teams'][number]['members'][number]) => ({
+      ...member, settings: member.settings ?? {}, ...(delivery === undefined ? {} : { delivery }),
+    })),
+    grants: definition.grants.map(({ revoked, ...grant }: TeamHostProfile['teams'][number]['grants'][number]) => ({
+      ...grant, ...(revoked === undefined ? {} : { revoked }),
+    })),
   });
   const team: HostedTeam = { definition, owner, connection: owner.connect(profile.principalId) };
   const expected = { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId };
@@ -211,7 +215,7 @@ test('raw default, argument and instruction changes all bind the saved source wi
   let previous = first.source.sourceId;
   for (const change of [
     () => { f.template.model = 'TEST-other-private-default'; },
-    () => { f.template.extraArgs = ['--debug', 'TEST-other-private-argument']; },
+    () => { f.template.extraArgs = ['--debug=TEST-other-private-argument']; },
     () => { f.template.nativeOptions = { projectInstructions: { append: 'TEST other private instructions' } }; },
   ]) {
     change();

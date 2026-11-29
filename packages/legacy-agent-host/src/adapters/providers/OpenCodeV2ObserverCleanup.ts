@@ -1,3 +1,34 @@
+import { performance } from 'node:perf_hooks';
+
+type StopBranch = 'authority' | 'probe-refused' | 'native-confirm' | 'submit' |
+  'observer-authority' | 'observer-failed' | 'observer-ended' | 'observer-abandoned' |
+  'interaction' | 'interrupt' | 'readiness-control' | 'driver-close' | 'factory-open' | 'seal' | 'cleanup';
+const stopObservationEvent = 'agent-teams:opencode-v2:owner-stop-initiated';
+
+/** The first initiating call only; the original synchronous body seals before observers run. */
+export function observeOpenCodeV2Stop(stop: () => Promise<boolean>): (branch?: StopBranch) => Promise<boolean> {
+  let observed = false;
+  return (branch = 'native-confirm') => {
+    const first = !observed;
+    observed = true;
+    const result = stop();
+    if (first) {
+      try {
+        const observers = process.rawListeners(stopObservationEvent);
+        if (observers.length) {
+          const value = Object.freeze({ branch, clock: 'host-monotonic',
+            observedAtMs: Math.floor(performance.now()) });
+          for (const observer of observers) {
+            try { void Promise.resolve(Reflect.apply(observer, process, [value])).catch(() => undefined); }
+            catch { /* Observer failures cannot change the original stop. */ }
+          }
+        }
+      } catch { /* Passive reporting cannot replace physical cleanup or its Promise. */ }
+    }
+    return result;
+  };
+}
+
 /**
  * Guards abandonment of a single-claim native V2 EventFeed observer.
  * A native close failure cannot bypass generator finalization, and the

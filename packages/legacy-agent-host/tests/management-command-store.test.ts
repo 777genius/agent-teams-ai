@@ -94,6 +94,8 @@ test('fresh OpenCode progress requires a protected witness while legacy original
   assert.equal(advanceOpenCodeV2Credential(authProgress, legacyNext), undefined, 'legacy is read-only');
   assert.equal(advanceOpenCodeV2Credential(authProgress, { ...legacyNext, authWitnessKdf }), undefined,
     'an original legacy operation cannot acquire a new witness during progress');
+  assert.equal(advanceOpenCodeV2Credential(authProgress, { ...legacyNext, authWitnessKdf,
+    authWitnessVersion: 2 }), undefined, 'a legacy original cannot upgrade to modern progress');
   const markerless = { ...authProgress, authWitnessKdf };
   assert.deepEqual(openCodeV2CredentialProgressSchema.parse(markerless), markerless);
   assert.equal(advanceOpenCodeV2Credential(undefined, markerless), undefined);

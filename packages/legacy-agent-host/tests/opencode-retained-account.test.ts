@@ -193,13 +193,7 @@ function fixture(t: TestContext, mode: Mode = 'ordinary', present = true) {
     const password = Buffer.alloc(32, 7).toString('base64url');
     await material.prepareIssue(key, issuer, request, password);
     const wire = material.issue(key, issuer);
-    const decoded = JSON.parse(Buffer.from(wire, 'base64url').toString('utf8')) as { scopeDigest: string };
-    const accepted = AcceptedOpenCodeV2FileKey.accept(deferred, wire, issuer, () => { check(); return true; }, {
-      policy, password, request: { ...request, originalScopeDigest: decoded.scopeDigest },
-    });
-    assert.throws(() => accepted.encoded, /selected file source unavailable/);
-    // Historical TEST record bytes; only original.prepare() may issue its retained nominal proof.
-    return { encoded: wire, scopeDigest: accepted.scopeDigest };
+    return AcceptedOpenCodeV2FileKey.retained(deferred, wire, check);
   };
   return { root, profile, source, store, authPath, configPath, managedPath, manualPath,
     check, isCurrent, writeAuth, bytes, seed, prepareTarget, issueFile,
@@ -362,10 +356,9 @@ test('a protected original reuses its exact descriptor and compares the retained
     assert.equal(value.account.digest, fresh.digest);
     assert.deepEqual(value.account.fingerprintKdf, original.original.selectionFingerprintKdf);
     assert.deepEqual(f.bytes(), before);
-    await assert.rejects(prepareRetainedOpenCodeProbeAccount({
-      profile: f.profile, input: original.original, original: original.original,
-      readOriginal: original.read, isCurrent: f.isCurrent, assertOperationOriginal: f.check,
-    }), held);
+    const missingTarget = {};
+    Reflect.set(missingTarget, 'target', undefined);
+    await assert.rejects(original.prepare(missingTarget), held);
     assert.deepEqual(f.bytes(), before);
   });
 
