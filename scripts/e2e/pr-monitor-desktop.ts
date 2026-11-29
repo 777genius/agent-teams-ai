@@ -186,7 +186,7 @@ if(process.type==='browser' && require('node:worker_threads').isMainThread) {
     config,
     `import base from ${JSON.stringify(path.join(repo, 'electron.vite.config.ts'))};
 const fixture = {name:'pr-monitor-cli-fixture',enforce:'pre',transform(source,id){
-if(!id.replaceAll('\\\\','/').endsWith('/features/pr-monitor/main/infrastructure/ghTransport.ts'))return;
+if(!id.replaceAll('\\\\','/').endsWith('/features/pr-monitor/main/infrastructure/ghProcess.ts'))return;
 const pattern=/export function findGitHubCli\\(\\): string \\| null \\{[\\s\\S]+?\\n\\}/;
 if(!pattern.test(source))throw new Error('CLI discovery fixture no longer matches production adapter');
 return source.replace(pattern,${JSON.stringify('export function findGitHubCli(): string | null { return ' + JSON.stringify(gh) + '; }')});}};
