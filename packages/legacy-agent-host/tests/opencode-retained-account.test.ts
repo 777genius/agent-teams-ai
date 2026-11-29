@@ -366,6 +366,9 @@ test('a protected original reuses its exact descriptor and compares the retained
       profile: f.profile, input: original.original, original: original.original,
       readOriginal: original.read, isCurrent: f.isCurrent, assertOperationOriginal: f.check,
     }), held);
+    const missingTarget = {};
+    Reflect.set(missingTarget, 'target', undefined);
+    await assert.rejects(original.prepare(missingTarget), held);
     assert.deepEqual(f.bytes(), before);
   });
 

@@ -12,7 +12,7 @@ const maximumTraceBytes = 64 * 1024, maximumLineBytes = 512, reservedLineBytes =
 const events = ['child-spawn', 'child-ready', 'child-failed', 'child-exit', 'child-output-limit',
   'child-input-ended', 'host-input-ended', 'request', 'request-send-headers', 'request-body-sent',
   'response', 'response-end', 'request-error', 'read-cut-failed', 'metadata-read-failed', 'host-probe-close-failed', 'driver-close-failed',
-  'readiness-refused', 'trace-limit'] as const;
+  'readiness-refused', 'read-snapshot-settled', 'v2-stop-initiated', 'trace-limit'] as const;
 const routes = ['info', 'session-create', 'session-read', 'instructions', 'permissions', 'plugins',
   'mcp', 'log', 'prompt', 'provider-catalog', 'model-catalog', 'model-default', 'integration-read',
   'integration-connect', 'credential-remove', 'other-api'] as const;
@@ -174,11 +174,57 @@ function projectReadinessRefusal(value: unknown) {
   } catch { return undefined; }
 }
 
+/** Internal snapshot settlement has only finite scalar observations, never a native DTO or error. */
+function projectReadSnapshotSettlement(value: unknown) {
+  try {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    const own = (key: string): unknown => {
+      const field = Object.getOwnPropertyDescriptor(value, key);
+      return field && 'value' in field ? field.value : undefined;
+    };
+    const outcome = choice(own('outcome'), ['succeeded', 'failed']);
+    const stage = choice(own('stage'), ['initial-custody', 'client', 'callback', 'pending-reads', 'clone',
+      'dispose', 'final-custody', 'result-current', 'complete']);
+    const startedAtMs = integer(own('startedAtMs'), Number.MAX_SAFE_INTEGER),
+      endedAtMs = integer(own('endedAtMs'), Number.MAX_SAFE_INTEGER),
+      failedAt = own('failedAtMs'), failedAtMs = integer(failedAt, Number.MAX_SAFE_INTEGER),
+      deadline = integer(own('deadline'), Number.MAX_SAFE_INTEGER),
+      parentDeadline = integer(own('parentDeadline'), Number.MAX_SAFE_INTEGER),
+      requests = integer(own('requests'), 4096), pendingReads = integer(own('pendingReads'), 4096),
+      deadlineExpired = own('deadlineExpired'), localAborted = own('localAborted'), parentAborted = own('parentAborted');
+    if (!outcome || !stage || startedAtMs === null || endedAtMs === null || endedAtMs < startedAtMs ||
+        !(failedAt === null || failedAtMs !== null && failedAtMs >= startedAtMs && failedAtMs <= endedAtMs) ||
+        deadline === null || parentDeadline === null || deadline <= 0 || deadline > parentDeadline ||
+        requests === null || pendingReads === null || typeof deadlineExpired !== 'boolean' ||
+        typeof localAborted !== 'boolean' || typeof parentAborted !== 'boolean' ||
+        (outcome === 'succeeded' ? stage !== 'complete' || failedAt !== null : stage === 'complete')) return undefined;
+    return { outcome, stage, startedAtMs, endedAtMs, failedAtMs, deadline, parentDeadline,
+      deadlineExpired, localAborted, parentAborted, requests, pendingReads };
+  } catch { return undefined; }
+}
+
+/** Original stop initiation only; no native error, identity or inferred completion. */
+function projectV2StopInitiation(value: unknown) {
+  try {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    const own = (key: string): unknown => {
+      const field = Object.getOwnPropertyDescriptor(value, key);
+      return field && 'value' in field ? field.value : undefined;
+    };
+    const branch = choice(own('branch'), ['authority', 'probe-refused', 'native-confirm', 'submit',
+      'observer-authority', 'observer-failed', 'observer-ended', 'observer-abandoned',
+      'interaction', 'interrupt', 'readiness-control', 'driver-close', 'factory-open', 'seal', 'cleanup']);
+    const clock = own('clock'), observedAtMs = integer(own('observedAtMs'), Number.MAX_SAFE_INTEGER);
+    return branch && clock === 'host-monotonic' && observedAtMs !== null ? { branch, clock, observedAtMs } : undefined;
+  } catch { return undefined; }
+}
+
 /** Project again at the receipt boundary; native text/IDs/credentials are never retained. */
 export function createPassiveNativeDiagnosticCapture() {
   const entries: Record<string, unknown>[] = [];
   let pending = '', ordinary = 0, bytes = 0, readObserved = false, metadataObserved = false,
-    closeObserved = false, driverCloseObserved = false, readinessObserved = false, runtimeOpenObserved = false, limitObserved = false, limited = false;
+    closeObserved = false, driverCloseObserved = false, readinessObserved = false, snapshotFailureObserved = false,
+    runtimeOpenObserved = false, stopObserved = false, limitObserved = false, limited = false;
   // These counters belong to this one original capture, including all of its Host epochs.
   return {
     entries,
@@ -195,19 +241,23 @@ export function createPassiveNativeDiagnosticCapture() {
           const failedRuntimeOpen = runtimeOpen ? projectRuntimeOpenFailure(value) : undefined;
           const event = runtimeOpen ? (failedRuntimeOpen ? 'runtime-open-failed' : null) : choice(value.event, events);
           const atMs = integer(value.atMs);
-          if (!event || !runtimeOpen && atMs === null) continue;
+          const stop = event === 'v2-stop-initiated' ? projectV2StopInitiation(value) : undefined;
+          if (!event || !runtimeOpen && !stop && atMs === null) continue;
           const failedCut = event === 'read-cut-failed' ? projectReadCutFailure(value) : undefined;
           const failedMetadata = event === 'metadata-read-failed' ? projectMetadataReadFailure(value) : undefined;
           const failedClose = event === 'host-probe-close-failed' ? projectHostProbeCloseFailure(value) : undefined;
           const failedDriverClose = event === 'driver-close-failed' ? projectDriverCloseFailure(value) : undefined;
           const refusedReadiness = event === 'readiness-refused' ? projectReadinessRefusal(value) : undefined;
+          const snapshot = event === 'read-snapshot-settled' ? projectReadSnapshotSettlement(value) : undefined;
           if (event === 'read-cut-failed' && !failedCut || event === 'metadata-read-failed' && !failedMetadata ||
               event === 'host-probe-close-failed' && !failedClose || event === 'driver-close-failed' && !failedDriverClose ||
-              event === 'readiness-refused' && !refusedReadiness) continue;
+              event === 'readiness-refused' && !refusedReadiness || event === 'read-snapshot-settled' && !snapshot ||
+              event === 'v2-stop-initiated' && !stop) continue;
           const failure = failedMetadata ?? failedCut;
-          const entry = failedRuntimeOpen ? { epoch, event, ...failedRuntimeOpen }
+          const entry = stop ? { epoch, event, ...stop } : failedRuntimeOpen ? { epoch, event, ...failedRuntimeOpen }
             : failedDriverClose ? { epoch, event, atMs, ...failedDriverClose }
             : refusedReadiness ? { epoch, event, atMs, ...refusedReadiness }
+            : snapshot ? { epoch, event, atMs, ...snapshot }
             : { epoch, event, atMs, child: integer(value.child, 5), request: integer(value.request, 4096),
             route: choice(value.route, routes), method: choice(value.method, ['GET', 'POST', 'PUT', 'DELETE']),
             durationMs: failure?.elapsedMs ?? integer(value.durationMs), status: integer(value.status, 599),
@@ -226,8 +276,15 @@ export function createPassiveNativeDiagnosticCapture() {
           const reserve = (readObserved ? 0 : reservedLineBytes) + (metadataObserved ? 0 : reservedLineBytes) +
             (closeObserved ? 0 : reservedLineBytes) + (readinessObserved ? 0 : reservedLineBytes) +
             (runtimeOpenObserved ? 0 : reservedLineBytes) + (driverCloseObserved ? 0 : reservedLineBytes) +
+            (snapshotFailureObserved ? 0 : reservedLineBytes) + (stopObserved ? 0 : reservedLineBytes) +
             (limitObserved ? 0 : reservedLineBytes);
-          if (failedRuntimeOpen) {
+          if (stop) {
+            if (stopObserved || bytes + size > maximumTraceBytes - reserve + reservedLineBytes) continue;
+            stopObserved = true;
+          } else if (snapshot?.outcome === 'failed') {
+            if (snapshotFailureObserved || bytes + size > maximumTraceBytes - reserve + reservedLineBytes) continue;
+            snapshotFailureObserved = true;
+          } else if (failedRuntimeOpen) {
             if (runtimeOpenObserved || bytes + size > maximumTraceBytes - reserve + reservedLineBytes) continue;
             runtimeOpenObserved = true;
           } else if (failedDriverClose) {
@@ -249,8 +306,8 @@ export function createPassiveNativeDiagnosticCapture() {
             if (limitObserved || bytes + size > maximumTraceBytes - reserve + reservedLineBytes) continue;
             limitObserved = true; limited = true;
           } else {
-            // Reserve all six failure observations within the original 257-row ceiling.
-            if (ordinary >= maximum - 6 || bytes + size > maximumTraceBytes - reserve) { limited = true; continue; }
+            // Reserve all eight original observations within the original 257-row ceiling.
+            if (ordinary >= maximum - 8 || bytes + size > maximumTraceBytes - reserve) { limited = true; continue; }
             ordinary++;
           }
           bytes += size;
@@ -537,16 +594,27 @@ function responseContentEncoding(headers: unknown): typeof contentEncodings[numb
 function observeOriginalHost(): void {
   const started = performance.now();
   let ordinary = 0, emittedBytes = 0, children = 0, requests = 0, readObserved = false,
-    metadataObserved = false, closeObserved = false, driverCloseObserved = false, readinessObserved = false, limited = false;
+    metadataObserved = false, closeObserved = false, driverCloseObserved = false, readinessObserved = false,
+    snapshotFailureObserved = false, stopObserved = false, limited = false;
   const elapsed = () => Math.max(0, Math.round(performance.now() - started));
-  const line = (value: Record<string, unknown>) => prefix + JSON.stringify({ atMs: elapsed(), ...value }) + '\n';
+  const line = (value: Record<string, unknown>) => prefix + JSON.stringify(
+    value.event === 'v2-stop-initiated' ? value : { atMs: elapsed(), ...value }) + '\n';
   const write = (value: string) => { emittedBytes += Buffer.byteLength(value); process.stderr.write(value); };
   const emit = (value: Record<string, unknown>) => {
     const frame = line(value), size = Buffer.byteLength(frame);
     if (size > reservedLineBytes) return;
     const reserve = (readObserved ? 0 : reservedLineBytes) + (metadataObserved ? 0 : reservedLineBytes) +
       (closeObserved ? 0 : reservedLineBytes) + (readinessObserved ? 0 : reservedLineBytes) +
-      (driverCloseObserved ? 0 : reservedLineBytes) + (limited ? 0 : reservedLineBytes);
+      (driverCloseObserved ? 0 : reservedLineBytes) + (snapshotFailureObserved ? 0 : reservedLineBytes) +
+      (stopObserved ? 0 : reservedLineBytes) + (limited ? 0 : reservedLineBytes);
+    if (value.event === 'v2-stop-initiated') {
+      if (stopObserved || emittedBytes + size > maximumTraceBytes - reserve + reservedLineBytes) return;
+      stopObserved = true; write(frame); return;
+    }
+    if (value.event === 'read-snapshot-settled' && value.outcome === 'failed') {
+      if (snapshotFailureObserved || emittedBytes + size > maximumTraceBytes - reserve + reservedLineBytes) return;
+      snapshotFailureObserved = true; write(frame); return;
+    }
     if (value.event === 'readiness-refused') {
       if (readinessObserved || emittedBytes + size > maximumTraceBytes - reserve + reservedLineBytes) return;
       readinessObserved = true; write(frame); return;
@@ -568,12 +636,31 @@ function observeOriginalHost(): void {
       readObserved = true; write(frame); return;
     }
     if (limited) return;
-    if (ordinary >= maximum - 5 || emittedBytes + size > maximumTraceBytes - reserve) {
+    if (ordinary >= maximum - 7 || emittedBytes + size > maximumTraceBytes - reserve) {
       limited = true; write(line({ event: 'trace-limit' })); return;
     }
     ordinary++; write(frame);
   };
   process.stdin.once('end', () => emit({ event: 'host-input-ended' }));
+  const snapshotEvent = 'agent-teams:opencode-v2:read-snapshot-settled';
+  const stopEvent = 'agent-teams:opencode-v2:owner-stop-initiated';
+  const onSnapshot = (message: unknown) => {
+    try {
+      const snapshot = projectReadSnapshotSettlement(message);
+      if (snapshot) emit({ event: 'read-snapshot-settled', ...snapshot });
+    } catch { /* Passive observation cannot replace the original snapshot or cleanup. */ }
+  };
+  const onStop = (message: unknown) => {
+    try { const stop = projectV2StopInitiation(message); if (stop) emit({ event: 'v2-stop-initiated', ...stop }); }
+    catch { /* Passive observation cannot change the original stop. */ }
+  };
+  try {
+    process.on(snapshotEvent, onSnapshot);
+    process.on(stopEvent, onStop);
+    process.once('exit', () => {
+      try { process.off(snapshotEvent, onSnapshot); process.off(stopEvent, onStop); } catch { /* Passive exit cleanup only. */ }
+    });
+  } catch { /* Unavailable TEST observation must not affect the original Host. */ }
   channel('agent-teams:opencode-v2:read-cut-failed').subscribe(message => {
     try {
       const failure = projectReadCutFailure(message);

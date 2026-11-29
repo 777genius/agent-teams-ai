@@ -147,6 +147,7 @@ test('sealed closing capture retains already-issued nominal evidence without ren
   const { credential: _credential, ...withoutCredential } = originalCapture;
   for (const options of [
     withoutCredential,
+    Object.assign({ ...originalCapture }, { credential: undefined }),
     { ...originalCapture, scopeDigest: 'f'.repeat(64) },
     { ...originalCapture, nativeSessionId: 'ses_TESTforeign' },
   ]) {
@@ -401,7 +402,7 @@ for (const version of [1, 2] as const) {
     f.write({ ...original, version: version === 1 ? 2 : 1 });
     await assert.rejects(prepareOpenCodeV2EmbeddedCheckpoint({
       request: f.request, readCheckpoint: f.read, source: f.source, assertCurrent: f.check,
-    }), { message: 'OpenCode V2 selected file source unavailable' });
+    }), error => error instanceof Error && error.message === 'OpenCode V2 selected file source unavailable');
     await assert.rejects(prepared.readCheckpoint(f.request.checkpointRef!, f.request), /unavailable/);
   });
 }

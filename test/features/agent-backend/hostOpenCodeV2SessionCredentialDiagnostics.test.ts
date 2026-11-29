@@ -11,6 +11,7 @@ import { expect, test } from 'vitest';
 import { isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
   OpenCodeV2CredentialScope } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2CredentialScope';
 import { ManagementCommandError } from '../../../packages/legacy-agent-host/src/management/commandRecords';
+import { PreparedOpenCodeV2Credential } from '../../../packages/legacy-agent-host/src/adapters/providers/PreparedOpenCodeV2Credential';
 
 import type { captureOpenCodeV2SessionCredential } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2SessionCredential';
 
@@ -22,7 +23,7 @@ assert.equal(source.split(declaration).length, 2);
 const original = new Script(stripTypeScriptTypes(source.slice(source.indexOf(declaration))
   .replace(declaration, 'function captureOpenCodeV2SessionCredential(') + '\ncaptureOpenCodeV2SessionCredential;'));
 type Credential = ReturnType<typeof captureOpenCodeV2SessionCredential>;
-type Phase = Parameters<NonNullable<Parameters<typeof captureOpenCodeV2SessionCredential>[5]>>[0];
+type Phase = Parameters<NonNullable<Parameters<typeof captureOpenCodeV2SessionCredential>[6]>>[0];
 const cases = ['no-key', 'connected', 'directory', 'restored', 'catalog-failed', 'directory-failed',
   'catalog-revoked', 'connect-failed', 'restore-failed', 'dispose-failed', 'connect-dispose-failed', 'dispose-revoked'] as const;
 
@@ -39,7 +40,6 @@ test.each(cases)('credential observations preserve original result, error, Promi
     const failure = Error('TEST original operation'), cleanupFailure = Error('TEST original dispose');
     let current = true, checks = 0;
     const isCurrent = () => { checks++; return current; };
-    const scopeDigest = new OpenCodeV2CredentialScope(profile, 'TEST-provider', isCurrent).capture().digest;
     const restore = mode === 'restored' || mode === 'restore-failed';
     const directory = mode === 'directory' || mode === 'directory-failed';
     const native = {
@@ -58,13 +58,18 @@ test.each(cases)('credential observations preserve original result, error, Promi
         if (mode === 'dispose-revoked') current = false;
       },
     };
-    const capture = original.runInNewContext({ OpenCodeV2CredentialScope,
+    const capture = original.runInNewContext({ OpenCodeV2CredentialScope, PreparedOpenCodeV2Credential,
       isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
       held: () => { throw new ManagementCommandError('held'); },
       createOpenCodeV2CredentialClient: () => { calls.push('client'); return native; },
     }) as typeof captureOpenCodeV2SessionCredential;
     try {
-      const credential = capture(profile, 'TEST-provider', isCurrent, undefined, undefined,
+      const preparedCredential = await PreparedOpenCodeV2Credential.fresh(
+        new OpenCodeV2CredentialScope(profile, 'TEST-provider', isCurrent).capture(),
+        () => { if (!isCurrent()) throw new ManagementCommandError('held'); },
+      );
+      const scopeDigest = preparedCredential.digest;
+      const credential = capture(profile, 'TEST-provider', isCurrent, preparedCredential, undefined, undefined,
         sink === 'absent' ? undefined : phase => {
           phases.push(phase); if (sink === 'throws') throw Error('TEST private diagnostic failure');
         });

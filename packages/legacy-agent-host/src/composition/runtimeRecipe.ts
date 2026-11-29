@@ -4,6 +4,7 @@ import { effectId } from '../team/identity.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { RuntimeSourceUnavailable } from './runtimeSourceGrantAuthority.js';
+import { runtimeSourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
 import type { RuntimeMemberProfile, RuntimeProfile } from './runtimeProfile.js';
 import type { TeamMemberSettings } from '../team/rosterContracts.js';
 import type { RuntimeRecipeSources, RuntimeSourceReference, RuntimeSourceTeamScope } from './runtimeSourceContracts.js';
@@ -49,6 +50,14 @@ export function runtimeRecipeSelection(runtime: RuntimeProfile | undefined, team
 ): { providerId: NonNullable<TeamMemberSettings['providerId']>; usesTemplate: boolean } {
   const selected = selectRecipe(runtime, teamId, memberId, providerId, restoring);
   return { providerId: runtimeProviderId(selected.recipe), usesTemplate: selected.usesTemplate };
+}
+
+/** Original source association only; no template allocation proof or derived Runtime profile. */
+export function runtimeRecipeSourceSelection(runtime: RuntimeProfile | undefined, teamId: string, memberId: string,
+  providerId?: TeamMemberSettings['providerId'], restoring = false
+): { usesTemplate: boolean; recipeIdentity: string } {
+  const selected = selectRecipe(runtime, teamId, memberId, providerId, restoring);
+  return { usesTemplate: selected.usesTemplate, recipeIdentity: runtimeSourceRecipeIdentity(selected.recipe) };
 }
 
 /** Host-only recipe selection. A member's account never becomes another member's default. */

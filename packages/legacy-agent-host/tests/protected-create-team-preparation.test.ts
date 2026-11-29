@@ -199,7 +199,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
     try { await probes.close(); await parent.close(); }
     finally { rmSync(root, { recursive: true, force: true }); }
   });
-  return { root, profile, input, template, header, headerStore, captureHeader, captureTemplates, coordinator, parent,
+  return { root, profile, input, template, header, headerStore, captureHeader, captureTemplates, assertCurrent, coordinator, parent,
     async prepareTemplates() { templates = await prepareRuntimeTemplateFixture(profile, captureHeader, assertCurrent); },
     initialize: (action: (() => Promise<void>) | undefined) => { initializeSources = action; },
     management, store, probes, profiles, rows, settle, admit, select,
@@ -440,8 +440,12 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
   if (f.template.provider !== 'opencode') assert.fail('TEST legacy fixture requires OpenCode');
   // Preserve deliberately noncanonical insertion order from an actual historical raw profile.
   const { environment, ...rest } = f.template;
-  const recipe = { environment, ...rest };
-  f.profile.runtime!.providerTemplates = [recipe];
+  f.profile.runtime!.providerTemplates = [{ environment, ...rest }];
+  const captured = await captureCreateTeamDraft(f.profile, f.input, f.header, f.assertCurrent,
+    true, undefined, undefined, f.captureTemplates());
+  const selected = captured.selections.find(row => row.memberName === 'team-lead');
+  assert.ok(selected);
+  const recipe = selected.recipe;
   const mechanism = teamModelProbeMechanism(recipe);
   const hashInput = mechanism.timeoutMs > 30000
     ? { profile: recipe, startupPolicy: 'opencode-v2-probe-budget-v1' } : recipe;
@@ -456,12 +460,15 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
     selectionDigest: managementDigest({ profile, directories: coordinates.directories }),
   };
   const commandId = effectId('creation-probe', digest(f.profile.owner), f.input.preparationId, 'team-lead');
-  const context = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
-    preparationId: f.input.preparationId, draft: f.input.draft, memberName: 'team-lead' });
   const draftDigest = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
     draft: f.input.draft, templates: f.profile.runtime!.providerTemplates });
+  const selection = { ...selected.selection, profile };
+  const context = digest({ draftDigest, preparationId: f.input.preparationId, selection });
   const request: ModelProbeInput = { commandId, profileId: key, configRevision: key,
-    providerId: 'test-provider', modelId: 'TEST-first', context };
+    providerId: selection.providerId, modelId: selection.model, context,
+    ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+    ...(selection.context === undefined ? {} : { modelContext: selection.context }),
+  };
   f.admit(profile);
   f.seedLegacyTarget(target);
   try {

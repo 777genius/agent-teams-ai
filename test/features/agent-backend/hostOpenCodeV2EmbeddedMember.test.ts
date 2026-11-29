@@ -89,15 +89,22 @@ vi.mock(
   })
 );
 import { createOpenCodeV2EmbeddedMemberProvider } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2EmbeddedMemberProvider';
+import { teamModelProbeProfile } from '../../../packages/legacy-agent-host/src/composition/teamLaunchModelProbe';
+
+import {
+  captureMainProbeFingerprintIdentity,
+  prepareMainOpenCodeProbeAccount,
+} from './fixtures/preparedOpenCodeModelProbe';
 
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function fixture(image = true) {
+async function fixture(image = true) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-attachment-owner-')));
   roots.push(root);
-  for (const name of ['config', 'data', 'workspace', 'home']) mkdirSync(join(root, name));
+  const executablePath = join(root, 'TEST-unused-bun');
+  for (const name of ['config', 'data', 'workspace', 'home', 'cache']) mkdirSync(join(root, name));
   const selection = {
     id: 'ses_TEST',
     agent: 'TEST-agent',
@@ -162,7 +169,7 @@ function fixture(image = true) {
     isOriginalLive: (capture: unknown) => capture === ready && live,
     async readNativeCustody() {
       return live ? { pid: ready.pid, startIdentity: ready.startIdentity, version: '2.1.4',
-        executablePath: '/TEST/bun', executableSha256: 'a'.repeat(64) } : undefined;
+        executablePath, executableSha256: 'a'.repeat(64) } : undefined;
     },
     readPassword: () => 'TEST-private',
     stopOwned: stop,
@@ -191,7 +198,14 @@ function fixture(image = true) {
       provider: 'opencode',
       nativeGeneration: 'v2',
       protocolRevision: '2.1.4',
-      embedded: { version: '2.1.4', externalDirectory: 'deny' },
+      embedded: {
+        version: '2.1.4',
+        directory: join(root, 'TEST-unused-engine'),
+        manifestSha256: 'b'.repeat(64),
+        platform: process.platform,
+        arch: process.arch,
+        externalDirectory: 'deny',
+      },
       teamId: 'TEST-team',
       memberId: 'TEST-member',
       sessionId: request.sessionId,
@@ -202,8 +216,13 @@ function fixture(image = true) {
       endpoint: 'http://127.0.0.1:12345',
       nativeOptions: { providerId: 'TEST-provider' },
       limits: { timeoutMs: 1000 },
-      executable: { path: '/TEST/bun', sha256: 'a'.repeat(64) },
-      environment: { HOME: join(root, 'home'), XDG_CONFIG_HOME: join(root, 'config'), XDG_DATA_HOME: join(root, 'data') },
+      executable: { path: executablePath, sha256: 'a'.repeat(64) },
+      environment: {
+        HOME: join(root, 'home'),
+        XDG_CONFIG_HOME: join(root, 'config'),
+        XDG_DATA_HOME: join(root, 'data'),
+        XDG_CACHE_HOME: join(root, 'cache'),
+      },
     },
     request,
     endpoint: {
@@ -220,6 +239,19 @@ function fixture(image = true) {
       resolve,
     },
   } as unknown as MemberProviderContext;
+  const fingerprintIdentity = captureMainProbeFingerprintIdentity(root);
+  const management = await teamModelProbeProfile(context.profile, fingerprintIdentity, () => {
+    if (!context.isCurrent()) throw new Error('TEST original owner revoked');
+  });
+  if (management.provider !== 'opencode') throw new Error('TEST original OpenCode profile required');
+  const prepared = await prepareMainOpenCodeProbeAccount(management, {
+    commandId: 'TEST-embedded-member-preparation',
+    profileId: management.profileId,
+    configRevision: management.configRevision,
+    providerId: selection.model.providerID,
+    modelId: selection.model.id,
+  }, fingerprintIdentity, context.isCurrent);
+  context.preparedOpenCodeAccount = prepared.account;
   const provider = createOpenCodeV2EmbeddedMemberProvider(context);
   return {
     provider,
@@ -258,7 +290,7 @@ function fixture(image = true) {
 }
 
 test.each(['false', 'throw'] as const)('missing catalog and %s allocation stop the original opening without further polling', async mode => {
-  const f = fixture(), failure = new Error('TEST original allocation refused');
+  const f = await fixture(), failure = new Error('TEST original allocation refused');
   f.getCatalogReceipt.mockImplementation(() => {
     f.canAllocate.mockImplementation(() => { if (mode === 'throw') throw failure; return false; });
     return undefined;
@@ -274,7 +306,7 @@ test.each(['false', 'throw'] as const)('missing catalog and %s allocation stop t
 });
 
 test('missing catalog with current allocation may complete and valid later receipts add no allocation read', async () => {
-  const f = fixture();
+  const f = await fixture();
   f.getCatalogReceipt.mockReturnValueOnce(undefined);
   await f.provider.factory.open(f.request);
   expect(f.mcpReads()).toBe(2);
@@ -286,7 +318,7 @@ test('missing catalog with current allocation may complete and valid later recei
 });
 
 test.each(['stop', 'dispose'] as const)('admission loss preserves %s cleanup uncertainty', async mode => {
-  const f = fixture();
+  const f = await fixture();
   if (mode === 'stop') f.stop.mockResolvedValue(false);
   f.getCatalogReceipt.mockImplementation(() => {
     f.canAllocate.mockReturnValue(false);
@@ -305,7 +337,7 @@ test.each(['stop', 'dispose'] as const)('admission loss preserves %s cleanup unc
 });
 
 test('rejected owned-client disposal stays UNKNOWN while physical stop preserves the original callback failure', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     primary = new Error('TEST original callback failure');
   f.fail(primary);
   await expect(f.provider.factory.open(f.request)).rejects.toMatchObject({
@@ -320,7 +352,7 @@ test('rejected owned-client disposal stays UNKNOWN while physical stop preserves
 
 test('seal, revoked owner or changed auth during catalog disposal cannot resolve attachment bytes', async () => {
   for (const mode of ['seal', 'owner', 'auth'] as const) {
-    const f = fixture();
+    const f = await fixture();
     await f.provider.factory.open(f.request);
     expect(f.provider.attachmentCapabilities).toEqual({
       images: true,
@@ -356,7 +388,7 @@ test('seal, revoked owner or changed auth during catalog disposal cannot resolve
 });
 
 test('image capability is absent before native catalog attestation and disabled for a text-only model', async () => {
-  const f = fixture(false);
+  const f = await fixture(false);
   expect(f.provider.attachmentCapabilities?.images).toBe(false);
   await f.provider.factory.open(f.request);
   expect(f.provider.attachmentCapabilities).toEqual({

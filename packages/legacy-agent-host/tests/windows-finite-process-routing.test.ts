@@ -52,8 +52,10 @@ for (const [provider, operation] of cases) test(`${provider} ${operation} reache
   };
   const owner = new ProviderManagementCoordinator([f.profile], () => {}, join(f.root, 'storage'), { createProcess });
   try {
-    if ((provider === 'claude' || provider === 'codex') && operation !== 'metadata')
-      await owner.prepareProfileTarget(f.profile, () => t.signal.throwIfAborted());
+    if (provider !== 'opencode' && operation !== 'metadata') {
+      await owner.prepareSelection(f.identity.profileId, f.identity.configRevision, () => t.signal.throwIfAborted());
+      assert.equal(calls, 0, 'target preparation cannot allocate a native process');
+    }
     const action = async () => {
       const request = { ...f.identity, commandId: 'TEST-probe', modelId: 'TEST-model',
         providerId: provider === 'claude' ? 'anthropic' : provider };

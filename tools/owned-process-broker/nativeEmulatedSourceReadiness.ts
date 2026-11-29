@@ -124,7 +124,7 @@ export function readEmulatedSourceActionProbe(options: {
     assert.equal(receipt[key], group[key]);
   assert.equal(receipt.phase, 'completed'); assert.equal(receipt.ok, true); assert.equal(receipt.resourceHeld, false);
   assert.equal(receipt.purpose, 'native-local-readiness-v1'); assert.equal(group.purpose, receipt.purpose);
-  assert.match(receipt.profileId, /^team-probe-[a-f0-9]{64}$/); assert.equal(receipt.configRevision, receipt.profileId);
+  assert.match(receipt.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/); assert.equal(receipt.configRevision, receipt.profileId);
   assert.equal(receipt.providerId, 'test-provider'); assert.equal(receipt.modelId, 'TEST-model');
   assert.equal(receipt.effort, undefined); assert.equal(receipt.modelContext, undefined);
   assert.ok(receipt.readinessScope && receipt.localModelReadinessOrigin && receipt.localModelReadinessPreparation && receipt.readiness);

@@ -36,15 +36,20 @@ export async function verifyDesktopProofInputsAfterCleanup(
 /** Preserve exact source and scope facts in the existing evidence owner. */
 export function captureDesktopProofScope(evidence: Record<string, unknown>, options: {
   repo: string; mode: string; emulatedOnly: boolean; emulatedManagementMode: boolean; emulatedRuntimeMode: boolean;
+  unopenedCrossTeamPolicies: boolean;
 }): void {
-  const { repo, mode, emulatedOnly, emulatedManagementMode, emulatedRuntimeMode } = options;
+  const { repo, mode, emulatedOnly, emulatedManagementMode, emulatedRuntimeMode, unopenedCrossTeamPolicies } = options;
+  assert.equal(unopenedCrossTeamPolicies, emulatedOnly && mode === 'task-board-cross-team-ui');
+  if (unopenedCrossTeamPolicies) assert.ok(!emulatedManagementMode && !emulatedRuntimeMode);
   if (mode === 'codex-login-ui' || emulatedOnly) evidence.source = {
     head: execFileSync('/usr/bin/git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(),
     dirty: execFileSync('/usr/bin/git', ['status', '--porcelain', '--untracked-files=no'], { cwd: repo, encoding: 'utf8' }).trim().length > 0,
   };
   if (emulatedOnly) {
-    evidence.emulation = { only: true, runtimeConfigured: emulatedRuntimeMode, managementConfigured: emulatedManagementMode || emulatedRuntimeMode };
-    evidence.scope = 'Original Electron controls, standalone Host persistence and renderer reload; only separately pinned TEST provider peers permitted';
+    evidence.emulation = { only: true, runtimeConfigured: emulatedRuntimeMode || unopenedCrossTeamPolicies, managementConfigured: emulatedManagementMode || emulatedRuntimeMode };
+    evidence.scope = unopenedCrossTeamPolicies
+      ? 'Original Taskboard/Cross-Team Electron controls, standalone Host persistence and renderer reload; exactly two captured unopened input policies, zero provider sessions'
+      : 'Original Electron controls, standalone Host persistence and renderer reload; only separately pinned TEST provider peers permitted';
     evidence.excluded = [...(emulatedRuntimeMode ? [] : ['provider sessions']), 'vendor authentication', 'native model execution', 'full Stage1/release/default activation'];
   }
   if (mode === 'codex-login-ui') {

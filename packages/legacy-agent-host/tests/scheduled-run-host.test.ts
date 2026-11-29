@@ -643,8 +643,9 @@ test('a scheduled template occurrence retains its protected identity through rep
   const original = await f.read(request.runId);
   assert.ok(original?.result);
   assert.equal(original.result.stderr, '');
-  const retained = { ...original, result: { ...original.result, stderr: logWarning } };
   await f.restart();
+  // Cold activity retains the outcome and reports the same volatile log gap as an exact-member run.
+  const retained = { ...original, result: { ...original.result, stderr: logWarning } };
   assert.deepEqual(await f.read(request.runId), retained);
   assert.deepEqual((await f.rpc('schedule.run.start', request, request.runId)).value, retained);
   assert.equal(f.opens(), 1);

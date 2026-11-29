@@ -95,7 +95,7 @@ async function failedColdProbeJournal(root: string, observedAt: number) {
         const probe = storedModelProbeSchema.parse(body);
         assert.equal(digest, managementDigest(body));
         assert.equal(entry.name, managementDigest(probe.commandId) + '.json');
-        if (!/^team-probe-[a-f0-9]{64}$/.test(probe.profileId)) continue;
+        if (!/^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/.test(probe.profileId)) continue;
         const provider = probe.providerId === 'anthropic' ? 'claude'
           : probe.providerId === 'codex' ? 'codex'
           : probe.providerId === 'test-local' || probe.providerId === 'local' ? 'opencode' : null;

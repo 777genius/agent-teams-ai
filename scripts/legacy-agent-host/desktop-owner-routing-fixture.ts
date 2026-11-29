@@ -3,6 +3,12 @@ import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path';
 
 import { digest, fileDigest } from './desktop-backend-fixture.ts';
+import {
+  observeDesktopUnopenedCrossTeam,
+  readDesktopTaskBoardFixture,
+} from './desktop-claude-native-selection.ts';
+import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
+import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/teamHostProfile.js';
 
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
 
@@ -74,14 +80,14 @@ export async function waitForDesktopOwnerBackupStartup(options: {
 
 /** Original single-owner epoch only: save-only admission adds no Runtime or provider. */
 export async function prepareDesktopOwnerRoutingSource(fixture: Fixture): Promise<Fixture> {
-  const profile = await ownerRoutingJson(fixture.profilePath);
-  const descriptor = await ownerRoutingJson(fixture.descriptorPath);
-  assert.equal(profile.runtime, undefined);
-  assert.equal(profile.management, undefined);
+  const { profile, descriptor } = await readDesktopTaskBoardFixture(fixture.root, {
+    pins: fixture.pins, paths: { node: fixture.node },
+  }, true);
   assert.equal(descriptor.creation, undefined);
   const owners = descriptor.owners as unknown[];
   assert.equal(owners.length, 1);
   profile.creation = { contextIds: ['local'] };
+  teamHostProfileSchema.parse(profile);
   const profileBytes = JSON.stringify(profile);
   await writeFile(fixture.profilePath, profileBytes, { mode: 0o600 });
   const selected = ownerRoutingRow(owners[0]);
@@ -102,12 +108,15 @@ export async function prepareDesktopOwnerRoutingContinuation(fixture: Fixture) {
   assert.match(basename(fixture.root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
   assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
   assert.equal(await fileDigest(fixture.descriptorPath), fixture.pins.descriptorSha256);
+  const observed = await readDesktopTaskBoardFixture(fixture.root, {
+    pins: fixture.pins, paths: { node: fixture.node },
+  }, true);
   const originalDescriptorBytes = await readFile(fixture.descriptorPath);
   const originalProfileBytes = await readFile(fixture.profilePath);
   const descriptor = ownerRoutingRow(JSON.parse(originalDescriptorBytes.toString('utf8')));
   const a = ownerRoutingRow(JSON.parse(originalProfileBytes.toString('utf8')));
-  assert.equal(a.runtime, undefined);
-  assert.equal(a.management, undefined);
+  assert.deepEqual(a, observed.profile);
+  assert.deepEqual(descriptor, observed.descriptor);
   assert.deepEqual(a.creation, { contextIds: ['local'] });
   assert.equal((descriptor.owners as unknown[]).length, 1);
   const originalOwner = ownerRoutingRow((descriptor.owners as unknown[])[0]);
@@ -168,6 +177,12 @@ export async function prepareDesktopOwnerRoutingContinuation(fixture: Fixture) {
   });
   await writeFile(join(proofRoot, 'owner-b-profile.json'), bBytes, { flag: 'wx', mode: 0o600 });
   return {
+    unopenedRuntimeBeforeContinuation: observed.unopenedRuntime,
+    observeUnopenedRuntime() {
+      const original = readTeamHostProfile(fixture.profilePath, digest(originalProfileBytes));
+      assert.deepEqual(original, observed.profile);
+      return observeDesktopUnopenedCrossTeam(original);
+    },
     proofRoot,
     bRoot,
     bProfilePath,

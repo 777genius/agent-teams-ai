@@ -1,5 +1,5 @@
 import { runDesktopOwnerRoutingContinuation } from './desktop-owner-routing-ui-smoke.ts';
-import { prepareDesktopEmulatedManagementFixture, verifyDesktopEmulatedManagementFixture, observeDesktopEmulatedManagementCleanup } from './desktop-emulated-management-fixture.ts';
+import { prepareDesktopEmulatedManagementFixture, observeDesktopEmulatedManagementCleanup } from './desktop-emulated-management-fixture.ts';
 import { runDesktopEmulatedManagementUi } from './desktop-emulated-management-ui.ts';
 import { prepareDesktopEmulatedRuntimeFixture, verifyDesktopEmulatedRuntimeFixture, observeDesktopEmulatedRuntimeChildren, observeDesktopEmulatedRuntimeCleanup } from './desktop-emulated-runtime-fixture.ts';
 import { runDesktopEmulatedRuntimeUi } from './desktop-emulated-runtime-ui.ts';
@@ -17,7 +17,7 @@ import { connectCapturedDesktopApp, captureDesktopRendererFailure, restartCaptur
 import type { DesktopCdpPort as CdpPort, DesktopCdpLibrary as CdpLibrary } from './desktop-captured-app.ts';
 import { observeDesktopStartup, requestObservedDesktopClose, requestDesktopQuitWithObservation } from './startup-passive-observer.ts';
 import { runDesktopNativeExtensionsUiSmoke } from './desktop-native-extensions-ui-smoke.ts';
-import { isSkillsMetadataRefusal, verifyDesktopSkillsFixture } from './desktop-skills-fixture.ts';
+import { isSkillsMetadataRefusal } from './desktop-skills-fixture.ts';
 import { readCapturedCandidateElectron } from './candidate-electron.ts';
 import { bounded } from './desktop-proof-bounds.ts';
 import { runDesktopCodexAccountProof, readDesktopCodexInitialAccount } from './desktop-codex-account-proof.ts';
@@ -38,7 +38,7 @@ import { runDesktopNativeReview } from './desktop-native-review-compose.ts';
 import { desktopReadbackArtifacts, runDesktopNativeReadback } from './desktop-readback-fixture.ts';
 import { assertCapturedDesktopMetadataAbsent, observeDesktopMetadataClose, captureDesktopOpenCodeV2ColdMetadata } from './desktop-opencode-v2-cold-metadata.ts';
 import { readDesktopMetadataLineageFailure } from './desktop-opencode-metadata-lineage.ts';
-import { prepareDesktopProofFixture } from './desktop-proof-fixture.ts';
+import { prepareDesktopProofFixture, verifyDesktopProofFixtureBeforeSpawn } from './desktop-proof-fixture.ts';
 import { desktopProofSources } from './desktop-proof-sources.ts';
 import { captureDesktopCodexNativeInputs, captureDesktopCodexAccountInput, captureDesktopSourceHashes, verifyDesktopPackedFreeze, verifyDesktopSourceFreeze } from './desktop-source-freeze.ts';
 import { runDesktopHostRoutingProof } from './desktop-host-routing-proof.ts';
@@ -185,16 +185,9 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     openCodeEndpoint: await reserveMixedOpenCodeEndpoint(),
     openCodeManagementEndpoint: await reserveMixedOpenCodeEndpoint(),
   }) : baseFixture;
-  if (emulatedRuntimeFixture) await verifyDesktopEmulatedRuntimeFixture(emulatedRuntimeFixture);
-  else if (emulatedOnly) {
-    const profile = object(JSON.parse(await readFile(fixture.profilePath, 'utf8')));
-    const descriptor = object(JSON.parse(await readFile(fixture.descriptorPath, 'utf8')));
-    assert.equal(profile.runtime, undefined, 'offline UI cannot configure provider sessions');
-    if (emulatedManagementFixture) await verifyDesktopEmulatedManagementFixture(emulatedManagementFixture);
-    else if (mode === 'skills-ui') await verifyDesktopSkillsFixture(fixture);
-    else { assert.equal(profile.management, undefined, 'offline UI cannot configure provider management');
-      assert.equal(descriptor.management, undefined, 'offline Desktop cannot select provider management'); }
-  }
+  const unopenedCrossTeamPolicies = await verifyDesktopProofFixtureBeforeSpawn(fixture, {
+    mode, emulatedOnly, emulatedManagementFixture, emulatedRuntimeFixture,
+  });
   const oversizedCommentSeed = mode === 'task-board-cross-team-ui'
     ? await prepareDesktopOversizedCommentUiFixture(fixture.root, fixture.uiSeed!)
     : undefined;
@@ -237,7 +230,8 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   if (capturedMcpUiMode) evidence.scope = 'Original Launch member MCP policies, selected external server and app-only isolation, actual native permission and tool effect, all-member Stop and saved UI readback; finite localhost inference only';
   if (scheduleUiMode) evidence.scope = 'Original Schedule controls, actual finite Claude and task-first native Bash/MCP, Stop, history and reload; localhost inference only';
   captureDesktopProofScope(evidence, { repo, mode, emulatedOnly,
-    emulatedManagementMode: emulatedManagementMode || mode === 'skills-ui', emulatedRuntimeMode });
+    emulatedManagementMode: emulatedManagementMode || mode === 'skills-ui', emulatedRuntimeMode,
+    unopenedCrossTeamPolicies });
   if (finiteBase) captureDesktopFiniteMembershipScope(evidence, finiteBase.finiteInitialPeers);
   if (donorSavedOnly) evidence.scope = 'Exact donor UI saves genuine settings/roster, ordinary Quit and absence, then current original import/dialog/reload; zero native business input';
   if (quitScenario === 'pending-open') {

@@ -9,9 +9,11 @@ import { TeamOwner } from '../dist/team/TeamOwner.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 
+export type DefaultFreshAuthorityFault = 'admin permission' | 'grant revision' | 'lifecycle' | 'member removal' | 'namespace';
+
 /** Observe the original readiness callback after its separate Runtime custody read. */
 export function checkDefaultFreshAuthority(t: TestContext, context: MemberProviderContext,
-  root: string, teamName: string, principalId: string): void {
+  root: string, teamName: string, principalId: string, fault?: DefaultFreshAuthorityFault): void {
   const directory = join(root, 'teams', teamName), store = join(directory, '.host-owner');
   const lock = join(store, 'authority.lock');
   type Row = { namespaceReads: number; tokens: string[]; checks: string[] };
@@ -91,11 +93,11 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
     }),
   ];
   syncBuiltinESMExports();
-  const measure = (expected = true) => {
+  const measure = (expected = true, expectedRuntimeReads = 2) => {
     rows = []; pendingNamespaces = 0; pendingChecks = []; runtimeReads = 0; measuring = true;
     try {
       assert.equal(context.canAllocate(), expected, 'the actual original factory guard observes current authority');
-      assert.equal(runtimeReads, 2, 'both original Runtime custody observations execute');
+      assert.equal(runtimeReads, expectedRuntimeReads, 'the original Runtime custody boundary is preserved');
       return structuredClone(rows);
     } finally {
       observing = measuring = false;
@@ -139,14 +141,20 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
       ['lifecycle', state => { state.lifecycle = { cleanupCommandId: 'TEST-pending', cleanupPending: true }; }],
       ['member removal', state => { state.members = state.members.filter(member => member.memberId !== context.profile.memberId); }],
     ];
-    for (const [name, change] of mutations) {
+    const mutation = mutations.find(([name]) => name === fault);
+    if (mutation) {
+      const [name, change] = mutation;
       changeState = change;
       const refused = measure(false);
       assert.equal(changeState, undefined, name + ' is changed after the original provider state read');
       assert.equal(refused.length, 1, name + ' fails within the same physical pair without an outside retry');
-      restore(); measure();
+      restore();
+      assert.deepEqual(measure(false, 1), [],
+        'restored policy cannot revive the same observed-lost waiter or reach another provider pair');
+      assert.equal(fs.existsSync(lock), false);
     }
-    if (process.platform !== 'win32') {
+    if (fault === 'namespace') {
+      assert.notEqual(process.platform, 'win32');
       const changed = join(directory, 'TEST-replaced-namespace');
       afterExecution = () => { afterExecution = undefined; fs.symlinkSync(root, changed, 'dir'); };
       try {
@@ -155,8 +163,11 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
         assert.equal(refused[0]!.checks.some(check => check.startsWith('control:')), false,
           'the original nested namespace check refuses before current control');
       } finally { afterExecution = undefined; fs.rmSync(changed, { force: true }); }
-      measure();
+      assert.deepEqual(measure(false, 1), [],
+        'the same observed namespace loss stays held after the original namespace is restored');
+      assert.equal(fs.existsSync(lock), false);
     }
+    assert.ok(fault === undefined || mutation || fault === 'namespace', 'the selected fault must actually be exercised');
   } finally {
     observing = measuring = false; changeState = undefined; afterExecution = undefined;
     restore();

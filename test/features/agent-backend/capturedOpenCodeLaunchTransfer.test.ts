@@ -130,30 +130,63 @@ it('unchanged OpenCode readiness binds the original product roster before captur
         expect(view.source.rosterRevision).not.toBe(roster.revision);
       }
       let probeCommand = '', selection: BackendLaunchModelSelection;
+      const observations: string[] = [];
+      let firstFailure: string | undefined;
+      const observe = (operation: 'configuration' | 'read' | 'start' | 'cancel' | 'unexpected',
+        stage: 'entry' | 'origin-returned' | 'probe-returned' | 'returned' | 'threw') => {
+        try { if (observations.length < 32) observations.push(operation + ':' + stage); } catch { /* Passive only. */ }
+      };
+      const observeFailure = (error: unknown) => {
+        try {
+          if (firstFailure !== undefined) return;
+          const code = error && typeof error === 'object' ? Object.getOwnPropertyDescriptor(error, 'code')?.value : undefined;
+          firstFailure = typeof code === 'string' &&
+            ['held', 'invalid', 'conflict', 'busy', 'cancelled', 'timeout', 'ENOENT', 'EACCES', 'EPERM'].includes(code)
+            ? code : 'other';
+        } catch { firstFailure = 'other'; }
+      };
       const invoke = async (request: BackendOperationRequest, budget?: LocalModelReadinessContext): Promise<BackendOperationResult> => {
-        if (request.operation === 'team.launch.model.configuration.read') return { ok: true, value: await read() };
-        if (!['team.launch.probe.start', 'team.launch.probe.read', 'team.launch.probe.cancel'].includes(request.operation))
-          assert.fail('Unexpected operation');
-        const action = request.operation.slice('team.launch.probe.'.length) as 'start' | 'read' | 'cancel';
-        const origin = action === 'start' ? await captureLocalModelReadinessOrigin({ kind: 'team', owner: f.profile.owner,
-          contextId: 'local', commandId: request.commandId, selection: { handleId: handle.handleId,
-            scope: f.team.definition.scope, payload: request.payload }, workspaces: [f.workspace],
-          targets: [{ workspace: f.workspace, providerId: 'test-provider' }],
-          current() { /* One original TEST owner and selection. */ }, budget: budget!,
-          home: join(f.scope, 'home'), environment: f.profile.runtime!.members[0].environment }) : undefined;
-        if (action === 'start') { expect(probeCommand).toBe(''); probeCommand = request.commandId; }
-        const value = await executeTeamModelProbe({ runtime: f.runtime, management: f.management, teamId,
-          commandId: request.commandId, action, payload: request.payload, ...(origin ? { readiness: {
-            preparation: { origin, remainingMs: budget!.remainingMs() }, owner: f.profile.owner,
-            handleId: handle.handleId, scope: f.team.definition.scope } } : {}) });
-        return projectBackendResult(request, { ok: true, value });
+        const operation = request.operation === 'team.launch.model.configuration.read' ? 'configuration'
+          : request.operation === 'team.launch.probe.start' ? 'start'
+            : request.operation === 'team.launch.probe.read' ? 'read'
+              : request.operation === 'team.launch.probe.cancel' ? 'cancel' : 'unexpected';
+        observe(operation, 'entry');
+        try {
+          if (request.operation === 'team.launch.model.configuration.read') {
+            const value = await read();
+            observe(operation, 'returned');
+            return { ok: true, value };
+          }
+          if (!['team.launch.probe.start', 'team.launch.probe.read', 'team.launch.probe.cancel'].includes(request.operation))
+            assert.fail('Unexpected operation');
+          const action = request.operation.slice('team.launch.probe.'.length) as 'start' | 'read' | 'cancel';
+          const origin = action === 'start' ? await captureLocalModelReadinessOrigin({ kind: 'team', owner: f.profile.owner,
+            contextId: 'local', commandId: request.commandId, selection: { handleId: handle.handleId,
+              scope: f.team.definition.scope, payload: request.payload }, workspaces: [f.workspace],
+            targets: [{ workspace: f.workspace, providerId: 'test-provider' }],
+            current() { /* One original TEST owner and selection. */ }, budget: budget!,
+            home: join(f.scope, 'home'), environment: f.profile.runtime!.members[0].environment }) : undefined;
+          if (action === 'start') observe(operation, 'origin-returned');
+          if (action === 'start') { expect(probeCommand).toBe(''); probeCommand = request.commandId; }
+          const value = await executeTeamModelProbe({ runtime: f.runtime, management: f.management, teamId,
+            commandId: request.commandId, action, payload: request.payload, ...(origin ? { readiness: {
+              preparation: { origin, remainingMs: budget!.remainingMs() }, owner: f.profile.owner,
+              handleId: handle.handleId, scope: f.team.definition.scope } } : {}) });
+          observe(operation, 'probe-returned');
+          return projectBackendResult(request, { ok: true, value });
+        } catch (error) {
+          observe(operation, 'threw');
+          observeFailure(error);
+          throw error;
+        }
       };
       if (prospective) {
         const prepared = await prepareCapturedTeamModels({ backend: { invoke }, handle,
           intents: new FileTeamModelProbeIntents(join(f.root, 'intents'), f.root), isCurrent: () => true,
           request: { cwd: f.workspace, providerId: 'opencode', preparationId: 'TEST-preparation',
             modelChecks: [{ providerId: 'opencode', model: 'test-provider/TEST-model', targets: [{ kind: 'lead' }] }] } });
-        expect(prepared.ready).toBe(true);
+        expect(prepared.ready, JSON.stringify({ publicMessage: prepared.message,
+          observations, firstFailure: firstFailure ?? null })).toBe(true);
         expect(prepared.capturedTeamReadiness?.selections).toHaveLength(1);
         selection = prepared.capturedTeamReadiness!.selections![0]!;
         expect(selection.draft).toEqual({ providerId: 'opencode', target: { kind: 'lead' }, workspace: f.workspace });

@@ -144,7 +144,7 @@ export async function waitForDesktopOpenCodePreflight(cdp: UiCdpPort, options: {
     assert.equal(preparation.originDigest, managementDigest(origin));
     assert.deepEqual(origin.workspaces.map(value => value.path), [workspace]);
     assert.equal(probe.profileId, probe.configRevision);
-    assert.match(probe.profileId, /^team-probe-[a-f0-9]{64}$/);
+    assert.match(probe.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/);
     assert.match(probe.commandId, /^team-preflight-[a-f0-9]{64}$/);
     assert.equal(probe.readinessRetired, undefined, 'original readiness was not consumed or retired');
     assert.ok(probe.phase === 'running' || probe.phase === 'completed' && probe.ok && !probe.resourceHeld,

@@ -13,6 +13,7 @@ import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import { assertRuntimeWorktree } from './runtimeWorktreeCapture.js';
 import { captureRuntimeControlAuthority } from './runtimeControlAuthority.js';
 import { captureTeamAccountRead } from './captureTeamAccountRead.js';
+import { readCapturedTeamModelReadiness } from './TeamLaunchComposition.js';
 import { resolveRuntimeControlEntry } from './resolveRuntimeControlEntry.js';
 import { checkCapturedPromptOperation } from './checkCapturedPromptOperation.js';
 import { interactionPreviewInput } from './HostInteractionControls.js';
@@ -227,7 +228,7 @@ export async function executeCapturedRuntimeControl(
                   original.consumer.cutoff === undefined || Date.now() >= original.consumer.cutoff ||
                   !managementValuesEqual(material, { profile: entry.profile, baseProfile: entry.baseProfile,
                     config: entry.config, selection: entry.selection, binding: entry.binding }) ||
-                  !managementValuesEqual(original, launch.readModelReadiness(selected)))
+                  !managementValuesEqual(original, readCapturedTeamModelReadiness(launch, entry.team.owner, selected)))
                 throw new RuntimeOwnerError('hold');
             } catch (error) { lost = true; throw error; }
           };

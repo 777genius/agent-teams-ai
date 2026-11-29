@@ -245,6 +245,15 @@ test('saved-import finite metadata and actual original probe receipt preserve mo
   const observed = assertDesktopEmulatedImportModelChecks(records, effects, { model: input.modelId, effort: input.effort });
   assert.equal(observed.length, 1); assert.equal(observed[0]!.role, 'runtime');
   assert.equal(original.profileId, probeProfile.profileId);
+  for (const profileId of [
+    `team-probe-${original.profileId.slice(-64)}`,
+    `team-probe-v2-${original.profileId.slice(-64)}`,
+  ]) assert.throws(() => assertDesktopEmulatedImportModelChecks(
+    records.map(row => ({ ...row, profileId, configRevision: profileId })), effects,
+    { model: input.modelId, effort: input.effort }));
+  assert.throws(() => assertDesktopEmulatedImportModelChecks(
+    records.map(row => ({ ...row, configRevision: 'TEST-different-import-probe' })), effects,
+    { model: input.modelId, effort: input.effort }));
   assert.throws(() => assertDesktopEmulatedImportModelChecks(records,
     effects.map(row => row.role === 'runtime' ? { ...row, role: 'management' } : row),
     { model: input.modelId, effort: input.effort }));

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import { desktopTaskCommentInputExpression } from './desktop-task-comment-input-target.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
@@ -186,10 +187,9 @@ export async function runDesktopF08ReadTimingProof(
   };
   const json = async (path: string) => row(JSON.parse(await readFile(path, 'utf8')));
   const selection = 'host-team:' + encodeURIComponent(options.handleId);
-  const descriptor = await json(join(options.root, 'desktop-descriptor.json'));
-  const profile = await json(join(options.root, 'host-profile.json'));
-  assert.equal(profile.runtime, undefined, 'F08 stays on the existing offline Host');
-  const definitions = (profile.teams as unknown[]).map(row);
+  const fixture = await readDesktopTaskBoardFixture(options.root, options.evidence, true);
+  const { profile, descriptor } = fixture;
+  const definitions = profile.teams.map(row);
   const targetDefinition = definitions.find(
     (entry) => row(entry.binding).teamName === 'test-cross-alpha'
   );
@@ -254,6 +254,7 @@ export async function runDesktopF08ReadTimingProof(
   assert.equal(comments(originalTask).filter((comment) => comment.text === text).length, 0);
   const proof: Record<string, unknown> = {
     status: 'INCOMPLETE',
+    unopenedCrossTeamRuntime: fixture.unopenedRuntime,
     scope:
       'Same actual Electron shared adapter: one original Task comment, uniquely named public getData product snapshot refused across its mutation boundary, same-A old feed delivered unchanged after newer real snapshot acceptance, real read response loss, actual Host cursor gap and late public observer resync; separate original selected-Team read held across original target navigation',
     excluded: [

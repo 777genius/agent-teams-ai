@@ -54,11 +54,16 @@ import type { SkillsMutationService } from '../src/main/services/extensions/skil
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+const preparations: ProviderManagementCoordinator[] = [];
+afterEach(async () => {
+  try {
+    await Promise.all(preparations.splice(0).map((owner) => owner.close()));
+  } finally {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  }
 });
 const md = (name = 'demo') => `---\nname: ${name}\ndescription: TEST skill\n---\nTEST body\n`;
-function fixture(
+async function fixture(
   options: {
     beforeEffect?(): Promise<void>;
     storeWrite?(record: StoredManagementCommand): void;
@@ -98,12 +103,12 @@ function fixture(
       store.write(record);
     },
   };
-  const target = {
-    profileId: profile.profileId,
-    configRevision: profile.configRevision,
-    selectionDigest: 'b'.repeat(64),
-    resourceId: 'c'.repeat(64),
-  };
+  const preparationRoot = join(root, 'preparation');
+  mkdirSync(preparationRoot, { mode: 0o700 });
+  const preparation = new ProviderManagementCoordinator([profile], assertCurrent, preparationRoot);
+  preparations.push(preparation);
+  const prepared = await preparation.prepareProfileTarget(profile, assertCurrent);
+  const target = prepared.target;
   const fence = new ManagementResourceFence(store.list());
   const coordinator = new SkillCoordinator([profile], {
     store: wrapped,
@@ -113,6 +118,7 @@ function fixture(
       assertCurrent();
       assert.equal(id, target.profileId);
       assert.equal(revision, target.configRevision);
+      prepared.assertMatches(profile);
       return target;
     },
     ...(options.beforeEffect ? { beforeEffect: options.beforeEffect } : {}),
@@ -189,6 +195,9 @@ function fixture(
     coordinator,
     store,
     target,
+    prepared,
+    preparation,
+    assertCurrent,
     capture,
     payload,
     owner,
@@ -217,7 +226,7 @@ function source(root: string) {
   return path;
 }
 const classifier = (bytes: Buffer) => bytes.includes(0);
-function grant(f: ReturnType<typeof fixture>, path: string) {
+function grant(f: Awaited<ReturnType<typeof fixture>>, path: string) {
   return captureSkillImportGrant({
     sourceDir: path,
     originalContext: 'TEST-original-context',
@@ -229,7 +238,7 @@ function grant(f: ReturnType<typeof fixture>, path: string) {
 }
 
 test('SDK-free absent-root preview performs no mkdir; actual install preserves unmanaged files and managed policy', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     target = f.capture(),
     selection = f.payload(target);
   const command = {
@@ -271,7 +280,7 @@ test('SDK-free absent-root preview performs no mkdir; actual install preserves u
 });
 
 test('staged edits preserve empty unmanaged directories while cleaning empty managed trees', async () => {
-  const f = fixture();
+  const f = await fixture();
   const skill = join(f.config, 'skills/demo');
   mkdirSync(join(skill, 'empty-sidecar'), { recursive: true });
   mkdirSync(join(skill, 'scripts'));
@@ -289,13 +298,22 @@ test('staged edits preserve empty unmanaged directories while cleaning empty man
   assert.equal(existsSync(join(skill, 'scripts')), false);
 });
 
-test('four existing rootKinds use explicit matching profile/config and exact project scope', () => {
-  const f = fixture();
+test('four existing rootKinds use explicit matching profile/config and exact project scope', async () => {
+  const f = await fixture();
   assert.equal(f.capture().rootPath, join(f.config, 'skills'));
   assert.equal(f.capture('user', 'agents').rootPath, join(f.home, '.agents/skills'));
   assert.equal(f.capture('user', 'cursor').rootPath, join(f.home, '.cursor/skills'));
   assert.equal(f.capture('project', 'agents').rootPath, join(f.cwd, '.agents/skills'));
-  assert.throws(() => captureSkillRoots(f.profile, { scope: 'user', rootKind: 'codex' }, () => {}));
+  assert.throws(
+    () =>
+      captureSkillRoots(
+        f.profile,
+        { scope: 'user', rootKind: 'codex' },
+        () => f.prepared.assertMatches(f.profile),
+        { target: f.target }
+      ),
+    { code: 'invalid' }
+  );
   const codexHome = join(f.root, 'codex-home');
   mkdirSync(codexHome);
   const codex: CodexManagementProfile = {
@@ -309,14 +327,20 @@ test('four existing rootKinds use explicit matching profile/config and exact pro
     environment: { HOME: f.home, CODEX_HOME: codexHome },
     executable: f.profile.executable,
   };
+  const prepared = await f.preparation.prepareProfileTarget(codex, f.assertCurrent);
   assert.equal(
-    captureSkillRoots(codex, { scope: 'user', rootKind: 'codex' }, () => {}).rootPath,
+    captureSkillRoots(
+      codex,
+      { scope: 'user', rootKind: 'codex' },
+      () => prepared.assertMatches(codex),
+      { target: prepared.target }
+    ).rootPath,
     join(codexHome, 'skills')
   );
 });
 
 test('actual binary import bundle binds bytes, skips hidden files and rejects source or original inode changes after review', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     path = source(f.root),
     original = grant(f, path),
     selection = f.payload();
@@ -346,8 +370,8 @@ test('actual binary import bundle binds bytes, skips hidden files and rejects so
   assert.throws(() => changed.assertCurrent(), /source changed/);
 });
 
-test('source grant rejects symlink traversal and source context revoke without target writes', () => {
-  const f = fixture(),
+test('source grant rejects symlink traversal and source context revoke without target writes', async () => {
+  const f = await fixture(),
     path = source(f.root),
     outside = join(f.root, 'outside');
   mkdirSync(outside);
@@ -361,8 +385,8 @@ test('source grant rejects symlink traversal and source context revoke without t
   assert.equal(existsSync(join(f.config, 'skills')), false);
 });
 
-test('the complete old 10MiB boundary and 200 files remain valid; one byte/file beyond refuses', () => {
-  const f = fixture(),
+test('the complete old 10MiB boundary and 200 files remain valid; one byte/file beyond refuses', async () => {
+  const f = await fixture(),
     path = join(f.root, 'large-source');
   mkdirSync(path);
   writeFileSync(join(path, 'SKILL.md'), 'x');
@@ -382,7 +406,7 @@ test('the complete old 10MiB boundary and 200 files remain valid; one byte/file 
 });
 
 test('review cannot escape roots; existing descendant and absent-ancestor replacement is refused', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     target = f.capture('user', 'agents'),
     selection = f.payload(target);
   const command = {
@@ -404,7 +428,7 @@ test('review cannot escape roots; existing descendant and absent-ancestor replac
 });
 
 test('real post-admission context/source-root changes fence effects and keep original intent held', async () => {
-  const f = fixture({
+  const f = await fixture({
     beforeEffect: async () => {
       f.revokeHost();
     },
@@ -430,7 +454,7 @@ test('real post-admission context/source-root changes fence effects and keep ori
 });
 
 test('a lost final journal publication never replays a completed filesystem effect or replaces the original intent', async () => {
-  const f = fixture({
+  const f = await fixture({
     storeWrite(record) {
       if (record.kind === 'skill.mutation' && record.phase === 'completed')
         throw new Error('TEST publication lost');
@@ -466,7 +490,7 @@ test('a lost final journal publication never replays a completed filesystem effe
 });
 
 test('actual Main adapter recovers only original lost reply, maps original metadata, and imports immutable source bytes', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     main = await f.main(),
     request = {
       scope: 'user' as const,
@@ -501,7 +525,7 @@ test('actual Main adapter recovers only original lost reply, maps original metad
 });
 
 test('Main import rejects changed source-field or context after await; caller never chooses another target', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     main = await f.main(),
     path = source(f.root);
   const request = {
@@ -538,7 +562,7 @@ test('Main import rejects changed source-field or context after await; caller ne
 });
 
 test('Trash stages only the original directory; replacement at old name survives exact native callback', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     nativeTrash = join(f.root, 'TEST-native-trash');
   mkdirSync(nativeTrash);
   let calls = 0;
@@ -570,7 +594,7 @@ test('Trash stages only the original directory; replacement at old name survives
 });
 
 test('failed/uncertain OS Trash remains recoverable and held; absence alone cannot settle or dispatch again', async () => {
-  const f = fixture();
+  const f = await fixture();
   let calls = 0;
   const main = await f.main(async () => {
     calls++;
@@ -624,7 +648,7 @@ test('failed/uncertain OS Trash remains recoverable and held; absence alone cann
 });
 
 test('a foreground switch during native Trash preserves known original completion without repainting new context', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     nativeTrash = join(f.root, 'TEST-native-trash');
   mkdirSync(nativeTrash);
   const main = await f.main(async (path) => {
@@ -652,7 +676,7 @@ test('a foreground switch during native Trash preserves known original completio
 });
 
 test('destination symlink injected after actual durable admission cannot redirect a write outside its captured root', async () => {
-  const f = fixture({
+  const f = await fixture({
     beforeEffect: async () => {
       renameSync(join(f.config, 'skills'), join(f.root, 'TEST-original-skills'));
       symlinkSync(join(f.root, 'TEST-outside'), join(f.config, 'skills'));
@@ -682,7 +706,7 @@ test('destination symlink injected after actual durable admission cannot redirec
 test('Main revalidates the original source after an awaited pending lookup and before actual write dispatch', async () => {
   let sourcePath = '',
     changed = false;
-  const f = fixture({
+  const f = await fixture({
     afterRoute(method) {
       if (method === 'pending' && !changed) {
         changed = true;
@@ -709,7 +733,7 @@ test('Main revalidates the original source after an awaited pending lookup and b
 });
 
 test('a lost original Trash preparation reply retains staged original bytes and never invokes or reissues native Trash', async () => {
-  const f = fixture();
+  const f = await fixture();
   let calls = 0;
   const main = await f.main(async () => {
     calls++;
@@ -744,7 +768,7 @@ test('a lost original Trash preparation reply retains staged original bytes and 
 });
 
 test('conflicting desired file/directory layout preserves original user bytes in place on a staged install failure', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     selection = f.payload(),
     first = {
       action: 'upsert' as const,
@@ -866,7 +890,7 @@ test('captured Skills IPC rejects unavailable context without invoking ambient l
 
 test('captured Skills collection fences awaited response and scopes existing watching to exact original roots', async () => {
   let shouldSwitch = false;
-  const f = fixture({
+  const f = await fixture({
     afterRoute(method) {
       if (shouldSwitch && method === 'read') f.switchForeground();
     },
@@ -897,7 +921,7 @@ test('captured Skills collection fences awaited response and scopes existing wat
 });
 
 test('cached IPC capture retains original import bytes across preview/apply and never recaptures failed original roots', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     cache = new CapturedSkillsCache();
   let captures = 0;
   const capture = () =>
@@ -938,7 +962,7 @@ test('cached IPC capture retains original import bytes across preview/apply and 
 });
 
 test('existing real watcher observes only captured sandbox roots and suppresses queued changes after context revoke', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     rootPath = join(f.config, 'skills');
   mkdirSync(rootPath);
   const file = join(rootPath, 'TEST-watch.md');
@@ -976,7 +1000,7 @@ test('existing real watcher observes only captured sandbox roots and suppresses 
 });
 
 test('actual management composition shares durable Skills admission with credentials and never returns a Trash dispatch on lookup', async () => {
-  const f = fixture();
+  const f = await fixture();
   const root = join(f.config, 'skills');
   const journalDirectory = join(f.storage, 'management-commands');
   let originalJournal: { name: string; bytes: string } | undefined;

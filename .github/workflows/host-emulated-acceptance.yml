@@ -988,7 +988,7 @@ jobs:
             // Settings fixtures pin a Runtime profile, while their wrappers permit management only.
             const runtime = runtimeProvider !== undefined || selection || lifecycle || collaboration || extensions || savedImport || finiteImport || retainedOriginal;
             const codexLogin = mode === 'emulated-codex-login-ui';
-            assert.deepEqual(receipt.emulation, { only: true, runtimeConfigured: runtime,
+            assert.deepEqual(receipt.emulation, { only: true, runtimeConfigured: runtime || crossTeam,
               managementConfigured: mode === 'emulated-management-ui' || codexLogin || runtime || skills, noNativeHostChildrenBeforeUi: true, noNativeHostChildren: true });
             assert.equal(receipt.hostChild.observedBeforeShutdown, true);
             assert.equal(receipt.cleanup.capturedHostAbsent, true);

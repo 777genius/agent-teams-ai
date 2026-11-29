@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { getEventListeners, once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import type { MemberProviderContext } from '../src/adapters/providers/MemberProvider.ts';
 import type { OpenCodeV2OwnedSession } from '../src/adapters/providers/OpenCodeV2MemberProvider.ts';
 import type { OpenConfig } from '@agent-teams/provider-session-contracts';
@@ -16,7 +17,7 @@ const { createOpenCodeV2MemberProvider } = await import(sourceMode
 const { raceOpenCodeV2Revocation } = await import(sourceMode
   ? '../src/adapters/providers/OpenCodeV2RevocationWait.ts'
   : '../dist/adapters/providers/OpenCodeV2RevocationWait.js');
-const { finalizeOpenCodeV2ObserverAfterClose, guardOpenCodeV2ObserverCleanup } = await import(sourceMode
+const { finalizeOpenCodeV2ObserverAfterClose, guardOpenCodeV2ObserverCleanup, observeOpenCodeV2Stop } = await import(sourceMode
   ? '../src/adapters/providers/OpenCodeV2ObserverCleanup.ts'
   : '../dist/adapters/providers/OpenCodeV2ObserverCleanup.js');
 const { createOpenCodeMemberProvider } = await import(sourceMode
@@ -28,6 +29,21 @@ const { applyLaunchConfiguration } = await import(sourceMode
 const { compileRuntimeMemberProfile } = await import(sourceMode
   ? '../src/composition/runtimeCaptureSource.ts'
   : '../dist/composition/runtimeCaptureSource.js');
+
+const stopObservationEvent = 'agent-teams:opencode-v2:owner-stop-initiated';
+function observeStops(testContext: TestContext, provider: ReturnType<typeof createOpenCodeV2MemberProvider>) {
+  const records: unknown[] = [], readiness: boolean[] = [];
+  const observe = (message: unknown) => { records.push(message); readiness.push(provider.isReady()); };
+  process.on(stopObservationEvent, observe);
+  testContext.after(() => { process.off(stopObservationEvent, observe); });
+  return (branch: string) => {
+    assert.deepEqual(readiness, [false], 'the synchronous observer sees the already sealed original capture exactly once');
+    const record = records[0];
+    assert.ok(record && typeof record === 'object' && 'observedAtMs' in record && typeof record.observedAtMs === 'number');
+    assert.ok(Number.isSafeInteger(record.observedAtMs));
+    assert.deepEqual(record, { branch, clock: 'host-monotonic', observedAtMs: record.observedAtMs });
+  };
+}
 
 // Synthetic TEST-only fixtures use canonical paths of the current OS.
 // These do not attest a real native process or qualify the Desktop product.
@@ -1677,11 +1693,12 @@ test('V2 Host detects endpoint binding mutation even when native ACK echoes orig
   assert.equal(calls.stopped, 1);
 });
 
-test('native probe loss after initial Host readiness revokes the capture permanently', async () => {
+test('native probe loss after initial Host readiness revokes the capture permanently', async testContext => {
   const { captured, calls } = owner(true);
   let available = true;
   captured.probe = async () => { calls.probe++; return available; };
   const provider = createOpenCodeV2MemberProvider(context(), captured);
+  const assertStop = observeStops(testContext, provider);
   const opened = await provider.factory.open(request());
   assert.equal(provider.isReady(), true);
 
@@ -1695,14 +1712,16 @@ test('native probe loss after initial Host readiness revokes the capture permane
   assert.equal(calls.context, 1);
   assert.equal(calls.stop, 1, 'lost native identity must stop the owned engine');
   assert.deepEqual(await opened.driver.close(), { logicallyClosed: true, cleanup: 'confirmed' });
+  assertStop('probe-refused');
 });
 
-test('lost Host lifetime authority during recheck cannot resurrect cached V2 readiness', async () => {
+test('lost Host lifetime authority during recheck cannot resurrect cached V2 readiness', async testContext => {
   const { captured, calls } = owner(true);
   const input = context();
   let leaseCurrent = true;
   input.isCurrent = () => leaseCurrent;
   const provider = createOpenCodeV2MemberProvider(input, captured);
+  const assertStop = observeStops(testContext, provider);
   const opened = await provider.factory.open(request());
   assert.equal(provider.isReady(), true);
 
@@ -1714,6 +1733,7 @@ test('lost Host lifetime authority during recheck cannot resurrect cached V2 rea
   assert.equal(calls.stop, 1, 'lost lifetime lease stops the original TEST-owned process');
   assert.equal(calls.context, 1, 'initial native instructions are never replayed');
   assert.deepEqual(await opened.driver.close(), { logicallyClosed: true, cleanup: 'confirmed' });
+  assertStop('authority');
 });
 
 test('throwing Host lifetime guard permanently revokes a ready V2 native owner', async () => {
@@ -2406,9 +2426,10 @@ test('V2 refuses truthy non-boolean physical stop evidence after failed admissio
     }
   });
 
-test('sealing a ready V2 capture initiates its own physical stop before explicit cleanup', async () => {
+test('sealing a ready V2 capture initiates its own physical stop before explicit cleanup', async testContext => {
   const { captured, calls } = owner(true);
   const provider = createOpenCodeV2MemberProvider(context(), captured);
+  const assertStop = observeStops(testContext, provider);
   const opened = await provider.factory.open(request());
   assert.equal(provider.isReady(), true);
 
@@ -2422,6 +2443,55 @@ test('sealing a ready V2 capture initiates its own physical stop before explicit
   assert.deepEqual(await opened.driver.close(), { logicallyClosed: true, cleanup: 'confirmed' });
   assert.equal(calls.stop, 1, 'cleanup and close cannot replay a stop with an unknown ACK');
   assert.equal(calls.stopped, 1);
+  assertStop('seal');
+});
+
+test('V2 stop observation preserves the original Promise and explicit cleanup authority', async testContext => {
+  const marker = Object.freeze({ kind: 'TEST-passive-observer' }), receivers: unknown[] = [];
+  const onceRows: Readonly<Record<string, unknown>>[] = [], frozen: boolean[] = [], mutations: boolean[] = [];
+  let thrown = 0, rejected = 0, thenGetters = 0, removedCalls = 0;
+  const throwing = () => { thrown++; throw marker; };
+  const rejecting = () => { rejected++; return Promise.reject(marker); };
+  const thenable = () => Object.defineProperty({}, 'then', { get() { thenGetters++; throw marker; } });
+  const removed = () => { removedCalls++; };
+  function onceListener(this: typeof process, value: Readonly<Record<string, unknown>>) {
+    receivers.push(this); onceRows.push(value); frozen.push(Object.isFrozen(value));
+    mutations.push(Reflect.set(value, 'branch', 'TEST-replaced'));
+  }
+  for (const listener of [throwing, rejecting, thenable]) process.on(stopObservationEvent, listener);
+  process.once(stopObservationEvent, onceListener);
+  process.on(stopObservationEvent, removed);
+  process.off(stopObservationEvent, removed); process.off(stopObservationEvent, removed);
+  testContext.after(() => {
+    for (const listener of [throwing, rejecting, thenable, onceListener, removed])
+      process.off(stopObservationEvent, listener);
+  });
+  const pending = Promise.withResolvers<boolean>();
+  let originalCalls = 0;
+  const stop = observeOpenCodeV2Stop(() => { originalCalls++; return pending.promise; });
+  assert.equal(stop('cleanup'), pending.promise);
+  assert.equal(stop('seal'), pending.promise);
+  assert.equal(originalCalls, 2, 'the diagnostic wrapper cannot cache the original cleanup result');
+  assert.deepEqual(receivers, [process]); assert.deepEqual(frozen, [true]); assert.deepEqual(mutations, [false]);
+  assert.equal(onceRows[0]?.branch, 'cleanup');
+  assert.equal(process.listeners(stopObservationEvent).includes(onceListener), false, 'the actual once wrapper removes itself');
+  pending.resolve(true);
+  assert.equal(await pending.promise, true);
+  const { captured, calls } = owner(true), provider = createOpenCodeV2MemberProvider(context(), captured);
+  const assertStop = observeStops(testContext, provider);
+  const opened = await provider.factory.open(request());
+  assert.equal(provider.isReady(), true);
+  assert.equal(await provider.cleanup(), true);
+  assert.deepEqual(await opened.driver.close(), { logicallyClosed: true, cleanup: 'confirmed' });
+  assert.equal(calls.stop, 1);
+  assert.equal(calls.stopped, 1);
+  assert.equal(calls.context, 1);
+  assert.equal(calls.password, 0);
+  assertStop('cleanup');
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(thrown, 2); assert.equal(rejected, 2); assert.equal(thenGetters, 2);
+  assert.equal(onceRows.length, 1, 'a later capture does not redeliver the removed once listener');
+  assert.equal(removedCalls, 0, 'observer removal is idempotent and takes effect before delivery');
 });
 
 test('initial native probe ignoring abort cannot strand Host open',
