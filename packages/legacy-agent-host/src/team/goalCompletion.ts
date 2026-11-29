@@ -28,7 +28,7 @@ export function proposeGoal(goal: GoalRecord, tasks: readonly TeamTask[], princi
   source: GoalInputSource, request: GoalProposalRequest, authorityRevision: number, evidenceFingerprint: string): GoalRecord {
   if (!request || Object.keys(request).some(key => !['commandId', 'result', 'evidence'].includes(key)) ||
       typeof request.commandId !== 'string' || !request.commandId.trim() || request.commandId.length > 256 ||
-      typeof request.result !== 'string' || !request.result.trim() || request.result.length > 48000 ||
+      typeof request.result !== 'string' || !request.result.trim() || request.result.includes('\0') || request.result.length > 48000 ||
       (request.evidence !== undefined && (typeof request.evidence !== 'string' || request.evidence.length > 8192)))
     throw new TeamOwnerError('invalid');
   if (!/^[a-f0-9]{64}$/.test(evidenceFingerprint)) throw new TeamOwnerError('hold');

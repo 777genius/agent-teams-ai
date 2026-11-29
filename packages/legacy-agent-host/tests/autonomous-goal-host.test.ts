@@ -485,3 +485,33 @@ test('a known failed original keeps its effect and debit while separately author
   assert.deepEqual(f.goal()!.debits[firstInputId], originalDebit, 'failed charged attempt is neither removed nor refunded');
   assert.equal(success<{ status: string }>(await f.rpc('team.task.get', { taskId })).status, 'completed');
 });
+
+test('an unpublishable final result is refused before acceptance and the corrected original can publish once', async t => {
+  const f = await goalHost(t, { solo: true });
+  await f.open('lead');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST finish the bounded research objective', actionMode: 'do',
+    autonomousGoal: { durationHours: 1, maxAttempts: 8 } } }, 'TEST-publishable-intake'));
+  await eventually(() => f.session().submits.length === 1, 'original lead input is active');
+  const original = structuredClone(f.goal()!);
+  assert.equal(original.disposition, 'active');
+  const request = { commandId: 'TEST-publishable-final', result: 'TEST valid prefix\0invalid suffix' };
+  assert.deepEqual(await f.tool('lead', 'goal_propose', request), { error: { code: 'invalid' } });
+  assert.deepEqual(f.goal(), original, 'invalid proposal must not create a durable candidate or receipt');
+  assert.deepEqual(await f.tool('lead', 'goal_propose', request), { error: { code: 'invalid' } });
+  assert.deepEqual(f.goal(), original);
+  const corrected = { ...request, result: 'TEST corrected final result' };
+  const proposal = await f.tool('lead', 'goal_propose', corrected) as GoalStatus;
+  assert.equal(proposal.disposition, 'finalizing');
+  assert.equal(f.goal()!.proposal!.commandId, request.commandId);
+  assert.equal(f.goal()!.published, undefined);
+  f.session().finish(0);
+  await eventually(() => f.goal()?.published === true, 'the corrected original publishes after settlement');
+  const final = f.goal()!;
+  assert.equal(final.disposition, 'accepted');
+  assert.equal(final.goalId, original.goalId);
+  assert.deepEqual(final.debits, original.debits);
+  assert.equal(f.session().submits.length, 1);
+  const page = success<{ messages: { messageId?: string; text: string }[] }>(await f.rpc('team.messages.page', {}));
+  assert.deepEqual(page.messages.filter(row => row.messageId === final.proposal!.resultMessageId).map(row => row.text), [corrected.result]);
+});
