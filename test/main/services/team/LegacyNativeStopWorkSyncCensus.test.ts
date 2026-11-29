@@ -18,9 +18,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { InternalStorageJsonReplica } from '../../../../src/features/internal-storage/main/infrastructure/InternalStorageJsonReplica';
 import { isMemberWorkSyncStoreSnapshot } from '../../../../src/features/member-work-sync/main/infrastructure/JsonMemberWorkSyncStore';
 import { recordsToSnapshot } from '../../../../src/features/member-work-sync/main/infrastructure/memberWorkSyncSqliteMappers';
+import {
+  captureLegacyNativeStop,
+  isCurrentLegacyNativeStopRelease,
+} from '../../../../src/main/services/team/provisioning/LegacyNativeStopRelease';
 import { readLegacyNativeWorkSyncCensus } from '../../../../src/main/services/team/provisioning/LegacyNativeStopWorkSyncCensus';
+import {
+  recordOwnedUnixProcessGroup,
+  recordVerifiedCliProcessRelease,
+} from '../../../../src/main/utils/cliProcessCustody';
 
 import type { LegacyNativeTarget } from '../../../../src/main/services/team/provisioning/LegacyNativeStopCensus';
+import type { ChildProcess } from 'node:child_process';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -30,6 +39,7 @@ type Row = Record<string, unknown>;
 const timestamp = '2026-11-19T03:00:00.000Z';
 const rootPath = '.member-work-sync';
 const journalPath = 'members/team-lead/.member-work-sync/journal.jsonl';
+const capabilityPath = 'members/team-lead/.member-work-sync/runtime-admission/capability.json';
 
 function fixture(present = true) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-work-sync-census-')));
@@ -228,7 +238,163 @@ function caughtUpFixture() {
   return { ...f, decision };
 }
 
+function writeHeadlessGroupCapability(f: ReturnType<typeof fixture>, patch: Row = {}) {
+  const runKey = `${f.target.runId}:${f.target.rootPid}`;
+  const capability = {
+    schemaVersion: 1,
+    teamName: f.target.teamName,
+    memberName: f.target.leadName,
+    processorReady: true,
+    groupChatProtocolVersion: 1,
+    groupReactionProtocolVersion: 1,
+    bootstrapRunId: f.target.runId,
+    runtimeRunId: f.target.runId,
+    pid: f.target.rootPid,
+    groupRunKey: runKey,
+    runKey,
+    publishedAt: timestamp,
+    ...patch,
+  };
+  f.write(capabilityPath, capability);
+  return capability;
+}
+
 describe('strict native Stop WorkSync product census', () => {
+  it('classifies the exact original group-only capability, not a continuation mailbox', () => {
+    const f = fixture();
+    const without = f.read();
+    const capability = writeHeadlessGroupCapability(f);
+    const qualified = f.read();
+    expect(qualified).toMatchObject({
+      groupCapability: capability,
+      files: expect.arrayContaining([capabilityPath]),
+    });
+    expect(qualified).not.toEqual(without);
+    f.write(capabilityPath, { ...capability, publishedAt: '2026-11-19T03:00:01.000Z' });
+    expect(f.read()).not.toEqual(qualified);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'requires both the original physical release and WorkSync drain for a retained group capability',
+    () => {
+      const f = fixture();
+      const target = f.target;
+      const capability = writeHeadlessGroupCapability(f);
+      const child = { pid: target.rootPid } as ChildProcess;
+      const birth = {
+        pid: target.rootPid,
+        parentPid: 1,
+        processGroupId: target.rootPid,
+        startIdentity: 'TEST-original-birth',
+      };
+      recordOwnedUnixProcessGroup(child, birth);
+      f.write('config.json', {
+        name: target.teamName,
+        leadAgentId: `${target.leadName}@${target.teamName}`,
+        leadSessionId: target.sessionId,
+        _backupIdentityId: f.marker.value,
+        members: [
+          {
+            name: target.leadName,
+            agentType: 'team-lead',
+            agentId: `${target.leadName}@${target.teamName}`,
+            providerId: 'anthropic',
+          },
+        ],
+      });
+      f.write('members.meta.json', { version: 1, members: [] });
+      f.write('team.meta.json', { version: 1, cwd: '/TEST/workspace', createdAt: 1 });
+      f.write('launch-state.json', {
+        version: 2,
+        teamName: target.teamName,
+        publicationRunId: target.runId,
+        leadSessionId: target.sessionId,
+        expectedMembers: [],
+        members: {},
+      });
+      f.write('launch-freshness.json', {
+        version: 1,
+        teamName: target.teamName,
+        kind: 'launch',
+        runId: target.runId,
+      });
+      const attempt = captureLegacyNativeStop(
+        f.root,
+        {
+          teamName: target.teamName,
+          runId: target.runId,
+          child,
+          detectedSessionId: target.sessionId,
+          expectedMembers: [],
+          allEffectiveMembers: [],
+          mixedSecondaryLanes: [],
+          request: { providerId: 'anthropic', members: [] },
+        },
+        () => true,
+        true
+      );
+      if (!attempt) throw new Error('TEST original capture must exist');
+      expect(attempt.complete(() => undefined)).toBeNull();
+      recordVerifiedCliProcessRelease(child, [birth]);
+      expect(attempt.complete()).toBeNull();
+      expect(
+        attempt.complete(() => {
+          throw new Error('TEST undrained');
+        })
+      ).toBeNull();
+      const proof = attempt.complete(() => undefined);
+      if (!proof) throw new Error('TEST original release must exist');
+      expect(isCurrentLegacyNativeStopRelease(f.teamDir, proof, true)).toBe(true);
+      f.write(capabilityPath, { ...capability, publishedAt: '2026-11-19T03:00:01.000Z' });
+      expect(isCurrentLegacyNativeStopRelease(f.teamDir, proof, true)).toBe(false);
+      f.write(capabilityPath, capability);
+      expect(isCurrentLegacyNativeStopRelease(f.teamDir, proof, true)).toBe(true);
+    }
+  );
+
+  it.each([
+    { recoveryProtocolVersion: 2 },
+    { runtimeInstanceId: 'TEST-foreign' },
+    { teamName: 'TEST-foreign' },
+    { memberName: 'TEST-foreign' },
+    { processorReady: false },
+    { groupChatProtocolVersion: 2 },
+    { groupReactionProtocolVersion: 2 },
+    { bootstrapRunId: 'TEST-foreign-run' },
+    { runtimeRunId: 'TEST-foreign-run' },
+    { pid: 42102 },
+    { groupRunKey: 'TEST-foreign-run:42101' },
+    { runKey: 'TEST-foreign-run:42101' },
+    { publishedAt: 'invalid' },
+  ])('refuses an unqualified group capability %j', (patch) => {
+    const f = fixture();
+    writeHeadlessGroupCapability(f, patch);
+    expect(f.read).toThrow();
+  });
+
+  it.each(['control.json', 'TEST-instance/commands/request.json', 'TEST-instance/acks/reply.json'])(
+    'refuses any additional runtime-admission inventory %s',
+    (path) => {
+      const f = fixture();
+      writeHeadlessGroupCapability(f);
+      f.write(`members/team-lead/.member-work-sync/runtime-admission/${path}`, {});
+      expect(f.read).toThrow();
+    }
+  );
+
+  it.skipIf(process.platform === 'win32')('refuses a linked original group capability', () => {
+    const f = fixture();
+    writeHeadlessGroupCapability(f);
+    const path = join(f.teamDir, capabilityPath),
+      external = join(f.root, 'external-capability');
+    renameSync(path, external);
+    symlinkSync(external, path);
+    expect(f.read).toThrow();
+    rmSync(path);
+    linkSync(external, path);
+    expect(f.read).toThrow();
+  });
+
   it('classifies the current empty startup-scan history without requiring a second reconcile after Stop', () => {
     const f = caughtUpFixture();
     const proof = f.read();

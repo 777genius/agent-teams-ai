@@ -69,6 +69,76 @@ function deferred() {
   return { promise, resolve };
 }
 
+// Literal completed-create metadata from artifact15289551996. Only the TEST target
+// team/run/PID is substituted; these timestamps never stand in for OS process birth.
+function writeCompletedBootstrapFixture(
+  teamDir: string,
+  target: { teamName: string; runId: string; rootPid: number }
+) {
+  const state: Record<string, unknown> = {
+    version: 1,
+    runId: target.runId,
+    requestHash: '01f786f5d7a8a96297ac7e47492de7cd912df8b57c8569702afb03fffeef8b71',
+    teamName: target.teamName,
+    mode: 'create',
+    ownerPid: target.rootPid,
+    ownerStartedAt: 1795914746781,
+    phase: 'completed',
+    phaseEnteredAt: 1795914746907,
+    startedAt: 1795914746781,
+    updatedAt: 1795914746922,
+    realTaskSubmissionState: 'submitted',
+    members: [],
+    terminal: { status: 'completed', finishedAt: 1795914746907 },
+  };
+  const journal: Record<string, unknown>[] = [
+    { ts: 1795914746781, type: 'phase', runId: target.runId, phase: 'validating_spec' },
+    { ts: 1795914746787, type: 'phase', runId: target.runId, phase: 'loading_existing_state' },
+    { ts: 1795914746880, type: 'phase', runId: target.runId, phase: 'acquiring_bootstrap_lock' },
+    {
+      ts: 1795914746883,
+      type: 'lock',
+      runId: target.runId,
+      action: 'acquired',
+      ownerPid: target.rootPid,
+    },
+    { ts: 1795914746890, type: 'phase', runId: target.runId, phase: 'creating_team' },
+    { ts: 1795914746900, type: 'phase', runId: target.runId, phase: 'spawning_members' },
+    { ts: 1795914746904, type: 'phase', runId: target.runId, phase: 'auditing_truth' },
+    {
+      ts: 1795914746907,
+      type: 'lock',
+      runId: target.runId,
+      action: 'released',
+      ownerPid: target.rootPid,
+    },
+    { ts: 1795914746907, type: 'terminal', runId: target.runId, status: 'completed' },
+    {
+      ts: 1795914746918,
+      type: 'real_task',
+      runId: target.runId,
+      state: 'unknown',
+      detail: 'runtime is preparing the first real user task',
+    },
+    {
+      ts: 1795914746922,
+      type: 'real_task',
+      runId: target.runId,
+      state: 'submitted',
+      detail: 'runtime queued the first real user task',
+    },
+  ];
+  const save = () => {
+    writeFileSync(join(teamDir, 'bootstrap-state.json'), JSON.stringify(state));
+    writeFileSync(
+      join(teamDir, 'bootstrap-journal.jsonl'),
+      journal.map((event) => JSON.stringify(event)).join('\n') + '\n'
+    );
+  };
+  save();
+  return { state, journal, save };
+}
+
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-stop-ordering-')));
   roots.push(root);
@@ -113,6 +183,8 @@ function fixture() {
         agentType: 'team-lead',
         agentId: `team-lead@${teamName}`,
         providerId: 'anthropic',
+        tmuxPaneId: '',
+        subscriptions: [],
       },
     ],
   });
@@ -127,6 +199,11 @@ function fixture() {
     members: {},
   });
   write('launch-freshness.json', { version: 1, teamName, kind: 'launch', runId: run.runId });
+  writeCompletedBootstrapFixture(teamDir, {
+    teamName,
+    runId: run.runId,
+    rootPid: processIdentity.pid,
+  });
   const runs = new Map([[run.runId, run]]),
     tracked = new Map([[teamName, run.runId]]);
   // Only the team-lock port is used; its actual reentrant ownership implementation executes below.
@@ -192,9 +269,11 @@ function fixture() {
       tracked.delete(name);
     },
     killTeamProcess: vi.fn(),
-    stopOriginalWindowsDirectMembers: vi.fn(async (processes: ReadonlySet<ChildProcess> | undefined) => {
-      expect(processes).toBeUndefined();
-    }),
+    stopOriginalWindowsDirectMembers: vi.fn(
+      async (processes: ReadonlySet<ChildProcess> | undefined) => {
+        expect(processes).toBeUndefined();
+      }
+    ),
     killTeamProcessAndWait: vi.fn(async () => {
       events.push('native-stop-once');
       recordVerifiedCliProcessRelease(child, [processIdentity]);
@@ -349,6 +428,46 @@ describe.skipIf(process.platform === 'win32')(
         expect(f.readProof()).toEqual(proof);
       }
     );
+
+    it('does not promote completed bootstrap when the original physical release is unconfirmed', async () => {
+      const f = fixture();
+      vi.mocked(f.ports.killTeamProcessAndWait).mockImplementationOnce(async () => {
+        f.events.push('native-stop-unconfirmed');
+      });
+      await expect(f.stop()).rejects.toThrow('native release publication is unconfirmed');
+      expect(f.ports.killTeamProcessAndWait).toHaveBeenCalledOnce();
+      expect(f.events).toContain('drain-unlocked');
+      expect(f.ports.cleanupRun).not.toHaveBeenCalled();
+      expect(f.readProof()).toBeNull();
+    });
+
+    it('does not publish completed bootstrap from a changed original during the actual drain', async () => {
+      const f = fixture(),
+        entered = deferred(),
+        release = deferred();
+      f.setWork(async () => {
+        entered.resolve();
+        await release.promise;
+      });
+      await f.enqueue();
+      await entered.promise;
+      const stopping = f.stop();
+      const rejected = expect(stopping).rejects.toThrow(
+        'native release publication is unconfirmed'
+      );
+      await f.drainEntered.promise;
+      expect(f.ports.killTeamProcessAndWait).toHaveBeenCalledOnce();
+      expect(f.readProof()).toBeNull();
+      const state = JSON.parse(
+        readFileSync(join(f.teamDir, 'bootstrap-state.json'), 'utf8')
+      ) as Record<string, unknown>;
+      f.write('bootstrap-state.json', { ...state, runId: 'TEST-foreign-bootstrap-run' });
+      release.resolve();
+      await rejected;
+      expect(f.ports.cleanupRun).not.toHaveBeenCalled();
+      expect(f.ports.killTeamProcessAndWait).toHaveBeenCalledOnce();
+      expect(f.readProof()).toBeNull();
+    });
 
     it('waits for physical writer and audit tails outside the lock, then publishes once and fences a queued original writer', async () => {
       const f = fixture(),
