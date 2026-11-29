@@ -300,7 +300,15 @@ await until('product active run retired after Stop',async()=>{
 },30000);
 result.productRunRetiredAfterStop=true;
 result.success=true;result.phase='product-local-model-qualified';
-}catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;throw e;}
+}catch(e){result.error=String(e).slice(0,1500);result.toolNames=toolsAvailable;result.toolRequests=toolRequests;
+ // Keep only this synthetic team's existing Stop warning, before cleanup can obscure it.
+ if(result.phase==='normal-product-stop'){
+   const marker='['+team+'] Regular stop failed before force stop cleanup: ';
+   result.regularStopFailureWarnings=logs.split(/\r?\n/).filter(line=>line.includes(marker))
+     .map(line=>line.slice(line.indexOf(marker)+marker.length)
+       .replaceAll(f.root,'<TEST-root>').replaceAll('synthetic-owned-key','<synthetic-key>').slice(0,600)).slice(-2);
+ }
+ throw e;}
 finally{if(teamCreated&&client)await api('window.electronAPI.teams.stop('+literal(team)+')').catch(()=>{});
 try{client?.socket?.close();}catch{}try{inspector?.socket?.close();}catch{}
 // Kill the whole owned cmd -> pnpm -> Electron development tree, not only the
