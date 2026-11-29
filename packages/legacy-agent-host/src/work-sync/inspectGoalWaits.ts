@@ -10,6 +10,13 @@ const object = (value: unknown): value is Record<string, unknown> =>
 type WaitRow = { receipt: WorkSyncCommandReceipt; wait: GoalWaitReport };
 const scopeKey = (wait: GoalWaitReport) => JSON.stringify([goalWaitKey(wait), wait.taskId ?? null]);
 
+// Equal receipt times cannot prove which contradictory observation came last.
+function latestStatus(rows: readonly WaitRow[]): GoalWaitReport['status'] | undefined {
+  const latest = rows.at(-1)!;
+  return rows.some(row => Date.parse(row.receipt.receivedAt) === Date.parse(latest.receipt.receivedAt) &&
+    row.wait.status !== latest.wait.status) ? undefined : latest.wait.status;
+}
+
 function ancestry(scope: string, parents: ReadonlyMap<string, string>): Set<string> {
   const seen = new Set<string>();
   let current: string | undefined = scope;
@@ -74,8 +81,11 @@ export function assertGoalWaitSupersession(wait: GoalWaitReport, reports: readon
   const original = facts.scoped.get(previous);
   if (!original || facts.retired.has(previous)) throw new TeamOwnerError('invalid');
   const operation = facts.grouped.get(goalWaitKey(original[0]!.wait))!;
-  if (!['failed', 'cancelled'].includes(operation.at(-1)!.wait.status)) throw new TeamOwnerError('invalid');
-  if (actor.role !== 'lead' && actor.actorId !== original[0]!.receipt.nativeInput.team.actorId)
+  const status = latestStatus(operation);
+  if (status !== 'failed' && status !== 'cancelled') throw new TeamOwnerError('invalid');
+  if (actor.role !== 'lead' && original.some(row =>
+      Date.parse(row.receipt.receivedAt) === Date.parse(original[0]!.receipt.receivedAt) &&
+      row.receipt.nativeInput.team.actorId !== actor.actorId))
     throw new TeamOwnerError('forbidden');
   const horizon = Math.min(Date.parse(deadlineAt),
     ...inheritedRows([previous], facts).map(row => Date.parse(row.wait.horizonAt)));
@@ -94,7 +104,7 @@ export function inspectGoalWaits(
     if (!currentRows.length) continue;
     const inherited = inheritedRows(new Set(currentRows.map(row => scopeKey(row.wait))), facts);
     const inheritedKeys = new Set(inherited.map(row => `wait:${goalWaitKey(row.wait)}`));
-    const first = rows[0]!, latest = rows.at(-1)!;
+    const first = rows[0]!, latest = rows.at(-1)!, status = latestStatus(rows);
     const attempts = continuations.filter(row => row.obligationKey === `wait:${key}`)
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     const lastAttempt = attempts.at(-1);
@@ -103,16 +113,17 @@ export function inspectGoalWaits(
       lastAttempt ? Date.parse(lastAttempt.createdAt) : 0);
     const unreported = attempts.filter(attempt => Date.parse(attempt.createdAt) >= lastObserved && !rows.some(row =>
       row.receipt.nativeInput.original.inputId === attempt.inputId));
-    const description = `CI run ${latest.wait.repository}#${latest.wait.runId} at commit ${latest.wait.expectedCommit}`;
+    const description = `CI run ${latest.wait.repository}#${latest.wait.runId} at commit ${latest.wait.expectedCommit}` +
+      (status === undefined ? ' (conflicting observations)' : '');
     result.push({ key,
       taskIds: [...new Set(currentRows.flatMap(row => row.wait.taskId ? [row.wait.taskId] : []))],
       observer: first.receipt.nativeInput.team.memberName,
       // Replacement preserves the original horizon and poll backoff, but not stale observation times.
       horizonAt: Math.min(Date.parse(deadlineAt), ...inherited.map(row => Date.parse(row.wait.horizonAt))),
       dueAt: anchor + goalWaitBackoffMs(continuations.filter(row => inheritedKeys.has(row.obligationKey)).length),
-      pending: latest.wait.status === 'pending', description,
-      ...(latest.wait.status === 'failed' || latest.wait.status === 'cancelled'
-        ? { attentionReason: `${description} ${latest.wait.status}; resolve it within the original objective permissions.` }
+      pending: status === undefined || status === 'pending', description,
+      ...(status === 'failed' || status === 'cancelled'
+        ? { attentionReason: `${description} ${status}; resolve it within the original objective permissions.` }
         : unreported.length >= 2 ? { attentionReason: `Two check attempts returned no accepted result for ${description}.` } : {}),
     });
   }
