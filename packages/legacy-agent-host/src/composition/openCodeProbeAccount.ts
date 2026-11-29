@@ -142,7 +142,7 @@ export async function prepareOpenCodeProbeAccount(options: {
   const capturedOriginal = original && structuredClone(original);
   const suppliedOrigin = capturedOrigin ?? original?.localModelReadinessOrigin;
   const origin = suppliedOrigin === undefined ? undefined : structuredClone(suppliedOrigin);
-  let preparationOrigin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined;
+  let preparationOrigin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined = undefined;
   const check = () => {
     assertOperationOriginal();
     target.assertMatches(profile);
@@ -428,7 +428,11 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
   const expected = [original.readiness?.evidence.accountDigest, original.readinessScope?.accountDigest]
     .filter((value): value is string => value !== undefined);
   if (new Set(expected).size > 1) held();
-  if (!expected.length && original.nativeFileKeyWitness === undefined) return { account: undefined };
+  if (!expected.length && original.nativeFileKeyWitness === undefined) {
+    // Only markerless historical metadata may omit both original account proofs.
+    if (original.selectionFingerprintKdf !== undefined) held();
+    return { account: undefined };
+  }
   let fileKey: PreparedModelFileKey | undefined, account: PreparedOpenCodeProbeAccount;
   if (original.selectionFingerprintKdf !== undefined) {
     const target = options.target;
@@ -453,7 +457,12 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
       prepared = await prepared.withFileKey(profile, fileKey.proof, check);
       check();
     }
-    if (!prepared.hasAccount()) held();
+    if (!prepared.hasAccount()) {
+      // A protected original still owes its actual selected-file witness when metadata omitted it.
+      withinAccount(() => captureOpenCodeProbeAccountInspection(profile, original, current, original,
+        original.localModelReadinessOrigin, undefined, fileKey, undefined, prepared));
+      held();
+    }
     const digest = prepared.digest;
     if (expected.some(value => !secretFingerprintsEqual(value, digest))) held();
     account = prepared;

@@ -2673,3 +2673,282 @@ Use the already counted real `packages/legacy-agent-host/tests/team-host.test.ts
 Publication gate: independently review this exact move, append the single existing-path amendment to the current C documents, and publish through normal hooks before applying this additional destination hunk. The two complete files and unified patch are reviewable now; no other C design is reopened.
 
 <!-- END EXACT C-FOLLOWUP-04 -->
+
+## Additive source integration amendments R3, R4 and selected-template wiring
+
+These exact literals record additional source/design work after the published R2 plan at 0f1eb141b51306833858ff12463d247ccf0d1a96. They do not qualify code or execution. R3 adds one existing fixture-composition source path; R4 adds seven finite lint-correction paths; selected-template wiring promotes one existing preservation path and adds one existing Create coordinator. Historical literal bytes, source matrices, package scripts and recorded observations remain unchanged. Actual selected-source preparation, normal local merge/hooks and current matching build/type/test/CI evidence remain required before integration acceptance.
+
+The separately reviewed launcher observer hunk forwards the same trusted request context and returns the actual qualifier reply before native-job bookkeeping. It adds one raw LF to the R3 scenario draft (791 to 792); the Profile helper draft remains 454 raw LF. These are unformatted source counts, not a source-size PASS. The ordinary Claude/Codex target recipe remains unchanged; integrated G2/P5 must preserve that branch rather than accidentally route it through the strict legacy original-row bridge.
+
+<!-- BEGIN EXACT C-FOLLOWUP-05 sha256=8bed843bc611826fa723f80e50be781961079cd1796e4c5bed577b4a38afd7d4 -->
+# R3 additive G2 native fixture composition amendment
+
+Status: reviewed-source candidate only. No repository application, local hook, formatter, typecheck, build or native execution is claimed. The currently published C plan remains commit 0f1eb141b51306833858ff12463d247ccf0d1a96 until this amendment is published through the normal local-hook and expected-head flow.
+
+## Concrete need and cohesive placement
+
+The exact Goal 2a2c2b67a8b0b16e12ac83c5f6c574ab795a4151 nativeEmulatedSourceScenario.ts has 793 physical LF (blob 3073ffb3852dd6bf386c62b0b05cd600bc3d60f7). Installing its real Desktop/raw-profile holder and deriving the distinct retained management target produced an unformatted 803-LF draft before the private source-family marker. That draft is not admissible under the unchanged 800-LF guard.
+
+Place the complete source-installation and private management-selector capture in the existing nativeEmulatedSourceProfile.ts fixture composition module (blob c1d7cc92160ad9df2b4f354a3601aadbc6e79708, 426 physical LF). The scenario calls this operation at exactly its current descriptor-read point, after the existing TEST OpenCode configuration file is written. The fixture file owns this immutable selection construction; the scenario retains the actual client, jobs, deadlines, action sequence, observations, lifecycle and final cleanup. This adds no module, ownership layer, header, writer lease, native process, RPC or execution budget.
+
+## Exact implementation contract
+
+The helper loads the actual retained Desktop descriptor, selects its original management row, obtains that row's actual RetainedDesktopOwnerOriginal, refuses its absence and captures the grant from that original row plus the same holder. It returns descriptor, holder, grant and the private management-target projection.
+
+For fresh OpenCode, management identity is runtimeSourceManagementTargetId(grant.targetId, {kind:'source', sourceId, revision, profileId, configRevision}) from the already validated published source. Require a real non-null revision; the strict leaf also requires exact runtime-source:<revision> labels. Attach the private targetIdentity {version:1, kind:'source-family'} through the existing named CapturedProviderManagement options. This is not a runnable proof or a new Host/renderer wire authority.
+
+Claude and Codex retain their prior management target recipe and omit that marker. Do not infer a historical OpenCode recipe from a missing marker in this fresh producer, try alternative hashes, synthesize a descriptor row for new authority, or replace the independent stored-source guards.
+
+Pass the SAME owner original to captureMainWindowsCustody and the SAME sourceInstallation to CapturedHostClient. The helper receives no Main writer lease or Host issuer. The original scenario order, actual validated source, ordinary source methods and all cleanup evidence remain intact.
+
+## Exact additive scope
+
+New edited existing path: tools/owned-process-broker/nativeEmulatedSourceProfile.ts, disposition edit-production, component g2, pathKind tool-source, normal 800-LF guard, no exception. The already counted scenario path remains edit-production. No other path is promoted by this amendment.
+
+After R2, core C has 270 unique paths and 237 edit paths, including 166 production edits. R3 makes these 271, 238 and 167. Including the separately counted finite corrections, the combined surface moves from 284 unique / 251 edit / 171 production edit paths to 285 unique / 252 edit / 172 production edit paths. Combined remaining dispositions stay 71 tests, 8 documents, 1 workflow, 24 dependencies and 9 preservation paths. New production modules, test modules, workflows and exceptions remain zero.
+
+Preserve the 18 historical source matrices, 17 original literal embeddings and all R1/R2 literal bytes, hashes and recorded offsets. Append an explicit R3 role/count override and this reviewed literal to the existing reconciliation plan, manifest, qualification record and b49 integration plan. Do not rewrite historical statements to pretend this path was already counted.
+
+## Delivery and qualification
+
+The private cohesive draft currently measures 791 physical LF for the scenario and 454 for the existing profile fixture. These are raw-source measurements, not formatter or guard results. Verify the complete current local files after reconciling the normal Goal merge, rather than applying whole immutable-baseline files over newer fixes. Current Goal f3131673ca524a2d4ba582cdc6fa96865c6427f3 adds the Stage 1 test/import and documentation corrections; its production source is unchanged from 2a2c.
+
+Before repository application, independently review this amendment twice, hash the exact text, publish its normal-hook commit with nonforced expected-head verification, then apply only the reviewed cohesive hunks. Check exact formatter output, unchanged 800/139 source-size policy, original tool/source type graphs and existing Main/Host source-proof cases after a fresh matching Host build. Require normal current-source CI evidence for any Windows execution; do not dispatch, rerun or consume new genuine/native budget. A source comparison, old build or empty-step failed CI job is not a successful execution.
+
+The local executor is unavailable. Private V8 drafts are not an applied or qualified result. Local merge completion, ordinary hooks, canonical checks, matching artifacts, publication and integrated acceptance remain open.
+
+<!-- END EXACT C-FOLLOWUP-05 -->
+
+<!-- BEGIN EXACT C-FOLLOWUP-06 sha256=8bb95d7eddfe135b485fbf364326891d4f344e0961452ac6d6c604be16a491ff -->
+# R4 finite current-source CI corrections
+
+Status: private source-reviewed scope; no repository application, hook, formatter, typecheck, build or test execution claimed. This is additive to the separately reviewed R3 fixture-composition amendment and requires the same ordinary local-hook publication before any new-path code edits.
+
+## Actual evidence and limited corrections
+
+Actual run 46200624065 on immutable Windows PR head e047d67a32a8c8e5591662fda0ba88e040a95811 produced completed step logs: renderer lint job 141197931488 reported one error; features lint job 141197931492 reported eleven errors; Host workspace test job 141197931639 reported three failures. The latest observed Goal source f3131673ca524a2d4ba582cdc6fa96865c6427f3 has been read by exact file/blob. Failed jobs with no executed steps are not source evidence and are excluded.
+
+Keep the existing lint configuration and compiler. Correct only the nine existing files named below: five import-sort sites, three redundant non-null assertions and four semantic-preserving style corrections in CapturedProviderOAuth. Count twelve lint diagnostics, not twelve distinct files.
+
+- src/renderer/components/team/teamSessionHistory.ts: Remove CI-confirmed redundant non-null assertion on narrowed legacy selection.
+- src/features/agent-backend/contracts/groupChats.ts: Sort existing type imports under unchanged simple-import-sort.
+- src/features/agent-backend/contracts/operations.ts: Sort existing imports under unchanged simple-import-sort.
+- src/features/agent-backend/main/adapters/output/projectBackendResult.ts: Sort existing imports under unchanged simple-import-sort.
+- src/features/agent-backend/main/adapters/output/projectTeamSessionHistory.ts: Remove CI-confirmed redundant non-null assertion from existing log projection.
+- src/features/agent-backend/renderer/createHostCrossTeamApi.ts: Sort existing imports under unchanged simple-import-sort.
+- src/features/token-usage/main/infrastructure/__tests__/CodexJsonlUsageImporter.test.ts: Remove CI-confirmed redundant non-null assertion from existing event fixture.
+- src/features/agent-backend/renderer/createHostGroupChatsApi.ts (already counted edit-production): sort its existing external imports with the actual configured formatter/linter.
+- src/features/runtime-provider-management/main/adapters/output/CapturedProviderOAuth.ts (already counted edit-production): change the object alias PreparedOAuth to an interface; split pending.directResult assignment from its return; preserve immediate synchronous preparation admission and early observation of the same preparation promise while satisfying no-try-promise; split pending.creation assignment from its await. Do not defer prepare behind a new microtask or journal read, replace captured promises, add suppressions or change cancellation/replay semantics.
+
+## Existing Host failures: preserve incoming fixes, repair one retained witness
+
+The MCP continuation failure was on old test blob f352bce9396add9b86a5551ab53c6bd16152e1db, which issued the comment as human. Incoming blob 03d6d8a93e47490467218843125dfdad72829cb0 issues it through the actual task owner alice and checks completed before capturing commentId. Keep this path's existing preservation role and run the real current test; no new MCP implementation or fixture change is justified by the old failure.
+
+The qualified-model transition failure was on old test blob 79911cf3, which omitted authWitnessKdf required by the exact tested transition. Incoming model-selection-contract.test.ts blob f98bd46cc383213ce2894e799e2e19b31ebcb00a includes actual authWitnessVersion:2 and authWitnessKdf. The current transition does not read the outer credential fingerprintKdf, which remains optional in that separate command schema. Do not add an unrelated KDF marker or claim current PASS from source inspection.
+
+The native cross-provider Create fixture now uses an actual prepared account, selected target, original guard and captured origin. Its current blob 525c3ec8a9f17655049b7a927d479c962be99a09 still returns account only when hasAccount() is true. In this already-counted test path change only `return { prepare, account: account?.hasAccount() ? account : undefined };` to `return { prepare, account };`. A prepared observation of an absent selected file remains a real witness; preserve it through admission under the already-committed production missing-witness fix. Non-OpenCode still has undefined account. Keep the actual guard, probe, native factory ordering and cleanup assertions. This does not assert the old failure had only this cause.
+
+In the already-counted Create fixture moved to tests/fixtures/runtime-source-selection.ts, preserve the same actual prepared account with the same one-line projection change. The raw whole-function movement copies and all fourteen test bodies remain preserved; this additional candidate hunk carries no new path or test count.
+
+## Exact additive ledger
+
+The seven newly edited existing paths above add six production edits and one test edit, all within the separately tracked finite-correction surface. The OAuth and GroupChats paths already belong to core C; the native Create fixture already has edit-test disposition. No new module, workflow, exception, runtime owner or native execution budget is introduced.
+
+After R3, core C remains 271 unique paths / 238 edit paths: 167 production, 62 tests, 8 documents, 1 workflow, 24 dependencies and 9 preservation paths. Combined C plus finite corrections changes from 285 unique / 252 edit to 292 unique / 259 edit: 178 production, 72 tests, 8 documents, 1 workflow, 24 dependencies and 9 preservation paths. Six plus one is seven; 178 + 72 + 8 + 1 = 259 and 259 + 24 + 9 = 292.
+
+Preserve all 18 historical source matrices, 17 original literals and R1/R2 bytes/hashes/offsets, plus the separately reviewed R3 literal. Append an explicit R4 finite-path/count override and exact reviewed text to the same existing plan, manifest, qualification and b49 documents. Historical results remain attributed to their actual source.
+
+## Qualification and delivery
+
+After environment recovery, read back current merge state and off-repository candidates; finish the normal Goal merge and integrate f313. Check current exact source before applying the minimal hunks. Run actual configured import autofix/formatter only on the listed files, then current lint, unchanged 800-physical-LF/139-exception source-size guard and applicable types. No new tests for mechanical syntax changes. Run existing affected Host tests only after a fresh matching canonical Host build; do not reuse old dist or infer execution from this plan.
+
+Require normal local hooks, exact-tree publication, nonforced expected-head compare/update and readback, then current integrated CI. Do not dispatch, rerun, cancel or consume new genuine/native budget. #982 remains open and unmerged with auto-merge off; no main merge, release or default activation. #1315 merges into Stage1 only after integrated gates. All checks and publication are still outstanding while the local execution environment is unavailable.
+
+<!-- END EXACT C-FOLLOWUP-06 -->
+
+<!-- BEGIN EXACT C-FOLLOWUP-07 sha256=cac42f7e92ee2523e5d5237b8b937fd95ecb1bfdaebfa3a973d0844ac526ae81 -->
+# Same-owner selected Runtime template preparation - finite implementation amendment R1
+
+Status: NEW additive source/design amendment to the published C plan. It fixes one missing private options/consumer route discovered while implementing the approved Cold split. No source is applied or executed by this document. Source references are immutable Goal 2a2c2b67a8b0b16e12ac83c5f6c574ab795a4151; already reviewed incoming/root corrections remain independent overlays.
+
+## 1. Exact existing boundary and scope correction
+
+createHostProviderManagementComposition.ts (blob 179ba93776ff27f7b44cfa846b5eeca8396d24f3) currently owns one templates value, captureTemplates and initialize. initialize prepares the entire original template array. RuntimeTeamCoordinatorOptions.ts (593bf8c4c287a8d3dbe3fd6feb56f2480c85b0fd) exposes only initializeSources and captureTemplates; it cannot request selected preparation. Calling the existing initialize function is therefore not selected-only preparation.
+
+The published 268-path ledger already names RuntimeTeamCoordinatorOptions.ts at row 34 as PRESERVATION, from frontend unchangedPreservationForTheseComponents/4. Promote that existing row to production EDIT. It is not a new path or a dependency promotion.
+
+One additional existing source path is necessary: CreateTeamLaunchCoordinator.ts (30aa2b7714358f0a29a81bd16bc553833458f2f8). Its prepareModels needsProtected branch awaits initializeSources before captureCreateTeamDraft. That call would retain global preparation even after the Runtime coordinator switches to selected work. Add this exact consumer to the edit ledger. No other new source/test/module/store/owner/workflow is introduced.
+
+With the separately reviewed root R4 corrections, the resulting core count is 272 unique paths, 240 edits: 169 production, 62 tests, 8 documents and 1 workflow; 24 dependencies and 8 preservation paths. The combined finite-correction ledger is 293 unique paths, 261 edits: 180 production, 72 tests, 8 documents and 1 workflow; 24 dependencies and 8 preservation paths. These are plan classifications, not formatting or execution results. Preserve the immutable historical 268-path matrix.
+
+## 2. One private callback from the existing template owner
+
+Export this type from the EXISTING PreparedRuntimeRecipeTemplates.ts module:
+
+    export type PrepareRuntimeRecipeTemplates = (
+      providers: readonly RuntimeMemberProfile['provider'][],
+      assertPreparationCurrent: () => void
+    ) => Promise<PreparedRuntimeRecipeTemplates | undefined>;
+
+Expose prepareTemplates with that type from createHostProviderManagementComposition. Add the same optional prepareTemplates property to RuntimeTeamCoordinatorOptions, the existing RuntimeTeamInitialization options, CreateTeamLaunchCoordinator options and HostScheduledRuns options. The scheduled composition already derives the HostScheduledRuns constructor options; it forwards the same callback. TeamHost forwards the one actual providerManagement.prepareTemplates value to these existing owners. It creates no alternate template preparer or identity owner.
+
+The callback copies the provider list before its first await. Empty selection returns undefined after its actual admission/original checks and performs no header capture or KDF. Nonempty selection uses the same ManagementFingerprintIdentity.capture, the complete original unfiltered template array, stable actual lease/full-array currentness, and the caller's separate original/cutoff guard. It prepares only missing requested providers. The caller cannot supply a template, salt, digest, replacement profile or currentness authority.
+
+Stable template/header original checks use the actual cleanup writer/lease, independent of input seal or caller expiry. Fresh admission and assertPreparationCurrent are checked outside the material's sticky original-loss closure before and after awaits. The callback returns only after the actual local preparation/adoption work completes; its existing selected caller retains that promise/finalizer under the published S1 ownership rules. It does not hide a remote qualifier settlement behind this Promise: launcher preparation retains its separate result/settlement handle.
+
+The existing captureTemplates getter remains the synchronous reader of this SAME owner-held value. No new cache/registry or mutable proof registration API is created.
+
+## 3. Monotonic adoption of real selected proofs
+
+PreparedRuntimeRecipeTemplates.prepare retains its existing async signature and default all-template semantics. Its implementation delegates to prepareSelected with every actual original provider. The new prepareSelected takes the FULL original templates array, a copied selected provider list, the actual captured identity, stable original guard, optional preparation guard and optionally the same owner's already prepared nominal. All original array validation and the exact runtime-template/v2 preimage remain unchanged.
+
+Retain the actual CapturedHostFingerprintIdentity privately in the class. The actual FileHostFingerprintIdentity (d8c5d9a0eb3011b0fe085961527ed1d29987d1fb) returns a new capture wrapper but reuses original.value after strict physical/bytes checks. Reuse/union requires reference identity of that actual retained value, both real current guards and complete template-array equality. Descriptor/salt equality alone is insufficient.
+
+Only requested slots absent from the private fingerprint map derive. Reusing an already prepared selected set returns its original nominal after currentness/preparation checks. A synchronous merge(other) accepts only another real nominal from that same retained header and same full original array, rejects inconsistent overlap, and unions the at-most-three existing private fingerprints. A merge with no additions returns the old object. A merge with additions retains both original guards; the guard chain can grow only with at most three actual added providers.
+
+After an async result, the composition checks actual material and caller currentness, then merges with the current owner-held templates value synchronously. Concurrent A/B completion cannot replace A's prepared slot with B's partial result. A conflicting or expired caller cannot poison B's unchanged original. No all-provider initialization is performed merely to produce an empty metadata result.
+
+## 4. Actual selectors and consumers
+
+Factor the pure decision body of runtimeCaptureUsesTemplates in EXISTING runtimeCaptureSource.ts (cd07f620b0ff8e00576e3aded29827b6a11fa968) into runtimeCaptureTemplateProviders. Preserve its saved-settings/cwd/runtimeSelectionVersion checks, exactly one lead, runtimeRecipeSelection for the lead, and each member's explicit-provider-or-lead-default rule. For each actual usesTemplate result, select the corresponding original template through the existing runtimeProviderId mapping and return unique native providers. The old boolean function delegates to whether this returned list is nonempty. No template fingerprint or createMemberEntry is needed to make this metadata choice.
+
+RuntimeTeamInitialization's selected path receives this callback through RuntimeTeamCoordinator. It invokes it only for the actual captured request's selected template slots, before building qualified candidate entries or claiming native work. Its existing full original, role-pair, cutoff and post-await checks remain. Metadata initialization does not invoke it. Callers without the optional selected port retain the original initializeSources/all-template path and its error behavior.
+
+Create uses the already strict input captured by prepareModels. The source selector uses the same explicit draft profile as captureDraftSource: runtime.members is empty, original providerTemplates are retained, the lead has memberId lead/role lead/empty settings, and each actual draft member uses its existing creation-preflight-member identity and memberSettings. The team observation ID is the existing creation-preflight ID from ownerId/profileId/preparationId. This is a readonly selection projection of the actual captured input, not a new mutable draft or a guessed provider-label mapping. The actual normalized lead/default/member rules above select the providers.
+
+Run selected preparation only inside the existing owned prepareModels callback after originalAnchor/legacy selection, with anchorUnchanged and the original admittedAt/cutoff. Actual saved markerless read/cancel paths remain original-first. Do not change the accepted Create aggregate preimage, which intentionally binds its original full aggregate, or claim that reducing per-template jobs changes that separate work.
+
+Scheduled start similarly uses its actual captured lead/config/recipe selection and SAME active run/preclaim owner. Read/cancel/original replay does no new template preparation. The existing createHostScheduledRunComposition all-source call remains the compatibility fallback only when the selected port is absent; actual new selected start joins its real source/template obligations before capture/claim.
+
+The template callback is not a replacement for selected RuntimeSourceIndex preparation. Provider's precise same-Index handoff is prepareCurrentRecipe(scope, projectPath, recipe, assertOperationCurrent): Promise<{ reference: RuntimeSourceReference | undefined; assertCurrent(): void }>. It captures the exact metadata-selected record/receipt and same custody before its first await, derives only that original, and performs zero source/header jobs when no source is selected. Its returned guard rechecks the exact chosen current relation and original. Actual retained references use the separately owned original-reference entry; absence of a saved reference must never mean current. The exact source method implementation remains the existing G3/P5 integration dependency, not an already implemented feature.
+
+Every selected source consumer captures all actual source choices before its first preparation await and retains every started material callback through its actual finalizer, including a sibling callback's rejection. It rechecks the exact source guards before synchronous recipe/source compilation. Removing global initializeSources is permitted only together with this actual selected-source join. No current fallback, missing-source acceptance or fabricated source/reference is introduced by this amendment.
+
+## 5. Finite path and verification placement
+
+Production changes already in the C edit ledger: PreparedRuntimeRecipeTemplates.ts, createHostProviderManagementComposition.ts, RuntimeTeamCoordinator.ts, RuntimeTeamInitialization.ts, TeamHost.ts, runtimeCaptureSource.ts, createHostScheduledRunComposition.ts and HostScheduledRuns.ts, all under packages/legacy-agent-host/src/composition. RuntimeTeamCoordinatorOptions.ts is the one preservation-to-edit promotion. CreateTeamLaunchCoordinator.ts is the one additional existing production path.
+
+Use already counted existing tests under packages/legacy-agent-host/tests:
+- runtime-template-identity.test.ts: selected-only missing-slot derivation, same original-header reuse, different header object/original rejection, unchanged full-array checks, missing/unprepared slot refusal and exact default all-template recipe.
+- runtime-template-composition.test.ts: same composition holder, legitimate concurrent A/B adoption, no lost earlier slot, no extra derive on ready reuse, caller expiry outside sticky material loss, actual settlement before disposal.
+- team-host.test.ts: actual metadata startup performs no template/header work; actual selected operation uses the forwarded callback; a caller without that optional port preserves the previous initialize-all behavior.
+- team-create-launch.test.ts: real strict draft/default/member selection reaches the owned Create preflight, excludes unselected per-template jobs, retains complete aggregate preparation and original saved-read/retirement controls.
+- scheduled-run-host.test.ts: real selected run prepares only the actual selected recipe before its original claim; read/cancel/replay and actual cleanup remain independent.
+
+Preserve full existing test bodies and current fixture/helper factoring. No new test file or native invocation is authorized by this amendment. Meaningful callback/finalizer and actual-header tests, canonical formatting/caps, typechecking and focused runtime execution remain root-owned gates. No such gate has run for these V8-only candidates.
+
+<!-- END EXACT C-FOLLOWUP-07 -->
+
+
+## Additive selected-member MCP and profile-pair reader amendments R6 and R7
+
+These two complete exact literals extend the previous private R3/R4/R5 assembly. They preserve every published literal, matrix and historical observation. The MCP amendment adds one existing production path; the profile-pair amendment promotes one existing dependency to a production edit and adds one existing production path. The independently checked cumulative union is core 274 unique paths / 243 edits and combined 295 unique paths / 264 edits. These remain plan classifications and source/design work. Application, ordinary hooks, publication and runtime qualification have not occurred for these additions.
+
+<!-- BEGIN EXACT C-FOLLOWUP-08: coordination/SELECTED-MEMBER-MCP-CAPTURE-AMENDMENT-R1.md -->
+# Selected member MCP and capture compilation - finite C04 amendment R1
+
+Status: NEW bounded additive implementation amendment. Root has source/design approved the exact MCP helper body (6643 UTF-8 bytes /140 raw LF, SHA256 83fe534474fda5628321bf7473094c2897fbf51577aec9af5022b683d1ad8952); the selected compiler, pure move and focused tests remain review candidates. This is not applied code, a formatted-size result, typecheck or runtime PASS. It supplements the published Cold/profile/S1 contract and the separately reviewed selected-template callback amendment; it does not replace their immutable literals.
+
+## Problem and exact boundary
+
+The actual existing captureRuntimeMcp.ts (Git blob 3e98f6ab325cd91aabf8cdf00b3ef6006e605b31, 106 LF) eagerly observes the true lead before mapping the complete recipe array. That behavior is correct for existing full capture. Calling it from an explicit one-member preparation would also read an irrelevant lead catalog for appOnly/custom policy. Supplying a synthetic lead or copying the MCP policy algorithm into another module would give the selected path a different meaning. Root independently verified this exact blob at current Goal665f.
+
+Add captureRuntimeMemberMcp in the SAME existing module, backed by the SAME internal call-local catalog reader/cache and policy projection as the full helper. No new file, owner, registry, lease, queue, native action, persistent record, wire operation or deadline is introduced. The full helper still reads its actual lead before mapping. The selected helper invokes its actual captureLead callback only for the lead itself, absent policy, or inheritLead. appOnly and custom policy never evaluate that callback. Actual inherited missing/corrupt metadata still refuses. Preserve current policy normalization, catalog scopes, source projection, error adapters, V1 plugin capture, V2 forbidden fields and exact empty-V2 return.
+
+## Selected source and proof
+
+The existing runtimeCaptureSource module exposes runtimeCaptureMemberBaseRecipe and compileRuntimeCaptureMember. Both parse the complete original source with its unchanged 512-KiB bound, worktree rules and original MCP artifact validation. They select exactly one existing member ID through the actual provider/default rules. They validate the full reference shape, but resolve material only for that member's actual saved source reference; absent saved reference remains the original seed and never means current-source fallback. Only the chosen template needs its real template nominal.
+
+For original MCP artifacts, load the selected member's actual captured artifact. For legacy mcpCaptureVersion:1, the new helper reads the true lead's raw slot only if this selected member inherits its MCP defaults. Use provider's pure runtimeRecipeSlot original unfiltered ordinal; no fabricated MemberEntry or template proof is returned from that metadata lookup. Actual applyOpenCodeRuntimeSource blob958e53a9 and RuntimeSourceIndex.resolveRecipe blobdb2c9168 change configuration/model/executable/protocol fields, but not the mcpCatalogSource/capturedMcpServers fields consumed from the lead here. The surrounding selected owner must retain the same full physical/raw profile original and capture guard; this pure lookup grants no native/account/source authority.
+
+Public lead provider is taken directly from the saved settings or actual lead member settings. If absent, resolve its metadata only when the selected member actually needs a provider default or an inherited model/effort/fast value. An explicit member whose own/default-independent values suffice must not resolve a missing unrelated lead template. The pure model marker normalization is shared with the unchanged app-choice mapper.
+
+The selected compiler requires the real PreparedRuntimeProfileIdentity even when the actual saved recipe is markerless. Provider's exact assertRuntimeCaptureRecipe chooses historical/protected comparison solely from the actual original recipeIdentity; absence of a nominal is not a legacy fallback. A retained global template descriptor is compared to that SAME real selected profile header, without deriving another unused template. The returned source and registration remain complete; compileRuntimeMemberProfile receives the entire parsed original source for capture configurationRevision. No filtered or reconstructed source is hashed.
+
+## Cohesive existing-module placement
+
+Move the existing pure compileRuntimeMemberProfile app-choice body from runtimeCaptureSource into already-counted runtimeRecipe, retaining its original public export/signature as a wrapper. The wrapper supplies the actual runtimeCaptureCwd closure; it is invoked at the original point after launch-choice mapping. Preserve provider/backend/default/variant/fast/permission/context/instruction mapping and all error reasons. Full source and member ID remain the configurationRevision input. The same pure explicit-model normalization also supports the selected-only lead-dependency predicate. No owner map, guarded transition, claim or mutation moves.
+
+The selected compiler source includes the separately supplied P7 strict pair schema/material omission, fresh writer and comparison helper as exact semantic overlays, not a new algorithm. Provider's earlier P2a raw-slot export remains a separate precise overlay on runtimeRecipe. Whole-file replacement of another agent's P2a/P7 candidate is not authorized.
+
+## Exact path delta
+
+Only packages/legacy-agent-host/src/composition/captureRuntimeMcp.ts is newly added to the manifest, as one existing production edit. Root verified it absent from the frozen matrix and the then-current core272/combined293 private unions. The other three paths are already edits: composition/runtimeCaptureSource.ts, composition/runtimeRecipe.ts and tests/runtime-template-composition.test.ts, all under packages/legacy-agent-host.
+
+This amendment's own delta is +1 unique/+1 edit/+1 production, with every other disposition unchanged: core272/240/169production becomes273/241/170; combined293/261/180 becomes294/262/181. Provider's independent P7 FileTeamRuntimeBindings addition and validateLaunchRecord promotion are separate additive rows; root composes their cumulative union. Do not overwrite those fields or regenerate historical268-path matrices.
+
+## Meaningful controls and remaining integration
+
+The existing runtime-template-composition test candidate adds real catalog files showing selected appOnly/custom never observes a broken unrelated lead while full capture still does; lead/default/inherit reads the true metadata and retains its refusal. Selected exact-member and selected-template cases use actual FileHost header, real selected template preparation and PreparedRuntimeProfileIdentity. They retain the complete source/configurationRevision and registration, reject missing material nominal, preserve actual markerless comparison, avoid unrelated source resolution, and refuse genuinely needed inherited lead MCP. The earlier exact selected-template and empty-selection controls remain.
+
+Tests are not executed. Their pure capture fixture is not claimed as a persisted TeamOwner/startup test; actual Cold startup, prepared command and owner finalizer controls remain in their already-approved destinations. The new raw candidate does not become runnable merely because it exists. Actual RuntimeTeamInitialization/RuntimeTeamCaptures adoption must forward the real prepared base/effective options under the SAME original/request/settlement owner; those remaining consumer hunks are separately tracked, not described as done by this helper.
+
+Current raw candidate sizes: MCP140, capture685, recipe209 and test455 LF. These are source text counts only. Normal formatting, combined P2a/P7 imports, physical <=800 production cap, typecheck and focused tests remain root gates. No new exception or compressed formatting is authorized. Plan publication precedes application of the new path.
+
+<!-- END EXACT C-FOLLOWUP-08 -->
+
+<!-- BEGIN EXACT C-FOLLOWUP-09: provider/P7-PROFILE-PAIR-READER-COVERAGE-AMENDMENT-R1.md -->
+# P7 finite profile-pair reader coverage amendment R1
+
+Status: NEW additive source/design amendment to the published profile/role R2 component and its existing qualification matrix. The exact source candidates are private V8 drafts; no repository edit, formatter, compiler, build, test, native run, hook or publication is represented. Publish this finite role/count amendment through the normal plan process before applying either newly classified path.
+
+## Two exact existing-path changes
+
+1. Promote `packages/legacy-agent-host/src/team-launch/validateLaunchRecord.ts` from dependency to edit-production. Actual immutable baseline is Goal2a2c blob `45f70d56972c959b25ed13e175d2a2eabf9606c8`. The complete private candidate is 3,768 UTF-8 bytes / 92 raw LF / SHA256 `77a893687e2147abfce3b0750c2992f7e1e5fc8e8a8dc970d38251749251023d`. It imports the already-reviewed structural pair validator and checks actual definition members before the unchanged existing retry, restore, preparation and readiness validation. It creates no new required legacy digest and no material authority.
+2. Add `packages/legacy-agent-host/src/adapters/team/FileTeamRuntimeBindings.ts` as one newly edited EXISTING production path. It was absent from the validated published union. Actual immutable baseline is Goal2a2c blob `488f240a7d9600fd98ee73d28163db4446cb7f0a`. The complete private candidate is 15,976 UTF-8 bytes / 306 raw LF / SHA256 `a60c69c15f9df5a651aa9f4f60b21fe72f2f95e3b63dc871d36a13c9b787edf7`. This is the existing authoritative launch-file projection, not another store or wrapper. Keep its store read/token/cache, full original launch checks, generation, action, restore and live-history ownership unchanged.
+
+The latter reader validates new companions through the actual original validators, compares each complete base/effective pair when joining preparation, restore and checkpoint history, and copies each companion only alongside its OWN digest from the actual selected or historical parent. A legacy unmarked base plus a protected effective selection remains valid. A protected successor cannot attach its marker to an old base hash. Checkpoint fallback uses the actual validated preparation's effective pair; absent historical effective evidence remains absent. The reader never derives material or creates a header.
+
+## Required-field and legacy preservation boundary
+
+The shared `sameProfileDigestPair` helper is a structural comparison, not a standalone record validator. Two absent legacy digest fields can compare equal. Every runnable comparison retains the actual required-field guards: restore atoms and strict native actions require both hashes; captured live selection requires its parsed base hash and matching effective pair; readiness consumers require both hashes; FileTeamRuntimeBindings.current requires both actual selected hashes; checkpointSource invokes the existing complete launch/live/preparation validators before examining original fallback rows. The existing genuine unconfigured/null-digest Skip and no-allocation control branches remain valid.
+
+Two already-counted private entry guards are explicit in the separate ten-reader R2 candidate: publishLaunchPreparation validates its already-required input hashes and companion before provisional pair copying, and selectedReadinessSource validates its declared required configuration hash before a possible no-source return. The former still performs complete validation before its existing commit. These guards do not change caller-intent fingerprints, fabricate proofs, upgrade saved rows or change native eligibility. Their complete private candidates are respectively 8,663 bytes / 198 raw LF / SHA256 `521f81cc19717f0601552a467f3da8edea05841abfc2f68049346a19b38e3ab0` and 29,036 bytes / 451 raw LF / SHA256 `8c861bc0f9e68be27d25504f8729331d0e7fa411e22af36b04c766e3a74179d4`. Earlier R1 candidate bytes remain attributed and unchanged.
+
+## Existing test destinations
+
+Use the ALREADY published T4 destination `packages/legacy-agent-host/tests/launch-preparation-lineage.test.ts`, PR-12 and PR-13. Exercise actual launch validation and the real FileTeamRuntimeBindings projection through the existing launch/Team store fixture. Preserve mixed unmarked-base/new-effective and protected/protected positives, unchanged preparation intent across configured Restart then Skip, technical retry, Restore then Restart/Skip, live Remove/Restore, and the real null-digest unconfigured Skip. Reject a wrong, malformed, one-sided removed or borrowed companion before a runnable selection or checkpoint can be returned. A checkpoint positive must assert that its effective marker came from its exact original history/preparation while its base retained the original parent pair. Missing required selected hashes must not become a match through two undefined values. These are existing behavioral case groups, not new modules or reported execution counts.
+
+Keep the existing T10 `packages/legacy-agent-host/tests/runtime-worktree-capture.test.ts` PR-10/PR-11 capture/compile and old-seed/new-effective live coverage, T9 `packages/legacy-agent-host/tests/native-member-creation-runtime.test.ts` PR-14 native/readiness coverage, and T2 `packages/legacy-agent-host/tests/runtime-template-fingerprint-history.test.ts` history/header controls. Their existing placement is unchanged; this amendment does not introduce a separate guessed bindings test file or broaden the native budget.
+
+## Exact additive accounting
+
+These TWO role changes add one unique existing path and two production edit dispositions, and remove one dependency disposition. They add no test, document, workflow, exception, module, owner, registry, header, lease or timing scenario. On the root's reviewed R3/R4/selected-template union before the separately reviewed MCP helper addition, core becomes 273 unique / 242 edits and combined becomes 294 unique / 263 edits. Including that ONE independently reviewed new-existing-path MCP addition, core becomes 274 unique / 243 edits: 172 production, 62 tests, 8 documents, 1 workflow, 23 dependencies and 8 preservation paths. Combined becomes 295 unique / 264 edits: 183 production, 72 tests, 8 documents, 1 workflow, 23 dependencies and 8 preservation paths. Thus 172 + 62 + 8 + 1 = 243, 243 + 23 + 8 = 274, 183 + 72 + 8 + 1 = 264, and 264 + 23 + 8 = 295. These are pending integrated plan totals, not a claim of a new publication.
+
+Preserve all published original literals, source matrices, prior hashes and historical results. Append this exact finite disposition/count override to the same plan/manifest/qualification documentation; do not rewrite old attributed counts. Initial V2 and live/native/scheduled paired producer work remain in their already authorized component scope and are not represented as complete by these reader changes.
+
+## Application and qualification gate
+
+After the root restores the executor, read back actual staged merge/source and retained candidates. Apply exact function/import deltas onto the integrated Goal/Stage1 tree, preserving neighboring S1/cold and source-family edits. Root alone runs the normal formatter, unchanged 800-physical-LF/139-exception guard, applicable types, fresh canonical Host build, and the finite existing behavioral cohorts. No source-only metadata check is a compilation or test result. Require ordinary local hooks, exact expected-head nonforced publication and readback. No workflow dispatch/rerun/cancellation, new provider/native invocation, timeout increase or main/default activation is authorized by this amendment.
+
+<!-- END EXACT C-FOLLOWUP-09 -->
+
+
+## Additive retained native launcher fixture amendment R8
+
+This finite addition covers one existing fixture whose actual Main and generated Host constructors must adopt the same real launcher qualification contract. Its independently reviewed scope adds one test edit and no new module, process action, owner or deadline. Earlier literals, matrices, hashes and results remain unchanged.
+
+<!-- BEGIN EXACT C-FOLLOWUP-10: frontend/RETAINED-NATIVE-FIXTURE-LAUNCHER-AMENDMENT-R1.md -->
+# C-FOLLOWUP-10 / R8: retained native fixture launcher admission
+
+Status: NEW finite existing-fixture plan amendment. No implementation, repository application, formatting, compilation, test execution or native invocation is represented. Publish this exact additive path/count amendment through the normal plan process before editing the newly classified path.
+
+## Concrete source and bounded changes
+
+Add only `test/features/agent-backend/fixtures/retainedNativeCustody.ts` as edit-test. It is an existing 603-LF fixture, not a new module. Its actual Git blob is `c2a23405f8e90face1927707d741cd8f462e35b8` at BOTH `50ac6378eac8c82f3ef98b6879e9cd6b62642e7f` and `665f851e694affb6787b09265744a68ff8c76cef`; the complete read is 29,798 bytes, SHA256 `84d8b7cb8ce39b73d713c5d819ebd3c3ae854fe6917257333809328106c474e7`. These are source identities, not execution evidence.
+
+Three generated Host fixture sources -- retainedNativeHostSource, retainedNativePressureHostSource and retainedServiceHostSource -- currently construct HostWindowsLaunch ports before the server exists and without the new completed fifth argument. Preserve their original methods, process spec, member counts, stream/service oracles and cleanup sequence. Construct each required port inside its existing explicit launch path after the SAME actual header observation and actual bridge.prepareLauncher result/confirmed settlement; supply that exact completed private value. A parsed header, copied launcher pair, cast, prototype-shaped nominal or restored raw digest cannot replace it. The metadata child/server construction does not invoke fresh launcher preparation. Keep the true captured server/native client and its original cutoff; no alternate queue, synthetic ACK or renewed budget.
+
+The same fixture's assertRetainedServiceCapacity currently uses old profileDigest constructor/binding fields and an allocation without the completed launcher pair. Update it to an actual fixture-owned physical header, an independent read-only Main observation, the actual RetainedWindowsCustody qualifier, and its returned same-owner pair. Preserve the existing 320-allocation retained-service interval, held callbacks, released-cache pressure, service admission count and all original stop/drain/release assertions. It remains an inert native primitive test; its actual material/header preparation does not make it a real Windows execution.
+
+Keep cohesive physical-header/source fixture setup in this existing fixture module where shared. The already-counted capturedHostClient.test.ts adapts its five RetainedWindowsCustody construction sites and its same-source attachment assertion to the new private originalLauncherSource contract. No additional path is introduced for those changes. Capture the complete original launcher projection; do not retain a fast raw-secret digest compatibility export. Both sides use the same actual header and copied original guards. Header creation, when required by fixture setup or the explicit selected Host path, belongs to that real fixture issuer, never the production Main read-only adapter.
+
+Register cleanup before the first new await and observe every admitted promise immediately. Retain the actual result/finalizer through public expiry, transport loss and close. Cleanup cannot call a public rejection settled, erase retained material debt, fabricate a native receipt, or allow a stale result to authorize a successor. Existing process, owner, service, byte/count limits and cutoffs remain unchanged. No new provider/native action, retry, dispatch/rerun, workflow, production module, owner, map, lease or size exception is added.
+
+## Exact additive accounting and qualification
+
+core274 unique /243 edits /62 test edits becomes core275 unique /244 edits /63 test edits. Combined295 unique /264 edits /72 test edits becomes combined296 unique /265 edits /73 test edits. Every other disposition is unchanged. This amendment adds one existing test-fixture path and one test-edit disposition only; do not rewrite prior matrices, literal bytes, hashes or historical counts.
+
+The real existing capturedHostClient suite and its service/custody helper remain the execution destinations. The published L01/L02/L05 controls cover metadata start, same binding, public timeout versus strict terminal settlement, current original admission and unchanged native cleanup. Preserve the separately owned L03/G2 and selected source/BASE cases; no new guessed test file or timing scenario is introduced. Root must read back the exact integrated Goal/Stage1 source and apply cohesive hunks, then run the normal formatter, unchanged size guards, type/build gates and finite existing test cohorts against a fresh matching Host build. New closed API cases are acceptance controls, not a manufactured baseline RED caused only by missing exports. No source-only review, old build or mocked native primitive is a native PASS.
+
+<!-- END EXACT C-FOLLOWUP-10 -->

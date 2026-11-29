@@ -110,6 +110,7 @@ export class PreparedModelReadinessSource {
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
     });
     current();
+    if (original.selectionFingerprintKdf !== undefined && value.account === undefined) held();
     const result = new PreparedModelReadinessSource(original, profile, mechanismDigest, value);
     let cache = prepared.get(management);
     if (!cache) { cache = new Map(); prepared.set(management, cache); }

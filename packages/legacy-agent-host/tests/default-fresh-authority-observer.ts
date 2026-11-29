@@ -93,11 +93,11 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
     }),
   ];
   syncBuiltinESMExports();
-  const measure = (expected = true) => {
+  const measure = (expected = true, expectedRuntimeReads = 2) => {
     rows = []; pendingNamespaces = 0; pendingChecks = []; runtimeReads = 0; measuring = true;
     try {
       assert.equal(context.canAllocate(), expected, 'the actual original factory guard observes current authority');
-      assert.equal(runtimeReads, 2, 'both original Runtime custody observations execute');
+      assert.equal(runtimeReads, expectedRuntimeReads, 'the original Runtime custody boundary is preserved');
       return structuredClone(rows);
     } finally {
       observing = measuring = false;
@@ -149,7 +149,8 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
       assert.equal(changeState, undefined, name + ' is changed after the original provider state read');
       assert.equal(refused.length, 1, name + ' fails within the same physical pair without an outside retry');
       restore();
-      assert.equal(context.canAllocate(), false, name + ' cannot revive the original waiter after observed loss');
+      assert.deepEqual(measure(false, 1), [],
+        'restored policy cannot revive the same observed-lost waiter or reach another provider pair');
       assert.equal(fs.existsSync(lock), false);
     }
     if (fault === 'namespace') {
@@ -162,7 +163,8 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
         assert.equal(refused[0]!.checks.some(check => check.startsWith('control:')), false,
           'the original nested namespace check refuses before current control');
       } finally { afterExecution = undefined; fs.rmSync(changed, { force: true }); }
-      assert.equal(context.canAllocate(), false, 'restoring the namespace cannot revive the original waiter');
+      assert.deepEqual(measure(false, 1), [],
+        'the same observed namespace loss stays held after the original namespace is restored');
       assert.equal(fs.existsSync(lock), false);
     }
     assert.ok(fault === undefined || mutation || fault === 'namespace', 'the selected fault must actually be exercised');

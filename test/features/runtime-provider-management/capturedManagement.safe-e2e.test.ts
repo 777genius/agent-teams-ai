@@ -744,9 +744,15 @@ it('actual IPC facade → captured Desktop owner → standalone Host → separat
       RUNTIME_PROVIDER_MANAGEMENT_DIRECTORY,
       { runtimeId: 'opencode' }
     );
-    expect(restored.directory?.entries.find((row) => row.providerId === 'TEST-api')?.state).toBe(
-      'not-connected'
-    );
+    expect(restored.error).toBeUndefined();
+    const restoredProvider = restored.directory?.entries.find((row) => row.providerId === 'TEST-api');
+    expect(restoredProvider?.state, JSON.stringify({
+      directoryPresent: restored.directory !== undefined,
+      entryCount: restored.directory?.entries.length ?? 0,
+      originalProviderPresent: restoredProvider !== undefined,
+      originalProviderState: restoredProvider?.state ?? null,
+      errorCode: restored.error?.code ?? null,
+    })).toBe('not-connected');
     expect(JSON.parse(await readFile(authPath, 'utf8'))).toEqual({});
     expect(
       (

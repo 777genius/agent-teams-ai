@@ -9,9 +9,31 @@ import { openCodeV2CredentialProgressSchema } from './openCodeV2CredentialRecord
 import { openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { secretFingerprintKdfSchema } from './secretFingerprint.js';
 import type { SecretFingerprintKdf } from './secretFingerprint.js';
+import type { ProviderModelProbeSnapshot } from './contracts.js';
 
 const id = z.string().min(1).max(256);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const modelProbeIdentitySchema = z.object({ commandId: id, profileId: id, configRevision: id }).strict();
+export const modelProbeInputSchema = modelProbeIdentitySchema
+  .extend({
+    providerId: id,
+    modelId: modelSelectionSchema,
+    limits: modelProbeLimitsSchema.optional(),
+    effort: z
+      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+      .optional(),
+    modelContext: z.enum(['model-default', 'one-million']).optional(),
+    context: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+  })
+  .strict();
+export type ModelProbeInput = z.infer<typeof modelProbeInputSchema>;
+export const modelProbeCoordinationIdentitySchema = modelProbeIdentitySchema.extend({
+  context: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
 
 export const storedCredentialCommandSchema = z
   .object({
@@ -275,6 +297,23 @@ export const storedModelProbeSchema = z
         : !value.ok && (value.phase !== 'cancelled' || !value.resourceHeld)
   );
 export type StoredModelProbe = z.infer<typeof storedModelProbeSchema>;
+
+export function projectModelProbeSnapshot(current: StoredModelProbe, active: boolean): ProviderModelProbeSnapshot {
+  return {
+    commandId: current.commandId,
+    profileId: current.profileId,
+    configRevision: current.configRevision,
+    providerId: current.providerId,
+    modelId: current.modelId,
+    ...(current.effort === undefined ? {} : { effort: current.effort }),
+    ...(current.modelContext === undefined ? {} : { modelContext: current.modelContext }),
+    ...(current.context === undefined ? {} : { context: current.context }),
+    ...(current.limits ? { limits: current.limits } : {}),
+    phase: current.phase === 'running' && !active ? 'held' : current.phase,
+    ok: current.phase === 'completed' && current.ok && !current.readinessRetired,
+    expiresAt: current.expiresAt,
+  };
+}
 
 /** Publication owns only its finite source verification; native auth fences remain separate. */
 export const storedRuntimeSourceCommandSchema = z.object({

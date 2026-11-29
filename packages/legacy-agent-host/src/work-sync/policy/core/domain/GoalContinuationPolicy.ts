@@ -47,7 +47,7 @@ export type GoalWorkDecision =
       reason: GoalWorkHistory['reason']; sequence: number; instruction: string; attentionReason?: string }
   | { kind: 'waiting' | 'attention' | 'caught_up'; reason: string };
 
-interface Obligation { key: string; references: readonly string[]; instruction: string; taskId?: string }
+interface Obligation { key: string; references: readonly string[]; instruction: string }
 
 /** Original continuation identity, shared with admission/retirement of queued task wakes. */
 export function goalTaskObligationKey(item: MemberWorkSyncActionableWorkItem, memberName: string): string {
@@ -81,7 +81,6 @@ export function decideGoalContinuation(input: GoalWorkDecisionInput): GoalWorkDe
         reference.replace(/^#/, '') === candidate.id || reference.replace(/^#/, '') === candidate.displayId));
       return {
         key: goalTaskObligationKey(item, input.memberName),
-        taskId: task.id,
         references: [...task.progressReferences,
           ...dependencies.filter(isTeamTaskFinishedForDependency).map(row => `dependency:${row.id}:complete`)],
         instruction: `${item.kind === 'review' ? 'Review' : 'Continue'} task ${task.displayId ?? task.id}: ${item.subject}. ${item.reason}.`,

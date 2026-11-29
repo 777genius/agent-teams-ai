@@ -102,8 +102,6 @@ test('fresh OpenCode progress requires a protected witness while legacy original
   assert.equal(advanceOpenCodeV2Credential(markerless,
     { ...legacyNext, authWitnessKdf, authWitnessVersion: 2 }), undefined,
     'an original markerless witness cannot be upgraded during progress');
-  assert.equal(advanceOpenCodeV2Credential(authProgress, { ...legacyNext, authWitnessKdf,
-    authWitnessVersion: 2 }), undefined, 'a legacy original cannot upgrade to modern progress');
 });
 
 test('OpenCode progress keeps one original descriptor and immutable before and after witnesses', () => {

@@ -243,7 +243,8 @@ function readPreparedModelReference(options: Parameters<typeof capturePreparedMo
         (original.purpose === undefined && original.readinessScope?.kind !== 'native') ||
         source.mechanismDigest !== original.readinessScope?.mechanismDigest) held();
     let inspected: ReturnType<typeof captureOpenCodeProbeAccountInspection> = undefined;
-    if (saved.readiness || saved.readinessScope?.accountDigest !== undefined || saved.nativeFileKeyWitness !== undefined) {
+    if (source.account !== undefined || saved.readiness ||
+        saved.readinessScope?.accountDigest !== undefined || saved.nativeFileKeyWitness !== undefined) {
       const endAccount = accountTiming?.();
       try {
         inspected = captureOpenCodeProbeAccountInspection(candidate, saved, options.isCurrent, saved,
@@ -612,7 +613,8 @@ export async function captureNativeRestartReadiness(options: {
     const policy = saved.localModelReadinessOrigin
       ? captureOpenCodeReadinessOrigin(saved.localModelReadinessOrigin, profile, providerId, current)
       : undefined;
-    const account = saved.readiness || saved.readinessScope?.accountDigest !== undefined || saved.nativeFileKeyWitness !== undefined
+    const account = prepared.account !== undefined || saved.readiness ||
+      saved.readinessScope?.accountDigest !== undefined || saved.nativeFileKeyWitness !== undefined
       ? captureOpenCodeProbeAccount(profile, saved, current, saved, undefined, prepared.fileKey, prepared.account) : undefined;
     if (saved.nativeFileKeyWitness !== undefined && !account) held();
     return { target: management.readinessTarget(profile, saved),

@@ -59,7 +59,8 @@ for (const lifecycle of ['active', 'trashed'] as const) {
       assert.ok(member.delivery);
       assert.equal(Object.hasOwn(member, 'launchPolicy'), false);
       const delivery = structuredClone(member.delivery);
-      const opened: Array<ReturnType<typeof open>> = [];
+      const opened: { host: ReturnType<typeof createTeamHost>; input: PassThrough;
+        output: PassThrough; lines: ReturnType<typeof createInterface> }[] = [];
       let providerCalls = 0, sequence = 0;
       function open() {
         const input = new PassThrough(), output = new PassThrough();
@@ -118,7 +119,9 @@ for (const lifecycle of ['active', 'trashed'] as const) {
       }
       const before = await first.call('team.lifecycle.read', {});
       assert.equal(before.cleanupPending, false);
-      assert.equal(before.deleted, lifecycle === 'trashed');
+      if (lifecycle === 'trashed')
+        assert.ok(typeof before.deletedAt === 'string' && before.deletedAt.length > 0);
+      else assert.equal(before.deletedAt, null);
       const ownerBefore = record(store.read('state.json'));
       assert.equal((await first.host.dispose()).cleanup, 'completed');
 

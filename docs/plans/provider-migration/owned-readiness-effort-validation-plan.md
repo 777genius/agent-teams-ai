@@ -196,3 +196,49 @@ Remote `b02d076fc34b29a82a89fcfe62e94ee0475e7e3d` is a direct child of `5c08d764
 R1, independent R2 and root approve keeping the published snapshot module and its tests byte-for-byte, replacing the overlapping local snapshot publisher with that settlement observation. It preserves first failed stage, pre-cleanup flags, success/request counts and observer-failure isolation; the earlier local finer checkpoint labels are no longer claimed. Retain only the complementary first initiating stop branch in two existing production files, the existing passive sink and two test files. Deliver the `owner-stop-initiated` process event through isolated raw listeners after the original stop synchronously seals readiness, returning its exact Promise. Its explicitly monotonic Host timestamp shares the snapshot observation clock and is never subtracted from wall-clock deadlines. Preserve every published reservation and test; reserve one additional stop slot by lowering ordinary row allowances within the same 257-row/64-KiB/512-byte caps. Positive stop assertions run outside callbacks; cover throwing, rejecting and thenable observers and original once/receiver semantics. Expected production net addition is about 31 lines, existing files remain below 800 lines, complexity 3/10 and reliability target 9/10 after the complete diagnostic cohort and strict/build gates. No new files, public SPI, authority behavior, deadline or request-limit change.
 
 The reconciled diagnostic cohort now passes: 185 cases, three existing Windows-only skips, no failures, 13.454 seconds. The two changed diagnostic modules and all their imports passed the original strict Host compiler options in 2.162 seconds; the temporary verification config was archived and removed. This is scoped qualification. The last complete Host/ledger build passed before b02 in 17.724 seconds with the documented native TypeScript `--singleThreaded` scheduling flag. That earlier execution also passed the full native Create/Restart/replay case and all 14 historical continuation cases, while the broader Runtime file terminated before completion. All 49 existing credential/account/KDF contract cases passed on unchanged source. The reconciled full Host build and full test typing remain unqualified after process kills without TypeScript diagnostics; saved/scheduled fixture children explicitly reported SIGKILL. No failed or interrupted suite is counted as a full pass, and current Desktop/native/HTTP/Owner acceptance remains separate. Current source-size and applied independent reviews pass.
+
+## 29 November: current CI fixture typing completion
+
+Current-source CI at `578d0a03` identified seven Host test diagnostics in three existing files and root test fixtures using superseded Skills/Extension and OpenCode credential signatures. Jobs `141211006889` and `141211006891` fail at type checking, before their runtime suites. Expected behavior is that the original fixtures compile against the current public contracts and keep exercising their original positive and refusal cases. The bounded correction covers those three Host and four root test files: use the existing custom-event inspection API, preserve the row index signature through assertion narrowing, explicitly describe the existing bootstrap result, and prepare the actual required identity/credential values in root fixtures. Preserve runtime assertions, cleanup, original deadlines and nominal/KDF guards; do not use casts, suppressions or substitute contracts. Review both patches independently, then run the full original Host/root type projects and affected original suites with the pinned Node 24 toolchain. Native/vendor helpers remain CI-only. Publish one coherent correction after the currently running OpenCode Windows ARM64 gate supplies its evidence. The current owned-native ARM64 cold-rebind scenario already passed on `578d0a03`; it requires no further production correction.
+
+The same source also passed Notification Channels Electron and standalone scenarios, then failed its final Prettier check (job `141211007019`). Apply only the emitted line-wrapping diff to `CapturedRuntimeSources.ts` and `CapturedWindowsRuntimeSources.ts`, retaining all tokens and guards; verify the formatter output matches the CI patch and the source-size ratchet. This is a required migration-file formatting correction, with no runtime behavior change.
+
+Concurrent commit `3b6e5aaf` publishes the nine fixture/formatting corrections. Preserve its genuine prepared-management targets and original-session client, reviewing the complete fixtures against the independently prepared local versions. The full bootstrap fixture exposed two runtime assertion failures: public `lifecycle.read` returns `deletedAt: string | null`, whereas the fixture tested the internal-only `deleted` field. R1 and independent R2 approve replacing only that assertion: active must return exact null and trashed a nonempty string. Preserve the subsequent exact cold-read equality, revision, cleanup, profile, member/grant and zero-provider-call assertions and the original 10-second deadline. Re-run the complete bootstrap fixture on the integrated source; this correction does not change production behavior.
+
+The integrated bootstrap fixture now passes all five original cases. The published Skills and NativeExtension fixtures pass all 31 original cases, while the V2 diagnostics suite cannot load: its new bare provider-package import is unavailable from the root package. R1 and independent R2 approve changing only that import to the exact installed Host dependency path already used by adjacent original V2 fixtures; the package export maps to the same `dist/opencode.js` and declaration file. Keep the real owner client, prepared proof, controlled transport spies, complete restore envelope, all assertions and deadlines. No dependency, configuration or production change is required; re-run the whole V2 diagnostics file after this one-line repair.
+
+The repaired V2 diagnostics file passes all 12 original cases in 11.169 seconds, including each case's three observer variants. The integrated full Host test type project terminated with SIGKILL after 26.574 seconds without compiler diagnostics; the shared system OOM counter increased from 358 to 360. This attempt is not a typecheck PASS. The same full project passed on the earlier equivalent local fixture types, and the complete canonical Host/ledger build and actual HTTP/Owner WorkSync, group-chat and cross-team cohort passed before this test-only integration. Keep full current-source typing and native/Desktop/security/review as outstanding gates. The Windows x64 native V2 read-cut deadline failure remains under source/receipt investigation; these fixture corrections do not claim to fix that runtime failure.
+
+## PR #1315 integration acceptance boundary — 29 November 2026
+
+The current PR #1315 union retains the original 1000 ms mixed-member budget and
+its exact deadline assertion. Each selected authority/source fault is exercised
+on its own original controlled Runtime fixture. After restoration, that same
+allocation callback still refuses. The original pending Open promise is awaited;
+the controlled provider opens once, its original session closes once, and the
+actual record is sealed, closed and custody-released. The measured post-restoration
+refusal retains one Runtime currentness read and no provider observation pair.
+The inherited 15-second positive and sentinel/zero-Open unknown-custody results
+above describe their historical source and scope; they do not qualify this
+union's original one-second and actual-session cleanup acceptance conditions.
+
+The historical absent-key fixture retains its existing structural seeder through
+real `ModelProbeOwner` and `FileManagementCommandStore` instances. Its controlled
+TEST mechanism produces the actual completed, successful, resource-released
+record before the nominal readonly retained reference is captured. The original
+seed-run count, historical field absence, journal identity, authority checks and
+cutoffs remain required. This is preparation of the authored historical fixture;
+it is not evidence of a native provider/model execution or a new allocation grant.
+
+All qualification of the newly reconciled union remains pending. Static reviews,
+exact postimage comparisons and the production-size census do not replace its
+canonical build, complete strict types, original complete test suites or required
+native/Desktop acceptance. Earlier failed and incomplete runs retain their exact
+source attribution and results; no new execution PASS is recorded by this addendum.
+
+`opencode-retained-account.test.ts` also seeds only the authored historical
+`{ encoded, scopeDigest }` record data and retains the fresh accepted file's
+required `accepted.encoded` refusal. The nominal retained proof is obtained only
+by `original.prepare()` after the actual successful, completed, resource-released
+original record exists; the structural seeder is neither a retained capability
+nor an allocation grant.

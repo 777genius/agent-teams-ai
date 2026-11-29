@@ -66,7 +66,8 @@ function fixture(t: TestContext) {
     closes = 0,
     evidenceReads = 0,
     refuseRead = false,
-    aborts = 0;
+    aborts = 0,
+    failWriteAfterCommit = false;
   let retirementWriteFault: 'before' | 'after' | undefined;
   const store: ManagementCommandStore = {
     read: (commandId) => {
@@ -85,6 +86,7 @@ function fixture(t: TestContext) {
         throw new Error('TEST retirement write published before failure');
       }
       base.write(record);
+      if (failWriteAfterCommit) throw new Error('TEST original write acknowledgement unavailable');
     },
   };
   const fence = new ManagementResourceFence(store.list());
@@ -160,9 +162,15 @@ function fixture(t: TestContext) {
     setRetirementWriteFault: (value: 'before' | 'after') => {
       retirementWriteFault = value;
     },
+    setWriteFailure: (value: boolean) => { failWriteAfterCommit = value; },
     aborts: () => aborts,
     counts: () => ({ ownWrites, runs, closes, evidenceReads }),
   };
+}
+
+function captureRead(owner: ModelProbeOwner) {
+  const read = () => owner.readPreparationContextual(input.commandId, input.context);
+  return owner.captureReadCurrent(read(), read);
 }
 
 const changes: readonly {
@@ -186,7 +194,8 @@ for (const boundary of ['native result', 'native close'] as const) {
     test(`model probe retains ${change.name} after awaited ${boundary} and holds original custody`, async (t) => {
       const f = fixture(t);
       f.owner.startNativeReadiness(input, () => true);
-      const original = f.read();
+      const original = f.read(), current = captureRead(f.owner);
+      assert.equal(current(), true);
       assert.equal(f.counts().runs, 1);
       if (boundary === 'native close') {
         f.result.resolve(true);
@@ -202,23 +211,16 @@ for (const boundary of ['native result', 'native close'] as const) {
         f.base.write(replacement);
       } else unlinkSync(f.file());
       const retained = f.bytes();
+      assert.equal(current(), false);
       if (boundary === 'native result') {
         f.result.resolve(true);
         await f.closeStarted.promise;
       }
       f.closed.resolve(true);
-      const failure = await f.owner.close().then(
-        () => undefined,
-        (error: unknown) => error
-      );
-      assert.deepEqual(
-        f.bytes(),
-        retained,
-        'late completion must neither overwrite a replacement nor recreate a missing receipt'
-      );
-      assert.ok(
-        failure && typeof failure === 'object' && 'code' in failure && failure.code === 'held'
-      );
+      const failure = await f.owner.close().then(() => undefined, (error: unknown) => error);
+      assert.equal(current(), false);
+      assert.deepEqual(f.bytes(), retained, 'late completion must neither overwrite a replacement nor recreate a missing receipt');
+      assert.ok(failure && typeof failure === 'object' && 'code' in failure && failure.code === 'held');
       assert.equal(f.counts().ownWrites, 1, 'only the original running claim is published');
       assert.equal(f.counts().runs, 1);
       assert.equal(f.counts().closes, 1, 'the original native owner is still closed once');
@@ -232,13 +234,18 @@ for (const cause of ['replacement', 'read failure'] as const) {
   test(`model probe keeps observed original ${cause} uncertainty when the original reappears during cleanup`, async (t) => {
     const f = fixture(t);
     f.owner.startNativeReadiness(input, () => true);
-    const original = f.read();
+    const original = f.read(), current = captureRead(f.owner);
+    const delayedCurrent = captureRead(f.owner);
+    assert.equal(current(), true);
     if (cause === 'replacement') f.base.write({ ...original, context: 'e'.repeat(64) });
     else f.setReadRefusal(true);
     f.result.resolve(true);
     await f.closeStarted.promise;
+    assert.equal(current(), false);
     if (cause === 'replacement') f.base.write(original);
     else f.setReadRefusal(false);
+    assert.equal(current(), false, 'restoring the original cannot revive this read');
+    assert.equal(delayedCurrent(), false, 'the live writer already observed original loss before this first read');
     const retained = f.bytes();
     f.closed.resolve(true);
     const failure = await f.owner.close().then(
@@ -257,13 +264,21 @@ for (const cause of ['replacement', 'read failure'] as const) {
 test('unchanged model probe still publishes confirmed evidence after the original native close', async (t) => {
   const f = fixture(t);
   f.owner.startNativeReadiness(input, () => true);
-  const original = f.read();
+  const original = f.read(), current = captureRead(f.owner);
+  assert.equal(current(), true);
   f.result.resolve(true);
   await f.closeStarted.promise;
   assert.deepEqual(f.read(), original, 'running original remains durable until physical close');
+  assert.equal(current(), true);
   f.closed.resolve(true);
-  await f.owner.close();
+  await f.owner.awaitPrepared(input.commandId, input.context);
   const completed = f.read();
+  assert.equal(current(), true, 'this same live writer acknowledged the complete row');
+  assert.equal(current(), true, 'repeated observation creates no work');
+  const retained = f.bytes();
+  await f.owner.close();
+  assert.equal(current(), false, 'sealing the original owner retires its read');
+  assert.deepEqual(f.bytes(), retained);
   assert.equal(completed.phase, 'completed');
   assert.equal(completed.ok, true);
   assert.equal(completed.resourceHeld, false);
@@ -278,12 +293,15 @@ test('unchanged model probe still publishes confirmed evidence after the origina
 test('original owner cancellation may retire its own receipt while native completion is pending', async (t) => {
   const f = fixture(t);
   f.owner.startNativeReadiness(input, () => true);
+  const current = captureRead(f.owner);
+  assert.equal(current(), true);
   const cancellation = f.owner.cancelRetained(input.commandId, input.context);
   await f.closeStarted.promise;
   assert.equal(f.read().readinessRetired, true);
-  f.result.resolve(true);
-  f.closed.resolve(true);
+  assert.equal(current(), false);
+  f.result.resolve(true); f.closed.resolve(true);
   await cancellation;
+  assert.equal(current(), false);
   await f.owner.close();
   const saved = f.read();
   assert.equal(saved.phase, 'cancelled');
@@ -558,3 +576,91 @@ for (const clean of [true, false]) {
     );
   });
 }
+
+test('a read cannot adopt later admission or a mismatched initial live original', async (t) => {
+  const f = fixture(t), absent = captureRead(f.owner);
+  assert.equal(absent(), true);
+  f.owner.startNativeReadiness(input, () => true);
+  const original = f.read(), retained = f.bytes();
+  assert.equal(absent(), false, 'an absent original cannot acquire a later live writer');
+  const mismatched = f.owner.captureReadCurrent({ ...original, expiresAt: original.expiresAt + 1_000 },
+    () => f.owner.readPreparationContextual(input.commandId, input.context));
+  assert.equal(mismatched(), false, 'initial full equality is required even when the journal is unchanged');
+  assert.equal(captureRead(f.owner)(), true);
+  assert.deepEqual(f.bytes(), retained);
+  assert.deepEqual(f.counts(), { ownWrites: 1, runs: 1, closes: 0, evidenceReads: 0 });
+});
+
+test('cold completed reads retain all protected and account metadata and cannot recover observed loss', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true);
+  f.result.resolve(true);
+  await f.closeStarted.promise;
+  f.closed.resolve(true);
+  await f.owner.awaitPrepared(input.commandId, input.context);
+  await f.owner.close();
+  const original = f.read();
+  assert.ok(original.readiness);
+  const cold = new ModelProbeOwner({
+    store: f.base, fence: new ManagementResourceFence(f.base.list()), assertWriter: () => {},
+    select: () => ({ ...target }), prepare: () => assert.fail('Cold read cannot prepare a native probe'),
+  });
+  t.after(() => cold.close());
+  const replacements: StoredModelProbe[] = [
+    { ...original, preparationContext: input.context },
+    { ...original, selectionFingerprintKdf: { version: 1, salt: '8'.repeat(32) } },
+    { ...original, readiness: { ...original.readiness,
+      evidence: { ...original.readiness.evidence, accountDigest: '9'.repeat(64) } } },
+  ];
+  for (const replacement of replacements) {
+    const current = captureRead(cold);
+    assert.equal(current(), true);
+    f.base.write(replacement);
+    const retained = f.bytes();
+    assert.equal(current(), false);
+    assert.deepEqual(f.bytes(), retained, 'a rejected read cannot repair the changed original');
+    f.base.write(original);
+    assert.equal(current(), false, 'restoration cannot revive the old read');
+    assert.equal(captureRead(cold)(), true, 'an independent read sees the restored exact original');
+  }
+  assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 1 });
+});
+
+test('an acknowledged held cleanup is readable without becoming successful readiness', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true);
+  const current = captureRead(f.owner);
+  f.result.resolve(true);
+  await f.closeStarted.promise;
+  f.closed.resolve(false);
+  await f.owner.awaitPrepared(input.commandId, input.context);
+  assert.equal(current(), true, 'only the actual acknowledged row is observed');
+  assert.equal(f.read().phase, 'held');
+  assert.equal(f.read().resourceHeld, true);
+  assert.equal(f.read().readiness, undefined);
+  assert.equal(f.owner.readCurrent({ commandId: input.commandId, profileId: input.profileId, configRevision: input.configRevision })?.ok, false);
+  assert.throws(() => f.fence.reserve(target.resourceId, 'TEST-next-probe'), { code: 'held' });
+  await assert.rejects(f.owner.close(), { code: 'held' });
+  assert.equal(current(), false);
+  assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 1 });
+});
+
+test('a completed row with lost write acknowledgement cannot qualify the captured read', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true);
+  const current = captureRead(f.owner);
+  f.result.resolve(true);
+  await f.closeStarted.promise;
+  f.setWriteFailure(true);
+  f.closed.resolve(true);
+  await f.owner.awaitPrepared(input.commandId, input.context);
+  assert.equal(f.read().phase, 'completed', 'publication preceded the injected acknowledgement failure');
+  const retained = f.bytes();
+  assert.equal(current(), false, 'the captured writer never acknowledged this completed row');
+  f.setWriteFailure(false);
+  assert.equal(current(), false, 'restored storage availability cannot revive uncertainty');
+  assert.deepEqual(f.bytes(), retained);
+  assert.throws(() => f.fence.reserve(target.resourceId, 'TEST-next-probe'), { code: 'held' });
+  await assert.rejects(f.owner.close(), { code: 'held' });
+  assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 1 });
+});

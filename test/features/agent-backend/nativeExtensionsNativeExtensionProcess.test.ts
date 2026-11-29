@@ -1,27 +1,36 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { ProviderManagementCoordinator } from '../../../packages/legacy-agent-host/src/composition/ProviderManagementCoordinator';
 import { NativeExtensionProcess } from '../../../packages/legacy-agent-host/src/extensions/NativeExtensionProcess';
+
 import type { CapturedProcessPort } from '../../../packages/legacy-agent-host/src/adapters/providers/CapturedProcess';
 import type { ClaudeManagementProfile } from '../../../packages/legacy-agent-host/src/management/profile';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
 const cleanup: string[] = [];
-afterEach(() => {
-  for (const root of cleanup.splice(0)) rmSync(root, { recursive: true, force: true });
+const closeOwners: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  try {
+    const settled = await Promise.allSettled(closeOwners.splice(0).map(async (close) => close()));
+    for (const result of settled) if (result.status === 'rejected') throw result.reason;
+  } finally {
+    for (const root of cleanup.splice(0)) rmSync(root, { recursive: true, force: true });
+  }
 });
-function fixture() {
+async function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-extensions-')));
   cleanup.push(root);
   const home = join(root, 'home'),
     config = join(root, 'config'),
-    project = join(root, 'project');
-  for (const path of [home, config, project]) mkdirSync(path);
+    project = join(root, 'project'),
+    storage = join(root, 'store');
+  for (const path of [home, config, project, storage]) mkdirSync(path);
   const profile: ClaudeManagementProfile = {
     provider: 'claude',
     profileId: 'TEST-profile',
@@ -35,6 +44,12 @@ function fixture() {
     timeoutMs: 1000,
   };
   let current = true;
+  const assertCurrent = () => {
+    if (!current) throw new Error('TEST owner revoked');
+  };
+  const management = new ProviderManagementCoordinator([profile], assertCurrent, storage);
+  closeOwners.push(() => management.close());
+  const prepared = await management.prepareProfileTarget(profile, assertCurrent);
   const child = Object.assign(new EventEmitter(), {
     stdin: new PassThrough(),
     stdout: new PassThrough(),
@@ -48,10 +63,13 @@ function fixture() {
     profile,
     { panel: 'mcp', scope: 'global' },
     () => {
-      if (!current) throw new Error('TEST owner revoked');
+      assertCurrent();
+      prepared.assertMatches(profile);
     },
+    prepared.target,
     () => port
   );
+  closeOwners.push(() => process.close());
   return {
     profile,
     config,
@@ -68,7 +86,7 @@ function fixture() {
 }
 const input = { action: 'mcp.uninstall', serverName: 'TEST-original', scope: 'global' };
 it('uses only the exact captured executable, cwd and finite native scope once and confirms physical release', async () => {
-  const f = fixture();
+  const f = await fixture();
   const pending = f.process.run(f.process.targetId, input);
   expect(f.launch).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -85,7 +103,7 @@ it('uses only the exact captured executable, cwd and finite native scope once an
   expect(f.launch).toHaveBeenCalledTimes(1);
 });
 it('rejects substituted scope or target before allocation', async () => {
-  const f = fixture();
+  const f = await fixture();
   await expect(f.process.run(f.process.targetId, { ...input, scope: 'user' })).rejects.toThrow();
   await expect(f.process.run('b'.repeat(64), input)).rejects.toThrow();
   expect(f.launch).not.toHaveBeenCalled();
@@ -94,7 +112,7 @@ it('rejects substituted scope or target before allocation', async () => {
 it.each(['owner', 'inode'] as const)(
   'a changed %s cannot allocate or switch to an ambient native process',
   async (kind) => {
-    const f = fixture();
+    const f = await fixture();
     if (kind === 'owner') f.revoke();
     else {
       renameSync(f.config, `${f.config}-old`);
@@ -106,7 +124,7 @@ it.each(['owner', 'inode'] as const)(
   }
 );
 it('late success after revocation is not success and uncertain physical custody stays unqualified', async () => {
-  const f = fixture();
+  const f = await fixture();
   f.close.mockResolvedValue(false);
   const pending = f.process.run(f.process.targetId, input);
   f.revoke();
@@ -117,14 +135,14 @@ it('late success after revocation is not success and uncertain physical custody 
 });
 
 it('reports a verified nonzero native exit separately from UNKNOWN after physical release', async () => {
-  const f = fixture();
+  const f = await fixture();
   const pending = f.process.run(f.process.targetId, input);
   f.child.emit('close', 1);
   expect(await pending).toEqual({ ok: false, settled: true, completed: true });
 });
 
 it('uses the same captured process for bounded native diagnostics without accepting another command', async () => {
-  const f = fixture();
+  const f = await fixture();
   const pending = f.process.diagnose(f.process.targetId);
   expect(f.launch).toHaveBeenCalledWith(
     expect.objectContaining({

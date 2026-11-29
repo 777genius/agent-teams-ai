@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -21,8 +21,11 @@ import { configureCapturedExtensionCommandRunner } from '../../../src/main/servi
 import { CapturedNativeExtensions } from '../../../src/main/services/extensions/runtime/CapturedNativeExtensions';
 import { PluginInstallService } from '../../../src/main/services/extensions/install/PluginInstallService';
 import { NativeExtensionCoordinator } from '../../../packages/legacy-agent-host/src/extensions/NativeExtensionCoordinator';
+import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/src/adapters/profile/FileHostFingerprintIdentity';
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/src/adapters/providers/FileManagementCommandStore';
+import { managementDigest } from '../../../packages/legacy-agent-host/src/management/identity';
 import { ManagementResourceFence } from '../../../packages/legacy-agent-host/src/management/ManagementResourceFence';
+import { PreparedManagementTarget } from '../../../packages/legacy-agent-host/src/management/PreparedManagementTarget';
 import type { CapturedProviderManagement } from '../../../src/features/agent-backend/main/infrastructure/CapturedProviderManagement';
 import type { ClaudeManagementProfile } from '../../../packages/legacy-agent-host/src/management/profile';
 import type { PluginCatalogService } from '../../../src/main/services/extensions/catalog/PluginCatalogService';
@@ -34,7 +37,7 @@ afterEach(() => {
   for (const core of cores.splice(0)) core.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function fixture() {
+async function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-captured-extension-main-')));
   roots.push(root);
   const home = join(root, 'home'),
@@ -42,6 +45,9 @@ function fixture() {
     project = join(root, 'project');
   for (const path of [home, config, project]) mkdirSync(path);
   let current = true;
+  const assertOwner = () => {
+    if (!current) throw new Error('TEST revoked');
+  };
   const profile: ClaudeManagementProfile = {
     provider: 'claude',
     profileId: 'TEST-profile',
@@ -54,6 +60,31 @@ function fixture() {
     executable: { path: '/TEST/never-executed', sha256: 'a'.repeat(64) },
     timeoutMs: 1000,
   };
+  const identity = new FileHostFingerprintIdentity(
+    root,
+    { ownerId: 'TEST-owner', profileId: 'TEST-captured-extension-host' },
+    assertOwner
+  ).createInitial(assertOwner);
+  const directories = [home, config, project].map((path) => {
+    const { dev, ino } = lstatSync(path);
+    return { path, dev, ino };
+  });
+  const preparedTarget = await PreparedManagementTarget.create(
+    profile,
+    {
+      resourceId: managementDigest({
+        kind: 'TEST-native-extension-resource',
+        accountBinding: profile.accountBinding,
+        config,
+      }),
+      directories,
+    },
+    identity.value.fingerprintKdf,
+    () => {
+      assertOwner();
+      identity.assertCurrent();
+    }
+  );
   const store = new FileManagementCommandStore(root),
     commands: unknown[] = [];
   const run = vi.fn(
@@ -68,15 +99,13 @@ function fixture() {
   const coordinator = new NativeExtensionCoordinator([profile], {
     store,
     fence: new ManagementResourceFence(store.list()),
-    assertCurrent: () => {
-      if (!current) throw new Error('TEST revoked');
+    assertCurrent: assertOwner,
+    managementTarget: (profileId, configRevision) => {
+      if (profileId !== profile.profileId || configRevision !== profile.configRevision)
+        throw new Error('TEST original profile required');
+      preparedTarget.assertMatches(profile);
+      return preparedTarget.target;
     },
-    managementTarget: () => ({
-      profileId: profile.profileId,
-      configRevision: profile.configRevision,
-      selectionDigest: 'b'.repeat(64),
-      resourceId: 'c'.repeat(64),
-    }),
     createProcess: () => ({ run, close: async () => true }),
   });
   const makeCore = () => {
@@ -159,7 +188,7 @@ function fixture() {
 }
 
 it('preserves original catalog resolution through the existing installer and uses only its captured native target', async () => {
-  const f = fixture();
+  const f = await fixture();
   configureDesktopBackendPersistence(
     {
       configureSelectedHostBackup: vi.fn(),
@@ -194,7 +223,7 @@ it('preserves original catalog resolution through the existing installer and use
 });
 
 it('revocation during catalog resolution cannot dispatch a native command or select a replacement account', async () => {
-  const f = fixture();
+  const f = await fixture();
   const native = await CapturedNativeExtensions.capture(
     f.owner,
     {
@@ -227,7 +256,7 @@ it('revocation during catalog resolution cannot dispatch a native command or sel
 });
 
 it('cold unresolved native intent remains the original read-only held command and cannot dispatch a new replacement', async () => {
-  const f = fixture();
+  const f = await fixture();
   const native = await CapturedNativeExtensions.capture(
     f.owner,
     { panel: 'mcp', scope: 'global' },
@@ -263,7 +292,7 @@ it.each([
 ])(
   'lost $phase Host ACK reconciles the original durable intent without repeating effects',
   async ({ ok, phase, expected }) => {
-    const f = fixture();
+    const f = await fixture();
     f.run.mockResolvedValue({ ok, settled: true, completed: true });
     const originalRequest = f.owner.request.bind(f.owner);
     let lose = true;
@@ -335,7 +364,7 @@ it.each([
 );
 
 it('missing original lookup remains unknown across SQLite reopen and never dispatches a replacement', async () => {
-  const f = fixture();
+  const f = await fixture();
   const request = f.owner.request.bind(f.owner);
   const owner = {
     ...f.owner,
@@ -379,7 +408,7 @@ it('missing original lookup remains unknown across SQLite reopen and never dispa
 });
 
 it('known terminal observations allow a legitimate install uninstall reinstall lifecycle', async () => {
-  const f = fixture();
+  const f = await fixture();
   const selection = { panel: 'plugins' as const, scope: 'user' as const };
   for (const action of ['plugin.install', 'plugin.uninstall', 'plugin.install'] as const) {
     const native = await CapturedNativeExtensions.capture(f.owner, selection, f.reopenRunner());
@@ -400,7 +429,7 @@ it('known terminal observations allow a legitimate install uninstall reinstall l
 });
 
 it('selected native mutations refuse unavailable durable storage before any Host mutation', async () => {
-  const f = fixture();
+  const f = await fixture();
   const native = await CapturedNativeExtensions.capture(
     f.owner,
     { panel: 'plugins', scope: 'user' },
@@ -420,7 +449,7 @@ it('selected native mutations refuse unavailable durable storage before any Host
 });
 
 it('a crash before Main completion commit reconciles a started original without callback retry', async () => {
-  const f = fixture();
+  const f = await fixture();
   const selection = { panel: 'plugins' as const, scope: 'user' as const };
   const command = {
     action: 'plugin.install' as const,
@@ -455,7 +484,7 @@ it('a crash before Main completion commit reconciles a started original without 
 });
 
 it('concurrent different UI intents cannot outrun a lost ACK and create another durable command', async () => {
-  const f = fixture();
+  const f = await fixture();
   const request = f.owner.request.bind(f.owner);
   const lossy = {
     ...f.owner,

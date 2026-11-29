@@ -1,18 +1,22 @@
 import { channel } from 'node:diagnostics_channel';
 import { z } from 'zod';
-import { modelSelectionSchema } from '../modelSelection.js';
 
 import {
   assertManagementTarget,
   ManagementCommandError,
   ModelReadinessPreparationRequired,
+  modelProbeIdentitySchema as identity,
+  modelProbeCoordinationIdentitySchema as coordinationIdentity,
+  modelProbeInputSchema as startSchema,
+  projectModelProbeSnapshot,
   nativeLocalReadinessEvidenceSchema,
   modelReadinessProbeScopeSchema,
   modelReadinessReferenceSchema,
 } from './commandRecords.js';
 export { ModelReadinessPreparationRequired } from './commandRecords.js';
+export { modelProbeInputSchema } from './commandRecords.js';
+export type { ModelProbeInput } from './commandRecords.js';
 import { managementDigest, managementValuesEqual } from './identity.js';
-import { modelProbeLimitsSchema } from './modelLimits.js';
 import { AcceptedOpenCodeV2FileKey, openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 
 import type {
@@ -25,36 +29,16 @@ import type {
   StoredManagementCommand,
   ModelReadinessProbeScope,
   ModelReadinessReference,
+  ModelProbeInput,
 } from './commandRecords.js';
 import type { ProviderModelProbeSnapshot } from './contracts.js';
 import type { ManagementResourceFence } from './ManagementResourceFence.js';
 
 const refusalChannel = channel('agent-teams.legacy-host.first-refusal');
-const id = z.string().min(1).max(256);
-const identity = z.object({ commandId: id, profileId: id, configRevision: id }).strict();
-const startSchema = identity
-  .extend({
-    providerId: id,
-    modelId: modelSelectionSchema,
-    limits: modelProbeLimitsSchema.optional(),
-    effort: z
-      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-      .optional(),
-    modelContext: z.enum(['model-default', 'one-million']).optional(),
-    context: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-  })
-  .strict();
-export type ModelProbeInput = z.infer<typeof startSchema>;
-export const modelProbeInputSchema = startSchema;
+const id = identity.shape.commandId;
 export const nativeCoordinationPurpose = 'native-local-coordination-v1' as const;
 export const nativeLocalReadinessPurpose = 'native-local-readiness-v1' as const;
 export type NativeModelProbePurpose = typeof nativeCoordinationPurpose | typeof nativeLocalReadinessPurpose;
-const coordinationIdentity = identity.extend({
-  context: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
 export interface NativeModelProbe {
   timeoutMs: number;
   run(signal: AbortSignal, originalDeadline?: number): Promise<boolean>;
@@ -579,6 +563,26 @@ export class ModelProbeOwner {
     return this.snapshot(saved);
   }
 
+  /** A read follows only its captured live writer's full acknowledged row. */
+  captureReadCurrent(original: Readonly<StoredModelProbe> | null,
+    readOriginal: () => Readonly<StoredModelProbe> | null
+  ): () => boolean {
+    const entry = original ? this.active.get(original.commandId) : undefined;
+    let lost = !!entry && !managementValuesEqual(entry.saved, original);
+    return () => {
+      if (lost) return false;
+      try {
+        this.assertAdmission();
+        const current = readOriginal();
+        this.assertAdmission();
+        lost = !!entry?.originalLost ||
+          (entry !== undefined && entry.saved.readinessRetired !== original?.readinessRetired) ||
+          !managementValuesEqual(current, entry?.saved ?? original);
+        return !lost;
+      } catch { lost = true; return false; }
+    };
+  }
+
   /** Private original selection only; this read grants no fresh target or native readiness. */
   readPreparationContextual(commandId: string, context: string,
     legacyIdentity?: (original: Readonly<StoredModelProbe>, readOriginal: () => unknown) =>
@@ -649,21 +653,7 @@ export class ModelProbeOwner {
 
   private snapshot(saved: StoredModelProbe): ProviderModelProbeSnapshot {
     const current = this.active.get(saved.commandId)?.saved ?? saved;
-    return {
-      commandId: current.commandId,
-      profileId: current.profileId,
-      configRevision: current.configRevision,
-      providerId: current.providerId,
-      modelId: current.modelId,
-      ...(current.effort === undefined ? {} : { effort: current.effort }),
-      ...(current.modelContext === undefined ? {} : { modelContext: current.modelContext }),
-      ...(current.context === undefined ? {} : { context: current.context }),
-      ...(current.limits ? { limits: current.limits } : {}),
-      phase:
-        current.phase === 'running' && !this.active.has(current.commandId) ? 'held' : current.phase,
-      ok: current.phase === 'completed' && current.ok && !current.readinessRetired,
-      expiresAt: current.expiresAt,
-    };
+    return projectModelProbeSnapshot(current, this.active.has(current.commandId));
   }
 
   private originCurrent(saved: StoredModelProbe): boolean {
