@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('fs', () => {
   const mockedFs = {
+    renameSync: vi.fn(),
     promises: {
       mkdir: vi.fn(),
       writeFile: vi.fn(),
@@ -41,6 +42,7 @@ const mockLstat = vi.mocked(fs.promises.lstat);
 const mockLink = vi.mocked(fs.promises.link);
 const mockReaddir = vi.mocked(fs.promises.readdir);
 const mockRename = vi.mocked(fs.promises.rename);
+const mockRenameSync = vi.mocked(fs.renameSync);
 const mockCopyFile = vi.mocked(fs.promises.copyFile);
 const mockUnlink = vi.mocked(fs.promises.unlink);
 
@@ -199,6 +201,49 @@ describe('atomicWriteAsync', () => {
     expect(beforeCommit).toHaveBeenCalledTimes(2);
     expect(mockRename).toHaveBeenCalledTimes(1);
     expect(mockUnlink).toHaveBeenCalledWith(getTmpPath());
+  });
+
+  it('does not publish when cancellation arrives during asynchronous preparation', async () => {
+    const abort = new AbortController();
+    const beforeCommit = vi.fn(async () => abort.abort());
+
+    await expect(
+      atomicWriteAsync(TARGET_PATH, CONTENT, { signal: abort.signal, beforeCommit })
+    ).rejects.toThrow('aborted');
+
+    expect(mockRenameSync).not.toHaveBeenCalled();
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(mockUnlink).toHaveBeenCalledWith(getTmpPath());
+  });
+
+  it('rechecks cancellation after a transient synchronous publish failure', async () => {
+    const abort = new AbortController();
+    mockRenameSync.mockImplementationOnce(() => {
+      abort.abort();
+      throw Object.assign(new Error('Transient EPERM'), { code: 'EPERM' });
+    });
+
+    await expect(atomicWriteAsync(TARGET_PATH, CONTENT, { signal: abort.signal })).rejects.toThrow(
+      'aborted'
+    );
+
+    expect(mockRenameSync).toHaveBeenCalledOnce();
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(mockUnlink).toHaveBeenCalledWith(getTmpPath());
+  });
+
+  it('fulfills a completed publication despite subsequent cancellation', async () => {
+    const abort = new AbortController();
+    mockRenameSync.mockImplementationOnce(() => queueMicrotask(() => abort.abort()));
+
+    await expect(
+      atomicWriteAsync(TARGET_PATH, CONTENT, { signal: abort.signal, durability: 'strict' })
+    ).resolves.toBeUndefined();
+
+    expect(abort.signal.aborted).toBe(true);
+    expect(mockRenameSync).toHaveBeenCalledWith(getTmpPath(), TARGET_PATH);
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(mockUnlink).not.toHaveBeenCalled();
   });
 
   it('syncs the parent directory only when requested', async () => {
