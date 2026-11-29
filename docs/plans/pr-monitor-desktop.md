@@ -75,9 +75,10 @@ a fixed github.com host.
 
 ## Backendless sign-in
 
-When CLI authentication is unavailable, a separately configured GitHub App can
-authorize Desktop through Device Flow. No callback server, custom backend or
-client secret is required. Main requests the code, bounds polling and handles
+When CLI authentication is unavailable, the existing Review Router GitHub App can
+authorize Desktop through Device Flow. Desktop talks directly to GitHub; no
+Review Router server, callback server, custom backend or client secret is required.
+Main requests the code, bounds polling and handles
 pending, slower polling, denial, expiration and cancellation. Only the public
 verification code, URL and expiry cross IPC. Device, access and refresh tokens
 stay in main. Every new/refreshed token is checked against GitHub user identity
@@ -87,12 +88,18 @@ private in main while a transient identity/storage failure is retried. Terminal
 refresh rejection retires the account and exposes the sign-in action again.
 
 The default registration is
-[Agent Teams Desktop PR Monitor](https://github.com/apps/agent-teams-desktop-pr-monitor),
-owned by `777genius`: App ID `5970965`, public Client ID `Iv23liJbw2OUhvsXiYjV`.
-It enables Device Flow and requests read permissions for Pull requests, Checks,
-Actions, Commit statuses and Metadata, with no webhook or callback server.
-Desktop selects this GitHub App without environment setup. Expiring user tokens
-and refresh are supported.
+[Review Router AI](https://github.com/apps/review-router-ai), owned by `777genius`:
+App ID `3599233`, public Client ID `Iv23li8WtgsgxmTgepcR`. Desktop reuses this
+owner-approved registration without environment setup or a separate Desktop App.
+The owner must enable Device Flow in its GitHub settings and verify live
+device-code initialization before releasing this fallback. Expiring user tokens
+and refresh are supported without a client secret.
+
+The existing Review Router App has broader repository and organization permissions,
+including writes. Its user token is limited by both the user's and the App's access;
+the monitor's read-only adapter does not narrow the token's granted permissions.
+The sign-in notice discloses the broader grant. An already authenticated GitHub CLI
+continues to work independently of App installation or Device Flow configuration.
 
 The disconnected desktop sign-in area offers **Choose repositories on GitHub**.
 It opens the App's installation page through the existing external-link action;
@@ -108,14 +115,16 @@ fixtures can still inject `configuration: null` to disable Device Flow explicitl
 
 Registration alone does not authorize a user or grant access to a repository.
 The App must be installed for the repositories to monitor, with any required
-organization approval, and the user must authorize it. No App private key,
-installation or user grant was created as part of this configuration change;
-production authorization and native end-to-end qualification remain separate.
+organization approval, and the user must authorize it. Existing installations can
+be reused; no new installation is needed for repositories already covered. Desktop
+uses no App private key or server credentials. Production authorization and native
+end-to-end qualification remain separate.
 
 An authorized OAuth App can instead use `AGENT_TEAMS_GITHUB_APP_KIND=oauth-app`.
 Its `repo` scope permits more than read-only access, which the login UI discloses.
-PR Monitor still issues only its restricted reads. Prefer the dedicated GitHub
-App's selected repository access and read permissions.
+PR Monitor still issues only its restricted reads. A host that needs a distinct
+permission boundary can supply its own approved read-only GitHub App registration;
+that is optional, not a prerequisite for using the shared module.
 
 The token vault reuses `ApiKeyService` through a dedicated main-only instance in
 `pr-monitor-credentials`, separate from the generic service whose lookup API is

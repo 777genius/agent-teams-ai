@@ -1,4 +1,7 @@
-import { isLocalHttpRead as isLocalNotificationChannelsRead, localHttpOrigin } from '@main/http/localAccess';
+import {
+  isLocalHttpRead as isLocalNotificationChannelsRead,
+  localHttpOrigin,
+} from '@main/http/localAccess';
 
 import { NOTIFICATION_CHANNELS_HTTP } from '../../../contracts';
 

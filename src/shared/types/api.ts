@@ -8,7 +8,11 @@ import type { PrMonitorApi } from '@features/pr-monitor/contracts';
  * Shared between preload and renderer processes.
  */
 import type { CliArgsValidationResult } from '../utils/cliArgsParser';
-import type { ClaudeRootFolderSelection, ClaudeRootInfo, WslClaudeRootCandidate } from './claudeRoot';
+import type {
+  ClaudeRootFolderSelection,
+  ClaudeRootInfo,
+  WslClaudeRootCandidate,
+} from './claudeRoot';
 import type { CliInstallerAPI, OpenCodeRuntimeAPI } from './cliInstaller';
 import type { TelemetryAPI, WindowsElevationStatus } from './desktopShell';
 import type { EditorAPI, EditorFileChangeEvent, ProjectAPI } from './editor';
@@ -172,7 +176,11 @@ import type {
   SessionsPaginationOptions,
   SubagentDetail,
 } from '@main/types';
-export type { ClaudeRootFolderSelection, ClaudeRootInfo, WslClaudeRootCandidate } from './claudeRoot';
+export type {
+  ClaudeRootFolderSelection,
+  ClaudeRootInfo,
+  WslClaudeRootCandidate,
+} from './claudeRoot';
 export type {
   SentryTelemetryContext,
   SentryTelemetryStatus,

@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { writeExecutableFixture } from './pr-monitor/executable-fixture.ts';
 import { type FixturePhase, parseFixtureState } from './pr-monitor/fixture-state.ts';
+import { assertNoAgentRuntimeLaunch } from './pr-monitor/runtime-audit.ts';
 
 interface Receipt {
   scope: string;
@@ -474,12 +475,7 @@ async function run() {
     .split('\n')
     .filter(Boolean)
     .map((line): unknown => JSON.parse(line));
-  assert(
-    invocations.every(
-      (args) => Array.isArray(args) && args.length === 1 && args[0] === '--version'
-    ),
-    'Agent runtime launched'
-  );
+  assertNoAgentRuntimeLaunch(invocations);
   assert.equal(rendererErrors.length, 0, JSON.stringify(rendererErrors));
   receipt.checks.push('Disconnect revokes access, no runtime launch, no renderer exception');
   receipt.passed = true;

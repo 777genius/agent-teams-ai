@@ -9,12 +9,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('native GitHub App registration selection', () => {
-  it('uses the registered Desktop GitHub App without environment setup', () => {
+  it('reuses the existing Review Router App and discloses its broader permissions', () => {
     expect(githubLoginConfiguration()).toMatchObject({
-      clientId: 'Iv23liJbw2OUhvsXiYjV',
+      clientId: 'Iv23li8WtgsgxmTgepcR',
       scope: '',
-      installationUrl: 'https://github.com/apps/agent-teams-desktop-pr-monitor/installations/new',
-      permissionNotice: expect.stringContaining('then sign in here'),
+      installationUrl: 'https://github.com/apps/review-router-ai/installations/new',
+      permissionNotice: expect.stringContaining('also has write permissions'),
     });
   });
 
