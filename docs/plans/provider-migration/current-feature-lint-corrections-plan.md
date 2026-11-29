@@ -59,3 +59,15 @@ Workflow 46161230111, job 141028777574 checked out source 567464. Both real Elec
 Incoming commit ed6af11110f95d448486934cf451e0f730b2ccd3 has exactly that one-file +4/-2 correction, parent 567464, blob 3896b88cf5edca3779e895993a35efd1955e107b. It matches the separately reviewed 7437-byte, 195-physical-line candidate with SHA256 776283ca7725c42f6759d6dd3ecc4ce84c1a0e8b2f3be72b459e496baa537dd5. All non-whitespace tokens and original command/refusal/lookup guards are preserved. Do not reapply it, add it to our remaining edit manifest, or make a competing Goal-only formatting commit; retain the normal parent/Goal integration. The old eight-path draft is superseded by this seven-path plan.
 
 This inherited source correction does not transfer historical E2E PASS to the new head or establish that its new full CI has passed. Keep normal resulting-source qualification; no manual rerun, cancellation, new formatting-only test, gate weakening, or hook bypass. Publish this reviewed docs-only plan through normal gates before implementing the remaining seven-file correction; run the existing scoped formatter, typed lint, necessary behavior-preservation cohorts, strict types, source-size guards and normal hooks, then review the final diff and publish against the fresh expected head.
+
+## Current integrated import-order amendment, 29 November 2026
+
+The historical scope above is preserved as historical evidence. A fresh fast-lint inspection after the normal Stage1 5c08d764aa4916fe66e66bcc9e3ecfa60d375aa0 integration reports exactly three remaining import-order errors on the current correction source. The other previously identified source corrections are already inherited. The current declaration of `projectBackendResult` still places the newly added group refusal contract after the policy import; the earlier historical statement that this file was corrected does not qualify its later changed imports.
+
+The remaining finite edit manifest is exactly these three existing files:
+
+1. `src/features/agent-backend/contracts/operations.ts`: move the external type-only `GroupSendRefusalCode` import into the existing sorted type-import group, before the relative imports.
+2. `src/features/agent-backend/main/adapters/output/projectBackendResult.ts`: place the group refusal contract import before the group policy import.
+3. `src/features/agent-backend/renderer/createHostGroupChatsApi.ts`: place the group refusal contract before the public-values import and preserve the normal group spacing.
+
+Root rechecked the actual complete import blocks and the current fast-lint diagnostics. Apply only those ordering/spacing changes after this amendment is published; retain all imported bindings and function bodies. Use the existing formatter and scoped fast lint, inspect the resulting token/import diff, and keep the normal source-size guard and commit hooks. No formatting-only test, rule/configuration change, dependency change, native run, timeout change, or duplicate OAuth correction is needed. Whole-project types, typed lint and integrated CI remain separate gates; this small correction makes no claim about their results.

@@ -767,6 +767,7 @@ export async function prepareDesktopBackendFixture(
     root,
     node,
     hostEntry,
+    ...(options.diagnosticHostEntry ? { hostBuildId: owner.buildId } : {}),
     ...(linuxChildExec ? { linuxChildExec } : {}),
     handleId,
     sentinelLog,

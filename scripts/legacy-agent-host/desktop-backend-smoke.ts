@@ -189,7 +189,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
     mode, emulatedOnly, emulatedManagementFixture, emulatedRuntimeFixture,
   });
   const oversizedCommentSeed = mode === 'task-board-cross-team-ui'
-    ? await prepareDesktopOversizedCommentUiFixture(fixture.root, fixture.uiSeed!)
+    ? await prepareDesktopOversizedCommentUiFixture(fixture, fixture.uiSeed!)
     : undefined;
   if (startupDiagnosticMode || mixedMode) Object.assign(fixture.appEnvironment, { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' });
   const activitySource = baseFixture.activitySource;
