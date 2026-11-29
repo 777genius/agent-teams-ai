@@ -1,7 +1,7 @@
 import {
   assertRuntimeSourceScopeAvailable,
-  resolveRuntimeRecipe,
   runtimeMemberProfileSchema,
+  runtimeRecipeBaseAssociation,
   runtimeSourceRecipeIdentity,
 } from '@agent-teams/legacy-agent-host/owned-process';
 
@@ -97,30 +97,22 @@ export function matchesWindowsSourceAssociation(
     try {
       assertRuntimeSourceScopeAvailable(context, record.grant, origin.scope, origin.projectPath);
       const providerId = original.provider === 'claude' ? 'anthropic' : original.provider;
-      const recipe = resolveRuntimeRecipe(
+      const recipe = runtimeRecipeBaseAssociation(
         context.runtime,
         origin.teamId,
         origin.memberId,
         providerId,
         true
       );
-      const exact = context.runtime?.members.some(
-        (member) =>
-          member.teamId === origin.teamId &&
-          member.memberId === origin.memberId &&
-          member.provider === original.provider
-      );
       if (
-        association.kind === 'member'
-          ? !exact ||
-            association.teamId !== origin.teamId ||
-            association.memberId !== origin.memberId
-          : exact
+        association.kind !== recipe.kind ||
+        (association.kind === 'member' &&
+          (association.teamId !== origin.teamId || association.memberId !== origin.memberId))
       )
         return false;
       if (
         association.recipeIdentity !== origin.recipeIdentity ||
-        runtimeSourceRecipeIdentity(recipe) !== origin.recipeIdentity
+        recipe.recipeIdentity !== origin.recipeIdentity
       )
         return false;
     } catch {

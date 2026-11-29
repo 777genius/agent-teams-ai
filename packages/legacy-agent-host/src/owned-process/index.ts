@@ -37,7 +37,10 @@ export { assertRuntimeSourceQualification } from '../composition/verifyRuntimeSo
 export { runtimeSourceProcessOriginSchema, runtimeSourceRecipeIdentity } from '../composition/runtimeSourceProcessOrigin.js';
 export type { RuntimeSourceProcessOrigin } from '../composition/runtimeSourceProcessOrigin.js';
 export { runtimeMemberProfileSchema } from '../composition/runtimeProfile.js';
-export { resolveRuntimeRecipe } from '../composition/runtimeRecipe.js';
+export {
+  resolveRuntimeRecipe,
+  runtimeRecipeBaseAssociation,
+} from '../composition/runtimeRecipe.js';
 export { codexTeamTokenEnvironment, buildCodexMemberEnvironment, readOpenCodeLaunchConfig, openCodeMemberPrompt,
   buildOpenCodeMemberConfiguration, buildOpenCodeMemberEnvironment,
   buildOpenCodeManagementEnvironment, buildOpenCodeCoordinationEnvironment,
