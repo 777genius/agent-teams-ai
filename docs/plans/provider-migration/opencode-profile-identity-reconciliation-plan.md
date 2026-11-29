@@ -2484,3 +2484,73 @@ Use existing store and OAuth APIs, not an invented marker-only decoder:
 
 Source anchors: FileProviderOAuthIntentStore c78d1128949cc23a24209197ceca82a5222c7149; CapturedProviderOAuth 735a58fb33108ab8f9d3e6d8526a8a89876ad6e0; CapturedProviderManagement f04c5643bebba3ffc1e5c2679fa178dc03dfecc1; DesktopBackendManagementTargets dd5d018042ead67eb9533e68db14d4e1c357e061; DesktopBackendFeature c4e0f12ed8e499165cc964d22f696445a4a2fcb6. The actual IPC closure was independently read as agentBackend.ts 40f90847ac4e9d87be63f4a6fc9401f8fca5c3d9; its shared Codex caller is preserved as specified above. The exact G3 target formulas remain that component's prerequisite; no whole-manifest or execution qualification is claimed.
 <!-- END EXACT C14 -->
+
+## Published implementation amendments R1
+
+These additive amendments follow the complete 9037 plan and two source reviews. The original component text and matrices above remain historical, exact review inputs. Actual implementation and execution are separate gates.
+
+<!-- BEGIN EXACT C-IMPL-01 sha256=d1a38d89a2398bcf3bff25d0341c1907d3b272039dfe1dd5dc7387b9a292a707 -->
+# C implementation amendment: explicit owned Runtime preparation handle — R1
+
+Status: finite implementation amendment against published C plan 9037da947c663b637464e61eb20b40cac68046c9 and immutable source 50ac6378eac8c82f3ef98b6879e9cd6b62642e7f. The source implementation of this amendment is not applied. Root must append/publish this amendment before its type hunk. Independent local-callback S1 work continues under the already published plan. No execution result is asserted.
+
+## Exact missing private type
+
+The published Cold §8 and selected launcher contract require RuntimeOpenPreparation's SAME pending value to retain the public result and actual confirmed/unconfirmed settlement separately. Current runtime/contracts.ts declares prepareOpen only as Promise<RuntimePreparedOpen> | undefined. An ordinary rejected Promise cannot express the still-running remote dependency. This is an actual missing producer/consumer type path, not a change to the approved settlement behavior.
+
+Add ONE existing production edit path to the integration ledger: packages/legacy-agent-host/src/runtime/contracts.ts. No production or test module is created. Add the following private Host interface beside RuntimePreparedOpen and extend only RuntimeOwnerOptions.driverFactory.prepareOpen's return union:
+
+```ts
+export interface RuntimeOpenPreparationHandle {
+  readonly result: Promise<RuntimePreparedOpen>;
+  readonly settlement: Promise<{ confirmed: true } | { confirmed: false }>;
+}
+
+prepareOpen?(
+  config: OpenConfig,
+  context: RuntimeOpenPreparationContext
+): Promise<RuntimePreparedOpen> | RuntimeOpenPreparationHandle | undefined;
+```
+
+The existing undefined branch preserves synchronous admission. The existing Promise branch denotes actual local callback/finalizer settlement and remains source compatible. The new handle comes only from the existing trusted private driver factory; it carries no runnable authority itself. Its result must still provide the actual RuntimePreparedOpen, whose assertCurrent is checked inside the original claim fence. HostCustodyPreparation<RuntimePreparedOpen> is structurally compatible; Runtime contracts need not import transport/native custody implementation or duplicate its owner.
+
+## Same-owner consumption and actual joins
+
+RuntimeOpenPreparation registers the same original pending entry before invoking prepareOpen, retains the returned handle before awaiting either promise, and observes both rejections immediately. A rejected/expired public result retires admission and may reject the public Runtime waiter promptly. It does not delete the pending entry, release the original member preparation interval, or resolve its actual settlement. A successful result cannot reach the synchronous claim until the handle's actual settlement is confirmed and the original/currentness guards pass again.
+
+A confirmed settlement permits the same-entry finalizer and ordinary release after local callback completion. A false settlement or rejected settlement means unconfirmed preparation debt: retain the SAME pending entry, return held from its drain, and refuse a competing replacement. Do not spin on a resolved false promise or manufacture resourceHeld/native allocation. Original physical cleanup still starts immediately. No renewed cutoff or retry is introduced.
+
+RuntimeOwner forwards the existing S1 seal/drain; RuntimeTeamCoordinator and HostScheduledRuns must propagate a rejected/unconfirmed preparation drain after starting their actual allocated cleanup. An allSettled aggregate may ensure other owners drain, but cannot convert that rejection into clean cleanup. TeamHost's shared native-custody drain independently retains the same remote qualifier dependency before any lease release, as the published launcher contract already requires.
+
+These actual producer/consumer paths are ALREADY edits in the 268-path ledger:
+
+- packages/legacy-agent-host/src/runtime/RuntimeOpenPreparation.ts — normalize the three return cases in the same pending owner; preserve 578 sole-waiter allocation provenance and zero-argument ordinary guards.
+- packages/legacy-agent-host/src/runtime/RuntimeOwner.ts — existing S1 forwarding only; no second pending map.
+- packages/legacy-agent-host/src/composition/createRuntimeMemberProviderFactory.ts — its actual prepareOpen wrapper returns the owned handle before the provider-specific early return; all supported providers retain the real selected proof and launcher dependency.
+- packages/legacy-agent-host/src/composition/prepareRuntimeOpenCodeMember.ts — existing selected source/account callback remains actual local work, joined by that wrapper; its OpenCode nominal is not fabricated for other providers.
+- packages/legacy-agent-host/src/composition/RuntimeTeamCoordinator.ts — real factory/bridge wiring and propagation of preparation drain failure after cleanup begins.
+- packages/legacy-agent-host/src/composition/HostScheduledRuns.ts — actual open-only driver gains the already-approved preclaim preparation; its same active run and Runtime drain retain the handle.
+- packages/legacy-agent-host/src/composition/createRuntimeTeamLaunch.ts and packages/legacy-agent-host/src/team-launch/contracts.ts — preserve the separately approved prepareMember(memberId, assertOriginal, remainingMs) handle; no new launch owner or different lifetime is introduced.
+- packages/legacy-agent-host/src/owned-process/HostWindowsLaunch.ts and packages/legacy-agent-host/src/owned-process/hostCustody.ts — already-counted real qualifier handle/terminal outcome producers; HostCustodyClient is defined in the latter existing module, with its existing request cutoff and pending entry.
+- packages/legacy-agent-host/src/composition/TeamHost.ts — already-counted confirmed drain and lease-release consequence.
+
+This is a private TypeScript composition change. No wire operation, schema, method lane, receipt, header, queue, authority, owner, deadline or transport limit is added or changed by this amendment. The source/binding/header and selected proof assertions remain independently required. Existing Promise-based local drivers and fixtures remain valid; they must not be blanket-converted to fabricated handles.
+
+## Exact finite test placement
+
+Extend the ALREADY counted packages/legacy-agent-host/tests/runtime-open-preparation.test.ts using its actual RuntimeOwner and FileRuntimeStore. One owned callback returns a rejected public result while a separately deferred settlement remains pending. Assert prompt public refusal, zero opening record/native allocation, refusal of a fresh competing generation, and a still-pending owner drain; only the exact confirmed settlement releases that interval. A false/rejected settlement instead makes drain held and retains refusal, without a native claim. A prepared result whose settlement is still pending must not claim early. Keep existing undefined synchronous admission, local Promise, checkpoint, independent waiter and incoming provenance controls.
+
+The already counted packages/legacy-agent-host/tests/team-host.test.ts owns the real Host lease assertion: an unconfirmed qualifier cannot make disposal release its lease through an empty Runtime/native map or an allSettled aggregate. Existing launcher/scheduled test destinations retain their already-reviewed cases. No new test path, native invocation, timing claim or result is introduced here.
+
+Ledger delta: one existing production edit path; 268 becomes 269 unique paths and 234 becomes 235 edits, with all other classifications unchanged, subject to root's actual published ledger append. This file records the finite source/type contract; no global manifest regeneration or new design round is required.
+<!-- END EXACT C-IMPL-01 -->
+
+<!-- BEGIN EXACT C-IMPL-02 sha256=d40719ae4ec451cdfe2aed898ca65cfb770141964f844df0773e11a2191f5c7c -->
+# G2 private holder forwarding — finite implementation amendment R1
+
+The published G2 codec/physical-capture literal expressly permits promoting DesktopBackendCompositionContext if the actual forwarding trace requires a private captured-owner reference. The real DesktopBackendManagementTargets source-grant producer currently receives only descriptor through this context. A plain DTO cannot carry the genuine CapturedProfileOriginal instances required by the already approved G3 independent A/S derivation.
+
+Promote the existing src/features/agent-backend/main/composition/DesktopBackendCompositionContext.ts from preservation to edit-production. Add only a readonly optional retainedDescriptor getter typed from the existing loadDesktopBackendDescriptor boundary, forwarded by the owning DesktopBackendFeature's existing context. The Feature-owned retained holder contains the actual descriptor and bounded owner captures, exposes ownerOriginal(owner), and never creates a global registry, second owner, fingerprint header or authority cache. Main grant construction requires actual raw/descriptor nominals and the original raw owner.profileId. Cleanup/Stop/read paths remain available. Existing hostClientOptions forwarding carries the same copied private installation into initial and explicit recovery clients.
+
+This promotes one already-counted path; unique count does not grow. Combined with the separate Runtime preparation type addition, the original 268 unique /234 planned edits become 269 unique /236 planned edits: production edits165, tests62, document edits8, workflow edits1, dependencies24, preservation9. These are additive current counts; all frozen original component literals and eighteen source matrices remain unchanged. No source hunk or execution result is claimed here.
+<!-- END EXACT C-IMPL-02 -->

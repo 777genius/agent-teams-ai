@@ -612,3 +612,8 @@ The actual createTeamHost startup/kick belongs in COLD1. L01's custom real-stdio
 
 All 38 case groups are placements for future finite controls, not 38 tests already written or run. The complete JSON includes requirement-to-case coverage and exact promotions so root can update the existing union without duplicating shared paths.
 <!-- END EXACT Q03 -->
+
+C IMPLEMENTATION AMENDMENT R1 - QUALIFICATION BOUNDARY
+Runtime owned preparation handle and G2 private holder forwarding have source/design review only. The original fourteen timing observations remain unexecuted. No native, whole-C or final CI pass is claimed.
+Combined code baseline da82/1a638: current canonical source-size and provisioning guards and Host build PASS. Five-test finite candidate: four Main files 52 PASS; Host saved-team 36 PASS / 1 FAIL (missing selected file witness unexpectedly admitted). Entire Host test typecheck identifies eleven diagnostics in five existing test files. Entire Main typecheck exited 137, inconclusive. See the separately appended CI compatibility plan before exact fixture/helper edits.
+Current C accounting after the two finite path amendments: 269 unique paths; 236 planned edits (165 production, 62 tests, 8 documents, 1 existing workflow); 24 dependencies; 9 preservation paths. No new module, workflow, timeout, exception or native budget. Historical 268/234 counts remain exact historical snapshot fields.
