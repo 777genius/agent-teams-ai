@@ -2977,6 +2977,28 @@ jobs:
             /private/tmp/TEST-stage1-p7-*/tmp/TEST-desktop-backend-*/workspace/**
             /private/tmp/TEST-stage1-p7-*/tmp/TEST-desktop-backend-*/userData/agent-backend/bindings/**
             /private/tmp/TEST-stage1-p7-*/tmp/TEST-desktop-backend-*/native-claude/config/projects/**/*.jsonl
+      - name: Archive exact Host dependency closures without expanding their internal links
+        if: always()
+        id: archive_host_closures
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          closure_roots=(
+            /private/tmp/TEST-stage1-p7-*/candidate/legacy-agent-host/host
+            /private/tmp/TEST-stage1-p7-*/candidate/packed/mac-arm64/*.app/Contents/Resources/legacy-agent-host/host
+          )
+          if ((${#closure_roots[@]})); then
+            archive="$RUNNER_TEMP/stage1-process-qualification-host-closures.tar"
+            tar -cf "$archive.partial" -C / "${closure_roots[@]#/}"
+            tar -tf "$archive.partial" > "$archive.entries"
+            mv "$archive.partial" "$archive"
+            shasum -a 256 "$archive" > "$archive.sha256"
+            {
+              echo 'excludes<<HOST_CLOSURE_EXCLUDES'
+              printf '!%s/**\n' "${closure_roots[@]}"
+              echo HOST_CLOSURE_EXCLUDES
+            } >> "$GITHUB_OUTPUT"
+          fi
       - name: Preserve exact TEST inputs, original receipts and incomplete custody
         if: always()
         uses: actions/upload-artifact@v4
@@ -2990,6 +3012,10 @@ jobs:
           path: |
             ${{ runner.temp }}/stage1-process-qualification*.log
             /private/tmp/TEST-stage1-p7-*/**
+            ${{ runner.temp }}/stage1-process-qualification-host-closures.tar
+            ${{ runner.temp }}/stage1-process-qualification-host-closures.tar.entries
+            ${{ runner.temp }}/stage1-process-qualification-host-closures.tar.sha256
+            ${{ steps.archive_host_closures.outputs.excludes }}
 
   # Required by branch protection. Keep the name static for every event: on
   # PR #985 an edited-event run that reported another name left the required

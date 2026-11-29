@@ -476,14 +476,15 @@ export async function exerciseRetainedDonorHistory(input: {
         await ui.waitRead(`document.querySelector(${literal(selector)})?.value===${literal(value)}`, 'original input acknowledged');
       };
       const openLead = async () => {
-        const selector = '[data-section-id="team"] div[role="button"][tabindex="0"]';
+        const selector = '[data-section-id="team"] div[role="button"][tabindex="0"] > .relative > .min-w-0 > .flex:first-child > span:first-child';
         const displayName = memberName === 'team-lead' ? 'lead' : memberName;
         await ui.waitRead(`(() => {
-          const rows=[...document.querySelectorAll(${literal(selector)})].filter(e=>e.getBoundingClientRect().width>0);
-          return rows.length===1&&[...rows[0].querySelectorAll('span')].some(e=>e.textContent.trim()===${literal(displayName)});
+          const rows=[...document.querySelectorAll(${literal(selector)})].filter(e=>
+            e.getBoundingClientRect().width>0&&e.textContent.trim()===${literal(displayName)});
+          return rows.length===1;
         })()`, 'sole actual solo lead row');
-        await ui.scrollTo(selector, 'actual solo lead visible');
-        await ui.click(selector, 'open actual solo lead');
+        await ui.scrollTo(selector, 'actual solo lead visible', displayName);
+        await ui.click(selector, 'open actual solo lead', displayName);
       };
       const visibleText = async (selector: string, expected: string) => ui.waitRead(`(() => {
         const panels=[...document.querySelectorAll(${literal(selector)})].filter(e=>e.getBoundingClientRect().width>0);

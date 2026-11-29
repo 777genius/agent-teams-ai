@@ -1327,6 +1327,123 @@ test('saved native readback preserves the original renderer refusal before navig
   assert.deepEqual(f.calls, []); assert.deepEqual(f.steps, []); assert.equal(f.counts().now, 0);
 });
 
+for (const scenario of [
+  { label: 'checked board seed', mode: 'task-board-cross-team-ui', wrongSubject: false },
+  { label: 'ordinary Team control', mode: 'team-ui', wrongSubject: false },
+  { label: 'changed original subject', mode: 'task-board-cross-team-ui', wrongSubject: true },
+] as const)
+test('oversized comment composition preserves original Owner ordering: ' + scenario.label, async t => {
+  const { stripTypeScriptTypes } = await import('node:module');
+  const { createFilesystemTeamOwner } = await import('../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js');
+  const { acquireProfileWriterLease } = await import('../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js');
+  const { teamCommandPath } = await import('../../packages/legacy-agent-host/dist/team/commandEntries.js');
+  const { prepareDesktopOversizedCommentUiFixture: prepareOversized } = await import('./desktop-oversized-comment-ui-smoke.ts');
+  const source = await readFile(new URL('./desktop-proof-fixture.ts', import.meta.url), 'utf8');
+  const first = 'export async function prepareDesktopProofFixture(';
+  const last = '\n/** The original complete validation phase, before app spawn or any native allowance. */';
+  assert.equal(source.split(first).length, 2);
+  assert.equal(source.split(last).length, 2);
+  const body = stripTypeScriptTypes(
+    source.slice(source.indexOf(first), source.indexOf(last)).replace(/^export /u, '')
+  );
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-desktop-backend-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const storageRoot = join(root, 'hoststore');
+  await mkdir(storageRoot);
+  const definition: Parameters<typeof createFilesystemTeamOwner>[0] = {
+    root: storageRoot,
+    binding: { backendId: 'TEST-seed-owner', teamId: 'TEST-seed-team', teamName: 'test-desktop-backend' },
+    members: [{ memberId: 'alice-id', name: 'alice', role: 'member' }],
+    grants: [{ principalId: 'TEST-human', memberName: 'user', permissions: ['read', 'task.write'] }],
+  };
+  const subject = 'TEST original oversized comment task';
+  const lease = acquireProfileWriterLease(storageRoot);
+  let taskId: string;
+  try {
+    lease.assertCurrent();
+    const connection = createFilesystemTeamOwner(definition).connect('TEST-human');
+    const receipt = connection.execute({
+      commandId: 'TEST-original-comment-task', operation: 'task.create', payload: { subject },
+    });
+    assert.equal(receipt.phase, 'completed');
+    const tasks = connection.listTasks();
+    assert.equal(tasks.length, 1);
+    const task = tasks[0];
+    assert.ok(task);
+    assert.equal(task.subject, subject);
+    taskId = task.id;
+  } finally {
+    lease.release();
+  }
+  await writeFile(join(root, 'host-profile.json'), JSON.stringify({
+    owner: { storageRoot }, principalId: 'TEST-human',
+    teams: [{ binding: definition.binding, members: definition.members, grants: definition.grants }],
+  }), { mode: 0o600 });
+  const base = { root, uiSeed: { taskId, subject: scenario.wrongSubject ? 'TEST changed subject' : subject } };
+  const taskPath = join(storageRoot, 'tasks/test-desktop-backend', taskId + '.json');
+  const originalTask = await readFile(taskPath, 'utf8');
+  const proofPath = join(root, 'large-comment-seed-proof.json');
+  const calls: string[] = [];
+  const refusal = new Error('TEST original next input selection refuses before native capture');
+  let checked: Awaited<ReturnType<typeof prepareOversized>> | undefined;
+  const prepare = Function('environment', `'use strict';
+    const {assert,process,prepareDesktopBackendFixture,prepareDesktopOversizedCommentUiFixture,
+      selectDesktopCrossTeamExecutable}=environment;
+    ${body}; return prepareDesktopProofFixture;`)({
+    assert, process: { env: {} },
+    async prepareDesktopBackendFixture() {
+      calls.push('base');
+      return base;
+    },
+    async prepareDesktopOversizedCommentUiFixture(
+      ...args: Parameters<typeof prepareOversized>
+    ) {
+      calls.push('seed');
+      checked = await prepareOversized(...args);
+      return checked;
+    },
+    async selectDesktopCrossTeamExecutable() {
+      calls.push('selection');
+      assert.ok(checked, 'one checked Owner seed must precede any CrossTeam input selection');
+      assert.deepEqual(JSON.parse(await readFile(proofPath, 'utf8')), checked);
+      const available = acquireProfileWriterLease(storageRoot);
+      try { available.assertCurrent(); } finally { available.release(); }
+      throw refusal;
+    },
+  }) as (repo: string, mode: string, pnpm: string, options: Record<string, boolean>) => Promise<typeof base>;
+  const run = () => prepare('TEST-owned-composition', scenario.mode, 'TEST-unopened-package-manager', {
+    readbackMode: false, reviewReadbackMode: false, reviewUiMode: false, legacyImportMode: false,
+    uiMode: true, launchDialogMode: false, createConfigMode: false, nativeStopMode: false,
+  });
+  if (scenario.mode === 'team-ui') {
+    assert.equal(await run(), base, 'ordinary fixture identity is unchanged');
+    assert.deepEqual(calls, ['base']);
+  } else if (scenario.wrongSubject) {
+    await assert.rejects(run(), assert.AssertionError);
+    assert.deepEqual(calls, ['base', 'seed']);
+  } else {
+    await assert.rejects(run(), error => error === refusal);
+    assert.deepEqual(calls, ['base', 'seed', 'selection']);
+    assert.ok(checked);
+    assert.equal(checked.commandId, 'TEST-large-accepted-task-comment');
+    const task = JSON.parse(await readFile(taskPath, 'utf8'));
+    const matching = task.comments.filter((comment: { text: string }) => comment.text === '漢'.repeat(200_000));
+    assert.equal(matching.length, 1);
+    assert.equal(matching[0].id, checked.commentId);
+    const command = JSON.parse(await readFile(join(storageRoot, 'teams/test-desktop-backend/.host-owner',
+      teamCommandPath(checked.commandId)), 'utf8'));
+    assert.equal(command.phase, 'completed');
+    assert.equal(command.effects.commentId, checked.commentId);
+  }
+  if (!checked) {
+    await assert.rejects(readFile(proofPath), { code: 'ENOENT' });
+    assert.equal(await readFile(taskPath, 'utf8'), originalTask);
+  }
+  const available = acquireProfileWriterLease(storageRoot);
+  try { available.assertCurrent(); } finally { available.release(); }
+});
+
+
 async function oversizedCommentNavigationFixture(t: import('node:test').TestContext, options: {
   surface?: 'closing' | 'retained' | 'card' | 'blocked' | 'wrong-card'; retired?: boolean;
 } = {}) {

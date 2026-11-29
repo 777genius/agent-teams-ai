@@ -420,6 +420,74 @@ test('complete detached snapshot preserves policy/content/blob/archive census wi
   assert.deepEqual(readFileSync(f.path('tasks', 'TEST-a.json')), before);
 });
 
+test('stopped import retains only the empty legacy task lock anchor census', async (t) => {
+  const f = fixture(t);
+  const anchor = f.path('tasks', '.lock');
+  writeFileSync(anchor, '');
+  const originalTask = readFileSync(f.path('tasks', 'TEST-a.json'));
+  const snapshot = await exportStoppedTeam(f.source);
+  const metadata = { category: 'tasks', path: '.lock', size: 0, disposition: 'excluded' };
+  assert.equal(snapshot.schemaVersion, 2);
+  assert.deepEqual(
+    snapshot.files.find((file) => file.category === 'tasks' && file.path === '.lock'),
+    metadata
+  );
+  assert.deepEqual(validateStoppedSnapshot(snapshot), snapshot);
+  const request = requestFor(snapshot);
+  const staging = new FileStoppedSnapshotResolver({
+    ...f.options,
+    assertCurrent: f.options.assertWriter,
+  });
+  staging.stage(request, snapshot);
+  const receipt = f.importer.import('TEST-lock-anchor', request, staging.read(request));
+  assert.equal(receipt.phase, 'published');
+  const source = JSON.parse(
+    readFileSync(join(f.destination, 'teams/TEST-imported/.host-owner/import/source.json'), 'utf8')
+  ) as { census: { category: string; path: string }[] };
+  assert.deepEqual(
+    source.census.find((file) => file.category === 'tasks' && file.path === '.lock'),
+    metadata
+  );
+  assert.equal(
+    existsSync(join(f.destination, 'teams/TEST-imported/.host-owner/import/archive/tasks/.lock')),
+    false
+  );
+  assert.deepEqual(
+    new FileStoppedTeamImport(f.options).lookup('TEST-lock-anchor', 'TEST-context'),
+    receipt
+  );
+  assert.equal(f.captures(), 2);
+  assert.equal(readFileSync(anchor, 'utf8'), '');
+  assert.deepEqual(readFileSync(f.path('tasks', 'TEST-a.json')), originalTask);
+
+  const malformed = structuredClone(snapshot);
+  malformed.files.find((file) => file.category === 'tasks' && file.path === '.lock')!.size = 1;
+  const { digest: _digest, ...body } = malformed;
+  malformed.digest = digest(body);
+  assert.throws(() => validateStoppedSnapshot(malformed), { code: 'hold' });
+});
+
+test('stopped import refuses nonempty anchors and actual task lock directories', async (t) => {
+  for (const condition of ['nonempty', 'directory', 'active-list', 'active-task', 'late-list']) {
+    const f = fixture(t);
+    const anchor = f.path('tasks', '.lock');
+    if (condition === 'directory') mkdirSync(anchor);
+    else writeFileSync(anchor, condition === 'nonempty' ? 'TEST-unknown-owner' : '');
+    if (condition === 'active-list') mkdirSync(f.path('tasks', '.lock.lock'));
+    if (condition === 'active-task') mkdirSync(f.path('tasks', 'TEST-a.json.lock'));
+    if (condition === 'late-list') {
+      let descriptions = 0;
+      f.source.describe = async () => {
+        if (++descriptions === 2) mkdirSync(f.path('tasks', '.lock.lock'));
+        return structuredClone(f.header);
+      };
+    }
+    await assert.rejects(exportStoppedTeam(f.source), { code: 'hold' }, condition);
+    assert.deepEqual(readdirSync(f.destination), []);
+    assert.equal(existsSync(anchor), true);
+  }
+});
+
 test('canonical Main source artifacts stay censused without transferring ownership or replay state', async (t) => {
   const f = fixture(t);
   const excluded = [

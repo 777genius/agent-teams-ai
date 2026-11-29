@@ -680,12 +680,14 @@ try {
       process.exitCode = 1;
     }
   }
-  await model?.close().catch(() => {
+  await model?.close().catch(error => {
+    process.stderr.write('TEST model server cleanup failed: ' + String(error) + '\n');
     process.exitCode = 1;
   });
   // Never delete the disposable profile while an owned descendant may use it.
   if (processGroupRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1')
-    await rm(root, { recursive: true, force: true }).catch(() => {
+    await rm(root, { recursive: true, force: true }).catch(error => {
+      process.stderr.write('TEST disposable profile cleanup failed: ' + String(error) + '\n');
       process.exitCode = 1;
     });
 }

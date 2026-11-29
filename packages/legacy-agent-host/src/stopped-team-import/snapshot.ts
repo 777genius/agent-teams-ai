@@ -97,6 +97,8 @@ function disposition(category: ImportCategory, path: string): SnapshotFile['disp
   if (category === 'history' || category === 'evidence') return 'archive';
   if (category === 'attachments' || category === 'task-attachments') return 'product';
   if (category === 'tasks') {
+    // The pinned legacy runtime uses this empty file as the proper-lockfile target.
+    if (path === '.lock') return 'excluded';
     if (path.startsWith('_internal/')) return 'archive';
     if (!path.includes('/') && name.endsWith('.json')) return 'product';
     return hold();
@@ -215,6 +217,14 @@ function captureFiles(source: StoppedTeamSource): {
         const path = join(directory, name),
           info = lstatSync(path);
         if (info.isSymbolicLink()) hold();
+        if (
+          root.category === 'tasks' &&
+          directory === root.path &&
+          (name === '.lock.lock' ||
+            name.endsWith('.json.lock') ||
+            (name === '.lock' && !info.isFile()))
+        )
+          hold();
         if (info.isDirectory()) {
           visit(path);
           continue;
@@ -228,6 +238,7 @@ function captureFiles(source: StoppedTeamSource): {
           hold();
         const relativePath = safeImportPath(relative(root.path, path)),
           selected = disposition(root.category, relativePath);
+        if (root.category === 'tasks' && relativePath === '.lock' && info.size !== 0) hold();
         const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
         try {
           const opened = fstatSync(fd);
@@ -552,6 +563,9 @@ function validateDetachedSnapshot(raw: StoppedTeamSnapshot): StoppedTeamSnapshot
       !raw.roots.find((root) => root.category === file.category)?.exists ||
       seen.has(key) ||
       file.disposition !== disposition(file.category, file.path) ||
+      (file.category === 'tasks' &&
+        file.path === '.lock' &&
+        (raw.schemaVersion !== 2 || file.size !== 0)) ||
       !Number.isSafeInteger(file.size) ||
       file.size < 0 ||
       file.size > STOPPED_IMPORT_LIMITS.fileBytes

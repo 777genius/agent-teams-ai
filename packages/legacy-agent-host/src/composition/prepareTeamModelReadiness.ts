@@ -11,6 +11,9 @@ import { teamModelProbeSelectionSchema } from './teamLaunchModelProbe.js';
 import { teamModelProbeEffort, teamModelProbeActionDigest, teamModelProbeMechanism } from './teamLaunchModelProbe.js';
 import { actualCaptureReadinessCommandId, modelReadinessMechanismDigest } from '../team-launch/launchReadiness.js';
 import { captureOpenCodeReadinessOrigin } from '../adapters/providers/OpenCodeReadinessOrigin.js';
+import { captureOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import { selectOpenCodeV2CapturedConfiguration } from '../adapters/providers/OpenCodeV2ConfigurationSelection.js';
+import { isOpenCodeV2ManagedFileSpelling } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { RetainedOpenCodeProbeOriginal } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { ModelReadinessPreparationRequired, nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
@@ -251,6 +254,15 @@ function readPreparedModelReference(options: Parameters<typeof capturePreparedMo
           saved.localModelReadinessOrigin, memberInspection ? () => options.management.readinessTarget(candidate, saved) : undefined,
           options.fileKey ?? source.fileKey, undefined, source.account);
       } finally { endAccount?.(); }
+    } else if (candidate.nativeGeneration === 'v2' && candidate.embedded?.configurationSource) {
+      const configuration = captureOpenCodeConfigurationSource(candidate,
+        candidate.embedded.configurationSource, options.isCurrent);
+      const selected = selectOpenCodeV2CapturedConfiguration(candidate,
+        { providerId: saved.providerId, modelId: saved.modelId }, configuration.read());
+      const home = candidate.environment.HOME;
+      if (selected.apiKeyFile !== undefined &&
+          (!home || !isOpenCodeV2ManagedFileSpelling(selected.apiKeyFile, home))) held();
+      if (!configuration.isCurrent()) held();
     }
     if (inspected?.memberReference) {
       options.observeAccount?.(inspected.account);

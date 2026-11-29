@@ -142,7 +142,7 @@ export class CapturedProviderOAuth {
       );
       const pending = this.active.get(captured.operationId);
       if (!pending || pending.result !== result) throw new Error('OAuth operation replaced');
-      pending.directResult ??= result.then(() => undefined);
+      if (!pending.directResult) pending.directResult = result.then(() => undefined);
       return pending.directResult;
     } catch (error) {
       return Promise.reject(error);
@@ -193,6 +193,8 @@ export class CapturedProviderOAuth {
     this.active.set(operationId, pending);
     // Capture the caller's original context now, before the journal read can yield.
     // Observe early preparation failures while original discovery is still pending.
+    // The async function captures original context synchronously before the journal read yields.
+    // Both synchronous preparation throws and rejected promises retain their original error.
     const preparation: Promise<PreparedOAuthOutcome> = (async () => {
       try {
         return { value: await prepare(() => this.assertPending(pending)) };

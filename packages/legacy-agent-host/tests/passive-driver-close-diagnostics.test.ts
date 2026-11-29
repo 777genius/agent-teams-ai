@@ -17,6 +17,7 @@ const binding = 'a'.repeat(64);
 const failure = { trustedBinding: binding, stage: 'protocol-dispose', outcome: 'threw' };
 const snapshotFailure = { outcome: 'failed', stage: 'final-custody', startedAtMs: 100, endedAtMs: 30102,
   failedAtMs: 30100, deadline: 1700000030000, parentDeadline: 1700000120000,
+  finalCustodyStartedAtMs: null, finalCustodyRemainingMs: null,
   deadlineExpired: true, localAborted: false, parentAborted: false, requests: 8, pendingReads: 0 };
 type Entry = Record<string, unknown>;
 type Capture = { entries: Entry[]; readonly limited: boolean; accept(chunk: Buffer, epoch: number): void };
@@ -346,7 +347,7 @@ test('snapshot settlements are projected at both passive boundaries and successe
     const success = { ...snapshotFailure, outcome: 'succeeded', stage: 'complete', failedAtMs: null,
       deadlineExpired: false, endedAtMs: 200 };
     actual.snapshot({ ...success, rawError: 'TEST-private-never-retained' });
-    actual.snapshot(snapshotFailure);
+    actual.snapshot({ ...snapshotFailure, finalCustodyStartedAtMs: 29000, finalCustodyRemainingMs: 1100 });
     actual.snapshot({ ...snapshotFailure, stage: 'callback' });
     assert.equal(actual.writes.length, 2, 'successful passes do not consume or replace the reserved first failure');
     const capture = actual.capture();
@@ -361,6 +362,10 @@ test('snapshot settlements are projected at both passive boundaries and successe
     assert.equal(capture.entries[1]?.stage, 'final-custody');
     assert.equal(capture.entries[1]?.deadline, snapshotFailure.deadline);
     assert.equal(capture.entries[1]?.parentDeadline, snapshotFailure.parentDeadline);
+    assert.equal(capture.entries[0]?.finalCustodyStartedAtMs, null);
+    assert.equal(capture.entries[0]?.finalCustodyRemainingMs, null);
+    assert.equal(capture.entries[1]?.finalCustodyStartedAtMs, 29000);
+    assert.equal(capture.entries[1]?.finalCustodyRemainingMs, 1100);
     assert.equal(JSON.stringify(capture.entries).includes('TEST-private'), false);
     accept(capture, { event: 'read-snapshot-settled', atMs: 10, ...snapshotFailure }, 3);
     assert.equal(capture.entries.length, 2, 'a later Host epoch cannot replace the first refusal');
@@ -385,6 +390,15 @@ test('snapshot projection rejects malformed scalars and accessors without consum
       { ...snapshotFailure, deadlineExpired: 1 }, { ...snapshotFailure, localAborted: 'false' },
       { ...snapshotFailure, parentAborted: null }, { ...snapshotFailure, stage: 'complete' },
       { ...snapshotFailure, outcome: 'succeeded', stage: 'complete' },
+      { ...snapshotFailure, finalCustodyStartedAtMs: undefined },
+      { ...snapshotFailure, finalCustodyRemainingMs: undefined },
+      { ...snapshotFailure, finalCustodyStartedAtMs: 200 },
+      { ...snapshotFailure, finalCustodyRemainingMs: 1000 },
+      ...[-1, 99, 30101, Number.MAX_SAFE_INTEGER + 1, 1.5, NaN].map(finalCustodyStartedAtMs =>
+        ({ ...snapshotFailure, finalCustodyStartedAtMs, finalCustodyRemainingMs: 1000 })),
+      ...[-1, 30001, 0.5, Infinity].map(finalCustodyRemainingMs =>
+        ({ ...snapshotFailure, finalCustodyStartedAtMs: 200, finalCustodyRemainingMs })),
+      { ...snapshotFailure, stage: 'callback', finalCustodyStartedAtMs: 200, finalCustodyRemainingMs: 1000 },
     ];
     const capture = actual.capture();
     for (const value of invalid) {
@@ -426,6 +440,7 @@ test('snapshot success pressure cannot evict the original failure or expand any 
     assert.ok(capture.entries.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) <= 64 * 1024);
     const worst = { ...snapshotFailure, startedAtMs: Number.MAX_SAFE_INTEGER - 2,
       endedAtMs: Number.MAX_SAFE_INTEGER, failedAtMs: Number.MAX_SAFE_INTEGER - 1,
+      finalCustodyStartedAtMs: Number.MAX_SAFE_INTEGER - 1, finalCustodyRemainingMs: 30_000,
       deadline: Number.MAX_SAFE_INTEGER, parentDeadline: Number.MAX_SAFE_INTEGER, requests: 4096, pendingReads: 4096 };
     const raw = diagnosticPrefix + JSON.stringify({ event: 'read-snapshot-settled', atMs: 3600000, ...worst });
     assert.ok(Buffer.byteLength(raw) <= 512);

@@ -515,6 +515,7 @@ test(
     };
     try {
       await start();
+      await rpc('runtime.read', 'TEST-m10-initial-read', { memberId: initialBinding.memberId });
       const launch = record((await rpc('team.launch.read', 'TEST-m10-launch-read', {})).value);
       await rpc('team.launch.start', 'TEST-m10-launch-start', {
         launchId: launch.launchId,

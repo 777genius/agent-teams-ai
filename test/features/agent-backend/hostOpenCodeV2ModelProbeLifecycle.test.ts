@@ -1035,8 +1035,7 @@ test('native-ready observes one original currentness guard before creating its f
     f = await fixture('http', undefined, () => { if (observing) currentCalls++; return true; });
     const running = f.start();
     await f.barrier();
-    // This counter observes the operation predicate; prepared target/account lifetime guards are separate.
-    expect(callsAtClient).toBe(1);
+    expect(callsAtClient).toBe(2); // The single credential guard retains its before/after owner bracket.
     expect(f.counts()).toMatchObject({ nativeCreations: 1, sessionCreates: 1, logReads: 1, promptPosts: 0 });
     f.parent.abort();
     await within(f.disconnected, 'original response after the first owned client');

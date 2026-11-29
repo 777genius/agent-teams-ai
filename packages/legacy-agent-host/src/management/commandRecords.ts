@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modelSelectionSchema } from '../modelSelection.js';
+import { managementValuesEqual } from './identity.js';
 import { storedSkillCommandSchema } from '../skills/skillRecords.js';
 import { managementCommandIdentityShape as common } from './commandIdentity.js';
 import { storedExtensionCommandSchema } from '../extensions/extensionRecords.js';
@@ -381,4 +382,77 @@ export function assertManagementTarget(saved: ManagementTarget, selected: Manage
     saved.resourceId !== selected.resourceId
   )
     throw new ManagementCommandError('conflict');
+}
+
+/** Select cleanup from actual active originals, not a replacement's claimed scope. */
+export function selectTeamProbeCleanup(
+  records: Iterable<StoredManagementCommand>,
+  activeRecords: readonly StoredModelProbe[],
+  debt: ReadonlyMap<string, ModelReadinessProbeScope | undefined>,
+  teamBindingDigest: string,
+  actionDigest?: string,
+  destinationKey?: string
+): { commands: StoredModelProbe[]; held: boolean } {
+  const matches = (scope: ModelReadinessProbeScope | undefined) =>
+    scope !== undefined && scope.teamBindingDigest === teamBindingDigest &&
+    (actionDigest === undefined || scope.actionDigest === actionDigest) &&
+    (destinationKey === undefined || scope.destinationKeys.length === 1 &&
+      scope.destinationKeys[0] === destinationKey);
+  const active = new Map(activeRecords.map(row => [row.commandId, row]));
+  const commands = new Map<string, StoredModelProbe>();
+  let held = [...debt.values()].some(matches);
+  for (const row of records) {
+    if (row.kind !== 'model.probe' || !matches(row.readinessScope)) continue;
+    const original = active.get(row.commandId);
+    if (debt.has(row.commandId) || original && !matches(original.readinessScope)) {
+      held = true;
+      continue;
+    }
+    commands.set(row.commandId, original ?? row);
+  }
+  for (const row of active.values()) {
+    if (!matches(row.readinessScope)) continue;
+    if (debt.has(row.commandId)) held = true;
+    else commands.set(row.commandId, row);
+  }
+  return { commands: [...commands.values()], held };
+}
+
+/** A read follows only its captured live writer's full acknowledged row. */
+export function createProbeReader(
+  active: ReadonlyMap<string, { saved: StoredModelProbe; originalLost?: true }>,
+  assertAdmission: () => void
+) {
+  return (original: Readonly<StoredModelProbe> | null,
+    readOriginal: () => Readonly<StoredModelProbe> | null
+  ): (() => boolean) => {
+    const entry = original ? active.get(original.commandId) : undefined;
+    let lost = !!entry && !managementValuesEqual(entry.saved, original);
+    return () => {
+      if (lost) return false;
+      try {
+        assertAdmission();
+        const current = readOriginal();
+        assertAdmission();
+        lost = !!entry?.originalLost ||
+          (entry !== undefined && entry.saved.readinessRetired !== original?.readinessRetired) ||
+          !managementValuesEqual(current, entry?.saved ?? original);
+        return !lost;
+      } catch { lost = true; return false; }
+    };
+  };
+}
+
+export function validateOriginalModelProbe(
+  saved: StoredManagementCommand | undefined,
+  input: Pick<ManagementTarget, 'profileId' | 'configRevision'>
+): StoredModelProbe | undefined {
+  if (!saved) return undefined;
+  if (
+    saved.kind !== 'model.probe' ||
+    saved.profileId !== input.profileId ||
+    saved.configRevision !== input.configRevision
+  )
+    throw new ManagementCommandError('conflict');
+  return saved;
 }

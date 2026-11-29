@@ -673,7 +673,7 @@ describe('MessageComposer pending send lifecycle', () => {
               },
             };
       const lead = {
-        ...members[0]!,
+        ...members[0],
         name: 'lead',
         role: 'lead',
         agentType: 'team-lead',
@@ -682,7 +682,7 @@ describe('MessageComposer pending send lifecycle', () => {
       const { host, root, onSend } = renderComposer({
         teamName: key,
         lockedRecipient: 'lead',
-        members: teammates ? [lead, members[1]!] : [lead],
+        members: teammates ? [lead, members[1]] : [lead],
       });
       try {
         expect(host.textContent).toContain('Continue until done');
@@ -714,7 +714,7 @@ describe('MessageComposer pending send lifecycle', () => {
     draftHarness.state.actionMode = 'do';
     draftHarness.state.autonomousGoal = options;
     const lead = {
-      ...members[0]!,
+      ...members[0],
       name: 'lead',
       role: 'lead',
       agentType: 'team-lead',
@@ -766,7 +766,7 @@ describe('MessageComposer pending send lifecycle', () => {
       },
     };
     const lead = {
-      ...members[0]!,
+      ...members[0],
       name: 'lead',
       role: 'lead',
       agentType: 'team-lead',
@@ -798,7 +798,7 @@ describe('MessageComposer pending send lifecycle', () => {
       draftHarness.state.autonomousGoal = { durationHours: 12, maxAttempts: 100 };
       draftHarness.state.actionMode = condition === 'ask' ? 'ask' : 'do';
       const lead = {
-        ...members[0]!,
+        ...members[0],
         name: 'lead',
         role: condition === 'member' ? 'Developer' : 'lead',
         agentType: condition === 'member' ? 'developer' : 'team-lead',

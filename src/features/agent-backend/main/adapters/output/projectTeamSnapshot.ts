@@ -493,7 +493,7 @@ export function projectTeamSnapshot(value: unknown): BackendTeamSnapshot {
       : { autonomousGoal: readAutonomousGoalStatus(source.autonomousGoal) }),
     ...(source.autonomousGoalAvailable === undefined
       ? {}
-      : { autonomousGoalAvailable: source.autonomousGoalAvailable as boolean }),
+      : { autonomousGoalAvailable: source.autonomousGoalAvailable }),
     ...projectTaskParts(source),
     ...projectMessageParts(source),
     ...(processTotal === undefined ? {} : { processTotal: processTotal as number }),

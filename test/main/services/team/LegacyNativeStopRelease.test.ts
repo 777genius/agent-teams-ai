@@ -967,6 +967,17 @@ describe('ordinary completed CLI metadata retains native Stop authority', () => 
     expect(names.map((name) => readFileSync(join(f.teamDir, name)))).toEqual(before);
   });
 
+  it('qualifies the original producer terminal event later than its supplied finishedAt', () => {
+    const f = fixture(),
+      data = bootstrap(f);
+    // Runtime v0.0.161 setTerminal uses a new phase-entry timestamp while
+    // retaining the caller's earlier finishedAt (original artifact 15316251228).
+    data.state.phaseEnteredAt = 1795914746908;
+    data.journal[8] = { ...data.journal[8], ts: 1795914746908 };
+    data.save();
+    completeOriginal(f);
+  });
+
   it('qualifies combined ordinary CLI metadata only after the original process release', () => {
     const f = fixture();
     materializeCurrentSoloConfig(f);
@@ -1016,6 +1027,7 @@ describe('ordinary completed CLI metadata retains native Stop authority', () => 
     { name: 'text timestamp', patch: { startedAt: '1795914746781' } },
     { name: 'different owner start', patch: { ownerStartedAt: 1795914746780 } },
     { name: 'different phase time', patch: { phaseEnteredAt: 1795914746906 } },
+    { name: 'phase time without matching journal event', patch: { phaseEnteredAt: 1795914746908 } },
     { name: 'update before terminal', patch: { updatedAt: 1795914746906 } },
     {
       name: 'failed terminal',

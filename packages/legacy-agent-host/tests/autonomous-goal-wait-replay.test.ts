@@ -400,3 +400,83 @@ test('three exact operations preserve the original horizon and poll backoff with
   assert.deepEqual(f.goal()!.debits, {});
   assert.equal(f.session().submits.length, 1);
 });
+
+test('contradictory same-time CI observations retain the original wait until a later unambiguous report', async t => {
+  const f = await waitGoal(t), originals: GoalWaitReport[] = [];
+  const statuses = [
+    ['pending', 'succeeded'], ['failed', 'succeeded'],
+    ['cancelled', 'succeeded'], ['pending', 'failed'],
+  ] as const;
+  for (const [index, [left, right]] of statuses.entries()) {
+    const wait = { ...baseWait(), runId: String(200 + index) };
+    // The lexically last command is deliberately received first at the same instant.
+    const laterName = 'TEST-z-same-' + index, earlierName = 'TEST-a-same-' + index;
+    await acceptedWait(f, laterName, { ...wait, status: right });
+    await acceptedWait(f, earlierName, { ...wait, status: left });
+    const reports = waitReports(f);
+    const pair = reports.filter(row => [laterName, earlierName].includes(row.commandId));
+    assert.equal(pair.length, 2);
+    assert.equal(pair[0]!.receivedAt, pair[1]!.receivedAt);
+    const projected = inspectGoalWaits(reports, [], f.goal()!.deadlineAt);
+    const row = projected.find(value => value.key === goalWaitKey(wait))!;
+    assert.equal(row.pending, true, 'command names cannot certify the latest status');
+    assert.match(row.description, /conflicting observations/u);
+    assert.equal(row.horizonAt, Date.parse(wait.horizonAt));
+    assert.equal(row.dueAt, Date.now() + 5 * 60_000);
+    const replacement = { ...wait, runId: String(300 + index), status: 'pending' as const,
+      supersedes: reference(wait) };
+    assert.deepEqual((await observeWait(f, 'TEST-ambiguous-replacement-' + index, replacement)).result,
+      { error: { code: 'invalid' } }, 'an ambiguous original does not authorize its replacement');
+    originals.push(wait);
+  }
+  assert.deepEqual(await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-ambiguous-premature', result: 'TEST conflicting checks cannot be final',
+  }), { error: { code: 'hold' } });
+  assert.equal(f.goal()!.proposal, undefined);
+  assert.equal(f.goal()!.published, undefined);
+  assert.deepEqual(f.goal()!.debits, {});
+  assert.equal(f.session().submits.length, 1);
+
+  t.mock.timers.tick(1);
+  for (const [index, wait] of originals.entries())
+    await acceptedWait(f, 'TEST-later-unambiguous-' + index, { ...wait, status: 'succeeded' });
+  const resolved = inspectGoalWaits(waitReports(f), [], f.goal()!.deadlineAt);
+  assert.equal(resolved.length, originals.length);
+  assert.ok(resolved.every(row => !row.pending && !row.attentionReason));
+  assert.equal((await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-unambiguous-final', result: 'TEST exact required checks verified',
+  }) as GoalStatus).disposition, 'finalizing');
+  f.session().finish(0);
+  await eventually(() => f.goal()?.published === true, 'later exact observations permit the original final result');
+  const page = success<{ messages: { messageId?: string }[] }>(await f.rpc('team.messages.page', {}));
+  assert.equal(page.messages.filter(row => row.messageId === f.goal()!.proposal!.resultMessageId).length, 1);
+  assert.deepEqual(f.goal()!.debits, {});
+  assert.equal(f.session().submits.length, 1);
+});
+
+test('same-time first observers cannot acquire replacement authority by command name', async t => {
+  const f = await waitGoal(t, { solo: false, capture: false });
+  const task = await f.tool('lead', 'task_create', { commandId: 'TEST-tied-observer-task',
+    subject: 'TEST verify the original task-scoped check', owner: 'worker' }) as CommandReceipt;
+  assert.equal(task.phase, 'completed');
+  await eventually(() => f.session('worker').submits.length === 1, 'original worker input is active');
+  const original = { ...baseWait(), taskId: task.effects.taskId! };
+  await acceptedWait(f, 'TEST-z-first-lead', original);
+  await acceptedWait(f, 'TEST-a-second-worker', original, 'worker');
+  const pair = waitReports(f).filter(row => ['TEST-z-first-lead', 'TEST-a-second-worker'].includes(row.commandId));
+  assert.equal(pair.length, 2);
+  assert.equal(pair[0]!.receivedAt, pair[1]!.receivedAt);
+  const replacement = { ...original, runId: '102', status: 'pending' as const, supersedes: reference(original) };
+  const debits = structuredClone(f.goal()!.debits);
+  assert.deepEqual((await observeWait(f, 'TEST-tied-worker-replacement', replacement, 'worker')).result,
+    { error: { code: 'forbidden' } }, 'only the lead may resolve an ambiguous original first observer');
+  assert.deepEqual(f.goal()!.debits, debits);
+  t.mock.timers.tick(1);
+  await acceptedWait(f, 'TEST-tied-lead-replacement', replacement);
+  const projected = inspectGoalWaits(waitReports(f), [], f.goal()!.deadlineAt);
+  assert.equal(projected.length, 1);
+  assert.equal(projected[0]!.key, goalWaitKey(replacement));
+  assert.deepEqual(projected[0]!.taskIds, [original.taskId]);
+  assert.equal(projected[0]!.pending, true);
+  assert.deepEqual(f.goal()!.debits, debits);
+});
