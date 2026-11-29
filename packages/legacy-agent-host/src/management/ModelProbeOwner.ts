@@ -374,7 +374,7 @@ export class ModelProbeOwner {
       entry = this.active.get(command);
     if (entry && entry.saved.context !== context) throw new ManagementCommandError('conflict');
     if (this.debt.has(command)) throw new ManagementCommandError('held');
-    let retired: StoredModelProbe;
+    let retired: StoredModelProbe | undefined;
     try {
       if (entry) this.assertOriginal(entry);
       const saved = entry?.saved ?? this.options.store.read(command);
@@ -384,6 +384,7 @@ export class ModelProbeOwner {
       this.options.store.write(retired);
       if (entry) entry.saved = retired;
     } catch (error) {
+      if (!entry && retired) this.debt.set(command, structuredClone(retired.readinessScope));
       if (!entry) throw error;
       // The matching original still owns cleanup, never a replacement receipt.
       entry.originalLost = true;
@@ -411,7 +412,6 @@ export class ModelProbeOwner {
       throw error;
     }
   }
-
   /** Traversal is cleanup only; no successful-proof selection or new management target. */
   async cancelTeamPreparations(teamBindingDigest: string, actionDigest?: string, destinationKey?: string): Promise<void> {
     this.options.assertWriter();

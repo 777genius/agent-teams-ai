@@ -552,6 +552,45 @@ test('cold retained cancellation retires only its released original without fres
   await cold.close();
 });
 
+for (const boundary of ['before', 'after'] as const) {
+  test(`released original stays held after uncertain retirement write ${boundary} publication`, async (t) => {
+    const f = fixture(t);
+    f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+    f.result.resolve(true);
+    await f.closeStarted.promise;
+    f.closed.resolve(true);
+    await f.owner.awaitPrepared(input.commandId, input.context);
+    const original = f.read();
+    const locator = {
+      commandId: input.commandId,
+      profileId: input.profileId,
+      configRevision: input.configRevision,
+    };
+    const current = captureRead(f.owner);
+    assert.equal(original.resourceHeld, false);
+    assert.equal(f.owner.readNativeReadiness({ ...locator, context: input.context })?.ok, true);
+    assert.equal(current(), true);
+
+    f.setRetirementWriteFault(boundary);
+    await assert.rejects(f.owner.cancelRetained(input.commandId, input.context), /TEST retirement write/);
+    assert.deepEqual(f.read(), boundary === 'before' ? original : { ...original, readinessRetired: true });
+    const retained = f.bytes();
+    assert.equal(current(), false);
+    assert.equal(captureRead(f.owner)(), false);
+    assert.equal(f.owner.read(locator)?.phase, 'held');
+    assert.equal(f.owner.read(locator)?.ok, false);
+    assert.throws(() => f.owner.readNativeReadiness({ ...locator, context: input.context }), { code: 'held' });
+    await assert.rejects(f.owner.cancelRetained(input.commandId, input.context), { code: 'held' });
+    await assert.rejects(f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination), {
+      code: 'held',
+    });
+    await f.owner.cancelTeamPreparations('8'.repeat(64));
+    await assert.rejects(f.owner.close(), { code: 'held' });
+    assert.deepEqual(f.bytes(), retained);
+    assert.deepEqual(f.counts(), { ownWrites: 3, runs: 1, closes: 1, evidenceReads: 1 });
+  });
+}
+
 test('duplicate retained cancellation joins one original close and acknowledges only its released receipt', async (t) => {
   const f = fixture(t);
   f.owner.startNativeReadiness(input, () => true);
