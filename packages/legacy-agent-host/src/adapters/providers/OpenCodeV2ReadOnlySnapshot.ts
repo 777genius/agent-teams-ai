@@ -25,6 +25,8 @@ interface OpenCodeV2ReadSnapshotObservation {
   readonly failedAtMs: number | null;
   readonly deadline: number;
   readonly parentDeadline: number;
+  readonly finalCustodyStartedAtMs: number | null;
+  readonly finalCustodyRemainingMs: number | null;
   readonly deadlineExpired: boolean;
   readonly localAborted: boolean;
   readonly parentAborted: boolean;
@@ -38,6 +40,8 @@ interface SnapshotObservationState {
   readonly startedAtMs: number;
   readonly deadline: number;
   readonly parentDeadline: number;
+  finalCustodyStartedAtMs: number | null;
+  finalCustodyRemainingMs: number | null;
   stage: SnapshotStage;
   failure?: Pick<OpenCodeV2ReadSnapshotObservation,
     'stage' | 'failedAtMs' | 'deadlineExpired' | 'localAborted' | 'parentAborted' | 'pendingReads'>;
@@ -46,7 +50,8 @@ function beginSnapshotObservation(deadline: number, parentDeadline: number): Sna
   // No diagnostic allocation or clock sampling in the normal Host without observers.
   try {
     if (process.listenerCount(snapshotObservationEvent) === 0) return undefined;
-    return { startedAtMs: Math.floor(performance.now()), deadline, parentDeadline, stage: 'initial-custody' };
+    return { startedAtMs: Math.floor(performance.now()), deadline, parentDeadline, stage: 'initial-custody',
+      finalCustodyStartedAtMs: null, finalCustodyRemainingMs: null };
   } catch { return undefined; }
 }
 function failSnapshotObservation(observation: SnapshotObservationState | undefined,
@@ -75,6 +80,8 @@ function publishSnapshotObservation(observation: SnapshotObservationState | unde
       outcome: observation.stage === 'complete' ? 'succeeded' : 'failed', stage: observation.stage,
       startedAtMs: observation.startedAtMs, endedAtMs: Math.floor(performance.now()), failedAtMs: null,
       deadline: observation.deadline, parentDeadline: observation.parentDeadline,
+      finalCustodyStartedAtMs: observation.finalCustodyStartedAtMs,
+      finalCustodyRemainingMs: observation.finalCustodyRemainingMs,
       deadlineExpired: Date.now() >= observation.deadline, localAborted, parentAborted, requests, pendingReads,
       ...observation.failure,
     });
@@ -173,7 +180,15 @@ export async function readOpenCodeV2Snapshot<T>(
       if (!failed) { failed = true; failure = error; }
     }
     if (failed) throw failure;
-    if (observation) observation.stage = 'final-custody';
+    if (observation) {
+      observation.stage = 'final-custody';
+      try {
+        const startedAtMs = Math.floor(performance.now());
+        const remainingMs = Math.max(0, Math.min(30_000, deadline - Date.now()));
+        observation.finalCustodyStartedAtMs = startedAtMs;
+        observation.finalCustodyRemainingMs = remainingMs;
+      } catch { /* Passive phase sampling cannot change the original custody read. */ }
+    }
     await attest();
     if (observation) observation.stage = 'result-current';
     check();
