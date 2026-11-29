@@ -121,7 +121,9 @@ for (const lifecycle of ['active', 'trashed'] as const) {
       }
       const before = await first.call('team.lifecycle.read', {});
       assert.equal(before.cleanupPending, false);
-      assert.equal(before.deleted, lifecycle === 'trashed');
+      if (lifecycle === 'trashed')
+        assert.ok(typeof before.deletedAt === 'string' && before.deletedAt.length > 0);
+      else assert.equal(before.deletedAt, null);
       const ownerBefore = record(store.read('state.json'));
       assert.equal((await first.host.dispose()).cleanup, 'completed');
 
