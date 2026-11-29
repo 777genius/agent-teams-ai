@@ -70,7 +70,8 @@ export class Driver implements Session {
   };
 }
 export async function fixture(t: TestContext, openTarget = true,
-  readiness?: { now(): number; ready: Set<string> }) {
+  readiness?: { now(): number; ready: Set<string> },
+  selectProfile?: (profile: RuntimeMemberProfile, root: string) => RuntimeMemberProfile) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-member-actions-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const binding = {
@@ -142,7 +143,7 @@ export async function fixture(t: TestContext, openTarget = true,
   };
   const entries = new Map<string, MemberEntry>();
   for (const member of members) {
-    const profile: RuntimeMemberProfile = {
+    const originalProfile: RuntimeMemberProfile = {
       provider: 'claude',
       teamId: binding.teamId,
       memberId: member.memberId,
@@ -166,6 +167,7 @@ export async function fixture(t: TestContext, openTarget = true,
         timeoutMs: 10000,
       },
     };
+    const profile = selectProfile?.(originalProfile, root) ?? originalProfile;
     const { teamName: _teamName, ...runtimeBinding } = member.delivery;
     entries.set(digest(runtimeBinding), {
       team,

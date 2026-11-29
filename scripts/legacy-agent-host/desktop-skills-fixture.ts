@@ -3,10 +3,12 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
+import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { acquireProfileWriterLease } from '../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
 import { CodexManagementCoordinator } from '../../packages/legacy-agent-host/dist/composition/CodexManagementCoordinator.js';
 import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
 import { ManagementResourceFence } from '../../packages/legacy-agent-host/dist/management/ManagementResourceFence.js';
+import { PreparedManagementTargets } from '../../packages/legacy-agent-host/dist/management/PreparedManagementTargets.js';
 import { SkillCoordinator } from '../../packages/legacy-agent-host/dist/skills/SkillCoordinator.js';
 import { desktopNodeScriptHeader, digest, fileDigest } from './desktop-backend-fixture.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
@@ -208,7 +210,20 @@ process.stderr.write(${JSON.stringify('TEST refuses metadata process; Skills fil
   const lease = acquireProfileWriterLease(profile.owner.storageRoot);
   try {
     const store = new FileManagementCommandStore(profile.owner.storageRoot);
-    const native = new CodexManagementCoordinator([codex], () => lease.assertCurrent());
+    const header = new FileHostFingerprintIdentity(
+      profile.owner.storageRoot,
+      { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
+      () => lease.assertCurrent()
+    );
+    const fingerprintIdentity = header.readExisting() ?? header.createInitial(() => {
+      lease.assertCurrent();
+      assert.deepEqual([...store.list()], []);
+    });
+    const native = new CodexManagementCoordinator(
+      [codex], () => lease.assertCurrent(),
+      new PreparedManagementTargets(() => fingerprintIdentity)
+    );
+    await native.prepareSelection(codex.profileId, codex.configRevision, () => lease.assertCurrent());
     const skills = new SkillCoordinator([codex], {
       store,
       fence: new ManagementResourceFence(store.list()),

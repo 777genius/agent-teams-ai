@@ -1,8 +1,11 @@
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { managementDigest } from '../../management/identity.js';
-import { deriveOpenCodeV2AuthWitness } from '../../management/openCodeV2AuthWitness.js';
-import { selectOpenCodeV2ManagementModel } from '../../composition/openCodeV2ModelSelection.js';
+import { PreparedManagementTarget } from '../../management/PreparedManagementTarget.js';
+import { prepareOpenCodeProbeAccount } from '../../composition/openCodeProbeAccount.js';
+import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
+import { PreparedOpenCodeV2Credential } from './PreparedOpenCodeV2Credential.js';
 import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
+import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
 import { OpenCodeV2ManagementHost, openCodeV2KeyNamespace } from './OpenCodeV2ManagementHost.js';
 import { createOpenCodeV2ModelProbe } from './OpenCodeV2ModelProbe.js';
 
@@ -19,21 +22,29 @@ export function createOpenCodeV2CredentialOperation(
   command: Extract<CredentialCommand, { kind: 'credential.set' }>,
   progress: CredentialProgressWriter,
   isCurrent: () => boolean,
-  options: { processCustody?: RegisteredProcessRootSource; replaceAuthDigest?: string } = {},
+  options: { target: PreparedManagementTarget; account: PreparedOpenCodeAccount;
+    processCustody?: RegisteredProcessRootSource; replaceAuth?: CapturedOpenCodeV2Key },
 ) {
   if (profile.nativeGeneration !== 'v2' || !profile.embedded || !profile.nativeModel ||
       command.metadata && Object.keys(command.metadata).length) throw new ManagementCommandError('invalid');
+  if (!(options.target instanceof PreparedManagementTarget) ||
+      !(options.account instanceof PreparedOpenCodeAccount) || !options.account.authCredential) return held();
+  options.target.assertMatches(profile);
+  options.account.assertTarget(options.target);
+  const beforeCredential = options.account.authCredential;
   const abort = new AbortController();
   let sealed = false, cleanupUnknown = false, probe: ReturnType<typeof createOpenCodeV2ModelProbe> | undefined;
   let running: Promise<{ ok: boolean; settled: boolean; rejected?: boolean }> | undefined;
   let closing: Promise<boolean> | undefined;
   const ownerCurrent = () => !sealed && !abort.signal.aborted && isCurrent();
   const scope = new OpenCodeV2CredentialScope(profile, command.providerId, ownerCurrent);
-  const publication = scope.prepare(command.key, options.replaceAuthDigest);
+  const publication = scope.prepare(command.key, options.replaceAuth);
+  beforeCredential.assertMatches(publication.before);
   let auth = publication.before;
   const current = () => ownerCurrent() && auth.isCurrent();
   const check = () => { if (!current()) held(); };
   const host = new OpenCodeV2ManagementHost(profile, current, options.processCustody, {
+    target: options.target, account: options.account,
     configurationProviderId: command.providerId,
     retainedCommandId: command.commandId,
   });
@@ -49,9 +60,12 @@ export function createOpenCodeV2CredentialOperation(
     let ok = false, rejected = false;
     try {
       check();
-      const beforeWitness = await deriveOpenCodeV2AuthWitness(auth.digest);
+      beforeCredential.assertMatches(auth);
+      const beforeWitness = { fingerprint: beforeCredential.digest,
+        fingerprintKdf: { ...beforeCredential.fingerprintKdf } };
       check();
       let saved: OpenCodeV2CredentialProgress | undefined;
+      let afterCredential: PreparedOpenCodeV2Credential | undefined;
       const selectedModel = await host.keyOperation(command.providerId, async native => {
         check();
         const before = await native.read();
@@ -59,8 +73,9 @@ export function createOpenCodeV2CredentialOperation(
         check();
         if (!before.plainKey || before.connections.length) { rejected = true; return held(); }
         saved = { phase: 'key-intent', integrationId: native.integrationId,
-          nativeNamespace: openCodeV2KeyNamespace(profile, command.commandId),
-          beforeAuthDigest: beforeWitness.fingerprint, authWitnessKdf: beforeWitness.fingerprintKdf };
+          nativeNamespace: openCodeV2KeyNamespace(profile, command.commandId, options.target),
+          beforeAuthDigest: beforeWitness.fingerprint, authWitnessKdf: beforeWitness.fingerprintKdf,
+          authWitnessVersion: 2 };
         progress(saved);
         const connected = await native.connectKey(command.key);
         check();
@@ -72,10 +87,13 @@ export function createOpenCodeV2CredentialOperation(
           try { await native.rollbackOwnedKey(); } catch { cleanupUnknown = true; }
           throw error;
         }
-        const afterWitness = await deriveOpenCodeV2AuthWitness(auth.digest, beforeWitness.fingerprintKdf);
+        // The actual publication's directory identity is known only after this owned write.
+        try {
+          afterCredential = await PreparedOpenCodeV2Credential.fresh(auth, check, beforeWitness.fingerprintKdf);
+        } finally { check(); }
         native.assertCurrent();
         check();
-        saved = { ...saved, phase: 'key-published', authDigest: afterWitness.fingerprint };
+        saved = { ...saved, phase: 'key-published', authDigest: afterCredential.digest };
         progress(saved);
         const catalog = await native.readCatalog();
         check();
@@ -91,11 +109,18 @@ export function createOpenCodeV2CredentialOperation(
         modelId: command.providerId + '/' + selectedModel };
       saved = { ...saved!, phase: 'probe-intent', verification };
       progress(saved);
-      const probeProfile = selectOpenCodeV2ManagementModel(profile,
-        { providerId: command.providerId, modelId: verification.modelId });
-      probe = createOpenCodeV2ModelProbe(probeProfile, { ...verification,
-        profileId: profile.profileId, configRevision: profile.configRevision, providerId: command.providerId },
-      current, options.processCustody ? { processCustody: options.processCustody } : {});
+      if (!afterCredential) return held();
+      const probeInput = { ...verification,
+        profileId: profile.profileId, configRevision: profile.configRevision, providerId: command.providerId };
+      const account = await prepareOpenCodeProbeAccount({
+        profile, input: probeInput, inputMode: 'probe', target: options.target,
+        isCurrent: current, assertOperationOriginal: check, preparedAuth: afterCredential,
+      });
+      check();
+      probe = createOpenCodeV2ModelProbe(profile, probeInput, current, {
+        target: options.target, account,
+        ...(options.processCustody ? { processCustody: options.processCustody } : {}),
+      });
       ok = await probe.run(abort.signal);
       check();
       if (!await probe.close()) { cleanupUnknown = true; held(); }

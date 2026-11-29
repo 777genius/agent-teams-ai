@@ -27,7 +27,9 @@ export type { CapturedWindowsLauncher } from './capturedWindowsLauncher.js';
 export { runtimeSourceVersionProfile } from '../adapters/providers/runtimeSourceVersionProfile.js';
 export { windowsLaunchSpec } from '../adapters/providers/WindowsCapturedProcess.js';
 export { runtimeSourceProcessContextSchema, readRetainedRuntimeSourceSelections,
-  readPreparedRuntimeSourcePublication, readRuntimeSourceConfigurationVersion } from './runtimeSourceSelections.js';
+  readPreparedRuntimeSourcePublication, readRuntimeSourceConfigurationVersion,
+  prepareRetainedRuntimeSourceSelection, prepareRuntimeSourcePublicationSelection } from './runtimeSourceSelections.js';
+export { PreparedRuntimeSourceSeeds } from '../composition/PreparedRuntimeSourceSeed.js';
 export type { RuntimeSourceProcessContext, RetainedRuntimeSourceSelection } from './runtimeSourceSelections.js';
 export { selectRuntimeSourceSeed, sameRuntimeSourceGrantAuthority,
   assertRuntimeSourceScopeAvailable } from '../composition/runtimeSourceGrantAuthority.js';
@@ -35,7 +37,10 @@ export { assertRuntimeSourceQualification } from '../composition/verifyRuntimeSo
 export { runtimeSourceProcessOriginSchema, runtimeSourceRecipeIdentity } from '../composition/runtimeSourceProcessOrigin.js';
 export type { RuntimeSourceProcessOrigin } from '../composition/runtimeSourceProcessOrigin.js';
 export { runtimeMemberProfileSchema } from '../composition/runtimeProfile.js';
-export { resolveRuntimeRecipe } from '../composition/runtimeRecipe.js';
+export {
+  resolveRuntimeRecipe,
+  runtimeRecipeBaseAssociation,
+} from '../composition/runtimeRecipe.js';
 export { codexTeamTokenEnvironment, buildCodexMemberEnvironment, readOpenCodeLaunchConfig, openCodeMemberPrompt,
   buildOpenCodeMemberConfiguration, buildOpenCodeMemberEnvironment,
   buildOpenCodeManagementEnvironment, buildOpenCodeCoordinationEnvironment,
@@ -52,4 +57,4 @@ export { applyOpenCodeRuntimeSource } from '../composition/applyOpenCodeRuntimeS
 export { applyLaunchConfiguration } from '../composition/launchConfiguration.js';
 export { withOpenCodeModelLimits } from '../adapters/providers/withOpenCodeModelLimits.js';
 export { modelProbeLimitsSchema } from '../management/modelLimits.js';
-export { teamModelProbeProfile } from '../composition/teamLaunchModelProbe.js';
+export { teamModelProbeMechanism, teamModelProbeProfile } from '../composition/teamLaunchModelProbe.js';

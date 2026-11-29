@@ -18,6 +18,10 @@ import { inheritNativeMemberMcp } from './inheritNativeMemberMcp.js';
 import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
 import { resolveRuntimeRecipe, resolveCapturedRuntimeRecipe, runtimeProviderId } from './runtimeRecipe.js';
 import { RuntimeSourceUnavailable } from './runtimeSourceGrantAuthority.js';
+import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
+import { assertRuntimeTemplateIdentity, captureRuntimeTemplateIdentity } from './runtimeTemplateIdentity.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
 import { compileRuntimeMemberProfile, runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { runtimeWorktreeGit } from './runtimeWorktreeCapture.js';
@@ -39,9 +43,10 @@ const held = (reason = 'live-roster-capture'): never => { throw new TeamLaunchEr
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as JsonValue;
 
 function seedRecipe(profile: TeamHostProfile, team: HostedTeam, seed: LiveRuntimeCaptureSeed,
-  sources?: RuntimeRecipeSources, restoring = false): RuntimeMemberProfile {
+  sources?: RuntimeRecipeSources, restoring = false, templates?: RuntimeRecipeTemplateIdentity): RuntimeMemberProfile {
+  assertRuntimeTemplateIdentity(seed.templateIdentity, templates);
   const base = resolveRuntimeRecipe(profile.runtime, team.definition.binding.teamId, seed.member.memberId,
-    seed.member.settings.providerId ?? seed.leadProvider, restoring);
+    seed.member.settings.providerId ?? seed.leadProvider, restoring, templates);
   if (runtimeDigest(base) !== seed.templateDigest) {
     if (restoring) throw new RuntimeSourceUnavailable();
     return held('live-roster-template-changed');
@@ -59,7 +64,7 @@ function seedRecipe(profile: TeamHostProfile, team: HostedTeam, seed: LiveRuntim
 }
 
 function compile(profile: TeamHostProfile, team: HostedTeam, capture: LiveRuntimeCapture,
-  sources?: RuntimeRecipeSources, restoring = false) {
+  sources?: RuntimeRecipeSources, restoring = false, templates?: RuntimeRecipeTemplateIdentity) {
   const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
   if (capture.mcpRecipeReference.memberId !== capture.member.memberId ||
       capture.launchId !== (team.launchId ?? team.definition.scope.runId) ||
@@ -69,7 +74,7 @@ function compile(profile: TeamHostProfile, team: HostedTeam, capture: LiveRuntim
         capture.worktree.binding.target.path !== capture.workspace)) return held();
   if (restoring) validateCapturedRuntimeMcpRecipe(store, capture.commandId,
     capture.mcpRecipeReference, capture.workspace);
-  const base = { ...seedRecipe(profile, team, capture, sources, restoring), cwd: capture.workspace };
+  const base = { ...seedRecipe(profile, team, capture, sources, restoring, templates), cwd: capture.workspace };
   const selected = loadCapturedRuntimeMcpRecipe(store, capture.commandId, base, capture.mcpRecipeReference, restoring);
   if (runtimeDigest(selected) !== capture.recipeDigest) {
     if (restoring) throw new RuntimeSourceUnavailable();
@@ -108,11 +113,11 @@ function compile(profile: TeamHostProfile, team: HostedTeam, capture: LiveRuntim
 
 /** Historical compilation is bounded read-only metadata reconstruction; never repeats workspace or native effects. */
 export function compileLiveRosterMember(profile: TeamHostProfile, team: HostedTeam, raw: unknown,
-  sources?: RuntimeRecipeSources, restoring = false) {
+  sources?: RuntimeRecipeSources, restoring = false, templates?: RuntimeRecipeTemplateIdentity) {
   liveRuntimeCaptureSchema.parse(raw);
   const capture = structuredClone(raw as LiveRuntimeCapture);
   if (Buffer.byteLength(JSON.stringify(capture)) > 512 * 1024) return held();
-  const result = compile(profile, team, capture, sources, restoring);
+  const result = compile(profile, team, capture, sources, restoring, templates);
   if (result.selection.configurationDigest !== capture.configurationDigest) {
     if (restoring) throw new RuntimeSourceUnavailable();
     return held('live-roster-configuration-changed');
@@ -123,6 +128,7 @@ export function compileLiveRosterMember(profile: TeamHostProfile, team: HostedTe
 /** Retain the original actual-cwd source before Main policy and before any target Runtime allocation. */
 export async function captureLiveRosterMember(options: {
   profile: TeamHostProfile; team: HostedTeam; lead: MemberEntry; sources?: RuntimeRecipeSources;
+  templates?: RuntimeRecipeTemplateIdentity | undefined;
   original: LiveRosterReceipt; intent: LiveLaunchIntent;
   launch: ReturnType<typeof createLiveRosterLaunch>;
   previousWorktree?: OwnedWorktreeBinding;
@@ -139,9 +145,11 @@ export async function captureLiveRosterMember(options: {
     settings: structuredClone(delta.after.settings ?? {}) };
   const leadProvider = runtimeProviderId(options.lead.profile), sourceCwd = member.settings.cwd ?? savedSettings.cwd;
   const template = resolveRuntimeRecipe(profile.runtime, team.definition.binding.teamId,
-    member.memberId, member.settings.providerId ?? leadProvider);
+    member.memberId, member.settings.providerId ?? leadProvider, false, options.templates);
   const sourceReference = options.sources?.currentForRecipe(team.definition.scope, sourceCwd, template);
+  const templateIdentity = captureRuntimeTemplateIdentity(options.templates);
   const seed = liveRuntimeCaptureSeedSchema.parse({ schemaVersion: 1, commandId: intent.commandId,
+    ...(templateIdentity ? { templateIdentity } : {}),
     requestDigest: intent.requestDigest, sourceCaptureDigest: intent.sourceCaptureDigest,
     expectedRevision: intent.expectedRevision, launchId: intent.launchId, sourceCwd,
     savedSettings: structuredClone(savedSettings), leadProvider, member,
@@ -153,7 +161,7 @@ export async function captureLiveRosterMember(options: {
         !capturedMcpSourceCurrent(options.lead.profile) ||
         runtimeDigest(options.sources?.currentForRecipe(team.definition.scope, sourceCwd, template) ?? null) !==
           runtimeDigest(sourceReference ?? null)) return held('live-roster-source-current');
-    seedRecipe(profile, team, seed, options.sources);
+    seedRecipe(profile, team, seed, options.sources, false, options.templates);
   };
   current(); launch.seed(intent.commandId, json(seed));
   let workspace = sourceCwd, worktree: LiveRuntimeCapture['worktree'];
@@ -183,7 +191,7 @@ export async function captureLiveRosterMember(options: {
     });
     current(); workspace = plan.targetPath; worktree = { plan, binding };
   }
-  const base = { ...seedRecipe(profile, team, seed, options.sources), cwd: workspace };
+  const base = { ...seedRecipe(profile, team, seed, options.sources, false, options.templates), cwd: workspace };
   const policy = member.settings.mcpPolicy;
   // Inherit the actual live lead's frozen allowlist. Explicit target policy reads only the target cwd;
   // the lead placeholder supplies its retained servers and never re-reads/replans a peer catalog.
@@ -194,7 +202,8 @@ export async function captureLiveRosterMember(options: {
       members: [{ role: 'lead', settings: {} }, { ...member, settings: { ...member.settings, cwd: workspace } }] })[1]!;
   const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
   const references = await prepareCapturedRuntimeMcpRecipes({ store, commandId: intent.commandId,
-    baseRecipes: [base], selectedRecipes: [candidate], assertCurrent: current, withAuthority: options.withAuthority });
+    baseRecipes: [base], selectedRecipes: [candidate], templates: options.templates,
+    assertCurrent: current, withAuthority: options.withAuthority });
   current(); const reference = references[0];
   if (references.length !== 1 || !reference) return held();
   const recipe = loadCapturedRuntimeMcpRecipe(store, intent.commandId, base, reference);
@@ -203,10 +212,10 @@ export async function captureLiveRosterMember(options: {
     runtimeGeneration: Math.max(recipe.generation, intent.previous?.runtimeGeneration ?? -1) + 1,
     configurationDigest: '0'.repeat(64) };
   // The profile commitment excludes this derived hash itself; a cold compile checks it again.
-  const result = compile(profile, team, pending, options.sources);
+  const result = compile(profile, team, pending, options.sources, false, options.templates);
   const capture = { ...pending, configurationDigest: result.selection.configurationDigest };
   liveRuntimeCaptureSchema.parse(capture);
-  const compiled = compileLiveRosterMember(profile, team, capture, options.sources);
+  const compiled = compileLiveRosterMember(profile, team, capture, options.sources, false, options.templates);
   current(); launch.capture(intent.commandId, json(capture), compiled.expected);
   const view: LiveRosterCaptureView = {
     schemaVersion: 1, commandId: intent.commandId, teamId: team.definition.binding.teamId,
@@ -273,6 +282,24 @@ function retainedLiveCaptures(profile: TeamHostProfile, team: HostedTeam) {
   });
 }
 
+/** A historical seed is confined to its actual complete capture and the existing Team/launch joins. */
+export function retainedLiveRuntimeTemplates(profile: TeamHostProfile, team: HostedTeam,
+  capture: LiveRuntimeCapture): RetainedRuntimeRecipeOriginal {
+  return RetainedRuntimeRecipeOriginal.capture({
+    teamId: team.definition.binding.teamId, memberIds: [capture.member.memberId],
+    original: capture,
+    readOriginal: () => {
+      const retained = retainedLiveCaptures(profile, team).find(value => value.capture.commandId === capture.commandId);
+      if (!retained) return held('live-roster-receipt');
+      return retained.capture;
+    },
+    assertCurrent: () => {
+      if (capture.launchId !== (team.launchId ?? team.definition.scope.runId) ||
+          capture.sourceCaptureDigest !== runtimeDigest(team.capture ?? null)) return held();
+    },
+  });
+}
+
 export function validateRetainedLiveRuntimeEntries(profile: TeamHostProfile, team: HostedTeam): void {
   retainedLiveCaptures(profile, team);
 }
@@ -281,11 +308,13 @@ export function validateRetainedLiveRuntimeEntries(profile: TeamHostProfile, tea
 export function restoreLiveRosterRuntimeEntries(options: {
   profile: TeamHostProfile; team: HostedTeam; entries: MemberEntry[]; registry: Map<string, MemberEntry>;
   sources?: RuntimeRecipeSources; restoring?: boolean;
+  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
 }): void {
   const { profile, team } = options;
   for (const { row, receipt, capture, current } of retainedLiveCaptures(profile, team)) {
     if (!['selected', 'compensated'].includes(row.phase)) continue;
-    const compiled = compileLiveRosterMember(profile, team, capture, options.sources, options.restoring);
+    const templates = capture.templateIdentity ? options.captureTemplates?.() : retainedLiveRuntimeTemplates(profile, team, capture);
+    const compiled = compileLiveRosterMember(profile, team, capture, options.sources, options.restoring, templates);
     if (runtimeDigest(compiled.expected) !== runtimeDigest(row.selected) ||
         runtimeDigest(compiled.selection) !== runtimeDigest(receipt.liveMembership.selection)) return held('live-roster-selection');
     const target = liveRosterTargetTeam(team, compiled, receipt.revision);

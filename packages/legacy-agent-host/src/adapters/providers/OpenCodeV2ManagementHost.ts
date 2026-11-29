@@ -17,7 +17,9 @@ import { isConfiguredAuthless } from './openCodeConfiguredAuthless.js';
 import { captureOpenCodeV2SessionCredential } from './OpenCodeV2SessionCredential.js';
 import { OpenCodeV2CredentialScope } from './OpenCodeV2CredentialScope.js';
 import type { CapturedOpenCodeV2Key } from './OpenCodeV2CredentialScope.js';
-import { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfiguration.js';
+import type { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfiguration.js';
+import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
+import { PreparedManagementTarget } from '../../management/PreparedManagementTarget.js';
 import { createOpenCodeMetadataDiagnostic, metadataFailureReasons } from './createClaudeCloseDiagnostic.js';
 import type { MetadataReadStage } from './createClaudeCloseDiagnostic.js';
 
@@ -53,9 +55,12 @@ export interface OpenCodeV2KeyOperation {
   rollbackOwnedKey: KeyClient['rollbackOwnedKey'];
   readCatalog(): ReturnType<NativeClient['readCatalog']>;
 }
-export function openCodeV2KeyNamespace(profile: OpenCodeManagementProfile, commandId: string): string {
+export function openCodeV2KeyNamespace(profile: OpenCodeManagementProfile, commandId: string,
+  target: PreparedManagementTarget): string {
   if (typeof commandId !== 'string' || !commandId || commandId.length > 256 || /[\0\r\n]/u.test(commandId)) return held();
-  return managementDigest({ profile, commandId });
+  if (!(target instanceof PreparedManagementTarget)) return held();
+  target.assertMatches(profile);
+  return managementDigest({ kind: 'opencode-key-namespace-v2', selectionDigest: target.target.selectionDigest, commandId });
 }
 
 /** One captured, read-only metadata child. Catalog reads never create a session or submit a prompt. */
@@ -79,15 +84,17 @@ export class OpenCodeV2ManagementHost {
   constructor(
     raw: OpenCodeManagementProfile,
     private readonly isCurrent: () => boolean,
-    private readonly processCustody?: RegisteredProcessRootSource,
+    private readonly processCustody: RegisteredProcessRootSource | undefined,
     private readonly options: {
+      target: PreparedManagementTarget;
+      account: PreparedOpenCodeAccount;
       retainedCommandId?: string;
       catalogProviderId?: string;
       configurationProviderId?: string;
       connected?(providerId: string, source: CapturedOpenCodeV2Key): Promise<{
         connected: boolean; assertCurrent(): void;
       }>;
-    } = {},
+    },
   ) {
     const selected = openCodeManagementProfileSchema.safeParse(raw);
     if (!selected.success || selected.data.nativeGeneration !== 'v2' ||
@@ -96,6 +103,10 @@ export class OpenCodeV2ManagementHost {
       throw new OpenCodeManagementError('invalid-profile');
     this.profile = structuredClone(selected.data);
     this.options = Object.freeze({ ...options });
+    if (!(options.target instanceof PreparedManagementTarget) ||
+        !(options.account instanceof PreparedOpenCodeAccount)) throw new OpenCodeManagementError('held');
+    options.target.assertMatches(raw);
+    options.account.assertTarget(options.target);
     if (!this.options.retainedCommandId)
       this.metadataDiagnostic = createOpenCodeMetadataDiagnostic(this.profile, this.options.catalogProviderId);
     try {
@@ -110,16 +121,19 @@ export class OpenCodeV2ManagementHost {
     } catch { held(); }
     this.configuredProviderId = this.options.configurationProviderId ??
       this.options.catalogProviderId ?? this.profile.nativeModel!.providerId;
-    this.configuration = captureOpenCodeV2Configuration(this.profile,
-      { providerId: this.configuredProviderId, modelId: this.profile.nativeModel!.modelId },
-      () => this.selectionCurrent(), 'catalog');
+    this.options.account.assertSelection({
+      providerId: this.configuredProviderId, modelId: this.profile.nativeModel!.modelId,
+    });
+    this.configuration = this.options.account.configuration ?? held();
     if (this.options.catalogProviderId && !this.configuration.selectedFile) this.catalogCredential = captureOpenCodeV2SessionCredential(
-      this.profile, this.options.catalogProviderId, this.configuration.isCurrent, this.configuration.key);
+      this.profile, this.options.catalogProviderId, this.configuration.isCurrent,
+      this.options.account.credential, this.configuration.key);
   }
 
   private selectionCurrent(): boolean {
     if (this.sealed || this.abort.signal.aborted || hasUntrustedOpenCodeBinaryOverride(process.env)) return false;
     try {
+      this.options.target.assertCurrent();
       if (!this.isCurrent()) return false;
       for (const [directory, identity] of this.directories) {
         const stat = lstatSync(directory, { bigint: true });
@@ -131,7 +145,7 @@ export class OpenCodeV2ManagementHost {
   }
 
   private current(): boolean {
-    return this.catalogCredential?.isCurrent() ?? this.configuration.isCurrent();
+    return this.selectionCurrent() && (this.catalogCredential?.isCurrent() ?? this.configuration.isCurrent());
   }
 
   matchesCatalog(providerId: string | undefined): boolean {
@@ -149,7 +163,7 @@ export class OpenCodeV2ManagementHost {
 
   private async namespace(root: string): Promise<string> {
     const directory = this.options.retainedCommandId
-      ? join(root, 'agent-teams-v2-key-' + openCodeV2KeyNamespace(this.profile, this.options.retainedCommandId))
+      ? join(root, 'agent-teams-v2-key-' + openCodeV2KeyNamespace(this.profile, this.options.retainedCommandId, this.options.target))
       : await mkdtemp(join(root, 'agent-teams-v2-catalog-'));
     // A new command never adopts an uncertain previous database or retries its native POST.
     if (this.options.retainedCommandId) await mkdir(directory, { mode: 0o700 });
@@ -202,7 +216,7 @@ export class OpenCodeV2ManagementHost {
     return { ready, config, client: createOpenCodeV2OwnedSessionClient({
       ...config,
       // Read-only owner APIs use a bound identifier; this path never creates that session.
-      nativeSessionId: 'ses_' + managementDigest(this.profile).slice(0, 40),
+      nativeSessionId: 'ses_' + this.options.target.target.selectionDigest.slice(0, 40),
     }) };
   }
 

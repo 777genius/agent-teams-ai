@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { readConfiguredMcpServers } from '../mcp-catalog/catalog.js';
 import { readCapturedMcpBytes } from '../mcp-catalog/capturedFile.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
-import { captureNativeExtensionTarget } from './captureNativeExtensionTarget.js';
+import { captureNativeExtensionReadPaths } from './captureNativeExtensionTarget.js';
 import { getMcpRuntimeTargetKey } from './mcpTargets.js';
 
 import type { InstalledMcpEntry, InstalledPluginEntry, PluginInstallScope } from './contracts.js';
@@ -48,13 +48,13 @@ export function readNativePlugins(
   projectSelected: boolean,
   assertCurrent: () => void
 ) {
-  const user = captureNativeExtensionTarget(
+  const user = captureNativeExtensionReadPaths(
     profile,
     { panel: 'plugins', scope: 'user' },
     assertCurrent
   );
   const project = projectSelected
-    ? captureNativeExtensionTarget(profile, { panel: 'plugins', scope: 'project' }, assertCurrent)
+    ? captureNativeExtensionReadPaths(profile, { panel: 'plugins', scope: 'project' }, assertCurrent)
     : undefined;
   const current = () => {
     user.assertCurrent();
@@ -129,7 +129,7 @@ export function readNativeMcp(
   projectSelected: boolean,
   assertCurrent: () => void
 ): InstalledMcpEntry[] {
-  const captured = captureNativeExtensionTarget(
+  const captured = captureNativeExtensionReadPaths(
     profile,
     { panel: 'mcp', scope: projectSelected ? 'project' : 'user' },
     assertCurrent

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import {
   readNativeMcp,
   readNativePlugins,
 } from '../../../packages/legacy-agent-host/src/extensions/readNativeExtensionState';
+import { ManagementCommandError } from '../../../packages/legacy-agent-host/src/management/commandRecords';
 import type { ClaudeManagementProfile } from '../../../packages/legacy-agent-host/src/management/profile';
 
 const roots: string[] = [];
@@ -113,8 +114,10 @@ it('preserves native enabled plugin scope and newest matching metadata, not ever
 });
 it('treats optional absent native inventory as empty but unreadable or malformed existing state as held', () => {
   const f = fixture();
+  const before = [f.root, f.home, f.config, f.project].map(path => readdirSync(path).sort());
   expect(readNativePlugins(f.profile, false, () => {})).toEqual({ entries: [], installCounts: [] });
   expect(readNativeMcp(f.profile, true, () => {})).toEqual([]);
+  expect([f.root, f.home, f.config, f.project].map(path => readdirSync(path).sort())).toEqual(before);
   writeFileSync(join(f.config, 'settings.json'), '{TEST-malformed');
   expect(() => readNativePlugins(f.profile, false, () => {})).toThrow();
   writeFileSync(join(f.config, '.claude.json'), '{TEST-malformed');
@@ -139,3 +142,20 @@ it('rechecks the original owner and root identity throughout a read', () => {
   ).toThrow('TEST revoked');
   expect(checks).toBeGreaterThan(2);
 });
+for (const [panel, read] of [['plugins', readNativePlugins], ['mcp', readNativeMcp]] as const) {
+  it(`refuses a replaced original ${panel} directory before reading its substituted inventory`, () => {
+    const f = fixture();
+    let checks = 0;
+    let replaced = false;
+    expect(() => read(f.profile, false, () => {
+      if (++checks !== 2) return;
+      renameSync(f.config, join(f.root, 'TEST-retained-original-config'));
+      mkdirSync(f.config);
+      f.json(join(f.config, 'settings.json'), { enabledPlugins: { 'TEST-foreign@market': true } });
+      f.json(join(f.config, '.claude.json'), { mcpServers: { 'TEST-foreign': { command: 'TEST-foreign' } } });
+      replaced = true;
+    })).toThrow(ManagementCommandError);
+    expect(replaced).toBe(true);
+    expect(checks).toBe(2);
+  });
+}

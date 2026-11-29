@@ -6,6 +6,7 @@ import {
 import type { ExtensionRootSelection } from '../management/captureExtensionRoots.js';
 import { captureNativeExtensionTarget } from './captureNativeExtensionTarget.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import type { ManagementTarget } from '../management/commandRecords.js';
 import {
   claudeManagementProfileSchema,
   type ClaudeManagementProfile,
@@ -28,6 +29,7 @@ export class NativeExtensionProcess {
     profile: ClaudeManagementProfile,
     selection: ExtensionRootSelection,
     private readonly assertOwner: () => void,
+    target: ManagementTarget,
     createProcess = (
       selected: ClaudeManagementProfile,
       current: () => boolean
@@ -35,7 +37,7 @@ export class NativeExtensionProcess {
   ) {
     this.profile = structuredClone(claudeManagementProfileSchema.parse(profile));
     this.selection = structuredClone(selection);
-    this.roots = captureNativeExtensionTarget(this.profile, this.selection, this.assertOwner);
+    this.roots = captureNativeExtensionTarget(this.profile, this.selection, this.assertOwner, { target });
     if (this.selection.panel === 'skills') throw new ManagementCommandError('invalid');
     this.process = createProcess(this.profile, () => this.current());
   }

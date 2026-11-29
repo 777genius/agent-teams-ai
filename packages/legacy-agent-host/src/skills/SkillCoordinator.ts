@@ -1,3 +1,4 @@
+import { managementValuesEqual } from '../management/identity.js';
 import { isUtf8 } from 'node:buffer';
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,7 +15,7 @@ import {
   SKILL_NAMES,
   validateSkillBundle,
 } from './skillPolicy.js';
-import { skillCommandSchema, skillMutationSchema, skillSelection } from './skillRecords.js';
+import { skillCommandSchema, skillMutationSchema, skillSelection, storedSkillCommandSchema } from './skillRecords.js';
 
 import type { ManagementCommandStore, ManagementTarget } from '../management/commandRecords.js';
 import type { ManagementResourceFence } from '../management/ManagementResourceFence.js';
@@ -45,7 +46,7 @@ export class SkillCoordinator {
       store: ManagementCommandStore;
       fence: ManagementResourceFence;
       assertCurrent(): void;
-      managementTarget(profileId: string, configRevision: string): ManagementTarget;
+      managementTarget(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget;
       /** Test seam at the real post-admission boundary, never a filesystem implementation substitute. */
       beforeEffect?(): Promise<void>;
     }
@@ -54,18 +55,18 @@ export class SkillCoordinator {
       structuredClone(profiles).map((profile) => [profile.profileId, profile])
     );
   }
-  private profile(profileId: string, configRevision: string): ProviderManagementProfile {
+  private profile(profileId: string, configRevision: string, original?: ManagementTarget): ProviderManagementProfile {
     this.options.assertCurrent();
     const profile = this.profiles.get(profileId);
     if (!profile || profile.configRevision !== configRevision)
       throw new ManagementCommandError('conflict');
-    this.options.managementTarget(profileId, configRevision);
+    this.options.managementTarget(profileId, configRevision, original);
     return profile;
   }
   admitProfile(profile: ProviderManagementProfile): void {
     this.options.assertCurrent();
     const original = this.profiles.get(profile.profileId);
-    if (original && skillDigest(original) !== skillDigest(profile)) throw new ManagementCommandError('conflict');
+    if (original && !managementValuesEqual(original, profile)) throw new ManagementCommandError('conflict');
     if (!original) this.profiles.set(profile.profileId, structuredClone(profile));
   }
   capture(raw: unknown) {
@@ -77,7 +78,8 @@ export class SkillCoordinator {
       { scope: input.scope, rootKind: input.rootKind },
       () => {
         this.profile(input.profileId, input.configRevision);
-      }
+      },
+      { target: this.options.managementTarget(input.profileId, input.configRevision) }
     );
     if (!this.targets.has(roots.targetId))
       this.targets.set(roots.targetId, {
@@ -91,14 +93,36 @@ export class SkillCoordinator {
       projectRoot: roots.projectRoot,
     };
   }
-  private resolve(input: Selection) {
-    this.profile(input.profileId, input.configRevision);
+  private retained(original: ManagementTarget | undefined) {
+    if (!original) return undefined;
+    const parsed = storedSkillCommandSchema.safeParse(original);
+    if (!parsed.success) throw new ManagementCommandError('conflict');
+    const saved = parsed.data;
+    const current = () => {
+      this.options.assertCurrent();
+      if (!managementValuesEqual(saved, this.options.store.read(saved.commandId)))
+        throw new ManagementCommandError('conflict');
+    };
+    current();
+    return { saved, current };
+  }
+  private resolve(input: Selection, original?: ManagementTarget) {
+    const retained = this.retained(original);
+    const profile = this.profile(input.profileId, input.configRevision, retained?.saved);
+    const native = this.options.managementTarget(input.profileId, input.configRevision, retained?.saved);
     const captured = this.targets.get(input.targetId);
-    if (!captured || skillDigest(captured.selection) !== skillDigest(selectionOf(input)))
+    const readonlyOriginal = retained !== undefined &&
+      (retained.saved.selectionFingerprintKdf === undefined || captured === undefined);
+    // A retained locator proves these exact physical facts; it never enters the fresh grant cache.
+    const roots = readonlyOriginal ? captureSkillRoots(profile, { scope: input.scope, rootKind: input.rootKind }, () => {
+      this.profile(input.profileId, input.configRevision, retained.saved);
+      retained.current();
+    }, { target: native, original: retained.saved }) : captured?.roots;
+    if (!roots || roots.targetId !== input.targetId || !readonlyOriginal &&
+        (!captured || skillDigest(captured.selection) !== skillDigest(selectionOf(input))))
       throw new ManagementCommandError('conflict');
-    const roots = captured.roots;
     roots.assertCurrent();
-    const native = this.options.managementTarget(input.profileId, input.configRevision);
+    retained?.current();
     const target = {
       ...native,
       selectionDigest: skillDigest({ native: native.selectionDigest, skills: roots.targetId }),
@@ -235,19 +259,21 @@ export class SkillCoordinator {
       .object({ ...skillSelection, commandId: z.string().min(1).max(256) })
       .strict()
       .parse(raw);
-    this.profile(input.profileId, input.configRevision);
-    const native = this.options.managementTarget(input.profileId, input.configRevision);
+    const saved = this.options.store.read(input.commandId);
+    const retained = this.retained(saved);
+    this.profile(input.profileId, input.configRevision, retained?.saved);
+    const native = this.options.managementTarget(input.profileId, input.configRevision, retained?.saved);
     const target = {
       ...native,
       selectionDigest: skillDigest({ native: native.selectionDigest, skills: input.targetId }),
     };
-    const saved = this.options.store.read(input.commandId);
     if (!saved) return null;
     if (saved.kind !== 'skill.mutation' || saved.targetId !== input.targetId)
       throw new ManagementCommandError('conflict');
     if (saved.scope !== input.scope || saved.rootKind !== input.rootKind)
       throw new ManagementCommandError('conflict');
     assertManagementTarget(saved, target);
+    retained?.current();
     return this.receipt(saved);
   }
   pending(raw: unknown): SkillReceipt | null {
@@ -256,12 +282,12 @@ export class SkillCoordinator {
       .object({ ...skillSelection, command: skillCommandSchema })
       .strict()
       .parse(raw);
-    const original = this.resolve(input),
-      digest = intent(selectionOf(input), input.command);
+    const digest = intent(selectionOf(input), input.command);
     const matches = [...this.options.store.list()].filter(
       (row): row is StoredSkillCommand =>
         row.kind === 'skill.mutation' && row.intentDigest === digest && row.phase !== 'completed'
     );
+    const original = this.resolve(input, matches[0]);
     if (!matches.length) return null;
     if (matches.length !== 1) throw new ManagementCommandError('held');
     const saved = matches[0]!;
@@ -272,11 +298,11 @@ export class SkillCoordinator {
     assertSkillTransportBudget(raw);
     const input = skillMutationSchema.parse(raw),
       selection = selectionOf(input);
-    const original = this.resolve(selection),
+    const previous = this.options.store.read(input.commandId);
+    const original = this.resolve(selection, previous),
       command = input.command;
     skillFolder(command.folderName);
-    const fingerprint = skillDigest(input),
-      previous = this.options.store.read(input.commandId);
+    const fingerprint = skillDigest(input);
     if (previous) {
       if (previous.kind !== 'skill.mutation' || previous.fingerprint !== fingerprint)
         throw new ManagementCommandError('conflict');
@@ -383,8 +409,8 @@ export class SkillCoordinator {
       })
       .strict()
       .parse(raw);
-    const original = this.resolve(input),
-      saved = this.options.store.read(input.commandId);
+    const saved = this.options.store.read(input.commandId),
+      original = this.resolve(input, saved);
     if (
       !saved ||
       saved.kind !== 'skill.mutation' ||

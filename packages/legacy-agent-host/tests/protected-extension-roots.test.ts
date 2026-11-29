@@ -1,0 +1,313 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { NativeExtensionCoordinator } from '../dist/extensions/NativeExtensionCoordinator.js';
+import { NativeExtensionProcess } from '../dist/extensions/NativeExtensionProcess.js';
+import { ManagementCommandError } from '../dist/management/commandRecords.js';
+import { managementDigest } from '../dist/management/identity.js';
+import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
+import { claudeManagementProfileSchema } from '../dist/management/profile.js';
+import { readLegacyManagementTarget } from '../dist/management/readLegacyManagementTarget.js';
+import { captureSkillRoots } from '../dist/skills/CapturedSkillRoots.js';
+import { SkillCoordinator } from '../dist/skills/SkillCoordinator.js';
+import { skillDigest } from '../dist/skills/skillPolicy.js';
+import type { ManagementTarget } from '../dist/management/commandRecords.js';
+import type { StoredExtensionCommand } from '../dist/extensions/extensionRecords.js';
+import type { StoredSkillCommand } from '../dist/skills/skillRecords.js';
+
+const held = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
+
+function fixture(t: TestContext) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-protected-extension-roots-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = join(root, 'home'), config = join(root, 'config'), cwd = join(root, 'project');
+  for (const path of [home, config, cwd, join(config, 'skills')]) mkdirSync(path);
+  const profile = claudeManagementProfileSchema.parse({
+    provider: 'claude', profileId: 'TEST-profile', configRevision: 'TEST-revision',
+    accountBinding: 'TEST-account', sdkRevision: '0.3.305', configNamespace: 'custom-directory',
+    cwd, executable: { path: process.execPath, sha256: 'a'.repeat(64) }, timeoutMs: 1000,
+    environment: { HOME: home, CLAUDE_CONFIG_DIR: config, PATH: root, TEST_KEY: 'TEST-private-key' },
+  });
+  const directories = [home, config, cwd].map(path => {
+    const { dev, ino } = lstatSync(path);
+    return [path, { dev, ino }] as const;
+  });
+  const coordinates = { resourceId: managementDigest({ account: profile.accountBinding, home, config }),
+    directories };
+  const store = new FileManagementCommandStore(root);
+  let prepared: PreparedManagementTarget | undefined, current = true, effects = 0;
+  let beforeRetained: ((original: ManagementTarget) => void) | undefined;
+  const assertCurrent = () => { if (!current) throw new ManagementCommandError('held'); };
+  const target = (profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget => {
+    assertCurrent();
+    assert.equal(profileId, profile.profileId);
+    assert.equal(configRevision, profile.configRevision);
+    if (original && original.selectionFingerprintKdf === undefined) {
+      beforeRetained?.(original);
+      return readLegacyManagementTarget(profile, coordinates, original, 'roots');
+    }
+    if (!prepared) throw new ManagementCommandError('held');
+    prepared.assertMatches(profile);
+    return prepared.target;
+  };
+  const open = () => {
+    const cold = new FileManagementCommandStore(root), fence = new ManagementResourceFence(cold.list());
+    return {
+      skills: new SkillCoordinator([profile], { store: cold, fence, assertCurrent, managementTarget: target }),
+      extensions: new NativeExtensionCoordinator([profile], {
+        store: cold, fence, assertCurrent, managementTarget: target,
+        createProcess: () => {
+          effects++;
+          return { run: async () => ({ ok: true, settled: true }), close: async () => true };
+        },
+      }),
+    };
+  };
+  const prepare = async () => {
+    const identity = new FileHostFingerprintIdentity(root,
+      { ownerId: 'TEST-owner', profileId: 'TEST-host' }, assertCurrent).createInitial(() => {});
+    prepared = await PreparedManagementTarget.create(profile, coordinates,
+      { ...identity.value.fingerprintKdf }, () => { assertCurrent(); identity.assertCurrent(); });
+    return prepared;
+  };
+  const bytes = () => readdirSync(join(root, 'management-commands')).sort().map(name =>
+    [name, readFileSync(join(root, 'management-commands', name), 'utf8')]);
+  // Exact historical fixture formula. Fresh production captures must never choose this path.
+  const legacyRoots = (selection: Record<string, string>, rootPath: string) =>
+    createHash('sha256').update(JSON.stringify({ captured: { profile, selection }, roots: directories, rootPath })).digest('hex');
+  const skillSelection = () => {
+    const path = join(config, 'skills'), stat = lstatSync(path);
+    const namespace = legacyRoots({ scope: 'user', rootKind: 'claude', panel: 'skills' }, path);
+    return { profileId: profile.profileId, configRevision: profile.configRevision,
+      scope: 'user' as const, rootKind: 'claude' as const,
+      targetId: skillDigest({ namespace, originalDescendants: [[path, { dev: stat.dev, ino: stat.ino }]] }) };
+  };
+  const extensionSelection = () => {
+    const roots = legacyRoots({ panel: 'plugins', scope: 'user' }, config);
+    return { profileId: profile.profileId, configRevision: profile.configRevision,
+      panel: 'plugins' as const, scope: 'user' as const,
+      targetId: managementDigest({ roots, nativeFile: undefined, userPlugins: roots }) };
+  };
+  const legacyTarget = () => ({ profileId: profile.profileId, configRevision: profile.configRevision,
+    resourceId: coordinates.resourceId, selectionDigest: managementDigest({ profile, roots: directories }) });
+  const seedSkill = (trash = false) => {
+    const selection = skillSelection(), commandId = trash ? 'TEST-old-trash' : 'TEST-old-skill';
+    const command = trash
+      ? { action: 'trash' as const, folderName: 'TEST-skill', expectedIdentity: 'd'.repeat(64) }
+      : { action: 'upsert' as const, folderName: 'TEST-skill', files: [{ relativePath: 'SKILL.md', content: 'TEST skill' }] };
+    const input = { ...selection, commandId, command };
+    const row: StoredSkillCommand = {
+      schemaVersion: 1, ...legacyTarget(), commandId, providerId: 'claude',
+      selectionDigest: skillDigest({ native: legacyTarget().selectionDigest, skills: selection.targetId }),
+      fingerprint: skillDigest(input), kind: 'skill.mutation', targetId: selection.targetId,
+      intentDigest: skillDigest({ ...selection, command }), action: command.action,
+      scope: selection.scope, rootKind: selection.rootKind, phase: 'held', resourceHeld: true,
+      ...(trash ? { trash: { path: join(config, 'skills', 'TEST-already-removed'),
+        dev: 1, ino: 2, parentDev: 3, parentIno: 4, token: 'e'.repeat(64) } } : {}),
+    };
+    store.write(row);
+    return { input, selection, row };
+  };
+  const seedExtension = () => {
+    const selection = extensionSelection();
+    const command = { action: 'plugin.uninstall' as const, qualifiedName: 'TEST-plugin@TEST-market', scope: 'user' as const };
+    const input = { ...selection, commandId: 'TEST-old-extension', command };
+    const row: StoredExtensionCommand = {
+      schemaVersion: 1, ...legacyTarget(), commandId: input.commandId, providerId: 'anthropic',
+      fingerprint: managementDigest(input), kind: 'extension.mutation', targetId: selection.targetId,
+      intentDigest: managementDigest({ targetId: selection.targetId, panel: selection.panel, scope: selection.scope, command }),
+      action: command.action, scope: selection.scope, phase: 'held', resourceHeld: true,
+    };
+    store.write(row);
+    return { input, selection, row };
+  };
+  return { root, profile, store, prepare, open, bytes, seedSkill, seedExtension, skillSelection,
+    extensionSelection, legacyTarget, effects: () => effects,
+    revoke: () => { current = false; },
+    replaceDuringSelection: (callback: (original: ManagementTarget) => void) => { beforeRetained = callback; } };
+}
+
+test('fresh Skill and Extension locators use the same protected target without exposing the historical raw-profile identity',
+  { timeout: 15_000 }, async t => {
+    const f = fixture(t), proof = await f.prepare(), owner = f.open();
+    const selection = { profileId: f.profile.profileId, configRevision: f.profile.configRevision };
+    const skill = owner.skills.capture({ ...selection, scope: 'user', rootKind: 'claude' });
+    const extension = owner.extensions.capture({ ...selection, panel: 'plugins', scope: 'user' });
+    assert.notEqual(skill.targetId, f.skillSelection().targetId);
+    assert.notEqual(extension.targetId, f.extensionSelection().targetId);
+    assert.deepEqual(owner.skills.capture({ ...selection, scope: 'user', rootKind: 'claude' }), skill);
+    assert.deepEqual(owner.extensions.capture({ ...selection, panel: 'plugins', scope: 'user' }), extension);
+    assert.doesNotMatch(JSON.stringify({ skill, extension, target: proof.target }), /TEST-private-key/u);
+    assert.equal(f.effects(), 0);
+    assert.equal([...f.store.list()].length, 0);
+    await owner.extensions.close();
+  });
+
+test('cold markerless Skill lookup, pending and identical replay keep the exact original without a header or new grant',
+  async t => {
+    const f = fixture(t), { input, selection, row } = f.seedSkill(), before = f.bytes(), owner = f.open();
+    assert.equal(owner.skills.lookup({ ...selection, commandId: input.commandId })?.phase, 'held');
+    assert.equal(owner.skills.pending({ ...selection, command: input.command })?.commandId, input.commandId);
+    assert.equal((await owner.skills.mutate(input)).receipt.commandId, input.commandId);
+    assert.deepEqual(f.store.read(input.commandId), row);
+    assert.deepEqual(f.bytes(), before);
+    await assert.rejects(owner.skills.mutate({ ...input, commandId: 'TEST-new-command' }), held);
+    assert.throws(() => owner.skills.capture({
+      profileId: f.profile.profileId, configRevision: f.profile.configRevision, scope: 'user', rootKind: 'claude',
+    }), held);
+    assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+    assert.equal(f.effects(), 0);
+    await owner.extensions.close();
+  });
+
+test('legacy Skill native-trash completion settles only its retained row and keeps the original identity version', t => {
+  const f = fixture(t), { selection, input, row } = f.seedSkill(true), owner = f.open();
+  const completed = owner.skills.finishTrash({ ...selection, commandId: input.commandId,
+    token: row.trash!.token, nativeCompleted: true });
+  assert.equal(completed.phase, 'completed');
+  const saved = f.store.read(input.commandId);
+  assert.equal(saved?.selectionDigest, row.selectionDigest);
+  assert.equal(saved?.selectionFingerprintKdf, undefined);
+  assert.equal(saved?.resourceHeld, false);
+  const bytes = f.bytes();
+  assert.deepEqual(owner.skills.finishTrash({ ...selection, commandId: input.commandId,
+    token: row.trash!.token, nativeCompleted: true }), completed);
+  assert.deepEqual(f.bytes(), bytes);
+  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+  assert.equal(f.effects(), 0);
+});
+
+test('cold markerless Extension lookup, pending and replay never dispatch or acquire a fresh identity', async t => {
+  const f = fixture(t), { input, selection, row } = f.seedExtension(), before = f.bytes(), owner = f.open();
+  assert.equal(owner.extensions.mutations.lookup({ ...selection, commandId: input.commandId })?.phase, 'held');
+  assert.equal(owner.extensions.mutations.pending({ ...selection, command: input.command })?.commandId, input.commandId);
+  assert.equal((await owner.extensions.mutations.execute(input)).commandId, input.commandId);
+  assert.deepEqual(f.store.read(input.commandId), row);
+  assert.deepEqual(f.bytes(), before);
+  await assert.rejects(owner.extensions.mutations.execute({ ...input, commandId: 'TEST-new-extension' }), held);
+  assert.equal(f.effects(), 0);
+  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+  await owner.extensions.close();
+});
+
+test('a new Extension command copies the original protected descriptor and cannot reuse an old locator',
+  { timeout: 15_000 }, async t => {
+    const f = fixture(t), proof = await f.prepare(), owner = f.open();
+    const selection = owner.extensions.capture({ profileId: f.profile.profileId,
+      configRevision: f.profile.configRevision, panel: 'plugins', scope: 'user' });
+    const command = { action: 'plugin.uninstall' as const, qualifiedName: 'TEST-plugin@TEST-market', scope: 'user' as const };
+    const input = { ...selection, commandId: 'TEST-new-protected-extension', command };
+    assert.equal((await owner.extensions.mutations.execute(input)).phase, 'completed');
+    assert.equal(f.effects(), 1);
+    assert.deepEqual(f.store.read(input.commandId)?.selectionFingerprintKdf, proof.fingerprintKdf);
+    const before = f.bytes();
+    assert.equal((await owner.extensions.mutations.execute(input)).phase, 'completed');
+    assert.deepEqual(f.bytes(), before);
+    await assert.rejects(owner.extensions.mutations.execute({
+      ...input, commandId: 'TEST-old-locator-new-intent', targetId: f.extensionSelection().targetId,
+    }), { code: 'conflict' });
+    assert.equal(f.effects(), 1);
+    await owner.extensions.close();
+  });
+
+test('retained comparisons refuse a full-row replacement even when its original target and fingerprint remain equal', t => {
+  const skill = fixture(t), savedSkill = skill.seedSkill(), skillOwner = skill.open();
+  const changedSkill: StoredSkillCommand = {
+    ...savedSkill.row, phase: 'completed', resourceHeld: false,
+  };
+  let skillReplaced = false;
+  skill.replaceDuringSelection(() => {
+    if (skillReplaced) return;
+    skillReplaced = true;
+    skill.store.write(changedSkill);
+  });
+  assert.throws(() => skillOwner.skills.lookup({
+    ...savedSkill.selection, commandId: savedSkill.input.commandId,
+  }), { code: 'conflict' });
+  assert.deepEqual(skill.store.read(savedSkill.input.commandId), changedSkill);
+  assert.equal(skill.effects(), 0);
+
+  const extension = fixture(t), savedExtension = extension.seedExtension(), extensionOwner = extension.open();
+  const changedExtension: StoredExtensionCommand = {
+    ...savedExtension.row, phase: 'failed', resourceHeld: false, finishedAtMs: 1,
+  };
+  let extensionReplaced = false;
+  extension.replaceDuringSelection(() => {
+    if (extensionReplaced) return;
+    extensionReplaced = true;
+    extension.store.write(changedExtension);
+  });
+  assert.throws(() => extensionOwner.extensions.mutations.lookup({
+    ...savedExtension.selection, commandId: savedExtension.input.commandId,
+  }), { code: 'conflict' });
+  assert.deepEqual(extension.store.read(savedExtension.input.commandId), changedExtension);
+  assert.equal(extension.effects(), 0);
+});
+
+test('legacy rows are comparison inputs and cannot manufacture a fresh root grant or native process', t => {
+  const f = fixture(t), target = f.legacyTarget();
+  assert.throws(() => captureSkillRoots(f.profile, { scope: 'user', rootKind: 'claude' },
+    () => {}, { target }), { code: 'conflict' });
+  let allocations = 0;
+  assert.throws(() => new NativeExtensionProcess(f.profile, { panel: 'plugins', scope: 'user' },
+    () => {}, target, () => { allocations++; throw new Error('TEST-no-process'); }), { code: 'conflict' });
+  assert.equal(allocations, 0);
+  assert.equal([...f.store.list()].length, 0);
+});
+
+test('loss of the original header after a fresh capture prevents native effects and journal admission',
+  { timeout: 15_000 }, async t => {
+    const f = fixture(t);
+    await f.prepare();
+    const owner = f.open();
+    const selection = owner.extensions.capture({ profileId: f.profile.profileId,
+      configRevision: f.profile.configRevision, panel: 'plugins', scope: 'user' });
+    unlinkSync(join(f.root, '.host-fingerprint-identity.json'));
+    await assert.rejects(owner.extensions.mutations.execute({
+      ...selection, commandId: 'TEST-lost-header',
+      command: { action: 'plugin.uninstall', qualifiedName: 'TEST-plugin@TEST-market', scope: 'user' },
+    }));
+    assert.equal(f.effects(), 0);
+    assert.equal([...f.store.list()].length, 0);
+    await owner.extensions.close();
+  });
+
+test('a protected Skill original replays after a cold coordinator without a fresh capture or filesystem effects',
+  { timeout: 15_000 }, async t => {
+    const f = fixture(t);
+    await f.prepare();
+    const first = f.open();
+    const captured = first.skills.capture({ profileId: f.profile.profileId,
+      configRevision: f.profile.configRevision, scope: 'user', rootKind: 'claude' });
+    const { rootPath, projectRoot: _projectRoot, ...selection } = captured;
+    const command = { action: 'upsert' as const, folderName: 'TEST-original-skill',
+      files: [{ relativePath: 'SKILL.md', content: 'TEST original skill body' }] };
+    const preview = first.skills.preview({ ...selection, command });
+    const input = { ...selection, command, commandId: 'TEST-protected-skill',
+      reviewPlanId: preview.planId };
+    const original = await first.skills.mutate(input);
+    assert.equal(original.receipt.phase, 'completed');
+    const path = join(rootPath, command.folderName, 'SKILL.md');
+    const body = readFileSync(path, 'utf8'), before = f.bytes();
+    assert.equal(body, command.files[0]!.content);
+
+    const cold = f.open();
+    assert.deepEqual(cold.skills.lookup({ ...selection, commandId: input.commandId }), original.receipt);
+    assert.deepEqual(await cold.skills.mutate(input), original);
+    assert.deepEqual(f.bytes(), before);
+    assert.equal(readFileSync(path, 'utf8'), body);
+    await assert.rejects(cold.skills.mutate({ ...input, commandId: 'TEST-new-cold-command' }), { code: 'conflict' });
+    assert.deepEqual(f.bytes(), before);
+    assert.equal(readFileSync(path, 'utf8'), body);
+    assert.equal(f.effects(), 0);
+    await first.extensions.close();
+    await cold.extensions.close();
+  });

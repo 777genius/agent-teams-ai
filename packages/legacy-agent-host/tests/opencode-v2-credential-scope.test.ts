@@ -16,6 +16,8 @@ import { AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
   openCodeV2SelectedSourceReference, selectedFilePaths, originalOpenCodeV2FilePolicy,
 } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
+import { PreparedOpenCodeV2Credential } from '../dist/adapters/providers/PreparedOpenCodeV2Credential.js';
+import { prepareOpenCodeTestAccount, prepareOpenCodeTestAuth, testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 
@@ -38,18 +40,22 @@ function fixture() {
 test('original captured credential absence rejects later keys, revoked owners and throwing callbacks', async t => {
   const f = fixture(); t.after(f.cleanup);
   let current = true;
-  const absent = captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', () => current);
+  const absent = captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', () => current,
+    await prepareOpenCodeTestAuth(f.profile, 'TEST-provider', () => current));
   assert.equal(absent.isAbsent(), true);
   f.write({ 'TEST-provider': { type: 'api', key: 'TEST-later-key' } });
   assert.equal(absent.isAbsent(), false, 'original absent capture cannot accept a newly present key');
-  assert.equal(captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', () => current).isAbsent(), false);
+  assert.equal(captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', () => current,
+    await prepareOpenCodeTestAuth(f.profile, 'TEST-provider', () => current)).isAbsent(), false);
   f.write({});
-  const revoked = captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', () => current);
+  const revoked = captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', () => current,
+    await prepareOpenCodeTestAuth(f.profile, 'TEST-provider', () => current));
   current = false; assert.equal(revoked.isAbsent(), false);
   const originalFailure = new Error('TEST original owner callback'); let throws = false;
   const owner = () => { if (throws) throw originalFailure; return true; };
   const key = bindOpenCodeV2ConfigurationKey(f.scope().capture(), owner);
-  const bound = captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', owner, key);
+  const proof = await PreparedOpenCodeV2Credential.fresh(key, () => { owner(); }, testOpenCodeFingerprintKdf);
+  const bound = captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', owner, proof, key);
   assert.equal(bound.isAbsent(), true);
   throws = true; assert.equal(bound.isAbsent(), false, 'only new reuse eligibility fails closed');
   await assert.rejects(bound.prepare({} as Parameters<typeof bound.prepare>[0],
@@ -109,8 +115,8 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
   assert.equal(f.scope().capture().present, false);
   const rejected = scope.prepare('TEST-rejected-key').publish();
   assert.throws(() => scope.prepare('TEST-corrected-key'), { code: 'held' });
-  assert.throws(() => scope.prepare('TEST-corrected-key', after.digest), { code: 'held' });
-  const corrected = scope.prepare('TEST-corrected-key', rejected.digest).publish();
+  assert.throws(() => scope.prepare('TEST-corrected-key', after), { code: 'held' });
+  const corrected = scope.prepare('TEST-corrected-key', rejected).publish();
   assert.equal(corrected.readKey(), 'TEST-corrected-key');
   assert.equal(rejected.isCurrent(), false);
   assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')), {
@@ -221,19 +227,21 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
     try {
       const address = server.address();
       assert.ok(address && typeof address !== 'string');
+      const originalConfiguration = configProfile ? captureOpenCodeV2Configuration(configProfile,
+        { providerId: 'TEST-provider', modelId: 'TEST-model' }, () => true) : undefined;
+      const credential = await PreparedOpenCodeV2Credential.fresh(
+        originalConfiguration?.key ?? f.scope().capture(), () => {}, testOpenCodeFingerprintKdf);
       const config = { endpoint: 'http://127.0.0.1:' + address.port, directory: nativeDirectory,
         version: '2.1.4' as const, signal: t.signal, deadline: Date.now() + 5000,
         readPassword: () => 'TEST-server-password' };
       owner = createOpenCodeV2OwnedSessionClient({ ...config, nativeSessionId: 'ses_TEST' });
-      const originalConfiguration = configProfile ? captureOpenCodeV2Configuration(configProfile,
-        { providerId: 'TEST-provider', modelId: 'TEST-model' }, () => true) : undefined;
       const prepared = captureOpenCodeV2SessionCredential(configProfile ?? f.profile, 'TEST-provider',
-        originalConfiguration?.isCurrent ?? (() => true), originalConfiguration?.key);
+        originalConfiguration?.isCurrent ?? (() => true), credential, originalConfiguration?.key);
       assert.equal(prepared.isAbsent(), false, 'original stored/config key never grants absent-credential reuse');
       const original = prepared.prepare(config, owner);
       assert.equal(prepared.prepare(config, owner), original, 'same original pending Promise');
       if (accepted) {
-        assert.deepEqual(await original, { scopeDigest: originalConfiguration?.key?.digest ?? f.scope().capture().digest,
+        assert.deepEqual(await original, { scopeDigest: credential.digest,
           credentialId: 'cred_TEST' });
         assert.equal(await prepared.prepare(config, owner), await original);
       } else {
@@ -259,7 +267,10 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
         const restored = { id: 'ses_TEST', directory: nativeDirectory, agent: 'TEST-agent',
           model: { providerID: 'TEST-provider', id: 'TEST-model' },
           permissions: [{ action: '*', resource: '*', effect: 'deny' as const }], credential: witness };
-        const cold = captureOpenCodeV2SessionCredential(configProfile, 'TEST-provider', coldConfig.isCurrent, coldConfig.key);
+        const coldCredential = await PreparedOpenCodeV2Credential.retained(coldConfig.key ?? f.scope().capture(),
+          { digest: credential.digest, fingerprintKdf: credential.fingerprintKdf }, () => {});
+        const cold = captureOpenCodeV2SessionCredential(configProfile, 'TEST-provider', coldConfig.isCurrent,
+          coldCredential, coldConfig.key);
         coldRead = true; // The original ten-request preparation has already passed every assertion above.
         assert.deepEqual(await cold.prepare(config, owner, restored), witness);
         assert.equal(requests.length, 18, 'cold uses only the original finite catalog/integration reads');
@@ -268,7 +279,10 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
           writeFileSync(managedKey!, 'TEST-changed-file-key', { mode: 0o600 });
           assert.equal(originalConfiguration!.isCurrent(), false);
           const changed = captureOpenCodeV2Configuration(configProfile, selected, () => true);
-          const refused = captureOpenCodeV2SessionCredential(configProfile, 'TEST-provider', changed.isCurrent, changed.key);
+          assert.ok(changed.key);
+          const changedCredential = await PreparedOpenCodeV2Credential.fresh(changed.key, () => {}, testOpenCodeFingerprintKdf);
+          const refused = captureOpenCodeV2SessionCredential(configProfile, 'TEST-provider', changed.isCurrent,
+            changedCredential, changed.key);
           await assert.rejects(refused.prepare(config, owner, restored), { code: 'held' });
           assert.equal(requests.length, 18, 'changed original file cannot reconnect or read a foreign cold credential');
         }
@@ -304,7 +318,9 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
     };
     profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
     const selection = { providerId: 'TEST-provider', modelId: 'TEST-model' };
-    const configuration = captureOpenCodeV2Configuration(profile, selection, () => true), source = configuration.selectedFile;
+    const auth = await prepareOpenCodeTestAuth(profile, selection.providerId);
+    const configuration = captureOpenCodeV2Configuration(profile, selection, () => true, 'model', undefined, auth),
+      source = configuration.selectedFile;
     assert.ok(source); assert.equal(configuration.key, undefined);
     const policy = originalOpenCodeV2FilePolicy(source, 'fresh'); assert.ok(policy);
     const manualPassword = Buffer.alloc(32, 9).toString('base64url');
@@ -380,7 +396,7 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
       const transport = { endpoint: 'http://127.0.0.1:' + address.port, directory: cwd, version: '2.1.4' as const,
         signal: t.signal, deadline: Date.now() + 5000, readPassword: () => manualPassword };
       owner = createOpenCodeV2OwnedSessionClient({ ...transport, nativeSessionId: 'ses_TEST' });
-      const prepared = captureOpenCodeV2SessionCredential(profile, selection.providerId, configuration.isCurrent, undefined, source);
+      const prepared = captureOpenCodeV2SessionCredential(profile, selection.providerId, configuration.isCurrent, undefined, undefined, source);
       assert.equal(prepared.isAbsent(), false, 'original selected file never grants absent-credential reuse');
       type Binding = NonNullable<Parameters<typeof prepared.prepare>[3]>;
       const originalBinding: Binding = id => {
@@ -411,9 +427,10 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
       if (success) {
         const witness = await original; assert.ok(witness);
         if (mode === 'cold-file') writeFileSync(file, effectiveKey + '-changed', { mode: 0o600 });
-        const coldConfiguration = captureOpenCodeV2Configuration(profile, selection, () => true), coldSource = coldConfiguration.selectedFile;
+        const coldConfiguration = captureOpenCodeV2Configuration(profile, selection, () => true, 'model', undefined, auth),
+          coldSource = coldConfiguration.selectedFile;
         assert.ok(coldSource);
-        const cold = captureOpenCodeV2SessionCredential(profile, selection.providerId, coldConfiguration.isCurrent, undefined, coldSource);
+        const cold = captureOpenCodeV2SessionCredential(profile, selection.providerId, coldConfiguration.isCurrent, undefined, undefined, coldSource);
         const restored = { id: 'ses_TEST', directory: cwd, agent: 'TEST-agent',
           model: { providerID: 'TEST-provider', id: 'TEST-model' },
           permissions: [{ action: '*', resource: '*', effect: 'deny' as const }], credential: witness };
@@ -529,8 +546,10 @@ test('V2 key publication survives a fresh scope, preserves foreign credentials a
       });
       for (const kind of ['catalog', 'key'] as const) {
         const start = requests.length;
+        const prepared = await prepareOpenCodeTestAccount(profile, { providerId, modelId: 'TEST-model' },
+          () => true, { configurationPurpose: 'catalog' });
         const host = new OpenCodeV2ManagementHost(profile, () => true, undefined,
-          kind === 'key' ? { retainedCommandId: 'TEST-original-key-' + mode } : {});
+          { ...prepared, ...(kind === 'key' ? { retainedCommandId: 'TEST-original-key-' + mode } : {}) });
         type Config = Omit<Parameters<typeof createOpenCodeV2OwnedSessionClient>[0], 'nativeSessionId'>;
         const admitted = host as unknown as {
           assertCurrent(signal: AbortSignal): void;
@@ -653,7 +672,7 @@ test('an explicit missing native integration never redirects a captured key to a
   f.write({ 'TEST-provider': { type: 'api', key: 'TEST-captured-private-key' } });
   const credential = captureOpenCodeV2SessionCredential({
     environment: { HOME: f.home, XDG_DATA_HOME: f.data }, accountBinding: 'TEST-account',
-  }, 'TEST-provider', () => true);
+  }, 'TEST-provider', () => true, await prepareOpenCodeTestAuth(f.profile, 'TEST-provider'));
   let directoryReads = 0;
   const owner = {
     readCatalog: async () => ({ provider: { id: 'TEST-provider', name: 'TEST-provider',

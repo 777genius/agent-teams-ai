@@ -8,6 +8,7 @@ import {
   compileRuntimeCapture,
 } from '../dist/composition/runtimeCaptureSource.js';
 import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { resolveRuntimeRecipe } from '../dist/composition/runtimeRecipe.js';
 import { claudeMcpServers } from '../dist/adapters/providers/claudeMcpServers.js';
@@ -18,7 +19,9 @@ import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { TeamRosterConfiguration } from '../dist/team/rosterContracts.js';
 import type { TeamMcpEndpoint } from '../dist/mcp/contracts.js';
 
-function fixture(t: { after(callback: () => void): void }) {
+import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
+
+async function fixture(t: { after(callback: () => void): void }) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-runtime-mcp-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const project = join(root, 'project'),
@@ -146,7 +149,12 @@ function fixture(t: { after(callback: () => void): void }) {
     ],
   };
   const team = { definition: profile.teams[0]! };
+  const identity = new FileHostFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, () => {}).createInitial(() => {});
+  let templates = await prepareRuntimeTemplateFixture(profile, () => identity);
   return {
+    identity, captureTemplates: () => templates,
+    async prepareTemplates() { templates = await prepareRuntimeTemplateFixture(profile, () => identity); },
     root,
     project,
     other,
@@ -156,15 +164,15 @@ function fixture(t: { after(callback: () => void): void }) {
     profile,
     roster,
     team,
-    source: () => captureRuntimeSource(profile, team, 'TEST-command', 'TEST-roster', roster),
+    source: () => captureRuntimeSource(profile, team, 'TEST-command', 'TEST-roster', roster, { ...(templates ? { templates } : {}) }),
   };
 }
 
-test('actual private catalog+dynamic cwd compile all existing member MCP modes before digest', (t) => {
-  const f = fixture(t),
+test('actual private catalog+dynamic cwd compile all existing member MCP modes before digest', async (t) => {
+  const f = await fixture(t),
     original = structuredClone(f.profile),
     source = f.source();
-  const result = compileRuntimeCapture(f.profile, f.team, source);
+  const result = compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.captureTemplates());
   const [lead, inherit, scoped, strict, app] = result.profiles;
   assert.equal(source.mcpCaptureVersion, 1);
   assert.deepEqual(Object.keys(lead!.capturedMcpServers!).sort(), ['Docs', 'http', 'project']);
@@ -209,18 +217,18 @@ test('actual private catalog+dynamic cwd compile all existing member MCP modes b
       `private value absent from capture: ${privateValue}`
     );
   assert.deepEqual(
-    compileRuntimeCapture(structuredClone(f.profile), f.team, structuredClone(source)),
+    compileRuntimeCapture(structuredClone(f.profile), f.team, structuredClone(source), 'launch', undefined, f.captureTemplates()),
     result
   );
 });
 
-test('changed actual private source holds original command rather than compiling replacement config', (t) => {
-  const f = fixture(t),
+test('changed actual private source holds original command rather than compiling replacement config', async (t) => {
+  const f = await fixture(t),
     source = f.source();
   f.config.mcpServers.http.headers.Authorization = 'TEST-changed-private-header';
   writeFileSync(f.configPath, JSON.stringify(f.config));
   assert.throws(
-    () => compileRuntimeCapture(f.profile, f.team, source),
+    () => compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.captureTemplates()),
     (error: unknown) =>
       error instanceof TeamLaunchError &&
       error.code === 'hold' &&
@@ -229,24 +237,25 @@ test('changed actual private source holds original command rather than compiling
   assert.equal(source.commandId, 'TEST-command');
 });
 
-test('old unversioned captures preserve exact existing recipe semantics without new catalog reads', (t) => {
-  const f = fixture(t);
+test('old unversioned captures preserve exact existing recipe semantics without new catalog reads', async (t) => {
+  const f = await fixture(t);
   delete f.recipe.mcpCatalogSource;
   delete f.profile.runtime!.providerTemplates![0]!.mcpCatalogSource;
+  await f.prepareTemplates();
   f.roster.members = f.roster.members.filter((member) => ['lead', 'app'].includes(member.memberId));
   const source = f.source();
   delete source.mcpCaptureVersion;
   for (const member of source.members)
     member.recipeDigest = runtimeDigest(
-      resolveRuntimeRecipe(f.profile.runtime, 'TEST-team', member.memberId, 'anthropic')
+      resolveRuntimeRecipe(f.profile.runtime, 'TEST-team', member.memberId, 'anthropic', false, f.captureTemplates())
     );
-  const result = compileRuntimeCapture(f.profile, f.team, source);
+  const result = compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.captureTemplates());
   assert.ok(result.profiles.every((profile) => profile.capturedMcpServers === undefined));
 });
 
-test('Create uses same policy compiler and never exposes private MCP credentials in selections', (t) => {
-  const f = fixture(t);
-  const captured = captureCreateTeamDraft(f.profile, {
+test('Create uses same policy compiler and never exposes private MCP credentials in selections', async (t) => {
+  const f = await fixture(t);
+  const captured = await captureCreateTeamDraft(f.profile, {
     preparationId: 'TEST-preparation',
     draft: {
       contextId: 'TEST-context',
@@ -259,14 +268,14 @@ test('Create uses same policy compiler and never exposes private MCP credentials
         },
       ],
     },
-  });
+  }, f.identity, () => {}, true, undefined, undefined, f.captureTemplates());
   assert.equal(captured.selections.length, 2);
   assert.equal(JSON.stringify(captured.selections).includes('TEST-private-header'), false);
 });
 
-test('Claude config contains selected transports and immutable Team while caller mutation cannot retarget it', (t) => {
-  const f = fixture(t),
-    compiled = compileRuntimeCapture(f.profile, f.team, f.source()).profiles[0]!;
+test('Claude config contains selected transports and immutable Team while caller mutation cannot retarget it', async (t) => {
+  const f = await fixture(t),
+    compiled = compileRuntimeCapture(f.profile, f.team, f.source(), 'launch', undefined, f.captureTemplates()).profiles[0]!;
   assert.equal(compiled.provider, 'claude');
   if (compiled.provider !== 'claude') throw new Error('TEST expected Claude');
   const endpoint: Pick<TeamMcpEndpoint, 'url' | 'bearerToken'> = {

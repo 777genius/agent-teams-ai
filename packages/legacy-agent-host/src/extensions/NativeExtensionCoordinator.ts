@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { storedExtensionCommandSchema } from './extensionRecords.js';
 
 import { captureNativeExtensionTarget } from './captureNativeExtensionTarget.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
-import { managementDigest } from '../management/identity.js';
+import { managementValuesEqual } from '../management/identity.js';
 import { ExtensionMutationOwner } from './ExtensionMutationOwner.js';
 import { NativeExtensionProcess } from './NativeExtensionProcess.js';
 import { readNativeMcp, readNativePlugins } from './readNativeExtensionState.js';
@@ -42,7 +43,7 @@ export class NativeExtensionCoordinator {
       readonly store: ManagementCommandStore;
       readonly fence: ManagementResourceFence;
       assertCurrent(): void;
-      managementTarget(profileId: string, configRevision: string): ManagementTarget;
+      managementTarget(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget;
       createProcess?(
         profile: ClaudeManagementProfile,
         selection: ExtensionRootSelection,
@@ -59,7 +60,7 @@ export class NativeExtensionCoordinator {
       store: options.store,
       fence: options.fence,
       assertCurrent: () => this.assertCurrent(),
-      select: (input) => this.resolve(input).target,
+      select: (input, original) => this.resolve(input, original).target,
       perform: async (command, targetId, assertOriginal, original) => {
         const selected = this.resolve(original);
         const current = () => {
@@ -70,7 +71,7 @@ export class NativeExtensionCoordinator {
         current();
         const process = options.createProcess
           ? options.createProcess(selected.profile, selected.selection, current)
-          : new NativeExtensionProcess(selected.profile, selected.selection, current);
+          : new NativeExtensionProcess(selected.profile, selected.selection, current, selected.target);
         this.active.add(process);
         let result;
         try {
@@ -97,16 +98,16 @@ export class NativeExtensionCoordinator {
   admitProfile(profile: ClaudeManagementProfile): void {
     this.assertCurrent();
     const original = this.profiles.get(profile.profileId);
-    if (original && managementDigest(original) !== managementDigest(profile)) throw new ManagementCommandError('conflict');
+    if (original && !managementValuesEqual(original, profile)) throw new ManagementCommandError('conflict');
     if (!original) this.profiles.set(profile.profileId, structuredClone(profile));
   }
 
-  private profile(profileId: string, configRevision: string): ClaudeManagementProfile {
+  private profile(profileId: string, configRevision: string, original?: ManagementTarget): ClaudeManagementProfile {
     this.assertCurrent();
     const profile = this.profiles.get(profileId);
     if (!profile || profile.configRevision !== configRevision)
       throw new ManagementCommandError('conflict');
-    this.options.managementTarget(profileId, configRevision);
+    this.options.managementTarget(profileId, configRevision, original);
     return profile;
   }
 
@@ -118,7 +119,8 @@ export class NativeExtensionCoordinator {
       { panel: input.panel, scope: input.scope },
       () => {
         this.profile(input.profileId, input.configRevision);
-      }
+      },
+      { target: this.options.managementTarget(input.profileId, input.configRevision) }
     );
     return {
       profileId: input.profileId,
@@ -182,7 +184,7 @@ export class NativeExtensionCoordinator {
     );
     const process = this.options.createProcess
       ? this.options.createProcess(selected.profile, selected.selection, current)
-      : new NativeExtensionProcess(selected.profile, selected.selection, current);
+      : new NativeExtensionProcess(selected.profile, selected.selection, current, selected.target);
     this.active.add(process);
     try {
       if (!process.diagnose) throw new ManagementCommandError('held');
@@ -208,18 +210,28 @@ export class NativeExtensionCoordinator {
     targetId: string;
     panel: 'plugins' | 'mcp';
     scope: ExtensionRootSelection['scope'];
-  }) {
-    const profile = this.profile(input.profileId, input.configRevision);
+  }, original?: ManagementTarget) {
+    const parsed = original === undefined ? undefined : storedExtensionCommandSchema.safeParse(original);
+    if (parsed && !parsed.success) throw new ManagementCommandError('conflict');
+    const retained = parsed?.data;
+    const current = () => {
+      this.assertCurrent();
+      this.profile(input.profileId, input.configRevision, retained);
+      if (retained && !managementValuesEqual(retained, this.options.store.read(retained.commandId)))
+        throw new ManagementCommandError('conflict');
+    };
+    current();
+    const profile = this.profile(input.profileId, input.configRevision, retained);
+    const target = this.options.managementTarget(profile.profileId, profile.configRevision, retained);
     const selection = { panel: input.panel, scope: input.scope };
-    const roots = captureNativeExtensionTarget(profile, selection, () => {
-      this.profile(profile.profileId, profile.configRevision);
-    });
+    const roots = captureNativeExtensionTarget(profile, selection, current,
+      { target, ...(retained ? { original: retained } : {}) });
     if (roots.targetId !== input.targetId) throw new ManagementCommandError('conflict');
     return {
       profile,
       selection,
       roots,
-      target: this.options.managementTarget(profile.profileId, profile.configRevision),
+      target,
     };
   }
 

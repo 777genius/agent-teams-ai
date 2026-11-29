@@ -14,6 +14,7 @@ export const openCodeV2CredentialProgressSchema = z.object({
   nativeNamespace: hash,
   beforeAuthDigest: hash,
   authWitnessKdf: secretFingerprintKdfSchema.optional(),
+  authWitnessVersion: z.literal(2).optional(),
   credentialId: z.string().regex(/^cred_[A-Za-z0-9]{1,250}$/u).optional(),
   authDigest: hash.optional(),
   verification: z.object({
@@ -23,7 +24,8 @@ export const openCodeV2CredentialProgressSchema = z.object({
   }).strict().optional(),
 }).strict().refine(value => {
   const phase = phases.indexOf(value.phase);
-  return (phase >= 1) === (value.credentialId !== undefined) &&
+  return (value.authWitnessVersion === undefined || value.authWitnessKdf !== undefined) &&
+    (phase >= 1) === (value.credentialId !== undefined) &&
     (phase >= 2) === (value.authDigest !== undefined) &&
     (phase >= 3) === (value.verification !== undefined) &&
     (phase === 4) === (value.verification?.ok !== undefined);
@@ -36,12 +38,14 @@ export function advanceOpenCodeV2Credential(
 ): OpenCodeV2CredentialProgress | undefined {
   const captured = openCodeV2CredentialProgressSchema.parse(structuredClone(next));
   // Markerless originals remain readable, but no new/advanced publication can write one.
-  if (!captured.authWitnessKdf || previous && !previous.authWitnessKdf) return undefined;
+  if (captured.authWitnessVersion !== 2 || !captured.authWitnessKdf ||
+      previous && (previous.authWitnessVersion !== 2 || !previous.authWitnessKdf)) return undefined;
   if (previous && managementDigest(previous) === managementDigest(captured)) return captured;
   if (phases.indexOf(captured.phase) !== (previous ? phases.indexOf(previous.phase) + 1 : 0))
     return undefined;
   if (previous && (previous.integrationId !== captured.integrationId ||
       previous.nativeNamespace !== captured.nativeNamespace || previous.beforeAuthDigest !== captured.beforeAuthDigest ||
+      previous.authWitnessVersion !== captured.authWitnessVersion ||
       !managementValuesEqual(previous.authWitnessKdf, captured.authWitnessKdf) ||
       previous.credentialId !== undefined && previous.credentialId !== captured.credentialId ||
       previous.authDigest !== undefined && previous.authDigest !== captured.authDigest ||

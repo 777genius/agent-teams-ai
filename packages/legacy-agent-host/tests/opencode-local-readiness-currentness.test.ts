@@ -12,6 +12,7 @@ import { managementDigest } from '../dist/management/identity.js';
 import type { LocalModelReadinessOrigin, ReadinessSourceReference } from '../dist/management/commandRecords.js';
 import type { OpenCodeManagementProfile } from '../dist/management/profile.js';
 import type { TestContext } from 'node:test';
+import { prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
 
 const providerId = 'test-provider', modelId = 'TEST-model', baseUrl = 'http://127.0.0.1:12345/v1';
 type Mode = 'fallback' | 'absent' | 'configured' | 'manual' | 'v1';
@@ -43,7 +44,7 @@ function reference(path: string, root: string): ReadinessSourceReference {
   }) };
 }
 
-function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = true) {
+async function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = true) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-local-readiness-currentness-')));
   const cleanup: { probe?: ReturnType<typeof createOpenCodeLocalModelReadiness> } = {};
   t.after(async () => { await cleanup.probe?.close(Date.now() + 5000); rmSync(root, { recursive: true, force: true }); });
@@ -100,6 +101,9 @@ function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = true) {
   };
   let ownerCurrent = true, ownerThrows = false, ownerReads = 0, ordinaryRuns = 0;
   let current: () => boolean = () => assert.fail('ordinary adapter must receive the production currentness callback');
+  // Preparation uses the same lifetime flag without counting the later canonical source bracket.
+  const prepared = await prepareOpenCodeTestAccount(profile, { providerId, modelId },
+    () => ownerCurrent && !ownerThrows, { ...(withOrigin ? { capturedOrigin: origin } : {}) });
   // Only the native phase port is finite. Source, policy, approval, auth and currentness are production code.
   const probe = createOpenCodeLocalModelReadiness(profile, { commandId: 'TEST-preflight', profileId: profile.profileId,
     configRevision: profile.configRevision, providerId, modelId }, () => {
@@ -113,7 +117,7 @@ function fixture(t: TestContext, mode: Mode = 'fallback', withOrigin = true) {
     },
     coordination: () => assert.fail('currentness regression cannot start coordination'),
     fetchImpl: async () => assert.fail('currentness regression cannot perform a network request'),
-  }, withOrigin ? origin : undefined);
+  }, withOrigin ? origin : undefined, prepared);
   cleanup.probe = probe;
   return { root, paths, config, profile, origin, probe, current,
     revoke: () => { ownerCurrent = false; }, throwOwner: () => { ownerThrows = true; },
@@ -152,8 +156,8 @@ function replace(path: string, bytes: string) {
   writeFileSync(replacement, bytes, { mode: 0o600 }); renameSync(replacement, path);
 }
 
-test('initial V2 fallback preflight keeps policy before auth and uses only its fresh source brackets', t => {
-  const f = fixture(t), seen = observations(t, f.paths); f.resetOwnerReads();
+test('initial V2 fallback preflight keeps policy before auth and uses only its fresh source brackets', async t => {
+  const f = await fixture(t), seen = observations(t, f.paths); f.resetOwnerReads();
   for (let call = 1; call <= 2; call++) {
     assert.equal(f.current(), true);
     assert.deepEqual(seen.reads, { configuration: 2 * call, policy: call, approval: call, authentication: call, manual: 0 });
@@ -162,8 +166,8 @@ test('initial V2 fallback preflight keeps policy before auth and uses only its f
   }
 });
 
-test('initial V2 Resume preflight freshly observes absent config and auth with the original policy origin', t => {
-  const f = fixture(t, 'absent'), seen = observations(t, f.paths);
+test('initial V2 Resume preflight freshly observes absent config and auth with the original policy origin', async t => {
+  const f = await fixture(t, 'absent'), seen = observations(t, f.paths);
   const source = f.profile.embedded!.configurationSource!;
   assert.equal(source.files.length, 6); assert.equal(source.inlineDigest, null);
   assert.ok(source.files.every(file => !fs.existsSync(file.path)));
@@ -179,8 +183,8 @@ test('initial V2 Resume preflight freshly observes absent config and auth with t
 });
 
 for (const mutation of ['owner', 'source', 'policy', 'approval'] as const) {
-  test(`initial V2 preflight refuses ${mutation} mutation during its real policy read before opening auth`, t => {
-    const f = fixture(t), seen = observations(t, f.paths);
+  test(`initial V2 preflight refuses ${mutation} mutation during its real policy read before opening auth`, async t => {
+    const f = await fixture(t), seen = observations(t, f.paths);
     seen.mutateDuring('policy', () => {
       if (mutation === 'owner') f.revoke();
       else if (mutation === 'source') replace(f.paths.configuration, f.config);
@@ -194,8 +198,8 @@ for (const mutation of ['owner', 'source', 'policy', 'approval'] as const) {
 }
 
 for (const mutation of ['owner', 'configuration', 'authentication'] as const) {
-  test(`initial V2 preflight refuses ${mutation} mutation during the real auth read`, t => {
-    const f = fixture(t), seen = observations(t, f.paths);
+  test(`initial V2 preflight refuses ${mutation} mutation during the real auth read`, async t => {
+    const f = await fixture(t), seen = observations(t, f.paths);
     seen.mutateDuring('authentication', () => {
       if (mutation === 'owner') f.revoke();
       else if (mutation === 'configuration') replace(f.paths.configuration, f.config);
@@ -208,7 +212,7 @@ for (const mutation of ['owner', 'configuration', 'authentication'] as const) {
 }
 
 test('initial V2 preflight rechecks revoked policy on the next call and refuses run before the ordinary phase', async t => {
-  const f = fixture(t); assert.equal(f.current(), true);
+  const f = await fixture(t); assert.equal(f.current(), true);
   replace(f.paths.approval, JSON.stringify({ schemaVersion: 1, approvals: [] }));
   const seen = observations(t, f.paths);
   assert.equal(f.current(), false); assert.equal(seen.reads.authentication, 0);
@@ -217,8 +221,8 @@ test('initial V2 preflight rechecks revoked policy on the next call and refuses 
 });
 
 for (const withOrigin of [true, false]) {
-  test(`initial V2 fallback ${withOrigin ? 'with' : 'without'} origin refuses a throwing owner before file reads`, t => {
-    const f = fixture(t, 'fallback', withOrigin), seen = observations(t, f.paths); f.throwOwner();
+  test(`initial V2 fallback ${withOrigin ? 'with' : 'without'} origin refuses a throwing owner before file reads`, async t => {
+    const f = await fixture(t, 'fallback', withOrigin), seen = observations(t, f.paths); f.throwOwner();
     let accepted = false;
     try { accepted = f.current(); } catch { /* The original outer guard may throw; both routes refuse. */ }
     assert.equal(accepted, false); assert.deepEqual(seen.events, []);
@@ -226,14 +230,14 @@ for (const withOrigin of [true, false]) {
 }
 
 test('closed initial V2 preflight cannot read any source or auth again', async t => {
-  const f = fixture(t); await f.probe.close(Date.now() + 4000);
+  const f = await fixture(t); await f.probe.close(Date.now() + 4000);
   const seen = observations(t, f.paths); f.resetOwnerReads();
   assert.equal(f.current(), false); assert.equal(f.ownerReads(), 0); assert.deepEqual(seen.events, []);
 });
 
 for (const mode of ['configured', 'manual', 'v1'] as const) {
-  test(`initial ${mode} preflight retains its original source-before-policy checks`, t => {
-    const f = fixture(t, mode), seen = observations(t, f.paths);
+  test(`initial ${mode} preflight retains its original source-before-policy checks`, async t => {
+    const f = await fixture(t, mode), seen = observations(t, f.paths);
     assert.equal(f.current(), true);
     assert.equal(seen.events[0], 'configuration', 'only a locally captured V2 fallback may omit the opening source check');
     assert.equal(seen.reads.manual, 0, 'manual file-key contents remain native-owned');

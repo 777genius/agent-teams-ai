@@ -10,13 +10,15 @@ import { captureOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAc
 import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import { managementDigest } from '../dist/management/identity.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
+import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
+import { prepareOpenCodeTestAccount, testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
 
 const providerId = 'TEST-provider', modelId = 'TEST-model';
 const maximum = 256 * 1024;
 const consumers = ['readiness', 'account'] as const;
 type Consumer = (typeof consumers)[number];
-const refusal = (consumer: Consumer) => (error: unknown) =>
-  error instanceof ManagementCommandError && error.code === (consumer === 'readiness' ? 'invalid' : 'held');
+// Both callers now prepare the actual account before constructing a native adapter.
+const refusal = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
 
 function fixture(t: TestContext, apiKey: unknown, environment: Record<string, string> = {},
   baseURL = 'https://example.test/v1') {
@@ -47,8 +49,14 @@ function fixture(t: TestContext, apiKey: unknown, environment: Record<string, st
   };
   write(apiKey);
   let factories = 0, runs = 0, closes = 0;
-  const account = () => captureOpenCodeProbeAccount(profile, { providerId, modelId }, () => true);
-  const readiness = () => {
+  const prepare = () => prepareOpenCodeTestAccount(profile, { providerId, modelId });
+  const account = async () => {
+    const prepared = await prepare();
+    return captureOpenCodeProbeAccount(profile, { providerId, modelId }, () => true,
+      undefined, undefined, undefined, prepared.account);
+  };
+  const readiness = async () => {
+    const prepared = await prepare();
     const probe = createOpenCodeLocalModelReadiness(profile, {
       commandId: 'TEST-environment-probe', profileId: profile.profileId,
       configRevision: profile.configRevision, providerId, modelId,
@@ -60,7 +68,7 @@ function fixture(t: TestContext, apiKey: unknown, environment: Record<string, st
       },
       coordination: () => assert.fail('TEST bounded resolution cannot start native coordination'),
       fetchImpl: async () => assert.fail('TEST bounded resolution cannot perform a network request'),
-    });
+    }, undefined, prepared);
     probes.push(probe);
     return probe;
   };
@@ -68,15 +76,16 @@ function fixture(t: TestContext, apiKey: unknown, environment: Record<string, st
 }
 
 async function assertAccountValue(f: ReturnType<typeof fixture>, consumer: Consumer, value: unknown) {
-  const expected = managementDigest({ binding: f.profile.accountBinding, key: null,
-    configuredKey: typeof value === 'string' ? value : null });
+  const expected = (await deriveSecretFingerprint({ domain: 'agent-teams/opencode-account/v2',
+    binding: f.profile.accountBinding, key: null,
+    configuredKey: typeof value === 'string' ? value : null }, testOpenCodeFingerprintKdf)).fingerprint;
   if (consumer === 'account') {
-    const account = f.account();
+    const account = await f.account();
     assert.ok(account);
     assert.equal(account.digest, expected);
     assert.equal(account.isCurrent(), true);
   } else {
-    const probe = f.readiness();
+    const probe = await f.readiness();
     assert.equal(await probe.run(new AbortController().signal, Date.now() + 5000), false);
     assert.ok(probe.readiness);
     const evidence = probe.readiness();
@@ -86,11 +95,11 @@ async function assertAccountValue(f: ReturnType<typeof fixture>, consumer: Consu
 }
 
 for (const consumer of consumers) {
-  test(consumer + ' refuses amplified environment input before native construction or account publication', (t) => {
+  test(consumer + ' refuses amplified environment input before native construction or account publication', async (t) => {
     // Five legal 64 KiB values exceed the new bound without allocating an unbounded test string.
     const f = fixture(t, '{env:TEST_KEY}'.repeat(5), { TEST_KEY: 'x'.repeat(64 * 1024) });
     const before = readFileSync(f.path, 'utf8');
-    assert.throws(() => f[consumer](), refusal(consumer));
+    await assert.rejects(f[consumer](), refusal);
     assert.deepEqual(f.counts(), { factories: 0, runs: 0, closes: 0 });
     assert.equal(readFileSync(f.path, 'utf8'), before);
   });
@@ -103,7 +112,7 @@ for (const consumer of consumers) {
     await assertAccountValue(f, consumer, expected);
     f.write('{env:TEST_KEY}' + '$' + '{TEST_KEY}x');
     const before = readFileSync(f.path, 'utf8'), counts = f.counts();
-    assert.throws(() => f[consumer](), refusal(consumer));
+    await assert.rejects(f[consumer](), refusal);
     assert.deepEqual(f.counts(), counts);
     assert.equal(readFileSync(f.path, 'utf8'), before);
   });
@@ -139,10 +148,10 @@ for (const [name, value, environment] of [
   ['NUL environment value', '{env:TEST_KEY}', { TEST_KEY: 'TEST\0key' }],
   ['original file token', '{file:TEST-never-read}', {}],
 ] as const) {
-  test('both V1 consumers preserve the original ' + name + ' refusal', (t) => {
+  test('both V1 consumers preserve the original ' + name + ' refusal', async (t) => {
     const f = fixture(t, value, environment);
     const before = readFileSync(f.path, 'utf8');
-    for (const consumer of consumers) assert.throws(() => f[consumer](), refusal(consumer));
+    for (const consumer of consumers) await assert.rejects(f[consumer](), refusal);
     assert.deepEqual(f.counts(), { factories: 0, runs: 0, closes: 0 });
     assert.equal(readFileSync(f.path, 'utf8'), before);
   });
@@ -154,7 +163,7 @@ test('a valid Unicode URL keeps the existing UTF16 URL policy', async (t) => {
   assert.ok(Buffer.byteLength(url) > 2048);
   const f = fixture(t, 'TEST-key', { TEST_URL: url }, '{env:TEST_URL}');
   await assertAccountValue(f, 'account', 'TEST-key');
-  const probe = f.readiness();
+  const probe = await f.readiness();
   assert.equal(await probe.run(new AbortController().signal, Date.now() + 5000), false);
   assert.ok(probe.readiness);
   assert.equal(probe.readiness()?.routeDigest, managementDigest({

@@ -96,6 +96,7 @@ export class OAuthOperationOwner {
       assertWriter(): void;
       select(profileId: string, configRevision: string): ManagementTarget;
       prepare(input: OAuthStart): OAuthNativeConversation;
+      prepareSelection?(input: OAuthStart, assertOriginal: () => void): Promise<void>;
       onProgress?(snapshot: ProviderOAuthSnapshot): void;
     }
   ) {}
@@ -164,6 +165,20 @@ export class OAuthOperationOwner {
       if (previous) return await this.replayStart(input, previous);
       if (active) { this.fenceChangedReceipt(active, false); throw new ManagementCommandError('conflict'); }
       if (this.cleanupDebt.has(input.operationId)) throw new ManagementCommandError('held');
+      if (this.options.prepareSelection) {
+        const assertUnclaimed = () => {
+          try {
+            this.assertAdmission();
+            if (pending.retired || pending.abort.signal.aborted ||
+                this.pendingStarts.get(input.operationId) !== pending ||
+                this.options.store.read(input.operationId))
+              throw new ManagementCommandError('held');
+          } catch (error) { pending.retired = true; throw error; }
+        };
+        assertUnclaimed();
+        await this.options.prepareSelection(input, assertUnclaimed);
+        assertUnclaimed();
+      }
       const target = structuredClone(this.options.select(input.profileId, input.configRevision));
       this.options.fence.reserve(target.resourceId, input.operationId);
       pending.target = target;
@@ -449,12 +464,6 @@ export class OAuthOperationOwner {
     const input = identity.parse(raw);
     this.assertAdmission();
     const pending = this.pendingStarts.get(input.operationId);
-    if (pending?.target && !pending.transferred) {
-      if (pending.input.profileId !== input.profileId || pending.input.configRevision !== input.configRevision)
-        throw new ManagementCommandError('conflict');
-      await this.stopPendingStart(pending, 'cancelled');
-      return this.pendingSnapshot(pending);
-    }
     const entry = this.active.get(input.operationId);
     const captured = entry && entry.saved.profileId === input.profileId &&
       entry.saved.configRevision === input.configRevision ? entry : undefined;
@@ -463,12 +472,22 @@ export class OAuthOperationOwner {
     try { saved = this.readOriginal(input); }
     catch (error) { this.fenceChangedReceipt(captured, true); throw error; }
     if (!saved) {
+      if (!captured && pending && !pending.transferred) {
+        if (pending.input.profileId !== input.profileId || pending.input.configRevision !== input.configRevision)
+          throw new ManagementCommandError('conflict');
+        await this.stopPendingStart(pending, 'cancelled');
+        return this.pendingSnapshot(pending);
+      }
       this.fenceChangedReceipt(captured, true);
       throw new ManagementCommandError(captured ? 'conflict' : 'invalid');
     }
     if (captured && !managementValuesEqual(captured.saved, saved)) {
       this.fenceChangedReceipt(captured, true);
       throw new ManagementCommandError('conflict');
+    }
+    if (pending && !pending.transferred) {
+      pending.retired = true;
+      void this.stopPendingStart(pending, 'cancelled');
     }
     if (!entry) return this.snapshot(saved);
     // Close only the original capture; never reselect a replacement after conflict.
@@ -479,7 +498,7 @@ export class OAuthOperationOwner {
   seal(): void {
     this.sealed = true;
     for (const pending of this.pendingStarts.values())
-      if (pending.target && !pending.transferred) void this.stopPendingStart(pending, 'owner-changed');
+      if (!pending.transferred) void this.stopPendingStart(pending, 'owner-changed');
     for (const entry of this.active.values()) {
       entry.retired = true;
       entry.abort.abort();
@@ -490,7 +509,7 @@ export class OAuthOperationOwner {
   async close(): Promise<void> {
     this.seal();
     const entries = [...this.active.values()];
-    const pending = [...this.pendingStarts.values()].filter(entry => entry.target && !entry.transferred);
+    const pending = [...this.pendingStarts.values()].filter(entry => !entry.transferred);
     await Promise.allSettled([...entries.map(entry => this.stop(entry, 'cancelled')),
       ...pending.map(entry => this.stopPendingStart(entry, 'cancelled'))]);
     if (this.cleanupDebt.size || entries.some(entry => entry.saved.resourceHeld) ||

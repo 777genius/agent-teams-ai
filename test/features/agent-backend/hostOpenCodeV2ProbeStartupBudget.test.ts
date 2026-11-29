@@ -27,6 +27,7 @@ import { runtimeMemberProfileSchema } from '../../../packages/legacy-agent-host/
 import { teamModelProbeProfile } from '../../../packages/legacy-agent-host/src/composition/teamLaunchModelProbe';
 import { openCodeManagementProfileSchema } from '../../../packages/legacy-agent-host/src/management/profile';
 import { opencodeV2ModelProbeProfile } from '../../../packages/legacy-agent-host/tests/fixtures/opencode-v2-model-probe-profile';
+import { captureMainProbeFingerprintIdentity, prepareMainOpenCodeProbeAccount } from './fixtures/preparedOpenCodeModelProbe';
 
 afterEach(() => {
   controlled.namespace = () => {};
@@ -57,10 +58,13 @@ test.each([
     };
   };
   const selected = runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root, 'TEST-model', scenario.selected));
-  const profile = openCodeManagementProfileSchema.parse(teamModelProbeProfile(selected));
-  const probe = createOpenCodeV2ModelProbe(profile, { commandId: 'TEST-budget-probe',
-    profileId: profile.profileId, configRevision: profile.configRevision,
-    providerId: 'TEST-provider', modelId: 'TEST-model' }, () => true, { readiness: {} });
+  const fingerprintIdentity = captureMainProbeFingerprintIdentity(root);
+  const profile = openCodeManagementProfileSchema.parse(await teamModelProbeProfile(selected,
+    fingerprintIdentity, () => fingerprintIdentity.assertCurrent()));
+  const input = { commandId: 'TEST-budget-probe', profileId: profile.profileId,
+    configRevision: profile.configRevision, providerId: 'TEST-provider', modelId: 'TEST-model' };
+  const prepared = await prepareMainOpenCodeProbeAccount(profile, input, fingerprintIdentity);
+  const probe = createOpenCodeV2ModelProbe(profile, input, () => true, { ...prepared, readiness: {} });
   try {
     expect(probe.timeoutMs).toBe(90000);
     const signal = new AbortController().signal, original = probe.run(signal, deadline);

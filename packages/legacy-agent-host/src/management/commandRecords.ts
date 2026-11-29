@@ -8,6 +8,7 @@ import { runtimeSourceRefusalSchema } from './runtimeSourceVerification.js';
 import { openCodeV2CredentialProgressSchema } from './openCodeV2CredentialRecord.js';
 import { openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { secretFingerprintKdfSchema } from './secretFingerprint.js';
+import type { SecretFingerprintKdf } from './secretFingerprint.js';
 
 const id = z.string().min(1).max(256);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -225,6 +226,7 @@ export const storedModelProbeSchema = z
   .object({
     ...common,
     kind: z.literal('model.probe'),
+    preparationContext: hash.optional(),
     purpose: z.enum(['native-local-coordination-v1', 'native-local-readiness-v1']).optional(),
     readiness: storedLocalReadinessSchema.optional(),
     localModelReadinessOrigin: localModelReadinessOriginSchema.optional(),
@@ -244,6 +246,7 @@ export const storedModelProbeSchema = z
     ok: z.boolean(),
   })
   .strict()
+  .refine(value => value.preparationContext === undefined || value.context !== undefined)
   .refine(value => value.readinessScope === undefined || value.context !== undefined)
   .refine(value => value.nativeFileKeyWitness === undefined || value.phase === 'completed' && value.ok &&
     !value.resourceHeld && value.context !== undefined &&
@@ -312,6 +315,7 @@ export interface ManagementTarget {
   profileId: string;
   configRevision: string;
   selectionDigest: string;
+  selectionFingerprintKdf?: Readonly<SecretFingerprintKdf> | undefined;
   resourceId: string;
 }
 export class ManagementCommandError extends Error {
@@ -319,11 +323,22 @@ export class ManagementCommandError extends Error {
     super(`Provider management command ${code}`);
   }
 }
+/** Private cold preparation carries the actual snapshot; it is not an observed readiness refusal. */
+export class ModelReadinessPreparationRequired extends ManagementCommandError {
+  readonly original: Readonly<StoredModelProbe>;
+  constructor(original: Readonly<StoredModelProbe>) {
+    super('held');
+    this.original = Object.freeze(structuredClone(original));
+  }
+}
+
 export function assertManagementTarget(saved: ManagementTarget, selected: ManagementTarget): void {
   if (
     saved.profileId !== selected.profileId ||
     saved.configRevision !== selected.configRevision ||
     saved.selectionDigest !== selected.selectionDigest ||
+    saved.selectionFingerprintKdf?.version !== selected.selectionFingerprintKdf?.version ||
+    saved.selectionFingerprintKdf?.salt !== selected.selectionFingerprintKdf?.salt ||
     saved.resourceId !== selected.resourceId
   )
     throw new ManagementCommandError('conflict');

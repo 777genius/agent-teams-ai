@@ -17,7 +17,10 @@ import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
 import { captureOpenCodeV2SessionCredential } from '../dist/adapters/providers/OpenCodeV2SessionCredential.js';
-import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
+import { capturedOpenCodeV2KeysEqual, OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
+import { PreparedOpenCodeV2Credential } from '../dist/adapters/providers/PreparedOpenCodeV2Credential.js';
+import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
+import { prepareOpenCodeTestAccount, prepareOpenCodeTestAuth, testOpenCodeFingerprintKdf } from './fixtures/prepared-opencode-account.ts';
 import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
   openCodeV2NativeFileWitnessSchema, openCodeV2SelectedSourceReference, selectedFilePaths,
   originalOpenCodeV2FilePolicy,
@@ -187,20 +190,23 @@ test('captured OpenCode config keeps donor precedence and stores only original s
   const explicit = captureOpenCodeV2Configuration(profile, selection, () => current);
   assert.equal(explicit.key?.readKey(), 'TEST-private-key', 'original explicit config wins same-account plain auth');
   assert.deepEqual(readFileSync(auth), originalAuth, 'selecting a config key cannot rewrite auth');
-  assert.notEqual(explicit.key?.digest, new OpenCodeV2CredentialScope(profile, selection.providerId, () => current).capture().digest);
+  assert.equal(capturedOpenCodeV2KeysEqual(explicit.key,
+    new OpenCodeV2CredentialScope(profile, selection.providerId, () => current).capture()), false);
   writeKey('TEST-private-key');
   const configuration = captureOpenCodeV2Configuration(profile, selection, () => current);
-  assert.equal(configuration.key?.digest, new OpenCodeV2CredentialScope(profile, selection.providerId, () => current).capture().digest,
-    'matching literal key retains the historical auth-only digest');
+  assert.equal(capturedOpenCodeV2KeysEqual(configuration.key,
+    new OpenCodeV2CredentialScope(profile, selection.providerId, () => current).capture()), true,
+    'matching literal key retains the original auth-only material');
   const configuredKey = configuration.key;
   assert.ok(configuredKey);
+  const preparedKey = await PreparedOpenCodeV2Credential.fresh(configuredKey, () => {}, testOpenCodeFingerprintKdf);
   assert.throws(() => captureOpenCodeV2SessionCredential(profile, selection.providerId,
-    configuration.isCurrent, { ...configuredKey }), { code: 'held' }, 'a structurally equal view has no provenance');
+    configuration.isCurrent, preparedKey, { ...configuredKey }), { code: 'held' }, 'a structurally equal view has no provenance');
   assert.throws(() => captureOpenCodeV2SessionCredential(profile, selection.providerId,
-    () => configuration.isCurrent(), configuredKey), { code: 'held' }, 'another configuration owner cannot borrow it');
+    () => configuration.isCurrent(), preparedKey, configuredKey), { code: 'held' }, 'another configuration owner cannot borrow it');
   assert.throws(() => captureOpenCodeV2SessionCredential({ ...profile, accountBinding: 'TEST-foreign' }, selection.providerId,
-    configuration.isCurrent, configuredKey), { code: 'held' });
-  const session = captureOpenCodeV2SessionCredential(profile, selection.providerId, configuration.isCurrent, configuredKey);
+    configuration.isCurrent, preparedKey, configuredKey), { code: 'held' });
+  const session = captureOpenCodeV2SessionCredential(profile, selection.providerId, configuration.isCurrent, preparedKey, configuredKey);
   assert.equal(session.isCurrent(), true);
   writeKey('TEST-replaced-key');
   assert.equal(configuration.isCurrent(), false, 'explicit config key keeps its original auth witness');
@@ -210,7 +216,9 @@ test('captured OpenCode config keeps donor precedence and stores only original s
 
   const running = captureOpenCodeV2Configuration(profile, selection, () => current);
   running.bindRunningSession();
-  const runningSession = captureOpenCodeV2SessionCredential(profile, selection.providerId, running.isCurrent, running.key);
+  assert.ok(running.key);
+  const runningKey = await PreparedOpenCodeV2Credential.fresh(running.key, () => {}, testOpenCodeFingerprintKdf);
+  const runningSession = captureOpenCodeV2SessionCredential(profile, selection.providerId, running.isCurrent, runningKey, running.key);
   f.write(join(f.project, 'opencode.jsonc'), {
     provider: { 'TEST-local': { models: { 'TEST-model': { name: 'next-capture' } } } },
   });
@@ -273,7 +281,8 @@ test('captured OpenCode config keeps donor precedence and stores only original s
         type: 'api', key: mode === 'env' ? keyValue : 'TEST-different-primary' } } : {}) });
     const authBytes = readFileSync(authPath);
     if (mode === 'manual' || mode === 'relative') {
-      const deferred = captureOpenCodeV2Configuration(keyProfile, selection, () => true);
+      const preparedAuth = await prepareOpenCodeTestAuth(keyProfile, selection.providerId);
+      const deferred = captureOpenCodeV2Configuration(keyProfile, selection, () => true, 'model', undefined, preparedAuth);
       assert.ok(deferred.selectedFile, 'the original manual leaf is deferred without reading its missing file');
       assert.equal(deferred.key, undefined); assert.equal(deferred.selectedFile.isCurrent(), true);
       assert.equal(Object.hasOwn(deferred.selectedFile, 'readKey'), false);
@@ -288,23 +297,25 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     }
     const actual = captureOpenCodeV2Configuration(keyProfile, selection, () => true);
     assert.equal(actual.key?.readKey(), keyValue, mode);
-    assert.equal(captureOpenCodeV2Configuration(keyProfile, selection, () => true).key?.digest, actual.key?.digest,
-      'cold recapture of the unchanged source/key has the same private witness');
-    if (mode === 'env') assert.equal(actual.key?.digest,
-      new OpenCodeV2CredentialScope(keyProfile, selection.providerId, () => true).capture().digest,
-      'matching resolved environment key preserves the historical digest');
+    assert.equal(capturedOpenCodeV2KeysEqual(captureOpenCodeV2Configuration(keyProfile, selection, () => true).key, actual.key), true,
+      'cold recapture of the unchanged source/key has the same private material');
+    if (mode === 'env') assert.equal(capturedOpenCodeV2KeysEqual(actual.key,
+      new OpenCodeV2CredentialScope(keyProfile, selection.providerId, () => true).capture()), true,
+      'matching resolved environment key preserves the original auth-only material');
     assert.equal(JSON.stringify(actual).includes(keyValue), false);
     if (mode === 'absolute') {
       let inputs = 0, closes = 0;
+      const prepared = await prepareOpenCodeTestAccount(keyProfile, selection);
+      assert.ok(prepared.account.credential);
       const probe = createOpenCodeLocalModelReadiness(keyProfile, { commandId: 'TEST-managed-readiness',
         profileId: keyProfile.profileId, configRevision: keyProfile.configRevision, ...selection }, () => true, {
         ordinary: observe => ({ timeoutMs: 1000, run: async () => {
           observe({ npm: '@ai-sdk/openai-compatible', options: { baseURL: 'http://127.0.0.1:12345/v1' },
-            credentialScopeDigest: actual.key!.digest }); inputs++; return true;
+            credentialScopeDigest: prepared.account.credential!.digest }); inputs++; return true;
         }, close: async () => { closes++; return true; } }),
         coordination: () => { throw Error('TEST managed key cannot enter authless coordination'); },
         fetchImpl: async () => { throw Error('TEST managed key cannot fetch local metadata'); },
-      });
+      }, undefined, prepared);
       const cutoff = Date.now() + 900;
       try {
         assert.equal(await probe.run(t.signal, cutoff), true);
@@ -345,16 +356,18 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     const manualProfile = { ...profile, ...v.input, environment, embedded: { ...profile.embedded! } };
     manualProfile.embedded.configurationSource = captureOpenCodeConfigurationSource(manualProfile).reference;
     let ownerCurrent = true;
-    const original = captureOpenCodeV2Configuration(manualProfile, selection, () => ownerCurrent), deferred = original.selectedFile;
+    const preparedAuth = await prepareOpenCodeTestAuth(manualProfile, selection.providerId, () => ownerCurrent);
+    const original = captureOpenCodeV2Configuration(manualProfile, selection, () => ownerCurrent, 'model', undefined, preparedAuth),
+      deferred = original.selectedFile;
     assert.ok(deferred); assert.equal(original.key, undefined);
     assert.equal(DeferredOpenCodeV2FileKey.is({ ...deferred }), false);
     const translatedSettings = original.configuration?.settings;
     assert.ok(translatedSettings && typeof translatedSettings === 'object' && !Array.isArray(translatedSettings));
     assert.equal(Object.hasOwn(translatedSettings, 'apiKey'), false);
     assert.throws(() => captureOpenCodeV2SessionCredential(manualProfile, selection.providerId,
-      () => original.isCurrent(), undefined, deferred), { code: 'held' });
+      () => original.isCurrent(), undefined, undefined, deferred), { code: 'held' });
     assert.throws(() => captureOpenCodeV2SessionCredential({ ...manualProfile, accountBinding: 'TEST-foreign' },
-      selection.providerId, original.isCurrent, undefined, deferred), { code: 'held' });
+      selection.providerId, original.isCurrent, undefined, undefined, deferred), { code: 'held' });
     const policy = originalOpenCodeV2FilePolicy(deferred, 'fresh'); assert.ok(policy);
     const password = Buffer.alloc(32, 7).toString('base64url');
     const request = { method: 'POST' as const, deadline: Date.now() + 5000 };
@@ -380,7 +393,7 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     assert.equal((await AcceptedOpenCodeV2FileKey.retained(deferred, encoded, () => { retainedChecks++; })).scopeDigest, accepted.scopeDigest);
     assert.equal(retainedChecks, 3);
     await assert.rejects(AcceptedOpenCodeV2FileKey.retained(deferred, encoded, () => { throw Error('TEST unreleased original probe'); }));
-    const cold = captureOpenCodeV2Configuration(manualProfile, selection, () => true);
+    const cold = captureOpenCodeV2Configuration(manualProfile, selection, () => true, 'model', undefined, preparedAuth);
     assert.ok(cold.selectedFile); assert.equal(cold.selectedFile.descriptor.digest, deferred.descriptor.digest);
     assert.equal((await AcceptedOpenCodeV2FileKey.retained(cold.selectedFile, encoded, () => {})).scopeDigest, accepted.scopeDigest);
     for (const invalid of ['', encoded + '=', 'a'.repeat(65537), Buffer.from(JSON.stringify({ ...JSON.parse(
@@ -410,7 +423,8 @@ test('captured OpenCode config keeps donor precedence and stores only original s
     if (mode === 'env-file' || mode === 'malformed') {
       assert.throws(() => captureOpenCodeV2Configuration(manualProfile, selection, () => true)); continue;
     }
-    const deferred = captureOpenCodeV2Configuration(manualProfile, selection, () => true).selectedFile;
+    const preparedAuth = await prepareOpenCodeTestAuth(manualProfile, selection.providerId);
+    const deferred = captureOpenCodeV2Configuration(manualProfile, selection, () => true, 'model', undefined, preparedAuth).selectedFile;
     assert.ok(deferred, 'file contents are not read by parent capture');
     const policy = originalOpenCodeV2FilePolicy(deferred, 'fresh'); assert.ok(policy);
     const materializer = createOpenCodeV2FileMaterialization(deferred.descriptor, () => {}, policy);
@@ -758,15 +772,18 @@ test('original Main source, exact approval and whole-command commitment survive 
     ordinaryAdmissions++;
     return { timeoutMs: 1000, run: async () => { ordinaryRuns++; return true; }, close: async () => true };
   }, coordination: () => { throw new Error('refused selector cannot authorize a challenge'); } };
+  const preparedPrivate = await prepareOpenCodeTestAccount(profile, probeInput, () => true, { capturedOrigin: subset });
   assert.throws(() => createOpenCodeLocalModelReadiness(profile, probeInput, () => true, unused,
-    { ...subset, approval: { notConsulted: 'no-private-target' } }), { code: 'held' },
+    { ...subset, approval: { notConsulted: 'no-private-target' } }, preparedPrivate), { code: 'held' },
   'an unconsulted approval cannot authorize the source-declared native private URL');
-  assert.throws(() => createOpenCodeLocalModelReadiness(profile, probeInput, () => true, unused, unavailable),
+  assert.throws(() => createOpenCodeLocalModelReadiness(profile, probeInput, () => true, unused, unavailable, preparedPrivate),
     { code: 'held' }, 'an unknown ID cannot hide the captured native private URL');
   assert.throws(() => createOpenCodeLocalModelReadiness(profile, { ...probeInput, providerId: 'ollama' },
-    () => true, unused, unavailable), { code: 'held' }, 'known local IDs retain selector-error blocking');
+    () => true, unused, unavailable, preparedPrivate), { code: 'held' }, 'known local IDs retain selector-error blocking');
   assert.equal(ordinaryAdmissions, 0, 'private refusal happens before even constructing the ordinary adapter');
   assert.equal(ordinaryRuns, 0, 'private refusal happens before the ordinary phase, not only before model input');
+  const preparedCloud = await prepareOpenCodeTestAccount(profile, { ...probeInput, providerId: 'public-cloud' },
+    () => true, { capturedOrigin: unavailable });
   const publicCloud = createOpenCodeLocalModelReadiness(profile, { ...probeInput, providerId: 'public-cloud' },
     () => true, { ordinary: observe => ({ timeoutMs: 1000, run: async () => {
       ordinaryRuns++;
@@ -774,7 +791,7 @@ test('original Main source, exact approval and whole-command commitment survive 
       return true;
     }, close: async () => true }), coordination: unused.coordination,
     fetchImpl: async () => { throw new Error('unknown public provider must not receive local metadata requests'); },
-  }, unavailable);
+  }, unavailable, preparedCloud);
   const cloudDeadline = Date.now() + 900;
   assert.equal(await publicCloud.run(new AbortController().signal, cloudDeadline), true);
   assert.equal(ordinaryRuns, 1);
@@ -786,7 +803,7 @@ test('original Main source, exact approval and whole-command commitment survive 
       modelInputs++; return true;
     }, close: async () => true }),
     coordination: () => { throw new Error('keyed route cannot request an authless challenge'); },
-  }, subset);
+  }, subset, preparedPrivate);
   const deadline = Date.now() + 900;
   await assert.rejects(rejected.run(new AbortController().signal, deadline), { code: 'held' });
   assert.equal(modelInputs, 0);
@@ -841,6 +858,9 @@ test('original Main source, exact approval and whole-command commitment survive 
       () => keyCurrent, baseline ? 'global' : 'project').reference;
     const capturedKey = new OpenCodeV2CredentialScope(keyProfile, providerId, () => keyCurrent).capture();
     assert.equal(capturedKey.present, !absent);
+    const prepared = await prepareOpenCodeTestAccount(keyProfile, { providerId, modelId: probeInput.modelId },
+      () => keyCurrent, { inputMode: 'probe', capturedOrigin: keyOrigin });
+    assert.ok(prepared.account.authCredential);
     let runs = 0, inputs = 0, closes = 0, metadataReads = 0, challenges = 0;
     const ordinary = { ordinary: (observe: (provider: unknown) => boolean) => ({ timeoutMs: 1000,
       run: async () => {
@@ -848,7 +868,7 @@ test('original Main source, exact approval and whole-command commitment survive 
         if (mode === 'auth-replaced') v.write(nativeAuth, { [providerId]: { type: 'api', key: 'TEST-replaced-key' } });
         if (mode === 'owner-revoked') keyCurrent = false;
         const digest = mode === 'null-digest' ? null : mode === 'malformed-digest' ? 'TEST-not-a-digest'
-          : mode === 'foreign-digest' ? 'f'.repeat(64) : capturedKey.digest;
+          : mode === 'foreign-digest' ? 'f'.repeat(64) : prepared.account.authCredential!.digest;
         observe({ npm: '@ai-sdk/openai-compatible', options: {
           baseURL: mode === 'wrong-url' ? 'http://192.168.1.21:8080/v1' : url,
           ...(baseline ? { apiKey: mode === 'baseline-wrong-key' ? 'TEST-unowned-key' : originalKey } : {}),
@@ -859,20 +879,23 @@ test('original Main source, exact approval and whole-command commitment survive 
     fetchImpl: async () => { metadataReads++; throw Error('TEST keyed/remote route cannot inspect local metadata'); } };
     const prepare = () => createOpenCodeLocalModelReadiness(keyProfile,
       { ...probeInput, profileId: keyProfile.profileId, configRevision: keyProfile.configRevision },
-      () => keyCurrent, ordinary, keyOrigin);
+      () => keyCurrent, ordinary, keyOrigin, prepared);
     if (mode === 'unapproved-url') {
       assert.throws(prepare, { code: 'held' });
       assert.equal(runs, 0); assert.equal(inputs, 0); assert.equal(closes, 0);
       continue;
     }
-    const probe = prepare(), originalDeadline = Date.now() + 900;
     const accepted = mode === 'credential' || mode === 'authless' || mode === 'baseline';
+    const expected = accepted ? await deriveSecretFingerprint({ domain: 'agent-teams/opencode-account/v2', binding: keyProfile.accountBinding,
+      key: prepared.account.credential?.digest ?? null, configuredKey: baseline || !keyedPolicy ? null : originalKey },
+    testOpenCodeFingerprintKdf) : undefined;
+    const probe = prepare(), originalDeadline = Date.now() + 900;
     try {
       if (accepted) {
         assert.equal(await probe.run(new AbortController().signal, originalDeadline), true);
         assert.equal(probe.readiness?.()?.coordination, 'not-applicable');
-        assert.equal(probe.readiness?.()?.accountDigest, managementDigest({ binding: keyProfile.accountBinding,
-          key: capturedKey.digest, configuredKey: baseline || !keyedPolicy ? null : originalKey }));
+        assert.ok(expected);
+        assert.equal(probe.readiness?.()?.accountDigest, expected.fingerprint);
         const serialized = JSON.stringify(probe.readiness?.());
         assert.equal(serialized.includes(originalKey), false);
         assert.equal(serialized.includes('credentialScopeDigest'), false);

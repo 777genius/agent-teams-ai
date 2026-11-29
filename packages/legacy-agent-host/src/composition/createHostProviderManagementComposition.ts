@@ -2,7 +2,14 @@ import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 import { RuntimeSourceIndex } from './RuntimeSourceIndex.js';
-import { teamModelProbeProfile } from './teamLaunchModelProbe.js';
+import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
+import { RuntimeFingerprintHistory } from './RuntimeFingerprintHistory.js';
+import { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import { HostFingerprintIdentityUnavailable } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { RuntimeOwnerError } from '../runtime/contracts.js';
+import { ManagementCommandError } from '../management/commandRecords.js';
+import { FileManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
 import { capturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 import { RuntimeSourceNativeVersion } from '../adapters/providers/RuntimeSourceNativeVersion.js';
 import type { TeamHostProfile } from './TeamHost.js';
@@ -14,7 +21,7 @@ import type { ProviderManagementProfile } from '../management/profile.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 
-/** Restore source-derived private profiles before existing operation owners read their journals. */
+/** Restore protected source profiles before any existing operation may allocate a native child. */
 export function createHostProviderManagementComposition(
   profile: TeamHostProfile,
   assertWriter: () => void,
@@ -24,7 +31,6 @@ export function createHostProviderManagementComposition(
   retainedWindowsLaunch?: HostWindowsLaunch
 ) {
   // Presence reads must not create stores before an unrelated Team namespace is admitted.
-  // Either retained namespace still requires strict validation after its current seed is removed.
   assertWriter();
   const needsSources =
     Boolean(profile.management?.length) ||
@@ -37,23 +43,41 @@ export function createHostProviderManagementComposition(
         throw error;
       }
     });
+  const hasRuntimeProfiles = profile.runtime?.members.some((member) =>
+    member.provider !== 'opencode' || member.nativeGeneration !== 'v2' ||
+    member.protocolRevision === '2.1.4' && member.embedded !== undefined);
+  const hasCreationProfile = profile.creation && profile.runtime?.providerTemplates?.some((row) =>
+    row.provider === 'claude' || row.provider === 'opencode' && row.nativeGeneration === 'v2' &&
+    row.protocolRevision === '2.1.4' && row.embedded !== undefined);
   assertWriter();
+  const originalTemplates = structuredClone(profile.runtime?.providerTemplates ?? []);
+  const commands = needsSources || hasRuntimeProfiles || hasCreationProfile || originalTemplates.length > 0
+    ? new FileManagementCommandStore(profile.owner.storageRoot) : undefined;
+  let hasCommands = false;
+  for (const _command of commands?.list() ?? []) { hasCommands = true; break; }
   const createProcess = retainedWindowsLaunch ? capturedNativeProcessFactory(retainedWindowsLaunch) : undefined;
-  const sources = needsSources
+  let sources: RuntimeSourceIndex | undefined;
+  const runtimeHistory = new RuntimeFingerprintHistory(profile.owner.storageRoot, assertWriter);
+  const identity = commands ? new ManagementFingerprintIdentity(
+    profile.owner.storageRoot, { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
+    assertWriter, commands,
+    () => sources?.assertFingerprintIdentityCreationEligible(),
+    descriptor => runtimeHistory.assertCompatible(descriptor)
+  ) : undefined;
+  const captureFingerprintIdentity = () => {
+    if (!identity) throw new ManagementCommandError('held');
+    return identity.capture();
+  };
+  sources = needsSources
     ? new RuntimeSourceIndex(profile, assertWriter, {
-        assertCleanupWriter,
+        assertCleanupWriter, captureFingerprintIdentity,
         ...(processCustody ? { processCustody } : {}),
         ...(createProcess ? { createNativeCheck: (seed, candidate, current) =>
           new RuntimeSourceNativeVersion(seed, candidate, current, processCustody, createProcess) } : {}),
       })
     : undefined;
-  const retained = sources?.retainedManagementState() ?? {
-    profiles: [],
-    unavailable: [],
-    hasCommands: false,
-  };
-  // Admission uses the unmodified private profile. V1 server/limit overlays are
-  // applied only after this operation's process factory retains its source.
+  identity?.initialize(() => runtimeHistory.present());
+  // Admission uses the unmodified profile; native overlays follow retained process selection.
   const captureProcess = retainedWindowsLaunch
     ? (selected: ProviderManagementProfile, origin?: RuntimeSourceProcessOrigin) =>
       capturedNativeProcessFactory(retainedWindowsLaunch,
@@ -62,40 +86,72 @@ export function createHostProviderManagementComposition(
   const createManagementProcess: CapturedNativeProcessFactory | undefined = captureProcess
     ? (selected, current, custody) => captureProcess(providerManagementProfileSchema.parse(selected))(selected, current, custody)
     : undefined;
-  const profiles = [
-    ...(profile.management ?? []),
-    ...retained.profiles,
-    ...(profile.runtime?.members.flatMap((member) => {
-      if (
-        member.provider === 'opencode' &&
-        member.nativeGeneration === 'v2' &&
-        !(member.protocolRevision === '2.1.4' && member.embedded)
-      )
-        return [];
-      return [teamModelProbeProfile(member)];
-    }) ?? []),
-  ];
-  const required =
-    profiles.length || retained.hasCommands ||
-    (profile.creation &&
-      profile.runtime?.providerTemplates?.some(
-        (row) =>
-          row.provider === 'claude' ||
-          (row.provider === 'opencode' &&
-            row.nativeGeneration === 'v2' &&
-            row.protocolRevision === '2.1.4' &&
-            row.embedded !== undefined)
-      ));
+  const required = profile.management?.length || hasCommands || hasRuntimeProfiles || hasCreationProfile;
+  let management: ProviderManagementCoordinator | undefined;
+  let templates: PreparedRuntimeRecipeTemplates | undefined;
+  const assertTemplatesCurrent = () => {
+    assertWriter();
+    if (!managementValuesEqual(profile.runtime?.providerTemplates ?? [], originalTemplates))
+      throw new ManagementCommandError('held');
+  };
+  const captureTemplates = () => {
+    if (originalTemplates.length === 0) return undefined;
+    if (!templates) {
+      assertTemplatesCurrent();
+      throw new ManagementCommandError('held');
+    }
+    templates.assertCurrent();
+    return templates;
+  };
+  let initialization: Promise<void> | undefined;
+  const initialize = (): Promise<void> => {
+    initialization ??= Promise.resolve().then(async () => {
+      let prepared: PreparedRuntimeRecipeTemplates | undefined;
+      assertWriter();
+      await sources?.initialize();
+      assertWriter();
+      if (originalTemplates.length > 0) {
+        assertTemplatesCurrent();
+        try {
+          prepared = await PreparedRuntimeRecipeTemplates.prepare({
+            templates: originalTemplates, identity: captureFingerprintIdentity(),
+            assertCurrent: assertTemplatesCurrent, assertPreparationCurrent: assertTemplatesCurrent,
+          });
+          prepared.assertCurrent();
+        } catch (error) {
+          prepared = undefined;
+          // Original receipts remain readable without granting a new template identity.
+          // Writer loss, source failures and arbitrary derivation failures still propagate.
+          assertTemplatesCurrent();
+          if (!(error instanceof HostFingerprintIdentityUnavailable) &&
+              !(error instanceof ManagementCommandError && error.code === 'held') &&
+              !(error instanceof RuntimeOwnerError && error.code === 'hold')) throw error;
+        }
+        assertTemplatesCurrent();
+      }
+      // Unavailable retained targets already remain held in the strict command store.
+      // Team probe profiles are admitted by their exact request, avoiding unrelated startup KDFs.
+      for (const retained of sources?.retainedManagementState().profiles ?? [])
+        management?.admitRuntimeSourceProfile(retained);
+      assertWriter();
+      prepared?.assertCurrent();
+      templates = prepared;
+    });
+    return initialization;
+  };
+  management = required
+    ? new ProviderManagementCoordinator(profile.management ?? [], assertWriter, profile.owner.storageRoot, {
+        onOAuthProgress, captureFingerprintIdentity, initializeProfiles: initialize,
+        ...(processCustody ? { processCustody } : {}),
+        ...(createManagementProcess ? { createProcess: createManagementProcess } : {}),
+        ...(captureProcess ? { captureProcess } : {}),
+      })
+    : undefined;
   return {
-    sources: profile.management?.length || retained.hasCommands ? sources : undefined,
-    management: required
-      ? new ProviderManagementCoordinator(profiles, assertWriter, profile.owner.storageRoot, {
-          onOAuthProgress,
-          unavailableProfiles: retained.unavailable,
-          ...(processCustody ? { processCustody } : {}),
-          ...(createManagementProcess ? { createProcess: createManagementProcess } : {}),
-          ...(captureProcess ? { captureProcess } : {}),
-        })
-      : undefined,
+    sources: profile.management?.length || hasCommands ? sources : undefined,
+    management,
+    initialize,
+    captureFingerprintIdentity,
+    captureTemplates,
   };
 }

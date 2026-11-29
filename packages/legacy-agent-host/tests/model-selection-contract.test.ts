@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
+import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { captureRuntimeSource, compileRuntimeCapture } from '../dist/composition/runtimeCaptureSource.js';
 import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
@@ -21,7 +24,8 @@ test('credential verification retains the complete qualified model through durab
   const f = projectTeamFixture(t), providerId = 'p'.repeat(180), modelId = providerId + '/' + 'm'.repeat(160);
   const hash = 'a'.repeat(64);
   const progress = openCodeV2CredentialProgressSchema.parse({ phase: 'probe-intent', integrationId: 'TEST-integration',
-    nativeNamespace: hash, beforeAuthDigest: hash, credentialId: 'cred_TEST', authDigest: hash,
+    nativeNamespace: hash, beforeAuthDigest: hash, authWitnessVersion: 2,
+    authWitnessKdf: { version: 1, salt: '11'.repeat(16) }, credentialId: 'cred_TEST', authDigest: hash,
     verification: { commandId: 'TEST-verify', modelId } });
   const completed = advanceOpenCodeV2Credential(progress, { ...progress, phase: 'probe-completed',
     verification: { ...progress.verification!, ok: true } });
@@ -37,15 +41,19 @@ test('credential verification retains the complete qualified model through durab
   assert.equal(cold.openCodeV2?.verification?.modelId, modelId);
 });
 
-test('Claude and Codex model probes keep the native component limit before target or process preparation', () => {
+test('Claude and Codex model probes keep the native component limit before target or process preparation', t => {
+  const f = projectTeamFixture(t);
+  const identity = new FileHostFingerprintIdentity(f.root,
+    { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId }, () => {}).createInitial(() => {});
+  const targets = new PreparedManagementTargets(() => { identity.assertCurrent(); return identity; });
   const cwd = resolve('TEST-probe-workspace');
   const common = { profileId: 'TEST-profile', configRevision: 'TEST-revision', accountBinding: 'TEST-account',
     cwd, timeoutMs: 1000, executable: { path: resolve('TEST-inert-executable'), sha256: 'a'.repeat(64) },
     environment: { HOME: cwd, CLAUDE_CONFIG_DIR: cwd, CODEX_HOME: cwd, PATH: cwd } };
   const claude = new ClaudeManagementCoordinator([claudeManagementProfileSchema.parse({ ...common,
-    provider: 'claude', sdkRevision: '0.3.305', configNamespace: 'custom-directory' })], () => {});
+    provider: 'claude', sdkRevision: '0.3.305', configNamespace: 'custom-directory' })], () => {}, targets);
   const codex = new CodexManagementCoordinator([codexManagementProfileSchema.parse({ ...common,
-    provider: 'codex', protocolRevision: '0.169.0' })], () => {});
+    provider: 'codex', protocolRevision: '0.169.0' })], () => {}, targets);
   for (const [providerId, coordinator] of [['anthropic', claude], ['codex', codex]] as const) {
     let targets = 0;
     coordinator.target = () => { targets++; throw new Error('Unexpected native target preparation'); };
@@ -55,7 +63,7 @@ test('Claude and Codex model probes keep the native component limit before targe
   }
 });
 
-test('a long qualified V2 selection survives saved cold restore, explicit project preparation and relaunch compilation', t => {
+test('a long qualified V2 selection survives saved cold restore, explicit project preparation and relaunch compilation', async t => {
   const f = projectTeamFixture(t), providerId = 'p'.repeat(256), nativeModel = 'm'.repeat(256);
   const model = providerId + '/' + nativeModel;
   const logical = f.create('TEST-long-model', 'per_project', { cwd: '', providerId: 'opencode', model }).record;
@@ -69,8 +77,14 @@ test('a long qualified V2 selection survives saved cold restore, explicit projec
       nativeOptions: { providerId, agent: 'build' } });
     if (template.provider !== 'opencode') throw Error('Wrong provider template');
     const profile = { ...cold.profile, runtime: { members: [], providerTemplates: [template] } };
-    const source = captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', team.connection.readRoster(), { deferMcp: true });
-    const compiled = compileRuntimeCapture(profile, team, JSON.parse(JSON.stringify(source)));
+    const identity = new FileHostFingerprintIdentity(f.root,
+      { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, () => {}).createInitial(() => {});
+    const templates = await PreparedRuntimeRecipeTemplates.prepare({
+      templates: profile.runtime.providerTemplates, identity, assertCurrent: () => identity.assertCurrent(),
+    });
+    const source = captureRuntimeSource(profile, team, 'TEST-capture', 'TEST-roster', team.connection.readRoster(),
+      { deferMcp: true, templates });
+    const compiled = compileRuntimeCapture(profile, team, JSON.parse(JSON.stringify(source)), 'launch', undefined, templates);
     for (const selected of compiled.profiles) {
       assert.equal(selected.provider, 'opencode');
       if (selected.provider !== 'opencode') throw Error('Wrong provider');

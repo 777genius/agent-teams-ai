@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { openCodeV2NoToolConfig } from '../dist/adapters/providers/OpenCodeV2EmbeddedConfig.js';
@@ -15,7 +17,7 @@ import { ProviderManagementCoordinator } from '../dist/composition/ProviderManag
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { compileRuntimeMemberProfile } from '../dist/composition/runtimeCaptureSource.js';
 import { applyTeamModelProbeSelection } from '../dist/composition/teamModelProbeRecipe.js';
-import { teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
+import { teamModelProbeProfile, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
@@ -27,27 +29,33 @@ import type { TestContext } from 'node:test';
 
 const providerId = 'TEST-provider', nativeModelId = providerId + '/auto';
 
-function fixture(t: TestContext, selectedConfiguration = false) {
+async function fixture(t: TestContext, selectedConfiguration = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-model-identity-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const member = runtimeMemberProfileSchema.parse(opencodeV2ModelProbeProfile(root, nativeModelId));
-  const profile = teamModelProbeProfile(member);
-  if (profile.provider !== 'opencode') throw Error('TEST expected OpenCode');
+  if (member.provider !== 'opencode') throw Error('TEST expected OpenCode');
+  const storage = join(root, 'store'); mkdirSync(storage);
+  const identity = new FileHostFingerprintIdentity(storage,
+    { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {}).createInitial(() => {});
   if (selectedConfiguration) {
     writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { [providerId]: {
       npm: '@ai-sdk/openai-compatible', options: { baseURL: 'http://127.0.0.1:9/v1' },
       models: { [nativeModelId]: { name: 'TEST nested native model' },
         auto: { limit: { context: 'TEST invalid unselected model' } } },
     } } }));
-    profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
+    const selection = { ...teamModelProbeMechanism(member), profileId: 'TEST-selection', configRevision: 'TEST-selection' };
+    if (selection.provider !== 'opencode') throw Error('TEST expected OpenCode');
+    member.embedded!.configurationSource = captureOpenCodeConfigurationSource(selection).reference;
   }
+  const profile = await teamModelProbeProfile(member, identity, identity.assertCurrent);
+  if (profile.provider !== 'opencode') throw Error('TEST expected OpenCode');
   const input = { commandId: 'TEST-probe', profileId: profile.profileId,
     configRevision: profile.configRevision, providerId, modelId: nativeModelId };
-  return { root, member, profile, input };
+  return { root, storage, identity, member, profile, input };
 }
 
-test('Settings alias selects auto even when the captured native model is provider/auto', t => {
-  const f = fixture(t), before = structuredClone(f.profile);
+test('Settings alias selects auto even when the captured native model is provider/auto', async t => {
+  const f = await fixture(t), before = structuredClone(f.profile);
   const selected = selectOpenCodeV2ManagementModel(f.profile, { providerId, modelId: providerId + '/auto' });
   assert.deepEqual(selected.nativeModel, { providerId, modelId: 'auto' });
   assert.equal(selected.variant, undefined, 'another model cannot inherit the captured variant');
@@ -60,8 +68,8 @@ test('Settings alias selects auto even when the captured native model is provide
   assert.deepEqual(f.profile, before, 'selection cannot mutate the captured owner');
 });
 
-test('embedded V2 public model aliases agree across Settings, Team probe and saved Launch', t => {
-  const f = fixture(t), before = structuredClone(f.member);
+test('embedded V2 public model aliases agree across Settings, Team probe and saved Launch', async t => {
+  const f = await fixture(t), before = structuredClone(f.member);
   for (const [alias, expectedModel] of [
     [providerId + '/auto', 'auto'],
     [providerId + '/' + nativeModelId, nativeModelId],
@@ -96,41 +104,51 @@ test('embedded V2 public model aliases agree across Settings, Team probe and sav
 });
 
 test('saved V2 Default keeps its exact native model through private preparation and account capture', async t => {
-  const f = fixture(t, true), storage = join(f.root, 'store'); mkdirSync(storage);
-  const coordinator = new ProviderManagementCoordinator([f.profile], () => {}, storage);
+  const f = await fixture(t, true), storage = f.storage;
+  const coordinator = new ProviderManagementCoordinator([f.profile], () => {}, storage,
+    { captureFingerprintIdentity: () => f.identity });
   const before = readdirSync(f.root).sort();
   try {
-    const probe = coordinator.prepareTeamProbe(f.profile)(f.input, () => true);
+    const admission = await coordinator.prepareTeamProbeAdmission(f.profile, f.input, () => {});
+    const probe = admission.prepare(f.input, () => true);
     assert.equal(await probe.close(), true, 'preparation never runs the native probe');
-    const account = captureOpenCodeProbeAccount(f.profile, f.input, () => true);
+    const account = captureOpenCodeProbeAccount(f.profile, f.input, () => true,
+      undefined, undefined, undefined, admission.account);
     assert.ok(account?.isCurrent(), 'the native model selects its valid declaration, not the invalid auto row');
     assert.deepEqual(readdirSync(f.root).sort(), before, 'read-only preparation allocates no native namespace');
   } finally { await coordinator.close(); }
 });
 
 test('private V2 preparation and account capture reject a different pair instead of guessing its format', async t => {
-  const f = fixture(t), storage = join(f.root, 'store'); mkdirSync(storage);
-  const coordinator = new ProviderManagementCoordinator([f.profile], () => {}, storage);
+  const f = await fixture(t), storage = f.storage;
+  const coordinator = new ProviderManagementCoordinator([f.profile], () => {}, storage,
+    { captureFingerprintIdentity: () => f.identity });
   try {
-    const prepare = coordinator.prepareTeamProbe(f.profile);
+    const prepared = await coordinator.prepareTeamProbeAdmission(f.profile, f.input, () => {});
     for (const change of [
       { modelId: 'auto' },
       { modelId: providerId + '/' + nativeModelId },
       { providerId: 'TEST-foreign' },
     ]) {
       const input = { ...f.input, ...change };
-      assert.throws(() => prepare(input, () => true), { code: 'conflict' });
-      assert.throws(() => captureOpenCodeProbeAccount(f.profile, input, () => true), { code: 'conflict' });
+      await assert.rejects(coordinator.prepareTeamProbeAdmission(f.profile, input, () => {}), { code: 'conflict' });
+      assert.throws(() => captureOpenCodeProbeAccount(f.profile, input, () => true,
+        undefined, undefined, undefined, prepared.account), { code: 'conflict' });
     }
   } finally { await coordinator.close(); }
 });
 
 test('V2 readiness proof for auto cannot qualify a captured provider/auto model', async t => {
-  const f = fixture(t), storage = join(f.root, 'store'); mkdirSync(storage);
+  const f = await fixture(t), storage = f.storage;
   const store = new FileManagementCommandStore(storage);
   const context = runtimeDigest('TEST-context');
-  const target = { profileId: f.profile.profileId, configRevision: f.profile.configRevision,
-    selectionDigest: runtimeDigest(f.profile), resourceId: runtimeDigest('TEST-resource') };
+  // Exact historical profile identity for a markerless retained receipt.
+  const mechanism = teamModelProbeMechanism(f.member);
+  const key = 'team-probe-' + runtimeDigest(mechanism.timeoutMs > 30000
+    ? { profile: f.member, startupPolicy: 'opencode-v2-probe-budget-v1' } : f.member);
+  const profile = { ...mechanism, profileId: key, configRevision: key };
+  const target = { profileId: key, configRevision: key,
+    selectionDigest: runtimeDigest(profile), resourceId: runtimeDigest('TEST-resource') };
   const saved = storedModelProbeSchema.parse({ schemaVersion: 1, kind: 'model.probe',
     commandId: f.input.commandId, ...target, providerId, modelId: nativeModelId,
     fingerprint: runtimeDigest('TEST-original-probe'), resourceHeld: false,
@@ -138,13 +156,16 @@ test('V2 readiness proof for auto cannot qualify a captured provider/auto model'
     readinessScope: { schemaVersion: 1, kind: 'native',
       teamBindingDigest: runtimeDigest('TEST-team'), actionDigest: runtimeDigest('TEST-action'),
       selectionDigest: runtimeDigest('TEST-selection'), sourceRevision: 'TEST-source', rosterRevision: 'TEST-roster',
-      mechanismDigest: modelReadinessMechanismDigest(f.profile), workspace: f.root,
+      mechanismDigest: modelReadinessMechanismDigest(profile), workspace: f.root,
       cutoff: Date.now() + 10_000, destinationKeys: ['TEST-member'] } });
   store.write(saved);
   const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
     assertWriter() {}, select: () => target,
     prepare() { throw Error('TEST readiness observation cannot run another probe'); } });
-  const capture = () => capturePreparedModelReference({ management: { probes, readinessTarget: () => target },
+  const management: ReadinessManagement = { probes, readinessTarget: () => target,
+    prepareProfileTarget: async () => { throw Error('TEST historical readiness cannot prepare a fresh target'); },
+    captureFingerprintIdentity: () => { throw Error('TEST historical readiness cannot create a Header'); } };
+  const capture = () => capturePreparedModelReference({ management,
     profile: f.member, commandId: f.input.commandId, context, kind: 'native', isCurrent: () => true });
   try {
     assert.equal((await capture()).reference.commandId, f.input.commandId);
@@ -154,16 +175,14 @@ test('V2 readiness proof for auto cannot qualify a captured provider/auto model'
 });
 
 for (const available of [true, false])
-test(`native-member V2 preflight ${available ? 'uses its captured private preparation' : 'refuses missing private preparation'}`, async t => {
-  const f = fixture(t, true), storage = join(f.root, 'store'); mkdirSync(storage);
+test(`native-member V2 preflight ${available ? 'uses its captured private preparation' : 'refuses unavailable private preparation'}`, async t => {
+  const f = await fixture(t, true), storage = f.storage;
   if (f.member.provider !== 'opencode') throw Error('TEST expected OpenCode');
   f.member.embedded!.configurationSource = f.profile.embedded!.configurationSource!;
-  const coordinator = new ProviderManagementCoordinator([], () => {}, storage);
-  const management = available ? coordinator : {
-    probes: coordinator.probes,
-    admitTeamProbeProfile: coordinator.admitTeamProbeProfile.bind(coordinator),
-    readinessTarget: coordinator.readinessTarget.bind(coordinator),
-  };
+  const coordinator = new ProviderManagementCoordinator([], () => {}, storage,
+    { captureFingerprintIdentity: () => f.identity });
+  if (!available) rmSync(join(storage, '.host-fingerprint-identity.json'));
+  const management = coordinator;
   const before = readdirSync(f.root).sort();
   let probe: NativeModelProbe | undefined;
   const stop = new Error('TEST stop before durable admission or native execution');
@@ -188,7 +207,7 @@ test(`native-member V2 preflight ${available ? 'uses its captured private prepar
         team: { principalId: 'TEST-lead', authorityRevision: 1, actorId: 'TEST-lead', memberName: 'lead',
           role: 'lead', source: binding, original, mode: 'do', fingerprint: runtimeDigest('TEST-team-authority'),
           cause: { ...original, binding, messageCommandId: 'TEST-message-command' } } },
-    }), available ? error => error === stop : { reason: 'native-member-model-preflight' });
+    }), available ? error => error === stop : { code: 'held' });
     assert.equal(start.mock.callCount(), available ? 1 : 0);
     if (available) {
       assert.ok(probe);

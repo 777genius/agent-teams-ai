@@ -11,9 +11,11 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
+import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { CodexManagementCoordinator } from '../../packages/legacy-agent-host/dist/composition/CodexManagementCoordinator.js';
 import { teamModelProbeProfile } from '../../packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js';
 import { ManagementResourceFence } from '../../packages/legacy-agent-host/dist/management/ManagementResourceFence.js';
+import { PreparedManagementTargets } from '../../packages/legacy-agent-host/dist/management/PreparedManagementTargets.js';
 import { ModelProbeOwner } from '../../packages/legacy-agent-host/dist/management/ModelProbeOwner.js';
 import { codexMcpPolicyArgs } from '../../packages/legacy-agent-host/node_modules/@agent-teams/provider-implementations/dist/codex.js';
 import { desktopNodeScriptHeader, digest, fileDigest } from './desktop-backend-fixture.ts';
@@ -169,7 +171,13 @@ await import(${JSON.stringify(pathToFileURL(f.source).href)});
 `;
   const executable = { path: join(f.scope, 'TEST-selected-codex.mjs'), sha256: digest(wrapper) };
   await writeFile(executable.path, wrapper, { mode: 0o700, flag: 'wx' });
-  const profile = teamModelProbeProfile({
+  const storePath = join(f.scope, 'hoststore'); await mkdir(storePath, { mode: 0o700 });
+  const store = new FileManagementCommandStore(storePath);
+  const fingerprintIdentity = new FileHostFingerprintIdentity(storePath,
+    { ownerId: 'TEST-codex-catalog-owner', profileId: 'TEST-codex-catalog-host' }, () => {})
+    .createInitial(() => assert.deepEqual([...store.list()], []));
+  const assertCurrent = () => fingerprintIdentity.assertCurrent();
+  const profile = await teamModelProbeProfile({
     provider: 'codex', protocolRevision: '0.162.0', teamId: 'TEST-team', memberId: 'TEST-member',
     principalId: 'TEST-principal', sessionId: 'TEST-session', generation: 1,
     configRevision: 'TEST-runtime-selection', accountBinding: 'TEST-no-vendor-account',
@@ -179,15 +187,15 @@ await import(${JSON.stringify(pathToFileURL(f.source).href)});
       ...(effort === undefined ? {} : { reasoningEffort: effort }) },
     limits: { queuedInputs: 1, inputBytes: 65536, outputBytes: 65536, outputEvents: 32,
       pendingInteractions: 1, timeoutMs: 5000 },
-  });
+  }, fingerprintIdentity, assertCurrent);
   assert.equal(profile.provider, 'codex');
   if (profile.provider !== 'codex') throw new Error('Original Codex probe required');
   assert.equal(profile.environment.TEST_PEER_ROLE, 'runtime');
-  const storePath = join(f.scope, 'hoststore'); await mkdir(storePath, { mode: 0o700 });
-  const store = new FileManagementCommandStore(storePath);
-  const management = new CodexManagementCoordinator([], () => {}); management.admitProbeProfile(profile);
+  const management = new CodexManagementCoordinator([], assertCurrent,
+    new PreparedManagementTargets(() => fingerprintIdentity));
+  await management.prepareTarget(profile, assertCurrent);
   const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
-    assertWriter: () => {}, select: (id, revision) => management.target(id, revision),
+    assertWriter: assertCurrent, select: (id, revision) => management.target(id, revision),
     prepare: (input, current) => management.prepareProbe(input, current) });
   f.cleanupWith(async () => { try { await probes.close(); } finally { await management.close(); } });
   const input = { profileId: profile.profileId, configRevision: profile.configRevision,

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
 import { FileRuntimeSourceIndex } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { createTestRuntimeSourceIndex } from './fixtures/protected-runtime-source-index.ts';
 import { publishRuntimeSourceSchema, runtimeSourceNativeExecutableDigest, runtimeSourceSummarySchema } from '../dist/composition/runtimeSourceContracts.js';
 import * as sourceAuthority from '../dist/composition/runtimeSourceGrantAuthority.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -164,7 +164,7 @@ function leased(t: TestContext, provider: 'claude' | 'codex' = 'claude') {
   });
   const open = () => {
     const captured = lease;
-    return new RuntimeSourceIndex(f.profile, () => captured.assertCurrent(), provider === 'codex' ? {
+    return createTestRuntimeSourceIndex(f.profile, () => captured.assertCurrent(), provider === 'codex' ? {
       createNativeCheck: (_seed, candidate, current) => {
         const version = candidate.nativeCli?.version;
         assert.ok(version);
@@ -182,10 +182,11 @@ function leased(t: TestContext, provider: 'claude' | 'codex' = 'claude') {
       return index;
     },
     get nativeChecks() { return nativeChecks; },
-    restart() {
+    async restart() {
       lease.release();
       lease = acquireProfileWriterLease(f.root);
       index = open();
+      await index.initialize();
     },
   };
 }
@@ -193,7 +194,7 @@ function leased(t: TestContext, provider: 'claude' | 'codex' = 'claude') {
 async function published(t: TestContext) {
   const f = leased(t), commandId = 'TEST-publication-decode';
   await f.index.publish({ grant: f.grant, commandId,
-    expectedRevision: f.index.current({ grant: f.grant }).revision, candidate: f.candidate }, () => {});
+    expectedRevision: (await f.index.current({ grant: f.grant })).revision, candidate: f.candidate }, () => {});
   const store = new FileManagementCommandStore(f.root), saved = store.read(commandId);
   assert(saved?.kind === 'runtime.source' && saved.publicationJson);
   return { ...f, index: f.index, store, saved };
@@ -236,11 +237,11 @@ test('warm source history reuses only publication decoding while every original 
     reads.push(id);
     return readCommand.call(this, id);
   });
-  const first = f.index.current({ grant: f.grant }), originalReads = [...reads];
+  const first = (await f.index.current({ grant: f.grant })), originalReads = [...reads];
   assert.ok(originalReads.filter(value => value === 'index').length >= 2);
   assert.ok(originalReads.filter(value => value === f.saved.commandId).length >= 3);
   reads.length = 0;
-  assert.deepEqual(f.index.current({ grant: f.grant }), first);
+  assert.deepEqual((await f.index.current({ grant: f.grant })), first);
   assert.deepEqual(reads, originalReads, 'the exact original index/receipt read order remains');
   assert.equal(decodes(), 1, 'identical publication bytes are parsed once across both full inspections');
   assert.equal(copies(), 0, 'history validation never allocates a discarded publication result');
@@ -380,7 +381,7 @@ test('publication decode retains at most two values within one original UTF-8 pu
 });
 
 test('warm source history still refuses changed physical receipts, missing history and revoked current authority', async t => {
-  const f = await published(t), original = f.index.current({ grant: f.grant });
+  const f = await published(t), original = (await f.index.current({ grant: f.grant }));
   const changes: Partial<StoredRuntimeSourceCommand>[] = [
     { fingerprint: '0'.repeat(64) }, { selectionDigest: '0'.repeat(64) }, { revision: '0'.repeat(64) },
     { sourceId: '0'.repeat(64) }, { profileId: 'TEST-foreign' }, { configRevision: 'TEST-foreign' },
@@ -388,44 +389,44 @@ test('warm source history still refuses changed physical receipts, missing histo
     { publicationJson: '{' },
   ];
   for (const change of changes) {
-    assert.deepEqual(f.index.current({ grant: f.grant }), original);
+    assert.deepEqual((await f.index.current({ grant: f.grant })), original);
     f.store.write({ ...f.saved, ...change });
-    assert.throws(() => f.index.current({ grant: f.grant }), { code: 'held' });
+    await assert.rejects(async () => (await f.index.current({ grant: f.grant })), { code: 'held' });
     f.store.write(f.saved);
   }
   const path = join(f.root, 'management-commands', runtimeDigest(f.saved.commandId) + '.json');
   const bytes = readFileSync(path);
   rmSync(path);
-  assert.throws(() => f.index.current({ grant: f.grant }), { code: 'held' });
+  await assert.rejects(async () => (await f.index.current({ grant: f.grant })), { code: 'held' });
   writeFileSync(path, bytes, { mode: 0o600 });
-  assert.deepEqual(f.index.current({ grant: f.grant }), original);
+  assert.deepEqual((await f.index.current({ grant: f.grant })), original);
   const ownerRevision = f.profile.owner.revision;
   f.profile.owner.revision = 'TEST-revoked-owner';
-  assert.throws(() => f.index.current({ grant: f.grant }), { code: 'conflict' });
+  await assert.rejects(async () => (await f.index.current({ grant: f.grant })), { code: 'conflict' });
   f.profile.owner.revision = ownerRevision;
   const teams = f.profile.teams;
   f.profile.teams = [];
-  assert.throws(() => f.index.current({ grant: f.grant }), { code: 'conflict' });
+  await assert.rejects(async () => (await f.index.current({ grant: f.grant })), { code: 'conflict' });
   f.profile.teams = teams;
   const management = f.profile.management;
   f.profile.management = [];
-  assert.throws(() => f.index.current({ grant: f.grant }), { code: 'conflict' });
+  await assert.rejects(async () => (await f.index.current({ grant: f.grant })), { code: 'conflict' });
   f.profile.management = management;
-  assert.deepEqual(f.index.current({ grant: f.grant }), original);
+  assert.deepEqual((await f.index.current({ grant: f.grant })), original);
   const stale = f.index;
-  f.restart();
-  assert.throws(() => stale.current({ grant: f.grant }));
+  (await f.restart());
+  await assert.rejects(async () => (await stale.current({ grant: f.grant })));
 });
 
 test('Codex source publication refuses an unqualified version before admission without changing its original selection', async t => {
   const f = leased(t, 'codex');
-  const original = f.index.current({ grant: f.grant });
+  const original = (await f.index.current({ grant: f.grant }));
   for (const version of ['0.170.0', ...(process.platform === 'darwin' && process.arch === 'arm64' ? [] : ['0.169.0'])]) {
     await assert.rejects(f.index.publish({ grant: f.grant, commandId: 'TEST-codex-future-' + version,
       expectedRevision: original.revision,
       nativeSelection: { sourceKind: 'app-managed', nativeCli: { executable: f.replacement, version } },
     }, () => assert.fail('unqualified version cannot be admitted')), { reason: 'unqualified-version' });
-    assert.deepEqual(f.index.current({ grant: f.grant }), original);
+    assert.deepEqual((await f.index.current({ grant: f.grant })), original);
   }
 });
 
@@ -437,7 +438,7 @@ test('publication pins new captures while seed and retained captures replay unch
     scope: { ...f.profile.teams[0]!.scope, teamId: otherScope.teamId } });
   f.grant.teamScopes = [firstScope, otherScope, firstScope];
   const equivalent = { ...f.grant, teamScopes: [otherScope, firstScope] };
-  const initial = f.index.current({ grant: f.grant });
+  const initial = (await f.index.current({ grant: f.grant }));
   assert.equal(initial.nativeExecutableDigest, undefined, 'the identity projection is Codex-only');
   const seed = captureRuntimeSource(f.profile, f.team, 'TEST-seed', 'TEST-roster', f.roster, {
     deferMcp: true,
@@ -454,9 +455,9 @@ test('publication pins new captures while seed and retained captures replay unch
   assert.equal(first.phase, 'published');
   const originalBytes = readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8');
   const originalReceipt = JSON.stringify(new FileManagementCommandStore(f.root).read(input.commandId));
-  assert.deepEqual(f.index.current({ grant: equivalent }), first.selection);
-  assert.deepEqual(f.index.lookup({ grant: equivalent, commandId: input.commandId }), first);
-  assert.throws(() => f.index.current({ grant: { ...equivalent, teamScopes: [firstScope] } }),
+  assert.deepEqual((await f.index.current({ grant: equivalent })), first.selection);
+  assert.deepEqual((await f.index.lookup({ grant: equivalent, commandId: input.commandId })), first);
+  await assert.rejects(async () => (await f.index.current({ grant: { ...equivalent, teamScopes: [firstScope] } })),
     { code: 'conflict' }, 'removing a real scope is not alias deduplication');
   assert.deepEqual(
     await f.index.publish({ ...input, grant: equivalent }, () => assert.fail('replay must not re-admit')),
@@ -484,9 +485,9 @@ test('publication pins new captures while seed and retained captures replay unch
     f.index.publish({ ...input, commandId: 'TEST-stale' }, () => {}),
     { code: 'conflict' }
   );
-  assert.deepEqual(f.index.lookup({ grant: f.grant, commandId: input.commandId }), first);
-  f.restart();
-  assert.equal(f.index.current({ grant: equivalent }).revision, next.selection!.revision);
+  assert.deepEqual((await f.index.lookup({ grant: f.grant, commandId: input.commandId })), first);
+  (await f.restart());
+  assert.equal((await f.index.current({ grant: equivalent })).revision, next.selection!.revision);
   const retainedIndex = JSON.parse(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'));
   assert.deepEqual(retainedIndex.records.map((row: { grant: RuntimeSourceGrant }) => row.grant), [f.grant, f.grant]);
   assert.deepEqual(
@@ -500,7 +501,7 @@ test('publication pins new captures while seed and retained captures replay unch
     f.original
   );
   assert.equal(JSON.stringify(seed), seedJson);
-  assert.equal(f.index.retained({ grant: equivalent }).length, 3);
+  assert.equal((await f.index.retained({ grant: equivalent })).length, 3);
   assert.equal(
     f.index.retainedManagementProfiles()[0]!.environment.TEST_AUTH_VALUE,
     'TEST-do-not-persist-secret'
@@ -512,11 +513,11 @@ test('publication pins new captures while seed and retained captures replay unch
     false
   );
   rmSync(join(f.root, 'runtime-sources', 'index.json'));
-  assert.throws(() => f.index.current({ grant: f.grant }), { code: 'held' });
-  assert.throws(() => f.restart(), { code: 'held' }, 'missing published index cannot fall back to the seed after restart');
+  await assert.rejects(async () => (await f.index.current({ grant: f.grant })), { code: 'held' });
+  await assert.rejects(async () => (await f.restart()), { code: 'held' }, 'missing published index cannot fall back to the seed after restart');
 
   const codex = leased(t, 'codex'), profileBytes = JSON.stringify(codex.profile);
-  const captured = codex.index.current({ grant: codex.grant });
+  const captured = (await codex.index.current({ grant: codex.grant }));
   assert.equal(captured.cliVersion, undefined, 'an initial protocol label is not a measured CLI version');
   assert.equal(captured.nativeExecutableDigest, runtimeSourceNativeExecutableDigest(codex.original));
   assert.equal(runtimeSourceNativeExecutableDigest({ sha256: codex.original.sha256, path: codex.original.path }),
@@ -551,7 +552,7 @@ test('publication pins new captures while seed and retained captures replay unch
   const newCapture = captureRuntimeSource(codex.profile, codex.team, 'TEST-codex-new', 'TEST-roster', codex.roster,
     { deferMcp: true, sources: codex.index });
   const indexBytes = readFileSync(join(codex.root, 'runtime-sources', 'index.json'), 'utf8');
-  codex.restart();
+  (await codex.restart());
   const oldProfile = compileRuntimeCapture(codex.profile, codex.team, oldCapture, 'model-preflight', codex.index).profiles[0]!;
   const newProfile = compileRuntimeCapture(codex.profile, codex.team, newCapture, 'model-preflight', codex.index).profiles[0]!;
   assert.ok(oldProfile.provider === 'codex' && newProfile.provider === 'codex');
@@ -584,7 +585,7 @@ test('cold source history isolates an unavailable seed without falling through i
   const originalSeed = structuredClone(f.profile.management![0]!);
   const original = await f.index.publish({
     grant: f.grant, commandId: 'TEST-retained-A',
-    expectedRevision: f.index.current({ grant: f.grant }).revision, candidate: f.candidate,
+    expectedRevision: (await f.index.current({ grant: f.grant })).revision, candidate: f.candidate,
   }, () => {});
   assert.equal(original.phase, 'published');
   const originalReceipt = JSON.stringify(new FileManagementCommandStore(f.root).read(original.commandId));
@@ -599,19 +600,19 @@ test('cold source history isolates an unavailable seed without falling through i
     profileId: otherSeed.profileId, configRevision: otherSeed.configRevision };
   const global = await f.index.publish({
     grant: globalGrant, commandId: 'TEST-valid-global',
-    expectedRevision: f.index.current({ grant: globalGrant }).revision, candidate: f.candidate,
+    expectedRevision: (await f.index.current({ grant: globalGrant })).revision, candidate: f.candidate,
   }, () => {});
   assert.equal(global.phase, 'published');
   f.profile.management = [otherSeed];
   const retainedBytes = readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8');
-  f.restart();
-  assert.deepEqual(f.index.current({ grant: globalGrant }), global.selection);
+  (await f.restart());
+  assert.deepEqual((await f.index.current({ grant: globalGrant })), global.selection);
   const state = f.index.retainedManagementState();
   assert.deepEqual(state.unavailable, [{
     profileId: original.selection!.profileId, configRevision: original.selection!.configRevision,
   }]);
   assert.equal(state.profiles.length, 1);
-  assert.throws(() => f.index.lookup({ grant: f.grant, commandId: original.commandId }), { code: 'conflict' });
+  await assert.rejects(async () => (await f.index.lookup({ grant: f.grant, commandId: original.commandId })), { code: 'conflict' });
   assert.throws(() => f.index.currentForRecipe(f.team.definition.scope, f.root,
     f.profile.runtime!.members[0]!), { code: 'held' }, 'selected project A cannot fall through to valid global B');
   assert.throws(() => captureRuntimeSource(f.profile, f.team, 'TEST-no-fallback', 'TEST-roster', f.roster,
@@ -624,16 +625,16 @@ test('cold source history isolates an unavailable seed without falling through i
     }] };
   const valid = await f.index.publish({
     grant: grantB, commandId: 'TEST-valid-B-publication',
-    expectedRevision: f.index.current({ grant: grantB }).revision, candidate: f.candidate,
+    expectedRevision: (await f.index.current({ grant: grantB })).revision, candidate: f.candidate,
   }, () => {});
   assert.equal(valid.phase, 'published');
-  assert.deepEqual(f.index.lookup({ grant: grantB, commandId: valid.commandId }), valid);
+  assert.deepEqual((await f.index.lookup({ grant: grantB, commandId: valid.commandId })), valid);
   assert.deepEqual(JSON.parse(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8')).records[0],
     originalRecord);
   assert.equal(JSON.stringify(new FileManagementCommandStore(f.root).read(original.commandId)), originalReceipt);
   f.profile.management!.unshift(originalSeed);
-  f.restart();
-  assert.deepEqual(f.index.lookup({ grant: f.grant, commandId: original.commandId }), original);
+  (await f.restart());
+  assert.deepEqual((await f.index.lookup({ grant: f.grant, commandId: original.commandId })), original);
   assert.deepEqual(f.index.resolveRecipe({ sourceId: f.grant.targetId, revision: original.selection!.revision },
     f.team.definition.scope, f.root, f.profile.runtime!.members[0]!).executable, f.replacement);
 
@@ -641,7 +642,7 @@ test('cold source history isolates an unavailable seed without falling through i
   const corrupt = JSON.parse(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'));
   corrupt.records[0].previousRevision = '0'.repeat(64);
   writeFileSync(join(f.root, 'runtime-sources', 'index.json'), JSON.stringify(corrupt));
-  assert.throws(() => f.restart(), { code: 'held' }, 'unavailable seed never hides corrupt original history');
+  await assert.rejects(async () => (await f.restart()), { code: 'held' }, 'unavailable seed never hides corrupt original history');
 });
 
 test('member project source is captured before preparation and retained through cold compile', async (t) => {
@@ -656,9 +657,9 @@ test('member project source is captured before preparation and retained through 
   const workerGrant = { ...f.grant, targetId: 'e'.repeat(64), projectPath: workerCwd,
     profileId: 'TEST-worker-management', configRevision: 'TEST-worker-config' };
   const lead = await f.index.publish({ grant: f.grant, commandId: 'TEST-lead-project',
-    expectedRevision: f.index.current({ grant: f.grant }).revision, candidate: f.candidate }, () => {});
+    expectedRevision: (await f.index.current({ grant: f.grant })).revision, candidate: f.candidate }, () => {});
   const worker = await f.index.publish({ grant: workerGrant, commandId: 'TEST-worker-project',
-    expectedRevision: f.index.current({ grant: workerGrant }).revision,
+    expectedRevision: (await f.index.current({ grant: workerGrant })).revision,
     candidate: { sourceKind: 'override', executable: f.original } }, () => {});
   const captured = captureRuntimeSource(f.profile, f.team, 'TEST-project-capture', 'TEST-roster', f.roster,
     { deferMcp: true, sources: f.index });
@@ -668,7 +669,7 @@ test('member project source is captured before preparation and retained through 
   ]);
   await f.index.publish({ grant: workerGrant, commandId: 'TEST-worker-new-default',
     expectedRevision: worker.selection!.revision, candidate: f.candidate }, () => {});
-  f.restart();
+  (await f.restart());
   const profiles = compileRuntimeCapture(f.profile, f.team, captured, 'model-preflight', f.index).profiles;
   assert.deepEqual(profiles.map(row => ({ cwd: row.cwd, executable: row.executable })), [
     { cwd: f.root, executable: f.replacement }, { cwd: workerCwd, executable: f.original },
@@ -677,7 +678,7 @@ test('member project source is captured before preparation and retained through 
 
 test('source admission refuses scope widening, changed bytes and arbitrary configuration without changing current', async (t) => {
   const f = leased(t),
-    initial = f.index.current({ grant: f.grant });
+    initial = (await f.index.current({ grant: f.grant }));
   const input = {
     grant: f.grant,
     commandId: 'TEST-refuse',
@@ -706,8 +707,8 @@ test('source admission refuses scope widening, changed bytes and arbitrary confi
   await assert.rejects(
     f.index.publish(input, () => assert.fail('unverified bytes cannot be admitted'))
   );
-  assert.deepEqual(f.index.current({ grant: f.grant }), initial);
-  assert.deepEqual(f.index.lookup({ grant: f.grant, commandId: input.commandId }),
+  assert.deepEqual((await f.index.current({ grant: f.grant })), initial);
+  assert.deepEqual((await f.index.lookup({ grant: f.grant, commandId: input.commandId })),
     { commandId: input.commandId, phase: 'held', reason: 'source-changed' });
   assert.equal(new FileManagementCommandStore(f.root).read(input.commandId)?.resourceHeld, false);
   assert.equal(
@@ -723,7 +724,7 @@ test('source admission refuses scope widening, changed bytes and arbitrary confi
 test('cold recovery keeps the original grant through prepared intent and lost pointer acknowledgement', async (t) => {
   const f = leased(t), equivalent = structuredClone(f.grant);
   f.grant.teamScopes.push({ ...f.grant.teamScopes[0]! });
-  const current = f.index.current({ grant: f.grant });
+  const current = (await f.index.current({ grant: f.grant }));
   let interrupt: 'prepared' | 'published' = 'prepared';
   const write = FileManagementCommandStore.prototype.write;
   const fault = t.mock.method(
@@ -750,16 +751,16 @@ test('cold recovery keeps the original grant through prepared intent and lost po
   const original = new FileManagementCommandStore(f.root).read(input.commandId)!;
   assert.equal(original.kind, 'runtime.source');
   assert(original.kind === 'runtime.source');
-  f.restart();
+  (await f.restart());
   interrupt = 'published';
   let admits = 0;
   await assert.rejects(f.index.recover({ grant: equivalent }, () => { admits++; }), /TEST crash before receipt completion/);
   assert.equal(admits, 1);
   fault.mock.restore();
-  f.restart();
-  const recovered = f.index.lookup({ grant: equivalent, commandId: input.commandId });
+  (await f.restart());
+  const recovered = (await f.index.lookup({ grant: equivalent, commandId: input.commandId }));
   assert.equal(recovered?.phase, 'published');
-  assert.equal(f.index.current({ grant: f.grant }).revision, recovered?.selection?.revision);
+  assert.equal((await f.index.current({ grant: f.grant })).revision, recovered?.selection?.revision);
   assert.deepEqual(
     await f.index.publish({ ...input, grant: equivalent }, () => assert.fail('recovery cannot re-admit')),
     recovered

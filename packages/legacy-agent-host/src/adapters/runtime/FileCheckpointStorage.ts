@@ -43,7 +43,7 @@ export class FileCheckpointStorage implements CheckpointStorage {
 
   writeCheckpoint(payload: CheckpointPayload): void {
     this.checkDirectory();
-    this.validate(payload);
+    FileCheckpointStorage.validate(payload);
     if (Buffer.byteLength(JSON.stringify(payload, null, 2)) > this.maxBytes)
       throw new RuntimeOwnerError('hold');
     const path = this.path(payload.reference);
@@ -60,10 +60,23 @@ export class FileCheckpointStorage implements CheckpointStorage {
 
   readCheckpointPayload(reference: string): CheckpointPayload {
     this.checkDirectory();
-    const path = this.path(reference);
+    return FileCheckpointStorage.readPayload(this.directory, reference, this.maxBytes);
+  }
+
+  /** Same strict payload reader without constructing or creating an absent namespace. */
+  static readExistingCheckpointPayload(root: string, reference: string): CheckpointPayload {
+    if (!isAbsolute(root) || resolve(root) !== root || realpathSync(root) !== root)
+      throw new RuntimeOwnerError('hold');
+    const directory = join(root, 'runtime-checkpoints'), stat = lstatSync(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new RuntimeOwnerError('hold');
+    return this.readPayload(directory, reference, 8 * 1024 * 1024);
+  }
+
+  private static readPayload(directory: string, reference: string, maxBytes: number): CheckpointPayload {
+    const path = this.pathFor(directory, reference);
     try {
       const stat = lstatSync(path);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > this.maxBytes)
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > maxBytes)
         throw new RuntimeOwnerError('hold');
       const payload = JSON.parse(readFileSync(path, 'utf8')) as CheckpointPayload;
       this.validate(payload);
@@ -74,7 +87,7 @@ export class FileCheckpointStorage implements CheckpointStorage {
     }
   }
 
-  private validate(payload: CheckpointPayload): void {
+  private static validate(payload: CheckpointPayload): void {
     if (
       !payload ||
       payload.schemaVersion !== 1 ||
@@ -127,9 +140,10 @@ export class FileCheckpointStorage implements CheckpointStorage {
         throw new RuntimeOwnerError('hold');
     }
   }
-  private path(reference: string): string {
+  private path(reference: string): string { return FileCheckpointStorage.pathFor(this.directory, reference); }
+  private static pathFor(directory: string, reference: string): string {
     if (!/^cp1-[a-f0-9]{64}$/.test(reference)) throw new RuntimeOwnerError('invalid');
-    return join(this.directory, `${reference}.json`);
+    return join(directory, `${reference}.json`);
   }
   private checkDirectory(): void {
     const stat = lstatSync(this.directory);

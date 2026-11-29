@@ -3,7 +3,6 @@ import { digest } from '../team/identity.js';
 import { replaceRosterPayloadSchema, replaceRosterSchema } from '../team/rosterSchema.js';
 import { parseLiveRosterPrivateInput, parseLiveRosterResponse } from '../team/liveRosterMembership.js';
 import { runtimeDigest } from '../runtime/identity.js';
-import { modelReadinessMechanismDigest } from '../team-launch/launchReadiness.js';
 import { captureReadinessPreparation, originalReadinessSubset } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
 import { captureLiveRosterMember, liveRosterTargetTeam } from './captureLiveRosterMember.js';
@@ -11,7 +10,7 @@ import { captureTeamAccountRead } from './captureTeamAccountRead.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import { createMemberEntry } from './createMemberEntry.js';
 import { runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
-import { teamModelProbeProfile } from './teamLaunchModelProbe.js';
+import { runtimeProviderId, runtimeRecipeSelection } from './runtimeRecipe.js';
 import { captureLiveRosterProcessOrigin } from './captureRuntimeProcessOrigin.js';
 import { closeRuntimeMember } from './transitionRuntimeMember.js';
 import { attachMemberModelReadiness, prepareTeamModelReadiness, assertMemberModelReadinessFileHandoffsAvailable,
@@ -30,8 +29,10 @@ import type { LocalModelReadinessPreparation } from '../management/commandRecord
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
 import type { RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.js';
-import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
+import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
+import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 
 export interface LiveRosterOperation {
   teamId: string;
@@ -45,14 +46,14 @@ export interface LiveRosterOperation {
 export interface LiveRosterExecutionOptions {
   profile: TeamHostProfile;
   sources?: RuntimeRecipeSources;
+  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
   teams: ReadonlyMap<string, HostedTeam>;
   capturedTeams: ReadonlyMap<string, HostedTeam>;
   retainedLaunches: ReadonlyMap<string, RetainedNativeLaunch>;
   entries: Map<string, MemberEntry>;
   runtime: RuntimeOwner;
   hostIncarnation: string;
-  modelReadiness?: Pick<ProviderManagementCoordinator,
-    'probes' | 'readinessTarget' | 'admitTeamProbeProfile'>;
+  modelReadiness?: TeamProbeManagement & ReadinessManagement;
   assertCurrent(teamId: string): void;
   assertRosterEditable(teamId: string, members: readonly TeamMember[]): void;
   trackOpening<T>(pending: Promise<T>): Promise<T>;
@@ -88,6 +89,7 @@ interface Flight {
   continuation: boolean;
   openingInvoked: boolean;
   captured?: Captured;
+  templates?: PreparedRuntimeRecipeTemplates;
   entry?: MemberEntry;
   probe?: { commandId: string; context: string };
   prepared?: PreparedModelReadinessReference;
@@ -313,13 +315,13 @@ async function prepareModel(options: LiveRosterExecutionOptions, flight: Flight,
     anchorCommandId: commandId, original: management.probes.readPreparation(commandId), admittedAt: Date.now(),
   });
   prepared.anchor.expiresAt = Math.min(prepared.anchor.expiresAt, flight.cutoff);
-  const profile = teamModelProbeProfile(captured.profile), subset = originalReadinessSubset(
+  const subset = originalReadinessSubset(
     prepared.origin, captured.profile.cwd, captured.profile.nativeOptions.providerId);
   const cutoff = Math.min(flight.cutoff, prepared.anchor.expiresAt);
   const current = () => { try { assertFlight(options, flight, true); return Date.now() < cutoff; }
     catch { return false; } };
   const processOrigin = captureLiveRosterProcessOrigin(options.profile, flight.retained.team,
-    captured.capture, captured.profile, options.sources);
+    captured.capture, captured.profile, options.sources, flight.templates);
   // Publish the exact group identity in this first flight before its original ModelProbeOwner call.
   flight.probe = { commandId, context };
   flight.prepared = await prepareTeamModelReadiness({ management, profile: captured.profile,
@@ -329,7 +331,7 @@ async function prepareModel(options: LiveRosterExecutionOptions, flight: Flight,
       actionDigest: runtimeDigest({ commandId: flight.input.commandId, context }),
       selectionDigest: runtimeDigest({ payload: flight.input.payload, capture: captured.view }),
       sourceRevision: captured.view.captureDigest, rosterRevision: flight.receipt.liveMembership.input.expectedRevision,
-      mechanismDigest: modelReadinessMechanismDigest(profile), workspace: captured.profile.cwd, cutoff,
+      workspace: captured.profile.cwd, cutoff,
       destinationKeys: [runtimeDigest({ launchId: flight.intent.launchId, memberId: captured.profile.memberId })] },
     prepared: { anchor: prepared.anchor, origin: subset }, isCurrent: current });
   assertFlight(options, flight, true);
@@ -427,7 +429,14 @@ async function captureFirst(options: LiveRosterExecutionOptions, flight: Flight)
     const previousPlan = previousCapture?.worktrees?.find(row => row.memberIds.includes(flight.intent.memberId));
     const previousWorktree = previousEntry?.liveRosterCapture?.worktree?.binding ??
       previousCapture?.worktreeBindings?.find(row => row.slotId === previousPlan?.plan.slotId);
+    const delta = flight.receipt.liveMembership.delta;
+    if (delta.kind === 'remove' || !delta.after) return held();
+    const choice = runtimeRecipeSelection(options.profile.runtime, flight.retained.team.definition.binding.teamId,
+      delta.targetId, delta.after.settings?.providerId ?? runtimeProviderId(flight.lead!.profile));
+    const templates = choice.usesTemplate ? options.captureTemplates?.() : undefined;
+    if (templates) flight.templates = templates;
     flight.captured = await captureLiveRosterMember({ profile: options.profile, team: flight.retained.team,
+      templates,
       lead: flight.lead!, ...(options.sources ? { sources: options.sources } : {}),
       original: flight.receipt, intent: flight.intent,
       launch: flight.launch, ...(previousWorktree ? { previousWorktree } : {}),

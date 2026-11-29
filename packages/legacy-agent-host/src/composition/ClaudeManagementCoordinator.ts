@@ -1,3 +1,4 @@
+import { readLegacyManagementTarget } from '../management/readLegacyManagementTarget.js';
 import { z } from 'zod';
 import { realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,12 +7,14 @@ import { createClaudeManagementDiagnostic } from '../adapters/providers/createCl
 import type { ClaudeManagementStage } from '../adapters/providers/createClaudeCloseDiagnostic.js';
 import { ClaudeManagementHost } from '../adapters/providers/ClaudeManagementHost.js';
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
-import { managementDigest } from '../management/identity.js';
+import { managementDigest, managementValuesEqual } from '../management/identity.js';
 import { claudeManagementProfileSchema } from '../management/profile.js';
 
 import type { ClaudeMetadataSnapshot } from '../management/contracts.js';
 import type { ClaudeManagementProfile } from '../management/profile.js';
 import type { ManagementTarget } from '../management/commandRecords.js';
+import type { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
+import type { PreparedManagementTargets } from '../management/PreparedManagementTargets.js';
 import type { ModelProbeInput, NativeModelProbe } from '../management/ModelProbeOwner.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 
@@ -26,6 +29,7 @@ export class ClaudeManagementCoordinator {
   constructor(
     profiles: ClaudeManagementProfile[],
     private readonly assertWriter: () => void,
+    private readonly targets: PreparedManagementTargets,
     private readonly createProcess?: CapturedNativeProcessFactory
   ) {
     this.profiles = new Map(
@@ -43,7 +47,7 @@ export class ClaudeManagementCoordinator {
     if (this.sealed) throw new ManagementCommandError('held');
     const profile = claudeManagementProfileSchema.parse(raw);
     const previous = this.profiles.get(profile.profileId);
-    if (previous && managementDigest(previous) !== managementDigest(profile))
+    if (previous && !managementValuesEqual(previous, profile))
       throw new ManagementCommandError('conflict');
     if (!previous) this.profiles.set(profile.profileId, structuredClone(profile));
   }
@@ -56,8 +60,37 @@ export class ClaudeManagementCoordinator {
     return profile;
   }
 
-  target(profileId: string, configRevision: string): ManagementTarget {
+  async prepareTarget(
+    profile: ClaudeManagementProfile,
+    assertOperation: () => void
+  ): Promise<PreparedManagementTarget> {
+    this.admitProbeProfile(profile);
+    const selected = this.select(profile.profileId, profile.configRevision);
+    return this.targets.prepare(
+      selected,
+      () => this.captureCoordinates(selected),
+      () => {
+        if (!managementValuesEqual(this.select(selected.profileId, selected.configRevision), selected))
+          throw new ManagementCommandError('conflict');
+      },
+      assertOperation
+    );
+  }
+
+  async prepareSelection(profileId: string, configRevision: string, assertOperation: () => void) {
+    return this.prepareTarget(this.select(profileId, configRevision), assertOperation);
+  }
+
+  target(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget {
     const profile = this.select(profileId, configRevision);
+    return original && original.selectionFingerprintKdf === undefined
+      ? readLegacyManagementTarget(profile, this.captureCoordinates(profile), original, 'roots')
+      : this.targets.current(profile).target;
+  }
+
+  private captureCoordinates(
+    profile: ClaudeManagementProfile
+  ): { resourceId: string; directories: unknown } {
     const config =
       profile.configNamespace === 'native-default'
         ? join(profile.environment.HOME!, '.claude')
@@ -75,10 +108,8 @@ export class ClaudeManagementCoordinator {
       })
     );
     return {
-      profileId,
-      configRevision,
-      selectionDigest: managementDigest({ profile, roots }),
       resourceId: managementDigest({ provider: 'claude', config: roots.config }),
+      directories: roots,
     };
   }
 

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { FileRuntimeStore } from '../adapters/runtime/FileRuntimeStore.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { createScheduledRunProvider } from '../adapters/providers/ScheduledRunProvider.js';
@@ -12,7 +13,8 @@ import { captureScheduledProcessOrigin } from './captureRuntimeProcessOrigin.js'
 import { createCapturedClaudeSubagents } from './createClaudeSubagents.js';
 import { loadCapturedRuntimeMcpRecipe, prepareCapturedRuntimeMcpRecipes } from './capturedRuntimeMcpRecipes.js';
 import { scheduledRunInputSchema } from './scheduledRunContracts.js';
-import { captureScheduledRun, readScheduledRunCapture, scheduledRunIdentity, scheduledRunProfile } from './scheduledRunCapture.js';
+import { captureScheduledRun, captureScheduledRunTemplates, readScheduledRunCapture,
+  scheduledRunIdentity, scheduledRunProfile } from './scheduledRunCapture.js';
 import { projectScheduledRun } from './scheduledRunProjection.js';
 import type { ScheduledRunSelection } from './scheduledRunCapture.js';
 import type { ScheduledRunSnapshot } from './scheduledRunContracts.js';
@@ -23,6 +25,9 @@ import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
 import type { ProcessCustody } from './processCustody.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
+import type { RuntimeMemberProfile } from './runtimeProfile.js';
 
 interface ActiveRun extends ScheduledRunSelection {
   cancelled: boolean;
@@ -31,6 +36,7 @@ interface ActiveRun extends ScheduledRunSelection {
   pending?: Promise<void>;
   wake?: () => void;
   provider?: ScheduledRunProvider;
+  preparedRecipe?: { profile: RuntimeMemberProfile; templates?: RuntimeRecipeTemplateIdentity; assertCurrent(): void };
 }
 
 /** Scheduling policy stays in Main. This composition uses the existing Runtime effect ledger. */
@@ -44,6 +50,7 @@ export class HostScheduledRuns {
   constructor(private readonly options: {
     profile: TeamHostProfile;
     sources?: RuntimeRecipeSources;
+    captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
     assertWriter(): void;
     processCustody?: ProcessCustody;
     retainedWindowsLaunch?: HostWindowsLaunch;
@@ -59,12 +66,15 @@ export class HostScheduledRuns {
         if (entries.length !== 1 || !entry) throw new RuntimeOwnerError('hold');
         const current = () => this.current(entry);
         this.assert(entry);
-        const base = scheduledRunProfile(options.profile, entry.team, entry.capture, options.sources);
-        const processOrigin = captureScheduledProcessOrigin(options.profile, entry.team, entry.capture, options.sources);
+        const prepared = entry.preparedRecipe;
+        if (!prepared) throw new RuntimeOwnerError('hold');
+        const base = scheduledRunProfile(options.profile, entry.team, entry.capture, options.sources, prepared.templates);
+        const processOrigin = captureScheduledProcessOrigin(options.profile, entry.team, entry.capture, options.sources, prepared.templates);
         const selected = captureRuntimeMcp({ recipes: [base], savedCwd: base.cwd,
           members: [{ role: 'lead', settings: {} }] });
         const [reference] = await prepareCapturedRuntimeMcpRecipes({ store: entry.store,
           commandId: entry.capture.input.runId, baseRecipes: [base], selectedRecipes: selected,
+          templates: prepared.templates,
           ...(options.retainedWindowsLaunch ? { retainedWindowsLaunch: options.retainedWindowsLaunch } : {}),
           processOrigin: () => processOrigin,
           assertCurrent: () => this.assert(entry),
@@ -93,7 +103,7 @@ export class HostScheduledRuns {
             throw new RuntimeOwnerError('forbidden');
           owner.withLaunchAuthority(principalId, 'control', revision => {
             if (revision !== capture.authorityRevision ||
-                runtimeDigest(scheduledRunProfile(options.profile, team, capture, options.sources)) !== original.base ||
+                runtimeDigest(scheduledRunProfile(options.profile, team, capture, options.sources, prepared.templates)) !== original.base ||
                 !capturedMcpSourceCurrent(profile)) throw new RuntimeOwnerError('forbidden');
           });
         };
@@ -143,6 +153,7 @@ export class HostScheduledRuns {
     if (this.sealed) throw new RuntimeOwnerError('hold');
     const input = scheduledRunInputSchema.parse(structuredClone(raw));
     const capture = captureScheduledRun({ profile: this.options.profile, team, input,
+      ...(this.options.captureTemplates ? { captureTemplates: this.options.captureTemplates } : {}),
       ...(this.options.sources ? { sources: this.options.sources } : {}) });
     const entry = this.select(team, capture.input.runId)!, key = runtimeDigest(entry.binding);
     if (this.active.has(key) || this.runtime.readCapturedSession(entry.binding).record)
@@ -252,11 +263,29 @@ export class HostScheduledRuns {
     if (this.sealed || entry.cancelled) throw new RuntimeOwnerError('hold');
     entry.team.owner.withLaunchAuthority(this.options.profile.principalId, 'control', revision => {
       if (revision !== entry.capture.authorityRevision) throw new RuntimeOwnerError('forbidden');
+      entry.preparedRecipe?.assertCurrent();
     });
   }
 
   private async execute(entry: ActiveRun): Promise<void> {
     try {
+      this.assert(entry);
+      const templates = captureScheduledRunTemplates(this.options.profile, entry.team, entry.capture,
+        entry.capture.templateIdentity ? this.options.captureTemplates?.() : undefined);
+      const profile = scheduledRunProfile(this.options.profile, entry.team, entry.capture, this.options.sources, templates);
+      const original = structuredClone(entry.capture), originalProfile = structuredClone(profile);
+      let lost = false;
+      const assertRecipeCurrent = () => {
+        if (lost) throw new RuntimeOwnerError('hold');
+        try {
+          if (!isDeepStrictEqual(entry.capture, original) ||
+              !isDeepStrictEqual(readScheduledRunCapture(entry.store, original.input.runId), original) ||
+              !isDeepStrictEqual(scheduledRunProfile(this.options.profile, entry.team, original,
+                this.options.sources, templates), originalProfile))
+            throw new RuntimeOwnerError('hold');
+        } catch (error) { lost = true; throw error; }
+      };
+      entry.preparedRecipe = { profile, ...(templates ? { templates } : {}), assertCurrent: assertRecipeCurrent };
       this.assert(entry);
       const prior = this.store.fenced(entry.binding, tx => tx.siblings().find(value =>
         runtimeDigest(value.binding) !== runtimeDigest(entry.binding)));

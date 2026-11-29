@@ -1,3 +1,5 @@
+import { prepareManagementCommandRead } from './prepareManagementCommandRead.js';
+import { startPreparedManagementProbe } from './startPreparedManagementProbe.js';
 import { captureOpenCodeReadinessOrigin } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import type { LocalModelReadinessOrigin } from '../management/commandRecords.js';
 import { SkillCoordinator } from '../skills/SkillCoordinator.js';
@@ -6,9 +8,17 @@ import { ClaudeAuthenticationCoordinator } from './ClaudeAuthenticationCoordinat
 import { CodexManagementCoordinator } from './CodexManagementCoordinator.js';
 import { ClaudeManagementCoordinator } from './ClaudeManagementCoordinator.js';
 import { managementDigest, managementValuesEqual } from '../management/identity.js';
-import { matchesOpenCodeV2AuthWitness } from '../management/openCodeV2AuthWitness.js';
 import { z } from 'zod';
-import { realpathSync, statSync } from 'node:fs';
+import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
+import { PreparedManagementTargets } from '../management/PreparedManagementTargets.js';
+import { readLegacyManagementTarget } from '../management/readLegacyManagementTarget.js';
+import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
+import { OpenCodeV2CredentialHistory } from './OpenCodeV2CredentialHistory.js';
+import { prepareOpenCodeOAuthConversation } from './prepareOpenCodeOAuthConversation.js';
+import { prepareOpenCodeProbeAccount } from './openCodeProbeAccount.js';
+import type { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
+import type { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 
 import {
   OpenCodeManagementError,
@@ -20,8 +30,9 @@ import { CredentialCommandOwner } from '../management/CredentialCommandOwner.js'
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
 import { ManagementResourceFence } from '../management/ManagementResourceFence.js';
 import { OAuthOperationOwner } from '../management/OAuthOperationOwner.js';
-import { ModelProbeOwner } from '../management/ModelProbeOwner.js';
-import { prepareOpenCodeModelProbe } from './ProviderModelProbePreparation.js';
+import { ModelProbeOwner, modelProbeInputSchema, nativeCoordinationPurpose, nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
+import { prepareOpenCodeModelProbeAdmission } from './ProviderModelProbePreparation.js';
+import type { ProviderModelProbePreparationPorts } from './ProviderModelProbePreparation.js';
 import { assertOpenCodeV2NativeModel } from './openCodeV2ModelSelection.js';
 import type { OpenCodeV1Coordination } from '../adapters/providers/OpenCodeCoordinationProbe.js';
 import { OpenCodeV2ManagementHost } from '../adapters/providers/OpenCodeV2ManagementHost.js';
@@ -38,7 +49,7 @@ import type {
 import { providerManagementProfileSchema } from '../management/profile.js';
 import type { CredentialCommand, CredentialTarget, CredentialProgressWriter } from '../management/CredentialCommandOwner.js';
 import type { RegisteredProcessRootSource } from '../process/registeredProcessContracts.js';
-import type { StoredCredentialCommand } from '../management/commandRecords.js';
+import type { ManagementTarget, ModelReadinessProbeScope } from '../management/commandRecords.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 import type { ModelProbeInput, ModelProbePreparation, NativeModelProbe, NativeModelProbePurpose } from '../management/ModelProbeOwner.js';
 import { runtimeSourceProcessOriginSchema } from './runtimeSourceProcessOrigin.js';
@@ -61,6 +72,13 @@ export class ProviderManagementCoordinator {
   private readonly hostSelections = new WeakMap<OpenCodeManagementHost, string>();
   private readonly store: FileManagementCommandStore;
   private readonly fence: ManagementResourceFence;
+  private readonly targets: PreparedManagementTargets;
+  private readonly initializeProfiles: (() => Promise<void>) | undefined;
+  private readonly fingerprintIdentity: () => CapturedHostFingerprintIdentity;
+  private readonly credentialHistory: OpenCodeV2CredentialHistory;
+  private readonly preparedCredentials = new WeakMap<CredentialCommand, {
+    target: PreparedManagementTarget; account: PreparedOpenCodeAccount; replaceAuth?: CapturedOpenCodeV2Key;
+  }>();
   private sealed = false;
   private readonly unavailableTargets = new Set<string>();
   readonly codex: CodexManagementCoordinator;
@@ -83,21 +101,32 @@ export class ProviderManagementCoordinator {
       processCustody?: RegisteredProcessRootSource;
       createProcess?: CapturedNativeProcessFactory;
       captureProcess?: CaptureProcess;
+      captureFingerprintIdentity?: () => CapturedHostFingerprintIdentity;
+      initializeProfiles?(): Promise<void>;
     } = {}
   ) {
     this.processCustody = options.processCustody;
+    this.initializeProfiles = options.initializeProfiles;
     this.createProcess = options.createProcess;
     this.captureProcess = options.captureProcess;
     if (new Set(profiles.map((profile) => profile.profileId)).size !== profiles.length)
       throw new ManagementCommandError('invalid');
+    const store = this.store = new FileManagementCommandStore(storageRoot);
+    const identity = new ManagementFingerprintIdentity(storageRoot,
+      { ownerId: 'standalone-management', profileId: managementDigest(storageRoot) }, assertWriter, store);
+    if (!options.captureFingerprintIdentity) identity.initialize();
+    this.fingerprintIdentity = options.captureFingerprintIdentity ?? (() => identity.capture());
+    this.targets = new PreparedManagementTargets(() => this.captureFingerprintIdentity());
     this.codex = new CodexManagementCoordinator(
       profiles.filter((profile) => profile.provider === 'codex'),
       assertWriter,
+      this.targets,
       options.createProcess
     );
     this.claude = new ClaudeManagementCoordinator(
       profiles.filter((profile) => profile.provider === 'claude'),
       assertWriter,
+      this.targets,
       options.createProcess
     );
     this.claudeAuth = new ClaudeAuthenticationCoordinator(
@@ -112,16 +141,22 @@ export class ProviderManagementCoordinator {
         throw new OpenCodeManagementError('invalid-profile');
       this.profiles.set(profile.profileId, profile);
     }
-    const store = this.store = new FileManagementCommandStore(storageRoot);
     for (const target of options.unavailableProfiles ?? [])
       this.unavailableTargets.add(managementDigest(target));
     for (const row of store.list())
       if (!profiles.some(profile => profile.profileId === row.profileId && profile.configRevision === row.configRevision))
         this.unavailableTargets.add(managementDigest({ profileId: row.profileId, configRevision: row.configRevision }));
     const fence = this.fence = new ManagementResourceFence(store.list());
+    this.credentialHistory = new OpenCodeV2CredentialHistory({
+      store, assertCurrent: () => this.assertCurrent(),
+      select: (id, revision) => this.select(id, revision),
+      target: (profile, original) => this.credentialTarget(profile, original),
+      prepare: (profile, current, original) =>
+        this.prepareSelection(profile.profileId, profile.configRevision, current, original),
+    });
     this.skills = new SkillCoordinator(profiles, {
       store, fence, assertCurrent: () => this.assertCurrent(),
-      managementTarget: (id, revision) => this.target(id, revision),
+      managementTarget: (id, revision, original) => this.target(id, revision, original),
     });
     this.extensions = new NativeExtensionCoordinator(
       profiles.filter((profile) => profile.provider === 'claude'),
@@ -129,34 +164,22 @@ export class ProviderManagementCoordinator {
         store,
         fence,
         assertCurrent: () => this.assertCurrent(),
-        managementTarget: (id, revision) => this.target(id, revision),
+        managementTarget: (id, revision, original) => this.target(id, revision, original),
       }
     );
     this.credentials = new CredentialCommandOwner({
       store,
       fence,
       assertCurrent: () => this.assertCurrent(),
-      select: (profileId, configRevision) => this.target(profileId, configRevision),
-      validate: async (command) => {
-        if (this.claude.has(command.profileId)) {
-          if (command.providerId !== 'anthropic' || command.kind !== 'credential.forget')
-            throw new ManagementCommandError('invalid');
-        } else if (this.profiles.has(command.profileId)) {
-          const selected = this.select(command.profileId, command.configRevision);
-          if (command.kind === 'credential.refresh' || selected.nativeGeneration === 'v2' &&
-              (command.kind !== 'credential.set' || command.metadata && Object.keys(command.metadata).length))
-            throw new ManagementCommandError('invalid');
-          if (selected.nativeGeneration === 'v2' && command.kind === 'credential.set') {
-            const pending = this.credentials.pending({ profileId: command.profileId,
-              configRevision: command.configRevision, providerId: command.providerId });
-            if (pending && pending.commandId !== command.commandId)
-              throw new ManagementCommandError('conflict');
-            new OpenCodeV2CredentialScope(selected, command.providerId, () => {
-              try { this.assertCurrent(); return true; } catch { return false; }
-            }).prepare(command.key, await this.replaceableV2Auth(selected, command.providerId));
-          }
-        } else if (command.providerId !== 'codex' || command.kind === 'credential.set')
-          throw new ManagementCommandError('invalid');
+      select: (profileId, configRevision, original) => this.target(profileId, configRevision, original),
+      prepareSelection: (input, current, original) =>
+        this.prepareSelection(input.profileId, input.configRevision, current, original),
+      validate: (command, current) => this.validateCredential(command, current),
+      assertPrepared: (command) => {
+        const prepared = this.preparedCredentials.get(command);
+        prepared?.target.assertCurrent();
+        prepared?.account.assertCurrent();
+        if (prepared?.replaceAuth && !prepared.replaceAuth.isCurrent()) throw new ManagementCommandError('held');
       },
       perform: (command, target, progress, assertOriginal) =>
         this.performCredential(command, target, progress, assertOriginal),
@@ -166,50 +189,15 @@ export class ProviderManagementCoordinator {
       fence,
       assertWriter: () => this.assertWriter(),
       select: (profileId, configRevision) => this.target(profileId, configRevision),
+      prepareSelection: (input, current) => this.prepareSelection(input.profileId, input.configRevision, current),
       prepare: (input) => {
         if (this.claude.has(input.profileId)) return this.claudeAuth.prepare(input);
         if (this.codex.has(input.profileId)) return this.codex.prepareLogin(input);
         const profile = this.select(input.profileId, input.configRevision);
-        if (profile.nativeGeneration === 'v2') throw new ManagementCommandError('invalid');
-        const timeoutMs = profile.oauthTimeoutMs ?? 17 * 60_000;
-        const deadline = Date.now() + timeoutMs;
-        let host: OpenCodeManagementHost | undefined;
-        return {
-          timeoutMs,
-          authorize: (fields, signal) =>
-            this.withV1Host(profile, { deadline, signal, commandId: input.operationId }, (selected, options) => {
-              host = selected;
-              return selected.run(
-                async (client) => {
-                  const methods = (await client.getProviderAuth())[input.providerId];
-                  if (!Array.isArray(methods) || methods[input.methodIndex]?.type !== 'oauth')
-                    throw new ManagementCommandError('invalid');
-                  const value = await client.authorizeProviderOAuth(input.providerId, {
-                    method: input.methodIndex,
-                    ...(fields ? { inputs: fields } : {}),
-                  });
-                  return {
-                    authorizationUrl: value.url,
-                    completionMethod: value.method,
-                    instructions: value.instructions,
-                  };
-                },
-                options
-              );
-            }),
-          complete: (code, signal) => {
-            if (!host) throw new ManagementCommandError('held');
-            return this.withV1Host(profile, { deadline, signal, commandId: input.operationId, originalHost: host }, (selected, options) => selected.run(
-              (client) =>
-                client.completeProviderOAuth(input.providerId, {
-                  method: input.methodIndex,
-                  ...(code === undefined ? {} : { code }),
-                }),
-              options
-            ));
-          },
-          close: () => host ? this.retireHost(profile.profileId, host) : Promise.resolve(true),
-        };
+        return prepareOpenCodeOAuthConversation(profile, input, {
+          withHost: (operation, action) => this.withV1Host(profile, operation, action),
+          retireHost: host => this.retireHost(profile.profileId, host),
+        });
       },
       ...(options.onOAuthProgress ? { onProgress: options.onOAuthProgress } : {}),
     });
@@ -217,8 +205,8 @@ export class ProviderManagementCoordinator {
       store,
       fence,
       assertWriter: () => this.assertWriter(),
-      select: (profileId, configRevision) => this.target(profileId, configRevision),
-      prepare: (input, isCurrent, purpose, origin) => this.prepareProbe(input, isCurrent, purpose, undefined, origin),
+      select: (profileId, configRevision, original) => this.target(profileId, configRevision, original),
+      prepare: (input, isCurrent, purpose) => this.prepareProbe(input, isCurrent, purpose),
       readinessOriginCurrent: (origin, input, current = () => true) => {
         try { captureOpenCodeReadinessOrigin(origin, this.select(input.profileId, input.configRevision), input.providerId,
           () => { this.assertCurrent(); return current(); }); return true; } catch { return false; }
@@ -227,30 +215,29 @@ export class ProviderManagementCoordinator {
   }
 
   private prepareProbe(input: ModelProbeInput, isCurrent: () => boolean,
-    purpose?: NativeModelProbePurpose, selection?: ProcessSelection,
-    origin?: LocalModelReadinessOrigin): NativeModelProbe {
-    if (purpose && !this.profiles.has(input.profileId)) throw new ManagementCommandError('invalid');
+    purpose?: NativeModelProbePurpose, selection?: ProcessSelection): NativeModelProbe {
+    if (purpose) throw new ManagementCommandError('invalid');
     if (this.claude.has(input.profileId)) return this.claude.prepareProbe(input, isCurrent, selection?.createProcess);
     if (this.codex.has(input.profileId)) return this.codex.prepareProbe(input, isCurrent, selection?.createProcess);
-    const profile = this.select(input.profileId, input.configRevision);
-    if (
-      input.modelContext !== undefined ||
-      (profile.nativeGeneration !== 'v2' && input.effort !== undefined && input.effort !== profile.variant)
-    )
+    // OpenCode always supplies its preclaim account capability through an admitted factory.
+    throw new ManagementCommandError('held');
+  }
+
+  private probePorts(profile: OpenCodeManagementProfile, input: ModelProbeInput,
+    processSelection?: ProcessSelection): ProviderModelProbePreparationPorts {
+    if (input.modelContext !== undefined ||
+        (profile.nativeGeneration !== 'v2' && input.effort !== undefined && input.effort !== profile.variant))
       throw new ManagementCommandError('invalid');
-    const processSelection = profile.nativeGeneration === 'v2' ? undefined : selection ?? this.selectProcess(profile);
-    return prepareOpenCodeModelProbe(profile, input, isCurrent, {
+    const target = this.targets.current(profile);
+    return {
       processCustody: this.processCustody,
-      assertCurrent: () => this.assertCurrent(),
-      captureTargetCurrent: (current) => {
-        const target = this.credentialTarget(profile);
-        return () => {
-          try {
-            // select checks the same writer/closed fence before observing the target.
-            assertManagementTarget(target, this.credentialTarget(this.select(input.profileId, input.configRevision)));
-            return current();
-          } catch { return false; }
-        };
+      assertCurrent: () => target.assertMatches(profile),
+      captureTargetCurrent: current => () => {
+        try {
+          if (input.profileId !== target.target.profileId || input.configRevision !== target.target.configRevision)
+            return false;
+          return target.observeCurrent(profile, current);
+        } catch { return false; }
       },
       withHost: (operation, action) => {
         if (!processSelection) throw new ManagementCommandError('invalid');
@@ -264,19 +251,26 @@ export class ProviderManagementCoordinator {
       beginReplacement: () => { this.replacing.add(profile.profileId); },
       publishHost: host => { this.hosts.set(profile.profileId, host); },
       endReplacement: () => { this.replacing.delete(profile.profileId); },
-    }, purpose, undefined, origin);
+    };
   }
 
-  /** Private composition only: ordinary management RPCs cannot request this purpose. */
-  startNativeCoordination(input: unknown, isCurrent: () => boolean) {
+  startProbe(raw: unknown, current: () => boolean = () => true,
+    purpose?: NativeModelProbePurpose, scope?: ModelReadinessProbeScope) {
+    const input = modelProbeInputSchema.parse(raw);
+    if (purpose && !input.context) throw new ManagementCommandError('invalid');
     this.assertCurrent();
-    return this.probes.startNativeCoordination(input, isCurrent);
+    return startPreparedManagementProbe({ owner: this.probes, input, current,
+      ...(purpose ? { purpose } : {}), ...(scope ? { scope } : {}),
+      readOriginal: () => this.store.read(input.commandId),
+      prepare: async check => (await this.prepareProbeAdmission(input, check, purpose)).prepare });
   }
 
-  startNativeReadiness(input: unknown, isCurrent: () => boolean,
-    scope?: import('../management/commandRecords.js').ModelReadinessProbeScope) {
-    this.assertCurrent();
-    return this.probes.startNativeReadiness(input, isCurrent, scope);
+  /** Private composition only: ordinary management RPCs cannot request these purposes. */
+  startNativeCoordination(input: unknown, current: () => boolean) {
+    return this.startProbe(input, current, nativeCoordinationPurpose);
+  }
+  startNativeReadiness(input: unknown, current: () => boolean, scope?: ModelReadinessProbeScope) {
+    return this.startProbe(input, current, nativeLocalReadinessPurpose, scope);
   }
 
   private assertCurrent(): void {
@@ -284,23 +278,47 @@ export class ProviderManagementCoordinator {
     if (this.sealed) throw new OpenCodeManagementError('unavailable');
   }
 
-  /** One admitted operation owns this immutable origin; profile IDs never index an origin cache. */
-  prepareTeamProbe(raw: ProviderManagementProfile, source?: RuntimeSourceProcessOrigin): ModelProbePreparation {
+  /** One operation retains its raw source and native input before any await or owner claim. */
+  async prepareTeamProbeAdmission(raw: ProviderManagementProfile, input: ModelProbeInput,
+    assertOperation: () => void, source?: RuntimeSourceProcessOrigin,
+    purpose?: NativeModelProbePurpose, origin?: LocalModelReadinessOrigin) {
     const profile = providerManagementProfileSchema.parse(structuredClone(raw));
-    const origin = source === undefined ? undefined : runtimeSourceProcessOriginSchema.parse(structuredClone(source));
-    return (input, current, purpose, readinessOrigin) => {
-      if (input.profileId !== profile.profileId || input.configRevision !== profile.configRevision)
+    const capturedSource = source === undefined ? undefined : runtimeSourceProcessOriginSchema.parse(structuredClone(source));
+    const original = structuredClone({ input, purpose, origin });
+    if (original.input.profileId !== profile.profileId || original.input.configRevision !== profile.configRevision)
+      throw new ManagementCommandError('conflict');
+    if (profile.provider === 'opencode' && profile.nativeGeneration === 'v2') assertOpenCodeV2NativeModel(profile, original.input);
+    const process = this.selectProcess(profile, capturedSource);
+    await this.prepareProfileTarget(profile, assertOperation);
+    const selected = profile.provider === 'opencode' ? { ...original.input, modelId: `${original.input.providerId}/${original.input.modelId}` } : original.input;
+    const admitted = await this.prepareProbeAdmission(selected, assertOperation, original.purpose, original.origin, process);
+    assertOperation();
+    const prepare: ModelProbePreparation = (next, current, nextPurpose, nextOrigin) => {
+      if (!managementValuesEqual({ input: next, purpose: nextPurpose, origin: nextOrigin }, original))
         throw new ManagementCommandError('conflict');
-      let selected = input;
-      if (profile.provider === 'opencode') {
-        if (profile.nativeGeneration === 'v2') assertOpenCodeV2NativeModel(profile, input);
-        // Every private Team input is a native ID; the public probe boundary decodes one prefix.
-        selected = { ...input, modelId: `${input.providerId}/${input.modelId}` };
-      }
-      // Recheck the complete admitted bytes before any sanctioned model/server overlay.
-      this.admitTeamProbeProfile(profile);
-      return this.prepareProbe(selected, current, purpose, this.selectProcess(profile, origin), readinessOrigin);
+      return admitted.prepare(selected, current, nextPurpose, nextOrigin);
     };
+    return { ...admitted, prepare };
+  }
+
+  private async prepareProbeAdmission(input: ModelProbeInput, assertOperation: () => void,
+    purpose?: NativeModelProbePurpose, origin?: LocalModelReadinessOrigin, selection?: ProcessSelection) {
+    await this.prepareSelection(input.profileId, input.configRevision, assertOperation);
+    if (this.claude.has(input.profileId) || this.codex.has(input.profileId)) {
+      let consumed = false;
+      const original = structuredClone({ input, purpose, origin });
+      const prepare: ModelProbePreparation = (next, current, nextPurpose, nextOrigin) => {
+        if (consumed || !current() || !managementValuesEqual({ input: next, purpose: nextPurpose, origin: nextOrigin }, original))
+          throw new ManagementCommandError('held');
+        consumed = true;
+        return this.prepareProbe(next, current, nextPurpose, selection);
+      };
+      return { prepare, account: undefined };
+    }
+    const profile = this.select(input.profileId, input.configRevision);
+    return prepareOpenCodeModelProbeAdmission(profile, input, this.targets.current(profile),
+      this.probePorts(profile, input, profile.nativeGeneration === 'v2' ? undefined : selection ?? this.selectProcess(profile)),
+      assertOperation, purpose, origin);
   }
 
   private selectProcess(profile: ProviderManagementProfile, origin?: RuntimeSourceProcessOrigin): ProcessSelection {
@@ -317,11 +335,55 @@ export class ProviderManagementCoordinator {
     else if (profile.provider === 'codex') this.codex.admitProbeProfile(profile);
     else {
       const previous = this.profiles.get(profile.profileId);
-      if (previous && managementDigest(previous) !== managementDigest(profile))
+      if (previous && !managementValuesEqual(previous, profile))
         throw new ManagementCommandError('conflict');
       if (!previous) this.profiles.set(profile.profileId, structuredClone(profile));
     }
     this.unavailableTargets.delete(managementDigest({ profileId: profile.profileId, configRevision: profile.configRevision }));
+  }
+
+  captureFingerprintIdentity(): CapturedHostFingerprintIdentity {
+    this.assertCurrent();
+    return this.fingerprintIdentity();
+  }
+
+  async prepareProfileTarget(raw: ProviderManagementProfile, assertOperation: () => void): Promise<PreparedManagementTarget> {
+    assertOperation();
+    if (this.initializeProfiles) await this.initializeProfiles();
+    assertOperation();
+    this.admitTeamProbeProfile(raw);
+    if (raw.provider === 'claude') return this.claude.prepareTarget(raw, assertOperation);
+    if (raw.provider === 'codex') return this.codex.prepareTarget(raw, assertOperation);
+    const profile = this.select(raw.profileId, raw.configRevision);
+    return this.targets.prepare(profile, () => captureOpenCodeManagementCoordinates(profile),
+      () => {
+        this.assertCurrent();
+        this.assertTargetAvailable(profile);
+        const selected = this.profiles.get(profile.profileId);
+        if (!selected || selected.configRevision !== profile.configRevision) throw new OpenCodeManagementError('profile-changed');
+        if (!managementValuesEqual(profile, selected)) throw new ManagementCommandError('conflict');
+      }, assertOperation);
+  }
+
+  async prepareSelection(profileId: string, configRevision: string, assertOperation: () => void,
+    original?: ManagementTarget): Promise<void> {
+    assertOperation();
+    if (this.initializeProfiles) await this.initializeProfiles();
+    assertOperation();
+    this.assertTargetAvailable({ profileId, configRevision });
+    if (original && original.selectionFingerprintKdf === undefined) {
+      this.target(profileId, configRevision, original);
+    } else if (this.claude.has(profileId)) await this.claude.prepareSelection(profileId, configRevision, assertOperation);
+    else if (this.codex.has(profileId)) await this.codex.prepareSelection(profileId, configRevision, assertOperation);
+    else await this.prepareProfileTarget(this.select(profileId, configRevision), assertOperation);
+    assertOperation();
+    if (original && !('kind' in original && (original.kind === 'skill.mutation' || original.kind === 'extension.mutation')))
+      assertManagementTarget(original, this.target(profileId, configRevision, original));
+  }
+
+  readinessMechanismDigest(profileId: string, configRevision: string): string {
+    this.assertTargetAvailable({ profileId, configRevision });
+    return this.targets.forSelection(profileId, configRevision).mechanismDigest;
   }
 
   /** A newly published base source serves all existing management owners, without replacing old targets. */
@@ -342,11 +404,11 @@ export class ProviderManagementCoordinator {
       throw new ManagementCommandError('held');
   }
 
-  private target(profileId: string, configRevision: string): CredentialTarget {
+  private target(profileId: string, configRevision: string, original?: ManagementTarget): CredentialTarget {
     this.assertTargetAvailable({ profileId, configRevision });
-    return this.claude.has(profileId) ? this.claude.target(profileId, configRevision)
-      : this.codex.has(profileId) ? this.codex.target(profileId, configRevision)
-        : this.credentialTarget(this.select(profileId, configRevision));
+    return this.claude.has(profileId) ? this.claude.target(profileId, configRevision, original)
+      : this.codex.has(profileId) ? this.codex.target(profileId, configRevision, original)
+        : this.credentialTarget(this.select(profileId, configRevision), original);
   }
 
   private select(profileId: string, configRevision: string): OpenCodeManagementProfile {
@@ -358,31 +420,52 @@ export class ProviderManagementCoordinator {
     return profile;
   }
 
-  private credentialTarget(profile: OpenCodeManagementProfile): CredentialTarget {
-    const directories = Object.fromEntries(
-      ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'].map((key) => {
-        const path = profile.environment[key];
-        if (!path || realpathSync(path) !== path)
-          throw new OpenCodeManagementError('profile-changed');
-        const stat = statSync(path);
-        if (!stat.isDirectory()) throw new OpenCodeManagementError('profile-changed');
-        return [key, { path, dev: stat.dev, ino: stat.ino }];
-      })
-    );
-    return {
-      profileId: profile.profileId,
-      configRevision: profile.configRevision,
-      selectionDigest: managementDigest({ profile, directories }),
-      resourceId: managementDigest(directories.XDG_DATA_HOME),
-    };
+  private credentialTarget(profile: OpenCodeManagementProfile, original?: ManagementTarget): CredentialTarget {
+    return original && original.selectionFingerprintKdf === undefined
+      ? readLegacyManagementTarget(profile, captureOpenCodeManagementCoordinates(profile), original, 'directories')
+      : this.targets.current(profile).target;
   }
 
   /** Readonly target comparison after an explicitly validated product publication. */
-  readinessTarget(raw: OpenCodeManagementProfile): CredentialTarget {
+  readinessTarget(raw: OpenCodeManagementProfile, original?: ManagementTarget): CredentialTarget {
     this.assertCurrent();
     const profile = providerManagementProfileSchema.parse(raw);
     if (profile.provider !== 'opencode') throw new ManagementCommandError('invalid');
-    return this.credentialTarget(profile);
+    return this.credentialTarget(profile, original);
+  }
+
+  private async validateCredential(command: CredentialCommand, assertOperation: () => void): Promise<void> {
+    if (this.claude.has(command.profileId)) {
+      if (command.providerId !== 'anthropic' || command.kind !== 'credential.forget')
+        throw new ManagementCommandError('invalid');
+      return;
+    }
+    if (!this.profiles.has(command.profileId)) {
+      if (command.providerId !== 'codex' || command.kind === 'credential.set') throw new ManagementCommandError('invalid');
+      return;
+    }
+    const profile = this.select(command.profileId, command.configRevision);
+    if (command.kind === 'credential.refresh' || profile.nativeGeneration === 'v2' &&
+        (command.kind !== 'credential.set' || command.metadata && Object.keys(command.metadata).length))
+      throw new ManagementCommandError('invalid');
+    if (profile.nativeGeneration !== 'v2' || command.kind !== 'credential.set') return;
+    const pending = this.credentials.pending({ profileId: command.profileId,
+      configRevision: command.configRevision, providerId: command.providerId });
+    if (pending && pending.commandId !== command.commandId) throw new ManagementCommandError('conflict');
+    const target = this.targets.current(profile);
+    const current = () => {
+      try { this.assertCurrent(); target.assertMatches(profile); return true; } catch { return false; }
+    };
+    const replaceAuth = await this.credentialHistory.replacement(profile, command.providerId, assertOperation, command.commandId);
+    assertOperation();
+    const publication = new OpenCodeV2CredentialScope(profile, command.providerId, current).prepare(command.key, replaceAuth);
+    const account = await prepareOpenCodeProbeAccount({ profile, input: {
+      providerId: command.providerId, modelId: profile.nativeModel!.modelId,
+    }, target, isCurrent: current, assertOperationOriginal: assertOperation, configurationPurpose: 'catalog' });
+    assertOperation();
+    if (!account.authCredential) throw new ManagementCommandError('held');
+    account.authCredential.assertMatches(publication.before);
+    this.preparedCredentials.set(command, { target, account, ...(replaceAuth ? { replaceAuth } : {}) });
   }
 
   private async performCredential(
@@ -415,11 +498,12 @@ export class ProviderManagementCoordinator {
         } catch { return false; }
       };
       if (!current()) throw new ManagementCommandError('held');
-      const replaceAuthDigest = await this.replaceableV2Auth(profile, command.providerId, command.commandId);
-      if (!current()) throw new ManagementCommandError('held');
+      const prepared = this.preparedCredentials.get(command);
+      if (!prepared || !current()) throw new ManagementCommandError('held');
+      prepared.target.assertMatches(profile);
+      prepared.account.assertTarget(prepared.target);
       const operation = createOpenCodeV2CredentialOperation(profile, command, progress, current, {
-        ...(this.processCustody ? { processCustody: this.processCustody } : {}),
-        ...(replaceAuthDigest ? { replaceAuthDigest } : {}),
+        ...prepared, ...(this.processCustody ? { processCustody: this.processCustody } : {}),
       });
       this.v2Keys.set(command.commandId, operation);
       const result = await operation.run();
@@ -449,86 +533,21 @@ export class ProviderManagementCoordinator {
     }
   }
 
+  prepareCredentialRead(raw: unknown, pending = false): Promise<void> {
+    return this.prepareCommandRead(raw, 'credential.set', pending);
+  }
+
+  prepareCommandRead(raw: unknown, kind: 'credential.set' | 'skill.mutation' | 'extension.mutation',
+    pending = false): Promise<void> {
+    return prepareManagementCommandRead({ raw, kind, pending, store: this.store,
+      assertCurrent: () => this.assertCurrent(), prepare: (id, revision, current, original) =>
+        this.prepareSelection(id, revision, current, original) });
+  }
+
   pendingCredential(raw: unknown) {
     const input = z.object({ profileId: z.string(), configRevision: z.string(), providerId: z.string() }).strict().parse(raw);
     const generation = this.select(input.profileId, input.configRevision).nativeGeneration ?? 'v1';
     return { generation, receipt: generation === 'v2' ? this.credentials.pending(input) : null };
-  }
-
-  private v2CredentialState(profile: OpenCodeManagementProfile, providerId: string, currentCommandId?: string) {
-    this.assertCurrent();
-    const target = this.credentialTarget(profile);
-    let latest: StoredCredentialCommand | undefined, pending = false;
-    for (const row of this.store.list()) {
-      if (row.kind !== 'credential.set' || row.providerId !== providerId ||
-          row.profileId !== target.profileId || row.configRevision !== target.configRevision ||
-          row.commandId === currentCommandId) continue;
-      assertManagementTarget(row, target);
-      pending ||= row.phase !== 'completed' && row.terminalRejection !== true;
-      if (row.openCodeV2?.authDigest && row.finishedAtMs !== undefined &&
-          (!latest || row.finishedAtMs > latest.finishedAtMs!)) latest = row;
-    }
-    return { latest, pending };
-  }
-
-  /** Private authorization from this owner's rejected publication, never a caller-supplied overwrite flag. */
-  private async replaceableV2Auth(profile: OpenCodeManagementProfile, providerId: string, currentCommandId?: string): Promise<string | undefined> {
-    this.assertCurrent();
-    const target = this.credentialTarget(profile);
-    const selectLatest = () => {
-      this.assertCurrent();
-      assertManagementTarget(target, this.credentialTarget(this.select(profile.profileId, profile.configRevision)));
-      let latest: StoredCredentialCommand | undefined;
-      for (const row of this.store.list()) {
-        if ((row.kind !== 'credential.set' && row.kind !== 'credential.forget' && row.kind !== 'credential.refresh') ||
-            row.providerId !== providerId || row.resourceId !== target.resourceId || row.commandId === currentCommandId) continue;
-        const original = this.profiles.get(row.profileId);
-        if (!original || original.configRevision !== row.configRevision) throw new ManagementCommandError('held');
-        assertManagementTarget(row, this.credentialTarget(original));
-        // A source revision cannot turn an unknown original intent into a new Connect, even with the same key.
-        if (row.resourceHeld || row.phase !== 'completed' && row.terminalRejection !== true)
-          throw new ManagementCommandError('conflict');
-        // A confirmed rejection before publication changes neither key nor the previous publication's authority.
-        if (row.phase !== 'completed' && !row.openCodeV2?.authDigest) continue;
-        if (row.finishedAtMs === undefined) throw new ManagementCommandError('held');
-        if (latest?.finishedAtMs === row.finishedAtMs) throw new ManagementCommandError('held');
-        if (!latest || row.finishedAtMs > latest.finishedAtMs!) latest = row;
-      }
-      return latest === undefined ? undefined : structuredClone(latest);
-    };
-    const latest = selectLatest();
-    if (latest?.kind !== 'credential.set' || latest.terminalRejection !== true || latest.resourceHeld ||
-        latest.openCodeV2?.phase !== 'probe-completed' || latest.openCodeV2.verification?.ok !== false ||
-        this.profiles.get(latest.profileId)?.nativeGeneration !== 'v2') return undefined;
-    const auth = new OpenCodeV2CredentialScope(profile, providerId, () => {
-      this.assertCurrent(); return true;
-    }).capture();
-    if (!auth.present) return undefined;
-    const matches = await matchesOpenCodeV2AuthWitness(auth.digest, latest.openCodeV2);
-    const current = selectLatest(), original = this.store.read(latest.commandId);
-    if (!current || !original || !managementValuesEqual(latest, current) ||
-        !managementValuesEqual(latest, original) || !auth.isCurrent()) throw new ManagementCommandError('held');
-    return matches ? auth.digest : undefined;
-  }
-
-  private async connectedV2(profile: OpenCodeManagementProfile, providerId: string, source: CapturedOpenCodeV2Key) {
-    const target = this.credentialTarget(profile);
-    const state = structuredClone(this.v2CredentialState(profile, providerId));
-    const assertCurrent = () => {
-      this.assertCurrent();
-      assertManagementTarget(target, this.credentialTarget(this.select(profile.profileId, profile.configRevision)));
-      if (!source.isCurrent() || !managementValuesEqual(state, this.v2CredentialState(profile, providerId)))
-        throw new ManagementCommandError('held');
-      if (state.latest && !managementValuesEqual(state.latest, this.store.read(state.latest.commandId) ?? null))
-        throw new ManagementCommandError('held');
-    };
-    assertCurrent();
-    const { latest, pending } = state;
-    const connected = source.present && !pending && latest?.phase === 'completed' &&
-      latest.openCodeV2?.phase === 'probe-completed' && latest.openCodeV2.verification?.ok === true &&
-      await matchesOpenCodeV2AuthWitness(source.digest, latest.openCodeV2);
-    assertCurrent();
-    return { connected, assertCurrent };
   }
 
   private async retireHost(profileId: string, host: OpenCodeManagementHost): Promise<boolean> {
@@ -646,8 +665,12 @@ export class ProviderManagementCoordinator {
       .strict()
       .parse(raw);
     const profile = this.select(input.profileId, input.configRevision);
+    const deadline = Date.now() + profile.timeoutMs;
+    await this.prepareProfileTarget(profile, () => {
+      this.select(input.profileId, input.configRevision);
+      if (Date.now() >= deadline) throw new ManagementCommandError('held');
+    });
     if (profile.nativeGeneration === 'v2') {
-      const deadline = Date.now() + profile.timeoutMs;
       const target = this.credentialTarget(profile);
       const observe = createOpenCodeCatalogDiagnostic(requestId, input);
       // Status, directory and provider reads share this original metadata owner.
@@ -672,7 +695,7 @@ export class ProviderManagementCoordinator {
           this.v2CatalogReads.delete(profile.profileId);
       }
     }
-    const result = await this.withV1Host(profile, { deadline: Date.now() + profile.timeoutMs }, (host, options) => host.run(
+    const result = await this.withV1Host(profile, { deadline }, (host, options) => host.run(
       (client) => readOpenCodeCatalog(
           client,
           { profileId: input.profileId, configRevision: input.configRevision },
@@ -706,15 +729,22 @@ export class ProviderManagementCoordinator {
     if (!host) {
       assertManagementTarget(target, this.credentialTarget(this.select(input.profileId, input.configRevision)));
       if (Date.now() >= deadline) throw new OpenCodeManagementError('held');
-      host = new OpenCodeV2ManagementHost(profile, () => {
-        try {
-          this.assertCurrent();
-          assertManagementTarget(target, this.credentialTarget(this.select(input.profileId, input.configRevision)));
-          return true;
-        } catch { return false; }
-      }, this.processCustody, {
+      const preparedTarget = this.targets.current(profile);
+      const current = () => {
+        try { this.assertCurrent(); preparedTarget.assertMatches(this.select(input.profileId, input.configRevision)); return true; }
+        catch { return false; }
+      };
+      const account = await prepareOpenCodeProbeAccount({ profile, input: {
+        providerId: selectedProvider ?? profile.nativeModel!.providerId, modelId: profile.nativeModel!.modelId,
+      }, target: preparedTarget, isCurrent: current, configurationPurpose: 'catalog',
+      assertOperationOriginal: () => {
+        if (!current() || Date.now() >= deadline) throw new ManagementCommandError('held');
+      } });
+      if (!current() || Date.now() >= deadline) throw new ManagementCommandError('held');
+      host = new OpenCodeV2ManagementHost(profile, current, this.processCustody, {
+        target: preparedTarget, account,
         ...(selectedProvider ? { catalogProviderId: selectedProvider } : {}),
-        connected: (providerId, source) => this.connectedV2(profile, providerId, source),
+        connected: (providerId, source) => this.credentialHistory.connection(profile, providerId, source),
       });
       this.v2Hosts.set(profile.profileId, host);
     }

@@ -1,10 +1,9 @@
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isDeepStrictEqual, types as nodeUtilTypes } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
 import {
   createOpenCodeV2OwnedSessionClient,
-  readOpenCodeV2CheckpointSessionId,
 } from '@agent-teams/provider-implementations/opencode';
 import { createOpenCodeV2MemberProvider } from './OpenCodeV2MemberProvider.js';
 import { createOpenCodeV2EmbeddedServer } from './OpenCodeV2EmbeddedServer.js';
@@ -14,9 +13,12 @@ import type { OpenCodeV2EmbeddedReady } from './OpenCodeV2EmbeddedServer.js';
 import { openCodeV2EmbeddedConfig } from './OpenCodeV2EmbeddedConfig.js';
 import { attestOpenCodeV2ModelSelection } from './OpenCodeV2ModelSelection.js';
 import { captureOpenCodeV2SessionCredential } from './OpenCodeV2SessionCredential.js';
-import { captureOpenCodeV2Configuration } from './OpenCodeV2CapturedConfiguration.js';
+import { PreparedOpenCodeAccount } from './PreparedOpenCodeAccount.js';
+import { captureOpenCodeV2EmbeddedCheckpoint, PreparedOpenCodeV2EmbeddedCheckpoint } from './OpenCodeV2EmbeddedCheckpoint.js';
+import type { FileKeyOriginal } from './OpenCodeV2EmbeddedCheckpoint.js';
+export { captureOpenCodeV2EmbeddedCheckpoint, prepareOpenCodeV2EmbeddedCheckpoint } from './OpenCodeV2EmbeddedCheckpoint.js';
 import { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
-import type { DeferredOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
+import { managementValuesEqual } from '../../management/identity.js';
 import { runtimeDigest } from '../../runtime/identity.js';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
 import { hasUntrustedOpenCodeBinaryOverride } from '../../composition/openCodeV2Environment.js';
@@ -39,132 +41,6 @@ const unavailable = (): never => {
 };
 type OwnedClient = ReturnType<typeof createOpenCodeV2OwnedSessionClient>;
 type CheckpointResult = ReturnType<NonNullable<MemberProvider['checkpointBeforeClose']>>;
-type FileKeyOriginal = AcceptedOpenCodeV2FileKey | Readonly<{ kind: 'legacy-checkpoint' }>;
-
-function nativeCheckpoint(value: unknown) {
-  const nativeSessionId = readOpenCodeV2CheckpointSessionId(value);
-  const compatibility: unknown = Object.getOwnPropertyDescriptor(value, 'compatibility')?.value;
-  if (typeof compatibility !== 'string') return unavailable();
-  return { version: 1 as const, engine: 'opencode-v2' as const, nativeSessionId, compatibility };
-}
-
-function embeddedCheckpoint(value: unknown) {
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    nodeUtilTypes.isProxy(value)
-  )
-    return unavailable();
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) return unavailable();
-  const fields = Object.getOwnPropertyDescriptors(value);
-  if (!Object.hasOwn(fields, 'kind')) return { checkpoint: nativeCheckpoint(value) };
-  const keys = ['kind', 'version', 'checkpoint', 'nativeFileKeyWitness'];
-  const nativeFileKeyWitness: unknown = fields.nativeFileKeyWitness?.value;
-  if (
-    Reflect.ownKeys(value).length !== keys.length ||
-    keys.some((key) => !fields[key]?.enumerable || !Object.hasOwn(fields[key], 'value')) ||
-    fields.kind?.value !== 'opencode-v2-file-checkpoint' ||
-    fields.version?.value !== 1 ||
-    typeof nativeFileKeyWitness !== 'string'
-  )
-    return unavailable();
-  return { checkpoint: nativeCheckpoint(fields.checkpoint?.value), nativeFileKeyWitness };
-}
-
-/** Same synchronous original evidence for live and already-sealed closing capture. */
-export function captureOpenCodeV2EmbeddedCheckpoint(options: {
-  result: CheckpointResult;
-  source?: DeferredOpenCodeV2FileKey;
-  proof?: AcceptedOpenCodeV2FileKey;
-  nativeSessionId?: string;
-  scopeDigest?: string;
-}): CheckpointResult {
-  const { result, source, proof } = options;
-  if (!result.ok || !source) return result;
-  try {
-    if (
-      !proof ||
-      !AcceptedOpenCodeV2FileKey.matches(proof, source) ||
-      proof.scopeDigest !== options.scopeDigest
-    )
-      return { ok: false, code: 'unavailable' };
-    const checkpoint = nativeCheckpoint(result.value);
-    if (checkpoint.nativeSessionId !== options.nativeSessionId)
-      return { ok: false, code: 'unavailable' };
-    if (proof.originalPolicy().kind === 'legacy') return result;
-    return {
-      ...result,
-      value: {
-        kind: 'opencode-v2-file-checkpoint',
-        version: 1,
-        checkpoint,
-        nativeFileKeyWitness: proof.encoded,
-      },
-    };
-  } catch {
-    return { ok: false, code: 'unavailable' };
-  }
-}
-
-/** Retains this one authorized original; every delegate read returns through Runtime again. */
-export async function prepareOpenCodeV2EmbeddedCheckpoint(options: {
-  request: MemberProviderContext['request'];
-  readCheckpoint: MemberProviderContext['readCheckpoint'];
-  source?: DeferredOpenCodeV2FileKey;
-  assertCurrent(): void;
-}) {
-  const originalRequest = options.request,
-    request = structuredClone(originalRequest),
-    reference = request.checkpointRef;
-  if (!reference) return unavailable();
-  const { readCheckpoint, source, assertCurrent } = options;
-  let proof: AcceptedOpenCodeV2FileKey | undefined;
-  const readOriginal = async (ref: string, input: MemberProviderContext['request']) => {
-    assertCurrent();
-    if (ref !== reference || !isDeepStrictEqual(input, request) || (proof && !proof.filesCurrent()))
-      return unavailable();
-    const value = await readCheckpoint(ref, input);
-    assertCurrent();
-    if (!isDeepStrictEqual(input, request) || (proof && !proof.filesCurrent()))
-      return unavailable();
-    return value;
-  };
-  const original = await readOriginal(reference, originalRequest);
-  const parsed = embeddedCheckpoint(original);
-  // Runtime returns detached JSON; capture every original field before crypto suspends.
-  const snapshot = structuredClone(original);
-  if (parsed.nativeFileKeyWitness !== undefined) {
-    if (!source) return unavailable();
-    proof = await AcceptedOpenCodeV2FileKey.retained(
-      source,
-      parsed.nativeFileKeyWitness,
-      assertCurrent
-    );
-    assertCurrent();
-    if (
-      proof.originalPolicy().kind !== 'protected' ||
-      !AcceptedOpenCodeV2FileKey.matches(proof, source)
-    )
-      return unavailable();
-  }
-  const read: MemberProviderContext['readCheckpoint'] = async (ref, input) => {
-    const value = await readOriginal(ref, input);
-    embeddedCheckpoint(value);
-    if (!isDeepStrictEqual(value, snapshot)) return unavailable();
-    return { ...parsed.checkpoint };
-  };
-  await read(reference, originalRequest);
-  const fileKeyOriginal: FileKeyOriginal | undefined =
-    proof ?? (source ? Object.freeze({ kind: 'legacy-checkpoint' as const }) : undefined);
-  return {
-    nativeSessionId: parsed.checkpoint.nativeSessionId,
-    readCheckpoint: read,
-    ...(fileKeyOriginal ? { fileKeyOriginal } : {}),
-  };
-}
-
 /**
  * Native composition for one Runtime-owned child. Runtime retains admission,
  * command receipts and checkpoint ownership; this adapter has no durable ledger.
@@ -187,11 +63,10 @@ export function createOpenCodeV2EmbeddedMemberProvider(
   const profile = selected,
     embedded = selected.embedded;
   const capturedRequest = runtimeDigest(context.request),
-    capturedProfile = runtimeDigest(context.profile);
+    capturedProfile = selected;
   const capturedEndpoint = runtimeDigest(context.endpoint.binding),
     instructions = context.instructions;
-  const originalReadCheckpoint = context.readCheckpoint,
-    readinessFileKey = context.readinessFileKey,
+  const readinessFileKey = context.readinessFileKey,
     assertReadinessCredential = context.assertReadinessCredential;
   const abort = new AbortController();
   let sealed = false,
@@ -213,28 +88,33 @@ export function createOpenCodeV2EmbeddedMemberProvider(
     !abort.signal.aborted &&
     context.isCurrent() &&
     runtimeDigest(context.request) === capturedRequest &&
-    runtimeDigest(context.profile) === capturedProfile &&
+    managementValuesEqual(context.profile, capturedProfile) &&
     runtimeDigest(context.endpoint.binding) === capturedEndpoint &&
     context.instructions === instructions &&
     !hasUntrustedOpenCodeBinaryOverride(process.env) &&
     capturedMcpSourceCurrent(profile);
-  const configuration = captureOpenCodeV2Configuration(
-    profile,
-    { providerId: profile.nativeOptions.providerId, modelId: profile.model },
-    contextCurrent
-  );
+  const preparedAccount = context.preparedOpenCodeAccount;
+  if (!(preparedAccount instanceof PreparedOpenCodeAccount)) return unavailable();
+  preparedAccount.assertSelection({ providerId: profile.nativeOptions.providerId, modelId: profile.model });
+  const configuration = preparedAccount.configuration ?? unavailable();
+  const preparedCheckpoint = context.preparedOpenCodeCheckpoint;
+  if (context.request.checkpointRef) {
+    if (!PreparedOpenCodeV2EmbeddedCheckpoint.is(preparedCheckpoint)) return unavailable();
+    preparedCheckpoint.assertMatches(context.request, preparedAccount);
+  } else if (preparedCheckpoint !== undefined) return unavailable();
   const { config, selection, requiredToolNames, requiredServerNames } = openCodeV2EmbeddedConfig(
     context,
     configuration.configuration
   );
+  const selectedFile = preparedCheckpoint?.selectedFile ?? configuration.selectedFile;
   const credential = captureOpenCodeV2SessionCredential(
     profile,
     profile.nativeOptions.providerId,
     configuration.isCurrent,
+    preparedAccount.credential,
     configuration.key,
-    configuration.selectedFile
+    selectedFile
   );
-  const selectedFile = configuration.selectedFile;
   if (
     (readinessFileKey &&
       (!selectedFile || !AcceptedOpenCodeV2FileKey.matches(readinessFileKey, selectedFile))) ||
@@ -242,7 +122,11 @@ export function createOpenCodeV2EmbeddedMemberProvider(
   )
     return unavailable();
   let fileKeyOriginal: FileKeyOriginal | undefined = readinessFileKey;
-  const current = credential.isCurrent;
+  const current = () => {
+    if (!contextCurrent()) return false;
+    try { preparedAccount.assertIdentity(); return credential.isCurrent(); }
+    catch { return false; }
+  };
   let nativeCredential: OpenCodeV2OwnedSessionSelection['credential'];
   const matchesSelection = (observed: Awaited<ReturnType<OwnedClient['readSession']>>) =>
     runtimeDigest({
@@ -667,6 +551,7 @@ export function createOpenCodeV2EmbeddedMemberProvider(
       result,
       ...(selectedFile ? { source: selectedFile } : {}),
       ...(proof ? { proof } : {}),
+      ...(preparedAccount.credential ? { credential: preparedAccount.credential } : {}),
       ...(nativeSessionId ? { nativeSessionId } : {}),
       ...(nativeCredential ? { scopeDigest: nativeCredential.scopeDigest } : {}),
     });
@@ -704,19 +589,14 @@ export function createOpenCodeV2EmbeddedMemberProvider(
         opened = true;
         try {
           assertCurrent();
-          const restored = request.checkpointRef
-            ? await prepareOpenCodeV2EmbeddedCheckpoint({
-                request,
-                ...(selectedFile ? { source: selectedFile } : {}),
-                readCheckpoint: (reference, input) =>
-                  Reflect.apply(originalReadCheckpoint, context, [reference, input]),
-                assertCurrent: () => {
-                  assertCurrent();
-                  if (runtimeDigest(request) !== capturedRequest || !context.canAllocate())
-                    unavailable();
-                },
-              })
-            : undefined;
+          const restored = preparedCheckpoint;
+          if (Boolean(request.checkpointRef) !== Boolean(restored)) return unavailable();
+          if (restored) {
+            restored.assertMatches(request, preparedAccount);
+            await restored.readCheckpoint(request.checkpointRef!, request);
+            assertCurrent();
+            if (runtimeDigest(request) !== capturedRequest || !context.canAllocate()) unavailable();
+          }
           if (restored) fileKeyOriginal = restored.fileKeyOriginal;
           nativeSessionId = restored
             ? restored.nativeSessionId

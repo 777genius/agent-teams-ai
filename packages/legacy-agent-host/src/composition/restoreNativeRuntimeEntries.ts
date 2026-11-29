@@ -6,6 +6,8 @@ import { compileNativeMemberRuntimeCapture, nativeMemberRuntimeCaptureSchema } f
 import { nativeMemberHostedTeam } from './createRuntimeNativeMemberCreation.js';
 import { createMemberEntry } from './createMemberEntry.js';
 import { validateCapturedRuntimeMcpRecipe } from './capturedRuntimeMcpRecipes.js';
+import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
@@ -17,11 +19,28 @@ export function restoreNativeRuntimeEntries(options: {
   entries: MemberEntry[];
   registry: Map<string, MemberEntry>;
   restoring?: boolean;
+  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
 }): void {
   const { profile, team } = options;
   for (const { addition, receipt, selection } of retainedNativeAdditions(profile, team)) {
     // Even a pre-configuration interruption is reconstructed as expected metadata only.
-    const compiled = compileNativeMemberRuntimeCapture(profile, team, addition.capture, options.restoring);
+    const capture = nativeMemberRuntimeCaptureSchema.parse(addition.capture);
+    const templates = capture.templateIdentity ? options.captureTemplates?.() :
+      RetainedRuntimeRecipeOriginal.capture({
+        teamId: team.definition.binding.teamId, memberIds: [capture.member.memberId],
+        original: capture,
+        readOriginal: () => {
+          const retained = retainedNativeAdditions(profile, team).find(row =>
+            row.addition.commandId === addition.commandId);
+          if (!retained) throw new TeamLaunchError('hold', 'native-member-receipt');
+          return nativeMemberRuntimeCaptureSchema.parse(retained.addition.capture);
+        },
+        assertCurrent: () => {
+          if (capture.launchId !== (team.launchId ?? team.definition.scope.runId))
+            throw new TeamLaunchError('hold', 'native-member-binding');
+        },
+      });
+    const compiled = compileNativeMemberRuntimeCapture(profile, team, capture, options.restoring, templates);
     if (
       compiled.capture.launchId !== (team.launchId ?? team.definition.scope.runId) ||
       compiled.capture.member.memberId !== addition.member.memberId ||
