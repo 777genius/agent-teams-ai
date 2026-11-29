@@ -1,9 +1,8 @@
+import { isGroupSendRefusalCode } from '@agent-teams/legacy-agent-host/group-chats/contracts';
 import {
   readGroupCommand,
   readGroupReaction,
 } from '@agent-teams/legacy-agent-host/group-chats/public-values';
-
-import { isGroupSendRefusalCode } from '@agent-teams/legacy-agent-host/group-chats/contracts';
 
 import { readHostGroupCatalog } from '../core/application/readHostGroupCatalog';
 

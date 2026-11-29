@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { runInNewContext } from 'node:vm';
+
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { desktopJsLiteral } from '../../../../scripts/legacy-agent-host/desktop-ui-controls';
 
 import { OpenCodeProviderCompatibilityScope } from '../../../../src/features/runtime-provider-management/renderer/ui/OpenCodeProviderCompatibilityStatus';
 import { ProviderSetupFormPanel, RuntimeProviderManagementPanelView } from '../../../../src/features/runtime-provider-management/renderer/ui/RuntimeProviderManagementPanelView';
@@ -1638,6 +1644,97 @@ describe('RuntimeProviderManagementPanelView', () => {
       host.querySelector('[data-testid="configured-opencode-model-row-llama.cpp/qwen-test:0.5b"]')
     ).toBeNull();
   });
+
+  it.each([false, true])(
+    'observes the original mixed Desktop default row with friendly model names: %s',
+    async (friendlyNames) => {
+      const source = readFileSync(
+        new URL('../../../../scripts/legacy-agent-host/desktop-mixed-provider-settings.ts', import.meta.url),
+        'utf8'
+      );
+      const begin = '  const defaultId = ';
+      const end = '\n  const choose = ';
+      expect(source.split(begin)).toHaveLength(2);
+      expect(source.split(end)).toHaveLength(2);
+      const actual = stripTypeScriptTypes(source.slice(source.indexOf(begin), source.indexOf(end)));
+      const defaultId = runInNewContext(`(() => { ${actual} return defaultId; })()`, {
+        desktopJsLiteral,
+      }) as (
+        ui: { waitRead(expression: string, label: string): boolean },
+        type: 'base' | 'project',
+        model: string
+      ) => boolean;
+      const host = document.createElement('div');
+      host.setAttribute('role', 'dialog');
+      document.body.appendChild(host);
+      const root = trackRenderRoot(createRoot(host));
+      const actions = createActions();
+      const base = 'local/TEST-model';
+      const project = 'local/TEST-project-model';
+      const configuredModels = [base, project].map((modelId, index) => ({
+        providerId: 'local',
+        modelId,
+        displayName: friendlyNames ? `Friendly model ${index}` : modelId,
+        sourceLabel: 'Local',
+        free: false,
+        default: index === 0,
+        availability: 'available' as const,
+        accessKind: 'configured_authless' as const,
+        proofState: 'verified' as const,
+        requiresExecutionProof: false,
+        accessReason: null,
+      }));
+      await act(async () => {
+        root.render(
+          React.createElement(RuntimeProviderManagementPanelView, {
+            state: createState({
+              view: {
+                ...createState().view!,
+                configuredModels,
+                projectPath: '/workspace/project-a',
+                projectDefaultModel: project,
+                defaultModel: project,
+                allProjectsDefaultModel: base,
+                defaultModelSource: 'project',
+              },
+            }),
+            actions,
+            disabled: false,
+            projectPath: '/workspace/project-a',
+            bundledRuntimeVersion: '0.0.75',
+          })
+        );
+        await Promise.resolve();
+      });
+      await selectOpenCodeTab(host, 'Models');
+      const observe = (type: 'base' | 'project', model: string) => defaultId({
+        waitRead(expression, label) {
+          expect(label).toBe(`original ${type} default model`);
+          return Boolean(runInNewContext(expression, { document }));
+        },
+      }, type, model);
+      for (const type of ['base', 'project'] as const) {
+        const secondary = host.querySelector(`[data-testid="opencode-default-${type}-model-id"]`);
+        expect(secondary !== null).toBe(friendlyNames);
+      }
+      expect(observe('base', base)).toBe(true);
+      expect(observe('project', project)).toBe(true);
+      expect(observe('base', project)).toBe(false);
+      expect(observe('project', base)).toBe(false);
+      expect(observe('base', 'local/TEST-absent')).toBe(false);
+      if (friendlyNames) {
+        const secondary = host.querySelector('[data-testid="opencode-default-base-model-id"]')!;
+        secondary.textContent = project;
+        secondary.previousElementSibling!.textContent = base;
+        expect(observe('base', base)).toBe(false);
+      }
+      host.removeAttribute('role');
+      expect(observe('base', base)).toBe(false);
+      expect(observe('project', project)).toBe(false);
+      expect(actions.setDefaultModel).not.toHaveBeenCalled();
+      expect(actions.clearProjectDefault).not.toHaveBeenCalled();
+    }
+  );
 
   it('distinguishes unavailable stored defaults from pending execution proof', async () => {
     const host = document.createElement('div');
