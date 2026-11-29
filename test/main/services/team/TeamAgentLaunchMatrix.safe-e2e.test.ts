@@ -2158,8 +2158,8 @@ describe(
         } finally {
           await svc.stopTeam(teamName);
           await waitForLaunchStateQueueIdle(svc, teamName);
-          if (boundary === 'rollback') {
-            // Rollback failure diagnostics are written asynchronously. Confirm the final
+          if (boundary !== 'preflight') {
+            // Post-stop restart/rollback failure diagnostics are written asynchronously. Confirm the final
             // atomic pointer before afterEach removes the isolated team directory.
             await vi.waitFor(async () => {
               const latest = JSON.parse(
