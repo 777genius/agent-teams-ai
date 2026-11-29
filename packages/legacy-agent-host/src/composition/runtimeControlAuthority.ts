@@ -1,3 +1,4 @@
+import { readRuntimeAllocationOriginal } from '../runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { captureTeamAccountRead } from './captureTeamAccountRead.js';
@@ -94,14 +95,17 @@ export function bindDefaultFreshAllocationAuthority(assertion: () => void, entry
 export function readDefaultFreshAllocationContinuation(
   assertion: () => void, entry: MemberEntry
 ): CapturedProviderCurrent | undefined {
-  const fresh = freshAllocations.get(assertion);
+  const delegated = readRuntimeAllocationOriginal(assertion), original = delegated ?? assertion;
+  const fresh = freshAllocations.get(original);
   if (!fresh) return undefined;
+  const allocate: (mode?: unknown) => void = assertion;
   return (owner, binding) => {
     const captured = fresh.captured;
-    if (freshAllocations.get(assertion) !== fresh || defaultAllocations.get(fresh.original) !== captured ||
+    if (readRuntimeAllocationOriginal(assertion) !== delegated || freshAllocations.get(original) !== fresh ||
+      defaultAllocations.get(fresh.original) !== captured ||
       owner !== captured.owner || runtimeDigest(binding) !== captured.binding || excludedFreshSelection(entry))
       throw new RuntimeOwnerError('forbidden');
     assertDefaultIdentity(captured, entry);
-    fresh.assertion(captured.token);
+    allocate(captured.token);
   };
 }

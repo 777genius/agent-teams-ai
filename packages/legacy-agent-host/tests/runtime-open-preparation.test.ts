@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
+import { readRuntimeAllocationOriginal } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import type { RuntimeBinding, RuntimeOpenPreparationContext, RuntimeOwnerOptions,
   RuntimePreparedOpen, RuntimeSessionRecord, RuntimeStore } from '../dist/runtime/contracts.js';
@@ -246,6 +247,7 @@ test('observed admission loss remains sticky even when authorization later retur
 
 test('restore captures full opaque data before preparation and retains the opening-only reader after claim', { timeout: 10000 }, async t => {
   const f = fixture(t), request = await retained(f);
+  f.holdOpen();
   const original = f.files.readCheckpointPayload(request.reference);
   const pending = f.track(f.owner.restoreSession(request));
   const context = await f.entered(); assert.ok(context.checkpoint);
@@ -256,6 +258,10 @@ test('restore captures full opaque data before preparation and retains the openi
   assert.deepEqual(f.targetWrites(2), []);
   await assert.rejects(f.owner.readCheckpoint(request.reference, { ...request.config, checkpointRef: request.reference }), held);
   f.release();
+  const allocation = await f.openEntered();
+  assert.equal(readRuntimeAllocationOriginal(allocation), undefined,
+    'a restore without an original callback cannot invent allocation provenance');
+  f.releaseOpen();
   assert.equal((await pending).phase, 'allocated');
   assert.deepEqual(f.opaque().postclaimOpaque, original.opaque);
   assert.equal(f.count().opens, 2);
@@ -303,6 +309,43 @@ test('undefined preparation preserves synchronous opening admission for existing
   assert.equal((await opened).phase, 'allocated');
 });
 
+test('a sole Runtime allocation retains exact callback provenance through its sticky waiter', { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm(); f.holdOpen();
+  const calls: unknown[][] = [];
+  let current = true;
+  const original = (...args: unknown[]) => {
+    calls.push(args);
+    if (!current) throw new RuntimeOwnerError('forbidden');
+  };
+  const pending = f.track(f.owner.openSession({ binding: binding(), config: config() }, original));
+  const rejected = assert.rejects(pending, held);
+  await f.entered(); f.release();
+  const allocation = await f.openEntered();
+  assert.equal(readRuntimeAllocationOriginal(allocation), original);
+  assert.equal(readRuntimeAllocationOriginal(original), undefined);
+  assert.equal(readRuntimeAllocationOriginal(() => allocation()), undefined);
+  assert.equal(readRuntimeAllocationOriginal(allocation.bind(undefined)), undefined);
+  assert.equal(readRuntimeAllocationOriginal(Object.assign(() => {}, { original })), undefined,
+    'public callback properties cannot mint Runtime provenance');
+  assert.ok(calls.length > 0);
+  assert.ok(calls.every(args => args.length === 0), 'ordinary preparation/allocation checks keep zero arguments');
+  const before = calls.length;
+  allocation();
+  assert.deepEqual(calls.slice(before), [[]]);
+  const token = Object.freeze({});
+  Reflect.apply(allocation, undefined, [token]);
+  assert.deepEqual(calls.at(-1), [token], 'the opaque mode reaches the exact original through the aggregate');
+  current = false;
+  assert.throws(() => Reflect.apply(allocation, undefined, [token]), held);
+  current = true;
+  const afterLoss = calls.length;
+  assert.throws(allocation, held);
+  assert.throws(() => Reflect.apply(allocation, undefined, [token]), held);
+  assert.equal(calls.length, afterLoss, 'neither invocation mode can bypass the observed waiter loss');
+  f.releaseOpen(); await rejected;
+  assert.deepEqual(f.count(), { prepares: 1, opens: 0 });
+});
+
 test('a shared caller observed lost after claim cannot revive while the other original caller survives', { timeout: 10000 }, async t => {
   const f = fixture(t); f.arm(); f.holdOpen(); let aCurrent = true;
   const a = f.track(f.owner.openSession({ binding: binding(), config: config() }, () => {
@@ -313,6 +356,8 @@ test('a shared caller observed lost after claim cannot revive while the other or
   const b = f.track(f.owner.openSession({ binding: binding(), config: config() }, () => {}));
   f.release();
   const allocation = await f.openEntered();
+  assert.equal(readRuntimeAllocationOriginal(allocation), undefined,
+    'multiple original waiters retain their independent aggregate without a single-caller alias');
   assert.equal(f.owner.readCapturedSession(binding()).record?.phase, 'opening');
   aCurrent = false; allocation(); aCurrent = true;
   f.releaseOpen();

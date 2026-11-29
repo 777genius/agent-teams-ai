@@ -69,7 +69,7 @@ for (const changed of ['modelId', 'providerId'] as const) {
         assert.deepEqual(nativeInputs, [{ providerId: original.providerId,
           modelId: original.providerId + '/' + original.modelId }],
         'the controlled native boundary receives the same captured pair, never the later caller mutation');
-        assert.deepEqual(new FileManagementCommandStore(storage).list(), [],
+        assert.deepEqual([...new FileManagementCommandStore(storage).list()], [],
           'this private preparation test allocates no durable model receipt');
       } finally { assert.equal(await probe.close(), true); }
     });

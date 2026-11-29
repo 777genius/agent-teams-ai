@@ -74,7 +74,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const common = { teamId: 'TEST-template', memberId: 'TEST-template', principalId: 'TEST-template',
     sessionId: 'TEST-template', generation: 0, configRevision: 'TEST-template', accountBinding: 'TEST-account',
     model: 'TEST-first', cwd, executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
-    environment: { HOME: home, CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
+    environment: { HOME: home, PATH: root, CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
       XDG_DATA_HOME: config, XDG_CACHE_HOME: config, TEST_PRIVATE_KEY: 'TEST-original-private-key' },
     limits: { queuedInputs: 8, inputBytes: 4096, outputBytes: 8192, outputEvents: 128,
       pendingInteractions: 8, timeoutMs: 1000 },
@@ -82,7 +82,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const template = runtimeMemberProfileSchema.parse(provider === 'claude'
     ? { ...common, provider, nativeTools: [], autoAllowedTools: [] }
     : { ...common, provider, nativeGeneration: 'v2', protocolRevision: '2.1.4',
-        endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
+        endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'test-provider', agent: 'build' },
         embedded: { version: '2.1.4', directory: root, manifestSha256: 'b'.repeat(64),
           platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
           arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' } });
@@ -94,12 +94,12 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const input: CreateTeamLaunchPreparationInput = createTeamLaunchPreparationInputSchema.parse({ preparationId: 'TEST-preparation', draft: {
     contextId: 'TEST-context', teamName: 'TEST-created',
     savedSettings: { cwd, providerId: provider === 'claude' ? 'anthropic' : 'opencode',
-      model: provider === 'claude' ? 'TEST-first' : 'TEST-provider/TEST-first', prompt: 'TEST prompt' },
+      model: provider === 'claude' ? 'TEST-first' : 'test-provider/TEST-first', prompt: 'TEST prompt' },
     members: [{ name: 'worker', memberSettings: { role: 'TEST worker' } }],
   } });
   const configPath = join(cwd, 'opencode.json');
   if (provider === 'opencode') writeFileSync(configPath, JSON.stringify({ provider: {
-    'TEST-provider': { npm: '@ai-sdk/openai-compatible',
+    'test-provider': { npm: '@ai-sdk/openai-compatible',
       options: { baseURL: 'https://example.test/v1', apiKey: 'TEST-local-key' } },
   } }), { mode: 0o600 });
   let current = true, headerReads = 0, nativeRuns = 0, nativeCloses = 0, writes = 0;
@@ -198,7 +198,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
     try { await probes.close(); await parent.close(); }
     finally { rmSync(root, { recursive: true, force: true }); }
   });
-  return { root, profile, input, template, header, headerStore, captureHeader, captureTemplates, coordinator, parent,
+  return { root, profile, input, template, header, headerStore, captureHeader, captureTemplates, assertCurrent, coordinator, parent,
     async prepareTemplates() { templates = await prepareRuntimeTemplateFixture(profile, captureHeader, assertCurrent); },
     initialize: (action: (() => Promise<void>) | undefined) => { initializeSources = action; },
     management, store, probes, profiles, rows, settle, admit, select,
@@ -213,7 +213,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
         workspaces: [{ path: cwd, project: { selectedPath: configPath, invalid: false,
           sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']
             .map(name => readinessReference(join(cwd, name), cwd)),
-          providers: [{ providerId: 'TEST-provider', baseUrl: 'https://example.test/v1',
+          providers: [{ providerId: 'test-provider', baseUrl: 'https://example.test/v1',
             preset: 'custom', hasConfiguredApiKey: true }] },
           global: { notConsulted: 'project-precedence' } }],
         approval: { notConsulted: 'no-private-target' } } };
@@ -353,6 +353,7 @@ test('pending Create cancellation refuses a changed draft and settles the same o
 
 test('the first Create cutoff survives identical retries with a shorter remaining budget', options, async t => {
   const f = await fixture(t, 'opencode'), admittedAt = Date.now();
+  delete f.input.draft.members[0]!.memberSettings.role;
   let now = admittedAt;
   t.mock.method(Date, 'now', () => now);
   const entered = Promise.withResolvers<void>();
@@ -439,8 +440,12 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
   if (f.template.provider !== 'opencode') assert.fail('TEST legacy fixture requires OpenCode');
   // Preserve deliberately noncanonical insertion order from an actual historical raw profile.
   const { environment, ...rest } = f.template;
-  const recipe = { environment, ...rest };
-  f.profile.runtime!.providerTemplates = [recipe];
+  f.profile.runtime!.providerTemplates = [{ environment, ...rest }];
+  const captured = await captureCreateTeamDraft(f.profile, f.input, f.header, f.assertCurrent,
+    true, undefined, undefined, f.captureTemplates());
+  const selected = captured.selections.find(row => row.memberName === 'team-lead');
+  assert.ok(selected);
+  const recipe = selected.recipe;
   const mechanism = teamModelProbeMechanism(recipe);
   const hashInput = mechanism.timeoutMs > 30000
     ? { profile: recipe, startupPolicy: 'opencode-v2-probe-budget-v1' } : recipe;
@@ -455,12 +460,15 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
     selectionDigest: managementDigest({ profile, directories: coordinates.directories }),
   };
   const commandId = effectId('creation-probe', digest(f.profile.owner), f.input.preparationId, 'team-lead');
-  const context = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
-    preparationId: f.input.preparationId, draft: f.input.draft, memberName: 'team-lead' });
   const draftDigest = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
     draft: f.input.draft, templates: f.profile.runtime!.providerTemplates });
+  const selection = { ...selected.selection, profile };
+  const context = digest({ draftDigest, preparationId: f.input.preparationId, selection });
   const request: ModelProbeInput = { commandId, profileId: key, configRevision: key,
-    providerId: 'TEST-provider', modelId: 'TEST-first', context };
+    providerId: selection.providerId, modelId: selection.model, context,
+    ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+    ...(selection.context === undefined ? {} : { modelContext: selection.context }),
+  };
   f.admit(profile);
   f.seedLegacyTarget(target);
   try {
@@ -486,6 +494,7 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
 
 test('exact historical Create proof remains readable and replayable without a fingerprint Header', options, async t => {
   const f = await fixture(t, 'opencode');
+  delete f.input.draft.members[0]!.memberSettings.role;
   const { original, draftDigest } = await seedLegacy(f);
   const before = JSON.stringify(f.rows()), reads = f.counts().headerReads, writes = f.counts().writes;
   f.initialize(async () => { assert.fail('TEST retained original must not initialize fresh templates'); });
@@ -510,7 +519,7 @@ test('exact historical Create proof remains readable and replayable without a fi
 
 test('a partially completed legacy Create continues with a strong next group and the same retained source locator', options, async t => {
   const f = await fixture(t, 'opencode');
-  f.input.draft.members[0]!.memberSettings.model = 'TEST-provider/TEST-second';
+  f.input.draft.members[0]!.memberSettings.model = 'test-provider/TEST-second';
   const { original, draftDigest } = await seedLegacy(f);
   const oldBytes = JSON.stringify(original);
   const next = await f.coordinator.prepare('start', f.input);

@@ -32,7 +32,12 @@ interface OpenPlan {
   original?: RuntimeOpenOriginal;
 }
 type Operation = (readOnly: boolean, assertOriginal?: (tx: RuntimeTransaction) => void) => OpenPlan;
-interface Waiter { lost: boolean; assertCurrent(): void; assertAllocation(): void }
+interface Waiter {
+  readonly original: (() => void) | undefined;
+  lost: boolean;
+  assertCurrent(): void;
+  assertAllocation(mode?: unknown): void;
+}
 interface Pending {
   readonly binding: RuntimeBinding;
   readonly config: OpenConfig;
@@ -43,6 +48,12 @@ interface Pending {
   claimed: boolean;
   lost: boolean;
   assertCurrent(): void;
+}
+
+// Function provenance only; the aggregate and its sticky waiter still perform every authority check.
+const allocationOriginals = new WeakMap<() => void, () => void>();
+export function readRuntimeAllocationOriginal(assertion: () => void): (() => void) | undefined {
+  return allocationOriginals.get(assertion);
 }
 
 /** Preparation owns no native or durable opening claim. Stop retires it without joining crypto. */
@@ -105,9 +116,13 @@ export class RuntimeOpenPreparation {
       const plan = operation(false, () => assertAuthority?.());
       return plan.allocate ? this.owner.allocate(binding, config, assertAuthority) : Promise.resolve(plan.record);
     }
-    const waiter: Waiter = { lost: false, assertAllocation: () => {
+    const originalAllocation: ((mode?: unknown) => void) | undefined = assertAuthority;
+    const waiter: Waiter = { original: assertAuthority, lost: false, assertAllocation: mode => {
       if (waiter.lost) throw new RuntimeOwnerError('hold');
-      try { assertAuthority?.(); } catch (error) { waiter.lost = true; throw error; }
+      try {
+        if (mode === undefined) assertAuthority?.();
+        else originalAllocation?.(mode);
+      } catch (error) { waiter.lost = true; throw error; }
     }, assertCurrent: () => {
       if (waiter.lost) throw new RuntimeOwnerError('hold');
       try { assertAuthority?.(); } catch (error) { waiter.lost = true; throw error; }
@@ -201,13 +216,21 @@ export class RuntimeOpenPreparation {
       pending.original = { record: null, siblings: [],
         ...(pending.original.checkpoint ? { checkpoint: pending.original.checkpoint } : {}) };
       this.pending.delete(runtimeDigest(pending.binding));
-      const authority = () => {
+      const authority = (mode?: unknown) => {
         let current = false;
         for (const waiter of pending.waiters) {
-          try { waiter.assertAllocation(); current = true; } catch { /* Original lost. */ }
+          try {
+            if (mode === undefined || pending.waiters.size !== 1) waiter.assertAllocation();
+            else waiter.assertAllocation(mode);
+            current = true;
+          } catch { /* Original lost. */ }
         }
         if (!current) throw new RuntimeOwnerError('hold');
       };
+      if (plan.allocate && pending.waiters.size === 1) {
+        const [waiter] = pending.waiters;
+        if (waiter?.original) allocationOriginals.set(authority, waiter.original);
+      }
       pending.completion.resolve(plan.allocate
         ? this.owner.allocate(pending.binding, pending.config, authority, prepared) : plan.record);
     } catch (error) { this.fail(pending, error); }

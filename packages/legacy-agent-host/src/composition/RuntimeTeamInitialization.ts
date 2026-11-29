@@ -60,6 +60,7 @@ export class RuntimeTeamInitialization {
     this.assertOriginal();
     if (this.prepared) return;
     const { captures, entries, teams } = this.options, profile = this.profile;
+    for (const team of teams.values()) team.definition = structuredClone(team.definition);
     captures.prepareRestore();
     for (const baseProfile of profile.runtime?.members ?? []) {
       const team = teams.get(baseProfile.teamId);

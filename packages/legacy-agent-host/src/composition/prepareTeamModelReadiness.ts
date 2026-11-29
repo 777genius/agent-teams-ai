@@ -8,9 +8,10 @@ import { createModelReadinessTiming } from '../diagnostics/modelReadinessTiming.
 import type { ModelReadinessAuthorityTiming } from '../diagnostics/modelReadinessTiming.js';
 import { replaceRosterPayloadSchema } from '../team/rosterSchema.js';
 import { teamModelProbeSelectionSchema } from './teamLaunchModelProbe.js';
-import { teamModelProbeEffort, teamModelProbeActionDigest } from './teamLaunchModelProbe.js';
-import { actualCaptureReadinessCommandId } from '../team-launch/launchReadiness.js';
+import { teamModelProbeEffort, teamModelProbeActionDigest, teamModelProbeMechanism } from './teamLaunchModelProbe.js';
+import { actualCaptureReadinessCommandId, modelReadinessMechanismDigest } from '../team-launch/launchReadiness.js';
 import { captureOpenCodeReadinessOrigin } from '../adapters/providers/OpenCodeReadinessOrigin.js';
+import { RetainedOpenCodeProbeOriginal } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { ModelReadinessPreparationRequired, nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
 import { managementDigest, managementValuesEqual } from '../management/identity.js';
@@ -28,7 +29,7 @@ import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import type { LaunchReadinessCaptureAdmission } from '../team-launch/launchReadiness.js';
 import type { CreateTeamLaunchPreparationInput } from '../team-registry/createLaunchContracts.js';
-import { captureOpenCodeProbeAccount, captureOpenCodeProbeAccountInspection } from './openCodeProbeAccount.js';
+import { captureOpenCodeProbeAccount, captureOpenCodeProbeAccountInspection, prepareRetainedOpenCodeProbeAccount } from './openCodeProbeAccount.js';
 import type { PreparedModelFileKey } from './openCodeProbeAccount.js';
 import type { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
 export { captureOpenCodeProbeAccount } from './openCodeProbeAccount.js';
@@ -569,18 +570,41 @@ export async function captureNativeRestartReadiness(options: {
   const reference = source.reference;
   if (entry.profile.provider !== 'opencode') held();
   const providerId = entry.profile.nativeOptions.providerId, model = entry.profile.model;
+  // Historical source facts survive only monotonic retirement by the admitted action.
+  let retired = source.consumer.disposition === 'retired';
+  const sameSource = (latest: ReturnType<typeof readSource>) => {
+    if (!latest || retired && latest.consumer.disposition !== 'retired' ||
+        latest.consumer.disposition !== source.consumer.disposition && latest.consumer.disposition !== 'retired' ||
+        !managementValuesEqual(source, {
+          ...latest, consumer: { ...latest.consumer, disposition: source.consumer.disposition },
+        })) return false;
+    if (latest.consumer.disposition === 'retired') retired = true;
+    return true;
+  };
   const current = () => options.isCurrent() && Date.now() < options.cutoff &&
     selected.configurationDigest === runtimeDigest(entry.profile) &&
     runtimeDigest(selected.binding) === runtimeDigest(entry.binding) &&
-    source.consumer.baseConfigurationDigest === runtimeDigest(entry.baseProfile) && managementValuesEqual(source, readSource() ?? null);
+    source.consumer.baseConfigurationDigest === runtimeDigest(entry.baseProfile) && sameSource(readSource());
   const readOriginal = () => management.probes.readRetainedProbe(reference.commandId, reference.context);
   const initial = readOriginal();
-  const preparedSource = await PreparedModelReadinessSource.prepare({
-    management, profile: entry.profile, original: initial,
-    assertCurrent: () => { if (!current()) held(); },
+  const mechanism = teamModelProbeMechanism(entry.profile);
+  if (mechanism.provider !== 'opencode') held();
+  const profile = { ...mechanism, profileId: initial.profileId, configRevision: initial.configRevision };
+  const provenance = RetainedOpenCodeProbeOriginal.captureHistorical(profile, initial, readOriginal, current);
+  const assertCurrent = () => provenance.assertCurrent();
+  const target = initial.selectionFingerprintKdf === undefined ? undefined
+    : await management.prepareProfileTarget(profile, assertCurrent);
+  assertCurrent();
+  if (target && !managementValuesEqual(target.fingerprintKdf, initial.selectionFingerprintKdf) ||
+      management.readinessTarget(profile, initial).selectionDigest !== initial.selectionDigest) held();
+  const mechanismDigest = target?.mechanismDigest ?? modelReadinessMechanismDigest(profile);
+  if (mechanismDigest !== reference.mechanismDigest ||
+      initial.readinessScope && initial.readinessScope.mechanismDigest !== mechanismDigest) held();
+  const prepared = await prepareRetainedOpenCodeProbeAccount({
+    profile, input: initial, original: initial, readOriginal, provenance,
+    ...(target ? { target } : {}), isCurrent: current, assertOperationOriginal: assertCurrent,
   });
-  const profile = preparedSource.profile, fileKey = preparedSource.fileKey;
-  if (preparedSource.mechanismDigest !== reference.mechanismDigest) held();
+  assertCurrent();
   const read = () => management.probes.readReadinessProvenance(reference, saved => {
     if (!current() || saved.providerId !== providerId ||
         !sameCapturedModel(profile, providerId, saved.modelId, model) ||
@@ -589,15 +613,15 @@ export async function captureNativeRestartReadiness(options: {
       ? captureOpenCodeReadinessOrigin(saved.localModelReadinessOrigin, profile, providerId, current)
       : undefined;
     const account = saved.readiness || saved.readinessScope?.accountDigest !== undefined || saved.nativeFileKeyWitness !== undefined
-      ? captureOpenCodeProbeAccount(profile, saved, current, saved, undefined, fileKey, preparedSource.account) : undefined;
+      ? captureOpenCodeProbeAccount(profile, saved, current, saved, undefined, prepared.fileKey, prepared.account) : undefined;
     if (saved.nativeFileKeyWitness !== undefined && !account) held();
     return { target: management.readinessTarget(profile, saved),
       originCurrent: current() && (policy?.isCurrent() ?? true) && (account?.isCurrent() ?? true),
       ...(account ? { accountDigest: account.digest } : {}) };
   });
   const original = read();
-  if (!managementValuesEqual(initial, original)) held();
-  return { reference, original, assertCurrent: () => { if (!managementValuesEqual(original, read())) held(); } };
+  if (!managementValuesEqual(initial, original) || !managementValuesEqual(source, readSource())) held();
+  return { reference, original, assertCurrent: () => provenance.assertCurrent(read) };
 }
 
 /** Exact original publication bridge; the old pre-CAS roster callback is deliberately not re-run. */

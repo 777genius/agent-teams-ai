@@ -22,6 +22,18 @@ export function memberInitialInstructions(
   return `You are ${name}, ${role} of team ${teamName}. Work in ${cwd}. Use the team MCP tools for shared tasks and messages. Native conversation completion does not complete a shared task. Supply stable commandId values for mutations.`;
 }
 
+type CapturedReadinessRead = (owner: HostedTeam['owner'],
+  input: Parameters<TeamLaunchOwner['readModelReadiness']>[0]) => ReturnType<TeamLaunchOwner['readModelReadiness']>;
+const capturedReadinessReads = new WeakMap<TeamLaunchOwner, CapturedReadinessRead>();
+
+/** Only the captured launch and owner can join this synchronous readiness read to the Team fence. */
+export function readCapturedTeamModelReadiness(launch: TeamLaunchOwner, owner: HostedTeam['owner'],
+  input: Parameters<TeamLaunchOwner['readModelReadiness']>[0]) {
+  const read = capturedReadinessReads.get(launch);
+  if (!read) throw new TeamLaunchError('hold', 'readiness-owner');
+  return read(owner, input);
+}
+
 /** Static descriptor roster only. Future dynamic UI membership is a separate explicit intent. */
 export function createCapturedTeamLaunch(options: {
   root: string;
@@ -42,7 +54,7 @@ export function createCapturedTeamLaunch(options: {
   runtime: RuntimeLaunchPort;
   onProgress(): void;
 }): TeamLaunchOwner {
-  const definition = options.team.definition;
+  const definition = options.team.definition, owner = options.team.owner;
   const members = definition.members.map((member) => {
     const configured = options.members.find((item) => item.memberId === member.memberId);
     const delivery = member.delivery;
@@ -74,8 +86,10 @@ export function createCapturedTeamLaunch(options: {
     };
   });
   const store = new TeamOwnerStore(options.root, definition.binding.teamName);
+  let readinessRead = false;
   const boundedStore = {
-    fenced: <T>(callback: () => T) => store.fenced(callback),
+    fenced: <T>(callback: () => T) => readinessRead
+      ? owner.withLaunchAuthority(options.principalId, 'read', callback) : store.fenced(callback),
     read: <T>(name: string): T | undefined => {
       try {
         const stat = lstatSync(join(store.directory, name));
@@ -110,7 +124,7 @@ export function createCapturedTeamLaunch(options: {
     selectedDefinition = structuredClone(original.definition);
   } else if (original?.nativeAdditions?.length)
     selectedDefinition = nativeAdditionDefinition(preparedDefinition, original);
-  return new TeamLaunchOwner({
+  const launch = new TeamLaunchOwner({
     definition: selectedDefinition,
     store: boundedStore,
     hostIncarnation: options.hostIncarnation,
@@ -125,4 +139,13 @@ export function createCapturedTeamLaunch(options: {
     runtime: options.runtime,
     onProgress: options.onProgress,
   });
+  capturedReadinessReads.set(launch, (selectedOwner, input) => {
+    if (selectedOwner !== owner || options.team.owner !== owner)
+      throw new TeamLaunchError('hold', 'readiness-owner');
+    const previous = readinessRead;
+    readinessRead = true;
+    try { return launch.readModelReadiness(input); }
+    finally { readinessRead = previous; }
+  });
+  return launch;
 }

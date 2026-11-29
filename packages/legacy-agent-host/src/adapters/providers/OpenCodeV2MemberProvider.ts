@@ -8,7 +8,7 @@ import { matchesOpenCodeV2InitialContextReadback } from './OpenCodeV2InitialCont
 import { runtimeDigest } from '../../runtime/identity.js';
 import { openCodeV2CapturedMcp } from './OpenCodeV2CapturedMcp.js';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
-import { finalizeOpenCodeV2ObserverAfterClose, guardOpenCodeV2ObserverCleanup } from './OpenCodeV2ObserverCleanup.js';
+import { finalizeOpenCodeV2ObserverAfterClose, guardOpenCodeV2ObserverCleanup, observeOpenCodeV2Stop } from './OpenCodeV2ObserverCleanup.js';
 import { initialContextDigest } from '../../team-launch/context.js';
 import type { NativeContextEvidence } from '../../team-launch/contracts.js';
 import { preflightOpenCodeV2EffectiveExternalDirectory } from '../../composition/openCodeV2StaticPreflight.js';
@@ -221,10 +221,10 @@ export function createOpenCodeV2MemberProvider(
     initialEvidence = undefined;
     // Fence admission before retiring the captured process. Its already
     // admitted finite response must drain before physical termination.
-    void finishOwned();
+    void finishOwned('authority');
     return false;
   };
-  const finishOwned = async (): Promise<boolean> => {
+  const finishOwned = observeOpenCodeV2Stop(async (): Promise<boolean> => {
     sealed = true;
     ready = false;
     initialEvidence = undefined;
@@ -248,7 +248,7 @@ export function createOpenCodeV2MemberProvider(
       })
       .finally(() => { checking = undefined; });
     return checking;
-  };
+  });
 
   // A successful probe callback is not yet an admitted Host lease: another
   // native re-attestation can still be in flight, and onProgress can re-enter
@@ -457,7 +457,7 @@ export function createOpenCodeV2MemberProvider(
                 // A previously live member must not leave the loosened native
                 // process running while Host reports an unready session.
                 // Only its captured owner may perform this physical stop.
-                if (wasEverReady) await finishOwned();
+                if (wasEverReady) await finishOwned('probe-refused');
               }
             } finally {
               pendingReattestations.delete(reattestation.promise);
@@ -501,7 +501,7 @@ export function createOpenCodeV2MemberProvider(
                   // A concurrent native re-attestation makes ready transiently false.
                   // Fence this operation, but never stop a healthy owned PID unless
                   // its actual Host authority has been revoked.
-                  if (!authorized && !await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                  if (!authorized && !await finishOwned('submit')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return { ok: false as const,
                   code: 'unavailable' as const, delivery: 'known-not-sent' as const };
                 }
@@ -510,7 +510,7 @@ export function createOpenCodeV2MemberProvider(
                 try {
                   reply = await source.submit(input);
                 } catch (error) {
-                  const stopped = await finishOwned();
+                  const stopped = await finishOwned('submit');
                   if (!stopped) throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
                   throw error;
                 }
@@ -518,7 +518,7 @@ export function createOpenCodeV2MemberProvider(
                 // Never expose a successful handoff from a revoked generation,
                 // and never claim known-not-sent or replay that uncertain POST.
                 if (!current()) {
-                  if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                  if (!await finishOwned('submit')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return { ok: false as const, code: 'unknown' as const };
                 }
                 // An ACK during re-attestation can represent an effect that
@@ -526,7 +526,7 @@ export function createOpenCodeV2MemberProvider(
                 // Quarantine this capture: UNKNOWN delivery must not silently
                 // become eligible for a later dispatch if readiness recovers.
                 if (reply.ok && (!admissionSettled() || readinessEpoch !== dispatchedEpoch)) {
-                  if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                  if (!await finishOwned('submit')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return { ok: false as const, code: 'unknown' as const };
                 }
                 if (!reply.ok && (reply.code === 'dependency-unavailable' ||
@@ -535,7 +535,7 @@ export function createOpenCodeV2MemberProvider(
                   // termination is a separate UNKNOWN fact. Surface that
                   // custody failure explicitly instead of falsifying the
                   // input result, and never repeat the physical stop signal.
-                  if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                  if (!await finishOwned('submit')) throw new Error('opencode.v2.owner-cleanup-unknown');
                 }
                 return reply;
               },
@@ -565,7 +565,7 @@ export function createOpenCodeV2MemberProvider(
                   } catch {
                     // A broken authority provider is not affirmative custody.
                     qualificationRevoked = true;
-                    void finishOwned();
+                    void finishOwned('observer-authority');
                   }
                 }, 250);
                 leaseWatch.unref();
@@ -617,7 +617,7 @@ export function createOpenCodeV2MemberProvider(
                     capturedOnProgress();
                   }
                 } catch (error) {
-                  if (!await finishOwned())
+                  if (!await finishOwned('observer-failed'))
                     throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
                   throw error;
                 } finally {
@@ -638,12 +638,12 @@ export function createOpenCodeV2MemberProvider(
                       await iterator.return?.();
                     }
                   } finally {
-                    if ((authorityLost || exhausted) && !await finishOwned())
+                    if ((authorityLost || exhausted) && !await finishOwned('observer-ended'))
                       throw new Error('opencode.v2.owner-cleanup-unknown');
                   }
                 }
                 })();
-                return guardOpenCodeV2ObserverCleanup(stream, closePrivate, finishOwned);
+                return guardOpenCodeV2ObserverCleanup(stream, closePrivate, () => finishOwned('observer-abandoned'));
               },
               respondToInteraction: async (reference, reply) => {
                 // V2 permission replies are native mutations. Never let a
@@ -653,7 +653,7 @@ export function createOpenCodeV2MemberProvider(
                   // A concurrent native re-attestation makes ready transiently false.
                   // Fence this operation, but never stop a healthy owned PID unless
                   // its actual Host authority has been revoked.
-                  if (!authorized && !await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                  if (!authorized && !await finishOwned('interaction')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return { ok: false as const, code: 'unavailable' as const };
                 }
                 const dispatchedEpoch = readinessEpoch;
@@ -661,20 +661,20 @@ export function createOpenCodeV2MemberProvider(
                   const result = await source.respondToInteraction(reference, reply);
                   // A late permission ACK cannot grant after Host authority loss.
                   if (!current()) {
-                    if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                    if (!await finishOwned('interaction')) throw new Error('opencode.v2.owner-cleanup-unknown');
                     return { ok: false as const, code: 'unknown' as const };
                   }
                   // A potentially applied permission during unproven
                   // re-attestation cannot be reopened for later dispatch.
                   if (result.ok && (!admissionSettled() || readinessEpoch !== dispatchedEpoch)) {
-                    if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                    if (!await finishOwned('interaction')) throw new Error('opencode.v2.owner-cleanup-unknown');
                     return { ok: false as const, code: 'unknown' as const };
                   }
                   if (!result.ok && (result.code === 'unknown' || result.code === 'unavailable'))
-                    if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                    if (!await finishOwned('interaction')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return result;
                 } catch (error) {
-                  if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
+                  if (!await finishOwned('interaction')) throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
                   throw error;
                 }
               },
@@ -684,7 +684,7 @@ export function createOpenCodeV2MemberProvider(
                   // A concurrent native re-attestation makes ready transiently false.
                   // Fence this operation, but never stop a healthy owned PID unless
                   // its actual Host authority has been revoked.
-                  if (!authorized && !await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                  if (!authorized && !await finishOwned('interrupt')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return { ok: false as const, code: 'unavailable' as const };
                 }
                 const dispatchedEpoch = readinessEpoch;
@@ -693,20 +693,20 @@ export function createOpenCodeV2MemberProvider(
                   // Interrupt may already have reached the native engine.
                   // A post-seal response is UNKNOWN, not safe to resend.
                   if (!current()) {
-                    if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                    if (!await finishOwned('interrupt')) throw new Error('opencode.v2.owner-cleanup-unknown');
                     return { ok: false as const, code: 'unknown' as const };
                   }
                   // An interrupt ACK during re-attestation can be applied
                   // without a current policy proof: quarantine this capture.
                   if (result.ok && (!admissionSettled() || readinessEpoch !== dispatchedEpoch)) {
-                    if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                    if (!await finishOwned('interrupt')) throw new Error('opencode.v2.owner-cleanup-unknown');
                     return { ok: false as const, code: 'unknown' as const };
                   }
                   if (!result.ok && (result.code === 'unknown' || result.code === 'unavailable'))
-                    if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                    if (!await finishOwned('interrupt')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return result;
                 } catch (error) {
-                  if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
+                  if (!await finishOwned('interrupt')) throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
                   throw error;
                 }
               },
@@ -716,7 +716,7 @@ export function createOpenCodeV2MemberProvider(
                   // A concurrent native re-attestation makes ready transiently false.
                   // Fence this operation, but never stop a healthy owned PID unless
                   // its actual Host authority has been revoked.
-                  if (!authorized && !await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                  if (!authorized && !await finishOwned('readiness-control')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   return { ok: false as const, code: 'unavailable' as const };
                 }
                 // Private D probes internally for each queued submit; that is the
@@ -729,18 +729,18 @@ export function createOpenCodeV2MemberProvider(
                   // generation can be revoked while the private check awaits.
                   // Recheck Host authority before exposing any successful ACK.
                   if (!current()) {
-                    if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                    if (!await finishOwned('readiness-control')) throw new Error('opencode.v2.owner-cleanup-unknown');
                     return { ok: false as const, code: 'unavailable' as const };
                   }
                   // A concurrent native re-attestation may have fenced this
                   // handle without revoking its captured process.
                   if (!admissionSettled()) return { ok: false as const, code: 'unavailable' as const };
                   if (!result.ok) {
-                    if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown');
+                    if (!await finishOwned('readiness-control')) throw new Error('opencode.v2.owner-cleanup-unknown');
                   }
                   return result;
                 } catch (error) {
-                  if (!await finishOwned()) throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
+                  if (!await finishOwned('readiness-control')) throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
                   throw error;
                 }
               },
@@ -750,7 +750,7 @@ export function createOpenCodeV2MemberProvider(
                 // Fence credentials before draining admitted native I/O. Aborting
                 // a live body first can make the strict SPI retain UNKNOWN custody.
                 const drained = closeAdmission();
-                const stopped = finishOwned();
+                const stopped = finishOwned('driver-close');
                 let privateCleanupConfirmed = false;
                 try {
                   await drained;
@@ -768,7 +768,7 @@ export function createOpenCodeV2MemberProvider(
             },
           };
         } catch (error) {
-          const stopped = await finishOwned();
+          const stopped = await finishOwned('factory-open');
           if (!stopped) throw new Error('opencode.v2.owner-cleanup-unknown', { cause: error });
           throw error;
         }
@@ -788,10 +788,10 @@ export function createOpenCodeV2MemberProvider(
       // Runtime may consume this once under its original closing/owned/idle fence.
       if (!sealed) captureClosingCheckpoint();
       closeAdmission();
-      void finishOwned();
+      void finishOwned('seal');
     },
     cleanup: async () => {
-      const drained = closeAdmission(), stopped = await finishOwned();
+      const drained = closeAdmission(), stopped = await finishOwned('cleanup');
       return (await drained) && stopped;
     },
   };
