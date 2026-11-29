@@ -216,7 +216,8 @@ export function createTeamHost(
       if (dynamic) team.connect(profile.principalId).readRoster();
       lifecycle.stores.set(definition.binding.teamId, store);
       teams.set(definition.binding.teamId, {
-        definition,
+        // Retained selections mutate the hosted projection, never the captured profile.
+        definition: structuredClone(definition),
         owner: team,
         connection: team.connect(profile.principalId, (capture, mode) => runtime?.readConversation(capture, mode)),
         operatorPrincipalId: profile.principalId,
