@@ -94,10 +94,16 @@ test('fresh OpenCode progress requires a protected witness while legacy original
   assert.equal(advanceOpenCodeV2Credential(authProgress, legacyNext), undefined, 'legacy is read-only');
   assert.equal(advanceOpenCodeV2Credential(authProgress, { ...legacyNext, authWitnessKdf }), undefined,
     'an original legacy operation cannot acquire a new witness during progress');
+  const markerless = { ...authProgress, authWitnessKdf };
+  assert.deepEqual(openCodeV2CredentialProgressSchema.parse(markerless), markerless);
+  assert.equal(advanceOpenCodeV2Credential(undefined, markerless), undefined);
+  assert.equal(advanceOpenCodeV2Credential(markerless,
+    { ...legacyNext, authWitnessKdf, authWitnessVersion: 2 }), undefined,
+    'an original markerless witness cannot be upgraded during progress');
 });
 
 test('OpenCode progress keeps one original descriptor and immutable before and after witnesses', () => {
-  const intent = { ...authProgress, authWitnessKdf };
+  const intent = { ...authProgress, authWitnessKdf, authWitnessVersion: 2 as const };
   assert.deepEqual(advanceOpenCodeV2Credential(undefined, intent), intent);
   const connected = { ...intent, phase: 'key-connected' as const, credentialId: 'cred_TEST' };
   assert.deepEqual(advanceOpenCodeV2Credential(intent, connected), connected);

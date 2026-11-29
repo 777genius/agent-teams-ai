@@ -9,9 +9,13 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const diagnosticPrefix = 'TEST_OPENCODE_V2_DIAGNOSTIC ';
+const snapshotEvent = 'agent-teams:opencode-v2:read-snapshot-settled';
 const closeChannel = 'agent-teams:opencode-v2:driver-close-failed';
 const binding = 'a'.repeat(64);
 const failure = { trustedBinding: binding, stage: 'protocol-dispose', outcome: 'threw' };
+const snapshotFailure = { outcome: 'failed', stage: 'final-custody', startedAtMs: 100, endedAtMs: 30102,
+  failedAtMs: 30100, deadline: 1700000030000, parentDeadline: 1700000120000,
+  deadlineExpired: true, localAborted: false, parentAborted: false, requests: 8, pendingReads: 0 };
 type Entry = Record<string, unknown>;
 type Capture = { entries: Entry[]; readonly limited: boolean; accept(chunk: Buffer, epoch: number): void };
 
@@ -21,9 +25,12 @@ function fixture() {
   const source = stripTypeScriptTypes(readFileSync(url, 'utf8')).replace(/^import [^\n]+;\r?\n/gm, '')
     .replace(/^export /gm, '').replaceAll('import.meta.url', JSON.stringify(url.href));
   const writes: string[] = [], stdin = new EventEmitter();
+  const processEvents = new EventEmitter();
   const subscriptions: { name: string; listener: (message: unknown, name: string | symbol) => void }[] = [];
   const bindings = { lstat, open, unlink, performance, fileURLToPath,
     process: { platform: 'linux', arch: 'x64', version: 'v24.21.0', execArgv: [], stdin,
+      on: processEvents.on.bind(processEvents), once: processEvents.once.bind(processEvents),
+      off: processEvents.off.bind(processEvents),
       stderr: { write: (value: string) => { writes.push(value); return true; } } },
     channel: (name: string) => ({ subscribe(listener: (message: unknown, name: string | symbol) => void) {
       channel(name).subscribe(listener); subscriptions.push({ name, listener });
@@ -35,10 +42,15 @@ function fixture() {
     };
   const actual = evaluate(...Object.values(bindings));
   return { writes, capture: actual.createPassiveNativeDiagnosticCapture, start: actual.observeOriginalHost,
+    snapshot: (value: unknown) => {
+      for (const listener of processEvents.rawListeners(snapshotEvent)) Reflect.apply(listener, processEvents, [value]);
+    },
+    snapshotListeners: () => processEvents.listenerCount(snapshotEvent),
+    stopHost: () => { processEvents.emit('exit', 0); },
     rows: () => writes.map(line => JSON.parse(line.slice(diagnosticPrefix.length)) as Entry),
     close() {
       for (const { name, listener } of subscriptions) channel(name).unsubscribe(listener);
-      subscriptions.length = 0; stdin.removeAllListeners();
+      subscriptions.length = 0; stdin.removeAllListeners(); processEvents.emit('exit', 0); processEvents.removeAllListeners();
     },
   };
 }
@@ -47,7 +59,8 @@ function accept(capture: Capture, value: Entry, epoch = 3) {
   capture.accept(Buffer.from(diagnosticPrefix + JSON.stringify(value) + '\n'), epoch);
 }
 
-function otherFailures() {
+function otherFailures(actual: ReturnType<typeof fixture>) {
+  actual.snapshot(snapshotFailure);
   channel('agent-teams:opencode-v2:read-cut-failed').publish({ stage: 'after-log', reason: 'transport_failure',
     elapsedMs: 1, deadlineExpired: false, aborted: false });
   channel('agent-teams:opencode-v2:metadata-read-failed').publish({ stage: 'admission', reason: 'held',
@@ -127,9 +140,9 @@ test('driver close and all existing failures survive the ordinary cap within ori
     for (let index = 0; index < 500; index++) channel('undici:request:create').publish({
       request: { origin: 'http://127.0.0.1:12345', path: '/api/info', method: 'GET' },
     });
-    assert.equal(actual.rows().filter(row => row.event === 'request').length, 251);
+    assert.equal(actual.rows().filter(row => row.event === 'request').length, 250);
     assert.equal(actual.rows().filter(row => row.event === 'trace-limit').length, 1);
-    channel(closeChannel).publish(failure); otherFailures();
+    channel(closeChannel).publish(failure); otherFailures(actual);
     assert.equal(actual.writes.length, 257, 'one fewer ordinary row reserves the new failure without raising total rows');
     assert.ok(actual.writes.every(line => Buffer.byteLength(line) <= 513));
     assert.ok(Buffer.byteLength(actual.writes.join('')) <= 64 * 1024);
@@ -137,10 +150,10 @@ test('driver close and all existing failures survive the ordinary cap within ori
     for (const line of actual.writes) capture.accept(Buffer.from(line), 3);
     capture.accept(Buffer.from('legacy-agent-host: runtime-open ' + JSON.stringify({ source: 'runtime',
       phase: 'driver-open', category: 'held', observedAtMs: 1000 }) + '\n'), 3);
-    assert.equal(capture.entries.filter(row => row.event === 'request').length, 250);
+    assert.equal(capture.entries.filter(row => row.event === 'request').length, 249);
     assert.equal(capture.entries.length, 257);
     for (const event of ['driver-close-failed', 'host-probe-close-failed', 'metadata-read-failed',
-      'read-cut-failed', 'readiness-refused', 'runtime-open-failed', 'trace-limit']) {
+      'read-cut-failed', 'readiness-refused', 'read-snapshot-settled', 'runtime-open-failed', 'trace-limit']) {
       assert.equal(capture.entries.filter(row => row.event === event).length, 1, event);
     }
     assert.ok(capture.entries.every(row => Buffer.byteLength(JSON.stringify(row)) + 1 <= 513));
@@ -158,7 +171,7 @@ test('receipt reserves driver failure under byte pressure without expanding trac
       contentEncoding: 'deflate', stage: 'configuration', code: 'UND_ERR_BODY_TIMEOUT', exitCode: 255, signal: 'SIGSEGV' };
     for (let index = 0; index < 1000; index++) accept(capture, pressure, index < 500 ? 1 : 2);
     const ordinary = capture.entries.length;
-    assert.ok(ordinary < 250 && ordinary > 0, 'the byte bound is exercised before the row bound');
+    assert.ok(ordinary < 249 && ordinary > 0, 'the byte bound is exercised before the row bound');
     accept(capture, { event: 'driver-close-failed', atMs: 1, ...failure });
     accept(capture, { event: 'trace-limit', atMs: 2 });
     assert.equal(capture.entries.length, ordinary + 2);
@@ -289,7 +302,7 @@ test('read-cut final reason survives ordinary saturation without new rows, subsc
       request: { origin: 'http://127.0.0.1:12345', path: '/api/info', method: 'GET' },
     });
     channel(readCutChannel).publish({ ...readCut, finalReason: 'native_session_binding_mismatch' });
-    channel(closeChannel).publish(failure); otherFailures();
+    channel(closeChannel).publish(failure); otherFailures(actual);
     assert.equal(actual.writes.length, 257);
     assert.equal(actual.rows().filter(row => row.event === 'read-cut-failed').length, 1);
     assert.ok(actual.writes.every(line => Buffer.byteLength(line.trimEnd()) <= 512));
@@ -308,11 +321,107 @@ test('read-cut final reason survives ordinary saturation without new rows, subsc
       child: 5, request: 4096, route: 'credential-remove', method: 'DELETE', durationMs: 3600000,
       status: 599, contentEncoding: 'deflate', stage: 'configuration', code: 'UND_ERR_BODY_TIMEOUT',
       exitCode: 255, signal: 'SIGSEGV' });
-    assert.ok(pressure.entries.length < 250, 'byte pressure precedes the ordinary row ceiling');
+    assert.ok(pressure.entries.length < 249, 'byte pressure precedes the ordinary row ceiling');
     accept(pressure, { event: 'read-cut-failed', atMs: 3600000, ...readCut,
       reason: 'native_session_binding_mismatch', finalReason: 'native_session_binding_mismatch', elapsedMs: 60_000 });
     assert.equal(pressure.entries.filter(row => row.event === 'read-cut-failed').length, 1);
     assert.ok(pressure.entries.every(row => Buffer.byteLength(JSON.stringify(row)) + 1 <= 513));
     assert.ok(pressure.entries.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) <= 64 * 1024);
+  } finally { actual.close(); }
+});
+
+test('snapshot settlements are projected at both passive boundaries and successes keep the first failure slot free', () => {
+  const actual = fixture();
+  try {
+    actual.snapshot(snapshotFailure); assert.equal(actual.writes.length, 0, 'loading remains passive');
+    actual.start(); assert.equal(actual.snapshotListeners(), 1);
+    const success = { ...snapshotFailure, outcome: 'succeeded', stage: 'complete', failedAtMs: null,
+      deadlineExpired: false, endedAtMs: 200 };
+    actual.snapshot({ ...success, rawError: 'TEST-private-never-retained' });
+    actual.snapshot(snapshotFailure);
+    actual.snapshot({ ...snapshotFailure, stage: 'callback' });
+    assert.equal(actual.writes.length, 2, 'successful passes do not consume or replace the reserved first failure');
+    const capture = actual.capture();
+    for (const line of actual.writes) {
+      const bytes = Buffer.from(line); capture.accept(bytes.subarray(0, 17), 2);
+      capture.accept(bytes.subarray(17), 2);
+    }
+    assert.equal(capture.entries.length, 2);
+    assert.deepEqual(capture.entries, actual.rows().map(row => ({ epoch: 2, ...row })));
+    assert.equal(capture.entries[0]?.outcome, 'succeeded');
+    assert.equal(capture.entries[1]?.stage, 'final-custody');
+    assert.equal(capture.entries[1]?.deadline, snapshotFailure.deadline);
+    assert.equal(capture.entries[1]?.parentDeadline, snapshotFailure.parentDeadline);
+    assert.equal(JSON.stringify(capture.entries).includes('TEST-private'), false);
+    accept(capture, { event: 'read-snapshot-settled', atMs: 10, ...snapshotFailure }, 3);
+    assert.equal(capture.entries.length, 2, 'a later Host epoch cannot replace the first refusal');
+    actual.stopHost(); assert.equal(actual.snapshotListeners(), 0, 'the original Host exit removes its observer');
+    actual.stopHost(); assert.equal(actual.snapshotListeners(), 0, 'observer cleanup remains idempotent');
+  } finally { actual.close(); }
+  actual.snapshot(snapshotFailure);
+  assert.equal(actual.writes.length, 2, 'the finite fixture removes its observer');
+});
+
+test('snapshot projection rejects malformed scalars and accessors without consuming the failure reserve', () => {
+  const actual = fixture(); let getters = 0;
+  try {
+    actual.start();
+    const invalid = [
+      { ...snapshotFailure, outcome: 'TEST-private' }, { ...snapshotFailure, stage: 'TEST-private' },
+      { ...snapshotFailure, startedAtMs: -1 }, { ...snapshotFailure, endedAtMs: 99 },
+      { ...snapshotFailure, failedAtMs: 99 }, { ...snapshotFailure, failedAtMs: 30103 },
+      { ...snapshotFailure, deadline: snapshotFailure.parentDeadline + 1 },
+      { ...snapshotFailure, parentDeadline: Number.MAX_SAFE_INTEGER + 1 },
+      { ...snapshotFailure, requests: 4097 }, { ...snapshotFailure, pendingReads: 1.5 },
+      { ...snapshotFailure, deadlineExpired: 1 }, { ...snapshotFailure, localAborted: 'false' },
+      { ...snapshotFailure, parentAborted: null }, { ...snapshotFailure, stage: 'complete' },
+      { ...snapshotFailure, outcome: 'succeeded', stage: 'complete' },
+    ];
+    const capture = actual.capture();
+    for (const value of invalid) {
+      actual.snapshot(value);
+      accept(capture, { event: 'read-snapshot-settled', atMs: 1, ...value });
+    }
+    for (const key of Object.keys(snapshotFailure)) actual.snapshot(Object.defineProperty({ ...snapshotFailure }, key, {
+      get() { getters++; throw new Error('TEST-diagnostic-getter'); },
+    }));
+    actual.snapshot(new Proxy({}, { getOwnPropertyDescriptor() { throw new Error('TEST-descriptor'); } }));
+    assert.equal(getters, 0); assert.equal(actual.writes.length, 0); assert.equal(capture.entries.length, 0);
+    actual.snapshot(Object.defineProperty({ ...snapshotFailure }, 'rawError', {
+      get() { getters++; throw new Error('TEST-ignored-getter'); },
+    }));
+    assert.equal(getters, 0); assert.equal(actual.writes.length, 1);
+    capture.accept(Buffer.from(actual.writes[0]!), 3);
+    assert.equal(capture.entries[0]?.outcome, 'failed');
+  } finally { actual.close(); }
+});
+
+test('snapshot success pressure cannot evict the original failure or expand any trace bound', () => {
+  const actual = fixture();
+  try {
+    actual.start();
+    const success = { ...snapshotFailure, outcome: 'succeeded', stage: 'complete', failedAtMs: null,
+      deadlineExpired: false, endedAtMs: 200 };
+    for (let index = 0; index < 500; index++) actual.snapshot(success);
+    const ordinary = actual.writes.length;
+    actual.snapshot(snapshotFailure);
+    assert.equal(actual.writes.length, ordinary + 1);
+    assert.equal(actual.rows().filter(row => row.outcome === 'failed').length, 1);
+    assert.ok(actual.writes.length <= 257);
+    assert.ok(actual.writes.every(line => Buffer.byteLength(line.trimEnd()) <= 512));
+    assert.ok(Buffer.byteLength(actual.writes.join('')) <= 64 * 1024);
+    const capture = actual.capture();
+    for (const line of actual.writes) capture.accept(Buffer.from(line), 1);
+    assert.equal(capture.entries.filter(row => row.outcome === 'failed').length, 1);
+    assert.ok(capture.entries.length <= 257);
+    assert.ok(capture.entries.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0) <= 64 * 1024);
+    const worst = { ...snapshotFailure, startedAtMs: Number.MAX_SAFE_INTEGER - 2,
+      endedAtMs: Number.MAX_SAFE_INTEGER, failedAtMs: Number.MAX_SAFE_INTEGER - 1,
+      deadline: Number.MAX_SAFE_INTEGER, parentDeadline: Number.MAX_SAFE_INTEGER, requests: 4096, pendingReads: 4096 };
+    const raw = diagnosticPrefix + JSON.stringify({ event: 'read-snapshot-settled', atMs: 3600000, ...worst });
+    assert.ok(Buffer.byteLength(raw) <= 512);
+    const bounded = actual.capture(); bounded.accept(Buffer.from(raw + '\n'), 3);
+    assert.equal(bounded.entries.length, 1);
+    assert.ok(Buffer.byteLength(JSON.stringify(bounded.entries[0])) + 1 <= 513);
   } finally { actual.close(); }
 });
