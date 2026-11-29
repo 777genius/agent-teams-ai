@@ -3710,7 +3710,7 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
         errorClass: classifyAnalyticsError(error),
       });
       if (isContextRequestScopeCurrent(get, requestScope)) set(failedMessageState(error));
-      return null;
+      throw error;
     }
   },
   requestReview: async (teamName: string, taskId: string) => {

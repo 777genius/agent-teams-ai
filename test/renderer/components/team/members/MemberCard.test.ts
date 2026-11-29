@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { runInNewContext } from 'node:vm';
+
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { desktopJsLiteral } from '../../../../../scripts/legacy-agent-host/desktop-ui-controls';
 
 import type {
   MemberSpawnStatusEntry,
@@ -1993,4 +1999,128 @@ describe('MemberCard failed secondary retry', () => {
     });
     host.remove();
   });
+});
+
+describe('retained donor actual lead selection', () => {
+  it.each(['team-lead', 'solo'])(
+    'opens only the captured %s primary label among the rendered roster',
+    async (memberName) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const source = readFileSync(
+        new URL('../../../../../scripts/legacy-agent-host/desktop-retained-opencode-app.ts', import.meta.url),
+        'utf8'
+      );
+      const begin = '      const openLead = async () => {';
+      const end = '\n      const visibleText = ';
+      expect(source.split(begin)).toHaveLength(2);
+      expect(source.split(end)).toHaveLength(2);
+      const actual = stripTypeScriptTypes(source.slice(source.indexOf(begin), source.indexOf(end)));
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const clicked = vi.fn();
+      const assigned = vi.fn();
+      const events: string[] = [];
+      const displayName = memberName === 'team-lead' ? 'lead' : memberName;
+      const refused = new Error('TEST original read refuses without input');
+      const rectangle = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(() => new DOMRect(0, 0, 120, 24));
+      const selected = (selector: string, text: string): HTMLElement => {
+        const nodes = [...document.querySelectorAll<HTMLElement>(selector)]
+          .filter(node => node.textContent?.trim() === text);
+        expect(nodes).toHaveLength(1);
+        const node = nodes.find(value => value.getBoundingClientRect().width > 0);
+        if (!node) throw refused;
+        return node;
+      };
+      const ui = {
+        waitRead: vi.fn(async (expression: string, label: string, ...extra: unknown[]) => {
+          events.push('read');
+          expect(label).toBe('sole actual solo lead row');
+          expect(extra).toEqual([]);
+          if (runInNewContext(expression, { document }) !== true) throw refused;
+        }),
+        scrollTo: vi.fn(async (selector: string, label: string, text: string) => {
+          events.push('scroll');
+          expect(label).toBe('actual solo lead visible');
+          expect(text).toBe(displayName);
+          selected(selector, text);
+        }),
+        click: vi.fn(async (selector: string, label: string, text: string) => {
+          events.push('click');
+          expect(label).toBe('open actual solo lead');
+          expect(text).toBe(displayName);
+          const node = selected(selector, text);
+          await act(async () => { node.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        }),
+      };
+      const openLead = runInNewContext(`(() => { ${actual} return openLead; })()`, {
+        ui, memberName, literal: desktopJsLiteral,
+      }) as () => Promise<void>;
+      const render = async (names: string[], section = 'team'): Promise<void> => {
+        await act(async () => {
+          root.render(React.createElement('section', { 'data-section-id': section },
+            ...names.map((name, index) => React.createElement(MemberCard, {
+              key: index,
+              member: { ...member, name, role: displayName,
+                agentType: name === memberName ? 'team-lead' : 'reviewer' },
+              memberColor: 'blue',
+              runtimeSummary: displayName,
+              onClick: () => clicked(name),
+              onAssignTask: assigned,
+            }))
+          ));
+          await Promise.resolve();
+        });
+      };
+      const reset = (): void => {
+        events.length = 0;
+        clicked.mockClear();
+        ui.waitRead.mockClear();
+        ui.scrollTo.mockClear();
+        ui.click.mockClear();
+      };
+      const expectRefusal = async (): Promise<void> => {
+        reset();
+        await expect(openLead()).rejects.toBe(refused);
+        expect(events).toEqual(['read']);
+        expect(ui.scrollTo).not.toHaveBeenCalled();
+        expect(ui.click).not.toHaveBeenCalled();
+        expect(clicked).not.toHaveBeenCalled();
+        expect(assigned).not.toHaveBeenCalled();
+      };
+      try {
+        await render(['team-lead', 'solo']);
+        expect(host.querySelectorAll('[role="button"][tabindex="0"]')).toHaveLength(2);
+        await openLead();
+        expect(events).toEqual(['read', 'scroll', 'click']);
+        expect(clicked).toHaveBeenCalledExactlyOnceWith(memberName);
+        expect(assigned).not.toHaveBeenCalled();
+        await render(['other']);
+        expect(host.textContent).toContain(displayName);
+        await expectRefusal();
+        await render([memberName, memberName]);
+        await expectRefusal();
+        await render([memberName], 'other');
+        await expectRefusal();
+        await render([memberName]);
+        rectangle.mockImplementation(() => new DOMRect(0, 0, 0, 0));
+        await expectRefusal();
+        rectangle.mockImplementation(() => new DOMRect(0, 0, 120, 24));
+        reset();
+        const ownerRefusal = new Error('TEST original renderer owner lost');
+        ui.waitRead.mockRejectedValueOnce(ownerRefusal);
+        await expect(openLead()).rejects.toBe(ownerRefusal);
+        expect(ui.scrollTo).not.toHaveBeenCalled();
+        expect(ui.click).not.toHaveBeenCalled();
+        expect(clicked).not.toHaveBeenCalled();
+        expect(assigned).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => { root.unmount(); });
+        host.remove();
+        rectangle.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    }
+  );
 });

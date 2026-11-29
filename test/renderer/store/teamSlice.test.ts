@@ -1,3 +1,6 @@
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+
 import {
   hostTeamRunId,
   hostTeamSelectionKey,
@@ -7,11 +10,20 @@ import { isTeamReadUnavailable, normalizeTeamAggregateRead } from '@shared/utils
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 
+import { HostTeamOperationError } from '../../../src/features/agent-backend/contracts/taskSubmission';
 import { createHostMemberSpawnStatuses } from '../../../src/features/agent-backend/renderer/createHostMemberSpawnStatuses';
 import { createHostTeamChanges } from '../../../src/features/agent-backend/renderer/createHostTeamChanges';
 import { createHostTeamProvisioning } from '../../../src/features/agent-backend/renderer/createHostTeamProvisioning';
 import { projectHostProvisioningProgress } from '../../../src/features/agent-backend/renderer/projectHostProvisioningProgress';
 import { TeamProductReadOrder } from '../../../src/features/agent-backend/renderer/TeamProductReadOrder';
+import {
+  acquireComposerSubmission,
+  isComposerSubmissionActive,
+  releaseComposerSubmission,
+  resetComposerSubmissionForTests,
+  runComposerSubmission,
+} from '../../../src/renderer/components/team/messages/composerSubmission';
+import { useComposerSubmissionFeedback } from '../../../src/renderer/components/team/messages/useComposerSubmissionFeedback';
 import { createTeamTaskDetailStoreSlices } from '../../../src/renderer/store/slices/taskDetailStoreSlices';
 import {
   __getTeamScopedTransientStateForTests,
@@ -36,16 +48,21 @@ import {
 } from '../../../src/renderer/store/teamRefreshFanoutDiagnostics';
 import { invalidateContextScopedRequestEpoch } from '../../../src/renderer/store/utils/contextScopedRequestEpoch';
 import { getContextScopedTeamResetState } from '../../../src/renderer/store/utils/stateResetHelpers';
+import { composerDraftAddressKey } from '../../../src/renderer/utils/composerDraftIdentity';
 
 import type { BackendLaunchConfigurationView } from '../../../src/features/agent-backend/contracts/launch';
 import type {
   AgentBackendApi,
   BackendOperationResult,
 } from '../../../src/features/agent-backend/contracts/operations';
+import type { ComposerBeginAttemptResult } from '../../../src/renderer/hooks/useComposerDraft';
 import type { TeamSlice } from '../../../src/renderer/store/slices/teamSlice';
 import type { TeamLaunchParams } from '../../../src/renderer/store/team/teamLaunchParams';
 import type { AppState } from '../../../src/renderer/store/types';
+import type { ComposerDraftRepository } from '../../../src/renderer/types/composerDraft';
 import type {
+  CrossTeamSendRequest,
+  CrossTeamSendResult,
   GlobalTask,
   InboxMessage,
   KanbanState,
@@ -1538,6 +1555,323 @@ describe('teamSlice actions', () => {
       messageId: 'cross-1',
       toTeam: 'team-b',
       toMember: 'bob',
+    });
+  });
+
+  describe('request-scoped Cross-Team submission failures', () => {
+    const mountedFeedback: { root: ReturnType<typeof createRoot>; container: HTMLDivElement }[] =
+      [];
+    beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true));
+    afterEach(() => {
+      for (const { root, container } of mountedFeedback) {
+        act(() => root.unmount());
+        container.remove();
+      }
+      mountedFeedback.length = 0;
+      resetComposerSubmissionForTests();
+      vi.unstubAllGlobals();
+    });
+
+    function renderFeedback(addressKey: string) {
+      const container = document.createElement('div');
+      document.body.append(container);
+      const root = createRoot(container);
+      mountedFeedback.push({ root, container });
+      let current: ReturnType<typeof useComposerSubmissionFeedback> | null = null;
+      function FeedbackProbe({ addressKey: key }: { addressKey: string }) {
+        current = useComposerSubmissionFeedback(key, null, null, null);
+        return null;
+      }
+      const rerender = (key: string) => {
+        act(() => root.render(createElement(FeedbackProbe, { addressKey: key })));
+      };
+      rerender(addressKey);
+      return {
+        get current() {
+          if (!current) throw new Error('TEST feedback was not rendered');
+          return current;
+        },
+        rerender,
+      };
+    }
+
+    function originalAttempt() {
+      const messageId = 'TEST-cross-team-original';
+      const request: CrossTeamSendRequest = {
+        fromTeam: 'my-team',
+        fromMember: 'user',
+        toTeam: 'team-b',
+        toMember: 'bob',
+        text: 'TEST original cross-team text',
+        summary: 'TEST original summary',
+        actionMode: 'do',
+        taskRefs: [],
+        messageId,
+        conversationId: 'TEST-original-conversation',
+        replyToConversationId: 'TEST-original-parent',
+      };
+      const prepared: ComposerBeginAttemptResult = {
+        address: {
+          contextId: 'local',
+          teamName: request.fromTeam,
+          target: { kind: 'cross-team', toTeam: request.toTeam, toMember: 'bob' },
+        },
+        result: {
+          kind: 'prepared',
+          workingCleared: true,
+          currentWorkingRevision: 'TEST-original-cleared-revision',
+          status: 'durable',
+        },
+        attempt: {
+          attemptId: 'TEST-cross-team-attempt',
+          snapshot: {
+            content: { text: request.text, chips: [], attachments: [], actionMode: 'do' },
+            editorContext: { kind: 'plain' },
+          },
+          preparedRequest: { kind: 'cross-team', request },
+          createdAt: 1,
+        },
+        localEditCounter: 1,
+      };
+      return { messageId, request, prepared };
+    }
+
+    // An observable repository port, not an IndexedDB or Host persistence substitute.
+    function submissionRepository() {
+      const active = new Set<string>();
+      const settleAttempt = vi
+        .fn<ComposerDraftRepository['settleAttempt']>()
+        .mockResolvedValue('durable');
+      const repository: ComposerDraftRepository = {
+        loadWorking: vi.fn(),
+        saveWorking: vi.fn(),
+        listWorkingSummaries: vi.fn(),
+        discardWorking: vi.fn(),
+        moveWorkingAsNew: vi.fn(),
+        discardNamespace: vi.fn(),
+        beginAttempt: vi.fn(),
+        settleAttempt,
+        stashWorking: vi.fn(),
+        listRecoveries: vi.fn(),
+        loadRecovery: vi.fn(),
+        restoreRecovery: vi.fn(),
+        reconcileRecovery: vi.fn(),
+        discardRecovery: vi.fn(),
+        subscribe: () => () => undefined,
+        isAttemptActive: (id) => active.has(id),
+        setAttemptActive: (id, value) => {
+          if (value) active.add(id);
+          else active.delete(id);
+        },
+      };
+      return { repository, settleAttempt };
+    }
+
+    it.each([
+      ['busy', 'not-dispatched'],
+      ['invalid', 'rejected'],
+      ['hold', 'unknown'],
+    ] as const)('preserves the exact %s/%s error at the store boundary', async (code, outcome) => {
+      const store = createSliceStore();
+      const { messageId, request } = originalAttempt();
+      const before = structuredClone(request);
+      const failure = new HostTeamOperationError(code, outcome, messageId);
+      const refresh = vi.fn<TeamSlice['refreshTeamMessagesHead']>().mockResolvedValue({
+        feedChanged: false,
+        headChanged: false,
+        feedRevision: null,
+      });
+      store.setState({ refreshTeamMessagesHead: refresh });
+      hoisted.sendCrossTeamMessage.mockRejectedValueOnce(failure);
+
+      await expect(store.getState().sendCrossTeamMessage(request)).rejects.toBe(failure);
+
+      expect(hoisted.sendCrossTeamMessage).toHaveBeenCalledExactlyOnceWith(request);
+      expect(request).toEqual(before);
+      expect(store.getState()).toMatchObject({
+        sendingMessage: false,
+        sendMessageError: failure.message,
+        lastSendMessageResult: null,
+      });
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['busy', 'not-dispatched', false],
+      ['invalid', 'rejected', false],
+      ['hold', 'unknown', false],
+      ['hold', 'unknown', true],
+    ] as const)(
+      'settles original %s/%s feedback once when context retirement is %s',
+      async (code, outcome, retireContext) => {
+        const store = createSliceStore();
+        const { messageId, request, prepared } = originalAttempt();
+        const before = structuredClone(prepared);
+        const { repository, settleAttempt } = submissionRepository();
+        const attemptId = prepared.attempt.attemptId;
+        const contextId = prepared.address.contextId;
+        const originalAddressKey = composerDraftAddressKey(prepared.address);
+        const otherAddressKey = composerDraftAddressKey({
+          ...prepared.address,
+          contextId: 'TEST-next-context',
+        });
+        const failure = new HostTeamOperationError(code, outcome, messageId);
+        const pending = createDeferredPromise<CrossTeamSendResult>();
+        const refresh = vi.fn<TeamSlice['refreshTeamMessagesHead']>().mockResolvedValue({
+          feedChanged: false,
+          headChanged: false,
+          feedRevision: null,
+        });
+        store.setState({ refreshTeamMessagesHead: refresh });
+        hoisted.sendCrossTeamMessage.mockReturnValueOnce(pending.promise);
+        const prepare = vi.fn(() => Promise.resolve(prepared));
+        const transport = vi.fn((captured: ComposerBeginAttemptResult) => {
+          const original = captured.attempt.preparedRequest;
+          if (original.kind !== 'cross-team')
+            throw new Error('TEST expected original Cross-Team request');
+          return store.getState().sendCrossTeamMessage(original.request);
+        });
+        const feedback = renderFeedback(originalAddressKey);
+        const resultPromise = runComposerSubmission({
+          attemptId,
+          contextId,
+          prepare,
+          isContextCurrent: () => store.getState().activeContextId === contextId,
+          transport,
+          repository,
+        });
+        await flushMicrotasks();
+
+        expect(prepare).toHaveBeenCalledOnce();
+        expect(transport).toHaveBeenCalledExactlyOnceWith(prepared);
+        expect(hoisted.sendCrossTeamMessage).toHaveBeenCalledExactlyOnceWith(request);
+        expect(settleAttempt).not.toHaveBeenCalled();
+        expect(repository.isAttemptActive(attemptId)).toBe(true);
+        expect(isComposerSubmissionActive(attemptId)).toBe(true);
+        const duplicatePrepare = vi.fn(() => Promise.resolve(prepared));
+        const duplicateTransport = vi.fn(() => Promise.resolve(null));
+        expect(
+          await runComposerSubmission({
+            attemptId: 'TEST-concurrent-attempt',
+            contextId,
+            prepare: duplicatePrepare,
+            isContextCurrent: () => true,
+            transport: duplicateTransport,
+            repository,
+          })
+        ).toEqual({ kind: 'blocked', attemptId: 'TEST-concurrent-attempt' });
+        expect(duplicatePrepare).not.toHaveBeenCalled();
+        expect(duplicateTransport).not.toHaveBeenCalled();
+
+        const nextContextResult = { messageId: 'TEST-next-message', deliveredToInbox: true };
+        if (retireContext) {
+          invalidateContextScopedRequestEpoch();
+          store.setState({
+            activeContextId: 'TEST-next-context',
+            sendingMessage: true,
+            sendMessageError: 'TEST next-context feedback',
+            lastSendMessageResult: nextContextResult,
+          });
+          feedback.rerender(otherAddressKey);
+        }
+        pending.reject(failure);
+        const result = await resultPromise;
+
+        expect(result).toEqual({ kind: 'unconfirmed', attemptId, detail: failure.message });
+        expect(settleAttempt).toHaveBeenCalledExactlyOnceWith(prepared.address, attemptId, {
+          kind: 'unconfirmed',
+          detail: failure.message,
+        });
+        expect(prepared).toEqual(before);
+        expect(hoisted.sendCrossTeamMessage).toHaveBeenCalledExactlyOnceWith(request);
+        expect(refresh).not.toHaveBeenCalled();
+        expect(repository.saveWorking).not.toHaveBeenCalled();
+        expect(repository.restoreRecovery).not.toHaveBeenCalled();
+        expect(repository.reconcileRecovery).not.toHaveBeenCalled();
+        expect(repository.isAttemptActive(attemptId)).toBe(false);
+        expect(isComposerSubmissionActive(attemptId)).toBe(false);
+        expect(acquireComposerSubmission(contextId, 'TEST-latch-reacquisition')).toBe(true);
+        releaseComposerSubmission(contextId, 'TEST-latch-reacquisition');
+        if (retireContext) {
+          expect(store.getState()).toMatchObject({
+            activeContextId: 'TEST-next-context',
+            sendingMessage: true,
+            sendMessageError: 'TEST next-context feedback',
+            lastSendMessageResult: nextContextResult,
+          });
+        } else {
+          expect(store.getState()).toMatchObject({
+            sendingMessage: false,
+            sendMessageError: failure.message,
+            lastSendMessageResult: null,
+          });
+        }
+        act(() => feedback.current.record(originalAddressKey, result));
+        expect(feedback.current.submissionError).toBe(retireContext ? null : failure.message);
+        feedback.rerender(otherAddressKey);
+        expect(feedback.current.submissionError).toBeNull();
+        feedback.rerender(originalAddressKey);
+        expect(feedback.current.submissionError).toBe(failure.message);
+      }
+    );
+
+    it('keeps the exact accepted Cross-Team result when detached refresh rejects', async () => {
+      const store = createSliceStore();
+      const { messageId, request, prepared } = originalAttempt();
+      const { repository, settleAttempt } = submissionRepository();
+      const accepted: CrossTeamSendResult = {
+        deliveredToInbox: true,
+        messageId,
+        toTeam: request.toTeam,
+        toMember: request.toMember,
+        deduplicated: true,
+      };
+      const refreshFailure = new Error('TEST detached refresh failure');
+      const loggedError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const refresh = vi
+        .fn<TeamSlice['refreshTeamMessagesHead']>()
+        .mockRejectedValue(refreshFailure);
+      store.setState({ refreshTeamMessagesHead: refresh });
+      hoisted.sendCrossTeamMessage.mockResolvedValueOnce(accepted);
+      const result = await runComposerSubmission({
+        attemptId: prepared.attempt.attemptId,
+        contextId: prepared.address.contextId,
+        prepare: () => Promise.resolve(prepared),
+        isContextCurrent: () => true,
+        transport: () => store.getState().sendCrossTeamMessage(request),
+        repository,
+      });
+
+      expect(result).toEqual({
+        kind: 'accepted',
+        attemptId: prepared.attempt.attemptId,
+        messageId,
+        deduplicated: true,
+      });
+      expect(settleAttempt).toHaveBeenCalledExactlyOnceWith(
+        prepared.address,
+        prepared.attempt.attemptId,
+        {
+          kind: 'accepted',
+          messageId,
+        }
+      );
+      expect(hoisted.sendCrossTeamMessage).toHaveBeenCalledExactlyOnceWith(request);
+      expect(store.getState().sendMessageError).toBeNull();
+      expect(store.getState().lastSendMessageResult).toEqual({
+        messageId,
+        deliveredToInbox: true,
+        deduplicated: true,
+      });
+      await flushMicrotasks();
+      expect(refresh).toHaveBeenCalledExactlyOnceWith(request.fromTeam);
+      expect(loggedError).toHaveBeenCalledExactlyOnceWith(
+        '[teamSlice]',
+        'Post-send cross-team refresh failed',
+        refreshFailure
+      );
+      expect(repository.isAttemptActive(prepared.attempt.attemptId)).toBe(false);
+      expect(isComposerSubmissionActive(prepared.attempt.attemptId)).toBe(false);
     });
   });
 

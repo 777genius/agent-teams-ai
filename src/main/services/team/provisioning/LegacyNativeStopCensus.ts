@@ -51,6 +51,7 @@ const memberKeys = new Set([
   'mcpPolicy',
   'isActive',
   'backendType',
+  'subscriptions',
 ]);
 export interface LegacyNativeTarget {
   teamName: string;
@@ -134,13 +135,127 @@ function nativeProjection(value: unknown, target: LegacyNativeTarget, depth = 0)
   return result;
 }
 
+const bootstrapStateName = 'bootstrap-state.json';
+const bootstrapJournalName = 'bootstrap-journal.jsonl';
+const bootstrapStateKeys = [
+  'version',
+  'runId',
+  'requestHash',
+  'teamName',
+  'mode',
+  'ownerPid',
+  'ownerStartedAt',
+  'phase',
+  'phaseEnteredAt',
+  'startedAt',
+  'updatedAt',
+  'realTaskSubmissionState',
+  'members',
+  'terminal',
+];
+function hasExactBootstrapKeys(value: Row, keys: readonly string[]): boolean {
+  return (
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(value, key))
+  );
+}
+function isBootstrapTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Only the completed solo Create branch; metadata never substitutes for process release. */
+function readCompletedSoloBootstrap(
+  teamDir: string,
+  target: LegacyNativeTarget
+): { state: Row; journal: Row[] } {
+  const state = readNativeRecord(join(teamDir, bootstrapStateName));
+  const terminal = nativeRecord(state.terminal);
+  if (
+    !hasExactBootstrapKeys(state, bootstrapStateKeys) ||
+    !hasExactBootstrapKeys(terminal, ['status', 'finishedAt']) ||
+    state.version !== 1 ||
+    state.runId !== target.runId ||
+    state.teamName !== target.teamName ||
+    state.ownerPid !== target.rootPid ||
+    state.mode !== 'create' ||
+    state.phase !== 'completed' ||
+    state.realTaskSubmissionState !== 'submitted' ||
+    !Array.isArray(state.members) ||
+    state.members.length !== 0 ||
+    typeof state.requestHash !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(state.requestHash) ||
+    terminal.status !== 'completed' ||
+    !isBootstrapTimestamp(state.ownerStartedAt) ||
+    !isBootstrapTimestamp(state.startedAt) ||
+    !isBootstrapTimestamp(state.phaseEnteredAt) ||
+    !isBootstrapTimestamp(state.updatedAt) ||
+    !isBootstrapTimestamp(terminal.finishedAt) ||
+    state.startedAt !== state.ownerStartedAt ||
+    // The pinned producer can supply finishedAt before entering the terminal phase.
+    state.phaseEnteredAt < terminal.finishedAt ||
+    terminal.finishedAt < state.startedAt ||
+    state.updatedAt < state.phaseEnteredAt
+  )
+    throw new Error('Unqualified native artifact inventory');
+
+  const expected: readonly Row[] = [
+    { type: 'phase', phase: 'validating_spec' },
+    { type: 'phase', phase: 'loading_existing_state' },
+    { type: 'phase', phase: 'acquiring_bootstrap_lock' },
+    { type: 'lock', action: 'acquired', ownerPid: target.rootPid },
+    { type: 'phase', phase: 'creating_team' },
+    { type: 'phase', phase: 'spawning_members' },
+    { type: 'phase', phase: 'auditing_truth' },
+    { type: 'lock', action: 'released', ownerPid: target.rootPid },
+    { type: 'terminal', status: 'completed' },
+    {
+      type: 'real_task',
+      state: 'unknown',
+      detail: 'runtime is preparing the first real user task',
+    },
+    { type: 'real_task', state: 'submitted', detail: 'runtime queued the first real user task' },
+  ];
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(
+    readImportBytes(join(teamDir, bootstrapJournalName), 1024 * 1024)
+  );
+  const lines = text.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  if (lines.length !== expected.length) throw new Error('Unqualified native artifact inventory');
+  const journal = lines.map((line) => nativeRecord(JSON.parse(line)));
+  let previousTimestamp = state.startedAt;
+  for (const [index, variant] of expected.entries()) {
+    const event = journal[index];
+    if (
+      !event ||
+      !hasExactBootstrapKeys(event, ['ts', 'runId', ...Object.keys(variant)]) ||
+      event.runId !== target.runId ||
+      !isBootstrapTimestamp(event.ts) ||
+      event.ts < previousTimestamp ||
+      Object.entries(variant).some(([key, value]) => event[key] !== value)
+    )
+      throw new Error('Unqualified native artifact inventory');
+    previousTimestamp = event.ts;
+  }
+  if (
+    journal[0]?.ts !== state.startedAt ||
+    journal[8]?.ts !== state.phaseEnteredAt ||
+    journal.at(-1)?.ts !== state.updatedAt
+  )
+    throw new Error('Unqualified native artifact inventory');
+  return { state, journal };
+}
+
 /** Bounded private native files are evidence only; none is repaired or executed. */
 function assertQualifiedArtifacts(
   teamDir: string,
+  target: LegacyNativeTarget,
   workSync: 'qualified' | 'absent' | 'pending'
-): void {
+): { state: Row; journal: Row[] } | null {
   const names = readdirSync(teamDir).sort();
   if (names.length > 1024) throw new Error('Native Team census exceeds bound');
+  const hasState = names.includes(bootstrapStateName);
+  if (hasState !== names.includes(bootstrapJournalName))
+    throw new Error('Unqualified native artifact inventory');
   for (const name of names) {
     if (name === '.member-work-sync' && workSync !== 'absent') {
       const directory = lstatSync(join(teamDir, name));
@@ -148,9 +263,11 @@ function assertQualifiedArtifacts(
         throw new Error('Invalid native WorkSync directory');
       continue;
     }
+    if (hasState && (name === bootstrapStateName || name === bootstrapJournalName)) continue;
     if (nativeName.test(name) && !publicationFiles.has(name))
       throw new Error('Unqualified native artifact inventory');
   }
+  return hasState ? readCompletedSoloBootstrap(teamDir, target) : null;
 }
 
 const launchSelectionKeys = new Set([
@@ -233,6 +350,8 @@ export function readLegacyNativeCensus(
     (present(lead.providerId) && lead.providerId !== 'anthropic') ||
     (present(lead.provider) && lead.provider !== 'anthropic') ||
     Object.keys(lead).some((key) => !memberKeys.has(key) && !isLegacyNativeIdentityKey(key)) ||
+    (Object.prototype.hasOwnProperty.call(lead, 'subscriptions') &&
+      (!Array.isArray(lead.subscriptions) || lead.subscriptions.length !== 0)) ||
     (present(lead.backendType) &&
       !['lead', 'in-process', 'process'].includes(String(lead.backendType)))
   )
@@ -252,7 +371,8 @@ export function readLegacyNativeCensus(
     nativeProjection(meta, target),
   ];
   if (marker.present) identities.push({ _backupIdentityId: marker.value });
-  assertQualifiedArtifacts(teamDir, workSync);
+  const bootstrap = assertQualifiedArtifacts(teamDir, target, workSync);
+  if (bootstrap !== null) identities.push({ bootstrap });
   // A pending cut is private capture evidence only. It is never placed in a release proof.
   if (workSync !== 'pending') {
     const history = readLegacyNativeWorkSyncCensus(teamDir, target, marker);
