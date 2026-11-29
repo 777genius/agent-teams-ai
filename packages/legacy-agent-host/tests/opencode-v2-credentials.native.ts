@@ -347,11 +347,17 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       dataRoot: selected.environment.XDG_DATA_HOME, configRoot: selected.environment.XDG_CONFIG_HOME };
     probes.push(activeProbe);
   }
+  // Count arrivals even when the TEST-only model oracle rejects a request.
+  let modelHttpRequests = 0;
+  let firstModelOracleFailureStage: string | undefined;
   const model = createServer((request, response) => {
+    modelHttpRequests += 1;
+    let stage = 'request-shape';
     void (async () => {
       assert.equal(failures.length, 0);
       assert.equal(request.method, 'POST');
       assert.equal(request.url, '/v1/chat/completions');
+      stage = 'request-body';
       const chunks: Buffer[] = [];
       let bytes = 0;
       for await (const chunk of request) {
@@ -362,10 +368,12 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       }
       const text = Buffer.concat(chunks).toString('utf8');
       const body = JSON.parse(text) as Record<string, unknown>;
+      stage = 'model-configuration';
       assert.equal(body.model, 'TEST-model');
       assert.equal(body.reasoning_effort, undefined, 'verification fallback does not inherit the captured variant');
       assert.ok(body.tools === undefined || Array.isArray(body.tools) && body.tools.length === 0);
       const refused = requests.length === 0, timedOut = requests.length === 3;
+      stage = 'credential-and-prompt';
       const authorizationMatched = request.headers.authorization === 'Bearer ' + (refused ? rejectedKey : selectedKey);
       const promptMatched = JSON.stringify(body.messages).includes(
         'Reply only OK. Do not use tools, access files or run commands.');
@@ -374,9 +382,12 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       for (const privateValue of [selectedKey, rejectedKey, foreignKey, 'agentTeamsCredential', 'scopeDigest', 'credentialId'])
         assert.equal(text.includes(privateValue), false, 'credential witnesses never enter model context');
       assert.ok(requests.length < 4, 'readback/reconnect cannot cause native inference replay');
+      stage = 'original-intent';
       const intent = activeProbe;
       assert.ok(intent, 'TEST model request has an original finite intent');
+      stage = 'native-ownership';
       await observeNative(intent.catalogs, intent);
+      stage = 'model-response';
       requests.push({ authorizationMatched, tools: 0, promptMatched,
         outcome: refused ? 'refused' : timedOut ? 'timeout' : 'OK' });
       if (refused) {
@@ -400,6 +411,7 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       response.write(`data: ${JSON.stringify(event({}, 'stop'))}\n\n`);
       response.end('data: [DONE]\n\n');
     })().catch(() => {
+      firstModelOracleFailureStage ??= stage;
       failures.push('TEST_native_key_model_request_refused');
       if (!response.headersSent) response.writeHead(400);
       response.end('TEST native key oracle refused request');
@@ -693,7 +705,9 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     if (serialized !== undefined && (originalFailure || cleanupErrors.length > 0 || !passed)) {
       await writeNativeFailureReceipt({ kind: 'TEST_NATIVE_V2_CREDENTIAL_FAILURE_RECEIPT',
         sourceHead, platform: `${process.platform}-${process.arch}`, serialized,
-        details: { receiptWritten, frames: failedHost?.frames.slice(-16) ?? [] } });
+        details: { receiptWritten, modelHttpRequests, modelOracleRejections: failures.length,
+          firstModelOracleFailureStage: firstModelOracleFailureStage ?? null,
+          frames: failedHost?.frames.slice(-16) ?? [] } });
     }
   }
   if (originalFailure && cleanupErrors.length) throw new AggregateError([originalFailure, ...cleanupErrors], 'TEST credential and cleanup failed');

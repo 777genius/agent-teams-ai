@@ -108,15 +108,13 @@ function fixture() {
     messages: [],
     kanbanState: { teamName: name, reviewers: [], tasks: {} },
   });
-  const invoke = vi
-    .fn<AgentBackendApi['invoke']>()
-    .mockImplementation(async (request) => ({
-      ok: true,
-      value:
-        request.operation === 'team.snapshot'
-          ? snapshot(request.handle.handleId === 'target' ? 'beta' : 'alpha')
-          : receipt,
-    }));
+  const invoke = vi.fn<AgentBackendApi['invoke']>().mockImplementation(async (request) => ({
+    ok: true,
+    value:
+      request.operation === 'team.snapshot'
+        ? snapshot(request.handle.handleId === 'target' ? 'beta' : 'alpha')
+        : receipt,
+  }));
   const backend: AgentBackendApi = {
     invoke,
     getConnections: vi.fn().mockResolvedValue({ state: 'ready', bindings }),
@@ -436,6 +434,177 @@ it.each([
       messageId: message.messageId,
       timestamp: message.timestamp,
       conversationId: message.conversationId,
+    });
+    expect(message).toEqual(before);
+    const targetReference = { ...reference, teamName: 'beta' };
+    const targetMessage = {
+      ...before,
+      text: buildTaskLinkHref(targetReference),
+      summary: createEncodedTaskReference(
+        targetReference.displayId,
+        targetReference.taskId,
+        targetReference.teamName
+      ),
+      taskRefs: [targetReference],
+    };
+    const targetBefore = structuredClone(targetMessage);
+    const [targetMapped] = remapHostCrossTeamMessages([targetMessage], 'beta', selection, bindings);
+    const targetKey = [
+      'missing selection',
+      'ambiguous selection',
+      'missing selected owner',
+    ].includes(scenario)
+      ? undefined
+      : selection;
+    const targetReferenceTeam = targetKey ?? `${selection}:unbound:beta`;
+    expect(targetMapped.crossTeamNavigation?.toTeamKey).toBe(targetKey);
+    expect(parseTaskLinkHref(targetMapped.text)).toEqual({
+      ...targetReference,
+      teamName: targetReferenceTeam,
+    });
+    expect(findTaskReferenceMatches(targetMapped.summary ?? '', [])[0]?.suggestion.teamName).toBe(
+      targetReferenceTeam
+    );
+    expect(targetMapped.taskRefs).toEqual([{ ...targetReference, teamName: targetReferenceTeam }]);
+    expect(targetMapped).toMatchObject({
+      messageId: targetMessage.messageId,
+      conversationId: targetMessage.conversationId,
+      timestamp: targetMessage.timestamp,
+      crossTeamOrigin: origin,
+    });
+    expect(targetMessage).toEqual(targetBefore);
+  }
+);
+
+it.each(['current', 'missing selection', 'ambiguous selection', 'missing selected owner'] as const)(
+  'keeps a resource task reference bound to one selected original owner: %s',
+  (scenario) => {
+    const bindings: BackendConnectionSnapshot['bindings'] = fixture().bindings;
+    const [source, target] = bindings;
+    source.teamResourceRef = '11111111-1111-4111-8111-111111111111';
+    const selection = hostTeamSelectionKey(target.handle.handleId);
+    if (scenario === 'missing selection') bindings.splice(1, 1);
+    if (scenario === 'ambiguous selection') bindings.push({ ...target });
+    if (scenario === 'missing selected owner') delete target.ownerResourceRef;
+    const reference = {
+      taskId: 'TEST-original-resource-task',
+      displayId: '1',
+      teamName: `host-ref:${source.teamResourceRef}`,
+    };
+    const message: BackendTeamSnapshot['messages'][number] = {
+      from: 'user',
+      to: 'lead',
+      messageId: 'TEST-resource-message',
+      conversationId: 'TEST-resource-conversation',
+      timestamp: 'TEST-original-time',
+      read: false,
+      text: buildTaskLinkHref(reference),
+      summary: createEncodedTaskReference(
+        reference.displayId,
+        reference.taskId,
+        reference.teamName
+      ),
+      taskRefs: [reference],
+    };
+    const before = structuredClone(message);
+    const [mapped] = remapHostCrossTeamMessages([message], 'beta', selection, bindings);
+    const expected =
+      scenario === 'current'
+        ? hostTeamSelectionKey(source.handle.handleId)
+        : `${selection}:unbound:${encodeURIComponent(reference.teamName)}`;
+    expect(parseTaskLinkHref(mapped.text)).toEqual({ ...reference, teamName: expected });
+    expect(findTaskReferenceMatches(mapped.summary ?? '', [])[0]?.suggestion.teamName).toBe(
+      expected
+    );
+    expect(mapped.taskRefs).toEqual([{ ...reference, teamName: expected }]);
+    expect(mapped).toMatchObject({
+      messageId: message.messageId,
+      conversationId: message.conversationId,
+      timestamp: message.timestamp,
+    });
+    expect(message).toEqual(before);
+  }
+);
+
+it.each(['different originals', 'one unavailable original', 'same exact original'] as const)(
+  'does not choose the first matching label for two origin endpoints: %s',
+  (scenario) => {
+    const bindings: BackendConnectionSnapshot['bindings'] = fixture().bindings;
+    const [source, target] = bindings;
+    const fromResource = source.teamResourceRef;
+    const targetResource = target.teamResourceRef;
+    if (typeof fromResource !== 'string' || typeof targetResource !== 'string')
+      throw new Error('TEST expected original endpoint resources');
+    const selection = hostTeamSelectionKey(target.handle.handleId);
+    const origin: NonNullable<BackendTeamSnapshot['messages'][number]['crossTeamOrigin']> = {
+      fromTeamName: 'alpha',
+      toTeamName: 'alpha',
+      fromTeamResourceRef: fromResource,
+      fromHandleId: source.handle.handleId,
+      toTeamResourceRef: scenario === 'same exact original' ? fromResource : targetResource,
+      toHandleId:
+        scenario === 'same exact original' ? source.handle.handleId : target.handle.handleId,
+    };
+    if (scenario === 'one unavailable original') origin.toHandleId = 'TEST-original-unavailable';
+    const reference = { taskId: 'TEST-original-task', displayId: '1', teamName: 'alpha' };
+    const message: BackendTeamSnapshot['messages'][number] = {
+      from: 'alpha.lead',
+      to: 'lead',
+      source: 'cross_team',
+      messageId: 'TEST-equal-name-message',
+      conversationId: 'TEST-equal-name-conversation',
+      timestamp: 'TEST-original-time',
+      read: false,
+      text: buildTaskLinkHref(reference),
+      summary: createEncodedTaskReference(
+        reference.displayId,
+        reference.taskId,
+        reference.teamName
+      ),
+      taskRefs: [reference],
+      crossTeamOrigin: origin,
+    };
+    const before = structuredClone(message);
+    const snapshot = projectTeamSnapshot({
+      teamName: 'alpha',
+      revision: 'a'.repeat(64),
+      feed: {
+        streamId: '33333333-3333-4333-8333-333333333333',
+        sequence: 0,
+        cursor: '11111111-1111-4111-8111-111111111111',
+      },
+      members: [{ name: 'lead', role: 'lead' }],
+      tasks: [],
+      messages: [message],
+      kanbanState: { teamName: 'alpha', reviewers: [], tasks: {} },
+    });
+    expect(snapshot.messages[0]?.crossTeamOrigin).toEqual(origin);
+    const [mapped] = remapHostCrossTeamMessages(
+      snapshot.messages,
+      snapshot.teamName,
+      selection,
+      bindings
+    );
+    const sourceKey = hostTeamSelectionKey(source.handle.handleId);
+    const expected = scenario === 'same exact original' ? sourceKey : `${selection}:unbound:alpha`;
+    expect(parseTaskLinkHref(mapped.text)).toEqual({ ...reference, teamName: expected });
+    expect(findTaskReferenceMatches(mapped.summary ?? '', [])[0]?.suggestion.teamName).toBe(
+      expected
+    );
+    expect(mapped.taskRefs).toEqual([{ ...reference, teamName: expected }]);
+    expect(mapped.crossTeamNavigation?.fromTeamKey).toBe(sourceKey);
+    expect(mapped.crossTeamNavigation?.toTeamKey).toBe(
+      scenario === 'one unavailable original'
+        ? undefined
+        : scenario === 'same exact original'
+          ? sourceKey
+          : selection
+    );
+    expect(mapped).toMatchObject({
+      messageId: message.messageId,
+      conversationId: message.conversationId,
+      timestamp: message.timestamp,
+      crossTeamOrigin: origin,
     });
     expect(message).toEqual(before);
   }
