@@ -83,7 +83,7 @@ export function decideGoalContinuation(input: GoalWorkDecisionInput): GoalWorkDe
         key: goalTaskObligationKey(item, input.memberName),
         references: [...task.progressReferences,
           ...dependencies.filter(isTeamTaskFinishedForDependency).map(row => `dependency:${row.id}:complete`)],
-        instruction: `${item.kind === 'review' ? 'Review' : 'Continue'} task ${task.displayId ?? task.id}: ${item.subject}. ${item.reason}.`,
+        instruction: `${item.kind === 'review' ? 'Review' : 'Continue'} task ${task.displayId ?? task.id}: ${item.subject.slice(0, 512)}. ${item.reason}.`,
       };
     });
   if (input.role === 'lead') addLeadObligations(input, required, obligations, input.waits);
@@ -148,7 +148,7 @@ function addLeadObligations(input: GoalWorkDecisionInput, required: GoalWorkTask
   const failedWaits = waits.filter(wait => !wait.pending && wait.attentionReason);
   if (failedWaits.length) obligations.push({ key: `lead:${input.goalId}:external-result`,
     references: failedWaits.map(wait => wait.key), instruction:
-      `Resolve the failed/cancelled required check within the original permissions: ${failedWaits.map(wait => wait.description).join('; ')}. A pending or failed check does not authorize rerun.` });
+      `Start resolving the failed/cancelled required checks within the original permissions: ${failedWaits.slice(0, 16).map(wait => wait.description).join('; ')}. A pending or failed check does not authorize rerun.` });
   if (coordination.length || hasDependencyCycle(required)) {
     obligations.push({ key: `lead:${input.goalId}:coordinate`,
       references: coordination.map(task => `${task.id}:${task.owner ?? 'unassigned'}:${isTeamTaskDeleted(task) ? 'deleted' : 'open'}`),

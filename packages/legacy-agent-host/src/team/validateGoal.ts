@@ -35,7 +35,7 @@ export function validateGoalOrigin(value: GoalCommandOrigin | undefined): void {
     const next = value.continuation;
     if (!next || !Number.isSafeInteger(next.sequence) || next.sequence < 1 ||
         !['productive', 'recovery', 'wait'].includes(next.reason) || !hash.test(next.evidenceFingerprint) ||
-        typeof next.obligationKey !== 'string' || next.obligationKey.length > 256 || !next.obligationKey ||
+        typeof next.obligationKey !== 'string' || next.obligationKey.length > (next.reason === 'wait' ? 364 : 256) || !next.obligationKey ||
         typeof next.text !== 'string' || !next.text.trim() || next.text.length > 8192)
       throw new TeamOwnerError('hold');
     validateGoalSource(next.source);

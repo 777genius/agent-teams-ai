@@ -6,6 +6,7 @@ import { buildMemberWorkSyncReportRequestDigest } from '../dist/work-sync/policy
 import { MemberWorkSyncReporter } from '../dist/work-sync/policy/core/application/MemberWorkSyncReporter.js';
 import { inspectGoalWaits } from '../dist/work-sync/inspectGoalWaits.js';
 import { goalWaitKey } from '../dist/work-sync/policy/core/domain/GoalWaitPolicy.js';
+import { validateGoalOrigin } from '../dist/team/validateGoal.js';
 import type { GoalContinuation, GoalStatus } from '../dist/team/goalContracts.js';
 import { TeamOwnerError, type CommandReceipt } from '../dist/team/contracts.js';
 import { listTeamCommandEntries, teamCommandPath } from '../dist/team/commandEntries.js';
@@ -479,4 +480,50 @@ test('same-time first observers cannot acquire replacement authority by command 
   assert.deepEqual(projected[0]!.taskIds, [original.taskId]);
   assert.equal(projected[0]!.pending, true);
   assert.deepEqual(f.goal()!.debits, debits);
+});
+
+test('a maximum supported CI reference remains schedulable, charged once and finalizable without changing its identity', async t => {
+  const f = await waitGoal(t);
+  const wait: GoalWaitReport = { ...baseWait(), repository: 'A'.repeat(120) + '/' + 'b'.repeat(135),
+    runId: '1'.repeat(24), expectedCommit: 'a'.repeat(64), status: 'pending' };
+  const key = 'wait:' + goalWaitKey(wait);
+  assert.equal(key.length, 364, 'the existing report schema permits this exact encoded reference');
+  const observed = await acceptedWait(f, 'TEST-max-wait', wait);
+  assert.deepEqual(await f.tool('lead', 'member_work_sync_report', observed.request), observed.result);
+  f.session().finish(0);
+  await eventually(() => f.runtime('lead')?.inputs[0]?.terminal === 'succeeded', 'original input settles');
+  for (let read = 0; read < 3; read++) success(await f.rpc('team.snapshot', {}));
+  assert.equal(f.session().submits.length, 1);
+  assert.deepEqual(f.goal()!.debits, {});
+
+  t.mock.timers.tick(6 * 60_000);
+  f.contexts.get('lead')!.onProgress();
+  await eventually(() => f.session().submits.length === 2, 'the accepted longest reference must schedule its due observer');
+  const original = f.session().submits[1]!;
+  assert.ok(original.content.includes(wait.repository));
+  assert.ok(original.content.includes(wait.runId));
+  assert.ok(original.content.includes(wait.expectedCommit));
+  const receipts = f.teamStore.fenced(() => f.teamStore.list<CommandReceipt>('commands'))
+    .filter(receipt => receipt.goal?.kind === 'continuation');
+  assert.equal(receipts.length, 1);
+  const receipt = receipts[0]!, origin = receipt.goal!;
+  assert.equal(receipt.effects.deliveryId, original.inputId);
+  assert.equal(origin.continuation!.obligationKey, key);
+  assert.deepEqual(Object.keys(f.goal()!.debits), [original.inputId]);
+  assert.doesNotThrow(() => validateGoalOrigin(origin));
+  assert.throws(() => validateGoalOrigin({ ...origin, continuation: { ...origin.continuation!,
+    obligationKey: key + 'x' } }), { code: 'hold' });
+  assert.throws(() => validateGoalOrigin({ ...origin, continuation: { ...origin.continuation!,
+    reason: 'productive', obligationKey: key } }), { code: 'hold' });
+
+  await acceptedWait(f, 'TEST-max-wait-resolved', { ...wait, status: 'succeeded' });
+  assert.equal((await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-max-wait-final', result: 'TEST the exact original check succeeded',
+  }) as GoalStatus).disposition, 'finalizing');
+  f.session().finish(1);
+  await eventually(() => f.goal()?.published === true, 'exact original observation settles and publishes once');
+  const page = success<{ messages: { messageId?: string }[] }>(await f.rpc('team.messages.page', {}));
+  assert.equal(page.messages.filter(row => row.messageId === f.goal()!.proposal!.resultMessageId).length, 1);
+  assert.equal(f.session().submits.length, 2);
+  assert.deepEqual(Object.keys(f.goal()!.debits), [original.inputId]);
 });

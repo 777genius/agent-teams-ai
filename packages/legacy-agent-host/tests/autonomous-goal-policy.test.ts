@@ -4,6 +4,8 @@ import { decideGoalContinuation, goalLeadObligationCurrent } from '../dist/work-
 import { goalContinuationCurrent } from '../dist/team/goalContinuationCurrent.js';
 import type { GoalWorkDecisionInput, GoalWorkHistory } from '../dist/work-sync/policy/core/domain/GoalContinuationPolicy.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
+import { goalWaitKey } from '../dist/work-sync/policy/core/domain/GoalWaitPolicy.js';
+import type { GoalWaitReport } from '../dist/work-sync/policy/core/domain/GoalWaitPolicy.js';
 
 const input = (): GoalWorkDecisionInput => ({ goalId: 'TEST-goal', teamName: 'TEST-team', memberName: 'worker',
   role: 'member', nowMs: Date.parse('2026-11-27T12:00:00.000Z'),
@@ -153,3 +155,43 @@ for (const kind of ['coordinate', 'external-result'] as const) {
       'the same obligation becomes obsolete after its current facts are resolved');
   });
 }
+
+test('a long supported task title does not make its next original continuation too large', () => {
+  const selected = input();
+  const subject = 'TEST long subject ' + 'x'.repeat(48_000 - 'TEST long subject '.length);
+  selected.tasks[0]!.subject = subject;
+  const continuation = next(selected, []);
+  assert.match(continuation.obligationKey, /^task:TEST-task:work:/u);
+  assert.match(continuation.instruction, /Continue task TEST-task: TEST long subject/u);
+  assert.ok(continuation.instruction.length < 1024, 'a continuation is a bounded reference, not a copy of a full task');
+  assert.ok(continuation.instruction.includes('owned_in_progress_task'));
+  assert.equal(selected.tasks[0]!.subject, subject, 'the original task is never truncated or rewritten');
+});
+
+test('many failed checks retain all required identities while presenting a bounded batch of exact references', () => {
+  const selected = input(), history: GoalWorkHistory[] = [];
+  selected.memberName = 'lead'; selected.role = 'lead';
+  selected.tasks = []; selected.requiredTaskIds = new Set();
+  const repository = 'A'.repeat(120) + '/' + 'b'.repeat(135);
+  const failed = Array.from({ length: 32 }, (_, index) => {
+    const wait: GoalWaitReport = { kind: 'ci', repository, runId: '1' + String(index).padStart(23, '0'),
+      expectedCommit: 'a'.repeat(64), horizonAt: new Date(selected.nowMs + 60_000).toISOString(), status: 'failed' };
+    return { key: goalWaitKey(wait), taskIds: [], observer: 'lead', pending: false, dueAt: selected.nowMs,
+      horizonAt: Date.parse(wait.horizonAt), description: 'CI run ' + wait.repository + '#' + wait.runId + ' at commit ' + wait.expectedCommit,
+      attentionReason: 'TEST original failed check' };
+  });
+  selected.waits = failed;
+  const initial = next(selected, history);
+  assert.equal(initial.obligationKey, 'lead:TEST-goal:external-result');
+  assert.ok(initial.instruction.length < 7000, 'retain room for the original continuation envelope');
+  assert.ok(failed.slice(0, 16).every(wait => initial.instruction.includes(wait.description)));
+  assert.ok(!initial.instruction.includes(failed[16]!.description));
+  const changed = next({ ...selected, waits: failed.slice(0, 31) }, []);
+  assert.notEqual(changed.evidenceFingerprint, initial.evidenceFingerprint, 'an unlisted required check is still part of the evidence');
+  selected.waits = failed.slice(16);
+  const later = next(selected, history);
+  assert.equal(later.reason, 'productive');
+  assert.equal(later.obligationKey, initial.obligationKey);
+  assert.ok(selected.waits.every(wait => later.instruction.includes(wait.description)));
+  assert.equal(goalLeadObligationCurrent(selected, initial.obligationKey), true);
+});
