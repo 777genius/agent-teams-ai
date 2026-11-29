@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { attachmentReferenceSchema } from '@agent-teams/legacy-agent-host/attachments/contracts';
-import { isGroupUuid } from '@agent-teams/legacy-agent-host/group-chats/policy';
 import { isGroupSendRefusalCode } from '@agent-teams/legacy-agent-host/group-chats/contracts';
+import { isGroupUuid } from '@agent-teams/legacy-agent-host/group-chats/policy';
 import {
   readGroupCatalogValue,
   readGroupCommand,

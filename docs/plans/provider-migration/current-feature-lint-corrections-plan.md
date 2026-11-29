@@ -66,7 +66,7 @@ The historical scope above is preserved as historical evidence. A fresh fast-lin
 
 The remaining finite edit manifest is exactly these three existing files:
 
-1. `src/features/agent-backend/contracts/operations.ts`: move the external type-only `GroupSendRefusalCode` import into the existing sorted type-import group, before the relative imports.
+1. `src/features/agent-backend/contracts/operations.ts`: move the external type-only `GroupSendRefusalCode` import into the existing sorted Host type-import group, after attachment contracts and before the Team command proof. The existing relative type-import block remains in its current position.
 2. `src/features/agent-backend/main/adapters/output/projectBackendResult.ts`: place the group refusal contract import before the group policy import.
 3. `src/features/agent-backend/renderer/createHostGroupChatsApi.ts`: place the group refusal contract before the public-values import and preserve the normal group spacing.
 
