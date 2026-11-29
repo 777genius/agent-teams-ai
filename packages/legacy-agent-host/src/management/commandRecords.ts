@@ -323,6 +323,15 @@ export class ManagementCommandError extends Error {
     super(`Provider management command ${code}`);
   }
 }
+/** Private cold preparation carries the actual snapshot; it is not an observed readiness refusal. */
+export class ModelReadinessPreparationRequired extends ManagementCommandError {
+  readonly original: Readonly<StoredModelProbe>;
+  constructor(original: Readonly<StoredModelProbe>) {
+    super('held');
+    this.original = Object.freeze(structuredClone(original));
+  }
+}
+
 export function assertManagementTarget(saved: ManagementTarget, selected: ManagementTarget): void {
   if (
     saved.profileId !== selected.profileId ||
