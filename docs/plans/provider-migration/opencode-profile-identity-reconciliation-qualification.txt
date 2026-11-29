@@ -1,0 +1,614 @@
+OpenCode profile identity reconciliation - qualification contract
+
+STATUS
+This is a complete qualification plan and source-derived command record. No command below was run by this assembly, and no build, typecheck, test, runtime, timing, native, source-size or platform PASS is asserted. Root performs normal publication, assigns resources and owns all later execution. Preserve actual failures and diagnostic evidence. Do not use stale dist or an unchanged resource-killed graph as a successful result.
+
+SOURCE AND PRECEDENCE
+Canonical package commands below are copied verbatim from commit 38fb64bc21d8dc16389afb157b92ca94ae40897e (tree 9de71167630867c45a3af036dc5af50efb2ae4d1). The manifest records package blobs/hashes and automatic pre-scripts. Root package engines and Host package engines are distinct; Host qualification uses its actual pinned Node 24.21.0 toolchain, with the normal Main dependency ABI. Use pnpm. Do not replace package compiler commands with a global compiler or silently omit their build/type projects.
+
+Current timing R2 below is the controlling job model. Protected material routes directly at its actual 4-MiB canonical-byte threshold and otherwise counts distinct actual 1-Mi-code-unit slices within that invocation. Main launcher is separately one DIRECT deriveSecretFingerprint job per fresh admitted cell, zero for an actual current hit or refusal before admission. The same header does not imply shared material, shared owner, shared purpose or shared process. The 1-active/8-pending/8-MiB retained-input budget is not an RSS or latency bound.
+
+Completed OAuth replay verifies actual saved Main and Host field fingerprints (normally two direct jobs for new protected originals), while performing zero fresh target/source/account/launcher/catalog/native Start/browser work. Explicit later Refresh is a separately admitted operation. Do not count only one OAuth job or claim that zero fresh material means zero crypto. The complete recovered OAuth literal and explicit target-marker override are in the companion plan.
+
+REQUIRED EVIDENCE
+Preserve all C-TIME-01..07, two future observations each (14 total), and C-LIFE-01..03. Run actual selected constructors and real primitive callbacks/finalizers; controlled promises are lifetime controls, not positive timing evidence. Report accepted input sizes, complete record/frame bytes, actual holder/material/job cardinalities by process, original cutoffs, callback/finalizer completion, native admission/dispatch and close/debt. Unknown timestamps are unknown. Maximum input that times out, is busy or remains held is not an availability PASS.
+
+C-TIME-05 uses the actual multi-row Create fixture after its approved factoring. C-TIME-06 is a NEW explicitly selected compound local-readiness variant inside the existing opt-in native file; retain its current ordinary probe cases and 240-second harness. No hidden native calls or automatic execution are authorized by this command catalog. C-TIME-07 uses the actual Main and Host original verifiers, not a fabricated completed receipt or a success stub.
+
+The existing 800-physical-line guard and all 139 frozen exceptions remain. Keep the approved 2010-LF hook exception and other existing per-file obligations unchanged. Measure actual changed-region formatting and preserve single error-constructor identity and reexports. Existing tests retain their full bodies. Fresh Node/Host output, actual test type projects, strict Main/renderer typing, meaningful RED/GREEN and current-source CI remain separate gates.
+
+No simultaneous build/native/crypto cohort is implied. Root records limited-resource outcomes honestly and does not repeat unchanged heavy graphs or enlarge deadlines. All runtime work uses actual owned TEST fixtures; no real user project, account or unrelated process is touched. No workflow dispatch, CI cancellation or native execution is performed by this assembly.
+
+CANONICAL PACKAGE COMMAND TEXT (NOT EXECUTED)
+Invocations select current scripts; text is their exact package value, not a rewritten approximation. File-list placeholders apply only to changed-file lint invocations and must be replaced with the actual reviewed paths. Fast lint remains a preflight rather than a type-aware/full-lint substitute. pnpm lifecycle pre-scripts remain active.
+
+01. pnpm --filter @agent-teams/legacy-agent-host build
+    Source: packages/legacy-agent-host/package.json scripts.build
+    Exact script: node node_modules/@typescript/native/bin/tsc -p tsconfig.json
+    Exact automatic pre-script: pnpm --filter @agent-teams/task-change-ledger build
+    Execution: not run by publication assembly
+
+02. pnpm --filter @agent-teams/legacy-agent-host typecheck
+    Source: packages/legacy-agent-host/package.json scripts.typecheck
+    Exact script: node node_modules/@typescript/native/bin/tsc -p tsconfig.json --noEmit
+    Execution: not run by publication assembly
+
+03. pnpm --filter @agent-teams/legacy-agent-host typecheck:test
+    Source: packages/legacy-agent-host/package.json scripts.typecheck:test
+    Exact script: node node_modules/@typescript/native/bin/tsc -p tsconfig.test.json
+    Execution: not run by publication assembly
+
+04. pnpm --filter @agent-teams/legacy-agent-host test
+    Source: packages/legacy-agent-host/package.json scripts.test
+    Exact script: pnpm build && pnpm typecheck:test && node --test --test-concurrency=1 tests/*.test.ts tests/team/*.test.ts tests/fixtures/native-claude-team/model.test.ts tests/fixtures/native-opencode-team/model.test.ts tests/fixtures/native-codex-team/model.test.ts
+    Execution: not run by publication assembly
+
+05. pnpm typecheck
+    Source: package.json scripts.typecheck
+    Exact script: node ./node_modules/@typescript/native/bin/tsc --noEmit && node ./node_modules/@typescript/native/bin/tsc --noEmit -p scripts/tsconfig/tsconfig.updater-e2e.json && node ./node_modules/@typescript/native/bin/tsc --noEmit -p scripts/tsconfig/tsconfig.release-tooling.json && node ./node_modules/@typescript/native/bin/tsc --noEmit -p scripts/tsconfig/tsconfig.sentry-e2e.json && node ./node_modules/@typescript/native/bin/tsc --noEmit -p scripts/tsconfig/tsconfig.sentry-sdk-e2e.json && node ./node_modules/@typescript/native/bin/tsc --noEmit -p scripts/tsconfig/tsconfig.sentry-sdk-preload.json && node ./node_modules/@typescript/native/bin/tsc --noEmit -p scripts/tsconfig/tsconfig.sentry-sdk-renderer.json && node ./node_modules/@typescript/native/bin/tsc --noEmit -p scripts/tsconfig/tsconfig.desktop-e2e.json
+    Exact automatic pre-script: pnpm --filter @agent-teams/legacy-agent-host build
+    Execution: not run by publication assembly
+
+06. pnpm typecheck:legacy-host-scripts
+    Source: package.json scripts.typecheck:legacy-host-scripts
+    Exact script: node node_modules/@typescript/native/bin/tsc --project tsconfig.legacy-agent-host-scripts.json
+    Execution: not run by publication assembly
+
+07. pnpm typecheck:workspace
+    Source: package.json scripts.typecheck:workspace
+    Exact script: pnpm typecheck && pnpm typecheck:legacy-host-scripts && pnpm --filter @agent-teams/legacy-agent-host typecheck:test && pnpm --filter agent-teams-mcp typecheck && pnpm --filter agent-teams-mcp typecheck:test
+    Execution: not run by publication assembly
+
+08. pnpm test:ci
+    Source: package.json scripts.test:ci
+    Exact script: pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build && vitest run --maxWorkers=1
+    Execution: not run by publication assembly
+
+09. pnpm test:legacy-agent-host
+    Source: package.json scripts.test:legacy-agent-host
+    Exact script: pnpm --filter @agent-teams/legacy-agent-host test && pnpm exec vitest run test/features/agent-backend --maxWorkers=1
+    Execution: not run by publication assembly
+
+10. pnpm guard:source-file-size
+    Source: package.json scripts.guard:source-file-size
+    Exact script: node ./scripts/ci/check-source-file-size.mjs
+    Execution: not run by publication assembly
+
+11. pnpm guard:team-provisioning-architecture
+    Source: package.json scripts.guard:team-provisioning-architecture
+    Exact script: node ./scripts/ci/check-team-provisioning-architecture.mjs
+    Execution: not run by publication assembly
+
+12. pnpm lint:fast:files -- <actual changed files>
+    Source: package.json scripts.lint:fast:files
+    Exact script: eslint --config eslint.fast.config.js --cache --cache-location .eslintcache-fast --cache-strategy content
+    Execution: not run by publication assembly
+
+13. pnpm lint:ci:files -- <actual changed files>
+    Source: package.json scripts.lint:ci:files
+    Exact script: node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js --cache --cache-strategy content
+    Execution: not run by publication assembly
+
+14. pnpm lint
+    Source: package.json scripts.lint
+    Exact script: node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js src/ --cache --cache-location .eslintcache --cache-strategy content
+    Execution: not run by publication assembly
+
+15. pnpm format:check
+    Source: package.json scripts.format:check
+    Exact script: prettier --check "src/**/*.{ts,tsx,js,jsx,json,css}"
+    Execution: not run by publication assembly
+
+16. pnpm --filter agent-teams-mcp build
+    Source: mcp-server/package.json scripts.build
+    Exact script: tsup
+    Execution: not run by publication assembly
+
+17. pnpm --filter agent-teams-mcp typecheck
+    Source: mcp-server/package.json scripts.typecheck
+    Exact script: node node_modules/@typescript/native/bin/tsc --noEmit
+    Execution: not run by publication assembly
+
+18. pnpm --filter agent-teams-mcp typecheck:test
+    Source: mcp-server/package.json scripts.typecheck:test
+    Exact script: node node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.test.json
+    Execution: not run by publication assembly
+
+19. pnpm --filter agent-teams-mcp test
+    Source: mcp-server/package.json scripts.test
+    Exact script: vitest run
+    Execution: not run by publication assembly
+
+20. pnpm --filter agent-teams-mcp test:e2e
+    Source: mcp-server/package.json scripts.test:e2e
+    Exact script: pnpm build && vitest run --config vitest.e2e.config.ts
+    Execution: not run by publication assembly
+
+21. pnpm --filter agent-teams-controller build
+    Source: agent-teams-controller/package.json scripts.build
+    Exact script: node ./scripts/build.mjs
+    Execution: not run by publication assembly
+
+22. pnpm --filter agent-teams-controller test
+    Source: agent-teams-controller/package.json scripts.test
+    Exact script: vitest run --config vitest.config.js
+    Execution: not run by publication assembly
+
+COMPLETE QUALIFICATION LITERALS
+The original source bytes below are preserved. Component-local old subset counts are contextual; the current combined union is 268 paths / 234 planned edits. All old measurement assertions remain unexecuted unless actual later evidence records otherwise.
+
+EXACT QUALIFICATION COMPONENT Q01: coordination/20261129-restored/C-TIME-CURRENT-GRAPH-QUALIFICATION-R2.md
+
+<!-- BEGIN EXACT Q01 sha256=790086e396b065cceefc5a71160dcb6f84eb3108f9b2f1ae3aac2da19dd94d14 -->
+# Current preparation graph: seven C-TIME qualification cases - R2 amendment
+
+Status: NEW finite qualification plan, not an execution result. R2 makes one source-backed coefficient correction to R1: the approved Main launcher uses direct deriveSecretFingerprint, so one newly admitted launcher cell costs one direct job. Its algorithm and byte/queue limits do not change. This supersedes only the old Ref/slot job equations and their test placement in QUALIFICATION-GATES-r3.md. It preserves C-TIME-01 through C-TIME-07, two observations of each, and C-LIFE-01 through C-LIFE-03. No source, test, timeout, native run, CI action or production policy was changed while preparing this document. It closes planned placement and structural accounting; actual accepted sizes, elapsed time, queue observations and successful availability remain implementation measurements.
+
+Source anchors are integrated a5909762497a4ade17629b9218981bc6e82d143b, Stage 1 5c08d764aa4916fe66e66bcc9e3ecfa60d375aa0, and Goal ba6918c6375aadfe146a22190856106c445bd950. Goal production is the preserved Goal534 source; ba6918 changes one UTF-8 test overload. Component inputs are the approved S1 R2 plus R3 custody qualifiers, cold R1, G2 positive R2/physical R3a, G3 R4, profile/role R2, OAuth plus target marker, and launcher R2 plus selected R1b/interface-shutdown amendment. The adjacent JSON records exact artifacts, source hashes and paths. Historical 5-or-7 and 1095-job examples do not describe this graph.
+
+## 1. What one crypto job means
+
+A material-preparation invocation is not always one crypto job. The actual management/deriveProtectedMaterialFingerprint.ts first canonicalizes its complete structured input. Let B(X) be its canonical UTF-8 bytes and U(X) its UTF-16 code units, including its domain and wrappers.
+
+    q(X) = 1                                      if B(X) <= 4,194,304
+    q(X) = distinct exact slices of 1,048,576
+           UTF-16 code units in that invocation  otherwise
+
+For the second branch, 1 <= q(X) <= ceil(U(X) / 1,048,576). Equal slices share only inside that invocation's local map. The ordered final SHA combiner starts no additional scrypt. A repeated material value in another invocation, descriptor, purpose, owner or process is not a hit in this map. The 4 MiB threshold selects direct versus chunked processing; it is not a new accepted-profile cap. Do not replace UTF-16 chunk cardinality with UTF-8 byte cardinality. Unicode and JSON escaping must be observed at the actual canonical boundary.
+
+An admitted direct deriveSecretFingerprint call starts one scrypt with the existing N=32768, r=8, p=3, output=32 and maxmem=64 MiB parameters. Invalid/busy refusal before admission starts zero. An interrupted protected invocation can start only a prefix of its planned jobs and cannot issue a completed proof. Count attempted material invocations, actual scrypt starts, actual callbacks settled, failed/refused operations, and still-retained dependencies separately.
+
+The existing primitive allows one active scrypt and at most eight pending calls per loaded module/process, with an 8 MiB aggregate retained canonical-input-buffer allowance. Those are neither total RSS nor a process-wide memory theorem, and separate Main/Host processes do not share that queue. Canonical strings, raw originals, chunk strings, native processes and crypto allocation are additional memory. A syntactically accepted input or a single bounded chunk need not fit alongside unrelated queued inputs. No test enlarges these limits or treats busy as successful availability.
+
+For a successful measured operation in process p, let V(p) be the multiset of actual new protected-material invocations and N(p) the number of actual admitted direct-secret invocations outside those material helpers:
+
+    J(p) = sum(q(X) for X in V(p)) + N(p)
+    J_total = sum(J(p) for actual participating processes p)
+
+Use a multiset, not a global set of equal input bytes. A current private holder can avoid a new invocation only where its actual implementation retains and shares that original proof. Report the process and owner even if a test intentionally connects Main and Host owners in one Node process; that fixture does not establish the product's multi-process contention behavior.
+
+## 2. Closed-purpose coefficient table
+
+| Work actually required | New material/direct cost | Existing owner and permitted sharing |
+|---|---|---|
+| Runtime provider template | q(template) for each selected template | PreparedRuntimeRecipeTemplates; existing at-most-three distinct provider templates. Its incoming template domain remains separate from full profile material. |
+| Runtime profile/role material | q(profile M) for each actual prepared M | PreparedRuntimeProfileIdentity in the existing template module, retained by the selected MemberEntry/operation. Changing only the six public labels can reuse the SAME current nominal. Equal bytes in another entry do not imply a global cache. |
+| Management target | q(target) + q(mechanism) | PreparedManagementTarget.create actually derives two different preimages. PreparedManagementTargets can join the same full profile/coordinates/header original; target and mechanism do not share one crypto result. |
+| Runtime source seed D | q(seed) | PreparedRuntimeSourceSeed and existing PreparedRuntimeSourceSeeds holder. D's existing final grant/seed digest is fast and adds no scrypt. Main and Host have independent holders. |
+| G3 protected candidate C | q(candidate) | Actual selected publication/candidate preparation, complete strict raw candidate plus grant and seed metadata. No proof is minted from its stored scalar companion. |
+| G3 Runtime BASE | q(BASE) | Separate selected narrow observation under the same header. Fresh v3 OpenCode source-origin needs it even over an actual legacy source. Claude/Codex historical BASE, source-free launches, and source --version have no new Runtime BASE job. |
+| Main launcher | 1 direct secret job per newly admitted cell; 0 for an actual current-cell hit or refusal before admission | One current material cell in the same RetainedWindowsCustody for an unchanged original launcher/header. A/B may join it, with independent original/cutoff checks. An unused bridge or in-process V2 branch starts none. |
+| Team model profile/context/source/draft | q(actual interned observation) per actual invocation | PreparedTeamModelIdentity uses lossless JSON interning and four existing purpose domains. Interning reduces that invocation's bytes; it does not merge profile, context, saved-source or Create-draft domains. |
+| Initial V2 aggregate | q(initial aggregate) | One fresh authoring invocation over actual owner/principal/team/members/templates/management, with its inline descriptor. An inline proof never supplies Host-header authority. |
+| Initial V2 selected target | q(inline recipe) + q(initial source) + q(initial account) + k | Per selected target; k=0 for V1 and k=1 or 2 actual ordinary-credential derivations for V2. Equal selected/auth material reuses only the actual same credential nominal. There is no cross-target cache in the current source loop. |
+| Ordinary V2 credential | 1 for each actual fresh/retained derivation | PreparedOpenCodeV2Credential / CapturedKey. Retained verification is a real derivation. Auth/selected reuse requires the actual provenance/equality guard. |
+| Prepared OpenCode account | 0 while a selected file is still deferred; otherwise 1 | PreparedOpenCodeAccount uses a direct secret call, including ordinary null-key material. withFileKey performs one account derivation after its actual accepted file proof and checkpoint rereads; it is not a free nominal conversion. |
+| Selected-file B material | 2 per new protected file material; 1 per actual retained files verification | Existing key and files direct derivations remain separate. A retained live PreparedFileMaterial may reuse its own proof; an independent released-file verification performs its files job. Count every actual occurrence, including inside native preparation. |
+| Local-readiness final effective provider | 1 when effective provider is present | The direct opencode-effective-provider/v2 call runs inside the actual local-readiness running promise. A subsequent file-account completion adds the account job above. |
+| Completed OAuth field verification | m + h, each in {0,1} | m is selected by the actual saved Main intent's fingerprint algorithm; h by the actual saved Host start fingerprint algorithm. A new protected completed pair normally costs two. The Host selection/header descriptor is not its command fingerprint descriptor. |
+
+The table does not introduce a derivation for nonsecret A/S/N/M/F/R formatting, header creation/readExisting, original physical pin checks, strict metadata codecs, full-original equality, paired digest comparison, or synchronous readiness/role inspection. Those operations still take time and perform their real I/O. No new all-history material scan is authorized by their presence.
+
+## 3. Finite selected cardinalities and equations
+
+Bounds belong to actual accepted constructors. A selected Runtime/initial action has n <= 256 targets. One Host profile has at most sixteen management seeds and three provider templates; these are not sixteen or three mandatory startup jobs. The Main descriptor's sixteen owners, sixty-four management rows and five-hundred-twelve handles do not multiply into an automatic preparation count. The source index's 1024 records and 256 current pointers bound structural history; unrelated retained rows must not add material jobs to original metadata or a selected first effect.
+
+For one base/effective preparation of n selected entries, let r be the number of actually prepared role values, at most 2n for that two-stage pair. An unchanged base/effective M can use the same valid nominal. If the scenario performs another action or a distinct scheduled-derived stage, add its actual stage explicitly; 2n is not a theorem for arbitrary multi-action history. Let g <= n be actual distinct selected readiness groups under the current complete recipe/mechanism/model/effort grouping. Let t <= 3 be the selected templates. Count target/profile/context calls made by the actual group path, not all potential recipients or all configured members.
+
+Let s_p, c_p and b_p count actual selected seed, protected candidate and BASE invocations in process p. Each is bounded by the explicitly enumerated selected originals/stages in that fixture. They are not inferred from total history length, sourceId equality or a family digest. A cold retained protected source may require its own seed/candidate verification; an actual unmarked legacy original keeps its actual historical branch. A completed current source holder may share only its full original relation and physical/header guards. For one unchanged Main launcher/header l_Main <= 1 new launcher invocation; unrelated owner/header originals each need their own term.
+
+For a fresh initial version-2 authoring call with n selected targets, current source plus the approved profile literal gives:
+
+    J_initial_fresh =
+      q(I_aggregate)
+      + sum_i [q(I_recipe_i) + q(I_source_i) + q(I_account_i) + k_i]
+
+For V2 k_i is 1 or 2; for V1 it is 0. This loop currently calls initial source/account preparation for every target. Shared input bytes do not turn it into one source/account call. If every q is actually 1, all-V2 authoring has 1+4n through 1+5n jobs, and all-V1 authoring has 1+3n. These are conditional structural equations, not a claim that n=256 plus maximum strings fits the enclosing records or finishes within an existing cutoff.
+
+Cold selected verification of an initial admission is separate. Let a be the number of actual original aggregate holders reverified for this selected operation, with 1 <= a <= n when n entries each retain their own original for the same admission. Then use sum_h q(I_aggregate_h) plus the actual selected recipe/source/account/credential terms. Do not assume a=1 merely because entries contain equal copied DTOs. A current previously qualified holder can avoid its actual repeat; a copy or new Host-header nominal cannot. Host-role preparation and native/account admission after inline verification are additional terms, not a reuse of the inline descriptor.
+
+For a first selected action, use the finite purpose sets above:
+
+    J_selected(p) =
+      sum_templates q(T) + sum_role_values q(P)
+      + sum_targets [q(Target) + q(Mechanism)]
+      + sum_selected_sources q(D) + sum_selected_candidates q(C)
+      + sum_selected_BASE q(B) + L_new_direct_launcher_jobs
+      + sum_actual_team_identity_calls q(Q)
+      + J_actual_inline_verification
+      + K_credentials + A_accounts + 2 F_new_file_material + F_retained_files
+      + E_effective_provider + O_command_field_proofs
+
+L_new_direct_launcher_jobs counts admitted fresh calls to the exact direct deriveSecretFingerprint launcher literal in main-launcher-preclaim-r2.md section 2. It is not chunk-weighted q(L). The full canonical launcher input must pass the actual 8 MiB retained-input/queue admission; a size/busy refusal does not switch algorithms or chunk the input.
+
+Set a term to zero only when the actual branch or current private proof proves it unnecessary. In particular, the selected-source/BASE callback can still do work after a global launcher hit. If new code introduces another real purpose call, the observed ledger must include it and reconcile it before qualification; it cannot be hidden inside a claim of one preparation.
+
+For current Create preflight, captureCreateTeamDraft performs one create-team-draft-v2 invocation and reuses teamModelProbeProfile only across exact full recipe equality in its private prepared list. Count one profile-purpose invocation per actual distinct recipe, target+mechanism for each newly prepared target, and actual per-group account/native/finalization work. Action continuation can add a separate team-model-context-v2 invocation and actual changed-workspace recipe work. The group's shared anchor does not grant another group's deadline or prove equal private material.
+
+The old separate F13 integrity-slot job came from the superseded Ref/slot addendum. No reviewed current component reissues that old preimage as an extra header-backed job. C-TIME-05 therefore counts the current actual initial/team-context/profile/target paths and preserves complete anchor/subset/currentness behavior. This timing accounting makes no claim that a residual fast preparationDigest is already protected. A later separately approved purpose/companion must enter the equation explicitly rather than resurrecting the obsolete count.
+
+## 4. Largest-valid means an observed accepted boundary
+
+C-TIME-02 and 03 use one fixed, deterministic TEST constructor family and report the largest validated prefix it accepts, not a Cartesian product of independent maxima. Start from actual strict roles, unique target/delivery/grant bindings and current original source inputs. Shared-material uses equal M with deliberately distinct public labels; distinct-material changes an actual private M field such as a bounded TEST environment/configuration value, not just a label. Record n, the actual distinct full-M count, actual holder count, actual readiness groups, and canonical B/U/q for every invocation.
+
+Determine the chosen prefix and material-size edge against the real producer plus its actual enclosing writer/readers. The individual 256 KiB initial admission and the enclosing 256 KiB initialModelAdmissions array are separate: a maximal record plus array punctuation need not fit. The existing 512 KiB capture producer, 1 MiB launch-history reader, 512 KiB scheduled writer/reader, raw/descriptor 256 KiB file carriers, source publication 2 MiB and source index 8 MiB remain their own boundaries. Do not add a 64 MiB aggregate limit, raise a cap, pad a metadata reader and call that a producer maximum, or claim every theoretical maximum fits a native/RPC frame.
+
+A programmatic profile that can exercise the real 4 MiB material threshold is not thereby accepted as a Desktop 256 KiB file. Keep that primitive boundary as the approved PR-04 structural control and label its actual admission route. For the timed selected/inline fixture, preserve its real accepted route and final byte bounds. A next-prefix or next-byte rejection supplies a boundary oracle only at the boundary it actually exercises. The implementation must fill the measured byte/cardinality record; this plan supplies no fabricated concrete maximum.
+
+## 5. Exact seven timing placements
+
+Each ID names one primary measured scenario. Supporting tests below qualify its guards and routing; their ordinary executions are not additional timing observations. Two measured runs of each ID produce fourteen observations. For a composite scenario, record each phase and its total in the same observation.
+
+| ID | Primary existing test destination | Planned measured route and job equation |
+|---|---|---|
+| C-TIME-01 | test/features/agent-backend/desktopRuntimeSources.test.ts | Small fresh Desktop with actual retained descriptor/raw profile, actual CapturedHostClient, real createTeamHost child and readRuntimeHealth/handshake/readback. Use approved G2 fixture installation. A genuinely clean namespace with no autonomous obligation has J_Main=J_Host=0, no fingerprint-header creation and no native allocation. Include physical decoding/startup time and the original startup cutoff. Feature.initialize alone or a custom protocol-only server is insufficient. |
+| C-TIME-02 | packages/legacy-agent-host/tests/initial-runtime-model-source.test.ts | Largest accepted shared-M selected/inline fixture. Time actual version-2 authoring and actual cold selected attach preparation as separately reported phases of this one case. Use J_initial_fresh and the actual-holder cold equation, plus required Host-role/target terms. Report equal-byte versus actually shared-holder counts. No 5-or-7 constant and no global material dedup is assumed. |
+| C-TIME-03 | packages/legacy-agent-host/tests/initial-runtime-model-source.test.ts | Same bounded constructor and real owners with independently distinct private M/selected-source values. Report accepted prefix, complete canonical bytes/chunks and weighted J. Reject impossible maxima before effects. Include the same inline/Host separation; an early bounded refusal is not a successful maximum-availability result. |
+| C-TIME-04 | packages/legacy-agent-host/tests/team-host.test.ts | Real cold Host metadata and original inventory, then one explicitly selected first effect through current preparation and same-attempt preclaim. Metadata starts zero material jobs; selected phase uses J_selected for exactly its actual roles/source/BASE/target/account/launcher branches. Autonomous restored obligations still start from actual kick/recovery and are measured separately within this case when present, never hidden under a zero-startup claim. |
+| C-TIME-05 | packages/legacy-agent-host/tests/team-create-launch.test.ts | Actual mixed Create preparation with the first legacy-generation row and a later protected row under the same original preparation anchor; include anchor-only/no-matching-subset behavior. Time current Create-draft/profile/target/group preparation and any actual continuation before the earliest claim. Preserve the later row's complete proof and cutoff. This file uses the already approved helper factoring, not an edit of an allegedly unchanged oversized body. |
+| C-TIME-06 | packages/legacy-agent-host/tests/opencode-v2-model-probe.native.ts | NEW explicitly selected native local-readiness variant in this existing opt-in suite: real ordinary/coordination work, final effective-provider derivation and actual owner finalization. The current ordinary management.probe.start loop is preserved and is not relabeled as this case. Cost is actual preclaim work + native selected-file terms + E (normally 1 when effective exists) + conditional withFileKey account completion. Keep the existing 240 s harness and original model-probe/native cutoffs. Do not add hidden native calls to the ordinary cases or claim a controlled-port unit run as native qualification. |
+| C-TIME-07 | test/features/runtime-provider-management/capturedProviderOAuth.test.ts | Cold completed-original replay through the actual Main intent owner and actual Host original-only verifier, connected through the captured request path. Produce the durable completed original with its real owner before the timed replay; do not fabricate a success receipt or stub the verifier. J_replay=m+h (normally 2 for both protected originals), zero fresh target/source/account/launcher/catalog/native/Start/browser. An explicit later Refresh is a separate admitted phase with its own J_selected-style target/source/catalog/account/launcher terms and original cutoff. |
+
+C-TIME-01 uses the real Desktop/Host fixture already in that file; its current generated server explicitly imports createTeamHost. The approved G2 changes supply real pinned carrier/positive installation instead of a callback-only authority. Supporting capturedHostClient.test.ts checks actual child/startPromise/bind timing, but its custom server alone does not prove Runtime initialization.
+
+C-TIME-02/03 reuse the actual initial authoring/attach/inspect fixture and its pass-through scrypt observer, not its deferred fake-result helper for a positive timed result. Initial authoring's checker is caller-supplied: do not invent a production timeout where its actual fixture/tool caller supplies none. Retain the actual caller guard and ordinary test harness bound. A selected runtime/launch path still uses its real original action deadline. Report authoring and subsequent Host preparation as different authority phases even if the test uses one process.
+
+C-TIME-04's Windows selected source/BASE/qualifier and two legitimate A/B allocation assertions live in the already placed launcher tests. Use the actual Main owner/Host custody pair when claiming that platform branch; a Linux in-process Host timing cannot imply Windows launcher time. Keep Main metadata handshake independent of qualifier completion and allow kick-before-bind without a first-use cycle. A header-only global launcher hit is not a selected BASE/source hit.
+
+C-TIME-05's exact anchor-only and early-action handoff support is model-file-handoff.test.ts; role/native-create support is native-member-creation-runtime.test.ts. A pure context/hash helper timing is not the full Create path. The actual ordinary proof algorithm for a retained legacy original is preserved privately; no new fast witness or old Ref is issued just to make the test shape fit.
+
+C-TIME-06 adds a named opt-in variant in the already counted native file because its current ordinary management probe route does not invoke the local-readiness finalizer. The actual compound-driver non-native controls stay in the counted Create fixture and ModelProbe preparation tests. If the native variant cannot complete its actual ordinary/coordination work within the unchanged suite/operation contract, report C-TIME-06 unqualified; do not substitute a stub, extend the budget, or count an ordinary probe as the missing effective-output path. The exact ordinary/coordination native invocation count is reported separately from KDF jobs.
+
+C-TIME-07's supporting existing files are capturedManagementClient.test.ts, capturedProviderManagement.test.ts, management-oauth.test.ts and management-oauth-durable-cleanup.test.ts. The timed replay must actually run both field verifiers and actual header/original guards; existing success mocks alone cannot prove the equation. Metadata restoration and zero both catalog sites are separately asserted. Losing a fresh immutable-create race is not a cold saved replay: report its fresh work separately. User Refresh never inherits a new budget for the old replay, clears only its permitted UI refresh state, and does not automatically start Connect/Verify.
+
+## 6. Settlement and observed timing record
+
+Start an operation's clock before its first asynchronous capture/preparation/queue entry. Preserve actual existing startup/request/owner/native budgets and clamps. If one case includes startup and a later action, record the two genuine admitted cutoffs; do not invent a single renewed or enlarged deadline. Binding a queued qualifier, joining another waiter, selecting a later group or retrying a view does not reset an original cutoff.
+
+The observer calls the REAL primitive and records its actual start/callback boundaries. Existing TEST scrypt pass-through plus syncBuiltinESMExports is an available mechanism in initial-runtime-model-source.test.ts. Deferred fake callbacks belong only to the lifetime controls, never positive timings. For each purpose keep opaque TEST operation/holder ordinals, canonical byte/code-unit/chunk counts and parameters; do not emit raw keys, environments, origin/configuration preimages or fast hashes of secrets. If a precise internal queue timestamp is not observable in a particular path, mark it unmeasured and report the inclusive wait/total interval; never infer zero queue wait or a latency theorem from job counts.
+
+Record: source/tree/dirty identity; actual Node/Main ABI; accepted input and artifact bytes; actual selected roles, distinct M and holder counts; actual template/seed/candidate/BASE/launcher and credential/account/file jobs by process; entry/cutoff, primitive starts and actual callbacks, public completion, finalizer settlement, native claim/dispatch events, close result and retained debt. A completed proof must reconcile the planned weighted count with actual starts; unexplained extra or missing calls fail the reconciliation. Keep setup derivations outside the named replay window visibly recorded rather than silently dropping them from total fixture cost.
+
+Local readiness can report physical native cleanup while effective-output work is still finalizing. Its existing nativeClean/evidenceFinalizing close branch is not proof that the running promise settled. S1's ModelProbe owner must retain the actual run/finalizer and lease until settlement. Likewise Main's global launcher and each selected source/BASE callback have distinct actual finalizers. A generic unknown response, caller timeout, abort, channel seal, empty allocation map or a locally rejected wrapper is not their terminal settlement.
+
+Host cleanup starts real already-allocated cleanup before joining unrelated preparation, while original cleanup control remains live. Main Desktop shutdown stays sequential to avoid racing fallback release against a later Host Stop. The reviewed 13-second Main material observation starts only when that actual Main close is invoked; it is neither the application Quit bound nor the native Stop/drain/release bound. Unconfirmed preparation remains debt, not invented native resourceHeld and not permission to release the real lease.
+
+Preserved deferred controls use the same finite existing placements:
+- C-LIFE-01: queued/active/preclaim cancellation, A/B currentness and actual settlement in model-probe-preparation, runtime-open-preparation, management-preclaim-preparation and team-launch tests.
+- C-LIFE-02: pre-bind timeout, generic unknown/transport loss, selected source/BASE finalizers and close in host-custody-recovery plus capturedHostCustodyDeadline/capturedWindowsSourceProofLifetime tests; zero late allocation without erasing actual prior custody.
+- C-LIFE-03: source early custody, actual native discrimination, canonical loss/restoration, own-transition and lost-ACK behavior in runtime-source-selection/runtime-source-native-identity and capturedWindowsSourcePending tests.
+
+## 7. Publication and execution limits
+
+All seven primary destinations are existing paths already edited by the reviewed union or exact profile placement; C-TIME-02/03 share one file. No new code/test module, workflow, measurement service, owner/cache or production instrumentation API is proposed. Supporting placements are explicit in the adjacent path JSON. The profile placement adds four existing test paths; launcher placement promotes eight old anchors, with scheduled-run-host counted once. Preserve the two newly named unchanged profile test dependencies in the updated ledger rather than hiding them in a stale 262 count.
+
+The following are measured after implementation, not unresolved algorithm choices: the actual accepted shared/distinct prefix and canonical sizes; actual q and holder reuse at those values; every real direct job on the chosen native branch; internal queue timestamp availability; real native/provider response time; and completion within the unchanged cutoffs. Static arithmetic is not availability PASS. Valid-case timeout/busy/held is recorded as a qualification failure/refusal, with actual settlement, not converted to success because no effect occurred.
+
+Run the fourteen observations only after the reviewed plan and source implementation, on the actual pinned Host Node24.21.0 and the normal Main toolchain/dependency ABI. Run no simultaneous build/native/crypto cohort unless root explicitly assigns separate resources. Do not rerun unchanged failing heavy graphs or change a cutoff to obtain green. Two observations expose gross variability; they are not percentiles, an SLA, a total-RSS proof, a cross-platform qualification or a substitute for current-source CI.
+<!-- END EXACT Q01 -->
+
+EXACT QUALIFICATION COMPONENT Q02: provider/20261129-restored/PROFILE-ROLE-TEST-PLACEMENT-R1.md
+
+<!-- BEGIN EXACT Q02 sha256=9537a1560b5dc31cf60ff79214505ca550c0d12cc2a2dd6be58c45a763d19a03 -->
+# Profile/role R2 — finite existing-test placement R1
+
+Status: NEW bounded source/design test-placement note for root review before the final C-plan publication. No repository edit, implementation, formatter, test, build, native execution, or runtime PASS is represented. This closes the placement decision for the recovered profile/role R2; it does not approve or change its algorithms, timing rules, or the whole C union.
+
+## Exact inputs and source baseline
+
+- Profile/role literal: `PROFILE-ROLE-LITERAL-R2-EXACT.md`, 21,805 UTF-8 bytes / 152 LF, SHA256 `ade1d2ec99f79dea028337d675559e5c0988bacd24b5304441d7c5a1671e0baa`.
+- Union: `INTEGRATION-PATH-LISTS-R1.json`, 31,061 bytes / 543 LF, SHA256 `b48f5ebb9fa79e90cfb0791cbfa4cac188923d0bd97b573773a85d81c60fa187`.
+- Existing test anchors read at Goal `ba6918c6375aadfe146a22190856106c445bd950`; exact comparison to Stage1 `5c08d764aa4916fe66e66bcc9e3ecfa60d375aa0` is retained per file in the JSON ledger. These are review baselines, not authority to overwrite later integrated files. Preserve Goal's shared-initializer definition clone, action/preflight guards and unavailable-profile changes.
+
+## Closed file allocation
+
+There are **24 finite case groups in 11 existing test files**, with **zero new test modules**. Against the exact input union: four additional existing files become edit-test paths; one already listed launcher anchor is promoted; six paths are already counted edits. Case groups contain the explicitly listed finite variants and are not an asserted executed test count.
+
+| ID | Existing test path (under `packages/legacy-agent-host/tests/`) | Goal LF | Current union role | Goal/5c bytes |
+| --- | --- | ---: | --- | --- |
+| T1 | runtime-template-identity.test.ts | 201 | absent | different; preserve Goal |
+| T2 | runtime-template-fingerprint-history.test.ts | 233 | absent | different; preserve Goal |
+| T3 | runtime-template-composition.test.ts | 259 | edit-test | different; preserve Goal |
+| T4 | launch-preparation-lineage.test.ts | 203 | edit-test | same |
+| T5 | initial-runtime-model-source.test.ts | 443 | absent | different; preserve Goal |
+| T6 | runtime-initial-restart-preparation.test.ts | 222 | absent | same |
+| T7 | management-identity-bootstrap.test.ts | 159 | edit-test | same |
+| T8 | scheduled-run-host.test.ts | 721 | test-placement-open | different; preserve Goal |
+| T9 | native-member-creation-runtime.test.ts | 721 | edit-test | different; preserve Goal |
+| T10 | runtime-worktree-capture.test.ts | 723 | edit-test | same |
+| T11 | runtime-source-fingerprints.test.ts | 278 | edit-test | different; preserve Goal |
+
+`host-fingerprint-identity.test.ts`, `runtime-fingerprint-history.test.ts`, and `secret-fingerprint-capacity.test.ts` are unchanged source/read dependencies here. Their existing physical-header/ordinary-checkpoint/queue controls are preserved. This component does not promote the still-unplaced launcher cases in the first file, require edits to these three files, or expand the timing command set. Any separate component's edit ownership remains authoritative after deduplication.
+
+## Case matrix
+
+### PR-01 — T1: Actual prepared profile value and its final projection
+
+Existing anchor: fresh template selection requires a nominal raw proof; restoring alone grants no legacy path.
+
+Finite variants: teamId; memberId; principalId; sessionId; generation; configRevision.
+
+Prepare one real selected M under the actual header. Change each label only on a separate strict profile projection: each final digest changes, the private material observation is reusable, and no additional material derivation starts. Mutating the captured original itself is a separate original-loss refusal, not authorized label rebinding. The new role digest does not replace the existing templateIdentity v2 recipe.
+
+### PR-02 — T1: Raw M and independent digest oracle
+
+Existing anchor: raw template changes and observed lifetime loss cannot heal an already issued proof.
+
+Finite variants: Claude; Codex; OpenCode V1; OpenCode embedded V2.
+
+Use four actual strict profile shapes. Independently remove exactly the six declared L keys and compare the complete raw M preimage sent to the real protected primitive; compare the final protected projection against the literal domain/descriptor/material-token/L oracle. Cover TEST environment/key, extra args, cwd, model/account, limits, MCP/instructions, and embedded configuration/source fields where valid. A changed private field cannot borrow the old nominal; a fresh owned preparation changes its result. No fast raw-M digest is accepted as its input and no marker is added to RuntimeMemberProfile itself.
+
+### PR-03 — T1: Nominal issue, currentness and asynchronous retirement
+
+Existing anchor: template loss during KDF cannot issue synchronous recipe authority.
+
+Finite variants: forged private-class prototype; foreign argument; captured material replaced then restored; header loss; preparation cancellation.
+
+A forged object/public marker cannot authorize a synchronous role projection. A foreign argument fails without poisoning a still-current original. Observed original/header loss remains sticky. Hold the actual primitive callback; cancellation or original loss issues no nominal, and actual callback/finalizer completion remains awaited. Synchronous digest/inspection starts zero crypto.
+
+### PR-04 — T1: Accepted material size and unchanged primitive routes
+
+Existing anchor: duplicate or excessive private templates refuse before crypto admission.
+
+Finite variants: canonical raw M exactly at the existing 4 MiB direct threshold; one byte over that threshold using schema-valid bounded extraArgs; Unicode/escaped strings with distinct UTF-16 and UTF-8 widths.
+
+Use actual strict profile values and actual protected-material preparation. The threshold chooses the existing direct/chunked algorithm; it is not a new profile cap. Account for distinct chunk jobs and operation-local repeated-chunk reuse separately from invocation count. No all-schema-max fit, native-frame fit, new 64 MiB aggregate limit, or timing PASS follows from these cases.
+
+### PR-05 — T2: Actual capture/launch/scheduled strict decoders
+
+Existing anchor: malformed and private extra artifact fields remain refused by the same strict artifact parser.
+
+Finite variants: recipeIdentity; templateDigestIdentity; configurationIdentity; baseConfigurationIdentity.
+
+For each applicable pair in ordinary capture/intent, live seed/final capture, native addition, scheduled capture, and launch selections: accept the exact descriptor pair; refuse wrong version/salt/unknown nested keys, own undefined/null/partial marker and marker beside absent/null digest. The independent templateIdentity remains v2. A genuine absent legacy marker is not rejected merely for absence; dropping a protected marker from an already captured original is tested through its full-original reader/guard.
+
+### PR-06 — T2: History schema and original pair lineage
+
+Existing anchor: every capture-family descriptor must match the actual original Header across retained teams.
+
+Finite variants: ordinary source and intent; live seed; live final capture; native addition; scheduled run; launch configuration/base selections.
+
+Use the suite's actual TeamOwnerStore/TeamLaunchOwner journals and strict metadata vectors. Validate every new pair independently, including one wrong later marker beside a correct seed/template marker. Headerless protected history holds without remint/repair. Genuine markerless originals preserve exact bytes and legacy eligibility. Do not relabel the existing MCP artifact's separate template marker as a new full-profile pair.
+
+### PR-07 — T2: Physical retained record readers
+
+Existing anchor: history retains its existing per-record byte bound.
+
+Finite variants: launch record: 1 MiB; scheduled capture: 512 KiB; existing MCP artifact: 2 MiB preservation.
+
+Start from a fully valid strict original record, including its real wrappers/checksums/companions. Test the unchanged physical-file reader at its exact byte limit and one byte above; JSON whitespace may isolate this physical-reader boundary. This is explicitly not a producer maximum test. Preserve no-write/no-repair and zero material-KDF observations. Keep the existing MCP limit/control without adding a new MCP profile companion.
+
+### PR-08 — T3: Actual composition metadata versus first selected work
+
+Existing anchor: no templates and no Sources require no identity file or preparation.
+
+Finite variants: empty metadata; configured exact member; configured provider template; retained unavailable unrelated original.
+
+Drive the existing composition/RuntimeTeamCoordinator metadata initialization and read paths with actual strict profiles; no role/template/source material KDF and no native factory is admitted merely by metadata. At first selected work, require that selected role proof even for the exact-member path. Preserve Goal's definition clone at the shared initializer and existing unavailable-profile handling, without changing the incoming template algorithm.
+
+### PR-09 — T3: Actual Host preclaim and lease settlement, shared S1/cold case
+
+Existing anchor: Host initialization retains original owner loss after restoration without provider allocation.
+
+Finite variants: deferred selected material success; original/owner loss while deferred; public retirement followed by close.
+
+Add the role observation to the already planned S1/cold preclaim control in this existing file, using createTeamHost/its real acquired lease and a controlled provider boundary. Register before await. While the real primitive/finalizer remains pending, the actual claim/factory stays absent and disposal cannot truthfully release its lease. After callback settlement, loss prevents adoption and no stale success reaches a successor. A real second lease acquisition is the release oracle; a boolean mock is insufficient. No extra cancellation timeout or new owner is introduced.
+
+### PR-10 — T10: Ordinary material projection and actual final capture/compile
+
+Existing anchor: actual capture persists worktree intent before Git, then captures real target MCP and native cwd.
+
+Finite variants: selected base; effective worktree/MCP-applied profile; marker stripping/rebinding in the captured original.
+
+Extend the actual capture/compile/native-cwd control: the material projection omits BOTH recipeDigest and recipeIdentity; the completed capture contains its actual pair. Applying cwd/MCP/configuration may change M and requires its own selected observation; public labels alone do not. Full compiler comparisons reject a borrowed/changed companion even when enclosing checksums are recomputed. Keep original workspace receipts, physical-source checks, replay, and zero extra native opens.
+
+### PR-11 — T10: Live seed/final pair propagation and capture budget
+
+Existing anchor: actual live capture inside the first worktree capture test; historical capture remains readable while a fresh cold launch captures the edited owned catalog.
+
+Finite variants: old seed with new effective capture; protected seed with protected final capture; full compact RuntimeCaptureSource below/above 512 KiB.
+
+Use the existing executeLiveRoster/compileLiveRosterMember path and actual source/MCP/workspace originals. Carry templateDigestIdentity, recipeIdentity and configurationIdentity with their own digests; never copy a later marker onto an old seed. The compact capture's 512 KiB check must include new companions. Construct valid settings/workflow fields, not unknown padding, and retain the original capture when over-budget. File-reader whitespace is not evidence for this producer/compile limit.
+
+### PR-12 — T4: Mixed base/effective pairs and caller intent fingerprint
+
+Existing anchor: configured Restart and Restart-then-Skip preserve original preparation through full journal validation.
+
+Finite variants: legacy unmarked base plus new protected effective; protected base plus protected effective; configured Restart then Skip.
+
+Keep the exact parent base pair, including legitimate marker absence. New effective material gets its own pair. launchPreparationFingerprint remains the exact caller-intent recipe despite changed derived digests/companions; the full definition/action/capture guards still cover and compare those pairs. Independently recompute outer journal fingerprints in corruption controls so failures reach relational pair checks.
+
+### PR-13 — T4: Selection, readiness, retry and restore joins
+
+Existing anchor: prepared origin survives a qualified Restore followed by fresh Restart and Skip; live Remove and Restore owning wrapper.
+
+Finite variants: wrong recipe/configuration companion; wrong base companion; one-sided marker removal; technical retry; Restore then Restart/Skip; live Remove/Restore; unconfigured null-digest Skip.
+
+Exercise existing validators/owning wrappers with the same digest but a different companion or with the pair moved to another original. Each mismatch holds. Configured Skip retains its legitimate existing pair; unconfigured null-binding/null-digest Skip cannot invent one. Preserve actual consumer/source/predecessor relations and the independent caller-intent fingerprint.
+
+### PR-14 — T9: Actual native-create capture and readiness consumption
+
+Existing anchor: finite MCP create uses original Session DO, same launch and factory; cross-provider creation inherits original lead A.
+
+Finite variants: same-provider native addition; cross-provider inherited MCP; source changes during preflight.
+
+Extend the actual owner-created native addition and cold replay controls to assert recipe/configuration/base pairs in the actual capture, expected member and readiness consumer. The selected role observation follows actual source/MCP selection. Existing source-change/preflight negative must still hold before target claim/factory, and existing peer/DO/cleanup/retired-probe facts remain. Add assertions to these fixtures rather than copy their setup into a new module.
+
+### PR-15 — T8: Actual scheduled producer, derived profile and original replay
+
+Existing anchor: a scheduled template occurrence retains its protected identity through replay and cold restart.
+
+Finite variants: exact member; provider template; historical unmarked retained run.
+
+The new scheduled capture persists recipeDigest/recipeIdentity; if the scheduled effective profile changes M, prepare that separate observation before Runtime claim. Keep the existing templateIdentity v2 independently. Replaying/reading the original run retains exact bytes and starts no new allocation or fresh role derivation solely for metadata. An actual old unmarked run uses only its original historical algorithm.
+
+### PR-16 — T8: Explicit changed-contract oracle and scheduled size
+
+Existing anchor: an unavailable unused template identity cannot block an exact scheduled member.
+
+Finite variants: initially unavailable UNUSED template with valid selected original/header; selected header loss before first open; pretty serialized capture plus LF at/beyond 512 KiB.
+
+Preserve the unrelated-template availability positive using an initially unavailable unused selection/material seam and unchanged full raw profile, with real selected-role qualification under a valid header. Do not delete the shared required header to manufacture this positive. A separate selected-header-loss case refuses before Runtime open. This is a deliberate R2 contract amendment, not a renamed old success. Count the actual pretty JSON plus LF and marker overhead at scheduled publication; retain strict valid inputs and no write on refusal.
+
+### PR-17 — T5: New initial schemaVersion 2 aggregate and selected recipe
+
+Existing anchor: fresh V1 authoring protects raw source with its own descriptor and never reads native auth.
+
+Finite variants: runtime member private material; provider-template private material; management private material; six selected recipe labels.
+
+Fresh authoring emits version 2 with its one required random inline sourceFingerprintKdf. Independently verify the whole owner/principal/capturedTeam/members/templates-or-null/management-or-null aggregate and selected recipe domains using that SAME inline descriptor. Each of the three raw role families changes the aggregate. No Host header/nominal is created or fabricated, and a later Host-header role digest is not compared to the inline digest as if the descriptors were interchangeable.
+
+### PR-18 — T5: Versioned initial algorithm selection and exact old bytes
+
+Existing anchor: legacy ordinary qualification compares only the exact retained old record without new crypto.
+
+Finite variants: actual V1 without sourceFingerprintKdf; actual V1 with its historical optional inline descriptor; V2 missing/malformed descriptor; V2 altered to look unmarked.
+
+Author independent historical V1 vectors with exact old algorithms rather than stripping fields from the new V2 producer. Preserve both old forms, including their actual old source/account behavior; V1 with an inline descriptor does not select the V2 whole-profile algorithm. Missing/malformed V2 cannot fall back. Own undefined/null/unknown fields, duplicate targets, mismatched binding/member, and multi-target runtime.open still refuse. Read/qualification does not rewrite the original bytes.
+
+### PR-19 — T5: Structural initial capture versus owned async preparation
+
+Existing anchor: actual initial attach and cold preparation reuse the retained descriptor without native work.
+
+Finite variants: cold structural capture; actual attach/inspect; copied DTO without private parent; parent/template/management replaced during await; cancelled actual callback.
+
+Structural capture validates provenance without issuing runnable proof or starting material crypto. The owned async holder retains the full initial parent snapshot and checks aggregate plus selected recipe before attach/claim. A copied DTO or later current profile cannot supply that original. Inspection is synchronous and no-KDF. Keep the existing auth/source-loss, previous-member recheck and cancellation barriers, updating exact domain-stage assertions for the newly added jobs rather than retaining obsolete 2/3/6 totals.
+
+### PR-20 — T5: Two independent 256 KiB admissions bounds
+
+Existing anchor: initialRuntimeModelAdmissionSchema and runtimeProfileSchema bounds used by the same initial authoring fixture.
+
+Finite variants: strict individual V2 body at 256 KiB and one byte above; enclosing initialModelAdmissions array at 256 KiB and one byte above; valid Unicode/escaped initialPrompt.
+
+Use valid action/targets and recompute captureDigest through the actual body recipe. Test the exact compact JSON bytes separately for the individual record and the enclosing array; an individually maximal record plus array brackets need not fit. Fresh authoring/install must refuse its over-budget body/aggregate before its relevant publication/claim without truncation or cap increase. This adds no descriptor to an unchanged V2 target shape and makes no all-256-target maxima claim.
+
+### PR-21 — T6: Actual initial restart, public labels and predecessor consumption
+
+Existing anchor: actual native OpenCode initial Restart joins duplicate preparation before one Stop and one successor.
+
+Finite variants: duplicate same original; grant loss while preparing; source loss while preparing; profile material loss while preparing.
+
+Carry the new V2/profile pairs through the actual retained initial consumer and successor. Duplicate preparation joins one original; no Stop, requested replacement, consumer retirement or successor claim precedes required preparation. Preserve Goal's actual guarded action/preflight fingerprints and monotonic predecessor relation. Completed original replay does not derive again. Domain-labelled accounting replaces the old hard-coded two-job expectation without changing deadlines or relaxing the one-Stop/one-successor assertions.
+
+### PR-22 — T7: observeExistingHeader and captureOriginal on the same actual identity
+
+Existing anchor: Host bootstrap and cold metadata retain one original descriptor without rewriting it.
+
+Finite variants: actual marked source command; actual marked management command; both-unmarked historical branch; externally supplied identity versus unused coordinator fallback.
+
+Use strict actual FileManagementCommandStore originals plus the real retained header/lease. Selected original reads must not call commands.list, history initialization, fresh target/source preparation, header creation or KDF. captureOriginal compares the complete stored command, not only selected hashes; the external Host identity is forwarded. Existing unrelated field/completion fingerprint descriptors are not treated as Host selection descriptors.
+
+### PR-23 — T7: Sticky original loss without shared-header poisoning
+
+Existing anchor: a physically valid replacement header cannot qualify a different retained descriptor.
+
+Finite variants: command removed then identical bytes restored; command non-digest field changed; header equal-byte replacement; foreign requested descriptor; different command using the same live header.
+
+The retained observation for a missing/replaced command stays lost after restoration. Physical header loss remains sticky through the same adapter. A conflicting caller/descriptor or one command's loss cannot poison an otherwise valid separate original under the unchanged shared header. The failing original cannot heal by borrowing that survivor or a current target.
+
+### PR-24 — T11: Shared G3/source original and header consumer
+
+Existing anchor: independent Main cold verification retains the original receipt and Header without native work; shared source-proof waiter original loss.
+
+Finite variants: retained protected source; legacy exact source original; operation expiry while another original remains current; both present selection descriptors against one actual header.
+
+Reuse the existing retained-source reader/real store fixtures and deduplicate with G3's original-only metadata controls. Preserve same-header readExisting pinning, exact full source receipt/publication/index relation and separate operation/lifetime guards. SourceIdentity/BASE markers stay their G3 algorithms; profile companions do not replace them. Source/ordinary OAuth selection descriptors are checked against one header while field-proof salts remain independent; no all-history KDF or native version request is introduced by the metadata path.
+
+## Implementation and qualification constraints
+
+The four new durable companions remain per-pair. A valid historical absence is different from a malformed own property or stripping a marker from a captured protected original. A configured Skip may retain its original valid pair; the null-binding/null-digest unconfigured branch may not fabricate one. No record-wide algorithm upgrade, current-profile fallback, or missing-export baseline claim is allowed.
+
+Fresh protected-role positives use real strict profiles, the actual retained header and the actual bounded primitive. Metadata-history vectors are explicitly structural and never supply runnable material authority. Deferred primitive tests control only the actual callback/settlement boundary; they do not create a production nominal from a test hash. The first selected claim and actual lease/close controls are shared with S1/cold, not duplicated as a new owner.
+
+The existing scheduled unused-template test needs a deliberate contract amendment accepted by root: keep its availability positive under an unchanged original and valid selected header, with the unused selection unavailable from the start. Deleting the shared header can no longer establish a fresh selected-role positive. Preserve that deletion as a distinct pre-open refusal and keep an exact historical-unmarked original control.
+
+Byte gates are different observations: compact source capture 512 KiB; launch-history physical file 1 MiB; scheduled pretty JSON plus LF and physical reader 512 KiB; existing MCP physical artifact 2 MiB; initial individual compact body 256 KiB and enclosing admissions array independently 256 KiB; existing header 4 KiB. Record overhead includes the actual new markers and wrappers. Valid JSON whitespace can isolate a physical reader cap but cannot prove a compact producer maximum. The 4 MiB raw-material threshold is a primitive route boundary, not a new profile cap. All actual measurements remain to be executed.
+
+Initial V1 without and with its older optional inline descriptor must be authored as independent historical vectors. New V2 aggregate and selected-inline-recipe jobs are separately owned and counted; later Host role preparation is independent. Update stage/domain assertions in the existing initial/restart tests instead of retaining obsolete total job numbers. The separate C-TIME-01..07 work owns timing/maxima accounting. No full-schema maxima fit theorem, fresh native qualification, or explanation of the unrelated failed V2 native input is claimed.
+
+Normal formatting, exact compiler/owner joins and the unchanged source-file size policy remain gates. Extend existing near-limit native/scheduled/worktree controls with focused assertions; keep the larger codec/material matrices in the smaller identity/history/initial suites. Do not compress whitespace, add an exception or create a helper module to make the plan fit. Root performs all implementation application and execution.
+<!-- END EXACT Q02 -->
+
+EXACT QUALIFICATION COMPONENT Q03: frontend/20261129-restored/launcher-test-placement-r1/TEST-CASE-PLACEMENT-R1.md
+
+<!-- BEGIN EXACT Q03 sha256=ba58856ae1790b904602ad7237d4142a607f4bf57a0970a0a7e744a35b6b29cc -->
+# Main launcher: exact existing-test placement R1
+
+Status: NEW bounded source/design closure, 29 November 2026. This records concrete case placement for the 16 previously named anchors. No repository implementation, build, formatter, test, provider/native invocation or CI action was performed.
+
+## Decision and union delta
+
+All 16 anchors are required edit-tests. Eight already belong to other approved components; eight move from sole test-placement anchors to edit-test. There are zero new paths or modules. Relative to the current 262-path union, unique paths stay 262, test/fixture edits increase from 50 to 58, and sole test anchors decrease from eight to zero. Shared cases below use seven files already counted as test edits and add no paths.
+
+The added classifications are justified by distinct changed boundaries, not by filenames alone. The first four Main anchors exercise client startup, admitted deadline, actual launcher capture and selected proof lifetime. Host anchors cover real private wire/close, the new read-only header adapter, Runtime/aggregate/scheduled preclaim, actual model/source owners, adapter forwarding and early action/file handoff. Removing one of the eight promotions would leave its named boundary without an equivalent assigned control.
+
+## Exact source and preservation
+
+Read fixed Goal ba6918c6375aadfe146a22190856106c445bd950, with root a5909762497a4ade17629b9218981bc6e82d143b as the comparison. Thirteen test blobs are equal. scheduled-run-host.test.ts, runtime-source-native-identity.test.ts and model-file-handoff.test.ts differ; use actual current Goal fixtures and retain current root regressions when combining. The full 16 Goal snapshots and both-ref blob/UTF-8/LF/SHA metadata are retained in SOURCE-ANCHORS-R1.json. They are baseline evidence, not source candidates to overwrite the repository.
+
+The controlling literals are launcher R2 (934376f8...), interface/shutdown amendment (2edc8bf2...) and selected/admitted-deadline R1b (668e6efd...). R1b includes the possibly-writing-send clarification. This placement does not add an algorithm, scope, owner, registry, wire field or duration.
+
+## Per-file placement
+
+| ID | Existing test path | Union action | Required case groups |
+| --- | --- | --- | --- |
+| L01 | test/features/agent-backend/capturedHostClient.test.ts | Promote sole anchor | L01a Cold metadata child and one startPromise; L01b Binding before admission and control under pressure; L01c Transport loss does not settle material |
+| L02 | test/features/agent-backend/capturedHostCustodyDeadline.test.ts | Promote sole anchor | L02a Actual context carries admitted cutoff; L02b A expires without cancelling B; L02c Public timeout and strict terminal reply differ |
+| L03 | test/features/agent-backend/capturedWindowsSelection.test.ts | Already an edit | L03a Exact original launcher projection; L03b Only the same completed Main proof admits allocation; L03c Original process-backed family and V2 boundary |
+| L04 | test/features/agent-backend/capturedWindowsSourceProofLifetime.test.ts | Already an edit | L04a Separate source lifetime from operation guard; L04b Compound source/BASE finalizer is not launcher success |
+| L05 | packages/legacy-agent-host/tests/host-custody-recovery.test.ts | Promote sole anchor | L05a Closed v3 and non-authoritative unknown; L05b Fixed material observation and real cleanup are independent; L05c Complete accepted and rejected frames before claim; L05d Possibly-writing send remains dispatched |
+| L06 | packages/legacy-agent-host/tests/host-fingerprint-identity.test.ts | Promote sole anchor | L06a Read-only capability never creates or borrows a writer; L06b Independent physical observation and sticky loss |
+| L07 | packages/legacy-agent-host/tests/runtime-open-preparation.test.ts | Already an edit | L07a All required preclaim work completes before opening; L07b Retired public result retains callback debt |
+| L08 | packages/legacy-agent-host/tests/team-launch.test.ts | Promote sole anchor | L08a Prepare member before aggregate claim; L08b Two valid members and actual settlement |
+| L09 | packages/legacy-agent-host/tests/scheduled-run-host.test.ts | Promote sole anchor | L09a Scheduled original before Runtime/native claim; L09b Schedule cancellation and replay are original-only |
+| L10 | packages/legacy-agent-host/tests/model-probe-preparation.test.ts | Already an edit | L10a Fresh probe qualifier is owned before admission; L10b Probe cleanup retains real finalizer |
+| L11 | packages/legacy-agent-host/tests/runtime-source-native-identity.test.ts | Already an edit | L11a Version qualification precedes native claim; L11b Version branch is not Runtime BASE |
+| L12 | packages/legacy-agent-host/tests/windows-provider-routing.test.ts | Promote sole anchor | L12a No nominal gap at the final adapter; L12b All real bridge providers and excluded V2 |
+| L13 | test/features/agent-backend/capturedWindowsSourceHistory.test.ts | Already an edit | L13a Selected member/template is original unfiltered slot; L13b Management seed labels differ from derived labels; L13c BASE recipe is independent of source receipt age |
+| L14 | test/features/agent-backend/capturedWindowsSourcePending.test.ts | Already an edit | L14a Version holder cannot become runtime source authority; L14b Pending source operation finalizer stays owned |
+| L15 | test/features/agent-backend/capturedRuntimeSourceNativeAdmission.test.ts | Already an edit | L15a Await and recheck before the original dispatch; L15b Metadata and original-only lookup do not prepare |
+| L16 | packages/legacy-agent-host/tests/model-file-handoff.test.ts | Promote sole anchor | L16a Capture raw selector before await and final origin after proof; L16b Preserve current action identity and file-key ownership |
+
+The complete setup, expected observations, and requirement coverage for each case group are in TEST-CASE-PLACEMENT-R1.json. The table above is the concise publication view.
+
+## Shared cases already counted elsewhere
+
+These are explicit per-case integration assignments, not additional launcher anchors or new path counts. Cold owner confirmed COLD1/COLD2 from cold R1 section 11/14. The other cases follow the accepted existing owner/adapter joins; the corresponding component owner retains implementation and review responsibility.
+
+**COLD1 — packages/legacy-agent-host/tests/team-host.test.ts.** Already-counted edit; cold R1 section 11/14 assigns the actual createTeamHost initialization fixture, confirmed directly by its owner. Use the real createTeamHost startup, current-definition/null metadata and unchanged Runtime kick. Fresh metadata with no runnable work must not create header/launcher/source jobs; a separately prepared actual pending recovery may queue qualification before bind without blocking metadata ready. Accept the same binding under its original cutoff, then permit only that actual original's work. Do not replace it with a custom TEST createHostServer or suppress autonomous kick. Coverage: R2-A, R2-B, R1b-9.
+
+**COLD2 — packages/legacy-agent-host/tests/autonomous-goal-recovery.test.ts.** Already-counted edit; coordination confirmed this additional autonomous persistence placement. Preserve genuine retained Goal recovery through the same existing startup kick. Count only required selected qualification; unrelated metadata/history must not derive runnable material. No Goal authority is inferred from a launcher result and no earlier original cutoff is renewed. Coverage: R2-A, R1b-9.
+
+**SHUT1 — test/features/agent-backend/desktopBackendFeature.test.ts.** Already-counted edit; add the exact sequential shutdown ordering control alongside the existing feature/router/client lifecycle fixture. Hold router/Host disposal and verify Main closeNativeOwners is not invoked ahead of it; preserve actual Host advertised disposal budget, exact child outcome and later Main fallback close. When that Main close is actually invoked its physical cleanup and fixed material observation may proceed concurrently. Do not introduce a Main release/Host Stop race or claim the proposed 13 seconds bounds total Quit. Coverage: R2-F, R2-H, INTERFACE-SHUTDOWN.
+
+**MGMT1 — packages/legacy-agent-host/tests/management-preclaim-preparation.test.ts.** Already-counted edit; management owner implements the actual fresh catalog/probe preparation callback under its existing queue/preparing holder. Defer actual main-windows-v1 launcher qualification before native-capable catalog/provider constructor/fence/claim. Observe the same pending owner and independent original guards; original-only read/replay and in-process V2 retain zero bridge qualifier jobs. Native allocated cleanup begins before unrelated preparation joins and actual finalizers remain debt. Coverage: R2-B, R2-F, R1b-6, R1b-9.
+
+**OAUTH1 — packages/legacy-agent-host/tests/management-oauth.test.ts.** Already-counted OAuth edit; place qualifier counters in the actual fresh start versus actual completed-original controls. Fresh start reaches qualification only after excluding an actual saved original and before native admission. Completed original field verification, read and completion projection do zero launcher/source qualification and skip both catalog sites. Field-verification KDFs remain separate; zero qualifier does not mean zero field verification. Coverage: R2-B, R1b-9.
+
+**OAUTH2 — packages/legacy-agent-host/tests/management-oauth-durable-cleanup.test.ts.** Already-counted edit; retain actual original pendingStarts and durable cleanup controls. Cancellation/expiry while fresh qualification is still settling retains the same callback/dependency; actual already allocated cleanup keeps priority. Completed/read/cancel cleanup never starts a new launcher job, and an unknown remote dependency never becomes released custody. Coverage: R2-F, R1b-6, R1b-9.
+
+**CRED1 — packages/legacy-agent-host/tests/management-credentials.test.ts.** Already-counted edit; fresh native-capable validation and actual previous-original return paths. Count qualification only after previous-original exclusion and before reservation/write/perform. Same saved credential original, resume/readCommand and cleanup do not inherit launcher work from generic prepareSelection; actual callback/finalizer survives public retirement without a new owner. Coverage: R2-B, R2-F, R1b-6, R1b-9.
+
+## Semantic controls and proof limits
+
+Use actual codecs, file readers and issuing owners. Tests may control only already finite transport/native boundaries or hold an actual preparation/finalizer; they may not fabricate a private proof, alter a currentness guard, skip schema validation or add a new authority-bearing DTO. The existing Windows pathname projection proves Main policy and byte/identity checks on real private files, not an executed Windows Job or SDK. Existing actual native cohorts remain separate.
+
+Public result and settlement are different observables. A passed launcher result cannot hide a held selected source/BASE finalizer. A's expiry must not poison B's material/header lifetime, and B must not lend its deadline to A. Source-free classification comes from the closed Host original issuer; Main separately rejects a final source-origin allocation lacking its own exact completed holder. Neither half is replaced by a parsed pair or a digest comparison alone.
+
+The frame control first asserts that its input passes the actual strict schema. It then measures/rejects the complete private envelope under the existing 32-KiB limit, and separately tests conservative prospective allocation admission and actual RemotePending serialization. It does not pad an invalid DTO, narrow a path rule, treat all maxima as jointly valid, or use sizing placeholders as authority. A send that may have written is marked conservatively before invocation; a throw/ambiguous result remains dispatched/unknown.
+
+The proposed 13 seconds is a fixed material-only observation from the first actual Main close invocation. The Feature still awaits router/Host disposal first. No test is allowed to rewrite that sequence or infer a total Quit/native-close bound; native Stop/drain/release and Host advertised cutoff remain their original independent gates.
+
+The actual createTeamHost startup/kick belongs in COLD1. L01's custom real-stdio TEST server cannot substitute for Runtime initialization. Metadata job counters start on a fresh owner; warm proof reuse does not establish cold zero-KDF behavior. Completed OAuth field checks retain their own derivations even though launcher/source/catalog work is zero.
+
+## Qualification order
+
+1. Independent source review and root approval of the complete component union and these placements, followed by normal reviewed plan publication before implementation.
+2. Obtain meaningful baseline failures through existing APIs for the missing preclaim/settlement/order behaviors. A missing new export or collected-zero run is not behavioral RED.
+3. Where the closed additive API cannot exist on baseline, mark its strict codec/reader control as a new-boundary acceptance/control test, not a manufactured product regression.
+4. Implement with same existing owners/maps and direct type checks. Sufficient gate coverage follows the actual changed boundaries; do not add implementation-mirroring tests merely to inflate counts.
+5. Root executes normal finite cohorts after current changed-source build; preserve logs and isolate actual build/resource failures without stale-dist PASS.
+6. Formatted production caps, exact frame arithmetic/serialization, current original guards, all branch/native/maximum/timing and application qualification remain independently open.
+
+All 38 case groups are placements for future finite controls, not 38 tests already written or run. The complete JSON includes requirement-to-case coverage and exact promotions so root can update the existing union without duplicating shared paths.
+<!-- END EXACT Q03 -->
