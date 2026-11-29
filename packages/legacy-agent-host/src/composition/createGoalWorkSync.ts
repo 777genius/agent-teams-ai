@@ -1,7 +1,7 @@
-import { RuntimeOwnerError } from '../runtime/contracts.js';
+import { RuntimeOwnerError, type RuntimeBinding, type RuntimeInput, type RuntimeSessionRecord } from '../runtime/contracts.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
-import { TeamOwnerError } from '../team/contracts.js';
-import { decideGoalContinuation } from '../work-sync/policy/core/domain/GoalContinuationPolicy.js';
+import { TeamOwnerError, type ImmutableDelivery, type TeamRuntimeDeliveryPort } from '../team/contracts.js';
+import { decideGoalContinuation, type GoalWorkDecisionInput } from '../work-sync/policy/core/domain/GoalContinuationPolicy.js';
 import { resolveGoalWaitObserver } from '../work-sync/policy/core/domain/GoalWaitPolicy.js';
 import { inspectGoalWaits } from '../work-sync/inspectGoalWaits.js';
 import { projectWorkSyncTask, readWorkSyncKanbanProjection } from '../work-sync/createNativeMemberWorkSyncAgendaSource.js';
@@ -10,10 +10,7 @@ import { captureGoalCompletionEvidence } from './captureGoalCompletionEvidence.j
 import { assertGoalWorkspaceIsolation } from './assertGoalWorkspaceIsolation.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-import type { RuntimeBinding, RuntimeInput, RuntimeSessionRecord } from '../runtime/contracts.js';
-import type { ImmutableDelivery, TeamRuntimeDeliveryPort } from '../team/contracts.js';
 import type { GoalInputSource, GoalRecord } from '../team/goalContracts.js';
-import type { GoalWorkDecisionInput } from '../work-sync/policy/core/domain/GoalContinuationPolicy.js';
 
 /** Existing WorkSync wake/pump drives this small goal reconciliation; all intents remain Team-owned. */
 export function createGoalWorkSync(options: {

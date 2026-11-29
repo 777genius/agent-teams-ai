@@ -129,9 +129,10 @@ export function createHostProviderManagementComposition(
         }
         assertTemplatesCurrent();
       }
-      // Unavailable retained targets already remain held in the strict command store.
+      const retainedState = sources?.retainedManagementState();
+      management?.retainUnavailableProfiles(retainedState?.unavailable ?? []);
       // Team probe profiles are admitted by their exact request, avoiding unrelated startup KDFs.
-      for (const retained of sources?.retainedManagementState().profiles ?? [])
+      for (const retained of retainedState?.profiles ?? [])
         management?.admitRuntimeSourceProfile(retained);
       assertWriter();
       prepared?.assertCurrent();

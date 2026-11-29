@@ -397,6 +397,11 @@ export class ProviderManagementCoordinator {
     }
   }
 
+  retainUnavailableProfiles(targets: readonly { profileId: string; configRevision: string }[]): void {
+    this.assertCurrent();
+    for (const target of targets) this.unavailableTargets.add(managementDigest(target));
+  }
+
   /** A retained unavailable target is a held original intent, never an unknown new profile. */
   assertTargetAvailable(raw: unknown): void {
     const target = z.object({ profileId: z.string(), configRevision: z.string() }).safeParse(raw);

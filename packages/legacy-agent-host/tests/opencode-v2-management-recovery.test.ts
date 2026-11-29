@@ -38,6 +38,7 @@ test('new and legacy rejected publications admit corrected Connect only across t
   });
   for (const encoding of ['protected', 'legacy', 'wrapped-legacy'] as const)
   for (const scenario of ['same-account', 'account-changed', 'home-changed', 'key-changed', 'later-success', 'unknown'] as const) {
+    t.diagnostic('encoding=' + encoding + ' scenario=' + scenario);
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-key-revision-')));
     const profile = testProfile(root), store = new FileManagementCommandStore(root);
     const directories = Object.fromEntries(['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'].map(key => {
@@ -192,16 +193,23 @@ test('overlapping V2 status and directory reads preserve the active owner and or
   const calls: { host: OpenCodeV2ManagementHost; deadline: number | undefined }[] = [];
   const closed = new Set<OpenCodeV2ManagementHost>();
   const observations: { requestIdHash: string; inputKind: string; phase: string }[] = [];
+  const directoryQueued = Promise.withResolvers<void>(), expiredQueued = Promise.withResolvers<void>();
+  const requestHash = (id: string) => createHash('sha256').update(id, 'utf8').digest('hex');
   t.mock.method(process.stderr, 'write', (chunk: unknown) => {
     const prefix = 'legacy-agent-host: opencode-catalog ';
     if (typeof chunk === 'string' && chunk.startsWith(prefix)) {
-      observations.push(JSON.parse(chunk.slice(prefix.length)));
+      const observation: typeof observations[number] = JSON.parse(chunk.slice(prefix.length));
+      observations.push(observation);
+      if (observation.phase === 'queued') {
+        if (observation.requestIdHash === requestHash('TEST-directory')) directoryQueued.resolve();
+        if (observation.requestIdHash === requestHash('TEST-expired')) expiredQueued.resolve();
+      }
       throw new Error('TEST diagnostic sink failure must not change catalog behavior');
     }
     return true;
   });
   const phasesFor = (id: string) => observations.filter(row =>
-    row.requestIdHash === createHash('sha256').update(id, 'utf8').digest('hex')).map(row => row.phase);
+    row.requestIdHash === requestHash(id)).map(row => row.phase);
   let clock = Date.now(), pending = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   let closing: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   const closeEntered = Promise.withResolvers<void>();
@@ -230,7 +238,7 @@ test('overlapping V2 status and directory reads preserve the active owner and or
     const status = owner.catalog({ ...request, includeModels: true }, 'TEST-status');
     await entered.promise;
     const directory = owner.catalog(request, 'TEST-directory');
-    await Promise.resolve();
+    await Promise.race([directoryQueued.promise, directory]);
     assert.equal(calls.length, 1);
     assert.equal(closed.size, 0);
     assert.deepEqual(phasesFor('TEST-status'), ['queued', 'started']);
@@ -263,6 +271,7 @@ test('overlapping V2 status and directory reads preserve the active owner and or
     await entered.promise;
     const expired = owner.catalog(request, 'TEST-expired');
     const expiry = assert.rejects(expired, /held/);
+    await Promise.race([expiredQueued.promise, expired]);
     clock += profile.timeoutMs;
     pending.resolve();
     await active; await expiry;

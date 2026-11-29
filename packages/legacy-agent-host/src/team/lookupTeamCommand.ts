@@ -1,12 +1,11 @@
 import { validateTeamCommand } from './validateTeamCommand.js';
 import { lookupOwnedProductCommand } from './commandEntries.js';
 import { digest } from './identity.js';
-import { TeamOwnerError } from './contracts.js';
+import { TeamOwnerError, type TeamBinding, type TeamCommand, type TeamGrant, type TeamMember } from './contracts.js';
 import { requiresHumanTaskActor } from './taskStartIntent.js';
 import { teamCommandFingerprint } from './teamCommandFingerprint.js';
 import { captureCommandSelection } from './captureCommandSelection.js';
 import { validateCommandAttachments } from './validateCommandAttachments.js';
-import type { TeamBinding, TeamCommand, TeamGrant, TeamMember } from './contracts.js';
 import type { TeamPolicyPort, TeamStore } from './ports.js';
 
 /** Original product lookup, shared by recovery and native calls; no execution or recapture. */

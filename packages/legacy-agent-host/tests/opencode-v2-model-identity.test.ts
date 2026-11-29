@@ -18,7 +18,7 @@ import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.j
 import { compileRuntimeMemberProfile } from '../dist/composition/runtimeCaptureSource.js';
 import { applyTeamModelProbeSelection } from '../dist/composition/teamModelProbeRecipe.js';
 import { teamModelProbeProfile, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
-import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
+import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import type { ModelProbeInput, NativeModelProbe } from '../dist/management/ModelProbeOwner.js';
@@ -181,7 +181,12 @@ test(`native-member V2 preflight ${available ? 'uses its captured private prepar
   f.member.embedded!.configurationSource = f.profile.embedded!.configurationSource!;
   const coordinator = new ProviderManagementCoordinator([], () => {}, storage,
     { captureFingerprintIdentity: () => f.identity });
-  if (!available) rmSync(join(storage, '.host-fingerprint-identity.json'));
+  const prepareAdmission = coordinator.prepareTeamProbeAdmission.bind(coordinator);
+  const admission = t.mock.method(coordinator, 'prepareTeamProbeAdmission',
+    async (...args: Parameters<typeof prepareAdmission>) => {
+      if (!available) throw new ManagementCommandError('held');
+      return prepareAdmission(...args);
+    });
   const management = coordinator;
   const before = readdirSync(f.root).sort();
   let probe: NativeModelProbe | undefined;
@@ -208,6 +213,7 @@ test(`native-member V2 preflight ${available ? 'uses its captured private prepar
           role: 'lead', source: binding, original, mode: 'do', fingerprint: runtimeDigest('TEST-team-authority'),
           cause: { ...original, binding, messageCommandId: 'TEST-message-command' } } },
     }), available ? error => error === stop : { code: 'held' });
+    assert.equal(admission.mock.callCount(), 1, 'real Header and target preparation reach the private admission boundary');
     assert.equal(start.mock.callCount(), available ? 1 : 0);
     if (available) {
       assert.ok(probe);

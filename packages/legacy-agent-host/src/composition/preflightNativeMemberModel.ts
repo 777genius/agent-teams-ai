@@ -69,8 +69,9 @@ export async function preflightNativeMemberModel(options: {
         context: { input, inputAuthority: options.source.fingerprint }, identity: header,
         assertCurrent: current, assertPreparationCurrent: check,
       });
+      proof.assertCurrent();
       if (expected.profileId !== previous.profileId || expected.configRevision !== previous.configRevision ||
-          proof.token('native-model-') !== previous.context) held();
+          proof.fingerprint !== previous.context) held();
     }
     await options.management.prepareSelection(previous.profileId, previous.configRevision, check, previous);
     check();
@@ -93,7 +94,8 @@ export async function preflightNativeMemberModel(options: {
       context: { input, inputAuthority: options.source.fingerprint }, identity: header,
       assertCurrent: current, assertPreparationCurrent: check,
     });
-    const context = contextProof.token('native-model-');
+    contextProof.assertCurrent();
+    const context = contextProof.fingerprint;
     bindContext(context);
     const target = await options.management.prepareProfileTarget(selected, check);
     const identity = { commandId, profileId: selected.profileId, configRevision: selected.configRevision };

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../dist/runtime/identity.js';
-import type { RuntimeBinding, RuntimeSessionRecord } from '../dist/runtime/contracts.js';
+import { RuntimeOwnerError, type RuntimeBinding, type RuntimeSessionRecord } from '../dist/runtime/contracts.js';
 
 import { validateCrossTeamIntent } from '../dist/cross-team/validateCrossTeamIntent.js';
 import { crossTeamIntentFingerprint } from '../dist/cross-team/TeamCrossTeamCommands.js';
@@ -109,6 +109,7 @@ test('active cross-Team replies preserve captured Runtime binding across propert
   };
   const entry = { binding };
   let reads = 0,
+    ready = false,
     current = true,
     sourceAvailable = true;
   const sourceUnavailable = new Error('TEST original Runtime source unavailable');
@@ -116,6 +117,11 @@ test('active cross-Team replies preserve captured Runtime binding across propert
   // no constructor, endpoint, filesystem, provider or native process is created.
   const subject = Object.create(RuntimeTeamCoordinator.prototype) as RuntimeTeamCoordinator;
   Object.assign(subject, {
+    initialization: {
+      assertReady() {
+        if (!ready) throw new RuntimeOwnerError('hold');
+      },
+    },
     captures: {
       assertAvailable(teamId: string) {
         assert.equal(teamId, binding.teamId);
@@ -132,6 +138,9 @@ test('active cross-Team replies preserve captured Runtime binding across propert
       },
     },
   });
+  assert.throws(() => subject.crossTeamActiveInputs(reconstructed), { code: 'hold' });
+  assert.equal(reads, 0, 'uninitialized Runtime never reads a session');
+  ready = true;
   assert.deepEqual(
     subject.crossTeamActiveInputs(reconstructed),
     [intent],

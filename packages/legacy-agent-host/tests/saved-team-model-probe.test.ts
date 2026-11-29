@@ -917,7 +917,7 @@ function selectProvider(f: Awaited<ReturnType<typeof fixture>>, provider: 'claud
 for (const provider of ['claude', 'codex', 'opencode'] as const)
   for (const change of ['roster', 'revoke', 'recipe'] as const)
     test(`existing probe journal retains original intents and exact ${provider} cleanup after ${change} without native Team allocation`, async (t) => {
-      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
       const f = await fixture(t);
       selectProvider(f, provider);
       await f.prepareTemplates();
@@ -992,7 +992,8 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
         });
       } else if (change === 'revoke') f.team.connection.revoke('TEST-human');
       else f.profile.runtime!.providerTemplates![0]!.accountBinding = 'TEST-replaced-account';
-      const denied = change === 'revoke' ? { code: 'forbidden' } : { reason: 'saved-model-source' };
+      const denied = change === 'revoke' ? { code: 'forbidden' } : change === 'recipe'
+        ? { code: 'hold', reason: 'TEST-template-original-changed' } : { reason: 'saved-model-source' };
       await assert.rejects(() => executeTeamModelProbe({ ...request, action: 'read' }), denied);
       await assert.rejects(
         () =>
@@ -1001,7 +1002,7 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
             commandId: 'TEST-new-attempt',
             action: 'start',
           }),
-        denied
+        change === 'recipe' ? { code: 'hold', reason: 'runtime-template-original' } : denied
       );
       await assert.rejects(
         () =>
@@ -1071,7 +1072,7 @@ test('operator grant revocation invalidates saved source evidence even when the 
 
 test('Team probe read rejects completed evidence after physical config-directory replacement while exact contextual cleanup remains addressable', async (t) => {
   // These synthetic readers validate provenance, not filesystem throughput within the unchanged 1s lease.
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   const f = await fixture(t),
     captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', (await f.selection()), 'read');
   assert.ok(captured.profile);
@@ -1086,6 +1087,7 @@ test('Team probe read rejects completed evidence after physical config-directory
     environment: {
       ...captured.profile.environment,
       HOME: home,
+      PATH: f.root,
       CLAUDE_CONFIG_DIR: config,
     },
   };
@@ -1553,7 +1555,7 @@ for (const provider of ['codex', 'opencode'] as const)
       finish(true);
       await new Promise<void>((done) => setImmediate(done));
       await assert.rejects(() => executeTeamModelProbe({ ...request, action: 'read' }), {
-        code: 'conflict',
+        code: 'hold', reason: 'runtime-template-original',
       });
       assert.equal((await executeTeamModelProbe({ ...request, action: 'cancel' }))?.ok, false);
       assert.equal(

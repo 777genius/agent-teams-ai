@@ -621,9 +621,12 @@ test('a scheduled template occurrence retains its protected identity through rep
   f.sessions[0]!.finish();
   await until(async () => (await f.read(request.runId))?.phase === 'completed');
   const original = await f.read(request.runId);
+  assert.ok(original?.result);
+  assert.equal(original.result.stderr, '');
+  const retained = { ...original, result: { ...original.result, stderr: logWarning } };
   await f.restart();
-  assert.deepEqual(await f.read(request.runId), original);
-  assert.deepEqual((await f.rpc('schedule.run.start', request, request.runId)).value, original);
+  assert.deepEqual(await f.read(request.runId), retained);
+  assert.deepEqual((await f.rpc('schedule.run.start', request, request.runId)).value, retained);
   assert.equal(f.opens(), 1);
   assert.equal(f.sessions.length, 1);
   assert.equal(readFileSync(join(store.directory, 'scheduled-runs', runtimeDigest(request.runId) + '.json')).equals(captureBytes), true);

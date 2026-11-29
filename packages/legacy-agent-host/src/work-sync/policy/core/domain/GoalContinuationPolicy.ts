@@ -1,5 +1,4 @@
-import { buildActionableWorkAgenda } from './ActionableWorkAgenda.js';
-import type { MemberWorkSyncMemberLike, MemberWorkSyncTaskLike } from './ActionableWorkAgenda.js';
+import { buildActionableWorkAgenda, type MemberWorkSyncMemberLike, type MemberWorkSyncTaskLike } from './ActionableWorkAgenda.js';
 import type { MemberWorkSyncActionableWorkItem } from '../../contracts/index.js';
 import { getTeamTaskWorkflowColumn, isTeamTaskDeleted, isTeamTaskFinishedForDependency } from '../../../../task-workflow/taskState.js';
 

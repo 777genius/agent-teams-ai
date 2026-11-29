@@ -21,7 +21,7 @@ import { teamModelProbeProfile, teamModelProbeMechanism } from '../dist/composit
 import { applyTeamModelProbeSelection } from '../dist/composition/teamModelProbeRecipe.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
-import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
+import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { opencodeV2ModelProbeProfile } from './fixtures/opencode-v2-model-probe-profile.ts';
@@ -249,7 +249,12 @@ test(`native-member V1 nested preflight ${available ? 'uses the captured private
   const identity = fingerprintIdentity(storage);
   const coordinator = new ProviderManagementCoordinator([], () => {}, storage,
     { captureFingerprintIdentity: () => identity });
-  if (!available) rmSync(join(storage, '.host-fingerprint-identity.json'));
+  const prepareAdmission = coordinator.prepareTeamProbeAdmission.bind(coordinator);
+  const admission = t.mock.method(coordinator, 'prepareTeamProbeAdmission',
+    async (...args: Parameters<typeof prepareAdmission>) => {
+      if (!available) throw new ManagementCommandError('held');
+      return prepareAdmission(...args);
+    });
   const management = coordinator;
   let probe: NativeModelProbe | undefined;
   const stop = new Error('TEST stop before durable admission or native execution');
@@ -275,6 +280,7 @@ test(`native-member V1 nested preflight ${available ? 'uses the captured private
           role: 'lead', source: binding, original, mode: 'do', fingerprint: runtimeDigest('TEST-team-authority'),
           cause: { ...original, binding, messageCommandId: 'TEST-message-command' } } },
     }), available ? error => error === stop : { code: 'held' });
+    assert.equal(admission.mock.callCount(), 1, 'real Header and target preparation reach the private admission boundary');
     assert.equal(start.mock.callCount(), available ? 1 : 0);
     assert.deepEqual([...new FileManagementCommandStore(storage).list()], []);
     if (probe) assert.equal(await probe.close(), true);

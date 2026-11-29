@@ -118,7 +118,7 @@ function fixture(t: TestContext, mode: Mode = 'ordinary', present = true) {
     configuredKey: rawKey ?? null,
   });
   const seed = (options: {
-    target?: PreparedManagementTarget; accountDigest?: string; file?: AcceptedOpenCodeV2FileKey;
+    target?: PreparedManagementTarget; accountDigest?: string; file?: Readonly<{ encoded: string; scopeDigest: string }>;
     omitAccount?: boolean; origin?: LocalModelReadinessOrigin;
   } = {}) => {
     const target = options.target?.target ?? { profileId: profile.profileId, configRevision: profile.configRevision,
@@ -194,9 +194,10 @@ function fixture(t: TestContext, mode: Mode = 'ordinary', present = true) {
     await material.prepareIssue(key, issuer, request, password);
     const wire = material.issue(key, issuer);
     const decoded = JSON.parse(Buffer.from(wire, 'base64url').toString('utf8')) as { scopeDigest: string };
-    return AcceptedOpenCodeV2FileKey.accept(deferred, wire, issuer, () => { check(); return true; }, {
+    const accepted = AcceptedOpenCodeV2FileKey.accept(deferred, wire, issuer, () => { check(); return true; }, {
       policy, password, request: { ...request, originalScopeDigest: decoded.scopeDigest },
     });
+    return { encoded: wire, scopeDigest: accepted.scopeDigest };
   };
   return { root, profile, source, store, authPath, configPath, managedPath, manualPath,
     check, isCurrent, writeAuth, bytes, seed, prepareTarget, issueFile,

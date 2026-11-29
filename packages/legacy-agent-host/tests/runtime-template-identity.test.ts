@@ -43,6 +43,7 @@ function fixture(t: TestContext) {
   });
   const opencode = runtimeMemberProfileSchema.parse({
     ...common, provider: 'opencode', protocolRevision: '1.19.4',
+    environment: { ...common.environment, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root },
     endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
   });
   const prepare = (templates: readonly RuntimeMemberProfile[], current = () => {},

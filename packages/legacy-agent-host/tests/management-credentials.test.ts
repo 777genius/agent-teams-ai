@@ -645,7 +645,7 @@ for (const acknowledgement of ['before-commit', 'after-commit'] as const) {
         effects++;
         const intent = { phase: 'key-intent' as const, integrationId: 'TEST-original-integration',
           nativeNamespace: 'c'.repeat(64), beforeAuthDigest: 'd'.repeat(64),
-          authWitnessKdf: { version: 1 as const, salt: 'e'.repeat(32) } };
+          authWitnessVersion: 2 as const, authWitnessKdf: { version: 1 as const, salt: 'e'.repeat(32) } };
         try {
           progress(intent);
           progress({ ...intent, phase: 'key-connected', credentialId: 'cred_TEST' });

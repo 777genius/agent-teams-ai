@@ -1,6 +1,9 @@
 import { useId, useRef, useState } from 'react';
 
 import {
+  type AutonomousGoalControl,
+  type AutonomousGoalOptions,
+  type AutonomousGoalStatus,
   DEFAULT_AUTONOMOUS_GOAL_OPTIONS,
   HostTeamOperationError,
   isAutonomousGoalOptions,
@@ -20,11 +23,6 @@ import {
 
 import { ActionModeSelector } from './ActionModeSelector';
 
-import type {
-  AutonomousGoalControl,
-  AutonomousGoalOptions,
-  AutonomousGoalStatus,
-} from '@features/agent-backend/contracts';
 import type { UseComposerDraftResult } from '@renderer/hooks/useComposerDraft';
 import type { AgentActionMode } from '@shared/types';
 

@@ -30,7 +30,7 @@ import { captureOpenCodeManagementCoordinates } from '../dist/composition/captur
 import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
-import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
+import { attachLaunchReadiness, modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
@@ -48,7 +48,7 @@ import type { HostCustodyCall, HostCustodyOwner, HostCustodyResult, PendingOwned
 
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
-import type { OpenCodeMemberProfile } from '../dist/composition/runtimeProfile.js';
+import { runtimeMemberProfileSchema, type OpenCodeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 import type { LocalModelReadinessOrigin, ReadinessSourceReference } from '../dist/management/commandRecords.js';
 import type {
@@ -1738,6 +1738,9 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
     const identity = fixtureFingerprintIdentity(selected, true);
     selected.management = [await teamModelProbeProfile(openCode, identity, identity.assertCurrent)];
   } });
+  const initialized = await live.rpc('runtime.read', { memberId: 'alice-id' }) as { ok: boolean };
+  assert.equal(initialized.ok, true, JSON.stringify(initialized));
+  assert.equal(live.opens(), 0, 'readiness preparation cannot allocate a Runtime');
   const roster = async () => (await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration }).value;
   const beforeCapture = await roster();
   assert.equal((await live.rpc('team.roster.replace', {
@@ -2107,7 +2110,7 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
   } finally { read.mock.restore(); authority.mock.restore(); }
   const launch = observed.launch, owner = observed.owner;
   assert.ok(launch); assert.ok(owner);
-  const member = f.selected.runtime!.members[0]!;
+  const member = runtimeMemberProfileSchema.parse(f.selected.runtime!.members[0]!);
   assert.equal(f.selected.runtime!.initialModelAdmissions, undefined);
   assert.equal(member.provider, 'opencode');
   const mechanism = teamModelProbeMechanism(member);
@@ -2165,23 +2168,39 @@ async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
     prepare: () => assert.fail('historical reference inspection cannot launch another probe') });
   const reference = reader.captureReadinessReference(commandId, context, () => ({ target, originCurrent: true, accountDigest }));
   await reader.close();
-  const actorDigest = runtimeDigest(owner.withLaunchAuthority(f.selected.principalId, 'control',
-    revision => ({ principalId: f.selected.principalId, revision })));
-  launch.attachModelReadiness({ reference, consumer: {
-    memberId: member.memberId, actionId: f.command.commandId, actorDigest, inputDigest: runtimeDigest(f.target),
-    binding: f.runtimeBinding, baseConfigurationDigest: runtimeDigest(member), configurationDigest: runtimeDigest(member),
-    configRevision: member.configRevision, cutoff: reference.expiresAt, groupCommandId: reference.commandId,
-  } });
   const launchStore = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName);
   const launchPath = 'launches/' + runtimeDigest(summary.launchId) + '.json';
   const readLaunch = () => {
     const value = launchStore.fenced(() => launchStore.read<TeamLaunchRecord>(launchPath));
     assert.ok(value); return value;
   };
-  const original = readLaunch(), consumer = original.readiness!.consumers[0]!;
+  const base = readLaunch();
+  assert.equal(base.readiness, undefined);
+  const selected = base.definition.members.find(row => row.memberId === member.memberId);
+  assert.ok(selected);
+  assert.deepEqual(selected.binding, f.runtimeBinding);
+  assert.equal(selected.configRevision, member.configRevision);
+  assert.equal(selected.configurationDigest, runtimeDigest(member));
+  assert.equal(selected.baseConfigurationDigest, runtimeDigest(member));
+  assert.equal(selected.skipped, false);
+  const actorDigest = runtimeDigest(owner.withLaunchAuthority(f.selected.principalId, 'control',
+    revision => ({ principalId: f.selected.principalId, revision })));
+  const original = attachLaunchReadiness(base, { reference, consumer: {
+    memberId: member.memberId, actionId: f.command.commandId, actorDigest, inputDigest: runtimeDigest(f.target),
+    binding: f.runtimeBinding, baseConfigurationDigest: runtimeDigest(member), configurationDigest: runtimeDigest(member),
+    configRevision: member.configRevision, cutoff: reference.expiresAt, groupCommandId: reference.commandId,
+  } });
+  const consumer = original.readiness!.consumers[0]!;
   assert.equal(consumer.disposition, 'pending'); assert.equal(consumer.initialProfile, undefined);
   assert.deepEqual(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.siblings()), []);
-  await f.restart();
+  const probePath = join(f.root, 'management-commands', managementDigest(commandId) + '.json');
+  const probeBytes = readFileSync(probePath);
+  // First-publish the historical fixture after real cleanup and before cold reconstruction.
+  await f.restart('completed', () => launchStore.fenced(() => {
+    assert.deepEqual(launchStore.read<TeamLaunchRecord>(launchPath), base);
+    assert.deepEqual(readFileSync(probePath), probeBytes);
+    launchStore.write(launchPath, original);
+  }));
   assert.equal(f.opens(), 0); assert.deepEqual(readLaunch(), original);
   return { ...f, reference, probeStore, readLaunch, consumerId: consumer.consumerId,
     cutoff: consumer.cutoff, seedRuns: () => seedRuns };

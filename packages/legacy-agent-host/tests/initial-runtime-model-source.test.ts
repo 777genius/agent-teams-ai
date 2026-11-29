@@ -111,7 +111,7 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
           permissions,
           ...(revoked === undefined ? {} : { revoked }),
         })) });
-      team = { definition, owner, connection: owner.connect(profile.principalId) };
+      team = { definition: structuredClone(definition), owner, connection: owner.connect(profile.principalId) };
     }
     const entry = createMemberEntry({ root, ownerId: profile.owner.ownerId, team, baseProfile: member });
     const captured = captureInitialRuntimeMemberAdmission(profile, entry);

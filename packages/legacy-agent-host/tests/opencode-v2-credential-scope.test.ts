@@ -53,14 +53,21 @@ test('original captured credential absence rejects later keys, revoked owners an
   current = false; assert.equal(revoked.isAbsent(), false);
   const originalFailure = new Error('TEST original owner callback'); let throws = false;
   const owner = () => { if (throws) throw originalFailure; return true; };
-  const key = bindOpenCodeV2ConfigurationKey(f.scope().capture(), owner);
-  const proof = await PreparedOpenCodeV2Credential.fresh(key, () => { owner(); }, testOpenCodeFingerprintKdf);
-  const bound = captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', owner, proof, key);
+  const capture = async () => {
+    const key = bindOpenCodeV2ConfigurationKey(f.scope().capture(), owner);
+    const proof = await PreparedOpenCodeV2Credential.fresh(key, () => { owner(); }, testOpenCodeFingerprintKdf);
+    return captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', owner, proof, key);
+  };
+  const direct = await capture(), bound = await capture();
   assert.equal(bound.isAbsent(), true);
-  throws = true; assert.equal(bound.isAbsent(), false, 'only new reuse eligibility fails closed');
+  throws = true;
+  await assert.rejects(direct.prepare({} as Parameters<typeof direct.prepare>[0],
+    {} as Parameters<typeof direct.prepare>[1]), error => error === originalFailure,
+  'direct preparation preserves the original owner failure');
+  assert.equal(bound.isAbsent(), false, 'only new reuse eligibility fails closed');
   await assert.rejects(bound.prepare({} as Parameters<typeof bound.prepare>[0],
-    {} as Parameters<typeof bound.prepare>[1]), error => error === originalFailure,
-  'original preparation failure is not swallowed by the compatibility predicate');
+    {} as Parameters<typeof bound.prepare>[1]), { code: 'held' },
+  'observed reuse loss permanently holds its original proof');
 });
 
 test('V2 literal configured key remains fresh only while original auth and owner stay unchanged', t => {

@@ -74,7 +74,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const common = { teamId: 'TEST-template', memberId: 'TEST-template', principalId: 'TEST-template',
     sessionId: 'TEST-template', generation: 0, configRevision: 'TEST-template', accountBinding: 'TEST-account',
     model: 'TEST-first', cwd, executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
-    environment: { HOME: home, CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
+    environment: { HOME: home, PATH: root, CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
       XDG_DATA_HOME: config, XDG_CACHE_HOME: config, TEST_PRIVATE_KEY: 'TEST-original-private-key' },
     limits: { queuedInputs: 8, inputBytes: 4096, outputBytes: 8192, outputEvents: 128,
       pendingInteractions: 8, timeoutMs: 1000 },
@@ -82,7 +82,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const template = runtimeMemberProfileSchema.parse(provider === 'claude'
     ? { ...common, provider, nativeTools: [], autoAllowedTools: [] }
     : { ...common, provider, nativeGeneration: 'v2', protocolRevision: '2.1.4',
-        endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
+        endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'test-provider', agent: 'build', instructions: '' },
         embedded: { version: '2.1.4', directory: root, manifestSha256: 'b'.repeat(64),
           platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
           arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' } });
@@ -94,12 +94,13 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const input: CreateTeamLaunchPreparationInput = createTeamLaunchPreparationInputSchema.parse({ preparationId: 'TEST-preparation', draft: {
     contextId: 'TEST-context', teamName: 'TEST-created',
     savedSettings: { cwd, providerId: provider === 'claude' ? 'anthropic' : 'opencode',
-      model: provider === 'claude' ? 'TEST-first' : 'TEST-provider/TEST-first', prompt: 'TEST prompt' },
-    members: [{ name: 'worker', memberSettings: { role: 'TEST worker' } }],
+      model: provider === 'claude' ? 'TEST-first' : 'test-provider/TEST-first', prompt: 'TEST prompt' },
+    // The OpenCode shared group has identical private instructions after compilation.
+    members: [{ name: 'worker', memberSettings: provider === 'claude' ? { role: 'TEST worker' } : {} }],
   } });
   const configPath = join(cwd, 'opencode.json');
   if (provider === 'opencode') writeFileSync(configPath, JSON.stringify({ provider: {
-    'TEST-provider': { npm: '@ai-sdk/openai-compatible',
+    'test-provider': { npm: '@ai-sdk/openai-compatible',
       options: { baseURL: 'https://example.test/v1', apiKey: 'TEST-local-key' } },
   } }), { mode: 0o600 });
   let current = true, headerReads = 0, nativeRuns = 0, nativeCloses = 0, writes = 0;
@@ -213,7 +214,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
         workspaces: [{ path: cwd, project: { selectedPath: configPath, invalid: false,
           sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']
             .map(name => readinessReference(join(cwd, name), cwd)),
-          providers: [{ providerId: 'TEST-provider', baseUrl: 'https://example.test/v1',
+          providers: [{ providerId: 'test-provider', baseUrl: 'https://example.test/v1',
             preset: 'custom', hasConfiguredApiKey: true }] },
           global: { notConsulted: 'project-precedence' } }],
         approval: { notConsulted: 'no-private-target' } } };
@@ -460,7 +461,7 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
   const draftDigest = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
     draft: f.input.draft, templates: f.profile.runtime!.providerTemplates });
   const request: ModelProbeInput = { commandId, profileId: key, configRevision: key,
-    providerId: 'TEST-provider', modelId: 'TEST-first', context };
+    providerId: 'test-provider', modelId: 'TEST-first', context };
   f.admit(profile);
   f.seedLegacyTarget(target);
   try {
@@ -510,7 +511,7 @@ test('exact historical Create proof remains readable and replayable without a fi
 
 test('a partially completed legacy Create continues with a strong next group and the same retained source locator', options, async t => {
   const f = await fixture(t, 'opencode');
-  f.input.draft.members[0]!.memberSettings.model = 'TEST-provider/TEST-second';
+  f.input.draft.members[0]!.memberSettings.model = 'test-provider/TEST-second';
   const { original, draftDigest } = await seedLegacy(f);
   const oldBytes = JSON.stringify(original);
   const next = await f.coordinator.prepare('start', f.input);

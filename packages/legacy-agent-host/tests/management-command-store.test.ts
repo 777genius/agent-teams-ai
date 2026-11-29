@@ -97,7 +97,7 @@ test('fresh OpenCode progress requires a protected witness while legacy original
 });
 
 test('OpenCode progress keeps one original descriptor and immutable before and after witnesses', () => {
-  const intent = { ...authProgress, authWitnessKdf };
+  const intent = { ...authProgress, authWitnessKdf, authWitnessVersion: 2 as const };
   assert.deepEqual(advanceOpenCodeV2Credential(undefined, intent), intent);
   const connected = { ...intent, phase: 'key-connected' as const, credentialId: 'cred_TEST' };
   assert.deepEqual(advanceOpenCodeV2Credential(intent, connected), connected);
