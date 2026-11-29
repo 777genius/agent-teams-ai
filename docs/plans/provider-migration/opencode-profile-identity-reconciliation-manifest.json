@@ -25435,5 +25435,249 @@
       "b49Changed": false,
       "sourceApplicationBeforePublication": false
     }
+  },
+  "implementationAmendmentsR13": {
+    "publishedParent": "9f10dd90b9108c9ae0ca96a078fa4a012f5072f3",
+    "sourceBaseline": "5b72fb1122b0f2c811749d3e0dce91bd24221c3a",
+    "status": "Complete plan and full ledgers independently reviewed; publish with normal hooks before applying the three new composition edits. Ordinary merge producer adaptation is recorded as already applied. Complete source and execution qualification remains open.",
+    "exactTexts": [
+      {
+        "id": "C14-R13",
+        "text": "# Existing-path reconciliation after the normal Goal merge — amendment R13\n\nThis additive implementation plan corrects an exact-file census omission discovered by root before applying the current private candidates. Published R12 at 9f10dd90b9108c9ae0ca96a078fa4a012f5072f3 describes the intended owners and joins, but its enumerated core and combined ledgers omit three existing production paths needed by those joins. The source applier refused that batch before any repository writes. This amendment explicitly adds those three paths and records one already reviewed ordinary-merge producer adaptation as a fourth existing production edit. It adds no production or test module, workflow, persistent owner, source-size exception, native invocation or runtime budget.\n\n## Exact additional paths and behavior\n\n1. packages/legacy-agent-host/src/composition/teamLaunchModelProbe.ts: compose the previously reviewed original-authority and profile-pair probe changes; move its complete pure mechanism/profile preparation unit into the already counted prepareTeamModelIdentity leaf, preserving the public compatibility exports. Retain the actual existing probe owner, material/source observations, original command identity, same preparation lifecycle and finite deadline. Redirect the V1 classifier value import to the identity leaf so the rejected preparation import cycle is not reintroduced. This file was named in the R12 literal but was absent from both actual path unions.\n2. packages/legacy-agent-host/src/composition/preflightNativeMemberModel.ts: forward the existing caller's actual material-current callback through captureProviderProbeProcessContext into prepareTeamProbeAdmission. Capture the original profile/input, preserve selected absence and the original OpenCode cutoff, and reject callback or input substitution. This supplies the material lifetime already required by native-member creation; it creates neither a second owner nor a new process or authority. Keep existing contextual join, target/account selection, prepared identity and cleanup behavior.\n3. packages/legacy-agent-host/src/composition/captureCreateTeamDraft.ts: retain the real draft mapper while capturing every selected source row or explicit absence before the first asynchronous preparation or fresh identity creation. Prepare only the selected template providers and the actual captured source, preserve exact source references, and bind complete profile recipes through the existing prepared identity. Keep material currentness separate from transient operation currentness, use the actual retained nominal for historical recipes, carry the deferred original process-origin reader and launcher selection, and reject an explicit protected marker on legacy records. The existing Create coordinator and actual management preparation tracker remain the sole operation owners.\n4. scripts/legacy-agent-host/desktop-proof-fixture.ts: reconcile the incoming earlier oversized-comment fixture preparation with the existing strict fixture API. Pass the same full fixture object, rather than only fixture.root, to prepareDesktopOversizedCommentUiFixture. Preserve the incoming early placement, the original profile/node/Host build/pin checks and unopened Runtime-original/actual writer-lease checks. This one-argument adaptation was written as an explicit reviewed integration action before the normal incoming merge commit 5b72fb1122b0f2c811749d3e0dce91bd24221c3a; this entry records it accurately rather than representing it as an unapplied semantic change.\n\n## Counts and preservation\n\nIndependent full-ledger recomputation is required before publication. Adding these four absent existing paths changes the core union from 295 unique/266 edits/191 production to 299 unique/270 edits/195 production. It changes the combined union from 315 unique/286 edits/201 production to 319 unique/290 edits/205 production. Core retains66 tests, combined retains76; both retain8 documents,1 existing workflow,22 dependencies and7 preservation paths. Every historical literal, matrix, count and review remains immutable. The fourth integration path is counted once, not hidden inside an unrelated automatic merge or added as a new module.\n\n## Integration and qualification\n\nThe ordinary local merge includes incoming Goal1bdd096c9f79149de5ed889cda7be4b14d8d2158 and preserved the incoming original probe reader/debt, timestamp/WorkSync census, renderer source-observer and fixture ordering fixes. It completed through the normal pre-commit hook; source application and execution qualification are separate. Preserve the verified sparse stash restoration and retain the original stash, publish this reviewed additive plan with normal hooks and expected-head exact-tree readback, and only then apply the three newly counted source candidates. Reconcile their exact original source with the restored working tree rather than overwriting newer incoming changes.\n\nUse the current project formatter and native compiler with the pinned toolchain. Require the unchanged full-tree800-physical-LF/139-exception guard, current value-import graph and module initialization, focused actual owner/source/profile/lifecycle controls, fresh Host/Main builds and relevant current CI. The existing runtime-source-native-identity test path is already counted. Incoming Goal1bdd already contains the exact finite fixture correction: prime the same source preparation before arming its hash-race seal, assert that the sealed owner refuses current(), and inspect the unchanged retained revision through the already-existing cold reader, with its close in finally. Preserve those incoming bytes and the native count, refusal reason and resource-held assertions. No duplicate test patch or weakened production refusal is needed.\n\nQueued checks remain pending work. Original Windows Main access-violation and Alice/Bob disposable-profile cleanup failures remain unqualified until diagnosed and corrected with the existing authorized evidence and budgets. No manual CI rerun/cancellation/dispatch, timeout increase, native budget extension, main merge, release, runtime-default activation or unqualified runtime0.0.162 adoption is authorized. PR982 remains open, ready and unmerged with auto-merge off.\n",
+        "bytes": 6245,
+        "lf": 22,
+        "sha256": "e99a0caf0be2d897ad4e6c544291f15174544c1363b609c7c78311583ecd71a7",
+        "byteOffset": 545754
+      }
+    ],
+    "corePathChanges": [
+      {
+        "path": "packages/legacy-agent-host/src/composition/teamLaunchModelProbe.ts",
+        "previousRole": "absent",
+        "role": "edit-production",
+        "observations": [
+          {
+            "ref": "9f10dd90b9108c9ae0ca96a078fa4a012f5072f3",
+            "blob": "ecd3c79103676850765b236f153f42b2ab53b87c",
+            "bytes": 27562,
+            "lf": 555,
+            "sha256": "e0addff696ea38f6bd819f3261b116de43dfc693e7ea0616387529d1162fb678"
+          },
+          {
+            "ref": "5b72fb1122b0f2c811749d3e0dce91bd24221c3a",
+            "blob": "ecd3c79103676850765b236f153f42b2ab53b87c",
+            "bytes": 27562,
+            "lf": 555,
+            "sha256": "e0addff696ea38f6bd819f3261b116de43dfc693e7ea0616387529d1162fb678"
+          }
+        ]
+      },
+      {
+        "path": "packages/legacy-agent-host/src/composition/preflightNativeMemberModel.ts",
+        "previousRole": "absent",
+        "role": "edit-production",
+        "observations": [
+          {
+            "ref": "9f10dd90b9108c9ae0ca96a078fa4a012f5072f3",
+            "blob": "a772e4842756ea2df08dd892d67d749047b9ccb1",
+            "bytes": 9113,
+            "lf": 154,
+            "sha256": "cd1ab6b9f0788dccdab165f04734ca7362b97bf37ad475482aeb50672d70d541"
+          },
+          {
+            "ref": "5b72fb1122b0f2c811749d3e0dce91bd24221c3a",
+            "blob": "a772e4842756ea2df08dd892d67d749047b9ccb1",
+            "bytes": 9113,
+            "lf": 154,
+            "sha256": "cd1ab6b9f0788dccdab165f04734ca7362b97bf37ad475482aeb50672d70d541"
+          }
+        ]
+      },
+      {
+        "path": "packages/legacy-agent-host/src/composition/captureCreateTeamDraft.ts",
+        "previousRole": "absent",
+        "role": "edit-production",
+        "observations": [
+          {
+            "ref": "9f10dd90b9108c9ae0ca96a078fa4a012f5072f3",
+            "blob": "8979252ef9a45868662e3cf4711f3290042ab4d3",
+            "bytes": 17283,
+            "lf": 360,
+            "sha256": "8cd40280aeeb1ea0563249b146e74e69e11537b6e239a0ede3ecdebbb905f69e"
+          },
+          {
+            "ref": "5b72fb1122b0f2c811749d3e0dce91bd24221c3a",
+            "blob": "8979252ef9a45868662e3cf4711f3290042ab4d3",
+            "bytes": 17283,
+            "lf": 360,
+            "sha256": "8cd40280aeeb1ea0563249b146e74e69e11537b6e239a0ede3ecdebbb905f69e"
+          }
+        ]
+      },
+      {
+        "path": "scripts/legacy-agent-host/desktop-proof-fixture.ts",
+        "previousRole": "absent",
+        "role": "edit-production",
+        "observations": [
+          {
+            "ref": "9f10dd90b9108c9ae0ca96a078fa4a012f5072f3",
+            "blob": "72a0d11811c2a67d70a58733779ce4f2b58c5926",
+            "bytes": 13839,
+            "lf": 274,
+            "sha256": "11494d08c7077eda629446cf333e8b6564c279fa9f47476037896e33f445984c"
+          },
+          {
+            "ref": "5b72fb1122b0f2c811749d3e0dce91bd24221c3a",
+            "blob": "90c848c6692a60d68ed9b4ad71defcf85188ec87",
+            "bytes": 14251,
+            "lf": 281,
+            "sha256": "2cdf5a1b20236d49231ea8cd00f0e78a8c1d02572fab79bdaec18ebb3b2b451c"
+          }
+        ]
+      }
+    ],
+    "effectiveCoreCountsAfterAmendment": {
+      "edit-workflow": 1,
+      "edit-document": 8,
+      "edit-production": 195,
+      "dependency": 22,
+      "preservation": 7,
+      "edit-test": 66,
+      "unique": 299,
+      "edits": 270
+    },
+    "effectiveCombinedCountsAfterAmendment": {
+      "edit-workflow": 1,
+      "edit-document": 8,
+      "edit-production": 205,
+      "dependency": 22,
+      "preservation": 7,
+      "edit-test": 76,
+      "unique": 319,
+      "edits": 290
+    },
+    "reviews": [
+      {
+        "reviewer": "/root/coordination_audit",
+        "status": "BOUNDED SOURCE/DESIGN/PLAN APPROVE",
+        "bytes": 7220,
+        "sha256": "f384684163a97c8e32d1c9ad69a84c9418672c5bf0a4ce40b8c3c3225ee9f753",
+        "scope": "Full final R13 literal and both complete path ledgers, plus exact R12-to-R13 reconciliation. This is not execution, source application, CI or publication qualification.",
+        "independentEnumeration": {
+          "core": {
+            "before": {
+              "unique": 295,
+              "edits": 266,
+              "dispositions": {
+                "dependency": 22,
+                "edit-document": 8,
+                "edit-production": 191,
+                "edit-test": 66,
+                "edit-workflow": 1,
+                "preservation": 7
+              }
+            },
+            "after": {
+              "unique": 299,
+              "edits": 270,
+              "dispositions": {
+                "dependency": 22,
+                "edit-document": 8,
+                "edit-production": 195,
+                "edit-test": 66,
+                "edit-workflow": 1,
+                "preservation": 7
+              }
+            },
+            "added": [
+              "packages/legacy-agent-host/src/composition/captureCreateTeamDraft.ts",
+              "packages/legacy-agent-host/src/composition/preflightNativeMemberModel.ts",
+              "packages/legacy-agent-host/src/composition/teamLaunchModelProbe.ts",
+              "scripts/legacy-agent-host/desktop-proof-fixture.ts"
+            ],
+            "removed": [],
+            "changedExistingDispositions": [],
+            "duplicatePaths": [],
+            "noncanonicalPaths": []
+          },
+          "combined": {
+            "before": {
+              "unique": 315,
+              "edits": 286,
+              "dispositions": {
+                "dependency": 22,
+                "edit-document": 8,
+                "edit-production": 201,
+                "edit-test": 76,
+                "edit-workflow": 1,
+                "preservation": 7
+              }
+            },
+            "after": {
+              "unique": 319,
+              "edits": 290,
+              "dispositions": {
+                "dependency": 22,
+                "edit-document": 8,
+                "edit-production": 205,
+                "edit-test": 76,
+                "edit-workflow": 1,
+                "preservation": 7
+              }
+            },
+            "added": [
+              "packages/legacy-agent-host/src/composition/captureCreateTeamDraft.ts",
+              "packages/legacy-agent-host/src/composition/preflightNativeMemberModel.ts",
+              "packages/legacy-agent-host/src/composition/teamLaunchModelProbe.ts",
+              "scripts/legacy-agent-host/desktop-proof-fixture.ts"
+            ],
+            "removed": [],
+            "changedExistingDispositions": [],
+            "duplicatePaths": [],
+            "noncanonicalPaths": []
+          }
+        },
+        "crossChecks": {
+          "coreIsRolePreservingSubsetOfCombined": true,
+          "oldAuthorizationExactlyMatchesOldCombinedEditSubset": true,
+          "oldAuthorizedEdits": 286,
+          "newCombinedEdits": 290,
+          "fourNamesAbsentWithoutCaseAliasesInBothOldLedgers": true
+        },
+        "finalWordingAck": {
+          "currentBytes": 6245,
+          "currentLf": 22,
+          "currentSha256": "e99a0caf0be2d897ad4e6c544291f15174544c1363b609c7c78311583ecd71a7",
+          "soleReplacement": "Preserve the verified sparse stash restoration and retain the original stash, publish",
+          "inverseSha256": "c3030a761e1a2eb80b99a4a77623aaaf6ed10d131b32ed608bc6faf33fdba5c6",
+          "result": "Exact one-sentence factual update to already completed sparse stash restoration. All other reviewed literal bytes preserved."
+        }
+      }
+    ],
+    "normalIncomingMerge": {
+      "commit": "5b72fb1122b0f2c811749d3e0dce91bd24221c3a",
+      "tree": "3f6c35a100b593ad69e52a6c72b1b01f3c6b8319",
+      "parents": "5f697ab44f03ef536dded05137d29c93b93c9406 1bdd096c9f79149de5ed889cda7be4b14d8d2158",
+      "normalHook": true
+    },
+    "restoration": {
+      "paths": 158,
+      "conflicts": 0,
+      "stash": "c7a34ebe40aec2863f38443e33d3ce2f6beec623",
+      "sparseResolutions": [
+        "packages/legacy-agent-host/src/management/commandRecords.ts",
+        "src/features/runtime-provider-management/main/adapters/output/CapturedProviderOAuth.ts",
+        "test/renderer/features/runtime-provider-management/RuntimeProviderManagementPanelView.test.ts"
+      ]
+    },
+    "newProductionModules": 0,
+    "newTestModules": 0,
+    "newWorkflows": 0,
+    "newExceptions": 0,
+    "newNativeActions": 0,
+    "sourceSizePolicy": {
+      "maxPhysicalLines": 800,
+      "frozenExceptions": 139
+    }
   }
 }
