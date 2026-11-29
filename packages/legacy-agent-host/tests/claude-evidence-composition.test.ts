@@ -18,6 +18,8 @@ import { AgentChangeLedgerReader, TaskChangeLedgerReader } from '@agent-teams/ta
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 import { createHostTeamReview } from '../dist/composition/HostTeamReview.js';
 import { FileContentResolver } from '@agent-teams/task-change-ledger/review-content';
 import { BOUND_REVIEW_TEAM } from '@agent-teams/task-change-ledger/review-transport';
@@ -148,6 +150,16 @@ async function fixture(t: TestContext, absentWorkspace = false, registered = fal
   const store = new TeamOwnerStore(profile.owner.storageRoot, binding.teamName);
   let context!: MemberProviderContext;
   let current = true;
+  const assertWriter = () => { if (!current) throw new Error('TEST lease lost'); };
+  const header = new FileHostFingerprintIdentity(profile.owner.storageRoot,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertWriter);
+  header.createInitial(assertWriter);
+  const captureFingerprintIdentity = () => {
+    const identity = header.readExisting();
+    assert.ok(identity, 'the original TEST Host Header remains available');
+    return identity;
+  };
+  const templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertWriter);
   const inputs: Input[] = [];
   const restored: unknown[] = [];
   let opens = 0;
@@ -184,10 +196,10 @@ async function fixture(t: TestContext, absentWorkspace = false, registered = fal
   }
   const runtime = new RuntimeTeamCoordinator({
     profile,
+    captureFingerprintIdentity,
+    ...(templates ? { captureTemplates: () => templates } : {}),
     teams: new Map([[binding.teamId, team]]),
-    assertWriter() {
-      if (!current) throw new Error('TEST lease lost');
-    },
+    assertWriter,
     createProvider(received) {
       context = received;
       const driver = session = providerSession(received);

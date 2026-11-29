@@ -18,7 +18,7 @@ import {
   readOpenCodeLaunchConfig,
   runtimeMemberProfileSchema,
   selectOpenCodeCoordinationProvider,
-  teamModelProbeProfile,
+  teamModelProbeMechanism,
   verifyOpenCodeMcpPolicyPlugin,
   withOpenCodeModelLimits,
 } from '@agent-teams/legacy-agent-host/owned-process';
@@ -372,7 +372,7 @@ function witness(config: RecordValue, original: RecordValue) {
 }
 
 function managementEnvironment(
-  base: OpenCodeManagementProfile,
+  base: Pick<OpenCodeManagementProfile, 'environment'>,
   actual: Environment,
   config: RecordValue,
   password: string
@@ -399,7 +399,7 @@ function managementEnvironment(
 }
 
 function coordinationEnvironment(
-  base: OpenCodeManagementProfile,
+  base: Pick<OpenCodeManagementProfile, 'environment' | 'modelProbeTimeoutMs'>,
   actual: Environment,
   config: RecordValue,
   password: string
@@ -479,7 +479,7 @@ export function matchesWindowsLaunchEnvironment(
     if (actual.OPENCODE_SERVER_USERNAME !== 'opencode' || !token(password)) return false;
     const config = readOpenCodeLaunchConfig(actual);
     if (recipe.kind !== 'management' && recipe.profile.provider === 'opencode') {
-      const management = teamModelProbeProfile(recipe.profile);
+      const management = teamModelProbeMechanism(recipe.profile);
       if (management.provider !== 'opencode') return false;
       try {
         if (coordinationEnvironment(management, actual, config, password)) return true;
@@ -508,7 +508,7 @@ export function matchesWindowsLaunchEnvironment(
         }
       }
       for (const base of memberBases(recipe.profile, config)) {
-        const profile = teamModelProbeProfile(base);
+        const profile = teamModelProbeMechanism(base);
         if (profile.provider !== 'opencode') continue;
         try {
           if (managementEnvironment(profile, actual, config, password)) return true;

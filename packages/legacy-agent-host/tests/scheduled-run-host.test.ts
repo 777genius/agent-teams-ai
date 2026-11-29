@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,6 +9,9 @@ import { test } from 'node:test';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
 import { fileHash, startHost } from './fixtures/native-host.ts';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
+import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
+import { runtimeDigest } from '../dist/runtime/identity.js';
+import { effectId } from '../dist/team/identity.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { readScheduledRunCapture } from '../dist/composition/scheduledRunCapture.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
@@ -75,6 +78,7 @@ class ControlledSession implements Session {
 
 async function fixture(t: TestContext, options: {
   blockOpen?: boolean; unknown?: boolean; physicalUnknown?: boolean; failOpen?: boolean; separateWorkspace?: boolean;
+  template?: 'used' | 'unused';
   onOpen?(context: ScheduledRunProviderContext, root: string): void;
 } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-scheduled-host-')));
@@ -99,6 +103,12 @@ async function fixture(t: TestContext, options: {
       environment: { HOME: root, CLAUDE_CONFIG_DIR: root, PATH: '/TEST/no-native-execution', TEST_TOKEN: 'PRIVATE-token' },
       nativeTools: ['Bash', 'Read'], autoAllowedTools: [],
       limits: { queuedInputs: 1, inputBytes: 65536, outputBytes: 65536, outputEvents: 256, pendingInteractions: 1, timeoutMs: 10000 } }] } };
+  if (options.template) {
+    const template = { ...structuredClone(profile.runtime!.members[0]!), teamId: 'TEST-template-team',
+      memberId: 'TEST-template-member', principalId: 'TEST-template-principal', sessionId: 'TEST-template-session' };
+    profile.runtime!.providerTemplates = [template];
+    if (options.template === 'used') profile.runtime!.members = [];
+  }
   const binding = { schemaVersion: 1, handleId: 'TEST-handle', owner: profile.owner, scope: profile.teams[0]!.scope };
   const contexts: ScheduledRunProviderContext[] = [], sessions: ControlledSession[] = [], order: string[] = [];
   let input: PassThrough, output: PassThrough, sequence = 0, opens = 0;
@@ -595,4 +605,98 @@ test('actual pinned SDK standalone run completes, cancels and survives cold repl
     await rpc('schedule.run.start', input, input.runId);
   }
   assert.deepEqual(counts(), beforeCold);
+});
+
+test('a scheduled template occurrence retains its protected identity through replay and cold restart', async t => {
+  const f = await fixture(t, { template: 'used' }), request = f.request('TEST-template-occurrence');
+  assert.equal((await f.rpc('schedule.run.start', request, request.runId)).ok, true);
+  await until(() => f.sessions[0]?.inputs.length === 1);
+  const store = new TeamOwnerStore(f.root, f.profile.teams[0]!.binding.teamName);
+  const capture = readScheduledRunCapture(store, request.runId);
+  assert.ok(capture?.templateIdentity);
+  assert.equal(capture.templateIdentity.version, 2);
+  assert.match(capture.templateIdentity.fingerprintKdf.salt, /^[a-f0-9]{32}$/u);
+  const captureBytes = readFileSync(join(store.directory, 'scheduled-runs', runtimeDigest(request.runId) + '.json'));
+  const header = readFileSync(join(f.root, '.host-fingerprint-identity.json'));
+  f.sessions[0]!.finish();
+  await until(async () => (await f.read(request.runId))?.phase === 'completed');
+  const original = await f.read(request.runId);
+  assert.ok(original?.result);
+  assert.equal(original.result.stderr, '');
+  await f.restart();
+  // Cold activity retains the outcome and reports the same volatile log gap as an exact-member run.
+  const retained = { ...original, result: { ...original.result, stderr: logWarning } };
+  assert.deepEqual(await f.read(request.runId), retained);
+  assert.deepEqual((await f.rpc('schedule.run.start', request, request.runId)).value, retained);
+  assert.equal(f.opens(), 1);
+  assert.equal(f.sessions.length, 1);
+  assert.equal(readFileSync(join(store.directory, 'scheduled-runs', runtimeDigest(request.runId) + '.json')).equals(captureBytes), true);
+  assert.equal(readFileSync(join(f.root, '.host-fingerprint-identity.json')).equals(header), true);
+});
+
+test('a source lost after schedule publication is sealed before any Runtime open or native allocation', async t => {
+  const f = await fixture(t, { separateWorkspace: true }), request = f.request('TEST-preclaim-source-loss');
+  const directory = request.config.cwd, retainedDirectory = directory + '-original';
+  const relative = 'scheduled-runs/' + runtimeDigest(request.runId) + '.json';
+  const originalWrite = TeamOwnerStore.prototype.write;
+  let replaced = false, opens = 0;
+  t.mock.method(TeamOwnerStore.prototype, 'write', function (this: TeamOwnerStore,
+    ...args: Parameters<TeamOwnerStore['write']>) {
+    const result = originalWrite.apply(this, args);
+    if (!replaced && args[0] === relative) {
+      renameSync(directory, retainedDirectory);
+      mkdirSync(directory);
+      replaced = true;
+    }
+    return result;
+  });
+  const open = RuntimeOwner.prototype.openSession, fresh = RuntimeOwner.prototype.openFreshMemberSession;
+  t.mock.method(RuntimeOwner.prototype, 'openSession', function (this: RuntimeOwner,
+    ...args: Parameters<RuntimeOwner['openSession']>) { opens++; return open.apply(this, args); });
+  t.mock.method(RuntimeOwner.prototype, 'openFreshMemberSession', function (this: RuntimeOwner,
+    ...args: Parameters<RuntimeOwner['openFreshMemberSession']>) { opens++; return fresh.apply(this, args); });
+  assert.equal((await f.rpc('schedule.run.start', request, request.runId)).ok, true);
+  await until(async () => (await f.read(request.runId))?.phase === 'interrupted');
+  assert.equal(replaced, true);
+  assert.equal(opens, 0, 'preparation refused before either Runtime open entry point');
+  assert.equal(f.opens(), 0);
+  assert.equal(f.contexts.length, 0);
+  assert.equal(f.sessions.length, 0);
+  const teamBinding = f.profile.teams[0]!.binding;
+  const runtimeBinding = { backendId: teamBinding.backendId,
+    teamId: teamBinding.teamId, runId: 'scheduled-standalone',
+    memberId: effectId('scheduled-member', request.scheduleId), generation: request.runId };
+  const runtimeStore = new FileRuntimeStore(f.root);
+  const sealed = runtimeStore.fenced(runtimeBinding, tx => tx.get());
+  assert.ok(sealed);
+  assert.equal(sealed.phase, 'closed');
+  assert.equal(sealed.custody, 'released');
+  assert.equal(sealed.nativeReady, false);
+  assert.equal(sealed.sessionRef, undefined);
+  assert.deepEqual(sealed.inputs, []);
+  // Existing finally-stop deliberately persists an unseen cancellation tombstone.
+  // Restoring the source never turns the same occurrence into a new allocation.
+  rmSync(directory, { recursive: true });
+  renameSync(retainedDirectory, directory);
+  assert.equal((await f.rpc('schedule.run.start', request, request.runId)).value?.phase, 'interrupted');
+  assert.equal(opens, 0);
+  assert.equal(f.opens(), 0);
+  assert.deepEqual(runtimeStore.fenced(runtimeBinding, tx => tx.get()), sealed);
+});
+
+test('an unavailable unused template identity cannot block an exact scheduled member', async t => {
+  const f = await fixture(t, { template: 'unused' }), request = f.request('TEST-unused-template');
+  const header = join(f.root, '.host-fingerprint-identity.json');
+  assert.equal(existsSync(header), true);
+  unlinkSync(header);
+  assert.equal((await f.rpc('schedule.run.start', request, request.runId)).ok, true);
+  await until(() => f.sessions[0]?.inputs.length === 1);
+  const capture = readScheduledRunCapture(new TeamOwnerStore(f.root, f.profile.teams[0]!.binding.teamName), request.runId);
+  assert.ok(capture);
+  assert.equal(capture.templateIdentity, undefined);
+  assert.equal(f.contexts[0]!.profile.accountBinding, f.profile.runtime!.members[0]!.accountBinding);
+  assert.equal(existsSync(header), false, 'exact-member selection neither needs nor recreates an identity');
+  f.sessions[0]!.finish();
+  await until(async () => (await f.read(request.runId))?.phase === 'completed');
+  assert.equal(f.opens(), 1);
 });

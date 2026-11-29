@@ -290,6 +290,7 @@ export async function desktopProofEvidence(options: {
             'legacy maintenance cutover',
           ],
     root: fixture.root,
+    hostBuildId: fixture.hostBuildId,
     pins: {
       ...fixture.pins,
       providerArchiveSha256: await fileDigest(

@@ -1,0 +1,492 @@
+import assert from 'node:assert/strict';
+import crypto, { createHash } from 'node:crypto';
+import fs, { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, parse as parsePath, resolve, sep } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { captureOpenCodeConfigurationSource, OpenCodeConfigurationError } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeReadinessOrigin } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
+import { OpenCodeV2CredentialScope } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
+import { AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization, DeferredOpenCodeV2FileKey,
+  openCodeV2SelectedSourceReference, selectedFilePaths } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
+import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
+import { PreparedOpenCodeV2Credential } from '../dist/adapters/providers/PreparedOpenCodeV2Credential.js';
+import { RetainedOpenCodeAccount } from '../dist/adapters/providers/RetainedOpenCodeAccount.js';
+import { captureOpenCodeProbeAccountInspection, prepareOpenCodeProbeAccount,
+  prepareRetainedOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
+import type { LocalModelReadinessOrigin, ReadinessSourceReference } from '../dist/management/commandRecords.js';
+import { managementDigest } from '../dist/management/identity.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
+import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
+
+const providerId = 'TEST-provider', modelId = 'TEST-model';
+const authKey = 'TEST-original-auth-key', configuredKey = 'TEST-selected-config-key';
+const testOptions = { concurrency: false, timeout: 15_000 };
+const held = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
+type Mode = 'v1' | 'ordinary' | 'configured' | 'matching' | 'managed' | 'manual';
+const inode = (path: string) => { const value = lstatSync(path); return { dev: value.dev, ino: value.ino }; };
+
+function fixture(t: TestContext, mode: Mode = 'ordinary', present = true) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-retained-opencode-account-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = join(root, 'home'), data = join(root, 'data'), cwd = join(root, 'workspace');
+  const config = join(root, 'config'), cache = join(root, 'cache'), authDirectory = join(data, 'opencode');
+  for (const path of [home, data, cwd, config, cache, authDirectory]) mkdirSync(path, { mode: 0o700 });
+  const authPath = join(authDirectory, 'auth.json'), configPath = join(cwd, 'opencode.json');
+  const writeAuth = (key: string | undefined) => writeFileSync(authPath,
+    JSON.stringify(key === undefined ? {} : { [providerId]: { type: 'api', key } }), { mode: 0o600 });
+  writeAuth(present ? authKey : undefined);
+  let rawKey: string | undefined, managedPath: string | undefined, manualPath: string | undefined;
+  if (mode === 'v1' || mode === 'configured') rawKey = configuredKey;
+  if (mode === 'matching') rawKey = authKey;
+  if (mode === 'managed') {
+    const directory = join(home, '.config', 'opencode', 'agent-teams-credentials');
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    managedPath = join(directory, providerId + '-' +
+      createHash('sha256').update(resolve(configPath)).digest('hex').slice(0, 16) + '.key');
+    writeFileSync(managedPath, '\ufeff  ' + configuredKey + '\n', { mode: 0o600 });
+    rawKey = '{file:' + managedPath + '}';
+  }
+  if (mode === 'manual') {
+    manualPath = join(root, 'TEST-manual.key');
+    writeFileSync(manualPath, 'TEST-manual-key', { mode: 0o600 });
+    rawKey = '{file:' + manualPath + '}';
+  }
+  writeFileSync(configPath, JSON.stringify({ provider: { [providerId]: {
+    npm: '@ai-sdk/openai-compatible', options: {
+      baseURL: 'https://example.test/v1', ...(rawKey === undefined ? {} : { apiKey: rawKey }),
+    }, models: { [modelId]: { name: 'TEST model' } },
+  } } }), { mode: 0o600 });
+  const profile = openCodeManagementProfileSchema.parse({
+    provider: 'opencode', profileId: 'TEST-profile', configRevision: 'TEST-revision',
+    accountBinding: 'TEST-account', cwd, executable: { path: process.execPath, sha256: 'a'.repeat(64) },
+    environment: { HOME: home, XDG_DATA_HOME: data, XDG_CONFIG_HOME: config, XDG_CACHE_HOME: cache,
+      ...(process.platform === 'win32' ? { USERPROFILE: home } : {}) },
+    endpoint: 'http://127.0.0.1:12345', timeoutMs: 5000,
+    ...(mode === 'v1' ? {} : {
+      nativeGeneration: 'v2', protocolRevision: '2.1.4', nativeModel: { providerId, modelId },
+      embedded: { version: '2.1.4', directory: root, manifestSha256: 'b'.repeat(64),
+        platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
+        arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' },
+    }),
+  });
+  const source = captureOpenCodeConfigurationSource(profile);
+  if (profile.embedded) profile.embedded.configurationSource = source.reference;
+  const store = new FileManagementCommandStore(root);
+  const directories = [home, data, config, cache, cwd].map(path => [path, inode(path)]);
+  const coordinates = { resourceId: managementDigest({ account: profile.accountBinding, home, data }), directories };
+  let current = true;
+  const check = () => { if (!current) throw new ManagementCommandError('held'); };
+  const isCurrent = () => current;
+  const bytes = () => readdirSync(join(root, 'management-commands')).sort().map(name =>
+    [name, readFileSync(join(root, 'management-commands', name), 'utf8')]);
+
+  // Exact historical fixture material from the published owner, not a new credential API.
+  const historicalAuth = managementDigest({
+    accountBinding: profile.accountBinding, providerId,
+    namespace: [[data, inode(data)], [home, inode(home)]], directories: [inode(authDirectory)],
+    value: present ? { type: 'api', key: authKey } : null,
+  });
+  const historicalKey = () => {
+    if (mode === 'v1') return null;
+    if (rawKey === undefined || mode === 'matching') return historicalAuth;
+    const origin = source.selectedKeyOrigin(providerId);
+    assert.ok(origin);
+    const { value: _value, ...selectedOrigin } = origin;
+    let file: string | undefined;
+    if (managedPath) {
+      const paths = [join(home, '.config'), join(home, '.config', 'opencode'),
+        join(home, '.config', 'opencode', 'agent-teams-credentials')];
+      const observed = paths.map(path => { const s = lstatSync(path, { bigint: true });
+        return [path, s.dev.toString(), s.ino.toString(), s.mode.toString(), s.uid.toString()]; });
+      const s = lstatSync(managedPath, { bigint: true });
+      const identity = managementDigest({ directories: observed, path: managedPath,
+        file: [s.dev, s.ino, s.mode, s.uid, s.nlink, s.size, s.mtimeNs, s.ctimeNs].map(String) });
+      file = managementDigest({ identity, bytes: createHash('sha256').update(readFileSync(managedPath)).digest('hex') });
+    }
+    return managementDigest({ kind: 'selected-config-key-v1', auth: historicalAuth,
+      configuration: source.digest, origin: selectedOrigin, ...(file ? { file } : {}), key: configuredKey });
+  };
+  const oldAccount = (fileScope?: string) => managementDigest({
+    binding: profile.accountBinding, key: fileScope ?? historicalKey(),
+    configuredKey: rawKey ?? null,
+  });
+  const seed = (options: {
+    target?: PreparedManagementTarget; accountDigest?: string; file?: AcceptedOpenCodeV2FileKey;
+    omitAccount?: boolean; origin?: LocalModelReadinessOrigin;
+  } = {}) => {
+    const target = options.target?.target ?? { profileId: profile.profileId, configRevision: profile.configRevision,
+      resourceId: coordinates.resourceId, selectionDigest: managementDigest({ profile, directories }) };
+    const row = storedModelProbeSchema.parse({
+      schemaVersion: 1, ...target, kind: 'model.probe', commandId: 'TEST-original-probe',
+      providerId, modelId, fingerprint: 'c'.repeat(64), context: 'd'.repeat(64),
+      phase: 'completed', ok: true, resourceHeld: false, expiresAt: Date.now() + 60_000,
+      readinessScope: {
+        schemaVersion: 1, kind: 'native', teamBindingDigest: 'e'.repeat(64),
+        actionDigest: 'f'.repeat(64), selectionDigest: '1'.repeat(64),
+        sourceRevision: 'TEST-source', rosterRevision: 'TEST-roster',
+        mechanismDigest: '2'.repeat(64), workspace: cwd, cutoff: Date.now() + 60_000,
+        destinationKeys: ['TEST-member'],
+        ...(options.omitAccount ? {} : { accountDigest: options.accountDigest ?? oldAccount(options.file?.scopeDigest) }),
+      },
+      ...(options.origin ? {
+        purpose: 'native-local-readiness-v1', localModelReadinessOrigin: options.origin,
+        localModelReadinessPreparation: {
+          originDigest: managementDigest(options.origin), ownerDigest: options.origin.ownerDigest,
+          contextId: options.origin.contextId, commandId: options.origin.commandId,
+          selectionDigest: options.origin.selectionDigest, anchorCommandId: 'TEST-original-probe',
+          expiresAt: Date.now() + 60_000,
+        },
+        readiness: { context: 'd'.repeat(64), selectionDigest: target.selectionDigest,
+          evidence: { schemaVersion: 1, ordinary: 'confirmed', coordination: 'not-applicable',
+            decision: 'allow', reasons: [], routeDigest: '3'.repeat(64), configurationDigest: '4'.repeat(64),
+            accountDigest: options.accountDigest ?? oldAccount(options.file?.scopeDigest),
+            metadata: { provider: 'custom', tools: null, modelListed: null, contextTokens: null,
+              parameterCount: null, configuredContextTokens: null, trainedContextTokens: null, contextSource: 'unknown' },
+          } },
+      } : {}),
+      ...(options.file ? { nativeFileKeyWitness: options.file.encoded } : {}),
+    });
+    store.write(row);
+    const read = () => {
+      const value = store.read(row.commandId);
+      if (value?.kind !== 'model.probe') throw new Error('TEST original probe unavailable');
+      return value;
+    };
+    const original = read();
+    const prepare = (extra: Partial<Parameters<typeof prepareRetainedOpenCodeProbeAccount>[0]> = {}) =>
+      prepareRetainedOpenCodeProbeAccount({
+        profile, input: original, original, readOriginal: read, isCurrent,
+        assertOperationOriginal: check, ...(options.target ? { target: options.target } : {}), ...extra,
+      });
+    return { original, read, prepare };
+  };
+  const prepareTarget = async () => {
+    const identity = new FileHostFingerprintIdentity(root,
+      { ownerId: 'TEST-owner', profileId: 'TEST-host' }, check).createInitial(() => {});
+    return PreparedManagementTarget.create(profile, coordinates, { ...identity.value.fingerprintKdf },
+      () => { check(); identity.assertCurrent(); });
+  };
+  const issueFile = async () => {
+    const origin = source.selectedKeyOrigin(providerId);
+    assert.ok(origin && manualPath);
+    const deferred = DeferredOpenCodeV2FileKey.capture({
+      sourceDigest: source.digest,
+      namespaceDigest: managementDigest({ accountBinding: profile.accountBinding, providerId, home, data }),
+      authDigest: historicalAuth, origin, providerId, modelId, cwd,
+      home: process.platform === 'win32' ? profile.environment.USERPROFILE! : home,
+      environment: profile.environment, isCurrent: () => current && source.isCurrent(),
+    });
+    const policy = { kind: 'legacy' as const };
+    const material = createOpenCodeV2FileMaterialization(deferred.descriptor, check, policy);
+    const key = selectedFilePaths(deferred.descriptor).map(path => material.readFileString(path).trim()).join('');
+    material.materializedKey(key);
+    const issuer = { nonce: '4'.repeat(64), pid: process.pid, integrationId: providerId,
+      reference: openCodeV2SelectedSourceReference(deferred.descriptor, '4'.repeat(64), providerId, 'restore') };
+    const request = { method: 'GET' as const, deadline: Date.now() + 10_000 };
+    const password = Buffer.alloc(32, 7).toString('base64url');
+    await material.prepareIssue(key, issuer, request, password);
+    const wire = material.issue(key, issuer);
+    const decoded = JSON.parse(Buffer.from(wire, 'base64url').toString('utf8')) as { scopeDigest: string };
+    return AcceptedOpenCodeV2FileKey.accept(deferred, wire, issuer, () => { check(); return true; }, {
+      policy, password, request: { ...request, originalScopeDigest: decoded.scopeDigest },
+    });
+  };
+  return { root, profile, source, store, authPath, configPath, managedPath, manualPath,
+    check, isCurrent, writeAuth, bytes, seed, prepareTarget, issueFile,
+    revoke: () => { current = false; } };
+}
+
+function readinessReference(path: string, root: string): ReadinessSourceReference {
+  const directories: unknown[] = [];
+  let directory = parsePath(path).root;
+  for (const part of ['', ...dirname(path).slice(directory.length).split(sep).filter(Boolean)]) {
+    if (part) directory = join(directory, part);
+    let stat;
+    try { stat = lstatSync(directory); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return { path, root, present: false, digest: managementDigest({ path, root, directories, missing: directory }) };
+    }
+    directories.push([directory, stat.dev, stat.ino, stat.mode, stat.uid]);
+  }
+  let stat;
+  try { stat = lstatSync(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return { path, root, present: false, digest: managementDigest({ path, root, directories, missing: path }) };
+  }
+  return { path, root, present: true, digest: managementDigest({ path, root, directories,
+    file: [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink],
+    bytes: createHash('sha256').update(readFileSync(path)).digest('hex'),
+  }) };
+}
+
+function readinessOrigin(f: ReturnType<typeof fixture>, approval: string): LocalModelReadinessOrigin {
+  const home = f.profile.environment.HOME!, workspace = f.profile.cwd;
+  return {
+    schemaVersion: 1, kind: 'team', ownerDigest: '6'.repeat(64),
+    contextId: 'TEST-original-context', commandId: 'TEST-original-preparation', selectionDigest: '7'.repeat(64),
+    workspaces: [{ path: workspace,
+      project: { selectedPath: f.configPath, invalid: false, providers: [],
+        sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']
+          .map(name => readinessReference(join(workspace, name), workspace)) },
+      global: { selectedPath: join(home, '.config', 'opencode', 'opencode.json'), invalid: false, providers: [],
+        sources: ['opencode.json', 'opencode.jsonc']
+          .map(name => readinessReference(join(home, '.config', 'opencode', name), home)) },
+    }],
+    approval: { source: readinessReference(approval, f.root), approved: [] },
+  };
+}
+
+function forbidCrypto(t: TestContext) {
+  t.mock.method(crypto, 'scrypt', () => assert.fail('TEST readonly legacy inspection must not start a KDF'));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+}
+
+for (const mode of ['v1', 'ordinary', 'configured', 'matching', 'managed'] as const) {
+  test('readonly ' + mode + ' account keeps its exact original without a header, KDF or journal update', testOptions, async t => {
+    const f = fixture(t, mode), original = f.seed(), before = f.bytes();
+    if (mode === 'v1') writeFileSync(f.authPath, '{ TEST auth must not be read', { mode: 0o600 });
+    forbidCrypto(t);
+    const value = await original.prepare();
+    assert.ok(value.account instanceof RetainedOpenCodeAccount);
+    assert.equal(value.account instanceof PreparedOpenCodeAccount, false);
+    const inspected = captureOpenCodeProbeAccountInspection(f.profile, original.original, f.isCurrent,
+      original.original, undefined, undefined, value.fileKey, undefined, value.account);
+    assert.ok(inspected);
+    assert.equal(inspected.account.digest, original.original.readinessScope?.accountDigest);
+    assert.equal(inspected.account.isCurrent(), true);
+    assert.equal(inspected.account.nativeCredentialScopeDigest, undefined);
+    assert.equal(typeof inspected.account.assertPreparedCredential, mode === 'v1' ? 'undefined' : 'function');
+    assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+    assert.deepEqual(f.bytes(), before);
+    assert.doesNotMatch(JSON.stringify(value.account), /TEST-original-auth-key|TEST-selected-config-key/);
+    if (mode !== 'v1') assert.equal('digest' in new OpenCodeV2CredentialScope(f.profile, providerId, f.isCurrent).capture(), false);
+  });
+}
+
+test('an absent ordinary credential retains its original absence and still requires an exact native handoff', testOptions, async t => {
+  const f = fixture(t, 'ordinary', false), original = f.seed(), before = f.bytes();
+  const absent = await PreparedOpenCodeV2Credential.fresh(
+    new OpenCodeV2CredentialScope(f.profile, providerId, f.isCurrent).capture(),
+    f.check, { version: 1, salt: '5'.repeat(32) });
+  assert.equal(absent.present, false);
+  forbidCrypto(t);
+  const value = await original.prepare();
+  const inspected = captureOpenCodeProbeAccountInspection(f.profile, original.original, f.isCurrent,
+    original.original, undefined, undefined, value.fileKey, undefined, value.account);
+  assert.ok(inspected?.account.assertPreparedCredential);
+  assert.equal(inspected.account.nativeCredentialScopeDigest, undefined);
+  assert.equal(inspected.account.isCurrent(), true);
+  assert.doesNotThrow(() => inspected.account.assertPreparedCredential!(absent));
+  assert.throws(() => inspected.account.assertPreparedCredential!(undefined), held);
+  assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+  f.writeAuth('TEST-newly-present-key');
+  assert.equal(inspected.account.isCurrent(), false);
+  assert.deepEqual(f.bytes(), before);
+});
+
+for (const omitAccount of [false, true]) {
+  test('the actual retained manual-file witness survives readonly preparation; omitted account=' + omitAccount,
+    testOptions, async t => {
+      const f = fixture(t, 'manual'), file = await f.issueFile();
+      const original = f.seed({ file, omitAccount }), before = f.bytes();
+      forbidCrypto(t);
+      const value = await original.prepare();
+      assert.ok(value.account instanceof RetainedOpenCodeAccount);
+      assert.ok(value.fileKey);
+      assert.equal(value.fileKey.proof.encoded, original.original.nativeFileKeyWitness);
+      assert.equal(value.fileKey.proof.scopeDigest, file.scopeDigest);
+      assert.equal(value.fileKey.proof.originalPolicy().kind, 'legacy');
+      const inspected = captureOpenCodeProbeAccountInspection(f.profile, original.original, f.isCurrent,
+        original.original, undefined, undefined, value.fileKey, undefined, value.account);
+      assert.ok(inspected);
+      assert.equal(inspected.account.nativeCredentialScopeDigest, file.scopeDigest);
+      assert.equal(inspected.account.assertPreparedCredential, undefined);
+      assert.deepEqual(f.bytes(), before);
+      assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+      writeFileSync(f.manualPath!, 'TEST-replaced-manual-key', { mode: 0o600 });
+      assert.equal(inspected.account.isCurrent(), false);
+      await assert.rejects(original.prepare(), /selected file source unavailable/);
+      assert.deepEqual(f.bytes(), before);
+    });
+}
+
+test('legacy ordinary handoff compares the same real prepared credential without returning a weak native digest',
+  testOptions, async t => {
+    const f = fixture(t), original = f.seed(), value = await original.prepare();
+    const inspected = captureOpenCodeProbeAccountInspection(f.profile, original.original, f.isCurrent,
+      original.original, undefined, undefined, value.fileKey, undefined, value.account);
+    assert.ok(inspected?.account.assertPreparedCredential);
+    assert.equal(inspected.account.nativeCredentialScopeDigest, undefined);
+    const target = await f.prepareTarget();
+    const fresh = await prepareOpenCodeProbeAccount({
+      profile: f.profile, input: { providerId, modelId }, target,
+      isCurrent: f.isCurrent, assertOperationOriginal: f.check,
+    });
+    const credential = fresh.credential;
+    assert.ok(credential);
+    const before = f.bytes();
+    inspected.account.assertPreparedCredential(credential);
+    assert.throws(() => inspected.account.assertPreparedCredential!(undefined), held);
+    assert.throws(() => inspected.account.assertPreparedCredential!(Object.create(credential)), held);
+    const other = await PreparedOpenCodeV2Credential.fresh(
+      new OpenCodeV2CredentialScope(f.profile, 'TEST-other-provider', f.isCurrent).capture(),
+      f.check, { ...target.fingerprintKdf });
+    assert.throws(() => inspected.account.assertPreparedCredential!(other), held);
+    assert.deepEqual(f.bytes(), before);
+  });
+
+test('a protected original reuses its exact descriptor and compares the retained account without journal writes',
+  testOptions, async t => {
+    const f = fixture(t), target = await f.prepareTarget();
+    const fresh = await prepareOpenCodeProbeAccount({
+      profile: f.profile, input: { providerId, modelId }, target,
+      isCurrent: f.isCurrent, assertOperationOriginal: f.check,
+    });
+    assert.ok(fresh.hasAccount());
+    const original = f.seed({ target, accountDigest: fresh.digest }), before = f.bytes();
+    const value = await original.prepare();
+    assert.ok(value.account instanceof PreparedOpenCodeAccount);
+    assert.equal(value.account.digest, fresh.digest);
+    assert.deepEqual(value.account.fingerprintKdf, original.original.selectionFingerprintKdf);
+    assert.deepEqual(f.bytes(), before);
+    await assert.rejects(prepareRetainedOpenCodeProbeAccount({
+      profile: f.profile, input: original.original, original: original.original,
+      readOriginal: original.read, isCurrent: f.isCurrent, assertOperationOriginal: f.check,
+    }), held);
+    assert.deepEqual(f.bytes(), before);
+  });
+
+test('full original replacement remains sticky for the readonly account even after old journal bytes return',
+  testOptions, async t => {
+    const f = fixture(t), original = f.seed(), value = await original.prepare();
+    assert.ok(value.account instanceof RetainedOpenCodeAccount);
+    const replacement = { ...original.original, expiresAt: original.original.expiresAt + 1 };
+    f.store.write(replacement);
+    assert.throws(() => value.account!.assertCurrent(), held);
+    f.store.write(original.original);
+    assert.throws(() => value.account!.assertCurrent(), held);
+    assert.throws(() => captureOpenCodeProbeAccountInspection(f.profile, original.original, f.isCurrent,
+      original.original, undefined, undefined, value.fileKey, undefined, value.account), held);
+    assert.deepEqual(original.read(), original.original);
+  });
+
+for (const loss of ['record', 'preparation'] as const) {
+  test('protected original ' + loss + ' loss during KDF cannot issue a retained account', testOptions, async t => {
+    const f = fixture(t), target = await f.prepareTarget();
+    const fresh = await prepareOpenCodeProbeAccount({
+      profile: f.profile, input: { providerId, modelId }, target,
+      isCurrent: f.isCurrent, assertOperationOriginal: f.check,
+    });
+    assert.ok(fresh.hasAccount());
+    const original = f.seed({ target, accountDigest: fresh.digest });
+    const callbacks: Parameters<typeof crypto.scrypt>[4][] = [], buffers: Buffer[] = [];
+    let preparing = true, calls = 0, issued = false;
+    t.mock.method(crypto, 'scrypt', (...[input, salt, length, options, callback]: Parameters<typeof crypto.scrypt>) => {
+      assert.ok(Buffer.isBuffer(input) && Buffer.isBuffer(salt));
+      assert.equal(length, 32);
+      assert.deepEqual(options, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+      calls++;
+      if (calls > 1) { callback(new Error('TEST unexpected later KDF'), Buffer.alloc(32)); return; }
+      buffers.push(input, salt); callbacks.push(callback);
+    });
+    syncBuiltinESMExports();
+    const pending = original.prepare({ assertOperationOriginal() {
+      f.check(); if (!preparing) throw new ManagementCommandError('held');
+    } });
+    void pending.then(() => { issued = true; }, () => {});
+    try {
+      assert.equal(calls, 1);
+      if (loss === 'record') f.store.write({ ...original.original, expiresAt: original.original.expiresAt + 1 });
+      else preparing = false;
+      const before = f.bytes();
+      assert.equal(issued, false);
+      assert.ok(buffers[0]!.some(byte => byte !== 0));
+      const callback = callbacks.shift();
+      assert.ok(callback);
+      callback(null, Buffer.alloc(32, 0x61));
+      await assert.rejects(pending, held);
+      assert.equal(issued, false);
+      assert.equal(calls, 1);
+      assert.deepEqual(f.bytes(), before);
+      for (const buffer of buffers) assert.ok(buffer.every(byte => byte === 0));
+    } finally {
+      for (const callback of callbacks.splice(0)) callback(new Error('TEST cleanup'), Buffer.alloc(32));
+      await pending.catch(() => {});
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  });
+}
+
+for (const mode of ['ordinary', 'configured', 'matching', 'managed'] as const) {
+  test('readonly ' + mode + ' account refuses changed original raw material without rewriting its receipt',
+    testOptions, async t => {
+      const f = fixture(t, mode), original = f.seed(), value = await original.prepare(), before = f.bytes();
+      assert.ok(value.account instanceof RetainedOpenCodeAccount);
+      forbidCrypto(t);
+      if (mode === 'managed') {
+        // The trimmed key is unchanged; the original byte identity still differs.
+        writeFileSync(f.managedPath!, configuredKey + '\n', { mode: 0o600 });
+      } else if (mode === 'configured') {
+        const changed = JSON.parse(readFileSync(f.configPath, 'utf8')) as {
+          provider: Record<string, { options: { apiKey: string } }>;
+        };
+        changed.provider[providerId]!.options.apiKey = 'TEST-replaced-selected-key';
+        writeFileSync(f.configPath, JSON.stringify(changed), { mode: 0o600 });
+      } else f.writeAuth('TEST-replaced-auth-key');
+      assert.throws(() => value.account!.assertCurrent(), held);
+      await assert.rejects(original.prepare(), mode === 'configured'
+        ? (error: unknown) => error instanceof OpenCodeConfigurationError && error.reason === 'configuration-changed' : held);
+      assert.deepEqual(f.bytes(), before);
+      assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+    });
+}
+
+for (const route of ['fresh', 'protected-original', 'legacy-original'] as const) {
+  test(route + ' policy refusal happens before any auth read or fingerprint derivation', testOptions, async t => {
+    const f = fixture(t), target = route === 'legacy-original' ? undefined : await f.prepareTarget();
+    const approval = join(f.root, 'TEST-readiness-approval.json');
+    writeFileSync(approval, JSON.stringify({ schemaVersion: 1, approvals: [] }), { mode: 0o600 });
+    const origin = readinessOrigin(f, approval);
+    assert.equal(captureOpenCodeReadinessOrigin(origin, f.profile, providerId, f.isCurrent).isCurrent(), true);
+    const prepared = route === 'protected-original' ? await prepareOpenCodeProbeAccount({
+      profile: f.profile, input: { providerId, modelId }, target: target!,
+      isCurrent: f.isCurrent, assertOperationOriginal: f.check, capturedOrigin: origin,
+    }) : undefined;
+    if (prepared) assert.ok(prepared.hasAccount());
+    const original = f.seed({ ...(prepared && target ? { target, accountDigest: prepared.digest } : {}), origin });
+    const before = f.bytes();
+    writeFileSync(approval, readFileSync(approval, 'utf8') + '\n', { mode: 0o600 });
+    const changedSource = readFileSync(approval, 'utf8');
+    let authReads = 0, derivations = 0;
+    const open = fs.openSync;
+    t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
+      if (args[0] === f.authPath) authReads++;
+      return Reflect.apply(open, fs, args) as ReturnType<typeof fs.openSync>;
+    });
+    t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+      derivations++;
+      args[4](new Error('TEST policy must refuse before crypto'), Buffer.alloc(32));
+    });
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    await assert.rejects(route === 'fresh' ? prepareOpenCodeProbeAccount({
+      profile: f.profile, input: { providerId, modelId }, target: target!,
+      isCurrent: f.isCurrent, assertOperationOriginal: f.check, capturedOrigin: origin,
+    }) : original.prepare(), held);
+    assert.equal(authReads, 0);
+    assert.equal(derivations, 0);
+    assert.deepEqual(f.bytes(), before);
+    assert.equal(readFileSync(approval, 'utf8'), changedSource);
+  });
+}

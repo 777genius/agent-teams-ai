@@ -6,7 +6,7 @@ import { basename, join, win32 } from 'node:path';
 
 import { applyLaunchConfiguration, buildOpenCodeCoordinationConfig, buildOpenCodeCoordinationEnvironment,
   buildOpenCodeManagementEnvironment, runtimeMemberProfileSchema, runtimeSourceRecipeIdentity,
-  selectOpenCodeCoordinationProvider, teamModelProbeProfile, withOpenCodeModelLimits } from '@agent-teams/legacy-agent-host/owned-process';
+  selectOpenCodeCoordinationProvider, teamModelProbeMechanism, withOpenCodeModelLimits } from '@agent-teams/legacy-agent-host/owned-process';
 import { afterEach, expect, it } from 'vitest';
 
 import { FileRuntimeSourceIndex } from '../../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -248,7 +248,8 @@ it('published V1 source/default and two model-limit overlays admit eligible memb
     const limited = withOpenCodeModelLimits(published, { providerId: 'TEST-provider', modelId: 'TEST-source',
       limits: { contextTokens: 12000, outputTokens: 1000 } });
     const selected = applyLaunchConfiguration(limited, { model: 'TEST-provider/TEST-selected', effort: 'high' });
-    const probe = teamModelProbeProfile(selected);
+    const probe = { ...teamModelProbeMechanism(selected),
+      profileId: 'TEST-environment-probe', configRevision: 'TEST-environment-revision' };
     if (probe.provider !== 'opencode') throw new Error('TEST V1 probe');
     const captured = constructedManagementProfile(probe);
     const profile: SelectedWindowsProcessProfile = { ...original,

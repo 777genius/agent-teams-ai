@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 
 import { acquireProfileWriterLease } from '../../../dist/adapters/profile/ProfileWriterLease.js';
+import { FileHostFingerprintIdentity } from '../../../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../../../dist/adapters/providers/FileManagementCommandStore.js';
 import { ProviderManagementCoordinator } from '../../../dist/composition/ProviderManagementCoordinator.js';
 import { readTeamHostProfile } from '../../../dist/composition/readProfile.js';
-import { teamModelProbeProfile } from '../../../dist/composition/teamLaunchModelProbe.js';
+import { teamModelProbeMechanism } from '../../../dist/composition/teamLaunchModelProbe.js';
 import { initialRuntimeModelProbeScope } from '../../../dist/composition/initialRuntimeModelAdmission.js';
 import { managementDigest } from '../../../dist/management/identity.js';
 import { nativeLocalReadinessPurpose } from '../../../dist/management/ModelProbeOwner.js';
@@ -44,10 +45,11 @@ export function captureNativeCoordinationFixture(profile: TeamHostProfile,
   assert.equal(process.version, 'v24.21.0');
   const member = profile.runtime?.members[0];
   assert.ok(member?.provider === 'opencode');
-  const memberDigest = managementDigest(member), derived = teamModelProbeProfile(member);
+  const memberDigest = managementDigest(member), derived = teamModelProbeMechanism(member);
   assert.equal(derived.provider, 'opencode');
   const selected = providerManagementProfileSchema.parse({
     ...derived, profileId: 'TEST-native-coordination-' + memberDigest,
+    configRevision: 'TEST-native-coordination-' + memberDigest,
   });
   assert.ok(!(profile.management ?? []).some(row => row.profileId === selected.profileId));
   profile.management = [...(profile.management ?? []), selected];
@@ -102,7 +104,15 @@ export function captureNativeCoordinationFixture(profile: TeamHostProfile,
         current();
         store = new FileManagementCommandStore(profile.owner.storageRoot);
         assert.equal([...store.list()].length, 0, 'the original native fixture has not admitted management work');
-        manager = new ProviderManagementCoordinator(profile.management!, assertCurrent, profile.owner.storageRoot);
+        const identityStore = new FileHostFingerprintIdentity(profile.owner.storageRoot,
+          { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertCurrent);
+        const identity = identityStore.readExisting() ?? identityStore.createInitial(() => {
+          assertCurrent();
+          assert.equal([...store!.list()].length, 0, 'only the original pristine TEST invocation may initialize identity');
+        });
+        manager = new ProviderManagementCoordinator(profile.management!, assertCurrent, profile.owner.storageRoot, {
+          captureFingerprintIdentity: () => { identity.assertCurrent(); return identity; },
+        });
         signal?.addEventListener('abort', cancel, { once: true });
         current();
         model.coordination.arm();
@@ -110,9 +120,11 @@ export function captureNativeCoordinationFixture(profile: TeamHostProfile,
           target.memberId === member.memberId && target.source.kind === 'native-local-readiness' &&
           managementDigest(target.source.probe) === managementDigest({ ...lookup, context }))) ?? [];
         assert.equal(admissions.length, 1, 'one original scoped allocation destination');
+        const preparedTarget = await manager.prepareProfileTarget(selected, () => { current(); });
+        current();
         const scope = initialRuntimeModelProbeScope(admissions[0]!, member,
-          Date.now() + (selected.modelProbeTimeoutMs ?? 90000));
-        let observed = manager.startNativeReadiness(input, current, scope);
+          Date.now() + (selected.modelProbeTimeoutMs ?? 90000), preparedTarget);
+        let observed = await manager.startNativeReadiness(input, current, scope);
         admitted = true;
         const deadline = admissionDeadline = observed.expiresAt;
         assert.ok(deadline > Date.now() && deadline - Date.now() <= 90000);

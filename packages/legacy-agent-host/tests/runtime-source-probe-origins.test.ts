@@ -102,18 +102,21 @@ for (const [provider, route] of [
     const a = f.input('TEST-original-A'), b = f.input('TEST-original-B');
     const originA = f.origin('1'), originB = f.origin('2'), expectedA = structuredClone(originA);
     const rawA = structuredClone(f.profile);
-    const prepareA = owner.prepareTeamProbe(rawA, originA);
+    const preparingA = owner.prepareTeamProbeAdmission(rawA, a, () => t.signal.throwIfAborted(), originA);
     rawA.environment.HOME = join(f.root, 'TEST-replaced-caller-home');
     originA.revision = '3'.repeat(64);
+    const { prepare: prepareA } = await preparingA;
     const metadata = provider === 'codex' ? owner.codex.read(f.identity) : owner.claude.read(f.identity);
     const metadataRejected = assert.rejects(metadata, error => error === metadataFailure);
     try {
       await entered.promise;
       assert.equal(start(a, prepareA).phase, 'running');
-      const prepareB = owner.prepareTeamProbe(structuredClone(f.profile), originB);
+      const preparingB = owner.prepareTeamProbeAdmission(structuredClone(f.profile), b,
+        () => t.signal.throwIfAborted(), originB);
       originB.revision = '4'.repeat(64);
+      const { prepare: prepareB } = await preparingB;
       assert.throws(() => start(b, prepareB), /busy/);
-      assert.deepEqual(captured, [expectedA], 'busy admission cannot prepare or replace the queued origin');
+      assert.deepEqual(captured, [expectedA, f.origin('2')], 'preclaim captures each immutable sidecar before durable admission');
       assert.deepEqual(events.filter(value => value.startsWith('create:')), ['create:metadata']);
       const store = new FileManagementCommandStore(f.storage);
       assert.equal(store.read(a.commandId)?.kind, 'model.probe', 'durable original precedes native work');
@@ -159,11 +162,16 @@ for (const clean of [true, false])
     });
     // Coordinator-cache scope only: A is a trusted prepared native owner, not a
     // fabricated durable ModelProbeOwner admission. B uses the actual durable fence.
-    const a = owner.prepareTeamProbe(f.profile, f.origin('1'))(f.input('TEST-cache-A'), () => true);
+    const inputA = f.input('TEST-cache-A');
+    const admissionA = await owner.prepareTeamProbeAdmission(f.profile, inputA,
+      () => t.signal.throwIfAborted(), f.origin('1'));
+    const a = admissionA.prepare(inputA, () => true);
     const b = f.input('TEST-durable-B');
     try {
       assert.equal(await a.run(new AbortController().signal), true);
-      assert.equal(owner.probes.start(b, () => true, owner.prepareTeamProbe(f.profile, f.origin('2'))).phase, 'running');
+      const admissionB = await owner.prepareTeamProbeAdmission(f.profile, b,
+        () => t.signal.throwIfAborted(), f.origin('2'));
+      assert.equal(owner.probes.start(b, () => true, admissionB.prepare).phase, 'running');
       await entered.promise;
       assert.deepEqual(events.filter(value => value.startsWith('create:')), ['create:1']);
       assert.equal(new FileManagementCommandStore(f.storage).read(b.commandId)?.kind, 'model.probe');
@@ -192,13 +200,18 @@ test('V1 catalog rechecks the actual model fence after awaiting original same-pr
         : undefined),
   });
   // Retain only the coordinator's original cache; no durable A receipt is invented.
-  const a = owner.prepareTeamProbe(f.profile, f.origin('1'))(f.input('TEST-cache-A'), () => true);
+  const inputA = f.input('TEST-cache-A');
+  const admissionA = await owner.prepareTeamProbeAdmission(f.profile, inputA,
+    () => t.signal.throwIfAborted(), f.origin('1'));
+  const a = admissionA.prepare(inputA, () => true);
   const c = f.input('TEST-durable-C');
   try {
     assert.equal(await a.run(new AbortController().signal), true);
     const catalog = assert.rejects(owner.catalog(f.identity), /busy/);
     await entered.promise;
-    assert.equal(owner.probes.start(c, () => true, owner.prepareTeamProbe(f.profile, f.origin('3'))).phase, 'running');
+    const admissionC = await owner.prepareTeamProbeAdmission(f.profile, c,
+      () => t.signal.throwIfAborted(), f.origin('3'));
+    assert.equal(owner.probes.start(c, () => true, admissionC.prepare).phase, 'running');
     assert.equal(new FileManagementCommandStore(f.storage).read(c.commandId)?.resourceHeld, true);
     assert.deepEqual(events.filter(value => value.startsWith('create:')), ['create:1']);
     release.resolve(); await catalog;

@@ -15,21 +15,34 @@ export function remapHostCrossTeamMessages(
   selection: string,
   bindings: BackendConnectionSnapshot['bindings']
 ): InboxMessage[] {
+  const selected = bindings.filter(
+    (binding) => hostTeamSelectionKey(binding.handle.handleId) === selection
+  );
+  const owner = selected.length === 1 ? selected[0].ownerResourceRef : undefined;
   return messages.map((message) => {
     const origin = message.crossTeamOrigin;
     const key = (handle: string | undefined, resource: string) => {
-      const found = bindings.find((binding) =>
-        handle === undefined
-          ? binding.teamResourceRef === resource
-          : binding.handle.handleId === handle
+      if (!owner) return undefined;
+      const matches = bindings.filter(
+        (binding) =>
+          binding.ownerResourceRef === owner &&
+          binding.teamResourceRef === resource &&
+          (handle === undefined || binding.handle.handleId === handle)
       );
-      return found ? hostTeamSelectionKey(found.handle.handleId) : undefined;
+      return matches.length === 1 ? hostTeamSelectionKey(matches[0].handle.handleId) : undefined;
     };
     const from = origin ? key(origin.fromHandleId, origin.fromTeamResourceRef) : undefined;
     const to = origin ? key(origin.toHandleId, origin.toTeamResourceRef) : undefined;
     const map = (value?: string) => {
-      if (origin && value === origin.fromTeamName && from) return from;
-      if (origin && value === origin.toTeamName && to) return to;
+      if (origin && value !== undefined) {
+        const isFrom = value === origin.fromTeamName;
+        const isTo = value === origin.toTeamName;
+        if (isFrom || isTo) {
+          const original = isFrom ? from : to;
+          if (original && (!isFrom || !isTo || from === to)) return original;
+          return `${selection}:unbound:${encodeURIComponent(value)}`;
+        }
+      }
       return qualifyHostTaskReferenceTeam(value, teamName, selection, bindings);
     };
     return {

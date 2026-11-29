@@ -1,6 +1,6 @@
 import { runtimeDigest } from '../runtime/identity.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
-import { resolveCapturedRuntimeRecipe, resolveRuntimeRecipe, runtimeProviderId } from './runtimeRecipe.js';
+import { resolveCapturedRuntimeRecipe, resolveRuntimeRecipe, runtimeRecipeSelection, runtimeProviderId } from './runtimeRecipe.js';
 import { applyLaunchConfiguration } from './launchConfiguration.js';
 import { selectedOpenCodeManagedLimits } from './openCodeManagedPreferences.js';
 import { withOpenCodeModelLimits } from '../adapters/providers/withOpenCodeModelLimits.js';
@@ -10,6 +10,8 @@ import type { RuntimeMemberProfile, RuntimeProfile } from './runtimeProfile.js';
 import type { TeamModelProbeSelection } from './teamLaunchModelProbe.js';
 import type { RuntimeRecipeSources, RuntimeSourceReference } from './runtimeSourceContracts.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
+import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
 
 /** Model-only draft selection. It creates no roster, grants, capture or conversation bindings. */
 export function resolveTeamModelProbeRecipe(options: {
@@ -18,6 +20,10 @@ export function resolveTeamModelProbeRecipe(options: {
   input: TeamModelProbeSelection;
   saved: RuntimeMemberProfile | undefined;
   sources?: RuntimeRecipeSources;
+  templates?: RuntimeRecipeTemplateIdentity | undefined;
+  savedTemplates?: RuntimeRecipeTemplateIdentity | undefined;
+  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
+  captureSavedTemplates?(): RuntimeRecipeTemplateIdentity | undefined;
   sourceReference?: RuntimeSourceReference | undefined;
   sourceProjectPath?: string | undefined;
   onProcessOrigin?(origin: RuntimeSourceProcessOrigin | undefined): void;
@@ -139,32 +145,31 @@ export function resolveTeamModelProbeRecipe(options: {
   }
   function privateRecipe() {
     // A new member never borrows an existing member's native account/session.
-    const seed = resolveRuntimeRecipe(
-      row
-        ? options.runtime
-        : {
-            members: [],
-            ...(options.runtime?.providerTemplates === undefined
-              ? {}
-              : { providerTemplates: options.runtime.providerTemplates }),
-          },
-      team.definition.binding.teamId,
-      input.memberId,
-      desiredProviderId
-    );
+    const runtime = row ? options.runtime : {
+      members: [],
+      ...(options.runtime?.providerTemplates === undefined ? {} :
+        { providerTemplates: options.runtime.providerTemplates }),
+    };
+    const selected = runtimeRecipeSelection(runtime, team.definition.binding.teamId, input.memberId, desiredProviderId);
+    const templates = selected.usesTemplate ? options.templates ?? options.captureTemplates?.() : undefined;
+    const seed = resolveRuntimeRecipe(runtime, team.definition.binding.teamId, input.memberId,
+      desiredProviderId, false, templates);
     const projectPath = roster.savedSettings?.cwd ?? team.definition.savedSettings?.cwd ?? seed.cwd;
     const reference = sameProvider ? options.sourceReference :
       options.sources?.currentForRecipe(team.definition.scope, projectPath, seed);
     if (options.onProcessOrigin && seed.windowsBroker && !sameProvider)
-      options.onProcessOrigin(captureRecipeProcessOrigin({ runtime: options.runtime,
-        sources: options.sources, reference, scope: team.definition.scope, projectPath,
+      options.onProcessOrigin(captureRecipeProcessOrigin({ runtime,
+        sources: options.sources, templates, reference, scope: team.definition.scope, projectPath,
         teamId: team.definition.binding.teamId, memberId: input.memberId, provider: seed.provider }));
     return resolveCapturedRuntimeRecipe(seed, reference, team.definition.scope, projectPath, options.sources);
   }
   function savedOrigin(profile: RuntimeMemberProfile): void {
-    if (!options.onProcessOrigin || !profile.windowsBroker) return;
+    if (!options.onProcessOrigin || !profile.windowsBroker || !options.sourceReference) return;
+    const selected = runtimeRecipeSelection(options.runtime, team.definition.binding.teamId, input.memberId,
+      profile.provider === 'claude' ? 'anthropic' : profile.provider, true);
+    const templates = selected.usesTemplate ? options.savedTemplates ?? options.captureSavedTemplates?.() : undefined;
     options.onProcessOrigin(captureRecipeProcessOrigin({ runtime: options.runtime,
-      sources: options.sources, reference: options.sourceReference, scope: team.definition.scope,
+      sources: options.sources, templates, reference: options.sourceReference, scope: team.definition.scope,
       projectPath: options.sourceProjectPath ?? team.connection.readRoster().savedSettings?.cwd ??
         team.definition.savedSettings?.cwd ?? profile.cwd,
       teamId: team.definition.binding.teamId, memberId: input.memberId, provider: profile.provider }));

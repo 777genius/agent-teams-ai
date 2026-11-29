@@ -229,3 +229,31 @@ Retain the published actual-Host four-case gate and adjacent existing admission 
 Finite future boundary checks must cover: (a) the exact installed Linux selection with an absent vendor selector; (b) an inherited or blank selector under emulated admission refusing; (c) wrong/missing SDK metadata, missing native package or wrong canonical leaf/bytes refusing without a fallback or executable invocation; (d) non-emulated missing selection refusing and explicit native macOS selection preserving the original path; (e) wrong/missing/extra runtime members and any management/native-ready state refusing in the closed scope; (f) the truthful three initial evidence fields and original strict verifier; (g) unchanged other emulated mode branches; and (h) original Cross-Team UI, F08, owner continuation and cleanup with zero provider sessions. Any temporary finite verification driver must call the actual exported TEST boundary, be retained with its exact source/command/results, and remain outside the repository; no copied validator or fake successful IPC result is acceptable. If a new repository test path is required, amend this manifest first.
 
 Do not claim these checks ran during source review. Actual Node/build/types/format/cap results, the corrected real fixture preparation, original Linux emulated acceptance and original macOS acceptance remain open. No additional CI dispatch, retry, native probe, vendor version, time budget or release qualification is authorized here.
+
+
+---
+
+# Owner-routing continuation: retain the final original Runtime observation
+
+Status: narrow reviewed-candidate amendment to the published Taskboard input-policy plan. No implementation or new execution is claimed here. Publish this amendment before applying its two fixture edits.
+
+## Concrete gap and intended result
+
+The current Taskboard/Cross-Team fixture reads the two exact original Runtime records before and after the Cross-Team sequence and before the three owner-routing epochs. The continuation then checks live children and cleanup, but does not reread those Runtime records before setting its proof to PASS. A short-lived unintended native open can leave a closed record with non-null config/openFingerprint after its process has disappeared. That record must fail the original no-native proof.
+
+The existing before-continuation observation is returned by prepareDesktopOwnerRoutingContinuation but is not currently serialized. Retain it in the existing ownerDefaultRoutingProof, and add one final read after all three original epochs, their actual cleanup and source checks, immediately before either proof/evidence status becomes PASS.
+
+## Exact two-file implementation
+
+1. scripts/legacy-agent-host/desktop-owner-routing-fixture.ts: expose a closure on the existing prepared object. The closure rereads the actual original A profile through the existing bounded readTeamHostProfile using the captured originalProfileBytes digest, requires complete equality with the already validated original profile, then calls the unchanged observeDesktopUnopenedCrossTeam predicate. It retains no new owner/cache or mutable selector. The final descriptor legitimately contains the published B handle, so it must not be compared to the initial descriptor or used to retarget A.
+2. scripts/legacy-agent-host/desktop-owner-routing-ui-smoke.ts: retain unopenedRuntimeBeforeContinuation in its existing proof and assign unopenedRuntimeAfterContinuation from that exact prepared closure after unchangedOriginalCommands/assertSources and before PASS. A thrown mismatch reaches the existing original failure/finally save path with INCOMPLETE status. No retry, provider call, Runtime write, cleanup substitution, extra UI action, loop, timeout or epoch is added.
+
+All existing original binding/member/generation/profile checks and the unchanged absent-or-unopened/closed-null-config predicate remain exact. A closed record with a real open fingerprint still refuses. Current production source caps remain800; the UI file starts at794 lines and should add only two ordinary statements. Existing assertions are not compressed or removed.
+
+## Review and finite qualification
+
+Root traced the actual three epochs, final failure/status/persistence path, captured original profile and current FileRuntimeStore predicate. Independent review must check the exact two-file candidate and this amendment, then root checks that the final diff matches it.
+
+Use the actual strict Host script project, ordinary changed-file formatting/lint and source-size guard. Extend the already retained off-repository finite fixture driver with bounded calls to the real prepared closure: absent records; valid closed/null originals; a store-valid closed record with non-null config/openFingerprint; and an altered original physical profile. Negative Runtime rows are explicit TEST-only fault inputs written through the actual FileRuntimeStore validator; they are never part of the native fixture's normal setup and are not claimed native execution. Check observations are read-only and original fault cleanup is confined to the driver-owned TEST files. Do not call new-API absence a behavioral RED.
+
+The actual original Taskboard/three-epoch Desktop workflow remains the end-to-end gate. Pure fixture controls cannot establish native absence, UI/epoch completion or complete Stage1 qualification. No manual CI dispatch/rerun/cancellation is introduced.

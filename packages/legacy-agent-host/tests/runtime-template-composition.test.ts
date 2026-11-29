@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+
+import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
+import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { ManagementCommandError } from '../dist/management/commandRecords.js';
+import { SecretFingerprintError } from '../dist/management/secretFingerprint.js';
+import { TeamLaunchError } from '../dist/team-launch/contracts.js';
+import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+
+const options = { concurrency: false, timeout: 15_000 };
+const held = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
+const templateHeld = (error: unknown) => error instanceof TeamLaunchError && error.code === 'hold';
+
+function fixture(t: TestContext, withTemplates = true) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-template-composition-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const template = runtimeMemberProfileSchema.parse({
+    provider: 'claude', cwd: root,
+    executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
+    environment: { HOME: root, USERPROFILE: root, TEST_KEY: 'TEST-private-template-key' },
+    teamId: 'TEST-template-team', memberId: 'TEST-template-member', principalId: 'TEST-template-principal',
+    sessionId: 'TEST-template-session', generation: 0, configRevision: 'TEST-template-revision',
+    model: 'TEST-model', accountBinding: 'TEST-account', nativeTools: [], autoAllowedTools: [],
+    limits: { queuedInputs: 4, inputBytes: 65536, outputBytes: 8192,
+      outputEvents: 16, pendingInteractions: 4, timeoutMs: 1000 },
+  });
+  const profile: TeamHostProfile = {
+    schemaVersion: 1, owner: { ownerId: 'TEST-owner', profileId: 'TEST-profile',
+      revision: 'TEST-revision', storageRoot: root, protocolVersion: 1, buildId: 'TEST-build',
+      nodeSha256: 'b'.repeat(64), hostEntrySha256: 'c'.repeat(64) },
+    principalId: 'TEST-user', teams: [],
+    runtime: { members: [], providerTemplates: withTemplates ? [template] : [] },
+  };
+  let current = true;
+  const assertWriter = () => { t.signal.throwIfAborted(); if (!current) throw new ManagementCommandError('held'); };
+  const create = () => createHostProviderManagementComposition(profile, assertWriter, () => {});
+  return { root, profile, template, create, revoke: () => { current = false; },
+    header: join(root, '.host-fingerprint-identity.json') };
+}
+
+test('no templates and no Sources require no identity file or preparation', options, async t => {
+  const f = fixture(t, false);
+  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', () => assert.fail('empty templates cannot run crypto'));
+  const composition = f.create();
+  assert.equal(composition.sources, undefined);
+  assert.equal(composition.management, undefined);
+  assert.equal(composition.captureTemplates(), undefined);
+  await composition.initialize();
+  assert.equal(composition.captureTemplates(), undefined);
+  assert.equal(existsSync(f.header), false);
+});
+
+test('template-only composition prepares one shared proof and preserves the Header across cold startup', options, async t => {
+  const f = fixture(t), originalPrepare = PreparedRuntimeRecipeTemplates.prepare;
+  let calls = 0;
+  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', (...args: Parameters<typeof originalPrepare>) => {
+    calls++; return originalPrepare(...args);
+  });
+  const composition = f.create();
+  assert.equal(composition.sources, undefined); assert.equal(composition.management, undefined);
+  assert.throws(() => composition.captureTemplates(), held);
+  const first = composition.initialize(), second = composition.initialize();
+  assert.equal(first, second);
+  await Promise.all([first, second]);
+  const captured = composition.captureTemplates();
+  assert.ok(captured); assert.equal(calls, 1);
+  assert.equal(composition.captureTemplates(), captured);
+  const fingerprint = captured.fingerprint(f.template), bytes = readFileSync(f.header);
+  const cold = f.create();
+  await cold.initialize();
+  assert.equal(cold.captureTemplates()!.fingerprint(f.template), fingerprint);
+  assert.deepEqual(readFileSync(f.header), bytes);
+});
+
+test('an issued template proof cannot recover after its original material loss was observed', options, async t => {
+  const f = fixture(t), composition = f.create();
+  await composition.initialize();
+  const original = composition.captureTemplates();
+  assert.ok(original);
+  const key = f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY!;
+  f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-temporary-replacement';
+  assert.throws(() => composition.captureTemplates(), held);
+  f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = key;
+  assert.throws(() => composition.captureTemplates(), templateHeld);
+  assert.throws(() => original.assertCurrent(), templateHeld);
+  const fresh = f.create();
+  await fresh.initialize();
+  assert.ok(fresh.captureTemplates());
+  assert.notEqual(fresh.captureTemplates(), original);
+  assert.throws(() => original.assertCurrent(), templateHeld);
+});
+
+test('an observed missing Header permits metadata initialization but cannot issue or renew a template proof', options, async t => {
+  const f = fixture(t), composition = f.create();
+  const original = readFileSync(f.header);
+  unlinkSync(f.header);
+  await composition.initialize();
+  assert.throws(() => composition.captureTemplates(), held);
+  assert.equal(existsSync(f.header), false);
+  writeFileSync(f.header, original, { mode: 0o600 });
+  await composition.initialize();
+  assert.throws(() => composition.captureTemplates(), held);
+  assert.deepEqual(readFileSync(f.header), original);
+});
+
+test('a corrupt existing Header remains unchanged while template admission stays held', options, async t => {
+  const f = fixture(t);
+  writeFileSync(f.header, 'TEST-invalid-header', { mode: 0o600 });
+  const composition = f.create(), original = readFileSync(f.header);
+  await composition.initialize();
+  assert.throws(() => composition.captureTemplates(), held);
+  assert.deepEqual(readFileSync(f.header), original);
+});
+
+for (const loss of ['writer', 'original'] as const) {
+  test('template preparation cannot conceal ' + loss + ' loss as readonly compatibility', options, async t => {
+    const f = fixture(t), originalPrepare = PreparedRuntimeRecipeTemplates.prepare;
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', async (...args: Parameters<typeof originalPrepare>) => {
+      try {
+        const result = await originalPrepare(...args);
+        entered.resolve(); await release.promise; return result;
+      } catch (error) { entered.reject(error); throw error; }
+    });
+    const composition = f.create(), pending = composition.initialize(), drained = Promise.allSettled([pending]);
+    try {
+      await entered.promise;
+      if (loss === 'writer') f.revoke();
+      else f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-replaced';
+      release.resolve();
+      await assert.rejects(pending, held);
+      assert.throws(() => composition.captureTemplates(), held);
+      if (loss === 'original') {
+        f.profile.runtime!.providerTemplates![0]!.environment.TEST_KEY = 'TEST-private-template-key';
+        await assert.rejects(composition.initialize(), held);
+        assert.throws(() => composition.captureTemplates(), held);
+      }
+    } finally { release.resolve(); await drained; }
+  });
+}
+
+for (const failure of [new SecretFingerprintError('busy'), new Error('TEST-unexpected-template-failure')]) {
+  test('template initialization preserves ' + failure.message + ' failures', options, async t => {
+    const f = fixture(t);
+    t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', () => Promise.reject(failure));
+    const composition = f.create();
+    await assert.rejects(composition.initialize(), error => error === failure);
+    assert.throws(() => composition.captureTemplates(), held);
+  });
+}
+
+test('a Source initialization refusal is never converted into template-only compatibility', options, async t => {
+  const f = fixture(t);
+  mkdirSync(join(f.root, 'runtime-sources'));
+  const failure = new ManagementCommandError('held');
+  t.mock.method(RuntimeSourceIndex.prototype, 'initialize', () => Promise.reject(failure));
+  const composition = f.create();
+  await assert.rejects(composition.initialize(), error => error === failure);
+  assert.throws(() => composition.captureTemplates(), held);
+});
+
+test('an ordinary runtime projects its full Host owner into the exact persistent identity schema', options, async t => {
+  const f = fixture(t, false);
+  f.profile.runtime!.members.push(f.template);
+  f.profile.owner.buildId = 'TEST-build';
+  f.profile.owner.nodeSha256 = 'a'.repeat(64);
+  f.profile.owner.hostEntrySha256 = 'b'.repeat(64);
+  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', () => assert.fail('an exact runtime has no template preparation'));
+  const composition = f.create();
+  let cold: ReturnType<typeof f.create> | undefined;
+  try {
+    assert.ok(composition.management);
+    const identity = composition.captureFingerprintIdentity(), bytes = readFileSync(f.header);
+    assert.equal(identity.value.ownerId, f.profile.owner.ownerId);
+    assert.equal(identity.value.profileId, f.profile.owner.profileId);
+    assert.deepEqual(Object.keys(JSON.parse(bytes.toString('utf8'))).sort(),
+      ['fingerprintKdf', 'ownerId', 'profileId', 'schemaVersion']);
+    await composition.initialize();
+    assert.equal(composition.captureTemplates(), undefined);
+    cold = f.create();
+    await cold.initialize();
+    assert.deepEqual(cold.captureFingerprintIdentity().value, identity.value);
+    assert.deepEqual(readFileSync(f.header), bytes);
+    identity.assertCurrent();
+  } finally {
+    await cold?.management?.close();
+    await composition.management?.close();
+  }
+});

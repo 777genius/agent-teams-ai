@@ -274,7 +274,8 @@ function assertScope(
   profile: TeamHostProfile,
   descriptor: Record<string, unknown>,
   node: string,
-  profileSha256: string
+  profileSha256: string,
+  hostBuildId: 'TEST-desktop-real-host' | 'TEST-desktop-diagnostic-host'
 ): void {
   const namespace = basename(root);
   const base = profile.teams[0];
@@ -299,7 +300,7 @@ function assertScope(
     storageRoot: join(root, 'hoststore'),
     profileId: `TEST-desktop-profile-${namespace}`,
     protocolVersion: 1,
-    buildId: 'TEST-desktop-real-host',
+    buildId: hostBuildId,
     nodeSha256: profile.owner.nodeSha256,
     hostEntrySha256: profile.owner.hostEntrySha256,
   });
@@ -460,7 +461,16 @@ export async function readDesktopTaskBoardFixture(
   const descriptorBytes = await readFile(descriptorPath);
   assert.equal(hash(descriptorBytes), pins.descriptorSha256);
   const descriptor = row(JSON.parse(descriptorBytes.toString('utf8')));
-  assertScope(root, profile, descriptor, node, pins.profileSha256);
+  const hostBuildId =
+    evidence.hostBuildId === undefined ? 'TEST-desktop-real-host' : evidence.hostBuildId;
+  assert.ok(
+    hostBuildId === 'TEST-desktop-real-host' || hostBuildId === 'TEST-desktop-diagnostic-host'
+  );
+  if (hostBuildId === 'TEST-desktop-diagnostic-host') {
+    assert.equal(requireCrossTeam, false);
+    assert.equal(profile.runtime, undefined);
+  }
+  assertScope(root, profile, descriptor, node, pins.profileSha256, hostBuildId);
   if (requireCrossTeam) assert.ok(profile.runtime, 'the original two target policies are required');
   if (profile.runtime) {
     const selected = profile.runtime.members[0];

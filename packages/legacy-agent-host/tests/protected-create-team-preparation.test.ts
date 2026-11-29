@@ -1,0 +1,579 @@
+import assert from 'node:assert/strict';
+import crypto, { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, dirname, parse as parsePath, sep } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { captureCreateTeamDraft, captureLegacyCreateTeamProbeIdentity } from '../dist/composition/captureCreateTeamDraft.js';
+import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
+import { CreateTeamLaunchCoordinator } from '../dist/composition/CreateTeamLaunchCoordinator.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { teamModelIdentityMaterial } from '../dist/composition/prepareTeamModelIdentity.js';
+import { teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
+import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { deriveProtectedMaterialFingerprint } from '../dist/management/deriveProtectedMaterialFingerprint.js';
+import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
+import { ManagementCommandError } from '../dist/management/commandRecords.js';
+import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
+import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
+import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
+import { TeamLaunchError } from '../dist/team-launch/contracts.js';
+import { digest, effectId } from '../dist/team/identity.js';
+import { runtimeDigest } from '../dist/runtime/identity.js';
+import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
+import type { RuntimeRecipeSources } from '../dist/composition/runtimeSourceContracts.js';
+import type { ProviderManagementProfile } from '../dist/management/profile.js';
+import type { LocalModelReadinessPreparation, ManagementTarget, StoredModelProbe, ReadinessSourceReference } from '../dist/management/commandRecords.js';
+import type { ModelProbeInput, ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
+import { createTeamLaunchPreparationInputSchema } from '../dist/team-registry/createLaunchContracts.js';
+import type { CreateTeamLaunchPreparationInput } from '../dist/team-registry/createLaunchContracts.js';
+
+import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
+
+const options = { concurrency: false, timeout: 20_000 };
+const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+const refused = (error: unknown) => error instanceof TeamLaunchError || error instanceof ManagementCommandError;
+const deny = (): never => { throw new ManagementCommandError('held'); };
+
+
+function readinessReference(path: string, root: string): ReadinessSourceReference {
+  const directories: unknown[] = [];
+  let directory = parsePath(path).root;
+  for (const part of ['', ...dirname(path).slice(directory.length).split(sep).filter(Boolean)]) {
+    if (part) directory = join(directory, part);
+    let stat;
+    try { stat = statSync(directory); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return { path, root, present: false, digest: digest({ path, root, directories, missing: directory }) };
+    }
+    directories.push([directory, stat.dev, stat.ino, stat.mode, stat.uid]);
+  }
+  let stat;
+  try { stat = statSync(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return { path, root, present: false, digest: digest({ path, root, directories, missing: path }) };
+  }
+  return { path, root, present: true, digest: digest({ path, root, directories,
+    file: [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeMs, stat.ctimeMs, stat.nlink],
+    bytes: createHash('sha256').update(readFileSync(path)).digest('hex'),
+  }) };
+}
+
+async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude', sources?: RuntimeRecipeSources) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-protected-create-')));
+  const home = join(root, 'home'), cwd = join(root, 'project'), config = join(root, 'config');
+  for (const path of [home, cwd, config]) mkdirSync(path, { mode: 0o700 });
+  const common = { teamId: 'TEST-template', memberId: 'TEST-template', principalId: 'TEST-template',
+    sessionId: 'TEST-template', generation: 0, configRevision: 'TEST-template', accountBinding: 'TEST-account',
+    model: 'TEST-first', cwd, executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
+    environment: { HOME: home, CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
+      XDG_DATA_HOME: config, XDG_CACHE_HOME: config, TEST_PRIVATE_KEY: 'TEST-original-private-key' },
+    limits: { queuedInputs: 8, inputBytes: 4096, outputBytes: 8192, outputEvents: 128,
+      pendingInteractions: 8, timeoutMs: 1000 },
+  };
+  const template = runtimeMemberProfileSchema.parse(provider === 'claude'
+    ? { ...common, provider, nativeTools: [], autoAllowedTools: [] }
+    : { ...common, provider, nativeGeneration: 'v2', protocolRevision: '2.1.4',
+        endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
+        embedded: { version: '2.1.4', directory: root, manifestSha256: 'b'.repeat(64),
+          platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
+          arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' } });
+  const profile: TeamHostProfile = { schemaVersion: 1, principalId: 'TEST-human', teams: [],
+    creation: { contextIds: ['TEST-context'] },
+    owner: { ownerId: 'TEST-owner', profileId: 'TEST-host', revision: 'TEST-revision', storageRoot: root,
+      protocolVersion: 1, buildId: 'TEST-build', nodeSha256: 'a'.repeat(64), hostEntrySha256: 'b'.repeat(64) },
+    runtime: { members: [], providerTemplates: [template] } };
+  const input: CreateTeamLaunchPreparationInput = createTeamLaunchPreparationInputSchema.parse({ preparationId: 'TEST-preparation', draft: {
+    contextId: 'TEST-context', teamName: 'TEST-created',
+    savedSettings: { cwd, providerId: provider === 'claude' ? 'anthropic' : 'opencode',
+      model: provider === 'claude' ? 'TEST-first' : 'TEST-provider/TEST-first', prompt: 'TEST prompt' },
+    members: [{ name: 'worker', memberSettings: { role: 'TEST worker' } }],
+  } });
+  const configPath = join(cwd, 'opencode.json');
+  if (provider === 'opencode') writeFileSync(configPath, JSON.stringify({ provider: {
+    'TEST-provider': { npm: '@ai-sdk/openai-compatible',
+      options: { baseURL: 'https://example.test/v1', apiKey: 'TEST-local-key' } },
+  } }), { mode: 0o600 });
+  let current = true, headerReads = 0, nativeRuns = 0, nativeCloses = 0, writes = 0;
+  const assertCurrent = () => { if (!current) deny(); };
+  const headerStore = new FileHostFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertCurrent);
+  const header = headerStore.createInitial(assertCurrent);
+  const captureHeader = () => { headerReads++; header.assertCurrent(); return header; };
+  let templates = await prepareRuntimeTemplateFixture(profile, captureHeader, assertCurrent);
+  const captureTemplates = () => templates;
+  let initializeSources: (() => Promise<void>) | undefined;
+  const parent = new ProviderManagementCoordinator([], assertCurrent, root, {
+    captureFingerprintIdentity: captureHeader,
+    createProcess: () => { assert.fail('TEST Create proof cannot allocate a native process'); },
+  });
+  const profiles = new Map<string, ProviderManagementProfile>();
+  const store = new FileManagementCommandStore(root);
+  const write = store.write.bind(store);
+  t.mock.method(store, 'write', (row: Parameters<typeof store.write>[0]) => { writes++; return write(row); });
+  const pending = new Map<string, (ok: boolean) => void>();
+  let legacyTarget: ManagementTarget | undefined;
+  const select = (id: string, revision: string, original?: ManagementTarget) => {
+    if (legacyTarget && legacyTarget.profileId === id) return legacyTarget;
+    const selected = profiles.get(id);
+    if (!selected || selected.configRevision !== revision) return deny();
+    return selected.provider === 'claude' ? parent.claude.target(id, revision, original)
+      : selected.provider === 'opencode' ? parent.readinessTarget(selected, original)
+        : parent.codex.target(id, revision, original);
+  };
+  const native: ModelProbePreparation = (request, isCurrent) => ({
+    timeoutMs: 90000,
+    run: async () => {
+      assert.equal(isCurrent(), true);
+      nativeRuns++;
+      return new Promise<boolean>(resolve => { pending.set(request.commandId, resolve); });
+    },
+    close: async () => {
+      nativeCloses++;
+      pending.get(request.commandId)?.(false); pending.delete(request.commandId);
+      return true;
+    },
+  });
+  const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
+    assertWriter: assertCurrent, select, prepare: native, readinessOriginCurrent: () => true });
+  const admit = (value: ProviderManagementProfile) => {
+    parent.admitTeamProbeProfile(value); profiles.set(value.profileId, structuredClone(value));
+  };
+  let afterTarget: (() => Promise<void>) | undefined;
+  const management: TeamProbeManagement = {
+    probes,
+    captureFingerprintIdentity: captureHeader,
+    admitTeamProbeProfile: admit,
+    async prepareProfileTarget(value, assertOperation) {
+      admit(value);
+      const target = await parent.prepareProfileTarget(value, assertOperation);
+      if (afterTarget) await afterTarget();
+      assertOperation();
+      return target;
+    },
+    prepareSelection: parent.prepareSelection.bind(parent),
+    readinessMechanismDigest: parent.readinessMechanismDigest.bind(parent),
+    async prepareTeamProbeAdmission(value, request, assertOperation, source, purpose, origin) {
+      await management.prepareProfileTarget(value, assertOperation);
+      const original = structuredClone({ request, source, purpose, origin });
+      const prepare: ModelProbePreparation = (next, isCurrent, nextPurpose, nextOrigin) => {
+        assert.equal(managementValuesEqual(original,
+          { request: next, source, purpose: nextPurpose, origin: nextOrigin }), true);
+        return native(next, isCurrent, nextPurpose, nextOrigin);
+      };
+      // Only the native adapter is controlled. Header, target, journal and owner are real.
+      return { prepare, account: undefined };
+    },
+  };
+  let registryEffects = 0;
+  const coordinator = new CreateTeamLaunchCoordinator({ profile, management, assertCurrent, captureTemplates,
+    initializeSources: async () => { await initializeSources?.(); },
+    ...(sources ? { sources } : {}),
+    registry: {
+      create: () => { registryEffects++; assert.fail('TEST proof case may not create a Team'); },
+      lookup: () => null,
+    },
+    runtime: {
+      executeLaunch: () => { assert.fail('TEST proof case may not enter Runtime'); },
+      readLaunchAdmission: () => { assert.fail('TEST proof case may not read a Runtime admission'); },
+    },
+    team: () => undefined,
+  });
+  const rows = () => [...store.list()].filter((row): row is StoredModelProbe => row.kind === 'model.probe');
+  const settle = async () => {
+    for (const resolve of pending.values()) resolve(true);
+    pending.clear();
+    for (let count = 0; count < 40 && rows().some(row => row.phase === 'running'); count++) await tick();
+    assert.equal(rows().some(row => row.phase === 'running'), false, 'TEST bounded original owner settlement');
+  };
+  t.after(async () => {
+    try { await probes.close(); await parent.close(); }
+    finally { rmSync(root, { recursive: true, force: true }); }
+  });
+  return { root, profile, input, template, header, headerStore, captureHeader, captureTemplates, coordinator, parent,
+    async prepareTemplates() { templates = await prepareRuntimeTemplateFixture(profile, captureHeader, assertCurrent); },
+    initialize: (action: (() => Promise<void>) | undefined) => { initializeSources = action; },
+    management, store, probes, profiles, rows, settle, admit, select,
+    counts: () => ({ headerReads, nativeRuns, nativeCloses, writes, registryEffects }),
+    revoke: () => { current = false; },
+    afterTarget: (action: (() => Promise<void>) | undefined) => { afterTarget = action; },
+    seedLegacyTarget: (target: ManagementTarget | undefined) => { legacyTarget = target; },
+    origin(remainingMs = 90000): LocalModelReadinessPreparation {
+      return { remainingMs, origin: { schemaVersion: 1, kind: 'create',
+        ownerDigest: digest(profile.owner), contextId: input.draft.contextId,
+        commandId: input.preparationId, selectionDigest: digest(input),
+        workspaces: [{ path: cwd, project: { selectedPath: configPath, invalid: false,
+          sources: ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc']
+            .map(name => readinessReference(join(cwd, name), cwd)),
+          providers: [{ providerId: 'TEST-provider', baseUrl: 'https://example.test/v1',
+            preset: 'custom', hasConfiguredApiKey: true }] },
+          global: { notConsulted: 'project-precedence' } }],
+        approval: { notConsulted: 'no-private-target' } } };
+    },
+  };
+}
+
+/** Controlled await boundary only; positive proof tests below call the actual unchanged KDF. */
+function cryptoBoundary(t: TestContext) {
+  const entered = Promise.withResolvers<void>();
+  const callbacks: Parameters<typeof crypto.scrypt>[4][] = [];
+  const buffers: Buffer[] = [], pending: Promise<unknown>[] = [];
+  let count = 0;
+  t.mock.method(crypto, 'scrypt', (...[input, salt, length, parameters, callback]: Parameters<typeof crypto.scrypt>) => {
+    assert.ok(Buffer.isBuffer(input) && Buffer.isBuffer(salt));
+    assert.equal(length, 32);
+    assert.deepEqual(parameters, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+    buffers.push(input, salt); callbacks.push(callback); count++; entered.resolve();
+  });
+  syncBuiltinESMExports();
+  const finish = () => { const callback = callbacks.shift(); assert.ok(callback); callback(null, Buffer.alloc(32, 0x61)); };
+  let restored = false;
+  const restore = async () => {
+    if (restored) return;
+    restored = true;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      for (let turn = 0; turn < 16; turn++) {
+        while (callbacks.length) finish();
+        await Promise.resolve();
+      }
+      await Promise.race([Promise.allSettled(pending), new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('TEST crypto boundary did not drain')), 1000);
+      })]);
+    } finally { clearTimeout(timer); t.mock.restoreAll(); syncBuiltinESMExports(); }
+  };
+  t.after(restore);
+  return { entered: entered.promise, buffers, finish, restore, count: () => count,
+    track<T>(promise: Promise<T>): Promise<T> { pending.push(promise); void promise.catch(() => {}); return promise; } };
+}
+
+test('Create identities bind all original Runtime fields with the retained Host descriptor and no native effects', options, async t => {
+  const f = await fixture(t);
+  const before = JSON.stringify(f.rows());
+  let templateReads = 0;
+  const first = await captureCreateTeamDraft(f.profile, f.input, f.captureHeader(), () => {}, true,
+    undefined, undefined, () => { templateReads++; return f.captureTemplates(); });
+  assert.equal(templateReads, 1, 'all original recaptures retain the same nominal templates');
+  const expected = await deriveProtectedMaterialFingerprint({
+    domain: 'agent-teams/create-team-draft-v2', ownerId: f.profile.owner.ownerId,
+    profileId: f.profile.owner.profileId, material: teamModelIdentityMaterial([
+      { owner: f.profile.owner, principalId: f.profile.principalId, draft: f.input.draft },
+      ...f.profile.runtime!.providerTemplates!,
+    ]),
+  }, { ...f.header.value.fingerprintKdf }, () => {});
+  assert.equal(first.seedDraftDigest, expected.fingerprint);
+  assert.equal(first.draftDigest, expected.fingerprint);
+  const profileId = first.selections[0]!.selection.profile.profileId;
+  assert.match(profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
+  assert.equal(first.selections[0]!.key, first.selections[1]!.key);
+  const reopened = new FileHostFingerprintIdentity(f.root,
+    { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId }, () => {}).readExisting();
+  assert.ok(reopened);
+  const cold = await captureCreateTeamDraft(f.profile, f.input, reopened, () => {}, true,
+    undefined, undefined, f.captureTemplates());
+  assert.equal(cold.draftDigest, first.draftDigest);
+  assert.equal(cold.selections[0]!.selection.profile.profileId, profileId);
+
+  // This Runtime field is omitted by the management mechanism, but remains part of the protected identity.
+  const originalEvents = f.template.limits.outputEvents;
+  f.template.limits.outputEvents++;
+  assert.throws(first.assertCurrent, refused);
+  await f.prepareTemplates();
+  const changed = await captureCreateTeamDraft(f.profile, f.input, reopened, () => {}, true,
+    undefined, undefined, f.captureTemplates());
+  assert.notEqual(changed.draftDigest, first.draftDigest);
+  assert.notEqual(changed.selections[0]!.selection.profile.profileId, profileId);
+  assert.deepEqual(teamModelProbeMechanism(changed.selections[0]!.recipe),
+    teamModelProbeMechanism(first.selections[0]!.recipe));
+  f.template.limits.outputEvents = originalEvents;
+  assert.throws(first.assertCurrent, refused, 'observed loss does not revive an issued capture');
+  await f.prepareTemplates();
+  const recovered = await captureCreateTeamDraft(f.profile, f.input, reopened, () => {}, true,
+    undefined, undefined, f.captureTemplates());
+  assert.equal(recovered.draftDigest, first.draftDigest);
+  assert.equal(recovered.selections[0]!.selection.profile.profileId, profileId);
+  assert.equal(JSON.stringify(f.rows()), before);
+  assert.equal(f.counts().nativeRuns, 0);
+  assert.equal(f.counts().registryEffects, 0);
+});
+
+test('a source selected before the first KDF cannot be replaced by a later default', options, async t => {
+  let revision = 'a'.repeat(64);
+  const sourceId = 'b'.repeat(64);
+  const sources: RuntimeRecipeSources = {
+    currentForRecipe: () => ({ sourceId, revision }),
+    resolveRecipe: (reference, _scope, _project, recipe) => {
+      assert.equal(reference.sourceId, sourceId);
+      return structuredClone(recipe);
+    },
+  };
+  const f = await fixture(t, 'claude', sources), boundary = cryptoBoundary(t);
+  const pending = boundary.track(f.coordinator.prepare('start', f.input));
+  await Promise.race([boundary.entered, pending.then(() => assert.fail('TEST preparation ended before crypto'))]);
+  revision = 'c'.repeat(64);
+  boundary.finish();
+  await assert.rejects(pending, refused);
+  assert.equal(boundary.count(), 1);
+  assert.deepEqual(f.rows(), []);
+  assert.equal(f.counts().nativeRuns, 0);
+  assert.equal(f.counts().registryEffects, 0);
+  for (const buffer of boundary.buffers) assert.ok(buffer.every(byte => byte === 0));
+});
+
+test('pending Create cancellation refuses a changed draft and settles the same original without Header access', options, async t => {
+  const f = await fixture(t), boundary = cryptoBoundary(t);
+  const pending = boundary.track(f.coordinator.prepare('start', f.input));
+  await Promise.race([boundary.entered, pending.then(() => assert.fail('TEST preparation ended before crypto'))]);
+  const changed = structuredClone(f.input);
+  changed.draft.savedSettings.prompt = 'TEST another draft';
+  await assert.rejects(f.coordinator.prepare('cancel', changed), { code: 'conflict' });
+  const reads = f.counts().headerReads;
+  writeFileSync(join(f.root, '.host-fingerprint-identity.json'), '{TEST broken header', { mode: 0o600 });
+  const cancelled = await f.coordinator.prepare('cancel', f.input);
+  assert.equal(cancelled.ready, false);
+  assert.equal(cancelled.probes[0]!.phase, 'not-started');
+  assert.equal(f.counts().headerReads, reads);
+  assert.equal(boundary.count(), 1);
+  assert.deepEqual(f.rows(), []);
+  assert.ok(boundary.buffers[0]!.some(byte => byte !== 0), 'in-flight crypto retains its raw input until callback');
+  boundary.finish();
+  await assert.rejects(pending);
+  assert.equal(f.counts().nativeRuns, 0);
+  assert.equal(f.counts().writes, 0);
+  for (const buffer of boundary.buffers) assert.ok(buffer.every(byte => byte === 0));
+});
+
+test('the first Create cutoff survives identical retries with a shorter remaining budget', options, async t => {
+  const f = await fixture(t, 'opencode'), admittedAt = Date.now();
+  let now = admittedAt;
+  t.mock.method(Date, 'now', () => now);
+  const entered = Promise.withResolvers<void>();
+  const originalScrypt = crypto.scrypt;
+  let cryptoCalls = 0;
+  t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+    cryptoCalls++; entered.resolve(); return originalScrypt(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const first = f.coordinator.prepare('start', f.input, f.origin(90000));
+  void first.catch(() => {});
+  await Promise.race([entered.promise, first.then(() => assert.fail('TEST expected crypto preparation'))]);
+  const second = f.coordinator.prepare('start', f.input, f.origin(40000));
+  void second.catch(() => {});
+  now = admittedAt + 60000;
+  const [left, right] = await Promise.all([first, second]);
+  assert.deepEqual(left, right);
+  assert.equal(f.rows().length, 1);
+  assert.equal(f.rows()[0]!.localModelReadinessPreparation?.expiresAt, admittedAt + 90000);
+  assert.equal(f.rows()[0]!.readinessScope?.cutoff, admittedAt + 90000);
+  assert.equal(f.counts().nativeRuns, 1);
+  assert.equal(cryptoCalls, 4, 'the two requests share one draft/profile preparation and one two-part target proof');
+  assert.equal(f.counts().writes, 1);
+  await f.coordinator.prepare('cancel', f.input);
+  assert.equal(f.counts().nativeRuns, 1);
+});
+
+test('an original cutoff expiring during KDF prevents further preparation and any owner claim', options, async t => {
+  const f = await fixture(t, 'opencode'), boundary = cryptoBoundary(t), admittedAt = Date.now();
+  let now = admittedAt;
+  t.mock.method(Date, 'now', () => now);
+  const pending = boundary.track(f.coordinator.prepare('start', f.input, f.origin(90000)));
+  await Promise.race([boundary.entered, pending.then(() => assert.fail('TEST expected crypto preparation'))]);
+  now = admittedAt + 90001;
+  boundary.finish();
+  await assert.rejects(pending, refused);
+  assert.equal(boundary.count(), 1);
+  assert.deepEqual(f.rows(), []);
+  assert.equal(f.counts().nativeRuns, 0);
+  assert.equal(f.counts().writes, 0);
+});
+
+test('Create READ validates a running original without joining the START pending result', options, async t => {
+  const f = await fixture(t);
+  const started = await f.coordinator.prepare('start', f.input);
+  assert.equal(started.probes[0]!.phase, 'running');
+  const read = await f.coordinator.prepare('read', f.input);
+  assert.equal(read.probes[0]!.commandId, started.probes[0]!.commandId);
+  assert.equal(read.probes[0]!.phase, 'running');
+  assert.equal(f.counts().nativeRuns, 1);
+  assert.equal(f.counts().writes, 1);
+  await f.settle();
+  const completed = await f.coordinator.prepare('read', f.input);
+  assert.equal(completed.ready, true);
+  const after = JSON.stringify(f.rows());
+  assert.equal((await f.coordinator.prepare('start', f.input)).ready, true);
+  assert.equal(JSON.stringify(f.rows()), after);
+  assert.equal(f.counts().nativeRuns, 1);
+});
+
+test('a changed full original during readonly target preparation cannot be overwritten or submitted', options, async t => {
+  const f = await fixture(t);
+  await f.coordinator.prepare('start', f.input); await f.settle();
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  f.afterTarget(async () => { entered.resolve(); await release.promise; });
+  const pending = f.coordinator.submit('TEST-no-Team-write', f.input);
+  void pending.catch(() => {});
+  try {
+    await Promise.race([entered.promise, pending.then(() => assert.fail('TEST expected target await'))]);
+    const original = f.rows()[0]!;
+    f.store.write({ ...original, expiresAt: original.expiresAt + 1 });
+    const foreign = JSON.stringify(f.rows()), writes = f.counts().writes;
+    release.resolve();
+    await assert.rejects(pending, refused);
+    assert.equal(JSON.stringify(f.rows()), foreign);
+    assert.equal(f.counts().writes, writes);
+    assert.equal(f.counts().nativeRuns, 1);
+    assert.equal(f.counts().registryEffects, 0);
+  } finally { release.resolve(); await Promise.allSettled([pending]); f.afterTarget(undefined); }
+});
+
+async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
+  if (f.template.provider !== 'opencode') assert.fail('TEST legacy fixture requires OpenCode');
+  // Preserve deliberately noncanonical insertion order from an actual historical raw profile.
+  const { environment, ...rest } = f.template;
+  const recipe = { environment, ...rest };
+  f.profile.runtime!.providerTemplates = [recipe];
+  const mechanism = teamModelProbeMechanism(recipe);
+  const hashInput = mechanism.timeoutMs > 30000
+    ? { profile: recipe, startupPolicy: 'opencode-v2-probe-budget-v1' } : recipe;
+  const rawHash = createHash('sha256').update(JSON.stringify(hashInput)).digest('hex');
+  assert.notEqual(rawHash, digest(hashInput), 'historical runtimeDigest is not sorted team.digest');
+  const key = 'team-probe-' + rawHash;
+  const profile: ProviderManagementProfile = { ...mechanism, profileId: key, configRevision: key };
+  if (profile.provider !== 'opencode') assert.fail('TEST legacy mechanism must remain OpenCode');
+  const coordinates = captureOpenCodeManagementCoordinates(profile);
+  const target: ManagementTarget = {
+    profileId: key, configRevision: key, resourceId: coordinates.resourceId,
+    selectionDigest: managementDigest({ profile, directories: coordinates.directories }),
+  };
+  const commandId = effectId('creation-probe', digest(f.profile.owner), f.input.preparationId, 'team-lead');
+  const context = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
+    preparationId: f.input.preparationId, draft: f.input.draft, memberName: 'team-lead' });
+  const draftDigest = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
+    draft: f.input.draft, templates: f.profile.runtime!.providerTemplates });
+  const request: ModelProbeInput = { commandId, profileId: key, configRevision: key,
+    providerId: 'TEST-provider', modelId: 'TEST-first', context };
+  f.admit(profile);
+  f.seedLegacyTarget(target);
+  try {
+    // Actual old owner/receipt shape with a controlled native adapter; no vendor or Runtime qualification.
+    f.probes.startPrepared(request, () => true, undefined, {
+      schemaVersion: 1, kind: 'create', actionDigest: runtimeDigest({ preparationId: f.input.preparationId, draftDigest }),
+      selectionDigest: runtimeDigest(f.input), sourceRevision: draftDigest, rosterRevision: runtimeDigest(f.input.draft),
+      mechanismDigest: modelReadinessMechanismDigest(profile), workspace: profile.cwd,
+      cutoff: Date.now() + 90000, destinationKeys: (f.input.draft.members[0]!.memberSettings.model === undefined
+        ? ['team-lead', 'worker'] : ['team-lead']).map(runtimeDigest),
+    });
+    await f.settle();
+  } finally { f.seedLegacyTarget(undefined); }
+  const original = f.rows().find(row => row.commandId === commandId)!;
+  assert.equal(original.phase, 'completed'); assert.equal(original.ok, true);
+  assert.equal(original.selectionFingerprintKdf, undefined);
+  assert.equal(original.preparationContext, undefined);
+  const observed = captureLegacyCreateTeamProbeIdentity(f.profile, f.input, 'team-lead', () => {},
+    original, () => f.store.read(commandId));
+  assert.equal(observed.profileId, key);
+  return { original, draftDigest, key };
+}
+
+test('exact historical Create proof remains readable and replayable without a fingerprint Header', options, async t => {
+  const f = await fixture(t, 'opencode');
+  const { original, draftDigest } = await seedLegacy(f);
+  const before = JSON.stringify(f.rows()), reads = f.counts().headerReads, writes = f.counts().writes;
+  f.initialize(async () => { assert.fail('TEST retained original must not initialize fresh templates'); });
+  writeFileSync(join(f.root, '.host-fingerprint-identity.json'), '{TEST unavailable header', { mode: 0o600 });
+  t.mock.method(crypto, 'scrypt', () => assert.fail('TEST readonly historical Create cannot derive a new identity'));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const read = await f.coordinator.prepare('read', f.input);
+  assert.equal(read.ready, true);
+  assert.equal(read.draftDigest, draftDigest);
+  assert.equal(read.probes[0]!.commandId, original.commandId);
+  assert.equal((await f.coordinator.prepare('start', f.input)).ready, true);
+  assert.equal(JSON.stringify(f.rows()), before);
+  assert.equal(f.counts().writes, writes);
+  assert.equal(f.counts().headerReads, reads);
+  assert.equal(f.counts().nativeRuns, 1);
+  const cancelled = await f.coordinator.prepare('cancel', f.input);
+  assert.equal(cancelled.ready, false);
+  assert.equal(f.counts().headerReads, reads);
+  assert.equal(f.counts().nativeRuns, 1);
+});
+
+test('a partially completed legacy Create continues with a strong next group and the same retained source locator', options, async t => {
+  const f = await fixture(t, 'opencode');
+  f.input.draft.members[0]!.memberSettings.model = 'TEST-provider/TEST-second';
+  const { original, draftDigest } = await seedLegacy(f);
+  const oldBytes = JSON.stringify(original);
+  const next = await f.coordinator.prepare('start', f.input);
+  assert.equal(next.draftDigest, draftDigest);
+  assert.equal(next.probes[0]!.phase, 'completed');
+  assert.equal(next.probes[1]!.phase, 'running');
+  assert.notEqual(next.probes[0]!.commandId, next.probes[1]!.commandId);
+  const retained = f.rows().find(row => row.commandId === original.commandId)!;
+  const fresh = f.rows().find(row => row.commandId === next.probes[1]!.commandId)!;
+  assert.equal(JSON.stringify(retained), oldBytes);
+  assert.deepEqual(fresh.selectionFingerprintKdf, f.header.value.fingerprintKdf);
+  assert.match(fresh.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
+  assert.equal(fresh.readinessScope?.sourceRevision, original.readinessScope?.sourceRevision);
+  assert.equal(fresh.readinessScope?.sourceRevision, draftDigest);
+  assert.ok(fresh.preparationContext);
+  assert.equal(f.counts().nativeRuns, 2, 'the completed first group never repeats its native effect');
+  assert.equal(f.counts().registryEffects, 0);
+  await f.settle();
+  assert.equal((await f.coordinator.prepare('read', f.input)).ready, true);
+  const all = JSON.stringify(f.rows());
+  assert.equal((await f.coordinator.prepare('start', f.input)).ready, true);
+  assert.equal(JSON.stringify(f.rows()), all);
+  assert.equal(f.counts().nativeRuns, 2);
+});
+
+test('Create cancellation owns pending template initialization before any new Header or KDF capture', options, async t => {
+  const f = await fixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  f.initialize(async () => { entered.resolve(); await release.promise; });
+  const before = f.counts(), boundary = cryptoBoundary(t);
+  const pending = boundary.track(f.coordinator.prepare('start', f.input));
+  try {
+    await Promise.race([entered.promise, pending.then(() => assert.fail('TEST expected original initialization wait'))]);
+    const changed = structuredClone(f.input);
+    changed.draft.savedSettings.prompt = 'TEST another initialization owner';
+    await assert.rejects(f.coordinator.prepare('cancel', changed), { code: 'conflict' });
+    const cancelled = await f.coordinator.prepare('cancel', f.input);
+    assert.equal(cancelled.probes[0]!.phase, 'not-started');
+    assert.equal(f.counts().headerReads, before.headerReads);
+    assert.equal(boundary.count(), 0);
+    release.resolve();
+    await assert.rejects(pending, refused);
+    assert.equal(boundary.count(), 0);
+    assert.deepEqual(f.rows(), []);
+    assert.equal(f.counts().writes, before.writes);
+    assert.equal(f.counts().nativeRuns, before.nativeRuns);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([pending]);
+  }
+});
+
+test('Create validates its actual template selection before evaluating the prepared getter', options, async t => {
+  const f = await fixture(t), before = f.counts();
+  let captures = 0;
+  const capture = () => captureCreateTeamDraft(f.profile, f.input, f.header, () => {}, true,
+    undefined, undefined, () => { captures++; throw new Error('TEST malformed selection cannot capture templates'); });
+  f.profile.runtime!.providerTemplates!.push(structuredClone(f.template));
+  await assert.rejects(capture(), { reason: 'runtime-template-ambiguous' });
+  assert.equal(captures, 0);
+  f.profile.runtime!.providerTemplates = [];
+  await assert.rejects(capture(), { reason: 'creation-provider-unconfigured' });
+  assert.equal(captures, 0);
+  assert.deepEqual(f.rows(), []);
+  assert.equal(f.counts().writes, before.writes);
+  assert.equal(f.counts().nativeRuns, before.nativeRuns);
+});

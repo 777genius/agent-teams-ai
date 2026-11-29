@@ -16,7 +16,8 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { readOpenCodeV2CheckpointSessionId } from '@agent-teams/provider-implementations/opencode';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
-import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
+import { teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
+import { captureOpenCodeTestFingerprintIdentity, prepareOpenCodeTestAccount } from './fixtures/prepared-opencode-account.ts';
 import {
   captureOpenCodeV2EmbeddedCheckpoint,
   createOpenCodeV2EmbeddedMemberProvider,
@@ -57,7 +58,7 @@ const policy = {
   files: { version: 1, salt: '2'.repeat(32) },
 } as const;
 
-function sourceFixture(t: TestContext) {
+async function sourceFixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-embedded-checkpoint-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = join(root, 'TEST-selected.key'),
@@ -79,16 +80,17 @@ function sourceFixture(t: TestContext) {
     checks++;
     return current;
   };
-  const captured = captureOpenCodeV2Configuration(
-    profile,
-    { providerId: 'TEST-provider', modelId: 'TEST-model' },
-    isCurrent
-  );
-  const source = captured.selectedFile;
-  assert.ok(source);
   const check = () => {
     assert.equal(current, true, 'original selected TEST source remains current');
   };
+  const management = await teamModelProbeProfile({ ...profile, generation: 2 },
+    captureOpenCodeTestFingerprintIdentity(root), check);
+  assert.ok(management.provider === 'opencode');
+  const { account } = await prepareOpenCodeTestAccount(management,
+    { providerId: 'TEST-provider', modelId: 'TEST-model' }, isCurrent);
+  const captured = account.configuration;
+  assert.ok(captured?.selectedFile);
+  const source = captured.selectedFile;
   async function issue() {
     assert.ok(source, 'the captured original selected-file source must exist');
     const material = createOpenCodeV2FileMaterialization(source.descriptor, check, policy);
@@ -124,6 +126,8 @@ function sourceFixture(t: TestContext) {
     file,
     key,
     profile,
+    management,
+    account,
     source,
     issue,
     check,
@@ -135,10 +139,11 @@ function sourceFixture(t: TestContext) {
   };
 }
 
-function capture(f: ReturnType<typeof sourceFixture>, proof: AcceptedOpenCodeV2FileKey) {
+function capture(f: Awaited<ReturnType<typeof sourceFixture>>, proof: AcceptedOpenCodeV2FileKey,
+  source = f.source) {
   const result = captureOpenCodeV2EmbeddedCheckpoint({
     result: { ok: true, value: legacyCheckpoint },
-    source: f.source,
+    source,
     proof,
     nativeSessionId: legacyCheckpoint.nativeSessionId,
     scopeDigest: proof.scopeDigest,
@@ -148,8 +153,9 @@ function capture(f: ReturnType<typeof sourceFixture>, proof: AcceptedOpenCodeV2F
 }
 
 function originalCheckpoint(
-  f: ReturnType<typeof sourceFixture>,
-  opaque: CheckpointPayload['opaque']
+  f: Awaited<ReturnType<typeof sourceFixture>>,
+  opaque: CheckpointPayload['opaque'],
+  checkpointId = 'TEST-checkpoint'
 ) {
   const binding = {
     backendId: 'TEST-backend',
@@ -174,8 +180,7 @@ function originalCheckpoint(
     sessionRef: 'TEST-native-source',
     sealed: true,
   });
-  const checkpointId = 'TEST-checkpoint',
-    reference = `cp1-${runtimeDigest({ binding, checkpointId })}`;
+  const reference = `cp1-${runtimeDigest({ binding, checkpointId })}`;
   const body: Omit<CheckpointPayload, 'digest'> = {
     schemaVersion: 1,
     reference,
@@ -309,11 +314,12 @@ function cryptoBarrier(t: TestContext) {
 }
 
 function context(
-  f: ReturnType<typeof sourceFixture>,
+  f: Awaited<ReturnType<typeof sourceFixture>>,
   original: ReturnType<typeof originalCheckpoint>
 ): MemberProviderContext {
   return {
     profile: { ...f.profile, generation: 2 },
+    preparedOpenCodeAccount: f.account,
     request: original.request,
     instructions: 'TEST original checkpoint context',
     connection: {
@@ -344,7 +350,7 @@ function context(
 }
 
 test('protected checkpoint persists only durable witness and strips metadata before the unchanged pinned codec', async (t) => {
-  const f = sourceFixture(t),
+  const f = await sourceFixture(t),
     proof = await f.issue(),
     opaque = capture(f, proof),
     original = originalCheckpoint(f, opaque);
@@ -405,7 +411,7 @@ test('protected checkpoint persists only durable witness and strips metadata bef
 });
 
 test('normal and closing checkpoints share synchronous evidence without renewed source authority or KDF', async (t) => {
-  const f = sourceFixture(t),
+  const f = await sourceFixture(t),
     proof = await f.issue(),
     expected = capture(f, proof);
   f.revoke();
@@ -441,7 +447,8 @@ test('normal and closing checkpoints share synchronous evidence without renewed 
       failure
     );
     const plain = { ok: true, value: legacyCheckpoint } as const;
-    assert.equal(captureOpenCodeV2EmbeddedCheckpoint({ result: plain }), plain);
+    assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint({ result: plain }), { ok: false, code: 'unavailable' },
+      'a fresh ordinary checkpoint cannot invent its required credential proof');
   } finally {
     files.mock.restore();
     kdf.mock.restore();
@@ -458,15 +465,15 @@ for (const change of [
   'authority',
 ] as const)
   test(
-    `actual Runtime ${change} during retained crypto refuses embedded child before allocation`,
+    `actual Runtime ${change} during retained preparation refuses any embedded child`,
     { timeout: 30000 },
     async (t) => {
-      const f = sourceFixture(t),
+      const f = await sourceFixture(t),
         proof = await f.issue(),
         opaque = capture(f, proof),
         original = originalCheckpoint(f, opaque);
-      const input = context(f, original),
-        provider = createOpenCodeV2EmbeddedMemberProvider(input);
+      const input = context(f, original);
+      let provider: ReturnType<typeof createOpenCodeV2EmbeddedMemberProvider> | undefined;
       let spawns = 0,
         forgedReads = 0;
       const spawn = t.mock.method(childProcess, 'spawn', () => {
@@ -480,10 +487,17 @@ for (const change of [
       syncBuiltinESMExports();
       const barrier = cryptoBarrier(t);
       const reads = original.reads();
-      const outcome = provider.factory.open(original.request).then(
-        () => assert.fail('changed original checkpoint cannot open'),
-        (error) => error
-      );
+      const outcome = (async () => {
+        const checkpoint = await prepareOpenCodeV2EmbeddedCheckpoint({
+          request: original.request, readCheckpoint: input.readCheckpoint, source: f.source, assertCurrent: f.check,
+        });
+        assert.ok(checkpoint.fileKeyOriginal instanceof AcceptedOpenCodeV2FileKey);
+        input.preparedOpenCodeAccount = await f.account.withFileKey(
+          f.management, checkpoint.fileKeyOriginal, f.check, checkpoint);
+        input.preparedOpenCodeCheckpoint = checkpoint;
+        provider = createOpenCodeV2EmbeddedMemberProvider(input);
+        return provider.factory.open(original.request);
+      })().then(() => assert.fail('changed original checkpoint cannot open'), (error) => error);
       await barrier.pending;
       assert.equal(barrier.started(), 1);
       if (change === 'deleted') {
@@ -533,12 +547,12 @@ for (const change of [
         'refusal precedes private child namespace creation'
       );
       if (bytes !== undefined) assert.equal(readFileSync(original.path, 'utf8'), bytes);
-      assert.equal(await provider.cleanup(), true);
+      assert.equal(provider, undefined, 'failed preparation never constructs an adapter with cleanup custody');
     }
   );
 
 test('a later SPI read rechecks original payload, request and owner instead of returning cached native bytes', async (t) => {
-  const f = sourceFixture(t),
+  const f = await sourceFixture(t),
     proof = await f.issue(),
     opaque = capture(f, proof),
     original = originalCheckpoint(f, opaque);
@@ -560,7 +574,7 @@ test('a later SPI read rechecks original payload, request and owner instead of r
 });
 
 test('original plain legacy checkpoint is unchanged and selects explicit restore-only policy without KDF', async (t) => {
-  const f = sourceFixture(t),
+  const f = await sourceFixture(t),
     original = originalCheckpoint(f, legacyCheckpoint),
     bytes = readFileSync(original.path, 'utf8');
   const mocked = t.mock.method(crypto, 'scrypt', () =>
@@ -587,10 +601,15 @@ test('original plain legacy checkpoint is unchanged and selects explicit restore
 });
 
 test('legacy checkpoint observation stays plain without reading its intentionally absent durable encoding', async (t) => {
-  const f = sourceFixture(t),
-    legacy = { kind: 'legacy' } as const;
-  const material = createOpenCodeV2FileMaterialization(f.source.descriptor, f.check, legacy);
-  const value = selectedFilePaths(f.source.descriptor)
+  const f = await sourceFixture(t),
+    legacy = { kind: 'legacy' } as const,
+    originalPlain = originalCheckpoint(f, legacyCheckpoint);
+  const prepared = await prepareOpenCodeV2EmbeddedCheckpoint({ request: originalPlain.request,
+    readCheckpoint: originalPlain.read, source: f.source, assertCurrent: f.check });
+  const source = prepared.selectedFile;
+  assert.ok(source);
+  const material = createOpenCodeV2FileMaterialization(source.descriptor, f.check, legacy);
+  const value = selectedFilePaths(source.descriptor)
     .map((path) => material.readFileString(path).trim())
     .join('');
   material.materializedKey(value);
@@ -599,7 +618,7 @@ test('legacy checkpoint observation stays plain without reading its intentionall
     pid: process.pid,
     integrationId: 'TEST-provider',
     reference: openCodeV2SelectedSourceReference(
-      f.source.descriptor,
+      source.descriptor,
       '5'.repeat(64),
       'TEST-provider',
       'restore'
@@ -616,7 +635,7 @@ test('legacy checkpoint observation stays plain without reading its intentionall
     const wire = material.issue(value, issuer),
       observed = JSON.parse(Buffer.from(wire, 'base64url').toString('utf8'));
     assert.equal(typeof observed.scopeDigest, 'string');
-    const proof = AcceptedOpenCodeV2FileKey.accept(f.source, wire, issuer, f.isCurrent, {
+    const proof = AcceptedOpenCodeV2FileKey.accept(source, wire, issuer, f.isCurrent, {
       policy: legacy,
       password,
       request: { ...request, originalScopeDigest: observed.scopeDigest },
@@ -631,7 +650,7 @@ test('legacy checkpoint observation stays plain without reading its intentionall
       version: 1,
       checkpoint: legacyCheckpoint,
       nativeFileKeyWitness: wire,
-    });
+    }, 'TEST-legacy-invalid-wrapper');
     await assert.rejects(
       prepareOpenCodeV2EmbeddedCheckpoint({
         request: original.request,
@@ -643,7 +662,7 @@ test('legacy checkpoint observation stays plain without reading its intentionall
     );
     f.revoke();
     assert.deepEqual(
-      capture(f, proof),
+      capture(f, proof, source),
       legacyCheckpoint,
       'closing legacy capture cannot touch the throwing encoding getter'
     );
@@ -654,7 +673,7 @@ test('legacy checkpoint observation stays plain without reading its intentionall
 });
 
 test('malformed envelope cannot downgrade, disclose getters or allocate a child', async (t) => {
-  const f = sourceFixture(t),
+  const f = await sourceFixture(t),
     proof = await f.issue(),
     opaque = capture(f, proof);
   assert.ok(opaque && typeof opaque === 'object' && !Array.isArray(opaque));
@@ -676,7 +695,7 @@ test('malformed envelope cannot downgrade, disclose getters or allocate a child'
   });
   const cases = [
     { ...opaque, kind: 'unknown' },
-    { ...opaque, version: 2 },
+    { ...opaque, version: 3 },
     { ...opaque, extra: true },
     { ...opaque, nativeFileKeyWitness: '' },
     { ...opaque, checkpoint: { ...legacyCheckpoint, extra: true } },
@@ -718,7 +737,7 @@ test('malformed envelope cannot downgrade, disclose getters or allocate a child'
 });
 
 test('selected-file readiness missing its nominal handoff refuses before server creation', async (t) => {
-  const f = sourceFixture(t),
+  const f = await sourceFixture(t),
     original = originalCheckpoint(f, legacyCheckpoint);
   const { checkpointRef, ...request } = original.request;
   assert.equal(checkpointRef, original.reference);
@@ -727,13 +746,14 @@ test('selected-file readiness missing its nominal handoff refuses before server 
   assert.throws(() => createOpenCodeV2EmbeddedMemberProvider(input), /unavailable/);
   assert.equal(original.writes(), 1);
   input.readinessFileKey = await f.issue();
+  input.preparedOpenCodeAccount = await f.account.withFileKey(f.management, input.readinessFileKey, f.check);
   const matched = createOpenCodeV2EmbeddedMemberProvider(input);
   assert.equal(matched.isReady(), false, 'a valid handoff constructs but never starts a child');
   assert.equal(await matched.cleanup(), true);
 });
 
-test('maximum envelope accounting keeps the existing whole-record storage boundary', (t) => {
-  const f = sourceFixture(t);
+test('maximum envelope accounting keeps the existing whole-record storage boundary', async (t) => {
+  const f = await sourceFixture(t);
   const opaque = {
     kind: 'opencode-v2-file-checkpoint',
     version: 1,

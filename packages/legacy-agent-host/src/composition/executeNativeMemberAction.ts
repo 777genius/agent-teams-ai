@@ -16,7 +16,8 @@ import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import type { NativeLaunchRetryAuthority } from '../team-launch/launchRetry.js';
-import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
+import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
+import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 const id = z
   .string()
@@ -49,7 +50,7 @@ export async function executeNativeMemberAction(
     entries: Map<string, MemberEntry>;
     runtime: RuntimeOwner;
     source: ReturnType<typeof captureNativeInputAuthority>;
-    modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget' | 'admitTeamProbeProfile'>;
+    modelReadiness?: TeamProbeManagement & ReadinessManagement;
     captureProcessOrigin?(entry: MemberEntry): RuntimeSourceProcessOrigin | undefined;
     assertCurrent(): void;
     isSealed(): boolean;

@@ -52,6 +52,10 @@ for (const [provider, operation] of cases) test(`${provider} ${operation} reache
   };
   const owner = new ProviderManagementCoordinator([f.profile], () => {}, join(f.root, 'storage'), { createProcess });
   try {
+    if (provider !== 'opencode' && operation !== 'metadata') {
+      await owner.prepareSelection(f.identity.profileId, f.identity.configRevision, () => {});
+      assert.equal(calls, 0, 'target preparation cannot allocate a native process');
+    }
     const action = async () => {
       const request = { ...f.identity, commandId: 'TEST-probe', modelId: 'TEST-model',
         providerId: provider === 'claude' ? 'anthropic' : provider };
@@ -151,13 +155,13 @@ test('source-version composition uses the same original Main port with only filt
   });
   const composition = createHostProviderManagementComposition(profile, () => {}, () => {}, undefined, undefined, retained);
   try {
-    const before = composition.sources!.current({ grant });
+    const before = await composition.sources!.current({ grant });
     const result = await composition.sources!.publish({ grant, commandId: 'TEST-version', expectedRevision: before.revision,
       candidate: { sourceKind: 'app-managed', executable: candidate, nativeCli: { executable: candidate, version: '0.162.0' } } },
     () => assert.fail('A refused native version cannot publish'));
     assert.equal(calls, 1); assert.equal(result.phase, 'held');
     assert.equal(result.reason, 'native-outcome-unknown');
-    assert.deepEqual(composition.sources!.current({ grant }), before);
+    assert.deepEqual(await composition.sources!.current({ grant }), before);
   } finally {
     await composition.sources?.close(); await composition.management?.close();
     rmSync(f.root, { recursive: true, force: true });

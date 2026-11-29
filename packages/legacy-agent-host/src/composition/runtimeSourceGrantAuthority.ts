@@ -4,6 +4,7 @@ import { publishRuntimeSourceSchema, runtimeSourceGrantSchema } from './runtimeS
 import type { FileRuntimeSourceIndex } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import type { ManagementCommandStore, StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
+import type { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeed.js';
 import type { PublishRuntimeSource, RuntimeSourceGrant, RuntimeSourceCandidate, RuntimeSourceTeamScope } from './runtimeSourceContracts.js';
 
 const held = (): never => { throw new ManagementCommandError('held'); };
@@ -163,16 +164,28 @@ export function createStoredRuntimeSourcePublicationValidator(): (saved: StoredR
   return createStoredRuntimeSourcePublicationProjection(() => undefined);
 }
 
+/** Legacy verification is read-only; a new publication must use a prepared strong seed proof. */
+export function originalRuntimeSourceSelectionDigest(
+  saved: Pick<StoredRuntimeSourceCommand, 'selectionFingerprintKdf'>,
+  grant: RuntimeSourceGrant,
+  seed: ProviderManagementProfile,
+  prepared?: PreparedRuntimeSourceSeeds
+): string {
+  if (saved.selectionFingerprintKdf === undefined) return runtimeDigest({ grant, seed });
+  return (prepared ?? held()).current(seed, saved.selectionFingerprintKdf).selectionDigest(grant);
+}
+
 /** Original replay requires the same current private seed as well as intact recorded identity. */
 export function readOriginalRuntimeSourcePublication(
   saved: StoredRuntimeSourceCommand,
-  seedFor: (grant: RuntimeSourceGrant) => ProviderManagementProfile
+  seedFor: (grant: RuntimeSourceGrant) => ProviderManagementProfile,
+  prepared?: PreparedRuntimeSourceSeeds
 ): PublishRuntimeSource {
   const input = readStoredRuntimeSourcePublication(saved);
   const seed = seedFor(input.grant);
   if (saved.profileId !== seed.profileId || saved.configRevision !== seed.configRevision ||
       saved.providerId !== seed.provider ||
-      saved.selectionDigest !== runtimeDigest({ grant: input.grant, seed })) return held();
+      saved.selectionDigest !== originalRuntimeSourceSelectionDigest(saved, input.grant, seed, prepared)) return held();
   return input;
 }
 
@@ -183,15 +196,21 @@ export function validateRuntimeSourceHistory(
   validatePublication: (saved: StoredRuntimeSourceCommand) => void = readStoredRuntimeSourcePublication
 ): void {
   const previous = new Map<string, string>(), grants = new Map<string, string>(),
-    selections = new Map<string, string>();
+    selections = new Map<string, Pick<StoredRuntimeSourceCommand, 'selectionDigest' | 'selectionFingerprintKdf'>>();
   for (const record of index.records) {
     const sourceId = record.grant.targetId, grantDigest = runtimeDigest(record.grant),
       receipt = commands.read(record.commandId);
     if (!receipt || receipt.kind !== 'runtime.source') return held();
+    if (receipt.selectionFingerprintKdf !== undefined && !receipt.publicationJson) return held();
     if (receipt.publicationJson) validatePublication(receipt);
+    const priorSelection = selections.get(sourceId);
+    const sameProtection = priorSelection?.selectionFingerprintKdf?.version === receipt.selectionFingerprintKdf?.version &&
+      priorSelection?.selectionFingerprintKdf?.salt === receipt.selectionFingerprintKdf?.salt;
     if (
       (grants.has(sourceId) && grants.get(sourceId) !== grantDigest) ||
-      (selections.has(sourceId) && selections.get(sourceId) !== receipt.selectionDigest) ||
+      (priorSelection !== undefined && (sameProtection
+        ? priorSelection.selectionDigest !== receipt.selectionDigest
+        : priorSelection.selectionFingerprintKdf !== undefined || receipt.selectionFingerprintKdf === undefined)) ||
       record.previousRevision !== (previous.get(sourceId) ?? receipt.selectionDigest) ||
       receipt.resourceHeld || receipt.phase === 'held' || receipt.phase === 'verifying' ||
       (record.candidate.nativeCli && (!['verified', 'published'].includes(receipt.phase) ||
@@ -208,7 +227,7 @@ export function validateRuntimeSourceHistory(
       })
     ) held();
     grants.set(sourceId, grantDigest);
-    selections.set(sourceId, receipt.selectionDigest);
+    selections.set(sourceId, receipt);
     previous.set(sourceId, record.revision);
   }
   if (previous.size !== index.current.length ||

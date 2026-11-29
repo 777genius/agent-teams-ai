@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runtimeProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
-import { teamModelProbeProfile, teamModelProbeSelectionSchema } from '../dist/composition/teamLaunchModelProbe.js';
+import { teamModelProbeMechanism, teamModelProbeSelectionSchema } from '../dist/composition/teamLaunchModelProbe.js';
 
 const nativePath = (name: string) => process.platform === 'win32' ? `C:\\TEST\\${name}` : `/TEST/${name}`;
 const member = () => ({
@@ -23,7 +23,8 @@ const member = () => ({
 
 test('captured V2 runtime and its derived management probe accept only the current native path form', () => {
   const profile = runtimeProfileSchema.parse({ members: [member()] });
-  const management = teamModelProbeProfile(profile.members[0]!);
+  const management = { ...teamModelProbeMechanism(profile.members[0]!),
+    profileId: 'TEST-native-paths', configRevision: 'TEST-native-paths' };
   assert.equal(openCodeManagementProfileSchema.safeParse(management).success, true);
   for (const bad of ['C:relative', '\\\\server\\share\\workspace', '//server/share/workspace',
     '\\rooted-without-drive', process.platform === 'win32' ? '/foreign/workspace' : 'C:\\foreign\\workspace']) {

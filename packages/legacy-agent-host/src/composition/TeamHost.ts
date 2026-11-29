@@ -100,13 +100,17 @@ export function createTeamHost(
     }, snapshot => emitOAuthProgress?.(snapshot), processCustody, () => lease.assertCurrent(), retainedWindowsLaunch);
     management = providerManagement.management;
     const sources = providerManagement.sources;
+    const initializeRuntimeSources = sources || profile.runtime?.providerTemplates?.length
+      ? providerManagement.initialize : undefined;
+    const captureTemplates = providerManagement.captureTemplates;
     const teams = new Map<string, HostedTeam>();
     const assertCurrent = () => {
       if (sealed) throw new TeamOwnerError('hold');
       lease.assertCurrent();
     };
     if (profile.runtime) scheduledRuns = createHostScheduledRunComposition({ profile, teams,
-      assertWriter: () => lease.assertCurrent(), ...(sources ? { sources } : {}),
+      assertWriter: () => lease.assertCurrent(), ...(sources ? { sources } : {}), captureTemplates,
+      ...(initializeRuntimeSources ? { initializeSources: initializeRuntimeSources } : {}),
       ...(processCustody ? { processCustody } : {}),
       ...(retainedWindowsLaunch ? { retainedWindowsLaunch } : {}),
       ...(composition?.createScheduledProvider ? { createProvider: composition.createScheduledProvider } : {}) });
@@ -212,7 +216,8 @@ export function createTeamHost(
       if (dynamic) team.connect(profile.principalId).readRoster();
       lifecycle.stores.set(definition.binding.teamId, store);
       teams.set(definition.binding.teamId, {
-        definition,
+        // Retained selections mutate the hosted projection, never the captured profile.
+        definition: structuredClone(definition),
         owner: team,
         connection: team.connect(profile.principalId, (capture, mode) => runtime?.readConversation(capture, mode)),
         operatorPrincipalId: profile.principalId,
@@ -279,7 +284,9 @@ export function createTeamHost(
           } } : {}),
         },
         teams: runtimeTeams,
-        ...(sources ? { sources } : {}),
+        captureFingerprintIdentity: providerManagement.captureFingerprintIdentity,
+        ...(sources ? { sources } : {}), captureTemplates,
+        ...(initializeRuntimeSources ? { initializeSources: initializeRuntimeSources } : {}),
         workSync,
         ...(management
           ? {
@@ -306,7 +313,8 @@ export function createTeamHost(
       registry && runtime && management
         ? new CreateTeamLaunchCoordinator({
             profile,
-            ...(sources ? { sources } : {}),
+            ...(sources ? { sources } : {}), captureTemplates,
+            ...(initializeRuntimeSources ? { initializeSources: initializeRuntimeSources } : {}),
             registry,
             projects: projects.contexts,
             runtime,

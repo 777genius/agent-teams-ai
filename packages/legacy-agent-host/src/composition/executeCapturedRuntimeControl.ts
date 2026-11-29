@@ -1,13 +1,15 @@
 import { z } from 'zod';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { managementValuesEqual } from '../management/identity.js';
 import { attachMemberModelReadiness, captureActionModelReadiness,
   capturePreparedModelReference, inspectMemberModelReadiness, prepareMemberModelReadiness,
   assertMemberModelReadinessFileHandoffsAvailable, assertPreparedMemberModelReadiness,
   installMemberModelReadinessFileKey, settleMemberModelReadinessFileHandoff } from './prepareTeamModelReadiness.js';
 import { attachInitialRuntimeModelAdmission } from './initialRuntimeModelAdmission.js';
 import type { LocalModelReadinessAction, PreparedModelReadinessReference } from './prepareTeamModelReadiness.js';
-import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
+import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
+import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import { assertRuntimeWorktree } from './runtimeWorktreeCapture.js';
 import { captureRuntimeControlAuthority } from './runtimeControlAuthority.js';
 import { captureTeamAccountRead } from './captureTeamAccountRead.js';
@@ -46,7 +48,7 @@ export async function executeCapturedRuntimeControl(
     entries: ReadonlyMap<string, MemberEntry>;
     launches: ReadonlyMap<string, TeamLaunchOwner>;
     retainedLaunches: ReadonlyMap<string, { team: HostedTeam; launch: TeamLaunchOwner }>;
-    modelReadiness?: Pick<ProviderManagementCoordinator, 'probes' | 'readinessTarget' | 'admitTeamProbeProfile'>;
+    modelReadiness?: TeamProbeManagement & ReadinessManagement;
     captureProcessOrigin?(entry: MemberEntry): RuntimeSourceProcessOrigin | undefined;
     runtime: RuntimeOwner;
     interactionControls: HostInteractionControls;
@@ -209,6 +211,38 @@ export async function executeCapturedRuntimeControl(
           runtimeDigest(retained.team.definition.binding) !== runtimeDigest(entry.team.definition.binding) ||
           !assertAuthority) throw new RuntimeOwnerError('hold');
       const current = options.runtime.readSession(entry.binding);
+      if (current.record === undefined && !current.attached && entry.initialModelAdmission === undefined) {
+        const selected = { binding: structuredClone(entry.binding), configRevision: entry.profile.configRevision,
+          configurationDigest: runtimeDigest(entry.profile) };
+        const original = launch.readModelReadiness(selected);
+        if (original.reference && !original.consumer.initialProfile && !original.consumer.continuation) {
+          const material = structuredClone({ profile: entry.profile, baseProfile: entry.baseProfile,
+            config: entry.config, selection: entry.selection, binding: entry.binding });
+          let lost = false;
+          const assertOriginal = () => {
+            if (lost) throw new RuntimeOwnerError('hold');
+            try {
+              assertAuthority();
+              if (options.retainedLaunches.get(runtimeDigest({ teamId, launchId: entry.binding.runId })) !== retained ||
+                  original.consumer.cutoff === undefined || Date.now() >= original.consumer.cutoff ||
+                  !managementValuesEqual(material, { profile: entry.profile, baseProfile: entry.baseProfile,
+                    config: entry.config, selection: entry.selection, binding: entry.binding }) ||
+                  !managementValuesEqual(original, launch.readModelReadiness(selected)))
+                throw new RuntimeOwnerError('hold');
+            } catch (error) { lost = true; throw error; }
+          };
+          assertOriginal();
+          prepared = await prepareMemberModelReadiness({ launch, entry,
+            ...(options.modelReadiness ? { management: options.modelReadiness } : {}),
+            isCurrent: () => { try { assertOriginal(); return true; } catch { return false; } },
+            withAccountRead: captureTeamAccountRead({ entry, principalId: options.principalId,
+              assertCurrent: assertOriginal }) });
+          assertOriginal();
+          const observed = options.runtime.readSession(entry.binding);
+          if (!prepared || observed.record !== undefined || observed.attached) throw new RuntimeOwnerError('hold');
+          assertOriginal();
+        }
+      }
       // The original seed has no Runtime row until the first launch claim.
       const initialBeforeOpen = current.record === undefined && !current.attached &&
         entry.initialModelAdmission !== undefined && entry.selection === undefined;

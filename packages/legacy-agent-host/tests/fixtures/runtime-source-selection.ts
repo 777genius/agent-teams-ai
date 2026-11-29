@@ -5,9 +5,11 @@ import { RuntimeSourceIndex } from '../../dist/composition/RuntimeSourceIndex.js
 import { teamModelProbeProfile } from '../../dist/composition/teamLaunchModelProbe.js';
 import type { TeamHostProfile } from '../../dist/composition/TeamHost.js';
 import type { RuntimeSourceGrant } from '../../dist/composition/runtimeSourceContracts.js';
+import type { CapturedHostFingerprintIdentity } from '../../dist/adapters/profile/FileHostFingerprintIdentity.js';
 
 /** Real source journal with disposable equal-byte executables; no native provider is executed. */
-export function runtimeSourceSelectionFixture(profile: TeamHostProfile, assertWriter: () => void) {
+export async function runtimeSourceSelectionFixture(profile: TeamHostProfile, assertWriter: () => void,
+  captureFingerprintIdentity: () => CapturedHostFingerprintIdentity) {
   const template = profile.runtime!.providerTemplates![0]!;
   const bytes = '#!/bin/sh\nprintf TEST-source-selection\n';
   const executable = (name: string) => {
@@ -17,7 +19,7 @@ export function runtimeSourceSelectionFixture(profile: TeamHostProfile, assertWr
   };
   template.executable = executable('TEST-seed-provider');
   template.environment.PATH ??= '/usr/bin';
-  const seed = teamModelProbeProfile(template);
+  const seed = await teamModelProbeProfile(template, captureFingerprintIdentity(), assertWriter);
   profile.management = [seed];
   const grant: RuntimeSourceGrant = {
     targetId: 'd'.repeat(64),
@@ -34,7 +36,8 @@ export function runtimeSourceSelectionFixture(profile: TeamHostProfile, assertWr
       workspaceId: scope.workspaceId,
     })),
   };
-  const index = new RuntimeSourceIndex(profile, assertWriter);
+  const index = new RuntimeSourceIndex(profile, assertWriter, { captureFingerprintIdentity });
+  await index.initialize();
   return {
     index,
     seed: template.executable,
@@ -44,7 +47,7 @@ export function runtimeSourceSelectionFixture(profile: TeamHostProfile, assertWr
         {
           grant,
           commandId: name,
-          expectedRevision: index.current({ grant }).revision,
+          expectedRevision: (await index.current({ grant })).revision,
           candidate: { sourceKind: 'app-managed', executable: selected },
         },
         () => {}

@@ -19,6 +19,8 @@ import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesyste
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 import {
   compileRuntimeCapture,
   runtimeCaptureRecipeCandidates,
@@ -48,7 +50,7 @@ function git(cwd: string, ...args: string[]): string {
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
 }
-function fixture(t: TestContext) {
+async function fixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-worktree-composition-')));
   const repo = join(root, 'project'),
     storageRoot = join(root, 'storage');
@@ -183,13 +185,24 @@ function fixture(t: TestContext) {
   };
   const observed: { memberId: string; cwd: string }[] = [];
   let current = true;
+  const assertWriter = () => { if (!current) throw new Error('TEST stale writer'); };
+  const header = new FileHostFingerprintIdentity(storageRoot,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertWriter);
+  header.createInitial(assertWriter);
+  const captureFingerprintIdentity = () => {
+    const identity = header.readExisting();
+    assert.ok(identity, 'the original TEST Host Header remains available');
+    return identity;
+  };
+  let templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertWriter);
+  const captureTemplates = () => { assert.ok(templates); return templates; };
   const makeRuntime = () =>
     new RuntimeTeamCoordinator({
       profile,
+      captureFingerprintIdentity,
+      captureTemplates,
       teams: new Map([[binding.teamId, team]]),
-      assertWriter() {
-        if (!current) throw new Error('TEST stale writer');
-      },
+      assertWriter,
       createProvider(context) {
         observed.push({
           memberId: context.profile.memberId,
@@ -259,6 +272,7 @@ function fixture(t: TestContext) {
     store,
     observed,
     record,
+    captureTemplates,
     runtime: () => runtime,
     capture: (id: string) =>
       runtime.executeLaunch(binding.teamId, 'capture', id, {
@@ -269,13 +283,14 @@ function fixture(t: TestContext) {
     },
     restart: async () => {
       await runtime.close();
+      templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertWriter);
       runtime = makeRuntime();
     },
   };
 }
 
 test('actual capture persists worktree intent before Git, then captures real target MCP and native cwd', async (t) => {
-  const f = fixture(t),
+  const f = await fixture(t),
     commandId = 'TEST-capture-one';
   const launchId = effectId('team-launch', f.team.definition.binding.teamId, commandId);
   const recordPath = join(f.store.directory, 'launches', `${runtimeDigest(launchId)}.json`);
@@ -310,7 +325,7 @@ test('actual capture persists worktree intent before Git, then captures real tar
     record.worktrees!.map((row) => row.state),
     ['completed', 'completed']
   );
-  const compiled = compileRuntimeCapture(f.profile, f.team, source);
+  const compiled = compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.captureTemplates());
   const pendingStore = new TeamOwnerStore(join(f.root, 'TEST-pending'), f.team.definition.binding.teamName);
   pendingStore.write(`launches/${runtimeDigest(launchId)}.json`, during);
   for (const member of compiled.registration.members) {
@@ -327,7 +342,9 @@ test('actual capture persists worktree intent before Git, then captures real tar
   const candidates = runtimeCaptureRecipeCandidates(
     f.profile,
     f.team.definition.binding.teamId,
-    source
+    source,
+    undefined,
+    f.captureTemplates()
   );
   assert.deepEqual(
     candidates.map((recipe) => recipe.cwd),
@@ -367,7 +384,7 @@ test('actual capture persists worktree intent before Git, then captures real tar
   );
   assert.equal(f.observed.length, opens);
 
-  const live = fixture(t), liveCommand = 'TEST-live-capture', baseCommand = 'TEST-live-base';
+  const live = await fixture(t), liveCommand = 'TEST-live-capture', baseCommand = 'TEST-live-base';
   await live.capture(baseCommand);
   await live.runtime().execute(live.team.definition.binding.teamId, 'open', { memberId: 'lead' });
   const original = structuredClone(live.record(baseCommand));
@@ -401,7 +418,7 @@ test('actual capture persists worktree intent before Git, then captures real tar
   const originalCapture = original.definition.capture;
   assert.ok(originalCapture !== undefined, 'original launch capture is required');
   const capturedTeam = { ...live.team, launchId: original.definition.launchId, capture: originalCapture };
-  const target = compileLiveRosterMember(live.profile, capturedTeam, row.capture);
+  const target = compileLiveRosterMember(live.profile, capturedTeam, row.capture, undefined, false, live.captureTemplates());
   assert.equal(target.profile.cwd, view.target.workspace);
   assert.equal(target.profile.model, settings.model);
   assert.equal(target.profile.provider, 'claude');
@@ -440,7 +457,7 @@ test('actual capture persists worktree intent before Git, then captures real tar
 });
 
 test('fresh capture after cold relaunch reuses exact owned named/member paths and keeps progress bytes', async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   await f.capture('TEST-original');
   const first = f.record('TEST-original');
   for (const receipt of first.worktrees!) {
@@ -526,7 +543,7 @@ test('fresh capture after cold relaunch reuses exact owned named/member paths an
 });
 
 test('stale operator admission refuses before Git and does not mint a launch record', async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   f.stale();
   await assert.rejects(async () => f.capture('TEST-stale'), /TEST stale writer/);
   assert.equal(f.record('TEST-stale'), undefined);
@@ -534,7 +551,7 @@ test('stale operator admission refuses before Git and does not mint a launch rec
 });
 
 test('replaced target inode is held before the captured native driver can open', async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   await f.capture('TEST-before-replacement');
   const target = f.record('TEST-before-replacement').worktrees![0]!.target.path;
   git(f.repo, 'worktree', 'move', target, `${target}-TEST-retained`);
@@ -549,7 +566,7 @@ test('replaced target inode is held before the captured native driver can open',
 });
 
 test('cold replay after completed-receipt ACK loss keeps original plans when base HEAD moves', async (t) => {
-  const f = fixture(t),
+  const f = await fixture(t),
     command = 'TEST-lost-worktree-ack';
   const originalWrite = TeamOwnerStore.prototype.write;
   let lost = false;
@@ -596,7 +613,7 @@ test('cold replay after completed-receipt ACK loss keeps original plans when bas
 });
 
 test('historical capture remains readable while a fresh cold launch captures the edited owned catalog', async (t) => {
-  const f = fixture(t),
+  const f = await fixture(t),
     command = 'TEST-immutable-catalog';
   await f.capture(command);
   const original = f.record(command),
@@ -612,7 +629,8 @@ test('historical capture remains readable while a fresh cold launch captures the
   const historical = compileRuntimeCapture(
     f.profile,
     f.team,
-    runtimeCaptureSourceSchema.parse(original.definition.capture)
+    runtimeCaptureSourceSchema.parse(original.definition.capture),
+    'launch', undefined, f.captureTemplates()
   );
   assert.ok(
     historical.profiles.every((profile) => profile.capturedMcpServers?.['TEST-project-tool'])
@@ -622,7 +640,8 @@ test('historical capture remains readable while a fresh cold launch captures the
   const fresh = compileRuntimeCapture(
     f.profile,
     f.team,
-    runtimeCaptureSourceSchema.parse(f.record('TEST-edited-catalog-new-command').definition.capture)
+    runtimeCaptureSourceSchema.parse(f.record('TEST-edited-catalog-new-command').definition.capture),
+    'launch', undefined, f.captureTemplates()
   );
   assert.ok(fresh.profiles.every((profile) => profile.capturedMcpServers?.['TEST-changed']));
   assert.ok(fresh.profiles.every((profile) => capturedMcpSourceCurrent(profile)));
@@ -633,7 +652,7 @@ test('historical capture remains readable while a fresh cold launch captures the
 });
 
 test('preallocation completion preserves original settings even when workspace receipts are complete', async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   await f.capture('TEST-original-settings');
   const final = f.record('TEST-original-settings'),
     pending = structuredClone(final);
@@ -658,7 +677,7 @@ test('preallocation completion preserves original settings even when workspace r
 });
 
 test('close drains its actual in-flight Git capture and sealed authority prevents final publication', async (t) => {
-  const f = fixture(t);
+  const f = await fixture(t);
   const marker = join(f.root, 'TEST-checkout-entered');
   const release = join(f.root, 'TEST-checkout-release');
   const hook = join(f.repo, '.git', 'hooks', 'post-checkout');

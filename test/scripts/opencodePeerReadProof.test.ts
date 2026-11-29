@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 
-import { hasCommittedPeerRead } from '../../scripts/e2e/opencode-peer-read-proof.ts';
+import {
+  hasCommittedPeerRead,
+  selectCorrelatedPeerReplies,
+} from '../../scripts/e2e/opencode-peer-read-proof.ts';
 
 type Row = Record<string, unknown>;
 type Kind = 'seed' | 'challenge' | 'ack';
@@ -277,4 +280,51 @@ test('an ACK cannot use visible status alone to bypass its native child proof', 
     observedAssistantMessageId: null,
   });
   assert.equal(hasCommittedPeerRead(f), false);
+});
+
+test.each(['seed', 'challenge'] as const)(
+  'counts the original %s correlation independently of reply text or direction',
+  (kind) => {
+    for (const reverse of [false, true]) {
+      const f = fixture(kind, reverse);
+      const reply = f.replies[0]!;
+      const unrelated = {
+        ...reply,
+        messageId: 'TEST-unrelated-reply',
+        relayOfMessageId: 'TEST-other-input',
+      };
+      const physical = [unrelated, reply];
+      const before = structuredClone(physical);
+      const replies = selectCorrelatedPeerReplies(physical, f.message.messageId);
+      assert.deepEqual(replies, [reply]);
+      assert.equal(replies[0], reply, 'retain the exact physical original');
+      assert.equal(hasCommittedPeerRead({ ...f, replies }), true);
+      assert.deepEqual(physical, before);
+      for (const mutation of [
+        { text: 'TEST-unexpected-reply' },
+        { from: 'mallory' },
+        { to: 'mallory' },
+        { source: 'user_sent' },
+      ]) {
+        const ambiguous = [
+          ...physical,
+          { ...reply, ...mutation, messageId: 'TEST-second-correlated-reply' },
+        ];
+        const original = structuredClone(ambiguous);
+        const correlated = selectCorrelatedPeerReplies(ambiguous, f.message.messageId);
+        assert.equal(correlated.length, 2, 'invalid correlated content cannot disappear');
+        assert.equal(hasCommittedPeerRead({ ...f, replies: correlated }), false);
+        assert.deepEqual(ambiguous, original);
+      }
+    }
+  }
+);
+
+test('a missing or malformed original ID never collects unrelated physical rows', () => {
+  const f = fixture('challenge');
+  const inbox = [null, [], 'reply', { relayOfMessageId: undefined }, ...f.replies];
+  for (const messageId of [undefined, null, '', ' ', 1]) {
+    assert.deepEqual(selectCorrelatedPeerReplies(inbox, messageId), []);
+  }
+  assert.deepEqual(selectCorrelatedPeerReplies(inbox, f.message.messageId), f.replies);
 });

@@ -174,6 +174,8 @@ export function captureMainWindowsCustody(
                 matchesWindowsLaunchEnvironment(value, spec, plugin)
             )
           : undefined;
+      if (!originalRecipe) await sources?.prepareSelection(admission);
+      readCapturedProfile(path, sha256);
       const selectedRecipe: WindowsSourceLaunchSelection | undefined = originalRecipe
         ? {
             ...originalRecipe,

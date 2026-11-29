@@ -18,6 +18,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, parse as parsePath, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ClaudeManagementCoordinator } from '../dist/composition/ClaudeManagementCoordinator.js';
@@ -27,20 +29,22 @@ import { executeTeamModelProbe, teamModelProbeProfile } from '../dist/compositio
 import { captureRuntimeSource, compileRuntimeCapture } from '../dist/composition/runtimeCaptureSource.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
-import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
-import { managementDigest } from '../dist/management/identity.js';
+import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
+import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
-import { captureOpenCodeV2Configuration } from '../dist/adapters/providers/OpenCodeV2CapturedConfiguration.js';
+import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
+import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
+import type { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
 import { captureOpenCodeReadinessOrigin, captureReadinessPreparation } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
 import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
   openCodeV2SelectedSourceReference, selectedFilePaths } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { captureOpenCodeProbeAccount, capturePreparedModelReference, captureNativeRestartReadiness,
-  attachMemberModelReadiness, inspectMemberModelReadiness, consumeMemberModelReadiness, captureLaunchModelReadiness } from '../dist/composition/prepareTeamModelReadiness.js';
+  attachMemberModelReadiness, prepareMemberModelReadiness, inspectMemberModelReadiness, consumeMemberModelReadiness, captureLaunchModelReadiness } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { LocalModelReadinessTransfer } from '../dist/composition/prepareTeamModelReadiness.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { TeamRosterTransitions } from '../dist/team/TeamRosterTransitions.js';
-import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { attachInitialRuntimeModelAdmission, captureInitialRuntimeModelAdmission,
   captureInitialRuntimeMemberAdmission, initialRuntimeModelProbeScope } from '../dist/composition/initialRuntimeModelAdmission.js';
@@ -50,6 +54,7 @@ import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { emptySession } from '../dist/runtime/sessionState.js';
 import { teamHostProfileSchema } from '../dist/composition/TeamHost.js';
 import { runtimeSourceSelectionFixture } from './fixtures/runtime-source-selection.ts';
+import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { LocalModelReadinessOrigin, ReadinessSourceReference, NativeLocalReadinessEvidence, StoredModelProbe } from '../dist/management/commandRecords.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
@@ -57,6 +62,7 @@ import type { ProviderManagementProfile } from '../dist/management/profile.js';
 import type { TeamModelProbeSelection } from '../dist/composition/teamLaunchModelProbe.js';
 import type { RuntimeSourceProcessOrigin } from '../dist/composition/runtimeSourceProcessOrigin.js';
 import type { ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
+import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
 import type { TestContext } from 'node:test';
 
 function files(root: string, prefix = ''): unknown[] {
@@ -74,7 +80,7 @@ function files(root: string, prefix = ''): unknown[] {
         ];
   });
 }
-function fixture(t: TestContext, withSources = false, configure?: (profile: TeamHostProfile) => void,
+async function fixture(t: TestContext, withSources = false, configure?: (profile: TeamHostProfile) => void,
   onAllocation?: () => void, windowsMain = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-saved-model-source-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -202,12 +208,24 @@ function fixture(t: TestContext, withSources = false, configure?: (profile: Team
     connection: owner.connect(profile.principalId),
   };
   let current = true;
-  const sources = withSources ? runtimeSourceSelectionFixture(profile, () => {
-    if (!current) throw new Error('TEST-stale-owner');
-  }) : undefined;
+  const assertWriter = () => { if (!current) throw new Error('TEST-stale-owner'); };
+  const identityStore = new FileHostFingerprintIdentity(root,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertWriter);
+  identityStore.createInitial(() => {});
+  const captureFingerprintIdentity = () => {
+    const original = identityStore.readExisting();
+    assert.ok(original, 'TEST expected the original Host fingerprint identity');
+    return original;
+  };
+  const targets = new PreparedManagementTargets(captureFingerprintIdentity);
+  const sources = withSources
+    ? await runtimeSourceSelectionFixture(profile, assertWriter, captureFingerprintIdentity) : undefined;
+  let templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertWriter);
+  const captureTemplates = () => templates;
   const runtime = new RuntimeTeamCoordinator({
     profile,
-    ...(sources ? { sources: sources.index } : {}),
+    ...(sources ? { sources: sources.index, initializeSources: () => sources.index.initialize() } : {}),
+    captureFingerprintIdentity, captureTemplates,
     teams: new Map([[binding.teamId, team]]),
     assertWriter: () => {
       if (!current) throw new Error('TEST-stale-owner');
@@ -217,8 +235,9 @@ function fixture(t: TestContext, withSources = false, configure?: (profile: Team
       throw new Error('TEST-no-native-team-allocation');
     },
   });
-  const view = () =>
-    runtime.executeLaunch(
+  await runtime.initialize();
+  const view = async () =>
+    await runtime.executeLaunch(
       binding.teamId,
       'model.configuration.read',
       'TEST-read',
@@ -235,8 +254,8 @@ function fixture(t: TestContext, withSources = false, configure?: (profile: Team
         };
       }[];
     };
-  const selection = (memberId = 'team-lead'): TeamModelProbeSelection => {
-    const observed = view(),
+  const selection = async (memberId = 'team-lead'): Promise<TeamModelProbeSelection> => {
+    const observed = await view(),
       member = observed.members.find((row) => row.memberId === memberId)!;
     return {
       launchId: observed.source.sourceId,
@@ -251,6 +270,9 @@ function fixture(t: TestContext, withSources = false, configure?: (profile: Team
     root,
     profile,
     sources,
+    targets,
+    captureFingerprintIdentity, captureTemplates,
+    async prepareTemplates() { templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertWriter); },
     owner,
     team,
     runtime,
@@ -262,18 +284,85 @@ function fixture(t: TestContext, withSources = false, configure?: (profile: Team
   };
 }
 
+/** Real protected targets/accounts with a controlled native adapter; no synthetic credential capability. */
+function controlledProbeManagement(
+  f: Awaited<ReturnType<typeof fixture>>,
+  probes: ModelProbeOwner,
+  resourceId: string,
+  prepare: (profile: ProviderManagementProfile, source?: RuntimeSourceProcessOrigin,
+    account?: PreparedOpenCodeAccount) => ModelProbePreparation
+): TeamProbeManagement & ReadinessManagement {
+  const profiles = new Map<string, ProviderManagementProfile>();
+  const admit = (profile: ProviderManagementProfile) => {
+    const previous = profiles.get(profile.profileId);
+    if (previous && !managementValuesEqual(previous, profile)) throw new ManagementCommandError('conflict');
+    if (!previous) profiles.set(profile.profileId, structuredClone(profile));
+  };
+  const prepareProfileTarget: TeamProbeManagement['prepareProfileTarget'] = async (profile, assertOperation) => {
+    assertOperation();
+    admit(profile);
+    return f.targets.prepare(profile, () => {
+      const stat = lstatSync(f.root);
+      return { resourceId, directories: { root: f.root, dev: stat.dev, ino: stat.ino } };
+    }, () => {
+      if (!managementValuesEqual(profiles.get(profile.profileId), profile))
+        throw new ManagementCommandError('held');
+    }, assertOperation);
+  };
+  return {
+    probes, prepareProfileTarget,
+    captureFingerprintIdentity: f.captureFingerprintIdentity,
+    admitTeamProbeProfile: admit,
+    readinessTarget: profile => f.targets.current(profile).target,
+    async prepareSelection(profileId, configRevision, assertOperation) {
+      const profile = profiles.get(profileId);
+      if (!profile || profile.configRevision !== configRevision) throw new ManagementCommandError('conflict');
+      await prepareProfileTarget(profile, assertOperation);
+    },
+    readinessMechanismDigest: (profileId, configRevision) =>
+      f.targets.forSelection(profileId, configRevision).mechanismDigest,
+    prepareTeamProbeAdmission: async (profile, input, assertOperation, source, purpose, origin) => {
+      const original = structuredClone({ input, source, purpose, origin });
+      const target = await prepareProfileTarget(profile, assertOperation);
+      const current = () => {
+        try { target.assertMatches(profile); return true; } catch { return false; }
+      };
+      const check = () => {
+        assertOperation(); assert.equal(current(), true);
+        assert.deepEqual({ input, source, purpose, origin }, original);
+      };
+      check();
+      const account = profile.provider === 'opencode' ? await prepareOpenCodeProbeAccount({
+        profile, input, inputMode: 'probe', target, isCurrent: current,
+        assertOperationOriginal: check, ...(origin ? { capturedOrigin: origin } : {}),
+      }) : undefined;
+      check();
+      const native = prepare(profile, source, account);
+      let consumed = false;
+      const prepared: ModelProbePreparation = (next, ownerCurrent, nextPurpose, nextOrigin) => {
+        assert.equal(consumed, false);
+        assert.equal(ownerCurrent() && current(), true);
+        assert.deepEqual({ input: next, source, purpose: nextPurpose, origin: nextOrigin }, original);
+        account?.assertCurrent(); consumed = true;
+        return native(next, ownerCurrent, nextPurpose, nextOrigin);
+      };
+      return { prepare: prepared, account: account?.hasAccount() ? account : undefined };
+    },
+  };
+}
+
 test('saved model evidence follows the published source and cannot authorize a later source revision', async (t) => {
-  const f = fixture(t, true);
-  const seed = f.view();
+  const f = await fixture(t, true);
+  const seed = (await f.view());
   const selected = await f.sources!.publish('TEST-saved-source-B');
-  const current = f.view();
+  const current = (await f.view());
   assert.notEqual(current.source.sourceId, seed.source.sourceId);
-  const input = f.selection();
-  const captured = f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
+  const input = (await f.selection());
+  const captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
   assert.equal(captured.profile?.executable.path, selected.executable.path);
   assert.equal(captured.isCurrent(), true);
   const { effort: _effort, ...withoutEffort } = input;
-  const defaults = f.runtime.captureLaunchModelProbe('TEST-imported-team', {
+  const defaults = await f.runtime.captureLaunchModelProbe('TEST-imported-team', {
     ...withoutEffort, model: '__provider_default__',
     draft: { providerId: 'anthropic', target: { kind: 'lead' }, workspace: f.root },
   }, 'start');
@@ -282,15 +371,15 @@ test('saved model evidence follows the published source and cannot authorize a l
   await f.sources!.publish('TEST-saved-source-C');
   assert.equal(captured.isCurrent(), false);
   assert.equal(defaults.isCurrent(), false);
-  assert.throws(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start'), { reason: 'saved-model-source' });
-  const cleanup = f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'cancel');
+  await assert.rejects(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start'), { reason: 'saved-model-source' });
+  const cleanup = await f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'cancel');
   assert.equal(cleanup.profile, null);
   assert.equal(cleanup.context, captured.context);
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
 });
 
-function initialSeedFixture(t: TestContext, onAllocation?: () => void) {
-  return fixture(t, true, profile => {
+async function initialSeedFixture(t: TestContext, onAllocation?: () => void) {
+  return await fixture(t, true, profile => {
     const definition = profile.teams[0]!;
     const lead = definition.members.find(member => member.role === 'lead')!;
     definition.members = [{ ...lead, delivery: {
@@ -311,11 +400,11 @@ function initialSeedFixture(t: TestContext, onAllocation?: () => void) {
 }
 
 test('saved source shares only adjacent Team reads while retaining every original observation and refusal', async t => {
-  const f = initialSeedFixture(t), principal = f.profile.principalId;
+  const f = await initialSeedFixture(t), principal = f.profile.principalId;
   await f.sources!.publish('TEST-saved-fence-source');
   const directory = join(f.root, 'teams/test-imported'), ownerDirectory = join(directory, '.host-owner');
   const lock = join(ownerDirectory, 'authority.lock'), statePath = join(ownerDirectory, 'state.json');
-  const originalState = readFileSync(statePath), before = files(f.root), expected = f.view();
+  const originalState = readFileSync(statePath), before = files(f.root), expected = (await f.view());
   const order = ['NS1', 'NS2', 'stateA', 'NS3', 'NS4', 'stateB', 'stateC'];
   let observing = false, namespaces = 0, states = 0, publications = 0;
   let trace: string[] = [], tokens: string[] = [], boundaries: string[] = [];
@@ -361,21 +450,22 @@ test('saved source shares only adjacent Team reads while retaining every origina
   ];
   syncBuiltinESMExports();
   const actual = () => readSavedTeamModelConfiguration({ profile: f.profile, team: f.team, sources,
+    captureFingerprintIdentity: f.captureFingerprintIdentity, captureTemplates: f.captureTemplates,
     assertCurrent: () => outside('current'), assertRuntimeHistory: () => { outside('history'); observing = false; } });
   const original = () => {
     const authority = f.owner.withLaunchAuthority(principal, 'read', revision => revision);
     return { authority, hasCaptures: f.owner.runtimeCaptures(principal).length > 0 };
   };
-  const measure = (action: () => unknown, failure?: string, mutate?: () => void) => {
+  const measure = async (action: () => unknown, failure?: string, mutate?: () => void) => {
     trace = []; tokens = []; boundaries = []; namespaces = states = publications = 0;
     failAt = failure; afterA = mutate; observing = true;
-    try { return { value: action(), error: undefined, trace, tokens, boundaries, publications }; }
+    try { return { value: await action(), error: undefined, trace, tokens, boundaries, publications }; }
     catch (error) { return { value: undefined, error, trace, tokens, boundaries, publications }; }
     finally { observing = false; failAt = undefined; afterA = undefined;
       assert.equal(fs.existsSync(lock), false, 'original synchronous exit releases its Team lock'); }
   };
   try {
-    const old = measure(original), joined = measure(actual);
+    const old = await measure(original), joined = await measure(actual);
     assert.equal(old.error, undefined); assert.equal(joined.error, undefined); assert.deepEqual(joined.value, expected);
     assert.deepEqual(old.trace, order); assert.deepEqual(joined.trace, order);
     assert.equal(old.publications, 2); assert.equal(joined.publications, 1);
@@ -384,24 +474,24 @@ test('saved source shares only adjacent Team reads while retaining every origina
     assert.deepEqual(joined.boundaries.slice(0, 3), ['current', 'history', 'roster']);
     assert.ok(joined.boundaries.includes('source')); assert.ok(joined.boundaries.includes('recipe'));
     assert.equal(joined.boundaries.at(-1), 'current');
-    const later = measure(actual); assert.equal(later.error, undefined);
+    const later = await measure(actual); assert.equal(later.error, undefined);
     assert.notEqual(later.tokens[0], joined.tokens[0], 'a later source read obtains a fresh lock token');
-    const ordinary = measure(() => f.owner.runtimeCaptures(principal));
+    const ordinary = await measure(() => f.owner.runtimeCaptures(principal));
     assert.deepEqual(ordinary.value, []); assert.equal(ordinary.publications, 1);
     assert.deepEqual(ordinary.trace, ['NS1', 'NS2', 'stateA', 'stateB']);
-    const unjoined = measure(() => f.owner.runtimeCaptures(principal, true));
+    const unjoined = await measure(() => f.owner.runtimeCaptures(principal, true));
     assert.deepEqual(unjoined.value, []); assert.equal(unjoined.publications, 1);
     assert.deepEqual(unjoined.trace, ['NS1', 'NS2', 'NS3', 'stateA', 'stateB']);
     t.diagnostic(JSON.stringify({ savedSourceFence: { order, originalPublications: old.publications,
       joinedPublications: joined.publications, freshStateReads: joined.tokens.length } }));
     for (const [index, boundary] of order.entries()) for (const action of [original, actual]) {
-      const refused = measure(action, boundary);
+      const refused = await measure(action, boundary);
       assert.equal(refused.error, fault); assert.deepEqual(refused.trace, order.slice(0, index + 1));
       assert.equal(refused.publications, index === 0 ? 0 : action === original && index >= 4 ? 2 : 1);
-      assert.equal(measure(actual).error, undefined, 'failure does not retain a lock or nesting depth');
+      assert.equal((await measure(actual)).error, undefined, 'failure does not retain a lock or nesting depth');
     }
     for (const kind of ['revoke', 'missing', 'malformed'] as const) for (const action of [original, actual]) {
-      const refused = measure(action, undefined, () => {
+      const refused = await measure(action, undefined, () => {
         if (kind === 'missing') fs.unlinkSync(statePath);
         else if (kind === 'malformed') writeFileSync(statePath, '{');
         else { const state = JSON.parse(originalState.toString());
@@ -410,12 +500,12 @@ test('saved source shares only adjacent Team reads while retaining every origina
       });
       assert.equal((refused.error as { code?: string })?.code, kind === 'revoke' ? 'forbidden' : 'hold');
       assert.deepEqual(refused.trace, order.slice(0, 6), 'fresh state B observes the change after state A');
-      writeFileSync(statePath, originalState); assert.equal(measure(actual).error, undefined);
+      writeFileSync(statePath, originalState); assert.equal((await measure(actual)).error, undefined);
     }
     for (const boundary of ['current', 'history', 'roster', 'source', 'recipe']) {
-      const refused = measure(actual, boundary); assert.equal(refused.error, fault);
+      const refused = await measure(actual, boundary); assert.equal(refused.error, fault);
       assert.equal(refused.publications, boundary === 'current' ? 0 : 1);
-      assert.equal(measure(actual).error, undefined);
+      assert.equal((await measure(actual)).error, undefined);
     }
     assert.deepEqual(files(f.root), before, 'read and refusal tests leave original durable bytes unchanged');
   } finally {
@@ -426,7 +516,8 @@ test('saved source shares only adjacent Team reads while retaining every origina
 });
 
 test('saved probe currentness joins only adjacent Team authority reads and reobserves every refusal', async t => {
-  const f = initialSeedFixture(t), principal = f.profile.principalId;
+  let allocations = 0;
+  const f = await initialSeedFixture(t, () => { allocations++; }), principal = f.profile.principalId;
   await f.sources!.publish('TEST-current-fence-source');
   const directory = join(f.root, 'teams/test-imported'), ownerDirectory = join(directory, '.host-owner');
   const lock = join(ownerDirectory, 'authority.lock'), statePath = join(ownerDirectory, 'state.json');
@@ -442,10 +533,13 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
     outsideCalls.push(name); if (failAt === name) throw fault;
   };
   const options = { profile: f.profile, team: f.team, sources: f.sources!.index,
+    captureFingerprintIdentity: f.captureFingerprintIdentity, captureTemplates: f.captureTemplates,
     assertCurrent: () => { if (observing) point('current'); if (!ownerCurrent) throw fault; },
     assertRuntimeHistory: () => { outside('history'); observing = false; } };
-  const captures = (['start', 'read'] as const).map(action =>
-    ({ action, captured: captureSavedTeamModelProbe({ ...options, input: f.selection(), action }) }));
+  const input = await f.selection();
+  const captures = [];
+  for (const action of ['start', 'read'] as const)
+    captures.push({ action, captured: await captureSavedTeamModelProbe({ ...options, input, action }) });
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
@@ -489,12 +583,52 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
       assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); }
   };
   try {
-    for (const { action, captured } of captures) {
+    for (const entry of captures) {
+      const { action } = entry;
+      let captured = entry.captured;
+      const originalIds = { profileId: captured.profile?.profileId, configRevision: captured.profile?.configRevision,
+        context: captured.context };
+      assert.ok(captured.profile);
+      const preparedTarget = await f.targets.prepare(captured.profile, () => {
+        const stat = lstatSync(f.root);
+        return { resourceId: runtimeDigest('TEST-fence-only-target'), directories: { dev: stat.dev, ino: stat.ino } };
+      }, () => {}, () => {});
       const original = () => {
         f.owner.withLaunchAuthority(principal, action === 'start' ? 'control' : 'read', () => undefined);
-        readSavedTeamModelConfiguration(options); return true;
+        // The original synchronous observation is retained as the fence/order control.
+        options.assertCurrent();
+        const hasCaptures = f.owner.withLaunchAuthority(principal, 'read',
+          () => f.owner.runtimeCaptures(principal, true).length > 0);
+        if (hasCaptures || f.team.definition.members.some(member => member.delivery))
+          options.assertRuntimeHistory();
+        const roster = f.team.connection.readRoster();
+        const templates = f.captureTemplates();
+        const source = captureRuntimeSource(f.profile, f.team, 'model-preflight', 'model-preflight',
+          roster, { sources, ...(templates ? { templates } : {}) });
+        options.assertCurrent();
+        compileRuntimeCapture(f.profile, f.team, source, 'model-preflight', sources, f.captureTemplates());
+        options.assertCurrent();
+        return true;
       };
-      const actual = captured.isCurrent, old = measure(original), joined = measure(actual);
+      const actual = () => captured.isCurrent();
+      const recover = async (lost: boolean) => {
+        const previous = captured;
+        if (lost) assert.equal(previous.isCurrent(), false, 'an issued proof never revives after observed original loss');
+        const view = await f.view();
+        assert.equal(view.source.sourceId, input.launchId);
+        assert.equal(view.source.rosterRevision, input.rosterRevision);
+        captured = await captureSavedTeamModelProbe({ ...options, input, action });
+        assert.deepEqual({ profileId: captured.profile?.profileId, configRevision: captured.profile?.configRevision,
+          context: captured.context }, originalIds, 'a new capture of the same full original retains its stable public IDs');
+        assert.equal(captured.isCurrent(), true);
+        assert.ok(captured.profile);
+        assert.equal(f.targets.current(captured.profile), preparedTarget,
+          'a transient Team observation cannot poison the independently retained target or Host header');
+        if (lost) assert.equal(previous.isCurrent(), false);
+        assert.equal(allocations, 0);
+        assert.deepEqual(files(f.root), before, 'fresh metadata/capture recovery has no durable effect');
+      };
+      const old = measure(original), joined = measure(actual);
       assert.equal(old.value, true); assert.equal(joined.value, true);
       assert.deepEqual(old.trace, order); assert.deepEqual(joined.trace, order);
       assert.equal(old.publications, 2); assert.equal(joined.publications, 1);
@@ -512,7 +646,8 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
       for (const [index, boundary] of order.entries()) for (const inspect of [original, actual]) {
         const refused = measure(inspect, boundary);
         assert.equal(refused.value, false); assert.deepEqual(refused.trace, order.slice(0, index + 1));
-        assert.equal(measure(actual).value, true, 'refusal retains no lock, guard value or nesting depth');
+        await recover(inspect === actual);
+        assert.equal(measure(actual).value, true, 'a fresh capture retains no failed lock or nesting depth');
       }
       for (const kind of ['revoke', 'replace-revoked', 'missing', 'malformed', 'owner'] as const)
         for (const inspect of [original, actual]) {
@@ -532,10 +667,13 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
           assert.equal(refused.value, false);
           assert.deepEqual(refused.trace, order.slice(0, kind === 'owner' ? 4 : 7),
             'the original second authority read observes changed bytes and replacement files');
-          writeFileSync(statePath, originalState); assert.equal(measure(actual).value, true);
+          writeFileSync(statePath, originalState);
+          await recover(inspect === actual);
+          assert.equal(measure(actual).value, true);
         }
       for (const boundary of ['history', 'roster', 'source', 'recipe']) {
         assert.equal(measure(actual, boundary).value, false);
+        await recover(true);
         assert.equal(measure(actual).value, true);
       }
     }
@@ -549,13 +687,13 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
 
 test('unstarted seed model preflight follows current published source without allocating or rebinding the original runtime', async t => {
   let allocations = 0;
-  const f = initialSeedFixture(t, () => { allocations++; });
+  const f = await initialSeedFixture(t, () => { allocations++; });
   const selected = await f.sources!.publish('TEST-initial-seed-source-B');
   const before = files(f.root);
-  const view = f.view();
-  const input: TeamModelProbeSelection = { ...f.selection(),
+  const view = (await f.view());
+  const input: TeamModelProbeSelection = { ...(await f.selection()),
     draft: { providerId: 'anthropic', target: { kind: 'lead' }, workspace: f.root } };
-  const probe = f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
+  const probe = await f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
   assert.equal(probe.profile?.executable.path, selected.executable.path);
   assert.match(view.source.sourceId, /^saved-model-/u);
   let runtimeReads = 0;
@@ -570,12 +708,12 @@ test('unstarted seed model preflight follows current published source without al
   assert.equal(allocations, 0);
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
   assert.deepEqual(files(f.root), before);
-  const original = f.runtime.executeLaunch('TEST-imported-team', 'configuration.read', 'TEST-original-read', {});
+  const original = await f.runtime.executeLaunch('TEST-imported-team', 'configuration.read', 'TEST-original-read', {});
   assert.equal((original as { launch: { launchId: string } }).launch.launchId,
     f.profile.teams[0]!.scope.runId);
   await f.sources!.publish('TEST-initial-seed-source-C');
   assert.equal(probe.isCurrent(), false);
-  assert.throws(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start'),
+  await assert.rejects(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start'),
     { reason: 'saved-model-source' });
   assert.equal(allocations, 0);
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
@@ -584,12 +722,12 @@ test('unstarted seed model preflight follows current published source without al
 for (const blocked of ['attached', 'held', 'pending-input', 'unavailable'] as const) {
   test(`unstarted seed retains current model reads and refuses prospective evidence when ${blocked}`, async t => {
     let allocations = 0;
-    const f = initialSeedFixture(t, () => { allocations++; });
+    const f = await initialSeedFixture(t, () => { allocations++; });
     await f.sources!.publish(`TEST-seed-guard-${blocked}`);
-    const input: TeamModelProbeSelection = { ...f.selection(),
+    const input: TeamModelProbeSelection = { ...(await f.selection()),
       draft: { providerId: 'anthropic', target: { kind: 'lead' }, workspace: f.root } };
     assert.match(input.launchId, /^saved-model-/u);
-    const probe = f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
+    const probe = await f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
     assert.equal(probe.isCurrent(), true);
     const before = files(f.root);
     const originalRead = RuntimeOwner.prototype.readCapturedSession;
@@ -605,9 +743,9 @@ for (const blocked of ['attached', 'held', 'pending-input', 'unavailable'] as co
           inputId: 'TEST-pending-input', messageId: 'TEST-pending-message', content: 'TEST-pending' } });
       return { ...observed, record };
     });
-    assert.equal(f.view().source.sourceId, f.profile.teams[0]!.scope.runId);
+    assert.equal((await f.view()).source.sourceId, f.profile.teams[0]!.scope.runId);
     assert.equal(probe.isCurrent(), false);
-    assert.throws(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start'),
+    await assert.rejects(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start'),
       { reason: 'saved-model-runtime-history' });
     assert.equal(allocations, 0);
     assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
@@ -616,8 +754,8 @@ for (const blocked of ['attached', 'held', 'pending-input', 'unavailable'] as co
 }
 
 test('saved no-draft and same-provider draft probes retain their source origin outside original profile and journal bytes', async t => {
-  const f = fixture(t, true, undefined, undefined, true), published = await f.sources!.publish('TEST-saved-source-A');
-  const input = f.selection(), captured = f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
+  const f = await fixture(t, true, undefined, undefined, true), published = await f.sources!.publish('TEST-saved-source-A');
+  const input = (await f.selection()), captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
   assert.ok(captured.profile && captured.processOrigin);
   const origin = structuredClone(captured.processOrigin), profile = structuredClone(captured.profile);
   assert.equal(origin.revision, published.selection.revision);
@@ -627,7 +765,7 @@ test('saved no-draft and same-provider draft probes retain their source origin o
   assert.equal('runtimeSourceOrigin' in profile, false);
   const workspace = join(f.root, 'TEST-probe-workspace'); mkdirSync(workspace);
   const { effort: _effort, ...withoutEffort } = input;
-  const draft = f.runtime.captureLaunchModelProbe('TEST-imported-team', {
+  const draft = await f.runtime.captureLaunchModelProbe('TEST-imported-team', {
     ...withoutEffort, model: '__provider_default__',
     draft: { providerId: 'anthropic', target: { kind: 'lead' }, workspace },
   }, 'start');
@@ -636,25 +774,20 @@ test('saved no-draft and same-provider draft probes retain their source origin o
   assert.equal(draft.profile?.cwd, workspace);
   assert.equal(draft.model, 'TEST-default-model');
   assert.equal(draft.isCurrent(), true);
-  const store = new FileManagementCommandStore(f.root), profiles = new Map<string, ProviderManagementProfile>();
+  const store = new FileManagementCommandStore(f.root);
   let factories = 0, runs = 0, closes = 0, finish!: (value: boolean) => void;
   const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
-    assertWriter() {}, select(profileId, configRevision) {
-      return { profileId, configRevision, selectionDigest: runtimeDigest(profiles.get(profileId)),
-        resourceId: runtimeDigest('TEST-original-account') };
-    }, prepare: () => assert.fail('A source-derived probe must use its original private preparation') });
+    assertWriter() {}, select: (profileId, configRevision) => f.targets.forSelection(profileId, configRevision).target,
+    prepare: () => assert.fail('A source-derived probe must use its original private preparation') });
   t.after(() => probes.close());
-  const management = { probes,
-    admitTeamProbeProfile(value: ProviderManagementProfile) { profiles.set(value.profileId, structuredClone(value)); },
-    prepareTeamProbe(value: ProviderManagementProfile, selected?: RuntimeSourceProcessOrigin): ModelProbePreparation {
-      assert.deepEqual(value, profile); assert.deepEqual(selected, origin);
-      return () => {
-        factories++;
-        return { timeoutMs: 10000, run: () => { runs++; return new Promise<boolean>(resolve => { finish = resolve; }); },
-          close: async () => { closes++; finish(false); return true; } };
-      };
-    },
-  };
+  const management = controlledProbeManagement(f, probes, runtimeDigest('TEST-original-account'), (value, selected) => {
+    assert.deepEqual(value, profile); assert.deepEqual(selected, origin);
+    return () => {
+      factories++;
+      return { timeoutMs: 10000, run: () => { runs++; return new Promise<boolean>(resolve => { finish = resolve; }); },
+        close: async () => { closes++; finish(false); return true; } };
+    };
+  });
   const request = { runtime: f.runtime, management, teamId: 'TEST-imported-team',
     commandId: 'TEST-original-source-probe', payload: input };
   assert.equal(await executeTeamModelProbe({ ...request, action: 'read' }), null);
@@ -675,13 +808,13 @@ test('saved no-draft and same-provider draft probes retain their source origin o
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
 });
 
-test('never-captured saved/imported lead and Alice resolve explicit private recipes without any product/runtime writes', (t) => {
-  const f = fixture(t),
+test('never-captured saved/imported lead and Alice resolve explicit private recipes without any product/runtime writes', async (t) => {
+  const f = await fixture(t),
     before = files(f.root),
     state = readFileSync(join(f.root, 'teams/test-imported/.host-owner/state.json'));
-  const first = f.view();
+  const first = (await f.view());
   assert.equal(first.source.sourceId.startsWith('saved-model-'), true);
-  assert.deepEqual(f.view(), first);
+  assert.deepEqual((await f.view()), first);
   assert.deepEqual(
     first.members.map((row) => row.selected.model),
     ['TEST-lead-model', 'TEST-alice-model']
@@ -692,9 +825,9 @@ test('never-captured saved/imported lead and Alice resolve explicit private reci
   );
   assert.equal('launch' in first, false);
   for (const member of first.members) {
-    const captured = f.runtime.captureLaunchModelProbe(
+    const captured = await f.runtime.captureLaunchModelProbe(
       'TEST-imported-team',
-      f.selection(member.memberId),
+      (await f.selection(member.memberId)),
       'read'
     );
     assert.equal(captured.profile?.accountBinding, 'TEST-private-account');
@@ -706,27 +839,28 @@ test('never-captured saved/imported lead and Alice resolve explicit private reci
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
 });
 
-test('missing/ambiguous templates, changed source and stale owner refuse without authorizing a new launch', (t) => {
-  const f = fixture(t),
-    selection = f.selection(),
-    captured = f.runtime.captureLaunchModelProbe('TEST-imported-team', selection, 'start');
+test('missing/ambiguous templates, changed source and stale owner refuse without authorizing a new launch', async (t) => {
+  const f = await fixture(t),
+    selection = (await f.selection()),
+    captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', selection, 'start');
   f.profile.runtime!.providerTemplates![0]!.accountBinding = 'TEST-replaced-account';
   assert.equal(captured.isCurrent(), false);
-  assert.throws(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', selection, 'start'), {
+  await f.prepareTemplates();
+  await assert.rejects(() => f.runtime.captureLaunchModelProbe('TEST-imported-team', selection, 'start'), {
     reason: 'saved-model-source',
   });
   f.profile.runtime!.providerTemplates!.push(
     structuredClone(f.profile.runtime!.providerTemplates![0]!)
   );
-  assert.throws(f.view, { reason: 'runtime-template-ambiguous' });
+  await assert.rejects(f.view, { reason: 'runtime-template-ambiguous' });
   f.profile.runtime!.providerTemplates = [];
-  assert.throws(f.view, { reason: 'runtime-recipe-unconfigured' });
+  await assert.rejects(f.view, { reason: 'runtime-recipe-unconfigured' });
   f.stale();
-  assert.throws(f.view);
+  await assert.rejects(f.view);
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
 });
 
-function selectProvider(f: ReturnType<typeof fixture>, provider: 'claude' | 'codex' | 'opencode') {
+function selectProvider(f: Awaited<ReturnType<typeof fixture>>, provider: 'claude' | 'codex' | 'opencode') {
   if (provider === 'claude') return;
   const {
     nativeTools: _tools,
@@ -783,28 +917,18 @@ function selectProvider(f: ReturnType<typeof fixture>, provider: 'claude' | 'cod
 for (const provider of ['claude', 'codex', 'opencode'] as const)
   for (const change of ['roster', 'revoke', 'recipe'] as const)
     test(`existing probe journal retains original intents and exact ${provider} cleanup after ${change} without native Team allocation`, async (t) => {
-      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-      const f = fixture(t);
+      // Keep the original 1s lease and its timer on the same controlled clock across KDF awaits.
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+      const f = await fixture(t);
       selectProvider(f, provider);
-      const payload = f.selection('alice'),
-        profiles = new Map<string, ProviderManagementProfile>();
+      await f.prepareTemplates();
+      const payload = await f.selection('alice');
       if (provider === 'opencode') payload.model = `TEST-local/${payload.model}`;
       const store = new FileManagementCommandStore(f.root);
       let runs = 0,
         closes = 0,
         finish!: (ok: boolean) => void;
-      const make = () =>
-        new ModelProbeOwner({
-          store,
-          fence: new ManagementResourceFence(store.list()),
-          assertWriter: () => {},
-          select: (profileId, configRevision) => ({
-            profileId,
-            configRevision,
-            selectionDigest: runtimeDigest(profiles.get(profileId)),
-            resourceId: runtimeDigest('TEST-private-account'),
-          }),
-          prepare: () => ({
+      const prepare: ModelProbePreparation = () => ({
             timeoutMs: 1000,
             run: () => {
               runs++;
@@ -816,15 +940,17 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
               closes++;
               return true;
             },
-          }),
+          });
+      const make = () =>
+        new ModelProbeOwner({
+          store,
+          fence: new ManagementResourceFence(store.list()),
+          assertWriter: () => {},
+          select: (profileId, configRevision) => f.targets.forSelection(profileId, configRevision).target,
+          prepare,
         });
       const probes = make(),
-        management = {
-          admitTeamProbeProfile: (profile: ProviderManagementProfile) => {
-            profiles.set(profile.profileId, profile);
-          },
-          probes,
-        };
+        management = controlledProbeManagement(f, probes, runtimeDigest('TEST-private-account'), () => prepare);
       const request = {
         runtime: f.runtime,
         management,
@@ -867,7 +993,9 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
         });
       } else if (change === 'revoke') f.team.connection.revoke('TEST-human');
       else f.profile.runtime!.providerTemplates![0]!.accountBinding = 'TEST-replaced-account';
-      const denied = change === 'revoke' ? { code: 'forbidden' } : { reason: 'saved-model-source' };
+      const denied = change === 'revoke' ? { code: 'forbidden' }
+        : change === 'recipe' ? { code: 'hold', reason: 'TEST-template-original-changed' }
+        : { code: 'conflict', reason: 'saved-model-source' };
       await assert.rejects(() => executeTeamModelProbe({ ...request, action: 'read' }), denied);
       await assert.rejects(
         () =>
@@ -876,7 +1004,8 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
             commandId: 'TEST-new-attempt',
             action: 'start',
           }),
-        denied
+        // Once observed, the original template proof retains its refusal for every later attempt.
+        change === 'recipe' ? { code: 'hold', reason: 'runtime-template-original' } : denied
       );
       await assert.rejects(
         () =>
@@ -920,7 +1049,7 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
         assert.equal(retired.ok, false, 'late positive completion cannot revive retired evidence');
         assert.equal(closes, 1);
       }
-      if (change === 'revoke') assert.throws(f.view, { code: 'forbidden' });
+      if (change === 'revoke') await assert.rejects(f.view, { code: 'forbidden' });
       else assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
       const cold = make();
       const original = Array.from(store.list())[0]!;
@@ -935,20 +1064,20 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
       if (provider === 'opencode' && change === 'roster') await assertRetainedProductRosterTransfer(t);
     });
 
-test('operator grant revocation invalidates saved source evidence even when the roster and template remain identical', (t) => {
-  const f = fixture(t),
-    captured = f.runtime.captureLaunchModelProbe('TEST-imported-team', f.selection(), 'start');
+test('operator grant revocation invalidates saved source evidence even when the roster and template remain identical', async (t) => {
+  const f = await fixture(t),
+    captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', (await f.selection()), 'start');
   assert.equal(captured.isCurrent(), true);
   f.team.connection.revoke('TEST-human');
   assert.equal(captured.isCurrent(), false);
-  assert.throws(f.view, { code: 'forbidden' });
+  await assert.rejects(f.view, { code: 'forbidden' });
 });
 
 test('Team probe read rejects completed evidence after physical config-directory replacement while exact contextual cleanup remains addressable', async (t) => {
   // These synthetic readers validate provenance, not filesystem throughput within the unchanged 1s lease.
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const f = fixture(t),
-    captured = f.runtime.captureLaunchModelProbe('TEST-imported-team', f.selection(), 'read');
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const f = await fixture(t),
+    captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', (await f.selection()), 'read');
   assert.ok(captured.profile);
   assert.equal(captured.profile.provider, 'claude');
   if (captured.profile.provider !== 'claude') assert.fail('TEST-Claude-profile');
@@ -962,9 +1091,11 @@ test('Team probe read rejects completed evidence after physical config-directory
       ...captured.profile.environment,
       HOME: home,
       CLAUDE_CONFIG_DIR: config,
+      PATH: f.root,
     },
   };
-  const claude = new ClaudeManagementCoordinator([profile], () => {});
+  const claude = new ClaudeManagementCoordinator([profile], () => {}, f.targets);
+  await claude.prepareTarget(profile, () => {});
   const store = new FileManagementCommandStore(f.root);
   let runs = 0;
   const probes = new ModelProbeOwner({
@@ -1006,7 +1137,7 @@ test('Team probe read rejects completed evidence after physical config-directory
 
   // Real source/record/launch readers with an explicitly synthetic native issuer, not native qualification.
   for (const mode of ['native', 'local', 'initial', 'settings', 'missing', 'copied', 'foreign', 'unclean', 'late'] as const) {
-    const own = fixture(t), providerId = 'test-local', modelId = 'TEST-model';
+    const own = await fixture(t), providerId = 'test-local', modelId = 'TEST-model';
     const home = join(own.root, 'file-home'), data = join(own.root, 'file-data');
     mkdirSync(home); mkdirSync(data);
     const file = join(own.root, 'TEST-selected.key'), config = join(own.root, 'opencode.json');
@@ -1028,10 +1159,8 @@ test('Team probe read rejects completed evidence after physical config-directory
     });
     assert.equal(member.provider, 'opencode'); if (member.provider !== 'opencode') assert.fail();
     member.embedded!.configurationSource = captureOpenCodeConfigurationSource(member).reference;
-    const management = teamModelProbeProfile(member);
+    const management = await teamModelProbeProfile(member, own.captureFingerprintIdentity(), () => {});
     assert.equal(management.provider, 'opencode'); if (management.provider !== 'opencode') assert.fail();
-    const configuration = captureOpenCodeV2Configuration(management, { providerId, modelId }, () => true);
-    const deferred = configuration.selectedFile; assert.ok(deferred);
     const request = { commandId: 'TEST-file-' + mode, profileId: management.profileId,
       configRevision: management.configRevision, providerId,
       modelId, context: runtimeDigest({ mode }) };
@@ -1043,14 +1172,24 @@ test('Team probe read rejects completed evidence after physical config-directory
         ...team.binding, runId: team.scope.runId, memberId: member.memberId, generation: '1' };
       team.grants.push({ principalId: member.principalId, memberName: 'team-lead', permissions: ['read'] });
       initialProfile.management = [management]; initialProfile.runtime!.members = [member];
-      initialProfile.runtime!.initialModelAdmissions = [captureInitialRuntimeModelAdmission(initialProfile, {
+      initialProfile.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(initialProfile, {
         method: 'runtime.open', teamId: member.teamId, commandId: 'TEST-initial-file-open', payload: { memberId: member.memberId },
         prepared: [{ memberId: member.memberId, commandId: request.commandId, profileId: request.profileId,
           configRevision: request.configRevision, context: request.context }],
       })];
     }
-    const target = { profileId: management.profileId, configRevision: management.configRevision,
-      selectionDigest: runtimeDigest(management), resourceId: runtimeDigest({ account: management.accountBinding, mode }) };
+    const preparedTarget = await own.targets.prepare(management, () => {
+      const stat = lstatSync(own.root);
+      return { resourceId: runtimeDigest({ account: management.accountBinding, mode }),
+        directories: { root: own.root, dev: stat.dev, ino: stat.ino } };
+    }, () => own.captureFingerprintIdentity().assertCurrent(), () => {});
+    const target = preparedTarget.target;
+    const preparedAccount = await prepareOpenCodeProbeAccount({
+      profile: management, input: request, target: preparedTarget,
+      isCurrent: () => true, assertOperationOriginal: () => {},
+    });
+    const deferred = preparedAccount.configuration?.selectedFile; assert.ok(deferred);
+    let completedAccount: PreparedOpenCodeAccount | undefined;
     const recordStore = new FileManagementCommandStore(own.root);
     let closed = false, nativeCalls = 0, witnessReads = 0;
     let complete!: (ok: boolean) => void;
@@ -1059,15 +1198,15 @@ test('Team probe read rejects completed evidence after physical config-directory
     const evidence = (): NativeLocalReadinessEvidence => ({ schemaVersion: 1, ordinary: 'confirmed',
       coordination: 'not-applicable', decision: 'allow', reasons: ['not-applicable'],
       routeDigest: 'a'.repeat(64), configurationDigest: 'b'.repeat(64),
-      accountDigest: managementDigest({ binding: management.accountBinding, key: accepted?.scopeDigest ?? null,
-        configuredKey: '{file:TEST-selected.key}' }),
+      // Missing/foreign witness cases intentionally supply unqualified synthetic native evidence.
+      accountDigest: completedAccount?.digest ?? 'c'.repeat(64),
       metadata: { provider: 'custom', tools: null, modelListed: null, contextTokens: null,
         parameterCount: null, configuredContextTokens: null, trainedContextTokens: null, contextSource: 'unknown' } });
     const ownerOptions = { store: recordStore, fence: new ManagementResourceFence(recordStore.list()),
       assertWriter() {}, select: () => target,
       readinessOriginCurrent: (origin: LocalModelReadinessOrigin) =>
         captureOpenCodeReadinessOrigin(origin, management, providerId, () => true).isCurrent(),
-      prepare: () => ({ timeoutMs: 1000,
+      prepare: (_input: Parameters<ModelProbePreparation>[0], isCurrent: () => boolean) => ({ timeoutMs: 1000,
         run: async () => {
           try {
           nativeCalls++;
@@ -1087,6 +1226,9 @@ test('Team probe read rejects completed evidence after physical config-directory
             await materializer.prepareIssue(actual, issuer, nativeRequest, password);
             accepted = AcceptedOpenCodeV2FileKey.accept(selected, materializer.issue(actual, issuer), issuer, () => true,
               { policy, password, request: nativeRequest });
+            if (mode !== 'foreign') completedAccount = await preparedAccount.withFileKey(management, accepted, () => {
+              if (!isCurrent()) throw new ManagementCommandError('held');
+            });
           }
           return new Promise<boolean>(resolve => { complete = resolve; nativeReady.resolve(); });
           } catch (error) { nativeReady.reject(error); throw error; }
@@ -1099,13 +1241,20 @@ test('Team probe read rejects completed evidence after physical config-directory
         close: async () => { closed = true; return mode !== 'unclean'; },
       }) };
     const original = new ModelProbeOwner(ownerOptions);
+    const manager = {
+      probes: original, readinessTarget: () => target,
+      captureFingerprintIdentity: own.captureFingerprintIdentity,
+      prepareProfileTarget: async (selected: ProviderManagementProfile, assertOperation: () => void) => {
+        assertOperation(); preparedTarget.assertMatches(selected); return preparedTarget;
+      },
+    };
     try {
       const admittedAt = Date.now(), cutoff = admittedAt + 1000;
-      const scope = initialProfile ? initialRuntimeModelProbeScope(initialProfile.runtime!.initialModelAdmissions![0]!, member, cutoff)
+      const scope = initialProfile ? initialRuntimeModelProbeScope(initialProfile.runtime!.initialModelAdmissions![0]!, member, cutoff, preparedTarget)
         : { schemaVersion: 1 as const, kind: mode === 'local' ? 'team' as const : 'native' as const,
         teamBindingDigest: runtimeDigest(own.team.definition.binding), actionDigest: runtimeDigest(request.commandId),
         selectionDigest: runtimeDigest({ providerId, modelId }), sourceRevision: 'TEST-source', rosterRevision: 'TEST-roster',
-        mechanismDigest: modelReadinessMechanismDigest(management), workspace: management.cwd, cutoff,
+        mechanismDigest: preparedTarget.mechanismDigest, workspace: management.cwd, cutoff,
         destinationKeys: [runtimeDigest({ launchId: 'TEST-file-run', memberId: member.memberId })] };
       const reference = (path: string): ReadinessSourceReference => {
         const directories: unknown[] = []; let directory = parsePath(path).root;
@@ -1136,7 +1285,7 @@ test('Team probe read rejects completed evidence after physical config-directory
         workspaces: [own.root], targets: [{ workspace: own.root, providerId }], anchorCommandId: request.commandId,
         admittedAt, original: { present: false } }) : undefined;
       assert.equal(captureOpenCodeProbeAccount(management, request, () => true, undefined,
-        preparation?.origin), undefined, 'initial scope cannot claim a future effective manual key');
+        preparation?.origin, undefined, preparedAccount), undefined, 'initial scope cannot claim a future effective manual key');
       if (mode === 'settings') original.start(request);
       else if (mode === 'initial') original.startNativeReadiness(request, () => true, scope);
       else original.startPrepared(request, () => true, preparation, scope);
@@ -1169,15 +1318,17 @@ test('Team probe read rejects completed evidence after physical config-directory
           () => ({ target, originCurrent: true }));
         assert.equal(historical.preparationDigest, managementDigest({ scope: saved.readinessScope, anchor: null, origin: null }),
           'omitting the new witness preserves the historical reference bytes');
-        assert.throws(() => captureOpenCodeProbeAccount(management, request, () => true, saved), { code: 'held' });
+        await assert.rejects(() => capturePreparedModelReference({ management: manager, profile: member,
+          commandId: request.commandId, context: request.context, kind: 'native', isCurrent: () => true }), { code: 'held' });
       } else {
         assert.ok(saved.nativeFileKeyWitness); assert.equal(witnessReads, 1);
-        const manager = { probes: original, readinessTarget: () => target };
         const capture = () => capturePreparedModelReference({ management: manager, profile: member,
           commandId: request.commandId, context: request.context, ...(mode === 'native' ? { kind: 'native' as const } : {}),
           isCurrent: () => true });
         const prepared = await capture(), selected = prepared.reference;
-        const account = captureOpenCodeProbeAccount(management, request, () => true, saved, undefined, prepared.fileKey); assert.ok(account);
+        const source = PreparedModelReadinessSource.read(manager, member, saved);
+        const account = captureOpenCodeProbeAccount(management, request, () => true, saved,
+          undefined, prepared.fileKey, source.account); assert.ok(account);
         assert.equal(account.nativeCredentialScopeDigest, accepted?.scopeDigest);
         assert.equal(selected.preparationDigest, managementDigest({ scope: saved.readinessScope,
           anchor: saved.localModelReadinessPreparation ?? null, origin: saved.localModelReadinessOrigin ?? null,
@@ -1310,7 +1461,7 @@ test('Team probe read rejects completed evidence after physical config-directory
 for (const provider of ['codex', 'opencode'] as const)
   for (const destination of ['lead', 'new-member'] as const)
     test(`saved Launch draft ${provider}/${destination} selects only its explicit private recipe and retains original cancellation after template change`, async (t) => {
-      const f = fixture(t);
+      const f = await fixture(t);
       const base = f.profile.runtime!.providerTemplates![0]!;
       const common = {
         teamId: base.teamId,
@@ -1353,7 +1504,8 @@ for (const provider of ['codex', 'opencode'] as const)
             }),
       });
       f.profile.runtime!.providerTemplates!.push(recipe);
-      const original = f.selection();
+      await f.prepareTemplates();
+      const original = (await f.selection());
       const payload: TeamModelProbeSelection = {
         launchId: original.launchId,
         rosterRevision: original.rosterRevision,
@@ -1367,27 +1519,16 @@ for (const provider of ['codex', 'opencode'] as const)
         },
       };
       const before = files(f.root);
-      const captured = f.runtime.captureLaunchModelProbe('TEST-imported-team', payload, 'start');
+      const captured = await f.runtime.captureLaunchModelProbe('TEST-imported-team', payload, 'start');
       assert.equal(captured.profile?.provider, provider);
       assert.equal(captured.profile?.accountBinding, `TEST-private-${provider}`);
       assert.equal(captured.model, 'TEST-private-default-model');
       assert.equal(captured.isCurrent(), true);
       assert.deepEqual(files(f.root), before);
-      const profiles = new Map<string, ProviderManagementProfile>();
       const store = new FileManagementCommandStore(f.root);
       let runs = 0,
         finish!: (ok: boolean) => void;
-      const probes = new ModelProbeOwner({
-        store,
-        fence: new ManagementResourceFence(store.list()),
-        assertWriter: () => {},
-        select: (profileId, configRevision) => ({
-          profileId,
-          configRevision,
-          selectionDigest: runtimeDigest(profiles.get(profileId)),
-          resourceId: runtimeDigest(provider),
-        }),
-        prepare: () => ({
+      const prepare: ModelProbePreparation = () => ({
           timeoutMs: 1000,
           run: () => {
             runs++;
@@ -1396,16 +1537,17 @@ for (const provider of ['codex', 'opencode'] as const)
             });
           },
           close: async () => true,
-        }),
+        });
+      const probes = new ModelProbeOwner({
+        store,
+        fence: new ManagementResourceFence(store.list()),
+        assertWriter: () => {},
+        select: (profileId, configRevision) => f.targets.forSelection(profileId, configRevision).target,
+        prepare,
       });
       const request = {
         runtime: f.runtime,
-        management: {
-          probes,
-          admitTeamProbeProfile: (profile: ProviderManagementProfile) => {
-            profiles.set(profile.profileId, profile);
-          },
-        },
+        management: controlledProbeManagement(f, probes, runtimeDigest(provider), () => prepare),
         teamId: 'TEST-imported-team',
         commandId: 'TEST-original-draft-check',
         payload,
@@ -1416,7 +1558,7 @@ for (const provider of ['codex', 'opencode'] as const)
       finish(true);
       await new Promise<void>((done) => setImmediate(done));
       await assert.rejects(() => executeTeamModelProbe({ ...request, action: 'read' }), {
-        code: 'conflict',
+        code: 'hold', reason: 'runtime-template-original',
       });
       assert.equal((await executeTeamModelProbe({ ...request, action: 'cancel' }))?.ok, false);
       assert.equal(
@@ -1428,14 +1570,14 @@ for (const provider of ['codex', 'opencode'] as const)
       await probes.close();
     });
 
-test('saved workspace projection distinguishes canonical inheritance from an explicit member cwd', (t) => {
-  const f = fixture(t);
+test('saved workspace projection distinguishes canonical inheritance from an explicit member cwd', async (t) => {
+  const f = await fixture(t);
   assert.equal(
-    f.view().members.find((member) => member.memberId === 'team-lead')!.selected.workspaceInherited,
+    (await f.view()).members.find((member) => member.memberId === 'team-lead')!.selected.workspaceInherited,
     true
   );
   assert.equal(
-    f.view().members.find((member) => member.memberId === 'alice')!.selected.workspaceInherited,
+    (await f.view()).members.find((member) => member.memberId === 'alice')!.selected.workspaceInherited,
     true
   );
   const roster = f.team.connection.readRoster();
@@ -1445,14 +1587,14 @@ test('saved workspace projection distinguishes canonical inheritance from an exp
     members: [{ name: 'alice', providerId: 'anthropic', cwd: f.root }],
   });
   assert.equal(
-    f.view().members.find((member) => member.memberId === 'alice')!.selected.workspaceInherited,
+    (await f.view()).members.find((member) => member.memberId === 'alice')!.selected.workspaceInherited,
     false
   );
 });
 
 for (const provider of ['codex', 'opencode'] as const)
-  test(`${provider} model preflight preserves private default native options and binds explicit effort without rewriting the source`, (t) => {
-    const f = fixture(t);
+  test(`${provider} model preflight preserves private default native options and binds explicit effort without rewriting the source`, async (t) => {
+    const f = await fixture(t);
     selectProvider(f, provider);
     const template = f.profile.runtime!.providerTemplates![0]!;
     if (template.provider === 'codex') {
@@ -1462,16 +1604,17 @@ for (const provider of ['codex', 'opencode'] as const)
       template.nativeOptions.variant = 'high';
       template.nativeOptions.toolApprovalMode = 'manual';
     }
+    await f.prepareTemplates();
     const before = structuredClone(template);
-    const selected = f.selection();
-    const original = f.runtime.captureLaunchModelProbe('TEST-imported-team', selected, 'start');
+    const selected = (await f.selection());
+    const original = await f.runtime.captureLaunchModelProbe('TEST-imported-team', selected, 'start');
     assert.equal(original.profile?.provider, provider);
     if (original.profile?.provider === 'codex') {
       assert.equal(original.profile.reasoningEffort, 'minimal');
       assert.equal(original.profile.fastMode, true);
     }
     if (original.profile?.provider === 'opencode') assert.equal(original.profile.variant, 'high');
-    const changed = f.runtime.captureLaunchModelProbe(
+    const changed = await f.runtime.captureLaunchModelProbe(
       'TEST-imported-team',
       { ...selected, effort: provider === 'codex' ? 'ultra' : 'low' },
       'start'
@@ -1492,8 +1635,8 @@ for (const provider of ['codex', 'opencode'] as const)
 
 for (const provider of ['claude', 'codex', 'opencode'] as const)
   for (const defaultEffort of ['low', undefined] as const)
-    test(`${provider} explicit UI Default ${String(defaultEffort)} resets only model/effort from the same private recipe while absent choices retain captured values`, (t) => {
-      const f = fixture(t);
+    test(`${provider} explicit UI Default ${String(defaultEffort)} resets only model/effort from the same private recipe while absent choices retain captured values`, async (t) => {
+      const f = await fixture(t);
       selectProvider(f, provider);
       const template = f.profile.runtime!.providerTemplates![0]!;
       if (template.provider === 'claude')
@@ -1525,8 +1668,9 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
           .filter((member) => member.role === 'member')
           .map((member) => ({ name: member.name })),
       });
-      const selected = f.selection();
-      const retained = f.runtime.captureLaunchModelProbe('TEST-imported-team', selected, 'start');
+      await f.prepareTemplates();
+      const selected = (await f.selection());
+      const retained = await f.runtime.captureLaunchModelProbe('TEST-imported-team', selected, 'start');
       assert.equal(retained.model, 'TEST-saved-app-model');
       assert.equal(retained.effort, 'high');
       const { effort: _savedEffort, ...withoutEffort } = selected;
@@ -1539,7 +1683,7 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
           workspace: f.root,
         },
       };
-      const fresh = f.runtime.captureLaunchModelProbe(
+      const fresh = await f.runtime.captureLaunchModelProbe(
         'TEST-imported-team',
         explicitDefault,
         'start'
@@ -1554,7 +1698,7 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
       assert.throws(
         () =>
           resolveTeamModelProbeRecipe({
-            runtime: f.profile.runtime,
+            runtime: f.profile.runtime, templates: f.captureTemplates(),
             team: f.team,
             input: explicitDefault,
             saved,
@@ -1564,8 +1708,8 @@ for (const provider of ['claude', 'codex', 'opencode'] as const)
       assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
     });
 
-test('V1 saved Default rebases only its proven limit overlay and resets the native provider/model pair', (t) => {
-  const f = fixture(t);
+test('V1 saved Default rebases only its proven limit overlay and resets the native provider/model pair', async (t) => {
+  const f = await fixture(t);
   selectProvider(f, 'opencode');
   const template = f.profile.runtime!.providerTemplates![0]!;
   assert(template.provider === 'opencode');
@@ -1585,15 +1729,16 @@ test('V1 saved Default rebases only its proven limit overlay and resets the nati
       model: 'TEST-other/chosen', syncModelsWithLead: false, limitContext: true },
     members: roster.members.filter(row => row.role === 'member').map(row => ({ name: row.name })),
   });
-  const input = f.selection();
-  const original = f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
+  await f.prepareTemplates();
+  const input = (await f.selection());
+  const original = await f.runtime.captureLaunchModelProbe('TEST-imported-team', input, 'start');
   assert.ok(original.profile);
   assert.equal(original.model, 'chosen');
   assert.equal(original.providerId, 'TEST-other');
   const originalConfig = JSON.parse(original.profile!.environment.OPENCODE_CONFIG_CONTENT!);
   assert.deepEqual(originalConfig.provider['TEST-other'].models.chosen.limit, { context: 64000, output: 2000 });
   const { effort: _effort, ...withoutEffort } = input;
-  const fresh = f.runtime.captureLaunchModelProbe('TEST-imported-team', {
+  const fresh = await f.runtime.captureLaunchModelProbe('TEST-imported-team', {
     ...withoutEffort, model: '__provider_default__',
     draft: { providerId: 'opencode', target: { kind: 'lead' }, workspace: f.root },
   }, 'start');
@@ -1612,8 +1757,8 @@ test('V1 saved Default rebases only its proven limit overlay and resets the nati
   assert.equal(fresh.isCurrent(), false, 'only the derived selected limits are normalized');
 });
 
-test('V2 draft Default preserves the native session model and rejects drifted private defaults', (t) => {
-  const f = fixture(t);
+test('V2 draft Default preserves the native session model and rejects drifted private defaults', async (t) => {
+  const f = await fixture(t);
   const base = f.profile.runtime!.providerTemplates![0]!;
   const template = runtimeMemberProfileSchema.parse({
     provider: 'opencode',
@@ -1638,18 +1783,19 @@ test('V2 draft Default preserves the native session model and rejects drifted pr
     nativeOptions: { providerId: 'TEST-native-provider', agent: 'build', variant: 'TEST-variant' },
   });
   f.profile.runtime!.providerTemplates!.push(template);
+  await f.prepareTemplates();
   const saved = runtimeMemberProfileSchema.parse({
     ...template, nativeSessionId: 'ses_TESTbound',
   });
   if (saved.provider !== 'opencode') throw Error('TEST_expected_saved_opencode_profile');
-  const { effort: _effort, context: _context, ...selection } = f.selection();
+  const { effort: _effort, context: _context, ...selection } = (await f.selection());
   const input: TeamModelProbeSelection = {
     ...selection,
     model: '__provider_default__',
     draft: { providerId: 'opencode', target: { kind: 'lead' }, workspace: f.root },
   };
   const recipe = () => resolveTeamModelProbeRecipe({
-    runtime: f.profile.runtime, team: f.team, input, saved,
+    runtime: f.profile.runtime, templates: f.captureTemplates(), team: f.team, input, saved,
   });
   assert.equal(recipe().model, saved.model);
   const selected = applyTeamModelProbeSelection(recipe(), input);
@@ -1657,7 +1803,8 @@ test('V2 draft Default preserves the native session model and rejects drifted pr
   if (selected.provider !== 'opencode') throw Error('TEST_expected_opencode_profile');
   assert.equal(selected.nativeSessionId, 'ses_TESTbound');
   assert.equal(selected.nativeOptions.variant, 'TEST-variant');
-  assert.throws(() => teamModelProbeProfile(selected), { reason: 'probe-v2-unsupported' });
+  await assert.rejects(() => teamModelProbeProfile(selected, f.captureFingerprintIdentity(), () => {}),
+    { reason: 'probe-v2-unsupported' });
   assert.throws(() => applyTeamModelProbeSelection(recipe(), {
     ...input, model: saved.model,
   }), { reason: 'launch-option-unsupported' });
@@ -1678,10 +1825,12 @@ test('V2 draft Default preserves the native session model and rejects drifted pr
   }), { reason: 'launch-option-unsupported' });
 
   template.model = 'TEST-drifted-native-model';
+  await f.prepareTemplates();
   assert.throws(recipe, { reason: 'probe-default-recipe' });
   template.model = saved.model;
   if (template.provider !== 'opencode') throw Error('TEST_expected_opencode_template');
   template.nativeOptions.variant = 'TEST-drifted-variant';
+  await f.prepareTemplates();
   assert.throws(recipe, { reason: 'probe-default-recipe' });
 
   // The new embedded path binds the native delivery graph as part of the
@@ -1696,16 +1845,18 @@ test('V2 draft Default preserves the native session model and rejects drifted pr
   const embeddedTemplate = runtimeMemberProfileSchema.parse({ ...embeddedSaved,
     nativeSessionId: undefined });
   f.profile.runtime!.providerTemplates = [embeddedTemplate];
+  await f.prepareTemplates();
   const embeddedRecipe = () => resolveTeamModelProbeRecipe({
-    runtime: f.profile.runtime, team: f.team, input, saved: embeddedSaved,
+    runtime: f.profile.runtime, templates: f.captureTemplates(), team: f.team, input, saved: embeddedSaved,
   });
   assert.equal(embeddedRecipe().model, saved.model);
-  assert.equal(teamModelProbeProfile(embeddedRecipe()).provider, 'opencode');
+  assert.equal((await teamModelProbeProfile(embeddedRecipe(), f.captureFingerprintIdentity(), () => {})).provider, 'opencode');
   if (embeddedTemplate.provider !== 'opencode' || !embeddedTemplate.embedded)
     throw Error('TEST_expected_embedded_template');
   embeddedTemplate.model = 'TEST-new-private-default';
   embeddedTemplate.nativeOptions.variant = 'low';
   embeddedTemplate.embedded.providerConfiguration = { models: { 'TEST-new-private-default': {} } };
+  await f.prepareTemplates();
   const freshDefault = applyTeamModelProbeSelection(embeddedRecipe(), input);
   assert.equal(freshDefault.model, 'TEST-new-private-default');
   if (freshDefault.provider !== 'opencode') throw Error('TEST_expected_opencode_default');
@@ -1714,6 +1865,7 @@ test('V2 draft Default preserves the native session model and rejects drifted pr
     embeddedTemplate.embedded.providerConfiguration);
   assert.equal(embeddedSaved.model, 'TEST-bound-native-model', 'saved native history is unchanged');
   embeddedTemplate.embedded.manifestSha256 = 'c'.repeat(64);
+  await f.prepareTemplates();
   assert.throws(embeddedRecipe, { reason: 'probe-default-recipe' });
   assert.deepEqual(f.owner.runtimeCaptures('TEST-human'), []);
 });
@@ -1728,7 +1880,7 @@ function testPolicyPlugin(root: string) {
 async function assertRetainedProductRosterTransfer(t: TestContext) {
   const providerId = 'test-local', modelId = 'TEST-model';
   let allocations = 0;
-  const own = fixture(t, false, profile => {
+  const own = await fixture(t, false, profile => {
     const definition = profile.teams[0]!, root = profile.owner.storageRoot;
     const alice = definition.members.find(row => row.memberId === 'alice')!;
     alice.settings = { providerId: 'opencode', model: modelId };
@@ -1750,7 +1902,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
       models: { [modelId]: { name: modelId } },
     } } }), { mode: 0o600 });
   }, () => { allocations++; });
-  const initial = own.runtime.executeLaunch(own.team.definition.binding.teamId, 'configuration.read',
+  const initial = await own.runtime.executeLaunch(own.team.definition.binding.teamId, 'configuration.read',
     'TEST-retained-configuration', {}) as unknown as { launch: { launchId: string; rosterRevision: string } };
   const originalRoster = own.team.connection.readRoster();
   const payload: TeamModelProbeSelection = {
@@ -1761,7 +1913,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
   assert.notEqual(payload.rosterRevision, originalRoster.revision,
     'technical Launch and product-roster revisions are separate identities');
   assert.equal(payload.launchId.startsWith('saved-model-'), false);
-  const captured = own.runtime.captureLaunchModelProbe(own.team.definition.binding.teamId, payload, 'read');
+  const captured = await own.runtime.captureLaunchModelProbe(own.team.definition.binding.teamId, payload, 'read');
   assert.ok('productRosterRevision' in captured);
   assert.equal(captured.productRosterRevision, originalRoster.revision,
     'the exact prospective destination binds the original product revision');
@@ -1797,24 +1949,22 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
       providers: [{ providerId, baseUrl: 'http://127.0.0.1:9/v1', preset: 'custom', hasConfiguredApiKey: true }],
     }, global: { notConsulted: 'project-precedence' } }], approval: { notConsulted: 'no-private-target' },
   };
-  const profiles = new Map<string, ProviderManagementProfile>();
-  const target = (selected: ProviderManagementProfile) => ({
-    profileId: selected.profileId, configRevision: selected.configRevision,
-    selectionDigest: runtimeDigest(selected), resourceId: runtimeDigest(selected.accountBinding),
-  });
+  const target = (selected: ProviderManagementProfile) => own.targets.current(selected).target;
   let runs = 0, closes = 0, complete!: (ok: boolean) => void;
   const probes = new ModelProbeOwner({
     store: records, fence: new ManagementResourceFence(records.list()), assertWriter() {},
-    select: (id, revision) => {
-      const selected = profiles.get(id); assert.ok(selected); assert.equal(selected.configRevision, revision);
-      return target(selected);
-    },
+    select: (id, revision) => own.targets.forSelection(id, revision).target,
     readinessOriginCurrent: selected =>
       captureOpenCodeReadinessOrigin(selected, profile, providerId, () => true).isCurrent(),
-    prepare: (input, current, purpose, selectedOrigin) => {
+    prepare: () => assert.fail('TEST original prepared account is required before the native adapter'),
+  });
+  const management = controlledProbeManagement(own, probes, runtimeDigest(profile.accountBinding),
+    (_selected, _source, preparedAccount) => (input, current, purpose, selectedOrigin) => {
       assert.equal(purpose, 'native-local-readiness-v1');
       assert.deepEqual(selectedOrigin, origin);
-      const account = captureOpenCodeProbeAccount(profile, input, current, undefined, selectedOrigin);
+      assert.ok(preparedAccount);
+      const account = captureOpenCodeProbeAccount(profile, input, current, undefined,
+        selectedOrigin, undefined, preparedAccount);
       assert.ok(account);
       return { timeoutMs: 1000,
         run: () => { runs++; return new Promise<boolean>(resolve => { complete = resolve; }); },
@@ -1827,10 +1977,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
             trainedContextTokens: null, contextSource: 'unknown' },
         }),
       };
-    },
-  });
-  const management = { probes, readinessTarget: target,
-    admitTeamProbeProfile: (selected: ProviderManagementProfile) => { profiles.set(selected.profileId, selected); } };
+    });
   const request = { runtime: own.runtime, management, teamId: own.team.definition.binding.teamId,
     commandId, payload, readiness: { preparation: { origin, remainingMs: 1000 },
       owner: own.profile.owner, handleId, scope } };
@@ -1857,9 +2004,10 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
   };
   own.team.connection.replaceRoster({ commandId: transfer.roster.commandId, ...transfer.roster.expected });
   const published = own.team.connection.readRoster();
+  const templates = own.captureTemplates();
   const source = captureRuntimeSource(own.profile, own.team, 'TEST-retained-capture', transfer.roster.commandId,
-    published, { deferMcp: true });
-  const compiled = compileRuntimeCapture(own.profile, own.team, source, 'model-preflight');
+    published, { deferMcp: true, ...(templates ? { templates } : {}) });
+  const compiled = compileRuntimeCapture(own.profile, own.team, source, 'model-preflight', undefined, own.captureTemplates());
   const options = { management, team: own.team, source, profiles: compiled.profiles,
     principalId: own.profile.principalId, hostIncarnation: 'TEST-retained-host', transfer,
     admittedAt: Date.now(), isCurrent: () => true };
@@ -1932,10 +2080,11 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
       authorized: (action, callback) => own.owner.withLaunchAuthority('TEST-human', action, callback),
       runtime: { read: () => ({ attached: false, nativeReady: false }),
         open: async () => { businessOpens++; throw Error('TEST no business allocation during readiness inspection'); } } });
-    let active = true, targetReads = 0, changed = false;
+    let active = true, targetReads = 0, changed = false, preparing = true;
     let diagnosticNow = 0, performanceReads = 0, authorityCalls = 0, authorityCost = 11;
     let failDiagnosticClock = false, diagnosticReadsAfterUnsubscribe = 0;
     const manager = { ...management, readinessTarget: (selected: ProviderManagementProfile) => {
+      if (preparing) return target(selected);
       targetReads++;
       if (change === 'unchanged') diagnosticNow += 23;
       if (!changed) {
@@ -1951,7 +2100,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
     if (change === 'unchanged') diagnostic.subscribe(observe);
     const inspection = { management: manager, launch, entry, hostIncarnation: 'TEST-retained-host',
       assertCurrent() {
-        if (change === 'unchanged') { diagnosticNow += authorityCost; authorityCalls++; }
+        if (!preparing && change === 'unchanged') { diagnosticNow += authorityCost; authorityCalls++; }
         if (!active) throw Error('TEST original member owner revoked');
       } };
     const read = (): ReturnType<TeamLaunchOwner['readModelReadiness']> => launch.readModelReadiness({ binding, configRevision: member.configRevision,
@@ -1959,9 +2108,11 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
     const originalRead = launch.readModelReadiness;
     const measuredRead = change === 'unchanged' ? t.mock.method(launch, 'readModelReadiness',
       (selected: Parameters<TeamLaunchOwner['readModelReadiness']>[0]) => {
-        diagnosticNow += 7; return originalRead.call(launch, selected);
+        if (!preparing) diagnosticNow += 7; return originalRead.call(launch, selected);
       }) : undefined;
+    const originalClock = performance.now.bind(performance);
     const measuredClock = change === 'unchanged' ? t.mock.method(performance, 'now', () => {
+      if (preparing) return originalClock();
       performanceReads++;
       if (failDiagnosticClock) { failDiagnosticClock = false; throw Error('TEST observational clock failure'); }
       return diagnosticNow;
@@ -1970,6 +2121,9 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
       attachMemberModelReadiness({ launch, entry, reference: selectedReference,
         commandId: 'TEST-private-consume-' + change, actorDigest: runtimeDigest('TEST-original-actor'),
         inputDigest: runtimeDigest(payload), cutoff: original.expiresAt });
+      // Resolve the actual original source before measuring the unchanged synchronous allocation bracket.
+      await prepareMemberModelReadiness({ management: manager, launch, entry, isCurrent: () => active });
+      preparing = false;
       const pending = read();
       assert.equal(pending.consumer.disposition, 'pending');
       assert.deepEqual(pending.reference, selectedReference);
