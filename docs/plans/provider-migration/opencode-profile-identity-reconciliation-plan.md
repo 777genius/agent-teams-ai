@@ -2554,3 +2554,122 @@ Promote the existing src/features/agent-backend/main/composition/DesktopBackendC
 
 This promotes one already-counted path; unique count does not grow. Combined with the separate Runtime preparation type addition, the original 268 unique /234 planned edits become 269 unique /236 planned edits: production edits165, tests62, document edits8, workflow edits1, dependencies24, preservation9. These are additive current counts; all frozen original component literals and eighteen source matrices remain unchanged. No source hunk or execution result is claimed here.
 <!-- END EXACT C-IMPL-02 -->
+
+## Finite follow-up implementation amendments R2
+
+The following source-reviewed literal amendments precede their implementation. The exact accounting correction in C-FOLLOWUP-01 overrides the candidate scope sentence in C-FOLLOWUP-02. Historical literals and matrices remain unchanged.
+
+<!-- BEGIN EXACT C-FOLLOWUP-01 sha256=7e59e529524b6ff0d8b22659a4e7898e6a197b949f6f41d756bfce5b2f56e3a1 -->
+# Finite follow-up implementation amendment R2
+
+This is a new reviewable additive amendment before implementation. The current local parent is e76294ed17d11fe3b9f2fdf306fbd74b0da77a9b, published as bc5a279661b5a14cdef499c29393853eb504a615. Root is the sole repository applier, runner and publisher. The original 18 source matrices and 17 design/qualification literal embeddings remain unchanged. No result below qualifies an unapplied candidate.
+
+## Existing native observation helper: cohesive cap repair
+
+Root's ordinary formatting of the already approved CI compatibility correction exposed tools/owned-process-broker/nativeEmulatedSourceReadiness.ts at 960 physical LF. Move its complete final readEmulatedCodexReadinessObservation function, including its TEST-only completed-exit observation comment, byte-for-byte into the EXISTING tools/owned-process-broker/nativeEmulatedSourceCold.ts. The destination already owns the finite cold source lifecycle scenario. Add only its actual lstatSync/readFileSync imports there, remove the now-unused lstatSync from Readiness, and re-export the function from Readiness so all scenario call sites preserve their current API. The function body, unknown fallback, complete field checks, evidence interpretation and bounds are unchanged. Both files already participate in the source fixture fingerprint. There is no new module or observer owner and no dependency cycle: Cold imports the scenario Job only as a type.
+
+The existing runtime-team-host.test.ts actual-source VM regression reads this function from a URL and executes that real export. Change ONLY that reader URL to nativeEmulatedSourceCold.ts. The separate poll-budget source reader remains pointed at Readiness. Preserve every positive/negative assertion and source execution, without copying the function into the test. Apply normal formatting and the unchanged 800-physical-LF/139-frozen-exception source guard. No whitespace compression, new exception or formatter rollback is permitted. A remaining over-cap result remains a failure.
+
+The separate readEmulatedSourceActionProbe legacy unkeyed selectionDigest expectation remains a known unqualified mismatch with the current PreparedTeamModelIdentity producer. This move does not relax or remove that assertion. Its eventual correction requires a separately concrete exact producer/consumer join and real positive/negative verification. The prospective OpenCode preflight failure likewise remains open; incoming Goal5316529 adds diagnostics but is not evidence of a repair.
+
+## Host-only source issuer placement
+
+Independent DAG inspection found that runtimeSourceGrantAuthority.ts is reachable from Main through the shared owned-process exports. Keep pure authority/family/selection/legacy/lineage calculations there. Move only the actual installed issuer, factory, private brand and genuine-capture assertion implementations into the EXISTING Host-only composition/readProfile.ts, which already owns the G2 strict raw-profile parser and under-lease physical installation. TeamHost and Host RuntimeSourceIndex use the actual runtime exports from readProfile. Type-only aliases/re-exports may remain where erased. Main must not gain the full Host parser or a RuntimeSourceIndex owner through this shared leaf.
+
+The factory still enforces the real writer lease, true physical-capture nominals and roles, full strict parsed raw-profile equality (including Codex transforms), copied original profile, currentness and sticky source loss. A structural DTO, arbitrary callback or type assertion cannot replace those proofs. The SDK-free shared profile reader and pure grant helper remain the Main boundary. This is an internal factoring within already counted C edit paths, not a new authority, capability, registry, header, wire field or fallback. The provider's r3 candidate supersedes only its unapplied r2 full-parser-import draft. Root composes the precise readProfile overlay with G2, then checks the real dependency graph, build/types and existing authority regressions.
+
+## Exact additional source accounting
+
+The TeamHost catalog factoring candidate adds the existing createHostTeamLifecycleComposition.ts to core C: the prior amended 269 unique /236 planned edit paths become 270/237. Frozen historical counts and matrices remain verbatim.
+
+The missing-witness candidate's statement that all three production files were already in core C is incorrect. Only prepareTeamModelReadiness.ts was listed there. openCodeProbeAccount.ts and PreparedModelReadinessSource.ts are two additional EXISTING production files, and opencode-retained-account.test.ts is one additional EXISTING test. This explicit source-verified override governs accounting; the actual original R1 candidate text is retained as evidence, not silently rewritten.
+
+For an exact combined implementation inventory, record the finite CI compatibility and follow-up paths separately from core C. Their deduplicated union includes the existing five fixture corrections, Host typing/import corrections, native helper regex and this cohesive helper move, the two cold fixture producer repairs, and the three missing-witness seams plus existing retained-account tests. Do not relabel historical matrices or pretend new source modules were created. Calculate the additive combined counts from actual path membership rather than assuming that a component mention is already an edit.
+
+## Integration and qualification
+
+Incoming Goal5316529 has ba6918 and578d0a0 parents; our branch already includes both plus independently reviewed parity corrections. Perform a normal three-way merge after preserving current owned edits. Resolve exact conflicts in the two equivalent readonly Runtime recipe association helpers and related tests without discarding either branch's accepted witness, cold readiness or actual-source controls. Keep the stronger real accepted-file setup and direct missing-target negative from Goal, the legacy-upgrade negative from root, and the relevant protected-template fixture preparation joins. Preserve root R5, Stop, Cross-Team, OAuth/import/order corrections and all published plans. External Goal worktrees remain read-only.
+
+First run canonical current-source Host build, complete Host test typing, scoped lint/format and real source cap. Then run existing saved-team-model-probe and opencode-retained-account cohorts and the finite actual bootstrap/cold fixture regressions. Execute Main OpenCode positive diagnostics and relevant Windows/source tests on the actual integrated output. Existing deadlines, compiler, native budgets and credential authority remain unchanged. Main full typecheck was killed137 and is inconclusive, not a semantic result; do not repeat unchanged resource-killed work without a concrete changed condition. CI proceeds ordinarily without manual reruns, cancellation or new native authorization. Report every remaining failure separately and continue independent implementation.
+
+<!-- END EXACT C-FOLLOWUP-01 -->
+
+<!-- BEGIN EXACT C-FOLLOWUP-02 sha256=fbb1b57c5894467e8906eb798157368add1a46f36ae189e20a20577478ced26f -->
+# Missing native file witness: bounded retained-account correction R1
+
+Status: new off-repository source/test candidate, requiring independent review and normal publication of this amendment before repository application. No compiler, test, formatter, native call or execution result is claimed here. Code baseline is 50ac6378eac8c82f3ef98b6879e9cd6b62642e7f; the four current source files matched that baseline when captured.
+
+## Actual defect and unchanged historical branch
+
+Root's fresh saved-team-model-probe run executed 37 tests: 36 passed and one existing missing-native-file-witness assertion failed because capturePreparedModelReference resolved. The separate four Main files passed 52 tests. Source evidence is REVIEW-R1.md in the adjacent missing-native-file-witness-r1 checkpoint (SHA256 183b1e001018ab8880adf6da0d96878158ccea7460cce9e8f34cb78b0bb85ea8). The failure is an operational admission hole, not a reason to relax that assertion.
+
+The actual protected completed probe may have selectionFingerprintKdf but no readiness evidence, no readinessScope.accountDigest and no nativeFileKeyWitness. Those omissions currently make prepareRetainedOpenCodeProbeAccount return no account before inspecting the actual selected configuration. Both prepared-reference readers also skip source/account inspection using the same optional receipt fields. An actual selectedFile therefore bypasses the existing missing-witness refusal. An actual unmarked historical metadata-only row remains its separate zero-preparation branch.
+
+## Exact finite edits
+
+1. packages/legacy-agent-host/src/composition/openCodeProbeAccount.ts: restrict the no-account early return to actual unmarked historical originals. A protected original always consumes the existing real prepared target and captures/prepares its actual source. If that real account remains deferred, enter the existing synchronous account inspection bracket with that same original and prepared value, reaching the existing selected-file/witness validator; then refuse any still-incomplete result. This extra inspection is only on the incomplete branch. Existing accepted-file and ordinary no-file preparation algorithms, KDF descriptors, provenance/retirement and full-original checks stay unchanged.
+2. packages/legacy-agent-host/src/composition/PreparedModelReadinessSource.ts: refuse issuing/caching a protected source if its retained-account preparation returned no account. Keep metadataOnly/captureMetadata exact for actual unmarked historical rows.
+3. packages/legacy-agent-host/src/composition/prepareTeamModelReadiness.ts: both ordinary prepared-reference inspection and historical native-Restart inspection use an actually prepared account whenever present, even when no account fields were persisted. Preserve the existing withAccountRead bracket, timing observation placement, currentness/provenance and monotonic retirement rules. The actual ModelProbeOwner reference projection still hashes only the same saved fields, so this private source guard adds no receipt field and changes no historical metadata/reference bytes.
+4. packages/legacy-agent-host/tests/opencode-retained-account.test.ts: add controls in this existing cohort for the exact unmarked metadata branch with zero KDF/header writes; a real protected no-file positive with omitted evidence, then actual auth-source or full-original loss; and a real deferred selected-file original missing both optional account evidence and witness. Retain every old test body. The existing saved-team-model-probe missing-witness negative is unchanged and remains the real higher-level regression oracle.
+
+There is no new module, nominal class, owner, schema, native operation, deadline, timeout, field algorithm or fallback. The three production files are already inside the published C component scope; this finite correction is separately reviewed before applying it. The fourth path is an existing retained-account test, not a new native fixture.
+
+## Required root qualification
+
+First inspect the exact candidate and patch against the actual integrated originals; preserve concurrent Goal/b02/578 and S1/G3 changes by exact hunks. Publish this finite amendment before applying production. Root then performs the canonical changed-source Host build and the existing saved-team-model-probe and opencode-retained-account cohorts. Preserve the accepted native/local/initial file-witness positives, historical metadata bytes, no-file positives and actual Restart retirement controls. New assertions must reach real prepared targets/accounts rather than fail during setup. A stale dist, import error or resource-killed build is not a behavioral result. Normal scoped formatting/lint/source-size and existing hooks remain required; no native rerun is requested.
+
+<!-- END EXACT C-FOLLOWUP-02 -->
+
+<!-- BEGIN EXACT C-FOLLOWUP-03 sha256=0d492b1147c0ab3e276bbe5fca2edc06669f17d76f327f454095499948ff484c -->
+# Finite 578 cold-fixture producer repair — R1
+
+Status: source-reviewed candidate before repository implementation. Root must append and publish this finite amendment before applying the two test hunks. The candidate is based on actual current canonically formatted test bytes after the import/type fixes; exact base/candidate hashes are in MANIFEST-R1.json. It does not replace the immutable 50ac S1 candidate baseline.
+
+## Actual failures and exact correction
+
+The current Host affected-cohort receipt at root-20261129-restored/finite-ci-compatibility-qualification-r1/host-affected.log reports five failures: two lifecycle checks and three calls to legacyAbsentKeyRuntimeFixture. These fail at fixture setup before the cold behaviors under test. The executed receipt is evidence for the failure location, not a passing result for this new candidate.
+
+For runtime-team-bootstrap-profile.test.ts, the public team.lifecycle.read route delegates to HostProjectTeamLifecycle.read. Its exact projection contains kind, revision, deletedAt and cleanupPending; only the internal TeamLifecycleTransitions.view includes deleted:boolean. The fixture currently reads nonexistent before.deleted. Assert actual public deletedAt is null for active and a nonempty string for trashed. Preserve cleanupPending=false, the entire cold response equality, same retained Runtime binding, owner members/grants, unchanged raw selected profile, omitted launchPolicy and zero provider calls. No public field or production behavior changes.
+
+For runtime-team-host.test.ts, legacyAbsentKeyRuntimeFixture already runs the actual ModelProbeOwner against FileManagementCommandStore, waits for its completed/released markerless original, and obtains the actual canonical captureReadinessReference. It also captures the real live TeamLaunchOwner and TeamOwner. The missing step is a real attachModelReadiness call: the helper reads readiness.consumers even though no readiness attachment was ever produced.
+
+Before freezing the original launch bytes, select the actual durable launch definition member and require its binding/baseConfigurationDigest/configurationDigest/configRevision. Enter the real owner.withLaunchAuthority control fence and call the same live launch.attachModelReadiness with that actual selected member, the actual accepted probe reference, existing original runtime.open command/payload, and actor digest from the real principal/revision. The nested callback consumes only the already-held control fence; no arbitrary authorization or fabricated successful readiness is supplied. The cutoff is the minimum of the actual original reference expiry and saved readinessScope cutoff; no budget is renewed. Keep the probe reference markerless and do not manufacture initialProfile or a new probe.
+
+Read back the resulting real launch record, require the exact single accepted group reference and actual consumer, then preserve all existing cold restart/seal retirement, original bytes restoration, absent Runtime record, zero pre-open allocations, exactly one historical probe, actual factory/account consumer checks and pending source/Stop refusals. No readiness object is directly fabricated, no current product guard is disabled, and no native invocation is added by this finite repair.
+
+## Scope and gates
+
+Only two already-existing test paths change. No production API, schema, method lane, source module, dependency, timeout, native budget or current ownership rule changes. The exact source repair joins are TeamLaunchOwner.attachModelReadiness and attachLaunchReadiness, HostProjectTeamLifecycle.read and the existing strict launch/probe codecs. The whole-C/S1 plan remains unchanged.
+
+Root reviews and publishes the amendment, applies precise hunks to its actual current test bytes, runs canonical formatting/lint and complete Host test typing, and runs the relevant existing cold fixture cases against current Host output under unchanged timeouts. Report observed results without substituting the previous 209-pass cohort or claiming this candidate has already passed. No local execution was performed by the coordination agent.
+
+<!-- END EXACT C-FOLLOWUP-03 -->
+
+<!-- BEGIN EXACT C-FOLLOWUP-04 sha256=57d6902a127b4155520c287348a1c2943ab7b04e1bf490e2736bcd6013d1158b -->
+# TeamHost saved-catalog bootstrap factoring — finite implementation amendment R1
+
+Status: off-repository candidate against the actual root G2 TeamHost candidate and the current existing lifecycle module. This is a cohesive source move to satisfy the unchanged 800-physical-LF gate. No repository edit, formatter, compiler, test, native process, hook or publication was run by this candidate. Root remains the sole applier and runner.
+
+## Exact scope and reason
+
+Root's canonical-format census found the G2 TeamHost candidate at 935 physical LF. Move the complete contiguous block from `const attachTeam` through `registry?.restore(); imports?.restorePublished();` into an exported `createHostTeamCatalogComposition` factory in the EXISTING `packages/legacy-agent-host/src/composition/createHostTeamLifecycleComposition.ts`. `packages/legacy-agent-host/src/composition/TeamHost.ts` remains the startup owner and invokes that factory at the same point after lifecycle and WorkSync construction, before Runtime construction. The destination is one additional existing production edit beyond the recorded C union; it was not present in the exact R2 path ledger. Add it through this finite amendment without rewriting the historical matrices. No production/test module, durable record, map, queue, identity owner or exception is added.
+
+## Preserved construction and authority
+
+The moved block keeps this exact order: attach the static profile Teams; create the stopped-import composition; create the existing attachment composition; construct the registry if the profile permits creation; restore that registry; restore published imports. It returns the same imports, registry and attachments. It does not clone definitions or move the single guarded Goal definition clone out of RuntimeTeamInitialization.
+
+The factory receives the same full copied profile, teams Map, lifecycle stores/retirement, currentness guard, lease writer guard, captured cross-Team source predicate, input preflight and review-default directory. These are the actual existing composition ports. The existing TeamOwnerStore creation, namespace checks, duplicate/case-insensitive name checks, retired-Team filtering, dynamic saved-definition comparison, owner/principal roster read, stored members/grants/settings projection and import context validation stay exact. The existing lifecycle factory still owns its one stores Map and cleanup/backup state. The new export receives that holder; it does not construct another one.
+
+Runtime remains a getter. Both roster-edit validation and conversation reads resolve the same live Runtime at invocation time; they do not capture the initially undefined value. The registry additional-catalog callback closes over the actual local imports created before registry construction. The lifecycle importer callback in TeamHost continues to resolve the returned imports. The bounded source trace shows that bootstrap restore invokes retirement/attachment callbacks, while the lifecycle importer is invoked by the existing backup resource reads after construction; this factoring does not invoke it during the factory call. The two restore calls use the already-initialized local imports directly. No additional readiness event or deferred bootstrap queue is introduced.
+
+All TeamHost text beginning with `// Saved configuration survives` through EOF is byte-identical to the input G2 candidate. Consequently Runtime construction, server/native-custody construction, the explicit startup kick after the server exists, methods, cleanup and catch paths are untouched by this patch. The reviewed S1 cleanup/drain change remains a separate precise hunk; this move is not evidence that the old unconditional lease-release finally is correct.
+
+## Candidate evidence and qualification
+
+The adjacent manifest records exact input and output SHA256 values and complete candidate files. The actual moved block is 106 physical LF. The input G2 TeamHost is 746 raw LF and this candidate is 644; the current lifecycle module is 148 raw LF and its candidate is 281. These raw counts are not the final formatter result or a cap PASS. There is no line compression. Root must apply ordinary formatting to the combined G2/S1 result and run the unchanged source-size guard. If meaningful formatting still exceeds 800 LF, retain the hold rather than reduce whitespace or add an exception.
+
+Use the already counted real `packages/legacy-agent-host/tests/team-host.test.ts` and `packages/legacy-agent-host/tests/runtime-team-bootstrap-profile.test.ts` controls to preserve actual saved/static/dynamic Team initialization and active/retired cold profile behavior when the combined code is qualified. Keep the separately reviewed five-fixture correction and its actual original-readiness producer. This mechanical move adds no new test path or synthetic owner. The normal Host build, relevant existing test/type graph and canonical lint/format/guard steps remain root's qualification work; no result is asserted here.
+
+Publication gate: independently review this exact move, append the single existing-path amendment to the current C documents, and publish through normal hooks before applying this additional destination hunk. The two complete files and unified patch are reviewable now; no other C design is reopened.
+
+<!-- END EXACT C-FOLLOWUP-04 -->
