@@ -74,7 +74,7 @@ function fixture(t: TestContext) {
     new FileRuntimeSourceIndex(root, assertWriter).publish(record, selectionDigest);
     return { record, receipt, selectionDigest };
   };
-  const files = () => readdirSync(root, { recursive: true }).sort()
+  const files = () => readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()
     .map(name => [name, statSync(join(root, name)).isFile()
       ? readFileSync(join(root, name)).toString('hex') : null]);
   return { root, headerPath, profile, grant, candidate, open, publish, legacy, files,
