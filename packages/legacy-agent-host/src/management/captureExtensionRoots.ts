@@ -66,11 +66,12 @@ export function captureExtensionRoots(
       !legacy && !secretFingerprintKdfSchema.safeParse(target.selectionFingerprintKdf).success ||
       retained && (retained.profileId !== target.profileId || retained.configRevision !== target.configRevision ||
         retained.resourceId !== target.resourceId ||
-        !managementValuesEqual(retained.selectionFingerprintKdf, target.selectionFingerprintKdf)))
+        !managementValuesEqual({ selectionFingerprintKdf: retained.selectionFingerprintKdf },
+          { selectionFingerprintKdf: target.selectionFingerprintKdf })))
     throw new ManagementCommandError('conflict');
   const observed = captureRootPaths(profile, selection, captured, assertOwner, () => {
     if (!managementValuesEqual(selectedTarget(), target) ||
-        !managementValuesEqual(identity.original, retained))
+        !managementValuesEqual({ original: identity.original }, { original: retained }))
       throw new ManagementCommandError('held');
   });
   const { rootPath } = observed.paths;

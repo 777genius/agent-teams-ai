@@ -5,7 +5,15 @@ import { projectTeamSnapshot } from '../../../src/features/agent-backend/main/ad
 import { createHostCrossTeamApi } from '../../../src/features/agent-backend/renderer/createHostCrossTeamApi';
 import { hostTeamSelectionKey } from '../../../src/features/agent-backend/renderer/hostTeamRouting';
 import { remapHostCrossTeamMessages } from '../../../src/features/agent-backend/renderer/remapHostCrossTeamMessages';
+import { capturedCrossTeamReply } from '../../../src/renderer/components/team/messages/capturedCrossTeamReply';
+import {
+  buildTaskLinkHref,
+  createEncodedTaskReference,
+  findTaskReferenceMatches,
+  parseTaskLinkHref,
+} from '../../../src/renderer/utils/taskReferenceUtils';
 
+import type { BackendConnectionSnapshot } from '../../../src/features/agent-backend/contracts/connections';
 import type { AgentBackendApi } from '../../../src/features/agent-backend/contracts/operations';
 import type { BackendTeamSnapshot } from '../../../src/features/agent-backend/contracts/teamSnapshot';
 import type { BackendOwnerRouter } from '../../../src/features/agent-backend/main/application/BackendOwnerRouter';
@@ -288,3 +296,147 @@ it('projects only finite cross-Team origin and maps existing opaque navigation w
       ?.crossTeamNavigation?.fromTeamKey
   ).toBeUndefined();
 });
+
+it.each([
+  ['resource-only', true],
+  ['explicit handle', true],
+  ['other project scope', true],
+  ['explicit project alias', true],
+  ['missing selection', false],
+  ['ambiguous selection', false],
+  ['missing selected owner', false],
+  ['foreign owner', false],
+  ['foreign explicit owner', false],
+  ['changed resource', false],
+  ['missing endpoint', false],
+  ['unknown explicit handle', false],
+  ['ambiguous resource', false],
+  ['ambiguous explicit handle', false],
+] as const)(
+  'keeps message navigation bound to its original owner and resource: %s',
+  (scenario, allowed) => {
+    const bindings: BackendConnectionSnapshot['bindings'] = fixture().bindings;
+    const [source, selected] = bindings;
+    const selection = hostTeamSelectionKey(selected.handle.handleId);
+    const origin: NonNullable<BackendTeamSnapshot['messages'][number]['crossTeamOrigin']> = {
+      fromTeamName: 'alpha',
+      toTeamName: 'beta',
+      fromTeamResourceRef: source.teamResourceRef!,
+      toTeamResourceRef: selected.teamResourceRef!,
+    };
+    const alias = {
+      ...source,
+      handle: { handleId: 'TEST-source-alias' },
+      projectContext: {
+        logicalHandleId: 'TEST-logical',
+        projectPath: '/TEST/project-a',
+        workContextId: 'TEST-work-a',
+      },
+    };
+    switch (scenario) {
+      case 'explicit handle':
+        origin.fromHandleId = source.handle.handleId;
+        origin.toHandleId = selected.handle.handleId;
+        break;
+      case 'other project scope':
+        bindings.unshift({
+          ...alias,
+          teamResourceRef: 'TEST-other-project-resource',
+          projectContext: {
+            ...alias.projectContext,
+            projectPath: '/TEST/project-b',
+            workContextId: 'TEST-work-b',
+          },
+        });
+        break;
+      case 'explicit project alias':
+        source.projectContext = { ...alias.projectContext };
+        bindings.unshift(alias);
+        origin.fromHandleId = alias.handle.handleId;
+        break;
+      case 'missing selection':
+        bindings.splice(1, 1);
+        break;
+      case 'ambiguous selection':
+        bindings.push({ ...selected });
+        break;
+      case 'missing selected owner':
+        delete selected.ownerResourceRef;
+        break;
+      case 'foreign owner':
+        source.ownerResourceRef = 'TEST-other-owner';
+        break;
+      case 'foreign explicit owner':
+        origin.fromHandleId = source.handle.handleId;
+        source.ownerResourceRef = 'TEST-other-owner';
+        break;
+      case 'changed resource':
+        origin.fromHandleId = source.handle.handleId;
+        source.teamResourceRef = 'TEST-replaced-resource';
+        break;
+      case 'missing endpoint':
+        bindings.splice(0, 1);
+        break;
+      case 'unknown explicit handle':
+        origin.fromHandleId = 'TEST-unavailable';
+        break;
+      case 'ambiguous resource':
+        bindings.unshift(alias);
+        break;
+      case 'ambiguous explicit handle':
+        origin.fromHandleId = source.handle.handleId;
+        bindings.push({ ...source });
+        break;
+    }
+    const reference = { taskId: 'TEST-task', displayId: '1', teamName: 'alpha' };
+    const message: BackendTeamSnapshot['messages'][number] = {
+      from: 'alpha.lead',
+      to: 'lead',
+      source: 'cross_team',
+      messageId: 'TEST-original-message',
+      conversationId: 'TEST-original-conversation',
+      timestamp: 'TEST-original-time',
+      read: false,
+      text: buildTaskLinkHref(reference),
+      summary: createEncodedTaskReference(
+        reference.displayId,
+        reference.taskId,
+        reference.teamName
+      ),
+      taskRefs: [reference],
+      crossTeamOrigin: origin,
+    };
+    const before = structuredClone(message);
+    const [mapped] = remapHostCrossTeamMessages([message], 'beta', selection, bindings);
+    const expectedKey = allowed
+      ? hostTeamSelectionKey(origin.fromHandleId ?? source.handle.handleId)
+      : undefined;
+    const referenceTeam = expectedKey ?? `${selection}:unbound:alpha`;
+    expect(mapped.crossTeamNavigation?.fromTeamKey).toBe(expectedKey);
+    if (['missing selection', 'ambiguous selection', 'missing selected owner'].includes(scenario))
+      expect(mapped.crossTeamNavigation?.toTeamKey).toBeUndefined();
+    expect(parseTaskLinkHref(mapped.text)).toEqual({ ...reference, teamName: referenceTeam });
+    expect(findTaskReferenceMatches(mapped.summary!, [])[0]?.suggestion.teamName).toBe(
+      referenceTeam
+    );
+    expect(mapped.taskRefs).toEqual([{ ...reference, teamName: referenceTeam }]);
+    expect(capturedCrossTeamReply(mapped)).toEqual(
+      allowed
+        ? {
+            toTeam: expectedKey,
+            toMember: 'lead',
+            conversationId: 'TEST-original-conversation',
+          }
+        : undefined
+    );
+    expect(mapped).toMatchObject({
+      from: message.from,
+      to: message.to,
+      source: message.source,
+      messageId: message.messageId,
+      timestamp: message.timestamp,
+      conversationId: message.conversationId,
+    });
+    expect(message).toEqual(before);
+  }
+);

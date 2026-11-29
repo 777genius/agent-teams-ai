@@ -113,9 +113,9 @@ for (const source of ['initial', 'published'] as const) {
   }, 15000);
 }
 
-for (const loss of ['profile', 'header'] as const) {
-  it('an observed original ' + loss + ' loss stays permanent for its issued source proof', async () => {
-    const f = await fixture(), before = f.files();
+for (const source of ['initial', 'published'] as const) for (const loss of ['profile', 'header'] as const) {
+  it(source + ' source keeps an observed original ' + loss + ' loss permanent for its issued proof', async () => {
+    const f = await fixture(source === 'published'), before = f.files();
     const derive = PreparedRuntimeSourceSeed.create;
     const issued: PreparedRuntimeSourceSeed[] = [];
     const create = vi.spyOn(PreparedRuntimeSourceSeed, 'create').mockImplementation(async (...args) => {
@@ -140,6 +140,27 @@ for (const loss of ['profile', 'header'] as const) {
     expect(() => original.assertCurrent()).toThrow();
     await expect(f.main.prepareConfiguration(f.grant, f.input, () => true)).rejects.toThrow();
     expect(create).toHaveBeenCalledTimes(1);
+    expect(f.files()).toEqual(before);
+    expect(f.native).not.toHaveBeenCalled();
+  }, 15000);
+}
+
+for (const loss of ['missing', 'different-descriptor'] as const) {
+  it('a protected published source refuses a ' + loss + ' header before preparation', async () => {
+    const f = await fixture(true);
+    if (loss === 'missing') rmSync(f.headerPath);
+    else {
+      const original = JSON.parse(readFileSync(f.headerPath, 'utf8')) as {
+        fingerprintKdf: { salt: string };
+      };
+      const salt = original.fingerprintKdf.salt;
+      original.fingerprintKdf.salt = (salt[0] === '0' ? '1' : '0') + salt.slice(1);
+      writeFileSync(f.headerPath, JSON.stringify(original), { mode: 0o600 });
+    }
+    const before = f.files();
+    const create = vi.spyOn(PreparedRuntimeSourceSeed, 'create');
+    await expect(f.main.prepareConfiguration(f.grant, f.input, () => true)).rejects.toThrow();
+    expect(create).not.toHaveBeenCalled();
     expect(f.files()).toEqual(before);
     expect(f.native).not.toHaveBeenCalled();
   }, 15000);

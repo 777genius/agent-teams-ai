@@ -19,7 +19,7 @@ import { readLegacyManagementTarget } from '../dist/management/readLegacyManagem
 import { captureSkillRoots } from '../dist/skills/CapturedSkillRoots.js';
 import { SkillCoordinator } from '../dist/skills/SkillCoordinator.js';
 import { skillDigest } from '../dist/skills/skillPolicy.js';
-import type { ManagementTarget } from '../dist/management/commandRecords.js';
+import type { ManagementTarget, StoredManagementCommand } from '../dist/management/commandRecords.js';
 import type { StoredExtensionCommand } from '../dist/extensions/extensionRecords.js';
 import type { StoredSkillCommand } from '../dist/skills/skillRecords.js';
 
@@ -250,6 +250,37 @@ test('retained comparisons refuse a full-row replacement even when its original 
   }), { code: 'conflict' });
   assert.deepEqual(extension.store.read(savedExtension.input.commandId), changedExtension);
   assert.equal(extension.effects(), 0);
+});
+
+test('a fresh root refuses an added original command or null without adopting it',
+  { timeout: 15_000 }, async t => {
+    const f = fixture(t), proof = await f.prepare(), { row } = f.seedSkill(), before = f.bytes();
+    for (const original of [row, null]) {
+      const identity: { target: ManagementTarget; original?: StoredManagementCommand } = { target: proof.target };
+      const roots = captureSkillRoots(f.profile, { scope: 'user', rootKind: 'claude' },
+        () => proof.assertMatches(f.profile), identity);
+      assert.doesNotThrow(() => roots.assertCurrent());
+      Object.assign(identity, { original });
+      assert.throws(() => roots.assertCurrent(), held);
+      assert.throws(() => roots.assertDescendant(join(roots.rootPath, 'TEST-file')), held);
+    }
+    assert.deepEqual(f.bytes(), before);
+    assert.equal(f.effects(), 0);
+  });
+
+test('a retained markerless root refuses removal of its original command', t => {
+  const f = fixture(t), { row } = f.seedSkill(), before = f.bytes();
+  const identity: { target: ManagementTarget; original?: StoredManagementCommand } = {
+    target: f.legacyTarget(), original: row,
+  };
+  const roots = captureSkillRoots(f.profile, { scope: 'user', rootKind: 'claude' },
+    () => assert.deepEqual(f.store.read(row.commandId), row), identity);
+  assert.doesNotThrow(() => roots.assertCurrent());
+  delete identity.original;
+  assert.throws(() => roots.assertCurrent(), held);
+  assert.throws(() => roots.assertDescendant(join(roots.rootPath, 'TEST-file')), held);
+  assert.deepEqual(f.bytes(), before);
+  assert.equal(f.effects(), 0);
 });
 
 test('legacy rows are comparison inputs and cannot manufacture a fresh root grant or native process', t => {

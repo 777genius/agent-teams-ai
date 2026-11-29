@@ -244,8 +244,14 @@ async function prepareOriginalReceipt(
     assertRuntimeSourceQualification(seed, record.candidate);
     if (record.candidate.nativeCli && !runtimeSourceNativeIdentityMatches(seed, record.candidate, receipt)) held();
   } else if (input) assertRuntimeSourceQualification(seed, input.candidate);
+  const identity = receipt.selectionFingerprintKdf === undefined ? undefined :
+    new FileHostFingerprintIdentity(profile.owner.storageRoot, {
+      ownerId: profile.owner.ownerId, profileId: profile.owner.profileId ?? held(),
+    }, assertCurrent).readExisting() ?? held();
+  if (identity && !managementValuesEqual(identity.value.fingerprintKdf, receipt.selectionFingerprintKdf)) held();
   const lifetimeCurrent = () => {
     assertCurrent();
+    identity?.assertCurrent();
     if (!managementValuesEqual(selectRuntimeSourceSeed(profile, originalGrant, true), originalSeed) ||
         !managementValuesEqual(seed, originalSeed) || !managementValuesEqual(grant, requestedGrant)) held();
   };
