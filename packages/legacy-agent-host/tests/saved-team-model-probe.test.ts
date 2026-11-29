@@ -1090,6 +1090,7 @@ test('Team probe read rejects completed evidence after physical config-directory
     environment: {
       ...captured.profile.environment,
       HOME: home,
+      PATH: f.root,
       CLAUDE_CONFIG_DIR: config,
       PATH: f.root,
     },

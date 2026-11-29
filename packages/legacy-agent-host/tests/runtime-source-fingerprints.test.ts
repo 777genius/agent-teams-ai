@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileHostFingerprintIdentity, HostFingerprintIdentityUnavailable } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileRuntimeSourceIndex } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -74,7 +74,10 @@ function fixture(t: TestContext) {
     new FileRuntimeSourceIndex(root, assertWriter).publish(record, selectionDigest);
     return { record, receipt, selectionDigest };
   };
-  return { root, headerPath, profile, grant, candidate, open, publish, legacy,
+  const files = () => readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()
+    .map(name => [name, statSync(join(root, name)).isFile()
+      ? readFileSync(join(root, name)).toString('hex') : null]);
+  return { root, headerPath, profile, grant, candidate, open, publish, legacy, files,
     commands: () => new FileManagementCommandStore(root), nativeChecks: () => nativeChecks };
 }
 
@@ -167,21 +170,61 @@ test('cold changed private seed remains unavailable without replacing the publis
   assert.equal(f.commands().read('TEST-strong')?.phase, 'published');
 });
 
-test('independent Main cold verification uses the original receipt descriptor without creating a Header or native work', async t => {
+test('independent Main cold verification retains the original receipt and Header without native work', async t => {
   const f = fixture(t), owner = f.open(), published = await f.publish(owner, 'TEST-strong');
   await owner.close();
-  rmSync(f.headerPath);
-  const before = readdirSync(f.root).sort(), profile = runtimeSourceProcessContextSchema.parse(f.profile);
+  const before = f.files(), profile = runtimeSourceProcessContextSchema.parse(f.profile);
   const proofs = new PreparedRuntimeSourceSeeds();
   const reference = { sourceId: f.grant.targetId, revision: published.selection!.revision };
   assert.throws(() => readRetainedRuntimeSourceSelections(profile, [f.grant], () => {}, proofs, reference));
   await prepareRetainedRuntimeSourceSelection(profile, [f.grant], reference, proofs, () => {});
   assert.deepEqual(readRetainedRuntimeSourceSelections(profile, [f.grant], () => {}, proofs, reference)
     .map(row => row.record.revision), [reference.revision]);
-  assert.deepEqual(readdirSync(f.root).sort(), before);
+  assert.deepEqual(f.files(), before);
+  assert.equal(existsSync(f.headerPath), true);
+  const receipt = f.commands().read('TEST-strong');
+  rmSync(f.headerPath);
+  const missing = f.files();
+  assert.throws(() => readRetainedRuntimeSourceSelections(profile, [f.grant], () => {}, proofs, reference),
+    HostFingerprintIdentityUnavailable);
+  await assert.rejects(prepareRetainedRuntimeSourceSelection(profile, [f.grant], reference,
+    new PreparedRuntimeSourceSeeds(), () => {}), { code: 'held' });
+  assert.deepEqual(f.files(), missing);
   assert.equal(existsSync(f.headerPath), false);
+  assert.deepEqual(f.commands().read('TEST-strong'), receipt);
   assert.equal(f.nativeChecks(), 0);
 });
+
+for (const loss of ['missing', 'different-descriptor'] as const) {
+  test('independent Main refuses a ' + loss + ' protected Header before derivation without effects', async t => {
+    const f = fixture(t), owner = f.open(), published = await f.publish(owner, 'TEST-strong');
+    await owner.close();
+    if (loss === 'missing') rmSync(f.headerPath);
+    else {
+      const identity = new FileHostFingerprintIdentity(f.root, {
+        ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId,
+      }, () => {}).readExisting();
+      assert.ok(identity);
+      const salt = identity.value.fingerprintKdf.salt;
+      writeFileSync(f.headerPath, JSON.stringify({ ...identity.value, fingerprintKdf: {
+        ...identity.value.fingerprintKdf, salt: (salt[0] === '0' ? '1' : '0') + salt.slice(1),
+      } }), { mode: 0o600 });
+    }
+    const before = f.files(), profile = runtimeSourceProcessContextSchema.parse(f.profile);
+    const proofs = new PreparedRuntimeSourceSeeds();
+    const reference = { sourceId: f.grant.targetId, revision: published.selection!.revision };
+    const create = t.mock.method(PreparedRuntimeSourceSeed, 'create', () =>
+      assert.fail('lost protected Header must refuse before derivation'));
+    await assert.rejects(prepareRetainedRuntimeSourceSelection(profile, [f.grant], reference, proofs, () => {}),
+      { code: 'held' });
+    assert.throws(() => readRetainedRuntimeSourceSelections(profile, [f.grant], () => {}, proofs, reference),
+      { code: 'held' });
+    assert.equal(create.mock.callCount(), 0);
+    assert.deepEqual(f.files(), before);
+    assert.equal(existsSync(f.headerPath), loss !== 'missing');
+    assert.equal(f.nativeChecks(), 0);
+  });
+}
 
 test('source seal during original fingerprint preparation settles cleanup without waiting and forbids late publication', { timeout: 15000 }, async t => {
   const f = fixture(t), owner = f.open();

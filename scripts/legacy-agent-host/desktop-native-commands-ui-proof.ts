@@ -95,6 +95,14 @@ export async function captureDesktopCodexCostReply<T>(
   }
 ): Promise<T> {
   assert.ok(reply.messageId.length > 0);
+  const fullScreen = 'button[role="switch"][aria-label="Full Screen"]';
+  const wasFullScreen = await ui.waitRead(`(()=>{const rows=document.querySelectorAll(${desktopJsLiteral(fullScreen)});return rows.length===1&&!rows[0].disabled?rows[0].getAttribute('aria-checked'):null})()`, 'one original enabled chat fullscreen control');
+  assert.ok(wasFullScreen === 'true' || wasFullScreen === 'false');
+  if (wasFullScreen === 'false') {
+    await ui.scrollTo(fullScreen, 'original chat fullscreen control');
+    await ui.click(fullScreen, 'open original fullscreen chat for cost report');
+    await ui.waitRead(`document.querySelector(${desktopJsLiteral(fullScreen)})?.getAttribute('aria-checked')==='true'`, 'original fullscreen chat opened');
+  }
   const costCard = `[data-timeline-row-key=${desktopJsLiteral(reply.messageId)}] article.activity-timeline-card`;
   const fullScreen = 'button[role="switch"][aria-label="Full Screen"]';
   const wasFullScreen = await ui.waitRead(

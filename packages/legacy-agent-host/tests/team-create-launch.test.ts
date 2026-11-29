@@ -41,6 +41,7 @@ import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { TeamRegistry } from '../dist/team-registry/TeamRegistry.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
+import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import { digest } from '../dist/team/identity.js';
 import { runtimeSourceSelectionFixture } from './fixtures/runtime-source-selection.ts';
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
@@ -770,7 +771,7 @@ test('preparation reuses original scoped probe, binds the full draft and require
     altered.draft.savedSettings.prompt = 'TEST changed prompt';
     await assert.rejects(
       f.coordinator.prepare('start', altered),
-      (error: unknown) => error instanceof TeamLaunchError && error.code === 'conflict'
+      (error: unknown) => error instanceof ManagementCommandError && error.code === 'conflict'
     );
     assert.equal(f.spends(), 1);
     await f.green();
@@ -910,7 +911,7 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
         launchId: captured.launch.launchId, rosterRevision: captured.launch.rosterRevision,
       });
       assert.equal(result.creation.phase, 'published');
-      if (worktree) await f.waitForOriginalAllocation(result.launch.members);
+      await f.waitForOriginalAllocation(result.launch.members);
       await tick();
       assert.equal(f.opens(), 2);
       const team = f.teams.get(result.creation.record.teamId)!;

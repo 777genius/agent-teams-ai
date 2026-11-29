@@ -100,6 +100,8 @@ test('fresh OpenCode progress requires a protected witness while legacy original
   assert.equal(advanceOpenCodeV2Credential(markerless,
     { ...legacyNext, authWitnessKdf, authWitnessVersion: 2 }), undefined,
     'an original markerless witness cannot be upgraded during progress');
+  assert.equal(advanceOpenCodeV2Credential(authProgress, { ...legacyNext, authWitnessKdf,
+    authWitnessVersion: 2 }), undefined, 'a legacy original cannot upgrade to modern progress');
 });
 
 test('OpenCode progress keeps one original descriptor and immutable before and after witnesses', () => {
@@ -110,7 +112,10 @@ test('OpenCode progress keeps one original descriptor and immutable before and a
   assert.equal(advanceOpenCodeV2Credential(intent, { ...connected,
     authWitnessKdf: { ...authWitnessKdf, salt: 'b'.repeat(32) } }), undefined);
   assert.equal(advanceOpenCodeV2Credential(intent, { ...authProgress,
-    phase: 'key-connected', credentialId: 'cred_TEST' }), undefined, 'descriptor cannot disappear');
+    phase: 'key-connected', credentialId: 'cred_TEST' }), undefined, 'markerless progress cannot advance');
+  assert.throws(() => advanceOpenCodeV2Credential(intent, { ...authProgress, authWitnessVersion: 2,
+    phase: 'key-connected', credentialId: 'cred_TEST' }), { name: 'ZodError' },
+    'a modern witness descriptor cannot disappear');
   assert.equal(advanceOpenCodeV2Credential(intent, { ...connected, beforeAuthDigest: 'f'.repeat(64) }), undefined);
   const published = { ...connected, phase: 'key-published' as const, authDigest: '1'.repeat(64) };
   assert.deepEqual(advanceOpenCodeV2Credential(connected, published), published);

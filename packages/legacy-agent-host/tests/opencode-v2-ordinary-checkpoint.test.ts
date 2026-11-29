@@ -401,7 +401,7 @@ for (const version of [1, 2] as const) {
     f.write({ ...original, version: version === 1 ? 2 : 1 });
     await assert.rejects(prepareOpenCodeV2EmbeddedCheckpoint({
       request: f.request, readCheckpoint: f.read, source: f.source, assertCurrent: f.check,
-    }), error => error instanceof ManagementCommandError && error.code === 'held');
+    }), { message: 'OpenCode V2 selected file source unavailable' });
     await assert.rejects(prepared.readCheckpoint(f.request.checkpointRef!, f.request), /unavailable/);
   });
 }

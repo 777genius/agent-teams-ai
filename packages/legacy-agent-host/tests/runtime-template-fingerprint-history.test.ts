@@ -104,10 +104,16 @@ function fixture(t: TestContext) {
         templateDigest: hash, previous: null,
       });
       live.seed(commandId, json(seed));
-      if (family === 'live-capture') live.capture(commandId, json(liveRuntimeCaptureSchema.parse({
-        ...seed, workspace: root, mcpRecipeReference: { memberId, digest: hash },
-        recipeDigest: hash, configurationDigest: hash, runtimeGeneration: 1,
-      })), expected(memberId));
+      if (family === 'live-capture') {
+        const selected = expected(memberId);
+        assert.ok(selected.binding);
+        selected.binding.generation = `live-${runtimeDigest({ commandId: intent.commandId,
+          requestDigest: intent.requestDigest, previous: null })}`;
+        live.capture(commandId, json(liveRuntimeCaptureSchema.parse({
+          ...seed, workspace: root, mcpRecipeReference: { memberId, digest: hash },
+          recipeDigest: hash, configurationDigest: hash, runtimeGeneration: 1,
+        })), selected);
+      }
     }
     if (family === 'native') {
       const memberId = 'TEST-native-member';

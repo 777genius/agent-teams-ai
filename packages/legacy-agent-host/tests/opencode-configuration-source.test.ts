@@ -844,7 +844,7 @@ test('original Main source, exact approval and whole-command commitment survive 
     };
     let keyCurrent = true;
     const keyProfile: OpenCodeManagementProfile = { ...profile, ...v.input,
-      environment: { ...v.input.environment, XDG_DATA_HOME: data },
+      environment: { ...v.input.environment, XDG_DATA_HOME: data, XDG_CACHE_HOME: v.xdg },
       nativeGeneration: 'v2', protocolRevision: '2.1.4', nativeModel: {
         providerId: mode === 'baseline-foreign-provider' ? 'TEST-other-provider' : providerId, modelId: 'TEST-model',
       }, embedded: { version: '2.1.4', directory: v.root, manifestSha256: 'b'.repeat(64),

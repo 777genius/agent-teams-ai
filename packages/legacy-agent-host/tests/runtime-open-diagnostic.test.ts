@@ -917,8 +917,8 @@ test('real factory retains the original readiness refusal before a provider repo
         payload: { memberId: previous.memberId },
       }, () => t.signal.throwIfAborted())];
     });
-    await f.open();
-    assert.equal(f.providerCalls(), 1);
+    const response = await f.open();
+    assert.equal(f.providerCalls(), 1, JSON.stringify({ response, records }));
     assert.deepEqual(records.map(({ source, phase, category }) => ({ source, phase, category })), [
       { source: 'factory', phase: 'model-readiness', category: 'held' },
       { source: 'runtime', phase: 'driver-open', category: 'unknown' },

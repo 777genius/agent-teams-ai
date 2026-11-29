@@ -62,7 +62,7 @@ async function fixture(t: TestContext) {
     accountBinding: 'TEST-private-account',
     executable: { path: join(root, 'TEST-never-launched-native'), sha256: 'c'.repeat(64) },
     environment: { HOME: root, CLAUDE_CONFIG_DIR: root, TEST_PRIVATE: 'TEST-private-key' },
-    extraArgs: ['TEST-private-argument'], nativeTools: [], autoAllowedTools: [],
+    extraArgs: ['--debug', 'TEST-private-argument'], nativeTools: [], autoAllowedTools: [],
     nativeOptions: { projectInstructions: { append: 'TEST private instructions' } },
     limits: { queuedInputs: 1, inputBytes: 4096, outputBytes: 8192,
       outputEvents: 100, pendingInteractions: 1, timeoutMs: 1000 },
@@ -211,7 +211,7 @@ test('raw default, argument and instruction changes all bind the saved source wi
   let previous = first.source.sourceId;
   for (const change of [
     () => { f.template.model = 'TEST-other-private-default'; },
-    () => { f.template.extraArgs = ['TEST-other-private-argument']; },
+    () => { f.template.extraArgs = ['--debug', 'TEST-other-private-argument']; },
     () => { f.template.nativeOptions = { projectInstructions: { append: 'TEST other private instructions' } }; },
   ]) {
     change();
@@ -232,7 +232,7 @@ test('a prepared saved profile keeps live authority and observed source loss can
   assert.equal(captured.profile.environment.TEST_PRIVATE, 'TEST-private-key');
   assert.equal(captured.isCurrent(), true);
   const original = [...f.template.extraArgs!];
-  f.template.extraArgs = ['TEST-replaced-original'];
+  f.template.extraArgs = ['--debug', 'TEST-replaced-original'];
   assert.equal(captured.isCurrent(), false);
   f.template.extraArgs = original;
   assert.equal(captured.isCurrent(), false);
@@ -407,7 +407,7 @@ test('a retry with shorter remaining time shares the first original profile prep
   await assert.rejects(first, error => error === probe.stop);
   await assert.rejects(retry, error => error === probe.stop);
   assert.deepEqual(probe.counts(), { captures: 1, targetPreparations: 0, admissions: 0, nativeFactories: 0 });
-  assert.deepEqual(probe.records.list(), []);
+  assert.deepEqual([...probe.records.list()], []);
   assert.deepEqual(files(f.root), before);
 });
 
@@ -431,7 +431,7 @@ test('a retry cannot extend the first cutoff while its profile KDF still owns th
   assert.deepEqual(probe.counts(), { captures: 1, targetPreparations: 0, admissions: 0, nativeFactories: 0 });
   assert.equal(probe.boundary.count(), 0);
   for (const buffer of probe.boundary.buffers) assert.ok(buffer.every(byte => byte === 0));
-  assert.deepEqual(probe.records.list(), []);
+  assert.deepEqual([...probe.records.list()], []);
   assert.deepEqual(files(f.root), before);
 });
 
@@ -451,7 +451,7 @@ test('a readonly lookup does not conflict with the same command pending start re
   probe.boundary.finish();
   await assert.rejects(lookup, error => error === probe.stop);
   assert.deepEqual(probe.counts(), { captures: 2, targetPreparations: 0, admissions: 0, nativeFactories: 0 });
-  assert.deepEqual(probe.records.list(), []);
+  assert.deepEqual([...probe.records.list()], []);
   assert.deepEqual(files(f.root), before);
 });
 

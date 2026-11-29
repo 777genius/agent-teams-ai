@@ -619,18 +619,21 @@ export class OpenCodeV2CredentialScope {
   }
 }
 
-/** An actual released markerless probe. This capability is accepted only by readonly inspection. */
+/** An actual released probe. This capability is accepted only by readonly inspection. */
 export class RetainedOpenCodeProbeOriginal {
   readonly #profile: OpenCodeManagementProfile;
   readonly #original: Readonly<StoredModelProbe>;
   readonly #current: () => void;
+  readonly #matchesOriginal: (original: Readonly<StoredModelProbe>, observe: boolean) => boolean;
   #lost = false;
 
   private constructor(profile: OpenCodeManagementProfile, original: Readonly<StoredModelProbe>,
-    current: () => void) {
+    current: () => void, matchesOriginal = (value: Readonly<StoredModelProbe>, _observe: boolean) =>
+      managementValuesEqual(value, original)) {
     this.#profile = structuredClone(profile);
     this.#original = structuredClone(original);
     this.#current = current;
+    this.#matchesOriginal = matchesOriginal;
     Object.freeze(this);
   }
 
@@ -650,29 +653,59 @@ export class RetainedOpenCodeProbeOriginal {
     return result;
   }
 
+  /** A captured native Restart may retain facts after retirement; it cannot renew allocation readiness. */
+  static captureHistorical(profile: OpenCodeManagementProfile, original: Readonly<StoredModelProbe>,
+    readOriginal: () => Readonly<StoredModelProbe>, isCurrent: () => boolean): RetainedOpenCodeProbeOriginal {
+    const saved = storedModelProbeSchema.parse(original), captured = structuredClone(profile);
+    if (saved.phase !== 'completed' || !saved.ok || saved.resourceHeld || !saved.context ||
+        saved.profileId !== profile.profileId || saved.configRevision !== profile.configRevision) held();
+    let retired = saved.readinessRetired === true;
+    const matches = (value: Readonly<StoredModelProbe>, observe: boolean) => {
+      if (observe && retired && value.readinessRetired !== true ||
+          value.readinessRetired !== saved.readinessRetired && value.readinessRetired !== true ||
+          !managementValuesEqual(saved, { ...value, readinessRetired: saved.readinessRetired })) return false;
+      if (observe && value.readinessRetired === true) retired = true;
+      return true;
+    };
+    const current = () => {
+      if (!isCurrent() || !managementValuesEqual(saved, original) ||
+          !matches(readOriginal(), true) || !managementValuesEqual(captured, profile)) held();
+    };
+    const result = new RetainedOpenCodeProbeOriginal(captured, saved, current, matches);
+    result.assertCurrent();
+    return result;
+  }
+
   static is(value: unknown): value is RetainedOpenCodeProbeOriginal {
     return value instanceof RetainedOpenCodeProbeOriginal && #original in value;
   }
 
-  assertCurrent(): void {
+  assertCurrent(readOriginal?: () => Readonly<StoredModelProbe>): void {
     if (this.#lost) held();
-    try { this.#current(); } catch (error) { this.#lost = true; throw error; }
+    try {
+      this.#current();
+      if (readOriginal) {
+        if (!this.#matchesOriginal(readOriginal(), true)) held();
+        this.#current();
+      }
+    } catch (error) { this.#lost = true; throw error; }
   }
 
   /** Pure join after the caller's original source/account observation, without another file read. */
   assertIdentity(profile: OpenCodeManagementProfile, original: Readonly<StoredModelProbe>): void {
-    if (this.#lost || !managementValuesEqual(profile, this.#profile) || !managementValuesEqual(original, this.#original)) held();
+    if (this.#lost || !managementValuesEqual(profile, this.#profile) || !this.#matchesOriginal(original, false)) held();
   }
 
   assertScope(profile: KeyProfile, providerId: string, modelId: string, cwd: string): void {
-    if (this.#lost || this.#profile.nativeGeneration !== 'v2' || providerId !== this.#original.providerId ||
+    if (this.#lost || this.#original.selectionFingerprintKdf !== undefined ||
+        this.#profile.nativeGeneration !== 'v2' || providerId !== this.#original.providerId ||
         modelId !== this.#original.modelId || cwd !== this.#profile.cwd ||
         profile.accountBinding !== this.#profile.accountBinding ||
         !managementValuesEqual(profile.environment, this.#profile.environment)) held();
   }
 
   accountDigest(source: CapturedOpenCodeAccount): string {
-    if (this.#lost) held();
+    if (this.#lost || this.#original.selectionFingerprintKdf !== undefined) held();
     const modelId = this.#profile.nativeGeneration === 'v2' ? this.#original.modelId
       : this.#original.modelId.startsWith(this.#original.providerId + '/')
         ? this.#original.modelId.slice(this.#original.providerId.length + 1) : this.#original.modelId;

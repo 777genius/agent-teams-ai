@@ -349,10 +349,17 @@ export async function prepareOpenCodeProbeFileKey(options: {
   withAccountRead?: <T>(read: () => T) => T;
   preparedAuth?: PreparedOpenCodeV2Credential;
   retained?: RetainedOpenCodeProbeOriginal;
+  provenance?: RetainedOpenCodeProbeOriginal;
   assertOperationOriginal?(): void;
 }): Promise<PreparedModelFileKey | undefined> {
   options.assertOperationOriginal?.();
   const original = structuredClone(options.original);
+  const provenance = options.provenance;
+  if (provenance) {
+    if (!RetainedOpenCodeProbeOriginal.is(provenance)) held();
+    provenance.assertIdentity(options.profile, original);
+    provenance.assertCurrent(options.readOriginal);
+  }
   if (original.nativeFileKeyWitness === undefined) return undefined;
   const captured: { value?: { source: DeferredOpenCodeV2FileKey; assertOriginal(): void } } = {};
   const capture = () => {
@@ -366,7 +373,9 @@ export async function prepareOpenCodeProbeFileKey(options: {
   const assertOriginal = () => {
     const check = () => {
       options.assertOperationOriginal?.();
-      if (!options.isCurrent() || !managementValuesEqual(original, options.readOriginal())) held();
+      if (!options.isCurrent()) held();
+      if (provenance) provenance.assertCurrent(options.readOriginal);
+      else if (!managementValuesEqual(original, options.readOriginal())) held();
       selected.assertOriginal();
     };
     if (options.withAccountRead) options.withAccountRead(check); else check();
@@ -385,14 +394,20 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
   original: Readonly<StoredModelProbe>;
   readOriginal(): Readonly<StoredModelProbe>;
   target?: PreparedManagementTarget;
+  provenance?: RetainedOpenCodeProbeOriginal;
   isCurrent(): boolean;
   assertOperationOriginal(): void;
   withAccountRead?: <T>(read: () => T) => T;
 }): Promise<{ account: PreparedOpenCodeProbeAccount | undefined; fileKey?: PreparedModelFileKey }> {
   const original = storedModelProbeSchema.parse(options.original), profile = options.profile;
-  const snapshot = structuredClone(profile);
+  const snapshot = structuredClone(profile), provenance = options.provenance;
+  if (provenance) {
+    if (!RetainedOpenCodeProbeOriginal.is(provenance)) held();
+    provenance.assertIdentity(profile, original);
+    provenance.assertCurrent(options.readOriginal);
+  }
   if (!original.context || original.phase !== 'completed' || !original.ok ||
-      original.resourceHeld || original.readinessRetired ||
+      original.resourceHeld || original.readinessRetired && !provenance ||
       original.profileId !== profile.profileId || original.configRevision !== profile.configRevision) held();
   let lost = false;
   const lifetime = () => {
@@ -400,8 +415,9 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
     try {
       if (!options.isCurrent() || !managementValuesEqual(original, options.original) ||
           !managementValuesEqual(original, options.input) ||
-          !managementValuesEqual(original, options.readOriginal()) ||
           !managementValuesEqual(profile, snapshot)) held();
+      if (provenance) provenance.assertCurrent(options.readOriginal);
+      else if (!managementValuesEqual(original, options.readOriginal())) held();
     } catch (error) { lost = true; throw error; }
   };
   const current = () => { try { lifetime(); return true; } catch { return false; } };
@@ -427,6 +443,7 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
     check();
     fileKey = await prepareOpenCodeProbeFileKey({
       profile, original, readOriginal: options.readOriginal, isCurrent: current,
+      ...(provenance ? { provenance } : {}),
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
       ...(prepared.authCredential ? { preparedAuth: prepared.authCredential } : {}),
       assertOperationOriginal: check,
@@ -442,9 +459,10 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
     account = prepared;
   } else {
     if (options.target) held();
-    const retained = RetainedOpenCodeProbeOriginal.capture(profile, original, options.readOriginal, current);
+    const retained = provenance ?? RetainedOpenCodeProbeOriginal.capture(profile, original, options.readOriginal, current);
     fileKey = await prepareOpenCodeProbeFileKey({
       profile, original, readOriginal: options.readOriginal, isCurrent: current, retained,
+      ...(provenance ? { provenance } : {}),
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
       assertOperationOriginal: check,
     });
