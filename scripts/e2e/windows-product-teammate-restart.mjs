@@ -67,6 +67,7 @@ const windowsModuleEnv=new Set(['programfiles','programfiles(x86)','programw6432
 const nativeEnv=Object.fromEntries(Object.entries(process.env)
 .filter(([key])=>windowsModuleEnv.has(key.toLowerCase())));
 const env={...nativeEnv,...f.env,CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH:cli,
+AGENT_TEAMS_REQUIRE_TEAMMATE_WRAPPER:'1',
 ANTHROPIC_BASE_URL:model.baseUrl,ANTHROPIC_API_KEY:'synthetic-owned-key',
 NODE_BINARY:process.execPath,CLAUDE_TEAM_PROCESS_RUNTIME_READY_TIMEOUT_MS:'180000',
 CLAUDE_TEAM_PROCESS_INBOX_POLLER_READY_TIMEOUT_MS:'180000',

@@ -6,6 +6,11 @@ on:
     paths:
       - '.github/workflows/windows-product-teammate-console-e2e.yml'
       - 'scripts/e2e/windows-product-teammate-restart.mjs'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-product-teammate-console-e2e.yml'
+      - 'scripts/e2e/windows-product-teammate-restart.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,6 +43,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RUNTIME_BUILD_DISPATCH_TOKEN }}
         run: node scripts/stage-runtime.mjs --platform win32-x64
+      - name: Stage Windows teammate-owned Job wrapper
+        run: node scripts/stage-opencode-console-wrapper.mjs --platform win32-x64 --require
       - name: Stage checksum-pinned terminal daemon
         env:
           GH_TOKEN: ${{ github.token }}
