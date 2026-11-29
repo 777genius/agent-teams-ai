@@ -79,7 +79,7 @@ async function fixture(published = false) {
   }
   const main = new CapturedWindowsRuntimeSources(profile, [grant], [], assertOriginal);
   const input = { commandId: 'TEST-configuration', expectedRevision };
-  const files = () => readdirSync(root, { recursive: true }).sort()
+  const files = () => readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()
     .filter(name => statSync(join(root, name)).isFile())
     .map(name => [name, readFileSync(join(root, name)).toString('hex')]);
   return { root, main, grant, input, profile, profilePath, profileBytes, assertOriginal, native, files,

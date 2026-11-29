@@ -49,7 +49,9 @@ export function captureRuntimeSources(options: {
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
   prepareNativePublication?(input: RuntimeSourcePublishIntent): () => void;
   prepareNativeRecovery?(): Promise<() => void> | (() => void);
-  prepareNativeConfiguration?(input: RuntimeConfigurationRefreshIntent): Promise<() => void> | (() => void);
+  prepareNativeConfiguration?(
+    input: RuntimeConfigurationRefreshIntent
+  ): Promise<() => void> | (() => void);
 }): CapturedRuntimeSources {
   const grant = runtimeSourceGrantSchema.parse(structuredClone(options.grant));
   const summary = (raw: unknown) => {

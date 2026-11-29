@@ -194,10 +194,21 @@ export class CapturedWindowsRuntimeSources {
       this.assertOriginal();
       if (!current()) unavailable();
     };
-    await prepareRuntimeSourcePublicationSelection(this.context, grant, {}, this.sourceProofs,
-      this.assertOriginal, assertCurrent);
+    await prepareRuntimeSourcePublicationSelection(
+      this.context,
+      grant,
+      {},
+      this.sourceProofs,
+      this.assertOriginal,
+      assertCurrent
+    );
     assertCurrent();
-    const original = readPreparedRuntimeSourcePublication(this.context, grant, assertCurrent, this.sourceProofs);
+    const original = readPreparedRuntimeSourcePublication(
+      this.context,
+      grant,
+      assertCurrent,
+      this.sourceProofs
+    );
     return original ? this.prepare(original.grant, original, current) : () => {};
   }
 
@@ -212,11 +223,23 @@ export class CapturedWindowsRuntimeSources {
       this.assertOriginal();
       if (!current()) unavailable();
     };
-    const initial = await prepareRuntimeSourcePublicationSelection(this.context, grant, input,
-      this.sourceProofs, this.assertOriginal, assertCurrent);
+    const initial = await prepareRuntimeSourcePublicationSelection(
+      this.context,
+      grant,
+      input,
+      this.sourceProofs,
+      this.assertOriginal,
+      assertCurrent
+    );
     assertCurrent();
-    const original = readRuntimeSourceConfigurationVersion(this.context, grant, input, assertCurrent,
-      this.sourceProofs, initial);
+    const original = readRuntimeSourceConfigurationVersion(
+      this.context,
+      grant,
+      input,
+      assertCurrent,
+      this.sourceProofs,
+      initial
+    );
     return original ? this.prepare(original.grant, original, current) : () => {};
   }
 
@@ -297,9 +320,16 @@ export class CapturedWindowsRuntimeSources {
   async prepareSelection(admission: WindowsLaunchAdmission): Promise<void> {
     this.assertOriginal();
     if (admission.runtimeSourceOrigin === undefined) return;
-    const origin = runtimeSourceProcessOriginSchema.parse(structuredClone(admission.runtimeSourceOrigin));
-    await prepareRetainedRuntimeSourceSelection(this.context, this.grants, origin,
-      this.sourceProofs, this.assertOriginal);
+    const origin = runtimeSourceProcessOriginSchema.parse(
+      structuredClone(admission.runtimeSourceOrigin)
+    );
+    await prepareRetainedRuntimeSourceSelection(
+      this.context,
+      this.grants,
+      origin,
+      this.sourceProofs,
+      this.assertOriginal
+    );
     this.assertOriginal();
   }
 

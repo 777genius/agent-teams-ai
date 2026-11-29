@@ -6,23 +6,25 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Script } from 'node:vm';
 
-import { expect, test } from 'vitest';
+import { createOpenCodeV2OwnedSessionClient } from '@agent-teams/provider-implementations/opencode';
+import { expect, test, vi } from 'vitest';
 
 import { isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
   OpenCodeV2CredentialScope } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2CredentialScope';
+import { PreparedOpenCodeV2Credential } from '../../../packages/legacy-agent-host/src/adapters/providers/PreparedOpenCodeV2Credential';
 import { ManagementCommandError } from '../../../packages/legacy-agent-host/src/management/commandRecords';
 
 import type { captureOpenCodeV2SessionCredential } from '../../../packages/legacy-agent-host/src/adapters/providers/OpenCodeV2SessionCredential';
 
 // Execute the actual private helper with only its native credential client replaced.
-// The original credential capture, currentness reads and prepare Promise remain real.
+// The original credential capture, nominal proof, currentness reads and prepare Promise remain real.
 const source = readFileSync(resolve('packages/legacy-agent-host/src/adapters/providers/OpenCodeV2SessionCredential.ts'), 'utf8');
 const declaration = 'export function captureOpenCodeV2SessionCredential(';
 assert.equal(source.split(declaration).length, 2);
 const original = new Script(stripTypeScriptTypes(source.slice(source.indexOf(declaration))
   .replace(declaration, 'function captureOpenCodeV2SessionCredential(') + '\ncaptureOpenCodeV2SessionCredential;'));
 type Credential = ReturnType<typeof captureOpenCodeV2SessionCredential>;
-type Phase = Parameters<NonNullable<Parameters<typeof captureOpenCodeV2SessionCredential>[5]>>[0];
+type Phase = Parameters<NonNullable<Parameters<typeof captureOpenCodeV2SessionCredential>[6]>>[0];
 const cases = ['no-key', 'connected', 'directory', 'restored', 'catalog-failed', 'directory-failed',
   'catalog-revoked', 'connect-failed', 'restore-failed', 'dispose-failed', 'connect-dispose-failed', 'dispose-revoked'] as const;
 
@@ -39,7 +41,6 @@ test.each(cases)('credential observations preserve original result, error, Promi
     const failure = Error('TEST original operation'), cleanupFailure = Error('TEST original dispose');
     let current = true, checks = 0;
     const isCurrent = () => { checks++; return current; };
-    const scopeDigest = new OpenCodeV2CredentialScope(profile, 'TEST-provider', isCurrent).capture().digest;
     const restore = mode === 'restored' || mode === 'restore-failed';
     const directory = mode === 'directory' || mode === 'directory-failed';
     const native = {
@@ -58,30 +59,46 @@ test.each(cases)('credential observations preserve original result, error, Promi
         if (mode === 'dispose-revoked') current = false;
       },
     };
-    const capture = original.runInNewContext({ OpenCodeV2CredentialScope,
-      isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
+    const capture: typeof captureOpenCodeV2SessionCredential = original.runInNewContext({ OpenCodeV2CredentialScope,
+      PreparedOpenCodeV2Credential, isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
       held: () => { throw new ManagementCommandError('held'); },
       createOpenCodeV2CredentialClient: () => { calls.push('client'); return native; },
-    }) as typeof captureOpenCodeV2SessionCredential;
+    });
+    assert.equal(typeof capture, 'function');
+    const wire: Parameters<Credential['prepare']>[0] = {
+      endpoint: 'http://127.0.0.1:19332', directory: root, version: '2.1.4', deadline: Date.now() + 5000,
+      readPassword: () => { throw Error('TEST unexpected transport'); },
+      fetchImpl: async () => { throw Error('TEST unexpected transport'); },
+    };
+    const owner = createOpenCodeV2OwnedSessionClient({ ...wire, nativeSessionId: 'ses_TEST' });
+    const catalog = vi.spyOn(owner, 'readCatalog').mockImplementation(async () => {
+      calls.push('catalog'); if (mode === 'catalog-failed') throw failure;
+      if (mode === 'catalog-revoked') current = false;
+      return { provider: { id: 'TEST-provider', name: 'TEST provider', activation: 'enabled',
+        ...(directory ? {} : { integrationId: 'TEST-integration' }) }, defaultModel: null, models: [] };
+    });
+    const directoryRead = vi.spyOn(owner, 'readDirectory').mockImplementation(async () => {
+      calls.push('directory'); if (mode === 'directory-failed') throw failure;
+      return { providers: [], models: [], defaultModel: null,
+        integrations: [{ id: 'TEST-provider', name: 'TEST provider', plainKey: true }] };
+    });
     try {
-      const credential = capture(profile, 'TEST-provider', isCurrent, undefined, undefined,
+      const preparedCredential = await PreparedOpenCodeV2Credential.fresh(
+        new OpenCodeV2CredentialScope(profile, 'TEST-provider', isCurrent).capture(),
+        () => { if (!isCurrent()) throw new ManagementCommandError('held'); },
+        { version: 1, salt: '11'.repeat(16) }
+      );
+      const scopeDigest = preparedCredential.digest;
+      const credential = capture(profile, 'TEST-provider', isCurrent, preparedCredential, undefined, undefined,
         sink === 'absent' ? undefined : phase => {
           phases.push(phase); if (sink === 'throws') throw Error('TEST private diagnostic failure');
         });
-      const owner = {
-        readCatalog: async () => {
-          calls.push('catalog'); if (mode === 'catalog-failed') throw failure;
-          if (mode === 'catalog-revoked') current = false;
-          return { provider: { integrationId: directory ? undefined : 'TEST-integration' } };
-        },
-        readDirectory: async () => {
-          calls.push('directory'); if (mode === 'directory-failed') throw failure;
-          return { integrations: [{ id: 'TEST-provider' }] };
-        },
-      } as unknown as Parameters<Credential['prepare']>[1];
-      const wire = { endpoint: 'http://127.0.0.1:19332', directory: root, version: '2.1.4' as const,
-        deadline: Date.now() + 5000, readPassword: () => { throw Error('TEST unexpected transport'); } };
-      const restored = restore ? { credential: { scopeDigest, credentialId: 'cred_TEST' } } as Parameters<Credential['prepare']>[2] : undefined;
+      const restored: Parameters<Credential['prepare']>[2] = restore ? {
+        id: 'ses_TEST', directory: root, agent: 'build',
+        model: { providerID: 'TEST-provider', id: 'TEST-model', variant: 'default' },
+        permissions: [{ action: '*', resource: '*', effect: 'deny' }],
+        credential: { scopeDigest, credentialId: 'cred_TEST' },
+      } : undefined;
       checks = 0;
       const pending = credential.prepare(wire, owner, restored);
       expect(credential.prepare(wire, owner, restored)).toBe(pending);
@@ -112,6 +129,10 @@ test.each(cases)('credential observations preserve original result, error, Promi
       expect(calls.filter(call => call === 'dispose')).toHaveLength(nativeCalled ? 1 : 0);
       expect(JSON.stringify(phases)).not.toContain(secret);
       expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(mode === 'no-key' ? {} : { 'TEST-provider': { type: 'api', key: secret } }));
-    } finally { rmSync(root, { recursive: true, force: true }); }
+    } finally {
+      catalog.mockRestore(); directoryRead.mockRestore();
+      try { await owner.dispose(); }
+      finally { rmSync(root, { recursive: true, force: true }); }
+    }
   }
 });
