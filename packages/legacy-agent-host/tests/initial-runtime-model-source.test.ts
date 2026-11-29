@@ -105,8 +105,10 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
     if (!team) {
       const owner = createFilesystemTeamOwner({ root, binding,
         members: definition.members.map(({ memberId, name, role }) => ({ memberId, name, role })),
-        grants: definition.grants });
-      team = { definition, owner, connection: owner.connect(profile.principalId) };
+        grants: definition.grants.map(({ revoked, ...grant }: TeamHostProfile['teams'][number]['grants'][number]) => ({
+          ...grant, ...(revoked === undefined ? {} : { revoked }),
+        })) });
+      team = { definition: structuredClone(definition), owner, connection: owner.connect(profile.principalId) };
     }
     const entry = createMemberEntry({ root, ownerId: profile.owner.ownerId, team, baseProfile: member });
     const captured = captureInitialRuntimeMemberAdmission(profile, entry);

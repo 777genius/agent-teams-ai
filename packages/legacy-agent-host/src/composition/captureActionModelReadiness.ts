@@ -112,7 +112,8 @@ export function captureActionModelReadiness(options: {
         identity: options.management.captureFingerprintIdentity(),
         assertCurrent: () => { if (!current()) held(); },
       });
-      const context = identity.token('action-model-');
+      identity.assertCurrent();
+      const context = identity.fingerprint;
       const selectionDigest = identity.fingerprint;
       const original = options.nativeSource?.original;
       const origin = prepared ? originalReadinessSubset(prepared.origin, profile.cwd, profile.nativeOptions.providerId)

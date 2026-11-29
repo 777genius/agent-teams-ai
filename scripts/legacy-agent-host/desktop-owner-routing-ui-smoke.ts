@@ -89,6 +89,7 @@ export async function runDesktopOwnerRoutingContinuation(
   const epochs = proof.epochs as Row[];
   Object.assign(proof, {
     status: 'INCOMPLETE',
+    unopenedRuntimeBeforeContinuation: prepared.unopenedRuntimeBeforeContinuation,
     scope:
       'Original A epoch, clean default/creation B configuration, original A Task Create and unbound save-only B Create, original A handle refusal with its real profile path unavailable, clean rollback preserving both published handles',
     originalReceipt: {
@@ -772,6 +773,7 @@ export async function runDesktopOwnerRoutingContinuation(
     assert.deepEqual(await readFile(bBindingPath), bBindingBytes);
     await unchangedOriginalCommands();
     await assertSources();
+    proof.unopenedRuntimeAfterContinuation = prepared.observeUnopenedRuntime();
     proof.status = 'PASS';
     evidence.status = 'PASS';
   } catch (error) {

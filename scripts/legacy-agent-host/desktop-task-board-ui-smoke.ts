@@ -1,12 +1,13 @@
 import { runDesktopTaskBoardAttachmentsUi } from './desktop-task-board-attachments-ui.ts';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 import { createTeamController } from '../../packages/legacy-agent-host/dist/adapters/team/ControllerAdapter.js';
 import { readDesktopTaskBoardGroupSnapshot } from './desktop-task-board-group-page-read.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
+import { readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
 import {
   clickDesktopTaskBoardClearedClose,
   desktopTaskBoardAssignmentReadyExpression,
@@ -40,12 +41,7 @@ export async function runDesktopTaskBoardUiSmoke(
     evidence: Record<string, unknown>;
   }
 ): Promise<void> {
-  assert.equal(await realpath(options.root), options.root);
-  assert.match(basename(options.root), /^TEST-desktop-backend-/);
-  const profile = await json(join(options.root, 'host-profile.json'));
-  assert.equal(record(profile.owner).storageRoot, join(options.root, 'hoststore'));
-  assert.equal(profile.principalId, 'TEST-human');
-  assert.equal(profile.runtime, undefined, 'this flow never starts a native provider');
+  const fixture = await readDesktopTaskBoardFixture(options.root, options.evidence);
   const taskDirectory = join(options.root, 'hoststore/tasks', teamName);
   const teamDirectory = join(options.root, 'hoststore/teams', teamName);
   const commandDirectory = join(teamDirectory, '.host-owner/commands');
@@ -84,6 +80,7 @@ export async function runDesktopTaskBoardUiSmoke(
     steps.push({ monotonicMs: Math.round(performance.now()), ...row });
   const proof: Record<string, unknown> = {
     status: 'INCOMPLETE',
+    unopenedCrossTeamRuntime: fixture.unopenedRuntime,
     steps,
     scope:
       'Original Create Task dependency picker, Task assignee/Mark resolved, sortable TODO cards and blocked Start/Complete controls; offline canonical Host persistence',

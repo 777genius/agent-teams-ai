@@ -1,12 +1,16 @@
 import { prepareDesktopOwnerRoutingSource } from './desktop-owner-routing-fixture.ts';
 import { prepareDesktopNativeExtensionsFixture } from './desktop-native-extensions-fixture.ts';
-import { prepareDesktopSkillsFixture } from './desktop-skills-fixture.ts';
+import { prepareDesktopSkillsFixture, verifyDesktopSkillsFixture } from './desktop-skills-fixture.ts';
 import type { CandidateRuntimePaths } from './candidate-runtime-paths.ts';
 import type { CapturedActivitySource } from './desktop-activity-readback-fixture.ts';
 import { prepareDesktopCapturedActivityReadback } from './desktop-activity-readback-fixture.ts';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { prepareProcessFixture } from './desktop-native-process-fixture.ts';
 import { prepareDesktopCrossTeamUiFixture } from './desktop-cross-team-ui-smoke.ts';
+import { readDesktopTaskBoardFixture, selectDesktopCrossTeamExecutable } from './desktop-claude-native-selection.ts';
+import { verifyDesktopEmulatedManagementFixture } from './desktop-emulated-management-fixture.ts';
+import { verifyDesktopEmulatedRuntimeFixture } from './desktop-emulated-runtime-fixture.ts';
 import { prepareDesktopBackendFixture, desktopCodexSha256 } from './desktop-backend-fixture.ts';
 import { readSavedDesktopFixture } from './desktop-readback-fixture.ts';
 import { prepareDesktopCodexResumeFixture } from './desktop-codex-resume-fixture.ts';
@@ -214,10 +218,57 @@ export async function prepareDesktopProofFixture(
   }
   if (mode === 'skills-ui') return prepareDesktopSkillsFixture(fixture);
   if (mode === 'task-board-cross-team-ui' || mode === 'cross-team-ui') {
-    const overlay = await prepareDesktopCrossTeamUiFixture(fixture.root);
+    const executable = await selectDesktopCrossTeamExecutable(repo, mode);
+    const overlay = await prepareDesktopCrossTeamUiFixture(fixture.root, {
+      node: fixture.node,
+      executable,
+    }, fixture.pins);
     Object.assign(fixture.appEnvironment, overlay.appEnvironment);
     Object.assign(fixture.pins, overlay.pins);
   }
   if (mode === 'native-extensions-ui') return prepareDesktopNativeExtensionsFixture(fixture);
   return mode === 'task-board-cross-team-ui' ? prepareDesktopOwnerRoutingSource(fixture) : fixture;
+}
+
+/** The original complete validation phase, before app spawn or any native allowance. */
+export async function verifyDesktopProofFixtureBeforeSpawn(
+  fixture: Awaited<ReturnType<typeof prepareDesktopProofFixture>>,
+  options: {
+    mode: string;
+    emulatedOnly: boolean;
+    emulatedManagementFixture?: Parameters<typeof verifyDesktopEmulatedManagementFixture>[0];
+    emulatedRuntimeFixture?: Parameters<typeof verifyDesktopEmulatedRuntimeFixture>[0];
+  }
+): Promise<boolean> {
+  const { mode, emulatedOnly, emulatedManagementFixture, emulatedRuntimeFixture } = options;
+  if (emulatedOnly && mode === 'task-board-cross-team-ui') {
+    assert.equal(emulatedManagementFixture, undefined);
+    assert.equal(emulatedRuntimeFixture, undefined);
+    await readDesktopTaskBoardFixture(fixture.root, {
+      pins: fixture.pins,
+      paths: { node: fixture.node },
+    }, true);
+    return true;
+  }
+  if (emulatedRuntimeFixture) {
+    await verifyDesktopEmulatedRuntimeFixture(emulatedRuntimeFixture);
+  } else if (emulatedOnly) {
+    const profile: unknown = JSON.parse(await readFile(fixture.profilePath, 'utf8'));
+    const descriptor: unknown = JSON.parse(await readFile(fixture.descriptorPath, 'utf8'));
+    assert.ok(profile && typeof profile === 'object' && !Array.isArray(profile));
+    assert.ok(descriptor && typeof descriptor === 'object' && !Array.isArray(descriptor));
+    assert.equal('runtime' in profile ? profile.runtime : undefined, undefined,
+      'offline UI cannot configure provider sessions');
+    if (emulatedManagementFixture) {
+      await verifyDesktopEmulatedManagementFixture(emulatedManagementFixture);
+    } else if (mode === 'skills-ui') {
+      await verifyDesktopSkillsFixture(fixture);
+    } else {
+      assert.equal('management' in profile ? profile.management : undefined, undefined,
+        'offline UI cannot configure provider management');
+      assert.equal('management' in descriptor ? descriptor.management : undefined, undefined,
+        'offline Desktop cannot select provider management');
+    }
+  }
+  return false;
 }
