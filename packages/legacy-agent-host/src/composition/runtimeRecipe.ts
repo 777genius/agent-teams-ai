@@ -52,12 +52,19 @@ export function runtimeRecipeSelection(runtime: RuntimeProfile | undefined, team
   return { providerId: runtimeProviderId(selected.recipe), usesTemplate: selected.usesTemplate };
 }
 
-/** Original source association only; no template allocation proof or derived Runtime profile. */
-export function runtimeRecipeSourceSelection(runtime: RuntimeProfile | undefined, teamId: string, memberId: string,
-  providerId?: TeamMemberSettings['providerId'], restoring = false
-): { usesTemplate: boolean; recipeIdentity: string } {
+/** Private BASE comparison only; this does not derive or authorize a runnable Runtime profile. */
+export function runtimeRecipeBaseAssociation(
+  runtime: RuntimeProfile | undefined,
+  teamId: string,
+  memberId: string,
+  providerId?: TeamMemberSettings['providerId'],
+  restoring = false
+): Readonly<{ kind: 'member' | 'template'; recipeIdentity: string }> {
   const selected = selectRecipe(runtime, teamId, memberId, providerId, restoring);
-  return { usesTemplate: selected.usesTemplate, recipeIdentity: runtimeSourceRecipeIdentity(selected.recipe) };
+  return Object.freeze({
+    kind: selected.usesTemplate ? 'template' : 'member',
+    recipeIdentity: runtimeSourceRecipeIdentity(selected.recipe),
+  });
 }
 
 /** Host-only recipe selection. A member's account never becomes another member's default. */
