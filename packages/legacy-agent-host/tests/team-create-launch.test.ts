@@ -36,6 +36,7 @@ import { executeTeamModelProbe, teamModelProbeMechanism } from '../dist/composit
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
 import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
 import { actualCaptureReadinessCommandId } from '../dist/team-launch/launchReadiness.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
@@ -137,6 +138,14 @@ function observeCreatePreparation(t: TestContext, f: Awaited<ReturnType<typeof f
     if (failed) throw failure;
   };
   try {
+    const createTarget = PreparedManagementTarget.create;
+    const targetCreation = t.mock.method(PreparedManagementTarget, 'create', function (
+      this: typeof PreparedManagementTarget, ...args: Parameters<typeof PreparedManagementTarget.create>
+    ) {
+      return owned(args[0].cwd) ? observe('target-create', () => createTarget.apply(this, args))
+        : createTarget.apply(this, args);
+    });
+    restorers.push(() => targetCreation.mock.restore());
     const prepareIdentity = PreparedTeamModelIdentity.prepare;
     const identity = t.mock.method(PreparedTeamModelIdentity, 'prepare', function (
       this: typeof PreparedTeamModelIdentity, ...args: Parameters<typeof PreparedTeamModelIdentity.prepare>
