@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Script } from 'node:vm';
 
-import { createOpenCodeV2OwnedSessionClient } from '@agent-teams/provider-implementations/opencode';
+import { createOpenCodeV2OwnedSessionClient } from '../../../packages/legacy-agent-host/node_modules/@agent-teams/provider-implementations/dist/opencode.js';
 import { expect, test, vi } from 'vitest';
 
 import { isOpenCodeV2ConfigurationKey, isOpenCodeV2DeferredConfigurationKey,
