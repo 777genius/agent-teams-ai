@@ -1649,7 +1649,7 @@ describe('RuntimeProviderManagementPanelView', () => {
     'observes the original mixed Desktop default row with friendly model names: %s',
     async (friendlyNames) => {
       const source = readFileSync(
-        new URL('../../../../scripts/legacy-agent-host/desktop-mixed-provider-settings.ts', import.meta.url),
+        'scripts/legacy-agent-host/desktop-mixed-provider-settings.ts',
         'utf8'
       );
       const begin = '  const defaultId = ';

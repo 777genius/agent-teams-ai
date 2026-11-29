@@ -2007,7 +2007,7 @@ describe('retained donor actual lead selection', () => {
     async (memberName) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       const source = readFileSync(
-        new URL('../../../../../scripts/legacy-agent-host/desktop-retained-opencode-app.ts', import.meta.url),
+        'scripts/legacy-agent-host/desktop-retained-opencode-app.ts',
         'utf8'
       );
       const begin = '      const openLead = async () => {';
