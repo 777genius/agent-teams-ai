@@ -498,7 +498,7 @@ export async function nativeEmulatedSourceScenario(sandbox: string, broker: stri
         assert.equal(actualInputs[0]!.marker, 'TEST_MODEL_PROBE');
         assert.equal(effects().filter(row => row.pid === probeEntry.pid && row.event === 'terminal' &&
           row.marker === 'TEST_MODEL_PROBE' && row.outcome === 'succeeded').length, 1);
-        const receipt = readEmulatedSourceActionProbe({ profile: fixture.profile, team,
+        const receipt = await readEmulatedSourceActionProbe({ profile: fixture.profile, team,
           handleId: descriptor.handles[team]!.handleId, contextId: descriptor.handles[team]!.contextId,
           commandId, payload, fingerprint: text(record.fingerprint), captureDigest: runtimeDigest(canonical) });
         const replayJobs = epoch.jobs.length, replayInputs = inputs();

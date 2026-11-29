@@ -10,6 +10,15 @@ function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+/** Count every physical reply linked to the original input before validating its content. */
+export function selectCorrelatedPeerReplies(
+  inbox: readonly unknown[],
+  messageId: unknown
+): readonly Row[] {
+  if (!nonempty(messageId)) return [];
+  return inbox.filter((message): message is Row => row(message)?.relayOfMessageId === messageId);
+}
+
 /** A receipt is already scoped to the original team/run/lane/session by receiptFor. */
 export function hasCommittedPeerRead(input: {
   receipt: unknown;

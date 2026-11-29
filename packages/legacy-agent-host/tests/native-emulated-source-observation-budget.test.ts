@@ -23,7 +23,7 @@ const between = (source: string, start: string, end: string) => {
 const javascript = (source: string) => stripTypeScriptTypes(source.replace(/^export /gm, ''), { mode: 'transform' });
 const policyStart = 'export const emulatedSourceOpenCodeRequestTimeoutMs';
 const policy = readiness.includes(policyStart)
-  ? javascript(between(readiness, policyStart, 'export function readEmulatedSourceActionProbe(')) : '';
+  ? javascript(between(readiness, policyStart, 'export async function readEmulatedSourceActionProbe(')) : '';
 const hostInitializer = javascript(between(profile, '  const host: SelectedHostProfile =', '  const owner ='));
 const hostError = javascript(between(selectedProfile, 'export class HostClientError', '/** Trusted composition input.'));
 const originalRequest = javascript('class OriginalClient {' + between(clientSource, '  request(\n', '  private send(') + '}');
