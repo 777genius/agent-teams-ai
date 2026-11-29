@@ -1,6 +1,7 @@
-import { goalWaitBackoffMs, goalWaitKey, isGoalWaitReport, type GoalWaitReport } from './policy/core/domain/GoalWaitPolicy.js';
+import { goalWaitBackoffMs, goalWaitKey, isGoalWaitReport } from './policy/core/domain/GoalWaitPolicy.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import type { GoalWorkWait } from './policy/core/domain/GoalContinuationPolicy.js';
+import type { GoalWaitReport } from './policy/core/domain/GoalWaitPolicy.js';
 import type { WorkSyncCommandReceipt } from './commandContracts.js';
 import type { GoalContinuation } from '../team/goalContracts.js';
 

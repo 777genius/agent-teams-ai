@@ -65,6 +65,7 @@ test('original captured credential absence rejects later keys, revoked owners an
     {} as Parameters<typeof direct.prepare>[1]), error => error === originalFailure,
   'direct preparation preserves the original owner failure');
   assert.equal(bound.isAbsent(), false, 'only new reuse eligibility fails closed');
+  throws = false; assert.equal(bound.isAbsent(), false, 'restored authority cannot revive an observed lost proof');
   await assert.rejects(bound.prepare({} as Parameters<typeof bound.prepare>[0],
     {} as Parameters<typeof bound.prepare>[1]), { code: 'held' },
   'observed reuse loss permanently holds its original proof');

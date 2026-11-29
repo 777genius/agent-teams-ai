@@ -74,7 +74,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const common = { teamId: 'TEST-template', memberId: 'TEST-template', principalId: 'TEST-template',
     sessionId: 'TEST-template', generation: 0, configRevision: 'TEST-template', accountBinding: 'TEST-account',
     model: 'TEST-first', cwd, executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
-    environment: { HOME: home, PATH: root, CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
+    environment: { HOME: home, PATH: dirname(realpathSync(process.execPath)), CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
       XDG_DATA_HOME: config, XDG_CACHE_HOME: config, TEST_PRIVATE_KEY: 'TEST-original-private-key' },
     limits: { queuedInputs: 8, inputBytes: 4096, outputBytes: 8192, outputEvents: 128,
       pendingInteractions: 8, timeoutMs: 1000 },

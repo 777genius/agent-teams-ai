@@ -1,6 +1,7 @@
 import { deliveryFingerprint } from '../runtime/identity.js';
 import type { RuntimeSessionRecord } from '../runtime/contracts.js';
-import { TeamOwnerError, type CommandReceipt, type DeliveryIntent, type ImmutableDelivery, type RuntimeMemberBinding, type TeamCommand, type TeamGrant, type TeamRuntimeDeliveryPort } from './contracts.js';
+import { TeamOwnerError } from './contracts.js';
+import type { CommandReceipt, DeliveryIntent, ImmutableDelivery, RuntimeMemberBinding, TeamCommand, TeamGrant, TeamRuntimeDeliveryPort } from './contracts.js';
 import { deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
 import { listProductCommandReceipts, listTeamCommandEntries, readProductCommand } from './commandEntries.js';
 import { digest, effectId, safeSegment } from './identity.js';
@@ -9,7 +10,8 @@ import type { TeamPolicyPort, TeamStore, TeamTask } from './ports.js';
 import type { ExecuteGoalCommand, GoalAssociation, GoalCommandOrigin, GoalCommandPreparation, GoalContinuation, GoalControl, GoalInputSource, GoalProposalRequest, GoalRecord, GoalStatus } from './goalContracts.js';
 import { validateGoalControl, validateGoalOptions, validateGoalOrigin, validateGoalRecord, validateGoalSource } from './validateGoal.js';
 import { proposeGoal, reconcileGoalCandidate } from './goalCompletion.js';
-import type { GoalWorkSyncAuthorityProof, WorkSyncCommandReceipt } from '../work-sync/commandContracts.js';
+import type { GoalWorkSyncAuthorityProof } from '../work-sync/commandContracts.js';
+import type { WorkSyncCommandReceipt } from '../work-sync/commandContracts.js';
 import { inspectGoalWaits } from '../work-sync/inspectGoalWaits.js';
 import { goalContinuationCurrent } from './goalContinuationCurrent.js';
 

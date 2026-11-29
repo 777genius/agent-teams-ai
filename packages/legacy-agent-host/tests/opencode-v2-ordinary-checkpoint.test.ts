@@ -138,23 +138,19 @@ test('sealed closing capture retains already-issued nominal evidence without ren
     assert.fail('closing capture cannot renew a sealed owner'));
   t.after(() => current.mock.restore());
   forbidCrypto(t);
-  const result = captureOpenCodeV2EmbeddedCheckpoint({
+  const originalCapture: Parameters<typeof captureOpenCodeV2EmbeddedCheckpoint>[0] = {
     result: { ok: true, value: nativeCheckpoint }, credential: f.credential,
     nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest,
-  });
+  };
+  const result = captureOpenCodeV2EmbeddedCheckpoint(originalCapture);
   assert.deepEqual(result, { ok: true, value: expected });
-  assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint({
-    result: { ok: true, value: nativeCheckpoint },
-    nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest,
-  }), { ok: false, code: 'unavailable' });
-  for (const change of [
-    { scopeDigest: 'f'.repeat(64) },
-    { nativeSessionId: 'ses_TESTforeign' },
+  const { credential: _credential, ...withoutCredential } = originalCapture;
+  for (const options of [
+    withoutCredential,
+    { ...originalCapture, scopeDigest: 'f'.repeat(64) },
+    { ...originalCapture, nativeSessionId: 'ses_TESTforeign' },
   ]) {
-    assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint({
-      result: { ok: true, value: nativeCheckpoint }, credential: f.credential,
-      nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: f.credential.digest, ...change,
-    }), { ok: false, code: 'unavailable' });
+    assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint(options), { ok: false, code: 'unavailable' });
   }
   const failure = { ok: false, code: 'unsupported' } as const;
   assert.equal(captureOpenCodeV2EmbeddedCheckpoint({ result: failure }), failure);

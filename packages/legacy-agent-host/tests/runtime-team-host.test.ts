@@ -427,6 +427,15 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
 test('default fresh OpenCode launch retains every provider and allocation observation under one Team fence', async t => {
   const commandId = 'TEST-default-fresh-authority';
   let checked = false, failure: unknown;
+  const originalOpen = RuntimeOwner.prototype.openSession;
+  const openings: ReturnType<RuntimeOwner['openSession']>[] = [];
+  t.mock.method(RuntimeOwner.prototype, 'openSession', function (
+    this: RuntimeOwner, ...args: Parameters<RuntimeOwner['openSession']>
+  ) {
+    const pending = originalOpen.apply(this, args);
+    openings.push(pending);
+    return pending;
+  });
   const f = await fixture(t, { independentProviders: true, async changeProfile(selected) {
     const original = selected.runtime!.members[0]!, root = selected.owner.storageRoot;
     const team = selected.teams[0]!;
@@ -464,10 +473,11 @@ test('default fresh OpenCode launch retains every provider and allocation observ
   assert.equal((await f.rpc('team.launch.start', {
     launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
   }, { commandId }) as { ok: boolean }).ok, true);
-  await eventually(() => checked || failure !== undefined, 'the actual default fresh provider boundary is reached');
+  assert.equal(openings.length, 1, 'the original open is invoked before the launch response');
+  await openings[0];
   if (failure) throw failure;
-  assert.equal(checked, true);
-  await eventually(() => f.opens() === 1, 'only the controlled original provider is opened');
+  assert.equal(checked, true, 'the actual default fresh provider boundary is reached');
+  assert.equal(f.opens(), 1, 'only the controlled original provider is opened');
 });
 
 

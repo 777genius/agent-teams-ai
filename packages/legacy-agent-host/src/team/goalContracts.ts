@@ -1,4 +1,4 @@
-import type { CommandReceipt, ImmutableDelivery, RuntimeMemberBinding, TeamCommand } from './contracts.js';
+import type { CommandReceipt, RuntimeMemberBinding, TeamCommand } from './contracts.js';
 
 export interface AutonomousGoalOptions {
   durationHours: number;
@@ -73,13 +73,11 @@ export interface GoalRecord extends GoalAssociation {
   proposals?: Record<string, { fingerprint: string; result: GoalStatus }>;
 }
 
-export interface GoalStatus extends GoalAssociation {
-  disposition: GoalRecord['disposition'];
-  startedAt: string;
-  deadlineAt: string;
-  attemptLimit: number;
+export interface GoalStatus
+  extends
+    GoalAssociation,
+    Pick<GoalRecord, 'disposition' | 'startedAt' | 'deadlineAt' | 'attemptLimit' | 'reason'> {
   attemptsUsed: number;
-  reason?: string;
   resultMessageId?: string;
   published?: boolean;
   canResume?: boolean;
@@ -107,8 +105,3 @@ export type ExecuteGoalCommand = (
   command: TeamCommand,
   preparation?: GoalCommandPreparation
 ) => CommandReceipt;
-
-export type CapturedGoalInput = {
-  source: GoalInputSource;
-  intent: ImmutableDelivery;
-};

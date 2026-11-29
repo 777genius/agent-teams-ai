@@ -24,12 +24,14 @@ export function createNativeGoalConnection(options: {
 }) {
   const { entry } = options, owner = entry.team.owner, principalId = entry.profile.principalId;
   const ordinary = owner.connect(principalId);
+  const captureWorkSyncTeam = (raw: Parameters<typeof owner.captureNativeMcpAuthority>[2]) =>
+    owner.goals.association(raw)
+      ? owner.goals.captureWorkSyncProof(principalId, raw)
+      : owner.captureNativeMcpAuthority(principalId, entry.delivery, raw, false);
   const captureWorkSync = () => captureOriginalNativeInput<WorkSyncTeamProof>({
     binding: entry.binding, profileId: options.profileId, hostIncarnation: options.hostIncarnation,
     config: options.config, readRuntime: () => options.readRuntime(entry.binding),
-    captureTeam: raw => owner.goals.association(raw)
-      ? owner.goals.captureWorkSyncProof(principalId, raw)
-      : owner.captureNativeMcpAuthority(principalId, entry.delivery, raw, false),
+    captureTeam: captureWorkSyncTeam,
     assertCurrent: options.assertCurrent,
   });
   const captureGoal = (): GoalInputSource => {
@@ -68,8 +70,5 @@ export function createNativeGoalConnection(options: {
       return owner.goals.propose(principalId, source, request, evidence);
     },
   };
-  return { execute, goals, captureWorkSync,
-    captureWorkSyncTeam: (raw: Parameters<typeof owner.captureNativeMcpAuthority>[2]) =>
-      owner.goals.association(raw) ? owner.goals.captureWorkSyncProof(principalId, raw)
-        : owner.captureNativeMcpAuthority(principalId, entry.delivery, raw, false) };
+  return { execute, goals, captureWorkSync, captureWorkSyncTeam };
 }

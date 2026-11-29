@@ -70,7 +70,7 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
   });
   assert.ok(member.provider === 'opencode');
   const binding = { backendId: 'TEST-owner', teamId: member.teamId, teamName: 'test-initial-source' };
-  const definition: TeamHostProfile['teams'][number] = {
+  const definition = {
     binding,
     scope: { projectId: 'TEST-project', workspaceId: 'TEST-workspace', teamId: member.teamId,
       runId: 'TEST-run', memberId: 'human', generation: '1' },
@@ -80,7 +80,7 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
       { principalId: 'TEST-human', memberName: 'user', permissions: ['read', 'admin'] },
       { principalId: member.principalId, memberName: 'alice', permissions: ['read'] },
     ],
-  };
+  } satisfies TeamHostProfile['teams'][number];
   const profile: TeamHostProfile = {
     schemaVersion: 1, principalId: 'TEST-human', teams: [definition],
     owner: { ownerId: binding.backendId, revision: 'TEST-owner-revision', storageRoot: root,
@@ -105,12 +105,7 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
     if (!team) {
       const owner = createFilesystemTeamOwner({ root, binding,
         members: definition.members.map(({ memberId, name, role }) => ({ memberId, name, role })),
-        grants: definition.grants.map(({ principalId, memberName, permissions, revoked }) => ({
-          principalId,
-          memberName,
-          permissions,
-          ...(revoked === undefined ? {} : { revoked }),
-        })) });
+        grants: definition.grants });
       team = { definition: structuredClone(definition), owner, connection: owner.connect(profile.principalId) };
     }
     const entry = createMemberEntry({ root, ownerId: profile.owner.ownerId, team, baseProfile: member });

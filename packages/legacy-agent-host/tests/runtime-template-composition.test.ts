@@ -8,9 +8,11 @@ import type { TestContext } from 'node:test';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import { SecretFingerprintError } from '../dist/management/secretFingerprint.js';
+import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 
@@ -145,6 +147,67 @@ for (const loss of ['writer', 'original'] as const) {
     } finally { release.resolve(); await drained; }
   });
 }
+
+test('Host initialization retains original owner loss after restoration without provider allocation', options, async t => {
+  const f = fixture(t), composition = f.create(), revision = f.profile.owner.revision;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const runtimeHeld = (error: unknown) => error instanceof RuntimeOwnerError && error.code === 'hold';
+  let providerCalls = 0, sourcePreparations = 0;
+  const create = (initializeSources: () => Promise<void>) => new RuntimeTeamCoordinator({
+    profile: f.profile, teams: new Map(), initializeSources,
+    captureFingerprintIdentity: composition.captureFingerprintIdentity,
+    captureTemplates: composition.captureTemplates,
+    assertWriter: () => {
+      t.signal.throwIfAborted();
+      composition.captureFingerprintIdentity().assertCurrent();
+    },
+    createProvider() {
+      providerCalls++;
+      return assert.fail('TEST metadata initialization cannot allocate a provider');
+    },
+  });
+  const original = create(async () => {
+    sourcePreparations++;
+    await composition.initialize();
+    entered.resolve();
+    await release.promise;
+  });
+  const pending = original.initialize(), drained = Promise.allSettled([pending]);
+  let fresh: RuntimeTeamCoordinator | undefined;
+  try {
+    await Promise.race([entered.promise, pending.then(() =>
+      assert.fail('TEST initialization must wait at its original source boundary'))]);
+    assert.ok(composition.captureTemplates(), 'the real source preparation completed before the pause');
+    const header = readFileSync(f.header);
+    assert.equal(sourcePreparations, 1);
+    assert.equal(providerCalls, 0);
+    f.profile.owner.revision = 'TEST-replaced-owner-during-initialization';
+    release.resolve();
+    await assert.rejects(pending, runtimeHeld);
+    f.profile.owner.revision = revision;
+    await assert.rejects(original.initialize(), runtimeHeld,
+      'restoring the original profile cannot retry its refused initialization');
+    assert.equal(sourcePreparations, 1, 'the original initializer does not repeat source preparation');
+    fresh = create(() => composition.initialize());
+    await fresh.initialize();
+    await assert.rejects(original.initialize(), runtimeHeld,
+      'a fresh valid coordinator cannot revive the previous refused initializer');
+    assert.equal(sourcePreparations, 1);
+    assert.equal(providerCalls, 0);
+    assert.deepEqual(readFileSync(f.header), header, 'source restoration cannot create a replacement identity');
+  } finally {
+    f.profile.owner.revision = revision;
+    release.resolve();
+    await drained;
+    // Both schedulers are disposed; the refused initializer still reports its original hold.
+    const closed = await Promise.allSettled([
+      original.close(), fresh?.close(), composition.sources?.close(), composition.management?.close(),
+    ]);
+    assert.equal(closed[0]!.status, 'rejected');
+    if (closed[0]!.status === 'rejected') assert.ok(runtimeHeld(closed[0]!.reason));
+    for (const result of closed.slice(1)) if (result.status === 'rejected') throw result.reason;
+  }
+});
 
 for (const failure of [new SecretFingerprintError('busy'), new Error('TEST-unexpected-template-failure')]) {
   test('template initialization preserves ' + failure.message + ' failures', options, async t => {

@@ -211,7 +211,7 @@ test('raw default, argument and instruction changes all bind the saved source wi
   let previous = first.source.sourceId;
   for (const change of [
     () => { f.template.model = 'TEST-other-private-default'; },
-    () => { f.template.extraArgs = ['TEST-other-private-argument']; },
+    () => { f.template.extraArgs = ['--debug', 'TEST-other-private-argument']; },
     () => { f.template.nativeOptions = { projectInstructions: { append: 'TEST other private instructions' } }; },
   ]) {
     change();
@@ -232,7 +232,7 @@ test('a prepared saved profile keeps live authority and observed source loss can
   assert.equal(captured.profile.environment.TEST_PRIVATE, 'TEST-private-key');
   assert.equal(captured.isCurrent(), true);
   const original = [...f.template.extraArgs!];
-  f.template.extraArgs = ['TEST-replaced-original'];
+  f.template.extraArgs = ['--debug', 'TEST-replaced-original'];
   assert.equal(captured.isCurrent(), false);
   f.template.extraArgs = original;
   assert.equal(captured.isCurrent(), false);

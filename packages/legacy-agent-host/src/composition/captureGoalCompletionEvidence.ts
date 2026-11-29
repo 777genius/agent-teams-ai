@@ -6,11 +6,12 @@ import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { capturedWorkspaceIdentity } from './capturedWorkspaceIdentity.js';
 import { assertGoalWorkspaceIsolation, isUnsettledWorkspaceInput, overlapsGoalWorkspace } from './assertGoalWorkspaceIsolation.js';
-import { readGoalProgressEvidence, type GoalEvidenceMember } from './readGoalProgressEvidence.js';
+import { readGoalProgressEvidence } from './readGoalProgressEvidence.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { GoalInputSource } from '../team/goalContracts.js';
+import type { GoalEvidenceMember } from './readGoalProgressEvidence.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
 
 /** Same qualified artifact references before proposal and after original native quiescence. */

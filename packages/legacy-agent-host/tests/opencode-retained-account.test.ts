@@ -197,6 +197,8 @@ function fixture(t: TestContext, mode: Mode = 'ordinary', present = true) {
     const accepted = AcceptedOpenCodeV2FileKey.accept(deferred, wire, issuer, () => { check(); return true; }, {
       policy, password, request: { ...request, originalScopeDigest: decoded.scopeDigest },
     });
+    assert.throws(() => accepted.encoded, /selected file source unavailable/);
+    // Historical TEST record bytes; only original.prepare() may issue its retained nominal proof.
     return { encoded: wire, scopeDigest: accepted.scopeDigest };
   };
   return { root, profile, source, store, authPath, configPath, managedPath, manualPath,

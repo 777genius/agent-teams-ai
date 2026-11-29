@@ -911,7 +911,7 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
         launchId: captured.launch.launchId, rosterRevision: captured.launch.rosterRevision,
       });
       assert.equal(result.creation.phase, 'published');
-      if (worktree) await f.waitForOriginalAllocation(result.launch.members);
+      await f.waitForOriginalAllocation(result.launch.members);
       await tick();
       assert.equal(f.opens(), 2);
       const team = f.teams.get(result.creation.record.teamId)!;

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { defineTool, type BoundTool } from './toolDefinition.js';
+import { defineTool } from './toolDefinition.js';
+import type { BoundTool } from './toolDefinition.js';
 import type { TeamMcpConnection } from './contracts.js';
 
 /** No start/control/authority argument is exposed to the model. */

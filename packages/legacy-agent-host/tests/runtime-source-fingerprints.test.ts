@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileHostFingerprintIdentity, HostFingerprintIdentityUnavailable } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileRuntimeSourceIndex } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -182,6 +182,16 @@ test('independent Main cold verification retains the original receipt and Header
     .map(row => row.record.revision), [reference.revision]);
   assert.deepEqual(f.files(), before);
   assert.equal(existsSync(f.headerPath), true);
+  const receipt = f.commands().read('TEST-strong');
+  rmSync(f.headerPath);
+  const missing = f.files();
+  assert.throws(() => readRetainedRuntimeSourceSelections(profile, [f.grant], () => {}, proofs, reference),
+    HostFingerprintIdentityUnavailable);
+  await assert.rejects(prepareRetainedRuntimeSourceSelection(profile, [f.grant], reference,
+    new PreparedRuntimeSourceSeeds(), () => {}), { code: 'held' });
+  assert.deepEqual(f.files(), missing);
+  assert.equal(existsSync(f.headerPath), false);
+  assert.deepEqual(f.commands().read('TEST-strong'), receipt);
   assert.equal(f.nativeChecks(), 0);
 });
 

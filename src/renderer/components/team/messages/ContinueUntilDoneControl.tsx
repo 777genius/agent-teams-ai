@@ -1,9 +1,6 @@
 import { useId, useRef, useState } from 'react';
 
 import {
-  type AutonomousGoalControl,
-  type AutonomousGoalOptions,
-  type AutonomousGoalStatus,
   DEFAULT_AUTONOMOUS_GOAL_OPTIONS,
   HostTeamOperationError,
   isAutonomousGoalOptions,
@@ -23,6 +20,11 @@ import {
 
 import { ActionModeSelector } from './ActionModeSelector';
 
+import type {
+  AutonomousGoalControl,
+  AutonomousGoalOptions,
+  AutonomousGoalStatus,
+} from '@features/agent-backend/contracts';
 import type { UseComposerDraftResult } from '@renderer/hooks/useComposerDraft';
 import type { AgentActionMode } from '@shared/types';
 
@@ -158,21 +160,24 @@ export const AutonomousGoalStatusNotice = ({
   const original = useRef<{ commandId: string; request: AutonomousGoalControl } | null>(null);
   const currentGoal = useRef(goal);
   currentGoal.current = goal;
+  const refreshTeamStatus = async (current: () => boolean, changeApplied = false) => {
+    const message = changeApplied
+      ? 'The change was applied, but team status could not be refreshed.'
+      : 'Team status could not be refreshed. Try again.';
+    try {
+      await useStore.getState().refreshTeamData(teamName);
+      if (current() && (!changeApplied || useStore.getState().selectedTeamError))
+        setError(useStore.getState().selectedTeamError ? message : null);
+    } catch {
+      if (current()) setError(message);
+    }
+  };
   const refresh = async () => {
     if (active.current) return;
     active.current = true;
     setPending(true);
     try {
-      await useStore.getState().refreshTeamData(teamName);
-      if (useStore.getState().selectedTeamName === teamName)
-        setError(
-          useStore.getState().selectedTeamError
-            ? 'Team status could not be refreshed. Try again.'
-            : null
-        );
-    } catch {
-      if (useStore.getState().selectedTeamName === teamName)
-        setError('Team status could not be refreshed. Try again.');
+      await refreshTeamStatus(() => useStore.getState().selectedTeamName === teamName);
     } finally {
       active.current = false;
       setPending(false);
@@ -229,14 +234,7 @@ export const AutonomousGoalStatusNotice = ({
       });
       original.current = null;
       if (current()) {
-        try {
-          await useStore.getState().refreshTeamData(teamName);
-          if (current() && useStore.getState().selectedTeamError)
-            setError('The change was applied, but team status could not be refreshed.');
-        } catch {
-          if (current())
-            setError('The change was applied, but team status could not be refreshed.');
-        }
+        await refreshTeamStatus(current, true);
       }
     } catch (failure) {
       const refused = failure instanceof HostTeamOperationError && failure.outcome !== 'unknown';

@@ -96,7 +96,7 @@ export async function prepareEmulatedProfile(sandbox: string, broker: string, ac
       grants: [{ principalId: 'human', memberName: 'user', permissions: ['read', 'task.write', 'message.write', 'admin'] },
         { principalId: 'alice-session', memberName: 'alice', permissions: ['read', 'task.write', 'message.write', 'process.write'] }] }],
     runtime: { members: [member] } };
-  if (provider === 'opencode') profile.runtime!.initialModelAdmissions = [captureInitialRuntimeModelAdmission(profile, {
+  if (provider === 'opencode') profile.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(profile, {
     method: 'runtime.open', teamId: binding.teamId, commandId: 'TEST-open', payload: { memberId: 'alice-id' },
   })];
   const source = join(root, 'TEST-profile.json'); writeFileSync(source, JSON.stringify(profile), { flag: 'wx' });
