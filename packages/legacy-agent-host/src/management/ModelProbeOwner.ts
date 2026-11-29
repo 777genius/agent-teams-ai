@@ -771,6 +771,7 @@ export class ModelProbeOwner {
         this.options.store.write(completed);
         entry.saved = completed;
       } catch {
+        entry.originalLost = true;
         clean = false;
         entry.saved.phase = 'held';
         entry.saved.ok = false;

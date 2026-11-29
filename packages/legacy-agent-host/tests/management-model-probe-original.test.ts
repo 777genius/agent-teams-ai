@@ -303,3 +303,33 @@ test('a completed row with lost write acknowledgement cannot qualify the capture
   await assert.rejects(f.owner.close(), { code: 'held' });
   assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 1 });
 });
+
+test('a held row with lost write acknowledgement cannot qualify the captured read', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true);
+  const current = captureRead(f.owner);
+  assert.equal(current(), true);
+  f.result.resolve(true);
+  await f.closeStarted.promise;
+  f.setWriteFailure(true);
+  f.closed.resolve(false);
+  await f.owner.awaitPrepared(input.commandId, input.context);
+  const saved = f.read(), retained = f.bytes();
+  assert.equal(saved.phase, 'held');
+  assert.equal(saved.ok, false);
+  assert.equal(saved.resourceHeld, true);
+  assert.equal(saved.readiness, undefined);
+  assert.equal(current(), false, 'the captured writer never acknowledged this held row');
+  assert.deepEqual(f.bytes(), retained, 'a rejected read cannot repair the original held row');
+  f.setWriteFailure(false);
+  assert.equal(current(), false, 'restored storage availability cannot revive uncertainty');
+  assert.equal(current(), false, 'repeated observation cannot replay the original operation');
+  assert.equal(f.owner.readCurrent({ commandId: input.commandId, profileId: input.profileId,
+    configRevision: input.configRevision })?.ok, false);
+  assert.deepEqual(f.bytes(), retained);
+  assert.throws(() => f.fence.reserve(target.resourceId, 'TEST-next-probe'), { code: 'held' });
+  await assert.rejects(f.owner.close(), { code: 'held' });
+  assert.equal(current(), false);
+  assert.deepEqual(f.bytes(), retained);
+  assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 1 });
+});
