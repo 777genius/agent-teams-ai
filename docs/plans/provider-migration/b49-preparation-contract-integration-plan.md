@@ -599,3 +599,56 @@ Preserve each actual parent's original admission cutoff and native allocation bu
 All seven complete candidate files and the exact patch are retained under V8 key cold-launcher-context-forwarding-r9-draft-r2. Raw candidate lengths are 89, 204, 371, 518, 168, 41 and 301 LF in the candidate manifest's order; these are not a formatter, typecheck or runtime PASS. The source-size rule remains 800 physical LF with the same 139 frozen exceptions. Root owns final composition, actual formatting, focused qualification, hooks and publication after executor recovery.
 
 <!-- END EXACT C11-R9 -->
+
+
+---
+
+## Additive implementation amendment R10 — management process carrier
+
+This appended amendment follows R9; prior matrices, exact literals and historical evidence remain unchanged. Its effective counts supersede R9 only by the three explicit existing production paths below. Normal hooks and publication precede application of those paths; all implementation and execution gates remain open.
+
+# C12 / R10 — preserve the same prepared process in management operations
+
+Status: additive implementation amendment after the published R9 plan at 79543afc76f5bb629c7d42794c1ceccff8f364c0. This amendment adds exactly three existing production paths. It introduces no module, public method, wire field, persistent record, owner, custody map, queue, new material algorithm or native run. Publish the reviewed amendment with normal local hooks before applying those three paths. Already authorized source work remains authorized.
+
+## Observed missing route
+
+Root read the complete current ClaudeManagementCoordinator, CodexManagementCoordinator and ClaudeAuthenticationCoordinator, the actual recovered S1 ProviderManagementCoordinator and ProviderModelProbePreparation, and the native Claude/Codex conversation constructors. Probe constructors already accept an optional selected factory, but metadata reads, credential mutations and OAuth construction still consume the startup factory. The Host now requires the actual completed PreparedHostLauncher for a Main-backed process. Capturing an undefined qualifier at startup fails closed but does not implement those product operations.
+
+The correction belongs to the existing operation that owns the request. Pure metadata initialization continues to avoid selected source material, header derivation and launcher qualification. An explicit catalogue/read, credential mutation, OAuth start or model probe captures its actual raw profile/source selector before its first preparation await. The same callback prepares only that selected source and target, captures the actual header, waits for both the original launcher result and confirmed settlement, then supplies the exact private factory to the native constructor. No missing broker, missing qualifier or derived digest permits omitting an installed Main bridge.
+
+## Existing owners and exact forwarding
+
+Expose a trusted read-only profile selector from the existing Claude and Codex coordinators, retaining their current profile Maps and validation. Do not create a parallel profile registry. Their existing native read and mutation methods receive or prepare an operation-local factory, preserving current namespace fences, endpoint/account queues, target comparisons, currentness callbacks and retirement.
+
+ClaudeAuthenticationCoordinator forwards the same factory through create, read, prepare and forget to its existing ClaudeAuthConversation. CodexManagementCoordinator forwards it through prepareLogin, read and mutate, retaining its existing enqueue/runOnce path and the already present probe override. ClaudeManagementCoordinator forwards it through read and its already present probe override. Optional factories preserve the explicitly standalone constructor API only; the configured Main composition always supplies the qualified route.
+
+The already counted ProviderManagementCoordinator and createHostProviderManagementComposition supply the asynchronous preparation callback and selected source/header/launcher carrier. The already counted ProviderModelProbePreparation captures actual raw input, stable material callback, optional actual parent cutoff and lazy final process origin before its first await. Its same callback joins preparation before any ModelProbeOwner claim or native construction. The actual OpenCode V2 in-process branch may prepare its selected source/account but never performs launcher qualification merely because the Host has a bridge.
+
+In the already counted CredentialCommandOwner and OAuthOperationOwner, extend the existing selected-preparation callback to return an optional operation-local effect/native-construction factory. Retain that value in the existing callback/operation, not a new global cache or reconstructed receipt. The same original input, full record checks, cancellation and actual callback finalizers remain with the existing owner. A retained replay/read/cancel does not prepare a new process, source, header or account. Credential mutation still follows validation, original secret fingerprint and durable claim; OAuth construction still performs no native allocation before its durable admission.
+
+The already counted createProviderManagementMethods routes native metadata reads through their own selected callback so an outer target-preparation await cannot precede raw selector capture. Skills/extensions and their read-only original paths keep their existing preparation contract. The Coordinator's existing preparations Set owns finite read preparation and close waits for it; each native owner rechecks sealing and original target after every preparation wait before inserting a process into its existing active collection.
+
+## Source authority and lifetime
+
+Add a pure captureManagementLauncherSourceSelection method to the already counted RuntimeSourcePreparation and forward it through RuntimeSourceIndex. It captures the actual derived-profile-to-record relation, full source receipt, original unfiltered management slot, raw seed and strict management-source selector. It must not call retainedSeed, current, bind, prepare, a header getter or KDF. Missing/ambiguous derived source material refuses. The retained callback checks the same complete physical originals; a coherent replacement does not become the old original.
+
+The same operation then invokes prepareManagementProfile for a selected published source and obtains the final process origin only after its real material exists. Stable source/header/profile guards remain separate from cancellation, Host admission seal and an allocation cutoff. Preserve an actual parent cutoff when one exists. When the existing owner has no numeric parent cutoff, do not substitute a profile timeout or create an application deadline; each original private request and native allocation retains its own existing bounded budget. Qualification-request expiry is not proof that an already running OAuth process lost custody. Original cleanup remains addressable and joined.
+
+Claude authentication can allocate a finite status child after the human login child completes. Its existing account operation and real expiry remain authoritative for that later child. Do not accidentally make the qualification request's short channel budget a new lifetime limit for the whole conversation; do not refresh the deadline of an already queued native allocation. Review the full repeated-process path together with cancellation and cleanup.
+
+## Exact added paths and accounting
+
+These source bytes are unchanged between 677dcc275bd6e7b35bc079358438b7df0334c123 and the published R9 tree. Root verified every complete file and absence from the R9 edit ledger:
+
+- packages/legacy-agent-host/src/composition/ClaudeManagementCoordinator.ts — blob 3185139bfb557155f78616771393c313c017765e; 10,353 bytes; 241 LF; SHA-256 52a559e8c7d58df27ed23d729c48cc791c40c18c39332270f790da9e0a25f827.
+- packages/legacy-agent-host/src/composition/CodexManagementCoordinator.ts — blob 0c5aaa66a9b368bd9c4b4d6d4c16a3d2164b579b; 11,624 bytes; 303 LF; SHA-256 47de8a01a29e36af46e4b9da9b21a7d1e3a62725b892adf53a05596e95258efb.
+- packages/legacy-agent-host/src/composition/ClaudeAuthenticationCoordinator.ts — blob 5f129052b232eed045304284167bc9258141b720; 7,797 bytes; 193 LF; SHA-256 c5004da14dbf88f92a8a56984f7d0c6e31f4cff27e1f00f3b3f2a5e382f35a81.
+
+R9 core 281 unique / 250 edits / 178 production / 63 tests becomes 284 unique / 253 edits / 181 production / 63 tests. R9 combined 302 unique / 271 edits / 189 production / 73 tests becomes 305 unique / 274 edits / 192 production / 73 tests. Both retain eight documents, one existing workflow, 23 dependencies and eight preservation paths. Append this delta; do not rewrite the historical matrices or exact prior design literals.
+
+## Qualification
+
+Extend existing counted management-preclaim-preparation, management-credentials, management-oauth, management-oauth-durable-cleanup, model-probe-preparation and windows-provider-routing test files as needed. Exercise actual same factory identity, all three providers, metadata and mutation paths, missing/foreign qualification refusal before effects, V2 without launcher work, cancellation while preparation remains unsettled, seal during preparation, repeated-process OAuth, actual original cutoff and original-only replay. Do not use a cast or arbitrary digest as a positive nominal. Existing genuine/native and Desktop gates remain separate and no new execution budget is authorized.
+
+Canonical formatting, the unchanged 800 physical-LF ceiling and 139 frozen exceptions, pinned compilers/runtimes, actual complete typing, focused and required full tests, independent review, ordinary hooks, exact-tree publication and current required CI remain necessary. This amendment is source/design scope, not an implementation or execution PASS. #982 remains open, ready and unmerged with auto-merge off; no main merge, release or runtime default activation is included.
