@@ -462,7 +462,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
     try { return { value: await action(), error: undefined, trace, tokens, boundaries, publications }; }
     catch (error) { return { value: undefined, error, trace, tokens, boundaries, publications }; }
     finally { observing = false; failAt = undefined; afterA = undefined;
-      assert.equal(fs.existsSync(lock), false, 'original synchronous exit releases its Team lock'); }
+      assert.equal(fs.existsSync(lock), false, 'original synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
   try {
     const old = await measure(original), joined = await measure(actual);
@@ -510,7 +510,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
     assert.deepEqual(files(f.root), before, 'read and refusal tests leave original durable bytes unchanged');
   } finally {
     observing = false; writeFileSync(statePath, originalState);
-    for (const mock of mocks) mock.mock.restore();
+    for (const mock of mocks) { mock.mock.resetCalls(); mock.mock.restore(); }
     syncBuiltinESMExports();
   }
 });
@@ -580,7 +580,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
     try { return { value: action(), trace, tokens, outsideCalls, publications }; }
     catch { return { value: false, trace, tokens, outsideCalls, publications }; }
     finally { observing = false; failAt = undefined; afterA = undefined; ownerCurrent = true;
-      assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); }
+      assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
   try {
     for (const entry of captures) {
@@ -627,6 +627,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
         if (lost) assert.equal(previous.isCurrent(), false);
         assert.equal(allocations, 0);
         assert.deepEqual(files(f.root), before, 'fresh metadata/capture recovery has no durable effect');
+        for (const mock of mocks) mock.mock.resetCalls();
       };
       const old = measure(original), joined = measure(actual);
       assert.equal(old.value, true); assert.equal(joined.value, true);
@@ -680,7 +681,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
     assert.deepEqual(files(f.root), before, 'currentness checks leave original durable bytes unchanged');
   } finally {
     observing = false; writeFileSync(statePath, originalState);
-    for (const mock of mocks) mock.mock.restore();
+    for (const mock of mocks) { mock.mock.resetCalls(); mock.mock.restore(); }
     syncBuiltinESMExports();
   }
 });
@@ -1128,7 +1129,8 @@ test('Team probe read rejects completed evidence after physical config-directory
   assert.equal(probes.readCurrent(identity)?.ok, true);
   renameSync(config, `${config}-original`);
   mkdirSync(config);
-  assert.throws(() => probes.readCurrent(identity), { code: 'conflict' });
+  // The retained protected target refuses physical replacement before the saved/current comparison.
+  assert.throws(() => probes.readCurrent(identity), { code: 'held' });
   assert.equal(
     (await probes.cancelContextual(identity.commandId, captured.context)).phase,
     'completed'
@@ -2154,8 +2156,9 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
         inspection.assertCurrent = () => { diagnosticNow += 11; throw failure; };
         try {
           assert.throws(inspected.assertCurrent, error => error === failure);
-          assert.throws(inspected.assertCurrent, error => error === failure);
+          assert.throws(inspected.assertCurrent, { code: 'held' });
         } finally { inspection.assertCurrent = originalCheck; }
+        assert.throws(inspected.assertCurrent, { code: 'held' }, 'an observed inspector cannot revive after authority returns');
         assert.equal(observations.length, 1, 'only the first failure of this actual inspector is observed');
         const observed = observations[0] as Record<string, unknown>;
         assert.equal(observed.kind, 'consumer'); assert.equal(observed.phase, 'initial-authority');
@@ -2233,7 +2236,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
           assert.equal(Object.hasOwn(authorityTiming, 'observe'), false, 'the original synchronous account interval releases its observer');
           timedInspection.assertCurrent = () => { diagnosticNow += 11; throw failure; };
           assert.throws(original.assertCurrent, error => error === failure);
-          assert.throws(original.assertCurrent, error => error === failure);
+          assert.throws(original.assertCurrent, { code: 'held' });
           assert.equal(parts.length, 1, 'the existing first-refusal latch is unchanged');
           const observed = parts[0] as { currentCalls: { count: number; truncated: boolean; regions: Record<string, number> } };
           assert.equal(observed.currentCalls.count, 2); assert.equal(observed.currentCalls.truncated, false);
