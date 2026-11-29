@@ -16,7 +16,7 @@ import { CdpClient } from './comment-notification/cdp.mjs';
 import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
-import { hasCommittedPeerRead } from './opencode-peer-read-proof.ts';
+import { hasCommittedPeerRead, selectCorrelatedPeerReplies } from './opencode-peer-read-proof.ts';
 
 assert.equal(process.platform, 'linux', 'This synthetic OpenCode peer E2E requires Linux');
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -114,8 +114,7 @@ async function settleSeed(nonce, snapshot) {
   const { from, to, seedMessageId } = candidate;
   const seeds = (await inbox(from)).filter(m => m.messageId === seedMessageId &&
     m.from === 'user' && m.to === from && m.text === 'PEER_SEED:' + from + ':' + to + ':' + nonce);
-  const reports = (await inbox('user')).filter(m => m.from === from &&
-    m.to === 'user' && m.source === 'runtime_delivery' && m.relayOfMessageId === seedMessageId);
+  const reports = selectCorrelatedPeerReplies(await inbox('user'), seedMessageId);
   if (seeds.length !== 1 || reports.length !== 1) return false;
   const report = reports[0];
   if (report.messageId !== completed.messageId || report.text !== completed.text ||
@@ -172,8 +171,7 @@ async function settleMessages(messages, snapshot) {
       const recipient = snapshot.members[m.to];
       const receipt = await receiptFor(m, recipient, snapshot.runId);
       const [kind, nonce] = m.text.split(':');
-      const replies = kind === 'CHALLENGE' ? (await inbox(m.from)).filter(x =>
-        x.from === m.to && x.to === m.from && x.text === 'ACK:' + nonce) : [];
+      const replies = kind === 'CHALLENGE' ? selectCorrelatedPeerReplies(await inbox(m.from), m.messageId) : [];
       const committed = hasCommittedPeerRead({ receipt,
         message: physical.length === 1 ? physical[0] : null, candidate: candidates.get(nonce), nonce,
         replyAction: actions.get('ack:' + nonce), replies });

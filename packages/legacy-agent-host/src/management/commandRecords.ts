@@ -13,6 +13,29 @@ import type { SecretFingerprintKdf } from './secretFingerprint.js';
 const id = z.string().min(1).max(256);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 
+export const modelProbeCommandIdSchema = z.string().min(1).max(256);
+export const modelProbeIdentitySchema = z.object({ commandId: modelProbeCommandIdSchema, profileId: modelProbeCommandIdSchema, configRevision: modelProbeCommandIdSchema }).strict();
+const startSchema = modelProbeIdentitySchema
+  .extend({
+    providerId: modelProbeCommandIdSchema,
+    modelId: modelSelectionSchema,
+    limits: modelProbeLimitsSchema.optional(),
+    effort: z
+      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+      .optional(),
+    modelContext: z.enum(['model-default', 'one-million']).optional(),
+    context: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+  })
+  .strict();
+export type ModelProbeInput = z.infer<typeof startSchema>;
+export const modelProbeInputSchema = startSchema;
+export const modelProbeCoordinationIdentitySchema = modelProbeIdentitySchema.extend({
+  context: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+
 export const storedCredentialCommandSchema = z
   .object({
     ...common,
@@ -323,6 +346,15 @@ export class ManagementCommandError extends Error {
     super(`Provider management command ${code}`);
   }
 }
+/** Private cold preparation carries the actual snapshot; it is not an observed readiness refusal. */
+export class ModelReadinessPreparationRequired extends ManagementCommandError {
+  readonly original: Readonly<StoredModelProbe>;
+  constructor(original: Readonly<StoredModelProbe>) {
+    super('held');
+    this.original = Object.freeze(structuredClone(original));
+  }
+}
+
 export function assertManagementTarget(saved: ManagementTarget, selected: ManagementTarget): void {
   if (
     saved.profileId !== selected.profileId ||
@@ -333,4 +365,38 @@ export function assertManagementTarget(saved: ManagementTarget, selected: Manage
     saved.resourceId !== selected.resourceId
   )
     throw new ManagementCommandError('conflict');
+}
+
+/** Select cleanup from actual active originals, not a replacement's claimed scope. */
+export function selectTeamProbeCleanup(
+  records: Iterable<StoredManagementCommand>,
+  activeRecords: readonly StoredModelProbe[],
+  debt: ReadonlyMap<string, ModelReadinessProbeScope | undefined>,
+  teamBindingDigest: string,
+  actionDigest?: string,
+  destinationKey?: string
+): { commands: StoredModelProbe[]; held: boolean } {
+  const matches = (scope: ModelReadinessProbeScope | undefined) =>
+    scope !== undefined && scope.teamBindingDigest === teamBindingDigest &&
+    (actionDigest === undefined || scope.actionDigest === actionDigest) &&
+    (destinationKey === undefined || scope.destinationKeys.length === 1 &&
+      scope.destinationKeys[0] === destinationKey);
+  const active = new Map(activeRecords.map(row => [row.commandId, row]));
+  const commands = new Map<string, StoredModelProbe>();
+  let held = [...debt.values()].some(matches);
+  for (const row of records) {
+    if (row.kind !== 'model.probe' || !matches(row.readinessScope)) continue;
+    const original = active.get(row.commandId);
+    if (debt.has(row.commandId) || original && !matches(original.readinessScope)) {
+      held = true;
+      continue;
+    }
+    commands.set(row.commandId, original ?? row);
+  }
+  for (const row of active.values()) {
+    if (!matches(row.readinessScope)) continue;
+    if (debt.has(row.commandId)) held = true;
+    else commands.set(row.commandId, row);
+  }
+  return { commands: [...commands.values()], held };
 }

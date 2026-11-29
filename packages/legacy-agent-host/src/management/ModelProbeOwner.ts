@@ -1,15 +1,26 @@
 import { channel } from 'node:diagnostics_channel';
 import { z } from 'zod';
-import { modelSelectionSchema } from '../modelSelection.js';
 
-import { assertManagementTarget, ManagementCommandError, nativeLocalReadinessEvidenceSchema,
-  modelReadinessProbeScopeSchema, modelReadinessReferenceSchema } from './commandRecords.js';
+import {
+  assertManagementTarget,
+  ManagementCommandError,
+  ModelReadinessPreparationRequired,
+  nativeLocalReadinessEvidenceSchema,
+  modelReadinessProbeScopeSchema,
+  modelReadinessReferenceSchema,
+  selectTeamProbeCleanup,
+  modelProbeCommandIdSchema as id,
+  modelProbeIdentitySchema as identity,
+  modelProbeInputSchema as startSchema,
+  modelProbeCoordinationIdentitySchema as coordinationIdentity,
+} from './commandRecords.js';
+export { ModelReadinessPreparationRequired, modelProbeInputSchema, type ModelProbeInput } from './commandRecords.js';
 import { managementDigest, managementValuesEqual } from './identity.js';
-import { modelProbeLimitsSchema } from './modelLimits.js';
 import { AcceptedOpenCodeV2FileKey, openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 
 import type {
   LocalModelReadinessOrigin,
+  ModelProbeInput,
   ManagementCommandStore,
   ReadinessPreparationAnchor,
   ManagementTarget,
@@ -23,31 +34,9 @@ import type { ProviderModelProbeSnapshot } from './contracts.js';
 import type { ManagementResourceFence } from './ManagementResourceFence.js';
 
 const refusalChannel = channel('agent-teams.legacy-host.first-refusal');
-const id = z.string().min(1).max(256);
-const identity = z.object({ commandId: id, profileId: id, configRevision: id }).strict();
-const startSchema = identity
-  .extend({
-    providerId: id,
-    modelId: modelSelectionSchema,
-    limits: modelProbeLimitsSchema.optional(),
-    effort: z
-      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-      .optional(),
-    modelContext: z.enum(['model-default', 'one-million']).optional(),
-    context: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-  })
-  .strict();
-export type ModelProbeInput = z.infer<typeof startSchema>;
-export const modelProbeInputSchema = startSchema;
 export const nativeCoordinationPurpose = 'native-local-coordination-v1' as const;
 export const nativeLocalReadinessPurpose = 'native-local-readiness-v1' as const;
 export type NativeModelProbePurpose = typeof nativeCoordinationPurpose | typeof nativeLocalReadinessPurpose;
-const coordinationIdentity = identity.extend({
-  context: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
 export interface NativeModelProbe {
   timeoutMs: number;
   run(signal: AbortSignal, originalDeadline?: number): Promise<boolean>;
@@ -86,19 +75,10 @@ interface PendingProbePreparation {
   claimed: boolean;
 }
 
-/** Private cold preparation carries the actual snapshot; it is not an observed readiness refusal. */
-export class ModelReadinessPreparationRequired extends ManagementCommandError {
-  readonly original: Readonly<StoredModelProbe>;
-  constructor(original: Readonly<StoredModelProbe>) {
-    super('held');
-    this.original = Object.freeze(structuredClone(original));
-  }
-}
-
 /** Durable at-most-once admission for explicit model tests; lookup/restart cannot spend twice. */
 export class ModelProbeOwner {
   private readonly active = new Map<string, ActiveProbe>();
-  private readonly debt = new Set<string>();
+  private readonly debt = new Map<string, ModelReadinessProbeScope | undefined>();
   private readonly preparing = new Map<string, PendingProbePreparation>();
   private sealed = false;
   constructor(
@@ -369,29 +349,48 @@ export class ModelProbeOwner {
   /** Writer-only cleanup survives sealed work admission and revoked operator grants. */
   async cancelRetained(commandId: string, context: string): Promise<void> {
     this.options.assertWriter();
-    const saved = this.options.store.read(id.parse(commandId));
-    if (!saved || saved.kind !== 'model.probe' || saved.context !== context)
-      throw new ManagementCommandError('conflict');
-    this.options.store.write({ ...saved, readinessRetired: true });
-    const entry = this.active.get(commandId);
-    if (entry) entry.saved = { ...entry.saved, readinessRetired: true };
+    const command = id.parse(commandId),
+      entry = this.active.get(command);
+    if (entry && entry.saved.context !== context) throw new ManagementCommandError('conflict');
+    if (this.debt.has(command)) throw new ManagementCommandError('held');
+    let retired: StoredModelProbe;
+    try {
+      if (entry) this.assertOriginal(entry);
+      const saved = entry?.saved ?? this.options.store.read(command);
+      if (!saved || saved.kind !== 'model.probe' || saved.context !== context)
+        throw new ManagementCommandError('conflict');
+      retired = { ...saved, readinessRetired: true };
+      this.options.store.write(retired);
+      if (entry) entry.saved = retired;
+    } catch (error) {
+      if (!entry) throw error;
+      // The matching original still owns cleanup, never a replacement receipt.
+      entry.originalLost = true;
+      await this.finish(entry, 'held', false);
+      throw new ManagementCommandError('held');
+    }
     if (entry) await this.finish(entry, 'cancelled', false);
     this.options.assertWriter();
-    const original = this.options.store.read(commandId);
-    if (!original || original.kind !== 'model.probe' || original.context !== context || original.resourceHeld)
+    const original = this.options.store.read(command);
+    if (
+      !original ||
+      original.kind !== 'model.probe' ||
+      original.context !== context ||
+      !original.readinessRetired ||
+      original.resourceHeld ||
+      entry?.originalLost ||
+      !managementValuesEqual(original, entry?.saved ?? retired)
+    )
       throw new ManagementCommandError('held');
   }
 
   /** Traversal is cleanup only; no successful-proof selection or new management target. */
   async cancelTeamPreparations(teamBindingDigest: string, actionDigest?: string, destinationKey?: string): Promise<void> {
     this.options.assertWriter();
-    const original = [...this.options.store.list()].filter((row): row is StoredModelProbe =>
-      row.kind === 'model.probe' && row.readinessScope?.teamBindingDigest === teamBindingDigest &&
-      (actionDigest === undefined || row.readinessScope.actionDigest === actionDigest) &&
-      (destinationKey === undefined || row.readinessScope.destinationKeys.length === 1 &&
-        row.readinessScope.destinationKeys[0] === destinationKey));
-    const results = await Promise.allSettled(original.map(row => this.cancelRetained(row.commandId, row.context!)));
-    if (results.some(result => result.status === 'rejected')) throw new ManagementCommandError('held');
+    const { commands, held } = selectTeamProbeCleanup(this.options.store.list(),
+      [...this.active.values()].map(entry => entry.saved), this.debt, teamBindingDigest, actionDigest, destinationKey);
+    const results = await Promise.allSettled(commands.map(row => this.cancelRetained(row.commandId, row.context!)));
+    if (held || results.some(result => result.status === 'rejected')) throw new ManagementCommandError('held');
   }
 
   /** Exact current proof only; running, held, historical text-only or expired rows cannot qualify. */
@@ -778,7 +777,7 @@ export class ModelProbeOwner {
         entry.saved.resourceHeld = true;
       }
       this.options.fence.release(entry.saved.resourceId, entry.saved.commandId, clean);
-      if (!clean) this.debt.add(entry.saved.commandId);
+      if (!clean) this.debt.set(entry.saved.commandId, structuredClone(entry.saved.readinessScope));
       if (this.active.get(entry.saved.commandId) === entry)
         this.active.delete(entry.saved.commandId);
     });
