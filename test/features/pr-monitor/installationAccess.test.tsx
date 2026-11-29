@@ -71,10 +71,13 @@ describe('native App repository access action', () => {
   });
 
   it('does not offer the built-in installation for a custom registration without a URL', async () => {
-    const view = props();
-    view.repository = {
-      ...view.repository!,
-      login: { available: true, permissionNotice: 'TEST custom registration' },
+    const initial = props();
+    const view: ComponentProps<typeof PullRequestsPage> = {
+      ...initial,
+      repository: {
+        ...initial.repository!,
+        login: { available: true, permissionNotice: 'TEST custom registration' },
+      },
     };
     await act(async () => root.render(<PullRequestsPage {...view} />));
     expect(installationButton()).toBeUndefined();
@@ -84,9 +87,12 @@ describe('native App repository access action', () => {
     { name: 'HTTP mode', native: false, connected: false },
     { name: 'an already connected repository', native: true, connected: true },
   ])('keeps installation out of $name', async ({ native, connected }) => {
-    const view = props();
-    view.native = native;
-    view.repository = { ...view.repository!, connected };
+    const initial = props();
+    const view: ComponentProps<typeof PullRequestsPage> = {
+      ...initial,
+      native,
+      repository: { ...initial.repository!, connected },
+    };
     await act(async () => root.render(<PullRequestsPage {...view} />));
     expect(installationButton()).toBeUndefined();
     expect(view.onOpenUrl).not.toHaveBeenCalled();

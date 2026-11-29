@@ -599,14 +599,18 @@ describe('OpenCode local provider fixture', () => {
     const cases: LocalProviderLiveCases = { active: null, enrolled: null };
     const owned = enterLocalProviderLiveCase(cases, path.join(root, 'old'));
     const stop = deferredOperation();
-    const stopTeam = vi.fn(() => stop.promise);
+    const stopStarted = deferredOperation();
+    const stopTeam = vi.fn(() => {
+      stopStarted.resolve();
+      return stop.promise;
+    });
     const dispose = vi.fn(async () => undefined);
     owned.harness = { svc: { stopTeam }, dispose };
     owned.teamName = 'TEST-pending-case';
     try {
       setClaudeBasePathOverride(owned.tempClaudeRoot);
       const cleanup = cleanupEnrolledLocalProviderLiveCase(cases);
-      await Promise.resolve();
+      await stopStarted.promise;
       expect(() => enterLocalProviderLiveCase(cases, path.join(root, 'next'))).toThrow(
         'Previous case'
       );
@@ -780,8 +784,10 @@ describe('OpenCode local provider fixture', () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'TEST-pending-stop-release-'));
     const owned = createLocalProviderLiveCase(root);
     const stop = deferredOperation();
+    const stopStarted = deferredOperation();
     let stopCalls = 0;
     const stopTeam = vi.fn(() => {
+      stopStarted.resolve();
       stopCalls += 1;
       return stopCalls === 1 ? stop.promise : Promise.resolve();
     });
@@ -796,6 +802,7 @@ describe('OpenCode local provider fixture', () => {
       const failedCleanup = expect(cleanup).rejects.toThrow(
         'settle owned operations timed out after 30000ms'
       );
+      await stopStarted.promise;
       await vi.advanceTimersByTimeAsync(360_001);
       await vi.advanceTimersByTimeAsync(30_001);
       await failedCleanup;
