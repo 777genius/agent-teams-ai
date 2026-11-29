@@ -182,7 +182,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
       lookup: () => null,
     },
     runtime: {
-      executeLaunch: async () => { assert.fail('TEST proof case may not enter Runtime'); },
+      executeLaunch: () => { assert.fail('TEST proof case may not enter Runtime'); },
       readLaunchAdmission: () => { assert.fail('TEST proof case may not read a Runtime admission'); },
     },
     team: () => undefined,

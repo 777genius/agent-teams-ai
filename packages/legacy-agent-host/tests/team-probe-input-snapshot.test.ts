@@ -40,7 +40,7 @@ for (const changed of ['modelId', 'providerId'] as const) {
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
       const prepareTarget = coordinator.prepareProfileTarget.bind(coordinator);
       let firstTarget = true;
-      t.mock.method(coordinator, 'prepareProfileTarget', async (selected, current) => {
+      t.mock.method(coordinator, 'prepareProfileTarget', async (...[selected, current]: Parameters<typeof prepareTarget>) => {
         const target = await prepareTarget(selected, current);
         if (firstTarget) { firstTarget = false; entered.resolve(); await release.promise; }
         current();

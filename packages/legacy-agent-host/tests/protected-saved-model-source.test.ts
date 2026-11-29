@@ -68,7 +68,7 @@ async function fixture(t: TestContext) {
       outputEvents: 100, pendingInteractions: 1, timeoutMs: 1000 },
   });
   if (template.provider !== 'claude') throw new Error('TEST expected Claude template');
-  const definition: TeamHostProfile['teams'][number] = {
+  const definition = {
     binding: { backendId: 'TEST-owner', teamId: 'TEST-team', teamName: 'test-protected-source' },
     scope: { projectId: 'TEST-project', workspaceId: 'TEST-workspace', teamId: 'TEST-team',
       runId: 'TEST-import', memberId: 'human', generation: '1' },
@@ -80,7 +80,7 @@ async function fixture(t: TestContext) {
         settings: { providerId: 'anthropic', model: 'TEST-alice-model', effort: 'high' } },
     ],
     grants: [{ principalId: 'TEST-human', memberName: 'user', permissions: ['read', 'admin'] }],
-  };
+  } satisfies TeamHostProfile['teams'][number];
   const profile: TeamHostProfile = {
     schemaVersion: 1, principalId: 'TEST-human', teams: [definition],
     owner: { ownerId: 'TEST-owner', revision: 'TEST-owner-revision', storageRoot: root,

@@ -41,8 +41,10 @@ async function initialFixture(t: TestContext) {
     });
   });
   const close = async () => {
-    await f.launch.close();
-    for (const entry of f.entries.values()) await f.runtime.stopCapturedSession(entry.binding);
+    try { f.launch.seal(); }
+    finally {
+      for (const entry of f.entries.values()) await f.runtime.stopCapturedSession(entry.binding);
+    }
   };
   try {
     const entry = [...f.entries.values()].find(value => value.binding.memberId === 'A');

@@ -392,12 +392,12 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
   initial.session().finish(0);
   await eventually(() => new FileRuntimeStore(initial.root).fenced(initial.contexts[0]!.endpoint.binding,
     tx => tx.get()?.inputs[0]?.phase === 'terminal'), 'the original OpenCode input must settle');
-  const account = initial.contexts[0]!.preparedOpenCodeAccount;
-  assert.ok(account?.credential, 'the actual factory supplies its same original credential');
-  const nativeCheckpoint = controlledOpenCodeCheckpoint();
+  const account = initial.contexts[0]!.preparedOpenCodeAccount, credential = account?.credential;
+  assert.ok(credential, 'the actual factory supplies its same original credential');
+  const nativeCheckpoint = controlledOpenCodeCheckpoint(), scopeDigest = account?.nativeCredentialScopeDigest;
   initial.session().checkpoint = () => captureOpenCodeV2EmbeddedCheckpoint({
-    result: { ok: true, value: nativeCheckpoint }, credential: account.credential,
-    nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: account.nativeCredentialScopeDigest,
+    result: { ok: true, value: nativeCheckpoint }, credential,
+    nativeSessionId: nativeCheckpoint.nativeSessionId, ...(scopeDigest === undefined ? {} : { scopeDigest }),
   });
   const checkpoint = await initial.rpc('runtime.checkpoint', { ...target, checkpointId: 'TEST-initial-checkpoint' }) as {
     ok: boolean; value: { status: string; reference: string } };
@@ -557,13 +557,14 @@ for (const fileVersion of [1, 2] as const)
     assert.equal(opened.ok, true, JSON.stringify(opened)); assert.equal(f.opens(), 1);
     assert.ok(originalFile);
     const originalContext = f.contexts[0]!, account = originalContext.preparedOpenCodeAccount;
-    assert.ok(account?.configuration?.selectedFile);
+    const source = account?.configuration?.selectedFile;
+    assert.ok(source);
     const nativeCheckpoint = controlledOpenCodeCheckpoint(), originalProof = originalFile;
     f.session().checkpoint = () => fileVersion === 1
       ? { ok: true, value: { kind: 'opencode-v2-file-checkpoint', version: 1,
           checkpoint: nativeCheckpoint, nativeFileKeyWitness: originalProof.encoded } }
       : captureOpenCodeV2EmbeddedCheckpoint({
-          result: { ok: true, value: nativeCheckpoint }, source: account.configuration!.selectedFile,
+          result: { ok: true, value: nativeCheckpoint }, source,
           proof: originalProof, nativeSessionId: nativeCheckpoint.nativeSessionId, scopeDigest: originalProof.scopeDigest,
         });
     const checkpoint = await f.rpc('runtime.checkpoint', { ...f.target, checkpointId: 'TEST-file-original' }) as {

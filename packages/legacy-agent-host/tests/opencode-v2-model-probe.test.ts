@@ -117,7 +117,7 @@ for (const clean of [true, false]) {
       const input = (profile: OpenCodeManagementProfile, commandId: string) => ({ commandId,
         profileId: profile.profileId, configRevision: profile.configRevision, providerId: 'TEST-provider',
         modelId: 'TEST-model', context: runtimeDigest(commandId) });
-      const scope = (profile: OpenCodeManagementProfile, mechanismDigest: string): ModelReadinessProbeScope => ({
+      const scope = (mechanismDigest: string): ModelReadinessProbeScope => ({
         schemaVersion: 1, kind: 'native', teamBindingDigest: runtimeDigest('TEST-team'),
         actionDigest: runtimeDigest('TEST-action'), selectionDigest: runtimeDigest('TEST-selection'),
         sourceRevision: 'TEST-source', rosterRevision: 'TEST-roster', workspace: f.root,
@@ -131,7 +131,7 @@ for (const clean of [true, false]) {
       let cold: ProviderManagementCoordinator | undefined;
       try {
         await coordinator.prepareProfileTarget(legacy, () => {});
-        const originalScope = scope(legacy, coordinator.readinessMechanismDigest(legacy.profileId, legacy.configRevision));
+        const originalScope = scope(coordinator.readinessMechanismDigest(legacy.profileId, legacy.configRevision));
         coordinator.probes.startPrepared(original, () => true, undefined, originalScope, prepare);
         await coordinator.probes.awaitPrepared(original.commandId, original.context);
         const retained = records.read(original.commandId)!;
@@ -139,7 +139,7 @@ for (const clean of [true, false]) {
         coordinator.admitTeamProbeProfile(current);
         coordinator.admitTeamProbeProfile(structuredClone(current));
         await coordinator.prepareProfileTarget(current, () => {});
-        const freshScope = scope(current, coordinator.readinessMechanismDigest(current.profileId, current.configRevision));
+        const freshScope = scope(coordinator.readinessMechanismDigest(current.profileId, current.configRevision));
         assert.notEqual(coordinator.readinessTarget(current).selectionDigest,
           coordinator.readinessTarget(legacy).selectionDigest, 'old proof cannot become a new-policy proof');
         assert.equal(coordinator.readinessTarget(current).resourceId,
@@ -172,7 +172,7 @@ for (const clean of [true, false]) {
         assert.equal(replayed.ok, true); assert.equal(runs, 2, 'cold replay never spends a new native request');
         const retry = input(current, 'TEST-new-policy-explicit-recheck');
         cold.probes.startPrepared(retry, () => true, undefined,
-          scope(current, cold.readinessMechanismDigest(current.profileId, current.configRevision)), prepare);
+          scope(cold.readinessMechanismDigest(current.profileId, current.configRevision)), prepare);
         await cold.probes.awaitPrepared(retry.commandId, retry.context);
         assert.equal(cold.probes.read({ commandId: retry.commandId,
           profileId: retry.profileId, configRevision: retry.configRevision })?.ok, true);

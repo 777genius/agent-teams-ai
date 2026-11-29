@@ -332,11 +332,12 @@ test('legacy ordinary handoff compares the same real prepared credential without
       profile: f.profile, input: { providerId, modelId }, target,
       isCurrent: f.isCurrent, assertOperationOriginal: f.check,
     });
-    assert.ok(fresh.credential);
+    const credential = fresh.credential;
+    assert.ok(credential);
     const before = f.bytes();
-    inspected.account.assertPreparedCredential(fresh.credential);
+    inspected.account.assertPreparedCredential(credential);
     assert.throws(() => inspected.account.assertPreparedCredential!(undefined), held);
-    assert.throws(() => inspected.account.assertPreparedCredential!(Object.create(fresh.credential)), held);
+    assert.throws(() => inspected.account.assertPreparedCredential!(Object.create(credential)), held);
     const other = await PreparedOpenCodeV2Credential.fresh(
       new OpenCodeV2CredentialScope(f.profile, 'TEST-other-provider', f.isCurrent).capture(),
       f.check, { ...target.fingerprintKdf });
@@ -358,7 +359,10 @@ test('a protected original reuses its exact descriptor and compares the retained
     assert.equal(value.account.digest, fresh.digest);
     assert.deepEqual(value.account.fingerprintKdf, original.original.selectionFingerprintKdf);
     assert.deepEqual(f.bytes(), before);
-    await assert.rejects(original.prepare({ target: undefined }), held);
+    await assert.rejects(prepareRetainedOpenCodeProbeAccount({
+      profile: f.profile, input: original.original, original: original.original,
+      readOriginal: original.read, isCurrent: f.isCurrent, assertOperationOriginal: f.check,
+    }), held);
     assert.deepEqual(f.bytes(), before);
   });
 
@@ -459,6 +463,7 @@ for (const route of ['fresh', 'protected-original', 'legacy-original'] as const)
       profile: f.profile, input: { providerId, modelId }, target: target!,
       isCurrent: f.isCurrent, assertOperationOriginal: f.check, capturedOrigin: origin,
     }) : undefined;
+    if (prepared) assert.ok(prepared.hasAccount());
     const original = f.seed({ ...(prepared && target ? { target, accountDigest: prepared.digest } : {}), origin });
     const before = f.bytes();
     writeFileSync(approval, readFileSync(approval, 'utf8') + '\n', { mode: 0o600 });
