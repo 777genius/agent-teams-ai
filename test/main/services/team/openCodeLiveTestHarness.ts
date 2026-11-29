@@ -22,6 +22,7 @@ import {
   createOpenCodeBridgeClientIdentity,
   OpenCodeBridgeCommandHandshakePort,
 } from '../../../../src/main/services/team/opencode/bridge/OpenCodeBridgeHandshakeClient';
+import { resolveClaudeMultimodelDataDir } from '../../../../src/main/services/team/opencode/bridge/OpenCodeHostStartupLockCleanup';
 import { OpenCodeReadinessBridge } from '../../../../src/main/services/team/opencode/bridge/OpenCodeReadinessBridge';
 import {
   type OpenCodeBridgeCommandExecutor,
@@ -63,6 +64,7 @@ export interface InboxMessage {
 
 export interface OpenCodeLiveHarness {
   bridgeClient: OpenCodeBridgeCommandClient;
+  readonly runtimeDataDirectory: string;
   selectedModel: string;
   svc: TeamProvisioningService;
   dispose: () => Promise<void>;
@@ -138,6 +140,10 @@ export async function createOpenCodeLiveHarness(input: {
     svc.setRuntimeAdapterRegistry(new TeamRuntimeAdapterRegistry([adapter]));
     return {
       bridgeClient,
+      runtimeDataDirectory: resolveClaudeMultimodelDataDir({
+        env: bridgeEnv,
+        homeDir: os.userInfo().homedir,
+      }),
       selectedModel: input.selectedModel,
       svc,
       dispose: async () => {

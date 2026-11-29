@@ -6,6 +6,10 @@ import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
+import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
+import { captureOpenCodeManagementCoordinates } from '../../packages/legacy-agent-host/dist/composition/captureOpenCodeManagementCoordinates.js';
+import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { teamHostProfileSchema } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 import { selectOpenCodeV2ManagementModel } from '../../packages/legacy-agent-host/dist/composition/openCodeV2ModelSelection.js';
 import { selectRuntimeSourceSeed } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
@@ -13,7 +17,8 @@ import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { assertDesktopV2ManagementSourceHistory, bindDesktopV2ManagementReceipt,
-  captureDesktopV2ManagementAuthority, readDesktopV2ManagementPublication } from './desktop-opencode-v2-management-records.ts';
+  captureDesktopV2ManagementAuthority, prepareDesktopV2ManagementSourceProofs,
+  readDesktopV2ManagementPublication, readDesktopV2ManagementProbePrefix } from './desktop-opencode-v2-management-records.ts';
 import { desktopJsLiteral } from './desktop-ui-controls.ts';
 import { captureDesktopSourceMetadataLineage, assertDesktopMetadataLineageReleased } from './desktop-opencode-metadata-lineage.ts';
 import { createDesktopMetadataWitness, readDesktopMetadataSourceFile } from './desktop-metadata-witness.ts';
@@ -139,6 +144,98 @@ test('V2 source history accounts for every publication and the exact retained cu
     { ...index, digest: 'f'.repeat(64) }));
 }));
 
+test('protected V2 Settings publication and native probe namespace require the existing physical identity and exact original rows', async () => {
+  const archived = await retainedEvidence();
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-v2-protected-settings-')));
+  try {
+    // Rebase only this constructed TEST fixture to real local paths; the archived receipt stays immutable.
+    const rebase = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_key, entry) =>
+      typeof entry === 'string' && (entry === archived.root || entry.startsWith(archived.root + '/'))
+        ? join(root, ...entry.slice(archived.root.length).split('/').filter(Boolean)) : entry));
+    const profile = rebase(archived.profile);
+    // The archive's Bun and engine paths are outside its Desktop root. For
+    // this new TEST-only proof use real local coordinates, never the archived
+    // runner's executable spelling (especially on Windows).
+    const executablePath = join(root, process.platform === 'win32' ? 'TEST-bun.exe' : 'TEST-bun');
+    const executableBytes = Buffer.from('TEST inert proof executable; never executed');
+    await writeFile(executablePath, executableBytes, { mode: 0o700 });
+    const executable = { path: executablePath, sha256: createHash('sha256').update(executableBytes).digest('hex') };
+    const engine = join(root, 'TEST-engine');
+    await mkdir(engine, { mode: 0o700 });
+    profile.management[0].executable = executable;
+    profile.management[0].embedded.directory = engine;
+    profile.management[0].embedded.platform = process.platform;
+    profile.management[0].embedded.arch = process.arch;
+    const parsedProfile = teamHostProfileSchema.parse(profile);
+    const authority = captureDesktopV2ManagementAuthority(root, parsedProfile, rebase(archived.descriptor));
+    const grant = authority.grants.find(row => row.projectPath === null)!;
+    const seed = selectRuntimeSourceSeed(parsedProfile, grant);
+    const storageRoot = parsedProfile.owner.storageRoot;
+    await mkdir(storageRoot, { recursive: true, mode: 0o700 });
+    const owner = new FileHostFingerprintIdentity(storageRoot,
+      { ownerId: parsedProfile.owner.ownerId, profileId: parsedProfile.owner.profileId }, () => {});
+    const identity = owner.createInitial(() => {});
+    const store = new FileManagementCommandStore(storageRoot);
+    const proof = await deriveProtectedMaterialFingerprint({
+      domain: 'agent-teams/runtime-source-seed/v2', seed,
+    }, { ...identity.value.fingerprintKdf }, identity.assertCurrent);
+    const selectionDigest = runtimeDigest({ domain: 'agent-teams/runtime-source-selection/v2', grant, seed: proof });
+    const archivedCommand = archived.commandFiles.find((row: { envelope: { kind: string } }) =>
+      row.envelope.kind === 'runtime.source')!.envelope;
+    const input: PublishRuntimeSource = rebase(JSON.parse(archivedCommand.publicationJson));
+    input.grant = grant; input.expectedRevision = selectionDigest;
+    input.candidate.executable = { ...executable };
+    const revision = runtimeDigest({ previousRevision: input.expectedRevision, commandId: input.commandId,
+      grant, candidate: input.candidate, intent: input.intent });
+    const command = storedManagementCommandSchema.parse({
+      schemaVersion: 1, kind: 'runtime.source', phase: 'published', resourceHeld: false,
+      commandId: input.commandId, profileId: grant.profileId, configRevision: grant.configRevision,
+      providerId: grant.runtimeId, sourceId: grant.targetId, resourceId: grant.targetId,
+      revision, expectedRevision: input.expectedRevision, fingerprint: runtimeDigest(input),
+      selectionDigest, selectionFingerprintKdf: proof.fingerprintKdf, publicationJson: JSON.stringify(input),
+    });
+    if (command.kind !== 'runtime.source') throw new Error('Expected original publication');
+    store.write(command);
+    const headerPath = join(storageRoot, '.host-fingerprint-identity.json');
+    const recordPath = join(storageRoot, 'management-commands', managementDigest(command.commandId) + '.json');
+    const before = await Promise.all([readFile(headerPath), readFile(recordPath)]);
+    assert.throws(() => readDesktopV2ManagementPublication(authority, command));
+    const proofs = await prepareDesktopV2ManagementSourceProofs(authority, [command]);
+    const selected = readDesktopV2ManagementPublication(authority, command, false, proofs);
+    assert.equal(selected.evidence.revision, revision);
+    assert.deepEqual(await Promise.all([readFile(headerPath), readFile(recordPath)]), before);
+    await assert.rejects(prepareDesktopV2ManagementSourceProofs(authority,
+      [{ ...command, selectionFingerprintKdf: { version: 1, salt: 'f'.repeat(32) } }]));
+    await assert.rejects(prepareDesktopV2ManagementSourceProofs(authority,
+      [{ ...command, selectionDigest: 'f'.repeat(64) }]));
+    const changed = structuredClone(authority); changed.profile.management![0]!.executable.sha256 = 'f'.repeat(64);
+    await assert.rejects(prepareDesktopV2ManagementSourceProofs(changed, [command]));
+    for (const name of ['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'])
+      await mkdir(selected.profile.environment[name]!, { recursive: true, mode: 0o700 });
+    const coordinates = captureOpenCodeManagementCoordinates(selected.profile);
+    const targetProof = await deriveProtectedMaterialFingerprint({
+      domain: 'agent-teams/management-target/v2', profile: selected.profile, directories: coordinates.directories,
+    }, { ...identity.value.fingerprintKdf }, identity.assertCurrent);
+    const probe = storedManagementCommandSchema.parse({
+      schemaVersion: 1, kind: 'model.probe', phase: 'completed', ok: true, expiresAt: Date.now() + 1000,
+      resourceHeld: false, commandId: 'TEST-protected-settings-probe', profileId: selected.profile.profileId,
+      configRevision: selected.profile.configRevision, providerId: 'test-local', modelId: 'test-local/TEST-model',
+      fingerprint: 'a'.repeat(64), selectionDigest: targetProof.fingerprint,
+      selectionFingerprintKdf: targetProof.fingerprintKdf, resourceId: coordinates.resourceId,
+    });
+    store.write(probe);
+    const prefix = await readDesktopV2ManagementProbePrefix(authority, probe, selected.profile, probe.commandId);
+    assert.equal(prefix, 'agent-teams-v2-probe-' + managementDigest({ kind: 'opencode-model-probe-v2',
+      selectionDigest: targetProof.fingerprint, commandId: probe.commandId }).slice(0, 16) + '-');
+    await assert.rejects(readDesktopV2ManagementProbePrefix(authority,
+      { ...probe, selectionDigest: 'b'.repeat(64) }, selected.profile, probe.commandId));
+    await assert.rejects(readDesktopV2ManagementProbePrefix(authority, probe, selected.profile, 'TEST-foreign-command'));
+    const replacement = structuredClone(selected.profile); replacement.executable.sha256 = 'f'.repeat(64);
+    await assert.rejects(readDesktopV2ManagementProbePrefix(authority, probe, replacement, probe.commandId));
+    assert.deepEqual(await Promise.all([readFile(headerPath), readFile(recordPath)]), before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('original Host rejects old other-project cwd and accepts only its separate exact private-account seed', () => retained(({ authority, evidence, profile }) => {
   const foreignCwd = authority.grants.find(row => row.projectPath === join(evidence.root, 'workspace-other'))!;
   assert.throws(() => selectRuntimeSourceSeed(profile, foreignCwd));
@@ -205,7 +302,10 @@ test('original V2 default intent joins its selected saving row within the same r
     const expectedRow = '[role="dialog"] [data-testid=' +
       JSON.stringify('runtime-provider-model-row-' + expectedModel) + ']';
     const receipt = { commandId: 'TEST-original-command', kind: 'model.probe', phase: 'completed',
-      resourceHeld: false, providerId: 'test-local', ok: true, modelId: expectedModel };
+      resourceHeld: false, providerId: 'test-local', ok: true, modelId: expectedModel,
+      profileId: 'runtime-source:' + 'a'.repeat(64) };
+    const publication = { commandId: 'TEST-original-source', kind: 'runtime.source',
+      phase: 'published', resourceHeld: false, revision: 'a'.repeat(64) };
     const effects: Record<string, unknown>[] = [], authority = {}, evidence = { original: true };
     const revoked = new Error('TEST original owner revoked');
     const button = {
@@ -226,7 +326,10 @@ test('original V2 default intent joins its selected saving row within the same r
         commands: async () => {
           state.commands++;
           settings.onCommands?.(state);
-          return state.commands === 1 ? [] : [receipt];
+          return state.commands === 1 ? [] : [receipt, publication];
+        },
+        prepareDesktopV2ManagementSourceProofs: async (owner: unknown, rows: unknown[]) => {
+          assert.equal(owner, authority); assert.equal(rows.length, 1); assert.equal(rows[0], publication);
         },
         bindDesktopV2ManagementReceipt: (owner: unknown, rows: unknown[], command: unknown, intent: string) => {
           assert.equal(owner, authority); assert.equal(rows[0], receipt);

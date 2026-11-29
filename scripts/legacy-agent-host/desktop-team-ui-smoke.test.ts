@@ -1335,13 +1335,26 @@ for (const scenario of [
   { label: 'checked board seed', mode: 'task-board-cross-team-ui', wrongSubject: false },
   { label: 'ordinary Team control', mode: 'team-ui', wrongSubject: false },
   { label: 'changed original subject', mode: 'task-board-cross-team-ui', wrongSubject: true },
+  { label: 'selection refusal', mode: 'task-board-cross-team-ui', wrongSubject: false },
 ] as const)
 test('oversized comment composition preserves original Owner ordering: ' + scenario.label, async t => {
   const { stripTypeScriptTypes } = await import('node:module');
   const { createFilesystemTeamOwner } = await import('../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js');
   const { acquireProfileWriterLease } = await import('../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js');
   const { teamCommandPath } = await import('../../packages/legacy-agent-host/dist/team/commandEntries.js');
-  const { prepareDesktopOversizedCommentUiFixture: prepareOversized } = await import('./desktop-oversized-comment-ui-smoke.ts');
+  const { basename } = await import('node:path');
+  const { observeDesktopUnopenedCrossTeam } = await import('./desktop-claude-native-selection.ts');
+  // This composition test controls only the native-selection and validated-fixture boundary.
+  // The physical E2E still uses the original executable, profile and descriptor validator.
+  type PrepareOversized = typeof import('./desktop-oversized-comment-ui-smoke.ts').prepareDesktopOversizedCommentUiFixture;
+  const seedSource = await readFile(new URL('./desktop-oversized-comment-ui-smoke.ts', import.meta.url), 'utf8');
+  const seedFirst = "const teamName = 'test-desktop-backend';";
+  const seedLast = '\n/** Original authorized TEST Owner ->';
+  assert.equal(seedSource.split(seedFirst).length, 2);
+  assert.equal(seedSource.split(seedLast).length, 2);
+  const seedBody = stripTypeScriptTypes(
+    seedSource.slice(seedSource.indexOf(seedFirst), seedSource.indexOf(seedLast)).replace('export async function ', 'async function ')
+  );
   const source = await readFile(new URL('./desktop-proof-fixture.ts', import.meta.url), 'utf8');
   const first = 'export async function prepareDesktopProofFixture(';
   const last = '\n/** The original complete validation phase, before app spawn or any native allowance. */';
@@ -1379,20 +1392,58 @@ test('oversized comment composition preserves original Owner ordering: ' + scena
   } finally {
     lease.release();
   }
-  await writeFile(join(root, 'host-profile.json'), JSON.stringify({
-    owner: { storageRoot }, principalId: 'TEST-human',
+  const profilePath = join(root, 'host-profile.json');
+  const descriptorPath = join(root, 'desktop-descriptor.json');
+  const profile = {
+    owner: { storageRoot, ownerId: definition.binding.backendId, profileId: 'TEST-seed-profile' },
+    principalId: 'TEST-human',
     teams: [{ binding: definition.binding, members: definition.members, grants: definition.grants }],
-  }), { mode: 0o600 });
-  const base = { root, uiSeed: { taskId, subject: scenario.wrongSubject ? 'TEST changed subject' : subject } };
+  };
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const initialProfile = JSON.stringify(profile);
+  const initialDescriptor = JSON.stringify({ fixture: 'TEST-board' });
+  await writeFile(profilePath, initialProfile, { mode: 0o600 });
+  await writeFile(descriptorPath, initialDescriptor, { mode: 0o600 });
+  const base = {
+    root, node: 'TEST-controlled-selection-only', appEnvironment: {},
+    pins: { profileSha256: hash(initialProfile), descriptorSha256: hash(initialDescriptor) },
+    uiSeed: { taskId, subject: scenario.wrongSubject ? 'TEST changed subject' : subject },
+  };
   const taskPath = join(storageRoot, 'tasks/test-desktop-backend', taskId + '.json');
   const originalTask = await readFile(taskPath, 'utf8');
   const proofPath = join(root, 'large-comment-seed-proof.json');
   const calls: string[] = [];
-  const refusal = new Error('TEST original next input selection refuses before native capture');
-  let checked: Awaited<ReturnType<typeof prepareOversized>> | undefined;
+  const refusal = new Error('TEST original owner-routing boundary refuses before native capture');
+  const selectionRefusal = new Error('TEST original native selection refuses before Owner mutation');
+  const selection = { path: 'TEST-controlled-executable-not-run', sha256: 'TEST-controlled-selection' };
+  let checked: Awaited<ReturnType<PrepareOversized>> | undefined;
+  const observations: ReturnType<typeof observeDesktopUnopenedCrossTeam>[] = [];
+  const prepareOversized = Function('environment', `'use strict';
+    const {assert,createHash,basename,join,readFile,realpath,writeFile,acquireProfileWriterLease,
+      createFilesystemTeamOwner,readDesktopTaskBoardFixture}=environment;
+    ${seedBody}; return prepareDesktopOversizedCommentUiFixture;`)({
+    assert, createHash, basename, join, readFile, realpath, writeFile,
+    acquireProfileWriterLease, createFilesystemTeamOwner,
+    async readDesktopTaskBoardFixture(actualRoot: string, evidence: Record<string, unknown>, requireCrossTeam: boolean) {
+      assert.equal(actualRoot, root);
+      assert.equal(requireCrossTeam, true);
+      assert.deepEqual(evidence, { pins: base.pins, paths: { node: base.node } });
+      const profileBytes = await readFile(profilePath, 'utf8');
+      const descriptorBytes = await readFile(descriptorPath, 'utf8');
+      assert.equal(hash(profileBytes), base.pins.profileSha256);
+      assert.equal(hash(descriptorBytes), base.pins.descriptorSha256);
+      const captured = JSON.parse(profileBytes) as Parameters<typeof observeDesktopUnopenedCrossTeam>[0];
+      assert.deepEqual(captured.runtime?.members.map(member => member.teamId), ['TEST-cross-0', 'TEST-cross-1']);
+      const unopenedRuntime = observeDesktopUnopenedCrossTeam(captured);
+      assert.equal(unopenedRuntime.length, 2);
+      assert.ok(unopenedRuntime.every(member => member.record === null));
+      observations.push(unopenedRuntime);
+      return { profile: captured, unopenedRuntime };
+    },
+  }) as PrepareOversized;
   const prepare = Function('environment', `'use strict';
     const {assert,process,prepareDesktopBackendFixture,prepareDesktopOversizedCommentUiFixture,
-      selectDesktopCrossTeamExecutable}=environment;
+      selectDesktopCrossTeamExecutable,prepareDesktopCrossTeamUiFixture,prepareDesktopOwnerRoutingSource}=environment;
     ${body}; return prepareDesktopProofFixture;`)({
     assert, process: { env: {} },
     async prepareDesktopBackendFixture() {
@@ -1400,7 +1451,7 @@ test('oversized comment composition preserves original Owner ordering: ' + scena
       return base;
     },
     async prepareDesktopOversizedCommentUiFixture(
-      ...args: Parameters<typeof prepareOversized>
+      ...args: Parameters<PrepareOversized>
     ) {
       calls.push('seed');
       checked = await prepareOversized(...args);
@@ -1408,7 +1459,29 @@ test('oversized comment composition preserves original Owner ordering: ' + scena
     },
     async selectDesktopCrossTeamExecutable() {
       calls.push('selection');
-      assert.ok(checked, 'one checked Owner seed must precede any CrossTeam input selection');
+      assert.equal(await readFile(taskPath, 'utf8'), originalTask);
+      await assert.rejects(readFile(proofPath), { code: 'ENOENT' });
+      if (scenario.label === 'selection refusal') throw selectionRefusal;
+      return selection;
+    },
+    async prepareDesktopCrossTeamUiFixture(actualRoot: string, input: unknown, pins: unknown) {
+      calls.push('overlay');
+      assert.equal(actualRoot, root);
+      assert.deepEqual(input, { node: base.node, executable: selection });
+      assert.deepEqual(pins, base.pins);
+      assert.equal(await readFile(taskPath, 'utf8'), originalTask);
+      const profileBytes = JSON.stringify({ ...profile, runtime: {
+        members: [{ teamId: 'TEST-cross-0' }, { teamId: 'TEST-cross-1' }],
+      } });
+      const descriptorBytes = JSON.stringify({ fixture: 'TEST-board', overlay: 'TEST-cross-team' });
+      await writeFile(profilePath, profileBytes, { mode: 0o600 });
+      await writeFile(descriptorPath, descriptorBytes, { mode: 0o600 });
+      return { appEnvironment: {}, pins: { profileSha256: hash(profileBytes), descriptorSha256: hash(descriptorBytes) } };
+    },
+    async prepareDesktopOwnerRoutingSource(actual: typeof base) {
+      calls.push('routing');
+      assert.equal(actual, base);
+      assert.ok(checked, 'one checked Owner seed must precede owner routing and the original pre-spawn freeze');
       assert.deepEqual(JSON.parse(await readFile(proofPath, 'utf8')), checked);
       const available = acquireProfileWriterLease(storageRoot);
       try { available.assertCurrent(); } finally { available.release(); }
@@ -1422,12 +1495,20 @@ test('oversized comment composition preserves original Owner ordering: ' + scena
   if (scenario.mode === 'team-ui') {
     assert.equal(await run(), base, 'ordinary fixture identity is unchanged');
     assert.deepEqual(calls, ['base']);
+    assert.equal(observations.length, 0);
+  } else if (scenario.label === 'selection refusal') {
+    await assert.rejects(run(), error => error === selectionRefusal);
+    assert.deepEqual(calls, ['base', 'selection']);
+    assert.equal(observations.length, 0);
   } else if (scenario.wrongSubject) {
     await assert.rejects(run(), assert.AssertionError);
-    assert.deepEqual(calls, ['base', 'seed']);
+    assert.deepEqual(calls, ['base', 'selection', 'overlay', 'seed']);
+    assert.equal(observations.length, 1);
   } else {
     await assert.rejects(run(), error => error === refusal);
-    assert.deepEqual(calls, ['base', 'seed', 'selection']);
+    assert.deepEqual(calls, ['base', 'selection', 'overlay', 'seed', 'routing']);
+    assert.equal(observations.length, 2);
+    assert.deepEqual(observations[0], observations[1]);
     assert.ok(checked);
     assert.equal(checked.commandId, 'TEST-large-accepted-task-comment');
     const task = JSON.parse(await readFile(taskPath, 'utf8'));

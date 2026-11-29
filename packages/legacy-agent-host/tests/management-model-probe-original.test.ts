@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
+import { managementDigest } from '../dist/management/identity.js';
 
 import type { TestContext } from 'node:test';
 import type {
@@ -551,6 +552,45 @@ test('cold retained cancellation retires only its released original without fres
   await cold.close();
 });
 
+for (const boundary of ['before', 'after'] as const) {
+  test(`released original stays held after uncertain retirement write ${boundary} publication`, async (t) => {
+    const f = fixture(t);
+    f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+    f.result.resolve(true);
+    await f.closeStarted.promise;
+    f.closed.resolve(true);
+    await f.owner.awaitPrepared(input.commandId, input.context);
+    const original = f.read();
+    const locator = {
+      commandId: input.commandId,
+      profileId: input.profileId,
+      configRevision: input.configRevision,
+    };
+    const current = captureRead(f.owner);
+    assert.equal(original.resourceHeld, false);
+    assert.equal(f.owner.readNativeReadiness({ ...locator, context: input.context })?.ok, true);
+    assert.equal(current(), true);
+
+    f.setRetirementWriteFault(boundary);
+    await assert.rejects(f.owner.cancelRetained(input.commandId, input.context), /TEST retirement write/);
+    assert.deepEqual(f.read(), boundary === 'before' ? original : { ...original, readinessRetired: true });
+    const retained = f.bytes();
+    assert.equal(current(), false);
+    assert.equal(captureRead(f.owner)(), false);
+    assert.equal(f.owner.read(locator)?.phase, 'held');
+    assert.equal(f.owner.read(locator)?.ok, false);
+    assert.throws(() => f.owner.readNativeReadiness({ ...locator, context: input.context }), { code: 'held' });
+    await assert.rejects(f.owner.cancelRetained(input.commandId, input.context), { code: 'held' });
+    await assert.rejects(f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination), {
+      code: 'held',
+    });
+    await f.owner.cancelTeamPreparations('8'.repeat(64));
+    await assert.rejects(f.owner.close(), { code: 'held' });
+    assert.deepEqual(f.bytes(), retained);
+    assert.deepEqual(f.counts(), { ownWrites: 3, runs: 1, closes: 1, evidenceReads: 1 });
+  });
+}
+
 test('duplicate retained cancellation joins one original close and acknowledges only its released receipt', async (t) => {
   const f = fixture(t);
   f.owner.startNativeReadiness(input, () => true);
@@ -685,6 +725,64 @@ test('an acknowledged held cleanup is readable without becoming successful readi
   await assert.rejects(f.owner.close(), { code: 'held' });
   assert.equal(current(), false);
   assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 1 });
+});
+
+test('a completed row with lost write acknowledgement cannot qualify captured or fresh reads', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+  const current = captureRead(f.owner);
+  f.result.resolve(true);
+  await f.closeStarted.promise;
+  f.setWriteFailure(true);
+  f.closed.resolve(true);
+  await f.owner.awaitPrepared(input.commandId, input.context);
+  assert.equal(f.read().phase, 'completed', 'publication preceded the injected acknowledgement failure');
+  const retained = f.bytes();
+  assert.equal(current(), false, 'the captured writer never acknowledged this completed row');
+  f.setWriteFailure(false);
+  assert.equal(current(), false, 'restored storage availability cannot revive uncertainty');
+  assert.equal(captureRead(f.owner)(), false, 'a fresh read cannot adopt known unacknowledged completion');
+  const locator = { commandId: input.commandId, profileId: input.profileId, configRevision: input.configRevision };
+  for (const shown of [f.owner.read(locator), f.owner.readCurrent(locator), f.owner.readContextual(input.commandId, input.context)]) {
+    assert.equal(shown?.phase, 'held');
+    assert.equal(shown?.ok, false);
+  }
+  assert.throws(() => f.owner.readNativeReadiness({ ...locator, context: input.context }), { code: 'held' });
+  const original = f.read(), inspect = () => ({ target, originCurrent: true, accountDigest: evidence.accountDigest });
+  assert.throws(() => f.owner.captureReadinessReference(input.commandId, input.context, inspect), { code: 'held' });
+  const reference = { ...locator, context: input.context, fingerprint: original.fingerprint,
+    selectionDigest: original.selectionDigest, resourceId: original.resourceId,
+    purpose: 'native-local-readiness-v1' as const, expiresAt: original.expiresAt,
+    mechanismDigest: original.readinessScope!.mechanismDigest,
+    preparationDigest: managementDigest({ scope: original.readinessScope, anchor: null, origin: null }) };
+  assert.throws(() => f.owner.readReadinessProvenance(reference, inspect), { code: 'held' });
+  assert.deepEqual(f.bytes(), retained);
+  assert.throws(() => f.fence.reserve(target.resourceId, 'TEST-next-probe'), { code: 'held' });
+  await assert.rejects(f.owner.close(), { code: 'held' });
+  assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 1 });
+});
+
+test('a native coordination completion with known lost acknowledgement cannot qualify a fresh read', async t => {
+  const f = fixture(t);
+  f.owner.startNativeCoordination(input, () => true);
+  f.result.resolve(true);
+  await f.closeStarted.promise;
+  f.setWriteFailure(true);
+  f.closed.resolve(true);
+  await f.owner.awaitPrepared(input.commandId, input.context);
+  f.setWriteFailure(false);
+  const original = f.read(), retained = f.bytes();
+  assert.equal(original.phase, 'completed');
+  assert.equal(original.ok, true);
+  assert.equal(original.resourceHeld, false);
+  const locator = { commandId: input.commandId, profileId: input.profileId, configRevision: input.configRevision };
+  assert.equal(f.owner.read(locator)?.ok, false);
+  assert.equal(f.owner.readCurrent(locator)?.phase, 'held');
+  assert.equal(captureRead(f.owner)(), false);
+  assert.throws(() => f.owner.readNativeCoordination({ ...locator, context: input.context }), { code: 'held' });
+  assert.deepEqual(f.bytes(), retained);
+  await assert.rejects(f.owner.close(), { code: 'held' });
+  assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 0 });
 });
 
 test('a completed row with lost write acknowledgement cannot qualify the captured read', async (t) => {

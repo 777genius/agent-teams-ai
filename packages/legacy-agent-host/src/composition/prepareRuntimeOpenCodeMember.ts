@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { assertLaunchReadinessConsumable } from '../team-launch/launchReadiness.js';
 import { captureMemberProviderAuthority } from './captureMemberProviderAuthority.js';
 import { teamModelProbeProfile } from './teamLaunchModelProbe.js';
 import { prepareOpenCodeProbeAccount } from './openCodeProbeAccount.js';
@@ -105,6 +106,8 @@ export function prepareRuntimeOpenCodeMember(
         if (options.readinessLaunch?.(entry) !== launch || entry.modelReadinessFileHandoff !== handoff ||
             readFileKey() !== readinessFileKey || !isDeepStrictEqual(launch.readModelReadiness(selected), readiness))
           throw new RuntimeOwnerError('hold');
+        // Keep the already claimed Launch cutoff; never publish an opening row for expired preparation.
+        assertLaunchReadinessConsumable(readiness.consumer, () => readiness.attempt);
       } catch (error) { lost = true; throw error; }
     };
     assertPreparationCurrent();

@@ -373,18 +373,24 @@ export function selectedReadinessSource(record: TeamLaunchRecord, selected: {
   return { consumer: structuredClone(consumer), ...(reference ? { reference: structuredClone(reference) } : {}) };
 }
 
-export function consumeLaunchReadiness(record: TeamLaunchRecord, consumerId: string): TeamLaunchRecord {
-  const current = record.readiness?.consumers.find(row => row.consumerId === consumerId);
-  if (!current || current.disposition === 'retired' || !current.continuation && !current.initialProfile &&
+/** The same original consumption cutoff applies before private Runtime preparation may publish opening. */
+export function assertLaunchReadinessConsumable(current: LaunchReadinessConsumer, readAttempt: () => LaunchAttempt): void {
+  if (current.disposition === 'retired' || !current.continuation && !current.initialProfile &&
       (current.cutoff === undefined || Date.now() >= current.cutoff))
     held('launch-readiness-expired');
   if (current.initialProfile) {
-    const selected = selectedReadiness(record, { binding: current.binding,
-      configRevision: current.configRevision, configurationDigest: current.configurationDigest });
-    if (!selected.attempt.claimed || selected.attempt.noAllocation || selected.attempt.startedAtMs <= 0 ||
-        selected.attempt.deadlineMs <= selected.attempt.startedAtMs || Date.now() >= selected.attempt.deadlineMs)
+    const attempt = readAttempt();
+    if (!attempt.claimed || attempt.noAllocation || attempt.startedAtMs <= 0 ||
+        attempt.deadlineMs <= attempt.startedAtMs || Date.now() >= attempt.deadlineMs)
       held('launch-readiness-initial-claim');
   }
+}
+
+export function consumeLaunchReadiness(record: TeamLaunchRecord, consumerId: string): TeamLaunchRecord {
+  const current = record.readiness?.consumers.find(row => row.consumerId === consumerId);
+  if (!current) held('launch-readiness-expired');
+  assertLaunchReadinessConsumable(current, () => selectedReadiness(record, { binding: current.binding,
+    configRevision: current.configRevision, configurationDigest: current.configurationDigest }).attempt);
   if (current.disposition === 'consumed') return record;
   return { ...record, readiness: { ...record.readiness!, consumers: record.readiness!.consumers.map(row =>
     row.consumerId === consumerId ? { ...row, disposition: 'consumed' as const } : row) } };

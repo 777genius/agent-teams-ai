@@ -382,7 +382,8 @@ export function selectTeamProbeCleanup(
 /** A read follows only its captured live writer's full acknowledged row. */
 export function createProbeReader(
   active: ReadonlyMap<string, { saved: StoredModelProbe; originalLost?: true }>,
-  assertAdmission: () => void
+  assertAdmission: () => void,
+  hasDebt: (commandId: string) => boolean
 ) {
   return (original: Readonly<StoredModelProbe> | null,
     readOriginal: () => Readonly<StoredModelProbe> | null
@@ -395,7 +396,7 @@ export function createProbeReader(
         assertAdmission();
         const current = readOriginal();
         assertAdmission();
-        lost = !!entry?.originalLost ||
+        lost = !!entry?.originalLost || !!current?.ok && hasDebt(current.commandId) ||
           (entry !== undefined && entry.saved.readinessRetired !== original?.readinessRetired) ||
           !managementValuesEqual(current, entry?.saved ?? original);
         return !lost;

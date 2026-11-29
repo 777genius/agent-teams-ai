@@ -877,8 +877,8 @@ test('private Host RPC publishes and restores sources and admits existing Skills
     profileId: selected.profileId, configRevision: selected.configRevision, scope: 'project', rootKind: 'claude',
   }), { ok: false, code: 'held' }, 'unavailable original target cannot look like a fresh missing profile');
   assert.deepEqual(await rpc('management.skills.capture', {
-    profileId: 'TEST-unknown-profile', configRevision: 'TEST-unknown-revision', scope: 'project', rootKind: 'claude',
-  }), { ok: false, code: 'profile-changed' }, 'an unknown target must remain distinct from a retained unavailable original');
+    profileId: 'TEST-unknown-management', configRevision: 'TEST-unknown-config', scope: 'project', rootKind: 'claude',
+  }), { ok: false, code: 'profile-changed' }, 'an unrelated missing target is not a retained original');
   assert.equal((await host.dispose()).cleanup, 'completed', 'settled original source owes no native cleanup');
   assert.equal(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'), originalIndex);
 });

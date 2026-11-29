@@ -11,19 +11,16 @@ export function createHostMessageDeliveryStatus(
   captureScope: () => () => boolean,
   readOrder: TeamProductReadOrder
 ) {
-  return async (teamName: string, messageId: string): Promise<HostMessageDeliveryStatus> => {
-    if (
-      typeof messageId !== 'string' ||
-      !messageId ||
-      messageId.length > 256 ||
-      messageId !== messageId.trim() ||
-      Array.from(messageId).some((character) => {
-        const code = character.charCodeAt(0);
-        return code < 32 || code === 127;
-      })
-    )
-      throw new HostTeamOperationError('invalid', 'not-dispatched');
-    const currentScope = captureScope();
+  // One adapter is shared by all mounted notices. Leave the other Host lanes available.
+  const maxConcurrentReads = 8;
+  let activeReads = 0;
+  const waiters: (() => void)[] = [];
+
+  async function readOriginal(
+    teamName: string,
+    messageId: string,
+    currentScope: () => boolean
+  ): Promise<HostMessageDeliveryStatus> {
     const current = () => {
       if (!currentScope()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
     };
@@ -117,5 +114,34 @@ export function createHostMessageDeliveryStatus(
     family.assertSame(await backend.getConnections());
     assertCurrent();
     return { source: 'captured-host', messageId, ...observation };
+  }
+
+  return async (teamName: string, messageId: string): Promise<HostMessageDeliveryStatus> => {
+    if (
+      typeof messageId !== 'string' ||
+      !messageId ||
+      messageId.length > 256 ||
+      messageId !== messageId.trim() ||
+      Array.from(messageId).some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || code === 127;
+      })
+    )
+      throw new HostTeamOperationError('invalid', 'not-dispatched');
+    const currentScope = captureScope();
+    if (!currentScope()) throw new HostTeamOperationError('context-changed', 'not-dispatched');
+    if (activeReads < maxConcurrentReads) activeReads++;
+    else
+      await new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+    try {
+      // The scope was captured before waiting; a queued read cannot adopt a new context.
+      return await readOriginal(teamName, messageId, currentScope);
+    } finally {
+      const next = waiters.shift();
+      if (next) next();
+      else activeReads--;
+    }
   };
 }

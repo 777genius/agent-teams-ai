@@ -235,4 +235,87 @@ describe('Host group delivery observations through the ordinary Teams API', () =
     expect(f.backend.invoke).toHaveBeenCalledTimes(1);
     expect(f.legacy.getOpenCodeRuntimeDeliveryStatus).not.toHaveBeenCalled();
   });
+
+  it('bounds simultaneous recipient reads across two group notices without losing any original ID', async () => {
+    const f = fixture();
+    let inFlight = 0;
+    let peak = 0;
+    const ids = Array.from({ length: 80 }, (_, index) => `group-copy-${index}`);
+    vi.mocked(f.backend.invoke).mockImplementation(async (request) => {
+      if (inFlight >= 32) throw new Error('capacity-exceeded');
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      try {
+        await Promise.resolve();
+        if (request.operation === 'command.lookup')
+          return {
+            ok: true,
+            value: {
+              ...f.receipt,
+              commandId: request.commandId,
+              messageId: request.commandId,
+              deliveryId: `input-${request.commandId}`,
+              messageDelivery: {
+                memberId: request.commandId,
+                generation: 'original-generation',
+                inputId: `input-${request.commandId}`,
+              },
+            },
+          };
+        if (request.operation === 'runtime.read')
+          return {
+            ok: true,
+            value: {
+              ...f.runtime,
+              memberId: request.payload.memberId,
+              inputs: [{ inputId: `input-${request.payload.memberId}`, phase: 'terminal' }],
+            },
+          };
+        throw new Error('Unexpected effect');
+      } finally {
+        inFlight--;
+      }
+    });
+    const first = Promise.all(ids.slice(0, 40).map((id) => f.read(id)));
+    const second = Promise.all(ids.slice(40).map((id) => f.read(id)));
+    const results = (await Promise.all([first, second])).flat();
+    expect(results).toEqual(
+      ids.map((id) => ({
+        source: 'captured-host',
+        messageId: id,
+        confirmation: 'confirmed',
+        responsePending: false,
+        phase: 'terminal',
+      }))
+    );
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(f.backend.invoke).toHaveBeenCalledTimes(240);
+    expect(f.legacy.getOpenCodeRuntimeDeliveryStatus).not.toHaveBeenCalled();
+  });
+
+  it('releases the shared read slot on failure and refuses queued reads of an obsolete context', async () => {
+    const f = fixture();
+    let release = () => {};
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const invoke = vi.mocked(f.backend.invoke).getMockImplementation()!;
+    vi.mocked(f.backend.invoke).mockImplementation(async (request) => {
+      await blocked;
+      if (request.operation === 'command.lookup') throw new Error('Original owner unavailable');
+      return invoke(request);
+    });
+    const settled = Promise.allSettled(Array.from({ length: 40 }, () => f.read()));
+    try {
+      await vi.waitFor(() => expect(f.backend.invoke).toHaveBeenCalledTimes(8));
+      f.changeScope();
+    } finally {
+      release();
+    }
+    expect((await settled).every((row) => row.status === 'rejected')).toBe(true);
+    expect(f.backend.invoke).toHaveBeenCalledTimes(8);
+    vi.mocked(f.backend.invoke).mockImplementation(invoke);
+    await expect(f.read()).resolves.toMatchObject({ confirmation: 'pending' });
+    expect(f.legacy.getOpenCodeRuntimeDeliveryStatus).not.toHaveBeenCalled();
+  });
 });

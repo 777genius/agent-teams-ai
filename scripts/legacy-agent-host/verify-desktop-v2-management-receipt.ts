@@ -15,7 +15,8 @@ import { verifyLinuxChildExecInput } from '../../src/main/utils/linuxChildLaunch
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { desktopV2SelectedKey } from './desktop-opencode-v2-management-model.ts';
 import { assertDesktopV2ManagementSourceHistory, bindDesktopV2ManagementReceipt,
-  captureDesktopV2ManagementAuthority, readDesktopV2ManagementCommands } from './desktop-opencode-v2-management-records.ts';
+  captureDesktopV2ManagementAuthority, prepareDesktopV2ManagementSourceProofs,
+  readDesktopV2ManagementCommands, readDesktopV2ManagementProbePrefix } from './desktop-opencode-v2-management-records.ts';
 import { desktopProofSources } from './desktop-proof-sources.ts';
 import { compiledBundleHashes } from './desktop-backend-observations.ts';
 import { readDesktopNativeProviderArtifact } from './desktop-native-stop-fixture.ts';
@@ -149,8 +150,9 @@ export async function verifyDesktopV2ManagementReceipt(repo: string, temporary: 
   assert.deepEqual((await readdir(commandDirectory)).sort(), commands.map(row => managementDigest(row.commandId) + '.json').sort());
   assert.deepEqual(commands.filter(row => row.kind !== 'runtime.source').map(row => row.commandId).sort(), effects.map(row => row.commandId).sort());
   const authority = captureDesktopV2ManagementAuthority(root, profile, await json(text(paths.descriptor)));
+  const sourceProofs = await prepareDesktopV2ManagementSourceProofs(authority, commands);
   const sourceIndexPath = join(root, 'hoststore/runtime-sources/index.json');
-  assert.deepEqual(assertDesktopV2ManagementSourceHistory(authority, commands, await json(sourceIndexPath), true), proof.sourcePublications);
+  assert.deepEqual(assertDesktopV2ManagementSourceHistory(authority, commands, await json(sourceIndexPath), true, sourceProofs), proof.sourcePublications);
   assert.equal(await fileDigest(sourceIndexPath), proof.sourceIndexSha256);
   for (let index = 0; index < expected.length; index++) {
     const [step, model] = expected[index]!, effect = effects[index]!, probe = probes[index]!;
@@ -158,7 +160,7 @@ export async function verifyDesktopV2ManagementReceipt(repo: string, temporary: 
     const { digest, ...body } = await json(join(commandDirectory, managementDigest(effect.commandId) + '.json'));
     assert.equal(digest, managementDigest(body)); const command = storedManagementCommandSchema.parse(body);
     assert.equal(command.commandId, effect.commandId); assert.equal(command.providerId, 'test-local');
-    const selectedSource = bindDesktopV2ManagementReceipt(authority, commands, command, step);
+    const selectedSource = bindDesktopV2ManagementReceipt(authority, commands, command, step, sourceProofs);
     assert.deepEqual(selectedSource.evidence, effect.source);
     assert.equal(command.resourceHeld, false); assert.equal(command.kind, effect.kind); assert.equal(command.phase, effect.phase);
     let nativeCommandId: string;
@@ -178,7 +180,8 @@ export async function verifyDesktopV2ManagementReceipt(repo: string, temporary: 
     assert.equal(child.role, 'probe'); assert.equal(child.ppid, cleanup.hostPid); assert.equal(child.pgid, child.pid);
     assert.equal(child.executableSha256, bun.sha256); assert.equal(child.dataRoot, probe.dataRoot);
     const nativeProfile = selectOpenCodeV2ManagementModel(selectedSource.profile, { providerId: 'test-local', modelId: 'test-local/' + model });
-    const prefix = 'agent-teams-v2-probe-' + managementDigest({ profile: nativeProfile, commandId: nativeCommandId }).slice(0, 16) + '-';
+    assert.equal(nativeProfile.environment.XDG_DATA_HOME, management.environment.XDG_DATA_HOME);
+    const prefix = await readDesktopV2ManagementProbePrefix(authority, command, selectedSource.profile, nativeCommandId);
     assert.equal(dirname(text(probe.dataRoot)), management.environment.XDG_DATA_HOME); assert.ok(basename(text(probe.dataRoot)).startsWith(prefix));
   }
   for (const child of children) {

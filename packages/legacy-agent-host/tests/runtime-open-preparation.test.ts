@@ -7,6 +7,8 @@ import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { readRuntimeAllocationOriginal } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
+import { assertLaunchReadinessConsumable, launchReadinessSchema } from '../dist/team-launch/launchReadiness.js';
+import type { LaunchAttempt } from '../dist/team-launch/contracts.js';
 import type { RuntimeBinding, RuntimeOpenPreparationContext, RuntimeOwnerOptions,
   RuntimePreparedOpen, RuntimeSessionRecord, RuntimeStore } from '../dist/runtime/contracts.js';
 import type { RestoreSessionRequest } from '../dist/runtime/checkpointContracts.js';
@@ -41,6 +43,7 @@ function fixture(t: TestContext) {
   let entered = Promise.withResolvers<RuntimeOpenPreparationContext>(), release = Promise.withResolvers<void>();
   let armed = false, prepares = 0, opens = 0, admitted = true, controlled = true, sourceReadable = true;
   let providerCurrent = true, preparationFails = false;
+  let checkProvider: (() => void) | undefined;
   let openBarrier: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   const openEntered = Promise.withResolvers<() => void>();
   let preclaimOpaque: unknown, postclaimOpaque: unknown;
@@ -73,7 +76,7 @@ function fixture(t: TestContext) {
         context.assertCurrent();
         if (preparationFails) throw new Error('TEST preparation failed before any effect');
         return {
-          assertCurrent: () => { if (!providerCurrent) throw new RuntimeOwnerError('hold'); },
+          assertCurrent: () => { if (!providerCurrent) throw new RuntimeOwnerError('hold'); checkProvider?.(); },
           open: async (next, assertAuthority) => {
             assertAuthority?.();
             if (openBarrier) {
@@ -102,7 +105,7 @@ function fixture(t: TestContext) {
   return {
     root, files, owner, writes, track,
     arm: () => { armed = true; entered = Promise.withResolvers<RuntimeOpenPreparationContext>();
-      release = Promise.withResolvers<void>(); preparationFails = false; providerCurrent = true; },
+      release = Promise.withResolvers<void>(); preparationFails = false; providerCurrent = true; checkProvider = undefined; },
     entered: () => entered.promise, release: () => release.resolve(),
     holdOpen: () => { openBarrier = Promise.withResolvers<void>(); },
     openEntered: () => openEntered.promise, releaseOpen: () => openBarrier?.resolve(),
@@ -111,6 +114,7 @@ function fixture(t: TestContext) {
     control: (value: boolean) => { controlled = value; },
     readSource: (value: boolean) => { sourceReadable = value; },
     provider: (value: boolean) => { providerCurrent = value; },
+    providerCheck: (check: () => void) => { checkProvider = check; },
     failPreparation: () => { preparationFails = true; },
     targetWrites: (generation = 1) => writes.filter(row => row.binding.generation === binding(generation).generation),
   };
@@ -202,6 +206,48 @@ test('provider proof is rechecked inside the original claim fence before opening
   const rejected = assert.rejects(pending, held);
   await f.entered(); f.provider(false); f.release(); await rejected;
   assert.deepEqual(f.targetWrites(), []); assert.equal(f.count().opens, 0);
+});
+
+for (const kind of ['initial', 'prepared', 'continuation'] as const)
+test('original ' + kind + ' readiness cutoff is enforced before durable Runtime allocation', { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm();
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const startedAtMs = clock, deadlineMs = startedAtMs + 1000;
+  const attempt: LaunchAttempt = { attemptId: 'TEST-original-attempt', hostIncarnation: 'TEST-host',
+    startedAtMs, deadlineMs, claimed: true, status: 'pending-bootstrap', reason: 'opening',
+    nativeReady: false, contextApplied: false, everReady: false, usable: false,
+    controlAvailable: false, noAllocation: false };
+  const consumer = launchReadinessSchema.parse({ schemaVersion: 1, groups: [], consumers: [{
+    consumerId: 'a'.repeat(64), memberId: binding().memberId, actionId: 'TEST-original-action',
+    actorDigest: 'b'.repeat(64), inputDigest: 'c'.repeat(64), binding: binding(),
+    sourceAttemptId: attempt.attemptId, baseConfigurationDigest: 'd'.repeat(64),
+    configurationDigest: 'e'.repeat(64), configRevision: config().configRevision, disposition: 'pending',
+    ...(kind === 'initial' ? { initialProfile: { kind: 'native-bootstrap', captureDigest: 'f'.repeat(64),
+      commandId: 'TEST-original-action', actionDigest: 'a'.repeat(64) } }
+      : kind === 'prepared' ? { cutoff: deadlineMs, groupCommandId: 'TEST-original-group' }
+        : { continuation: { reference: 'TEST-original-checkpoint', sourceBinding: binding() }, cutoff: deadlineMs }),
+  }] }).consumers[0]!;
+  const check = () => assertLaunchReadinessConsumable(consumer, () => attempt);
+  f.providerCheck(check);
+  assert.doesNotThrow(check);
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const result = kind === 'continuation' ? opening : assert.rejects(opening, {
+    code: 'hold', reason: kind === 'initial' ? 'launch-readiness-initial-claim' : 'launch-readiness-expired',
+  });
+  await f.entered();
+  assert.deepEqual(f.targetWrites(), []);
+  clock = deadlineMs;
+  f.release();
+  if (kind === 'continuation') {
+    assert.equal((await opening).phase, 'allocated', 'original continuation is not given a new cutoff policy');
+    assert.equal(f.count().opens, 1);
+  } else {
+    await result;
+    assert.deepEqual(f.targetWrites(), [], 'expired preparation cannot publish opening or unknown custody');
+    assert.equal(f.owner.readCapturedSession(binding()).record, undefined);
+    assert.equal(f.count().opens, 0);
+  }
 });
 
 test('a changed full prior row cannot regain its preclaim original after observed restoration', { timeout: 10000 }, async t => {

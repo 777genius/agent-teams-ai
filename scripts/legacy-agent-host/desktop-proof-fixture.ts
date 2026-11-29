@@ -219,9 +219,6 @@ export async function prepareDesktopProofFixture(
     });
   }
   if (mode === 'skills-ui') return prepareDesktopSkillsFixture(fixture);
-  const oversizedCommentSeed = mode === 'task-board-cross-team-ui'
-    ? await prepareDesktopOversizedCommentUiFixture(fixture.root, fixture.uiSeed!)
-    : undefined;
   if (mode === 'task-board-cross-team-ui' || mode === 'cross-team-ui') {
     const executable = await selectDesktopCrossTeamExecutable(repo, mode);
     const overlay = await prepareDesktopCrossTeamUiFixture(fixture.root, {
@@ -231,6 +228,11 @@ export async function prepareDesktopProofFixture(
     Object.assign(fixture.appEnvironment, overlay.appEnvironment);
     Object.assign(fixture.pins, overlay.pins);
   }
+  const oversizedCommentSeed = mode === 'task-board-cross-team-ui'
+    ? await prepareDesktopOversizedCommentUiFixture(fixture.root, fixture.uiSeed!, {
+      pins: fixture.pins, paths: { node: fixture.node },
+    })
+    : undefined;
   if (mode === 'native-extensions-ui') return prepareDesktopNativeExtensionsFixture(fixture);
   return mode === 'task-board-cross-team-ui'
     ? Object.assign(await prepareDesktopOwnerRoutingSource(fixture), { oversizedCommentSeed })

@@ -879,6 +879,46 @@ test('preparation reuses original scoped probe, binds the full draft and require
   }
 });
 
+for (const mode of ['display', 'submit'] as const) {
+  test('Create ' + mode + ' distinguishes acknowledged original completion during protected target read', async t => {
+    const f = await fixture();
+    try {
+      const started = await f.coordinator.prepare('start', f.input);
+      const commandId = started.probes[0]!.commandId;
+      assert.equal(started.probes[0]!.phase, 'running');
+      const original = f.store.read(commandId);
+      assert.ok(original?.kind === 'model.probe' && original.selectionFingerprintKdf);
+      const prepare = f.modelReadiness.prepareProfileTarget.bind(f.modelReadiness);
+      let completed = false;
+      t.mock.method(f.modelReadiness, 'prepareProfileTarget', async (...args: Parameters<typeof prepare>) => {
+        assert.equal(args[0].profileId, original.profileId);
+        assert.equal(f.store.read(commandId)?.phase, 'running');
+        args[1]();
+        if (!completed) {
+          completed = true;
+          await f.green(); // The same already admitted native owner publishes its acknowledged terminal row.
+        }
+        return prepare(...args);
+      });
+      if (mode === 'display') {
+        const shown = await f.coordinator.prepare('read', f.input);
+        assert.equal(shown.ready, true);
+        assert.ok(shown.probes.every(row => row.commandId === commandId && row.phase === 'completed' && row.ok));
+      } else {
+        await assert.rejects(f.coordinator.submit('TEST-create-during-completion', f.input), { code: 'hold' });
+      }
+      assert.equal(completed, true);
+      assert.equal(f.spends(), 1);
+      assert.equal(f.opens(), 0);
+      assert.equal(existsSync(join(f.root, 'teams')), false);
+      const final = f.store.read(commandId);
+      assert.ok(final?.kind === 'model.probe' && final.phase === 'completed' && final.ok && !final.resourceHeld);
+      assert.equal(final.fingerprint, original.fingerprint);
+      assert.deepEqual([...f.store.list()], [final]);
+    } finally { await f.close(); }
+  });
+}
+
 // A replaced cwd retaining the old green admission would authorize a different project inode.
 test('submit revalidates the original green target identity before any registry mutation', async () => {
   const f = await fixture();
@@ -1014,6 +1054,8 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
         launchId: captured.launch.launchId, rosterRevision: captured.launch.rosterRevision,
       });
       assert.equal(result.creation.phase, 'published');
+      // Both OpenCode modes now perform private asynchronous preparation before opening.
+      // Observe the original allocation event, still inside each captured attempt deadline.
       await f.waitForOriginalAllocation(result.launch.members);
       await tick();
       assert.equal(f.opens(), 2);

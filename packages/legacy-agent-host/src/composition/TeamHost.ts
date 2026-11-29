@@ -31,6 +31,7 @@ import { FileTeamRegistryStore } from '../adapters/team-registry/FileTeamRegistr
 import { TeamRegistry } from '../team-registry/TeamRegistry.js';
 import { hostedTeamDefinitionSchema } from '../team-registry/definition.js';
 import { createHostServer } from '../index.js';
+import { captureTeamHostStartupOptions } from './captureTeamHostStartupOptions.js';
 import { TEAM_HOST_DISPOSE_TIMEOUT_MS } from '../contracts.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
@@ -74,6 +75,7 @@ export function createTeamHost(
     promptSuggestionProviders?: readonly PromptSuggestionProvider[]; reviewFlowDefaultsDirectory?: string }
 ): HostServer {
   const profile = structuredClone(teamHostProfileSchema.parse(rawProfile));
+  composition ??= captureTeamHostStartupOptions(streams);
   // CLI/Main owns this app-level preference. Profile remains digest-bound and
   // existing sessions are never interrupted to apply a change.
   const promptSuggestionProviders: readonly PromptSuggestionProvider[] = composition?.promptSuggestionProviders ?? (profile.promptSuggestions?.enabled ? PROMPT_SUGGESTION_PROVIDERS : []);

@@ -67,8 +67,8 @@ test('original captured credential absence rejects later keys, revoked owners an
   assert.equal(bound.isAbsent(), false, 'only new reuse eligibility fails closed');
   throws = false; assert.equal(bound.isAbsent(), false, 'restored authority cannot revive an observed lost proof');
   await assert.rejects(bound.prepare({} as Parameters<typeof bound.prepare>[0],
-    {} as Parameters<typeof bound.prepare>[1]), { code: 'held' },
-  'observed reuse loss permanently holds its original proof');
+    {} as Parameters<typeof bound.prepare>[1]), error => error === originalFailure,
+  'original preparation failure is not swallowed by the compatibility predicate');
 });
 
 test('V2 literal configured key remains fresh only while original auth and owner stay unchanged', t => {

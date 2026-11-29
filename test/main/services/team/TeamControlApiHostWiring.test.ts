@@ -83,6 +83,7 @@ function createHost({ publish = writeTeamControlApiState, missingRoutes }: HostO
     crossTeamHttpApi: { routes: 'cross-team' },
   };
   const customTeamTemplatesFeature = { routes: 'custom-team-templates' };
+  const prMonitorFeature = { routes: 'pr-monitor' };
   const userAttentionFeature = { routes: 'user-attention' };
   const notificationChannelsFeature = { routes: 'notification-channels' };
   let running = false;
@@ -136,6 +137,7 @@ function createHost({ publish = writeTeamControlApiState, missingRoutes }: HostO
     crossTeamHttpApi: missingRoutes === 'crossTeamHttpApi' ? null : routes.crossTeamHttpApi,
     teamGroupChatsFeature: {},
     customTeamTemplatesFeature,
+    prMonitorFeature,
     userAttentionFeature,
     bindTeamHttpDataApi: () => ({}),
     projectTeamLaunchFactory: () => () => ({}),
@@ -161,6 +163,7 @@ function createHost({ publish = writeTeamControlApiState, missingRoutes }: HostO
     captureHttpScope,
     routes,
     customTeamTemplatesFeature,
+    prMonitorFeature,
     userAttentionFeature,
     notificationChannelsFeature,
     start: () => host.startHttpServer(() => Promise.resolve()),
@@ -232,6 +235,7 @@ describe('existing app Host endpoint wiring', () => {
         teamApis: host.routes.teamHttpHandlerApis,
         crossTeam: host.routes.crossTeamHttpApi,
         customTeamTemplatesFeature: host.customTeamTemplatesFeature,
+        prMonitorFeature: host.prMonitorFeature,
         userAttentionFeature: host.userAttentionFeature,
         notificationChannelsFeature: host.notificationChannelsFeature,
       }),

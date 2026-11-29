@@ -380,6 +380,27 @@ function fixture() {
   };
 }
 
+function assertOriginalStopRefusal(
+  f: ReturnType<typeof fixture>,
+  stage: 'proof-process-release' | 'proof-census',
+  reason: 'rejected' | 'native-artifact'
+): void {
+  const warnings = vi.mocked(console.warn);
+  expect(warnings.mock.calls.map((args) => args.map(String).join(' '))).toEqual([
+    '[Service:TeamProvisioning] Native Stop release refused ' +
+      JSON.stringify({
+        schemaVersion: 1,
+        targetDigest: nativeReleaseDigest({ teamName: f.teamName, runId: f.run.runId }),
+        stage,
+        reason,
+        attempt: 1,
+      }),
+  ]);
+  // The shared setup still rejects every unexpected warning. Consume only the
+  // one fully asserted original refusal above, and only after that assertion.
+  warnings.mockClear();
+}
+
 describe.skipIf(process.platform === 'win32')(
   'original Main native Stop with owned WorkSync drain',
   () => {
@@ -437,6 +458,7 @@ describe.skipIf(process.platform === 'win32')(
         f.events.push('native-stop-unconfirmed');
       });
       await expect(f.stop()).rejects.toThrow('native release publication is unconfirmed');
+      assertOriginalStopRefusal(f, 'proof-process-release', 'rejected');
       expect(f.ports.killTeamProcessAndWait).toHaveBeenCalledOnce();
       expect(f.events).toContain('drain-unlocked');
       expect(f.ports.cleanupRun).not.toHaveBeenCalled();
@@ -484,6 +506,7 @@ describe.skipIf(process.platform === 'win32')(
       f.write('bootstrap-state.json', { ...state, runId: 'TEST-foreign-bootstrap-run' });
       release.resolve();
       await rejected;
+      assertOriginalStopRefusal(f, 'proof-census', 'native-artifact');
       expect(f.ports.cleanupRun).not.toHaveBeenCalled();
       expect(f.ports.killTeamProcessAndWait).toHaveBeenCalledOnce();
       expect(f.readProof()).toBeNull();

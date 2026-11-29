@@ -45,11 +45,18 @@ export function captureOpenCodeV2SessionCredential(
   }
   let prepared: Promise<Witness> | undefined;
   let fileProof: AcceptedOpenCodeV2FileKey | undefined;
+  let bindingFailure: { error: unknown } | undefined;
+  const assertBinding = () => {
+    if (bindingFailure) throw bindingFailure.error;
+    try { preparedCredential!.assertBinding(captured!); }
+    catch (error) { bindingFailure = { error }; throw error; }
+  };
   const check = () => {
     if (selectedFile) {
       if (!selectedFile.isCurrent() || !(fileProof?.filesCurrent() ?? true)) held();
     } else {
-      preparedCredential!.assertBinding(captured!);
+      // A passive compatibility read must not erase this original binding refusal.
+      assertBinding();
       if (!captured!.isCurrent()) held();
     }
   };

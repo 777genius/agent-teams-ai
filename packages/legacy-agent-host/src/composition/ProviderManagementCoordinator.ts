@@ -141,8 +141,7 @@ export class ProviderManagementCoordinator {
         throw new OpenCodeManagementError('invalid-profile');
       this.profiles.set(profile.profileId, profile);
     }
-    for (const target of options.unavailableProfiles ?? [])
-      this.unavailableTargets.add(managementDigest(target));
+    for (const target of options.unavailableProfiles ?? []) this.unavailableTargets.add(managementDigest(target));
     for (const row of store.list())
       if (!profiles.some(profile => profile.profileId === row.profileId && profile.configRevision === row.configRevision))
         this.unavailableTargets.add(managementDigest({ profileId: row.profileId, configRevision: row.configRevision }));
@@ -397,11 +396,9 @@ export class ProviderManagementCoordinator {
     }
   }
 
-  retainUnavailableProfiles(targets: readonly { profileId: string; configRevision: string }[]): void {
-    this.assertCurrent();
-    for (const target of targets) this.unavailableTargets.add(managementDigest(target));
+  retainUnavailableRuntimeSource(target: { profileId: string; configRevision: string }): void {
+    this.assertCurrent(); this.unavailableTargets.add(managementDigest({ profileId: target.profileId, configRevision: target.configRevision }));
   }
-
   /** A retained unavailable target is a held original intent, never an unknown new profile. */
   assertTargetAvailable(raw: unknown): void {
     const target = z.object({ profileId: z.string(), configRevision: z.string() }).safeParse(raw);
@@ -661,6 +658,9 @@ export class ProviderManagementCoordinator {
 
   async catalog(raw: unknown, requestId?: string | number): Promise<ProviderManagementCatalog> {
     const input = openCodeCatalogInputSchema.parse(raw);
+    const admittedAt = Date.now();
+    this.assertCurrent();
+    if (this.initializeProfiles) await this.initializeProfiles();
     const admittedAt = Date.now();
     this.assertCurrent();
     if (this.initializeProfiles) await this.initializeProfiles();

@@ -130,7 +130,9 @@
     "stage:legacy-host-node": "node scripts/legacy-agent-host/stage-node.ts",
     "typecheck:legacy-host-scripts": "node node_modules/@typescript/native/bin/tsc --project tsconfig.legacy-agent-host-scripts.json",
     "test:e2e:custom-template-import-export": "tsx scripts/e2e/custom-template-import-export-desktop.ts",
-    "test:e2e:notification-channels": "node scripts/e2e/notification-channels-desktop.mjs"
+    "test:e2e:notification-channels": "node scripts/e2e/notification-channels-desktop.mjs",
+    "test:e2e:pr-monitor": "node scripts/e2e/pr-monitor-desktop.ts",
+    "typecheck:pr-monitor": "node ./node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.pr-monitor.json"
   },
   "lint-staged": {
     "src/**/*.{ts,tsx,js,jsx}": [
@@ -247,8 +249,8 @@
     "pica": "9.0.1",
     "pidusage": "4.0.1",
     "posthog-js": "^1.396.6",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "react": "19.2.5",
+    "react-dom": "19.2.5",
     "react-grid-layout": "^2.2.2",
     "react-i18next": "17.0.8",
     "react-markdown": "^10.1.0",
@@ -277,7 +279,11 @@
     "@openuidev/react-ui": "0.17.0",
     "zod": "4.6.7",
     "@agent-teams/legacy-agent-host": "workspace:*",
-    "@agent-teams/task-change-ledger": "workspace:*"
+    "@agent-teams/task-change-ledger": "workspace:*",
+    "@pr-monitor/core": "file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz",
+    "@pr-monitor/github": "file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz",
+    "@pr-monitor/react": "file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz",
+    "@get-modular/assembly": "0.8.0"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.0",
@@ -479,7 +485,10 @@
         {
           "from": "resources/process-launch/linux-x64",
           "to": "process-launch/linux-x64",
-          "filter": ["manifest.json", "node-exec"]
+          "filter": [
+            "manifest.json",
+            "node-exec"
+          ]
         }
       ],
       "target": [

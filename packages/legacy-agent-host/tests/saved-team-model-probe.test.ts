@@ -351,6 +351,45 @@ function controlledProbeManagement(
   };
 }
 
+test('historical saved Team probe uses its original public status, not retired green receipt bytes', async t => {
+  const f = await fixture(t);
+  const payload = await f.selection(), teamId = f.team.definition.binding.teamId;
+  const cleanup = await f.runtime.captureLaunchModelProbe(teamId, payload, 'cancel');
+  const commandId = 'TEST-historical-saved-probe';
+  const target = { profileId: 'TEST-historical-profile', configRevision: 'TEST-historical-config',
+    resourceId: 'b'.repeat(64), selectionDigest: 'a'.repeat(64) };
+  const store = new FileManagementCommandStore(f.root);
+  let spends = 0, closes = 0;
+  const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
+    assertWriter: () => {}, select: () => target,
+    prepare: () => ({ timeoutMs: 30000, run: async () => { spends++; return true; },
+      close: async () => { closes++; return true; } }),
+  });
+  t.after(() => probes.close());
+  const management = { ...controlledProbeManagement(f, probes, target.resourceId, () => assert.fail('No native replay')),
+    captureFingerprintIdentity: () => assert.fail('Historical display must not prepare new identity'),
+    prepareProfileTarget: async () => assert.fail('Historical display must not prepare a target') };
+  probes.start({ commandId, profileId: target.profileId, configRevision: target.configRevision,
+    providerId: 'anthropic', modelId: payload.model, context: cleanup.context,
+    ...(payload.effort === undefined ? {} : { effort: payload.effort }),
+    ...(payload.context === undefined ? {} : { modelContext: payload.context }) });
+  await probes.awaitPrepared(commandId, cleanup.context);
+  const original = probes.readRetainedProbe(commandId, cleanup.context);
+  assert.equal(original.selectionFingerprintKdf, undefined);
+  const request = { runtime: f.runtime, management, teamId, commandId, payload, action: 'read' as const };
+  assert.equal((await executeTeamModelProbe(request))?.ok, true);
+  await probes.cancelRetained(commandId, cleanup.context);
+  const retired = probes.readRetainedProbe(commandId, cleanup.context);
+  assert.equal(retired.phase, 'completed'); assert.equal(retired.ok, true);
+  assert.equal(retired.readinessRetired, true);
+  const before = files(join(f.root, 'management-commands'));
+  const displayed = await executeTeamModelProbe(request);
+  assert.equal(displayed?.phase, 'completed'); assert.equal(displayed?.ok, false);
+  assert.equal(displayed?.expiresAt, original.expiresAt);
+  assert.deepEqual(files(join(f.root, 'management-commands')), before);
+  assert.equal(spends, 1); assert.equal(closes, 1);
+});
+
 test('saved model evidence follows the published source and cannot authorize a later source revision', async (t) => {
   const f = await fixture(t, true);
   const seed = (await f.view());

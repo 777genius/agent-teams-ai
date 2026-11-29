@@ -129,10 +129,12 @@ export function createHostProviderManagementComposition(
         }
         assertTemplatesCurrent();
       }
-      const retainedState = sources?.retainedManagementState();
-      management?.retainUnavailableProfiles(retainedState?.unavailable ?? []);
+      // Structurally retained but ineligible sources remain held by their original derived IDs.
+      const retainedSources = sources?.retainedManagementState();
+      for (const unavailable of retainedSources?.unavailable ?? [])
+        management?.retainUnavailableRuntimeSource(unavailable);
       // Team probe profiles are admitted by their exact request, avoiding unrelated startup KDFs.
-      for (const retained of retainedState?.profiles ?? [])
+      for (const retained of retainedSources?.profiles ?? [])
         management?.admitRuntimeSourceProfile(retained);
       assertWriter();
       prepared?.assertCurrent();
