@@ -151,13 +151,13 @@ test('source-version composition uses the same original Main port with only filt
   });
   const composition = createHostProviderManagementComposition(profile, () => {}, () => {}, undefined, undefined, retained);
   try {
-    const before = composition.sources!.current({ grant });
+    const before = await composition.sources!.current({ grant });
     const result = await composition.sources!.publish({ grant, commandId: 'TEST-version', expectedRevision: before.revision,
       candidate: { sourceKind: 'app-managed', executable: candidate, nativeCli: { executable: candidate, version: '0.162.0' } } },
     () => assert.fail('A refused native version cannot publish'));
     assert.equal(calls, 1); assert.equal(result.phase, 'held');
     assert.equal(result.reason, 'native-outcome-unknown');
-    assert.deepEqual(composition.sources!.current({ grant }), before);
+    assert.deepEqual(await composition.sources!.current({ grant }), before);
   } finally {
     await composition.sources?.close(); await composition.management?.close();
     rmSync(f.root, { recursive: true, force: true });

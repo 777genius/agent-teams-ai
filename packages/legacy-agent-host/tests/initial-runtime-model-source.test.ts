@@ -70,7 +70,7 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
   });
   assert.ok(member.provider === 'opencode');
   const binding = { backendId: 'TEST-owner', teamId: member.teamId, teamName: 'test-initial-source' };
-  const definition: TeamHostProfile['teams'][number] = {
+  const definition = {
     binding,
     scope: { projectId: 'TEST-project', workspaceId: 'TEST-workspace', teamId: member.teamId,
       runId: 'TEST-run', memberId: 'human', generation: '1' },
@@ -80,7 +80,7 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
       { principalId: 'TEST-human', memberName: 'user', permissions: ['read', 'admin'] },
       { principalId: member.principalId, memberName: 'alice', permissions: ['read'] },
     ],
-  };
+  } satisfies TeamHostProfile['teams'][number];
   const profile: TeamHostProfile = {
     schemaVersion: 1, principalId: 'TEST-human', teams: [definition],
     owner: { ownerId: binding.backendId, revision: 'TEST-owner-revision', storageRoot: root,
@@ -144,8 +144,8 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
         configRevision: member.configRevision, configurationDigest: runtimeDigest(member) }),
     };
   };
-  t.after(async () => {
-    try { await launch?.close(); }
+  t.after(() => {
+    try { launch?.seal(); }
     finally { rmSync(root, { recursive: true, force: true }); }
   });
   return { root, home, data, store, authPath, configPath, member, profile, action,
