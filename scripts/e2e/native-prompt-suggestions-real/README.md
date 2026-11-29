@@ -27,6 +27,8 @@ Desktop level (`ui.ts`): in the real app, with physical CDP key events, `Tab` in
 
 ## Autonomous goal canary
 
+For the pinned local operator workflow, focused controlled tests, real-provider prerequisites and evidence handoff, see [Local Goal qualification](LOCAL-GOAL-CHECK.md).
+
 The same disposable-process and credential-cleanup runner can execute the separate goal qualification:
 
 ```bash

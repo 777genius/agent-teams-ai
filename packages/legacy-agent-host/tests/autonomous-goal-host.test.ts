@@ -7,6 +7,7 @@ import type { CommandReceipt, DeliveryIntent } from '../dist/team/contracts.js';
 import { digest } from '../dist/team/identity.js';
 import type { GoalStatus } from '../dist/team/goalContracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
+import { requireSettledGoalContinuation } from './fixtures/real-vendor/goal-continuation-oracle.ts';
 
 test('baseline: original human intake, native task MCP, paired settlement and cold replay share the real Host', async t => {
   const f = await goalHost(t);
@@ -202,6 +203,20 @@ test('delegated goal continues the same task for more than two verified producti
   f.session('worker').finish(4);
   await eventually(() => f.goal()?.published === true, 'exact lead and worker original turns settle before final publication');
   assert.equal(f.goal()!.disposition, 'accepted');
+  const commands = f.teamStore.fenced(() => f.teamStore.list<CommandReceipt>('commands'));
+  const workerRecord = f.runtime('worker')!;
+  const witness = requireSettledGoalContinuation(commands, [workerRecord], f.goal()!.goalId, taskId, 'worker-id');
+  const before = f.session('worker').submits.findIndex(row => row.inputId === witness.sourceInputId);
+  const after = f.session('worker').submits.findIndex(row => row.inputId === witness.inputId);
+  assert.ok(before >= 0 && after > before, 'the exact worker continuation follows its settled original');
+  const withoutContinuation = commands.filter(row => row.goal?.kind !== 'continuation');
+  assert.throws(() => requireSettledGoalContinuation(withoutContinuation, [workerRecord], f.goal()!.goalId, taskId, 'worker-id'));
+  const rebound = structuredClone(workerRecord);
+  for (const input of rebound.inputs.slice(1)) input.operationRef = '';
+  assert.throws(() => requireSettledGoalContinuation(commands, [rebound], f.goal()!.goalId, taskId, 'worker-id'));
+  const cancelled = structuredClone(workerRecord);
+  for (const input of cancelled.inputs.slice(1)) { input.phase = 'cancelled'; delete input.terminal; }
+  assert.throws(() => requireSettledGoalContinuation(commands, [cancelled], f.goal()!.goalId, taskId, 'worker-id'));
   assert.equal(Object.keys(f.goal()!.debits).length, f.session('worker').submits.length,
     'each automatic assignment/continuation has one shared-budget witness');
   assert.equal(success<{ status: string }>(await f.rpc('team.task.get', {

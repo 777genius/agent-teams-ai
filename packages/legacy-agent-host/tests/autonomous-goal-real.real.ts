@@ -19,6 +19,7 @@ import { buildRealHostProfile, digest } from './fixtures/real-vendor/host-profil
 import { goalRuntimeDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
 import { captureGoalStopWitness, goalStopInputsSettled } from './fixtures/real-vendor/goal-stop-oracle.ts';
 import type { GoalStopWitness } from './fixtures/real-vendor/goal-stop-oracle.ts';
+import { requireSettledGoalContinuation } from './fixtures/real-vendor/goal-continuation-oracle.ts';
 import type { RealVendor } from './fixtures/real-vendor/discovery.ts';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { CommandReceipt } from '../dist/team/contracts.js';
@@ -332,8 +333,9 @@ test('REAL autonomous goal: productive lead/member completion and a separate ori
     const teamStore = new TeamOwnerStore(built.owner.storageRoot, profile.teams[0]!.binding.teamName);
     const commands = teamStore.fenced(() => teamStore.list<CommandReceipt>('commands'));
     const continuation = commands.filter(command => command.goal?.goalId === completed.goalId && command.goal.continuation);
-    assert.ok(continuation.some(command => command.deliveryBinding?.memberId === 'worker-id'));
     assert.ok(continuation.every(command => command.phase === 'completed'));
+    receipt.productiveWorkerContinuation = requireSettledGoalContinuation(
+      continuation, retained, completed.goalId, tasks[0]!.id, 'worker-id');
     receipt.continuations = continuation.map(command => ({ commandId: command.commandId,
       inputId: command.effects.deliveryId, source: command.goal!.source, target: command.deliveryBinding?.memberId }));
     receipt.observations = observations;
