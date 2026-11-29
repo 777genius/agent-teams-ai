@@ -2307,7 +2307,8 @@ function originalOpenCodePreflightFixture(t: TestContext, publish = true, leadCo
       rosterVersion: 0, ...changes }), { mode: 0o600 });
   writeOwner(binding);
   const store = new FileManagementCommandStore(storageRoot), hash = managementDigest;
-  const commandId = 'team-preflight-' + hash('TEST-command'), profileId = 'team-probe-' + hash('TEST-profile');
+  const commandId = 'team-preflight-' + hash('TEST-command');
+  const profileId = 'team-probe-v2-' + hash('TEST-profile-salt').slice(0, 32) + '-' + hash('TEST-profile');
   const origin: NonNullable<StoredModelProbe['localModelReadinessOrigin']> = {
     schemaVersion: 1, kind: 'team', ownerDigest: hash(owner), contextId: 'local', commandId,
     selectionDigest: hash('origin-selection'), workspaces: [{ path: workspace, project: {
@@ -2411,6 +2412,16 @@ function originalOpenCodePreflightFixture(t: TestContext, publish = true, leadCo
     scope, selectSaved, start, complete, inputCount,
     journalPath: join(storageRoot, 'management-commands', hash(commandId) + '.json') };
 }
+
+test('original OpenCode preflight refuses a legacy unprotected probe identity before a DOM read', async t => {
+  const f = originalOpenCodePreflightFixture(t, false);
+  f.probe.profileId = f.probe.configRevision = 'team-probe-' + managementDigest('TEST-profile');
+  f.store.write(f.probe);
+  await assert.rejects(f.start(), /team-probe-v2/);
+  assert.equal(f.proof.originalPreflightWait, undefined);
+  assert.equal(f.state.reads, 0);
+  assert.equal(f.inputCount(), 0);
+});
 
 test('original OpenCode prospective preflight observes its saved-source request within the original cutoff', async t => {
   const f = originalOpenCodePreflightFixture(t), payload = f.selectSaved();
