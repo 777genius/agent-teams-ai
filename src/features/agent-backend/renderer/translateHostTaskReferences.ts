@@ -68,7 +68,10 @@ export function qualifyHostTaskReferenceTeam(
   if (team === undefined || team === canonical) return selection;
   const resource = resourceReference.exec(team)?.[1];
   if (resource) {
-    const source = bindings.find((row) => hostTeamSelectionKey(row.handle.handleId) === selection);
+    const selected = bindings.filter(
+      (row) => hostTeamSelectionKey(row.handle.handleId) === selection
+    );
+    const source = selected.length === 1 ? selected[0] : undefined;
     const targets = source?.ownerResourceRef
       ? bindings.filter(
           (row) =>
