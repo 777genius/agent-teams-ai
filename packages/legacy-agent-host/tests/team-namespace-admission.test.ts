@@ -18,6 +18,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import { admitTeamNamespace } from '../dist/adapters/team/admitTeamNamespace.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
@@ -285,3 +286,26 @@ test('a symlinked target namespace is refused before adding owner state or follo
   refusesWithoutWrites(f);
   assert.deepEqual(census(outside), outsideBefore);
 });
+
+for (const segment of ['teams', 'tasks'] as const) {
+  test(`admission refuses an intermediate ${segment} alias before reading its matching owner`, (t) => {
+    const f = fixture(t);
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-namespace-outside-')));
+    t.after(() => rmSync(outside, { recursive: true, force: true }));
+    const ownerState = {
+      schemaVersion: 1, binding: f.options.binding, members: [], grants: [], ready: true,
+    };
+    if (segment === 'teams') write(join(outside, 'test-team', '.host-owner', 'state.json'), ownerState);
+    else {
+      write(f.state, ownerState);
+      mkdirSync(join(outside, 'test-team'));
+    }
+    // The complete target is a real directory. Only the intermediate component
+    // is an alias, which the admission walk itself must refuse on either OS.
+    symlinkSync(outside, join(f.root, segment), process.platform === 'win32' ? 'junction' : 'dir');
+    const before = census(f.root), foreignBefore = census(outside);
+    assert.throws(() => admitTeamNamespace(f.root, f.options.binding), { code: 'hold' });
+    assert.deepEqual(census(f.root), before);
+    assert.deepEqual(census(outside), foreignBefore);
+  });
+}

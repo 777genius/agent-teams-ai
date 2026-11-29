@@ -10,7 +10,7 @@ import { replace } from './desktop-mixed-dialog-settings.ts';
 import { verifyDesktopV2ManagementFixture } from './desktop-opencode-v2-management-fixture.ts';
 import { desktopV2ProviderId, desktopV2RejectedKey, desktopV2SelectedKey } from './desktop-opencode-v2-management-model.ts';
 import { assertDesktopV2ManagementSourceHistory, bindDesktopV2ManagementReceipt, captureDesktopV2ManagementAuthority,
-  readDesktopV2ManagementCommands, readDesktopV2ManagementJson } from './desktop-opencode-v2-management-records.ts';
+  prepareDesktopV2ManagementSourceProofs, readDesktopV2ManagementCommands, readDesktopV2ManagementJson } from './desktop-opencode-v2-management-records.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 
 import type { DesktopV2ManagementFixture } from './desktop-opencode-v2-management-fixture.ts';
@@ -106,7 +106,17 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
       await new Promise<void>(resolve => setTimeout(resolve, 100));
     } while (Date.now() < deadline);
     assert.ok(receipt, 'original V2 Settings command settled before its deadline');
-    const selectedSource = bindDesktopV2ManagementReceipt(authority, await commands(), receipt, step);
+    const retainedCommands = await commands();
+    options.assertOwnedRenderer();
+    const originalCommandId = receipt.commandId, originalProfileId = receipt.profileId;
+    assert.deepEqual(retainedCommands.find(row => row.commandId === originalCommandId), receipt);
+    const originalSources = retainedCommands.filter(row => row.kind === 'runtime.source' &&
+      originalProfileId === 'runtime-source:' + row.revision);
+    assert.equal(originalSources.length, 1);
+    const sourceProofs = await prepareDesktopV2ManagementSourceProofs(authority, originalSources, options.assertOwnedRenderer);
+    options.assertOwnedRenderer();
+    assert.ok(Date.now() < deadline, 'original V2 Settings proof completes before its deadline');
+    const selectedSource = bindDesktopV2ManagementReceipt(authority, retainedCommands, receipt, step, sourceProofs);
     assert.equal(receipt.providerId, desktopV2ProviderId);
     if (step === 'reject-key') {
       assert.equal(receipt.kind, 'credential.set'); assert.equal(receipt.phase, 'held');
@@ -266,8 +276,9 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
   assert.equal(intents.length, 5); assert.ok(finalCommands.every(row => !row.resourceHeld));
   assert.deepEqual(intents.map(row => row.commandId).sort(), effects.map(row => row.commandId).sort());
   const sourceIndexPath = join(root, 'hoststore/runtime-sources/index.json');
+  const sourceProofs = await prepareDesktopV2ManagementSourceProofs(authority, finalCommands, options.assertOwnedRenderer);
   proof.sourcePublications = assertDesktopV2ManagementSourceHistory(authority, finalCommands,
-    await readDesktopV2ManagementJson(sourceIndexPath, 8 * 1024 * 1024), true);
+    await readDesktopV2ManagementJson(sourceIndexPath, 8 * 1024 * 1024), true, sourceProofs);
   proof.sourceIndexSha256 = await fileDigest(sourceIndexPath);
   proof.fixturePins = await verifyDesktopV2ManagementFixture(fixture);
   proof.modelRequests = model.requests;

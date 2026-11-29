@@ -447,6 +447,27 @@ test('corrupt runtime obligation is HOLD rather than an empty session or permiss
   assert.equal(f.opens(), 1);
 });
 
+test('Runtime storage checks each native root component before creating a missing descendant', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-runtime-native-root-')));
+  try {
+    const nested = join(root, 'new-parent', 'new-store');
+    new FileRuntimeStore(nested);
+    assert.equal(await realpath(nested), nested);
+    assert.ok((await readdir(nested)).includes('runtime-sessions'));
+    assert.ok((await readdir(nested)).includes('runtime-checkpoints'));
+
+    const foreign = join(root, 'foreign'), alias = join(root, 'alias');
+    await mkdir(foreign);
+    await symlink(foreign, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    const before = await readdir(foreign);
+    // The missing leaf must not be created through an existing intermediate link.
+    assert.throws(() => new FileRuntimeStore(join(alias, 'forbidden-store')), { code: 'invalid' });
+    assert.deepEqual(await readdir(foreign), before);
+    assert.throws(() => new FileRuntimeStore(alias), { code: 'invalid' });
+    assert.deepEqual(await readdir(foreign), before);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('runtime namespace and member directories reject symlinks without touching the target', async (t) => {
   const f = await setup(t);
   const external = join(f.root, 'TEST-external');

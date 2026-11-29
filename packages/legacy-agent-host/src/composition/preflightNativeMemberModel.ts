@@ -8,6 +8,8 @@ import { effectId } from '../team/identity.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
+import { HostFingerprintIdentityUnavailable } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import { ManagementCommandError } from '../management/commandRecords.js';
 import { teamModelProbeProfile, teamModelProbeMechanism, teamModelProbeEffort } from './teamLaunchModelProbe.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { ProviderModelProbeSnapshot } from '../management/contracts.js';
@@ -24,6 +26,14 @@ export async function preflightNativeMemberModel(options: {
   teamBindingDigest: string;
   assertCurrent(): void;
 }): Promise<PreparedNativeMemberModel | undefined> {
+  try { return await prepareNativeMemberModel(options); }
+  catch (error) {
+    if (error instanceof HostFingerprintIdentityUnavailable) throw new ManagementCommandError('held');
+    throw error;
+  }
+}
+
+async function prepareNativeMemberModel(options: Parameters<typeof preflightNativeMemberModel>[0]): Promise<PreparedNativeMemberModel | undefined> {
   const admittedAt = Date.now(), profile = structuredClone(options.profile), input = structuredClone(options.input);
   const effort = teamModelProbeEffort(profile);
   const modelContext = profile.provider === 'claude' ? profile.nativeOptions?.context : undefined;

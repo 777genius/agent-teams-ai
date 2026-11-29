@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modelSelectionSchema } from '../modelSelection.js';
+import { managementValuesEqual } from './identity.js';
 import { storedSkillCommandSchema } from '../skills/skillRecords.js';
 import { managementCommandIdentityShape as common } from './commandIdentity.js';
 import { storedExtensionCommandSchema } from '../extensions/extensionRecords.js';
@@ -376,4 +377,44 @@ export function selectTeamProbeCleanup(
     else commands.set(row.commandId, row);
   }
   return { commands: [...commands.values()], held };
+}
+
+/** A read follows only its captured live writer's full acknowledged row. */
+export function createProbeReader(
+  active: ReadonlyMap<string, { saved: StoredModelProbe; originalLost?: true }>,
+  assertAdmission: () => void,
+  hasDebt: (commandId: string) => boolean
+) {
+  return (original: Readonly<StoredModelProbe> | null,
+    readOriginal: () => Readonly<StoredModelProbe> | null
+  ): (() => boolean) => {
+    const entry = original ? active.get(original.commandId) : undefined;
+    let lost = !!entry && !managementValuesEqual(entry.saved, original);
+    return () => {
+      if (lost) return false;
+      try {
+        assertAdmission();
+        const current = readOriginal();
+        assertAdmission();
+        lost = !!entry?.originalLost || !!current?.ok && hasDebt(current.commandId) ||
+          (entry !== undefined && entry.saved.readinessRetired !== original?.readinessRetired) ||
+          !managementValuesEqual(current, entry?.saved ?? original);
+        return !lost;
+      } catch { lost = true; return false; }
+    };
+  };
+}
+
+export function validateOriginalModelProbe(
+  saved: StoredManagementCommand | undefined,
+  input: Pick<ManagementTarget, 'profileId' | 'configRevision'>
+): StoredModelProbe | undefined {
+  if (!saved) return undefined;
+  if (
+    saved.kind !== 'model.probe' ||
+    saved.profileId !== input.profileId ||
+    saved.configRevision !== input.configRevision
+  )
+    throw new ManagementCommandError('conflict');
+  return saved;
 }

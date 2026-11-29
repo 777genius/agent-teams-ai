@@ -205,8 +205,9 @@ test('source hashing yields to original Host control and rejects a replaced path
         close: async () => true,
       }),
     });
-    if (scenario === 'seal') setImmediate(control);
     try {
+      assert.equal((await index.current({ grant: f.grant })).revision, input.expectedRevision);
+      if (scenario === 'seal') setImmediate(control);
       const outcome = await index.publish(input, () => { admitted = true; }).then(
         result => ({ result, error: undefined }),
         (error: unknown) => ({ result: undefined, error })
@@ -217,16 +218,19 @@ test('source hashing yields to original Host control and rejects a replaced path
       assert.equal(outcome.error.reason, 'source-changed');
       assert.equal(admitted, false);
       assert.equal(nativeRuns, scenario === 'seal' ? 0 : 1);
-      assert.equal((await index.current({ grant: f.grant })).revision, input.expectedRevision);
+      if (scenario === 'seal') await assert.rejects(index.current({ grant: f.grant }), { code: 'held' });
+      else assert.equal((await index.current({ grant: f.grant })).revision, input.expectedRevision);
       const original = f.store.read(input.commandId)!;
       assert.equal(original.phase, 'held');
       assert.equal(original.resourceHeld, false);
       const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
         createNativeCheck: () => assert.fail('refusal replay cannot allocate a new verifier'),
       });
-      assert.equal((await cold.publish(input, () => assert.fail('refusal replay cannot admit'))).phase, 'held');
-      assert.deepEqual(f.store.read(input.commandId), original);
-      await cold.close();
+      try {
+        assert.equal((await cold.current({ grant: f.grant })).revision, input.expectedRevision);
+        assert.equal((await cold.publish(input, () => assert.fail('refusal replay cannot admit'))).phase, 'held');
+        assert.deepEqual(f.store.read(input.commandId), original);
+      } finally { await cold.close(); }
     } finally { await index.close(); }
   }
 });

@@ -141,8 +141,7 @@ export class ProviderManagementCoordinator {
         throw new OpenCodeManagementError('invalid-profile');
       this.profiles.set(profile.profileId, profile);
     }
-    for (const target of options.unavailableProfiles ?? [])
-      this.unavailableTargets.add(managementDigest(target));
+    for (const target of options.unavailableProfiles ?? []) this.unavailableTargets.add(managementDigest(target));
     for (const row of store.list())
       if (!profiles.some(profile => profile.profileId === row.profileId && profile.configRevision === row.configRevision))
         this.unavailableTargets.add(managementDigest({ profileId: row.profileId, configRevision: row.configRevision }));
@@ -397,6 +396,9 @@ export class ProviderManagementCoordinator {
     }
   }
 
+  retainUnavailableRuntimeSource(target: { profileId: string; configRevision: string }): void {
+    this.assertCurrent(); this.unavailableTargets.add(managementDigest({ profileId: target.profileId, configRevision: target.configRevision }));
+  }
   /** A retained unavailable target is a held original intent, never an unknown new profile. */
   assertTargetAvailable(raw: unknown): void {
     const target = z.object({ profileId: z.string(), configRevision: z.string() }).safeParse(raw);
@@ -664,8 +666,11 @@ export class ProviderManagementCoordinator {
       })
       .strict()
       .parse(raw);
+    const admittedAt = Date.now();
+    this.assertCurrent();
+    if (this.initializeProfiles) await this.initializeProfiles();
     const profile = this.select(input.profileId, input.configRevision);
-    const deadline = Date.now() + profile.timeoutMs;
+    const deadline = admittedAt + profile.timeoutMs;
     await this.prepareProfileTarget(profile, () => {
       this.select(input.profileId, input.configRevision);
       if (Date.now() >= deadline) throw new ManagementCommandError('held');

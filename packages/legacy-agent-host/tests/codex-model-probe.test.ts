@@ -71,7 +71,7 @@ for (const scenario of [
       await owner.close();
       rmSync(root, { recursive: true, force: true });
     });
-    owner.admitTeamProbeProfile(profile);
+    await owner.prepareProfileTarget(profile, () => t.signal.throwIfAborted());
     const identity = {
       commandId: 'TEST-original-check',
       profileId: profile.profileId,

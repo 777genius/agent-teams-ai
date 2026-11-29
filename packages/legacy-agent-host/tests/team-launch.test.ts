@@ -102,6 +102,7 @@ async function setup(t: { after(fn: () => Promise<void>): void }, members = ['A'
     contextAccepted = new Set(members),
     proofOverride = new Map<string, NativeContextEvidence>(),
     heldFactories = new Map<string, Promise<void>>(),
+    heldPreparations = new Map<string, Promise<void>>(),
     failedFactories = new Set<string>();
   let now = Date.now(),
     authorized = true;
@@ -174,6 +175,8 @@ async function setup(t: { after(fn: () => Promise<void>): void }, members = ['A'
         },
         open: async (id) => {
           openAttempts.set(id, (openAttempts.get(id) ?? 0) + 1);
+          const preparing = heldPreparations.get(id);
+          if (preparing) await preparing;
           if (!configured.has(id) || failBeforeRuntime.has(id))
             throw new Error('TEST preallocation unavailable');
           await runtime.openSession({
@@ -212,6 +215,11 @@ async function setup(t: { after(fn: () => Promise<void>): void }, members = ['A'
     contextAccepted,
     proofOverride,
     failedFactories,
+    holdPreparation: (id: string): (() => void) => {
+      let release!: () => void;
+      heldPreparations.set(id, new Promise<void>((resolve) => { release = resolve; }));
+      return release;
+    },
     holdFactory: (id: string): (() => void) => {
       let release!: () => void;
       heldFactories.set(id, new Promise<void>((resolve) => { release = resolve; }));
@@ -265,6 +273,67 @@ test('current in-flight Runtime opening stays pending until the same native fact
     assert.equal(ready.members[0]!.attempt.usable, true);
     assert.equal(f.opens.get('A'), 1);
     assert.equal(f.sessions.get('A')!.submits.length, 0, 'bootstrap adds no hidden native input');
+  } finally {
+    release();
+    await settle(launch);
+    launch.seal();
+  }
+});
+
+test('expired private preparation is UNKNOWN until its exact original settles without allocation', async t => {
+  const f = await setup(t, ['A']);
+  const release = f.holdPreparation('A');
+  const { launch, runtime, evidence } = f.make();
+  launch.start('TEST-original-private-preparation');
+  try {
+    await tick();
+    assert.equal(f.openAttempts.get('A'), 1);
+    assert.equal(runtime.readSession(binding('A')).record, undefined);
+    const first = launch.read().members[0]!.attempt;
+    assert.equal(first.status, 'pending-bootstrap');
+    assert.equal(first.noAllocation, false);
+    f.advance(29_999);
+    assert.equal(launch.read().members[0]!.attempt.status, 'pending-bootstrap');
+    f.advance(1);
+    launch.refresh();
+    const expired = launch.read().members[0]!.attempt;
+    assert.equal(expired.attemptId, first.attemptId);
+    assert.equal(expired.startedAtMs, first.startedAtMs);
+    assert.equal(expired.deadlineMs, first.deadlineMs);
+    assert.equal(expired.status, 'unknown');
+    assert.equal(expired.reason, 'custody-unresolved');
+    assert.equal(expired.noAllocation, false);
+    assert.equal(expired.nativeReady, false);
+    assert.equal(expired.usable, false);
+    assert.equal(expired.controlAvailable, false);
+    assert.equal(launch.canWork('A', evidence('A')), false);
+    const retry = {
+      launchId: f.definition.launchId, rosterRevision: f.definition.rosterRevision,
+      commandId: 'TEST-private-retry', attemptId: 'TEST-private-retry-attempt', memberIds: ['A'],
+    };
+    assert.throws(() => launch.retry(retry), { code: 'hold', reason: 'generation-replacement-required' });
+    launch.start('TEST-original-private-preparation');
+    assert.equal(f.openAttempts.get('A'), 1);
+    assert.equal(f.opens.size, 0);
+    assert.equal(runtime.readSession(binding('A')).record, undefined);
+
+    // The original preparation is now actually refused; only settlement can prove no allocation.
+    f.failBeforeRuntime.add('A');
+    release();
+    await settle(launch);
+    const settled = launch.read().members[0]!.attempt;
+    assert.equal(settled.attemptId, first.attemptId);
+    assert.equal(settled.status, 'failed');
+    assert.equal(settled.reason, 'no-allocation');
+    assert.equal(settled.noAllocation, true);
+    assert.equal(f.opens.size, 0);
+    f.failBeforeRuntime.delete('A');
+    launch.retry(retry);
+    await settle(launch);
+    assert.equal(launch.read().members[0]!.attempt.attemptId, retry.attemptId);
+    assert.equal(launch.read().status, 'ready');
+    assert.equal(f.openAttempts.get('A'), 2);
+    assert.equal(f.opens.get('A'), 1);
   } finally {
     release();
     await settle(launch);

@@ -574,14 +574,14 @@ export class TeamLaunchOwner {
       attempt.usable = false;
       attempt.controlAvailable = false;
       if (!source) {
-        // Runtime persists opening before factory effects. Durable absence proves no native allocation.
-        attempt.status =
-          attempt.hostIncarnation === this.options.hostIncarnation &&
-          this.active.has(`${member.memberId}:${attempt.attemptId}`)
-            ? 'pending-bootstrap'
-            : 'failed';
-        attempt.reason = attempt.status === 'failed' ? 'no-allocation' : 'opening';
-        attempt.noAllocation = attempt.status === 'failed';
+        // Private preparation can still own the original open before any Runtime row exists.
+        // Its expiry is uncertainty, not proof that a replacement attempt may allocate.
+        const preparing = attempt.hostIncarnation === this.options.hostIncarnation &&
+          this.active.has(`${member.memberId}:${attempt.attemptId}`);
+        const pending = preparing && this.now() < attempt.deadlineMs;
+        attempt.status = pending ? 'pending-bootstrap' : preparing ? 'unknown' : 'failed';
+        attempt.reason = pending ? 'opening' : preparing ? 'custody-unresolved' : 'no-allocation';
+        attempt.noAllocation = !preparing;
         continue;
       }
       attempt.noAllocation = false;

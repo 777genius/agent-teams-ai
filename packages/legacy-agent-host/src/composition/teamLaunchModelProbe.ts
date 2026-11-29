@@ -440,7 +440,14 @@ export async function executeTeamModelProbe(options: {
   cleanup.assertOperationAuthority(options.action === 'start' ? 'control' : 'read');
   const original = owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity);
   // Historical display/replay is never a fresh target or readiness qualification.
-  if (original && original.selectionFingerprintKdf === undefined) return project(original, true);
+  if (original && original.selectionFingerprintKdf === undefined) {
+    const displayed = owner.read({ commandId: original.commandId,
+      profileId: original.profileId, configRevision: original.configRevision });
+    if (!displayed || displayed.context !== original.context ||
+        !managementValuesEqual(original, owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity)))
+      throw new TeamLaunchError('conflict', 'probe-selection');
+    return project(displayed, true);
+  }
   const readiness = options.readiness && {
     ...options.readiness,
     preparation: localModelReadinessPreparationSchema.parse(options.readiness.preparation),
@@ -539,13 +546,9 @@ export async function executeTeamModelProbe(options: {
     return project(value);
   };
   if (operation === 'read') {
-    // A lookup owns no pending admission. Its exact durable observation survives each await.
-    return execute(() => {
-      try {
-        return managementValuesEqual(original,
-          owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity));
-      } catch { return false; }
-    }, context => {
+    // A lookup follows only the captured owner's exact acknowledged original.
+    return execute(owner.captureReadCurrent(original, () =>
+      owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity)), context => {
       if (original && original.context !== context)
         throw new TeamLaunchError('conflict', 'probe-selection');
     });

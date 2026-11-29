@@ -63,11 +63,17 @@ export class CreateTeamLaunchCoordinator {
   }
 
   private original(input: ReturnType<typeof createTeamLaunchPreparationInputSchema.parse>, memberName: string) {
-    return this.options.management.probes.readPreparationContextual(
-      this.probeCommand(input.preparationId, memberName), this.probeContext(input, memberName),
-      (original, readOriginal) => captureLegacyCreateTeamProbeIdentity(
-        this.options.profile, input, memberName, this.options.assertCurrent, original, readOriginal)
-    );
+    try {
+      return this.options.management.probes.readPreparationContextual(
+        this.probeCommand(input.preparationId, memberName), this.probeContext(input, memberName),
+        (original, readOriginal) => captureLegacyCreateTeamProbeIdentity(
+          this.options.profile, input, memberName, this.options.assertCurrent, original, readOriginal)
+      );
+    } catch (error) {
+      if (error instanceof ManagementCommandError && error.code === 'conflict')
+        throw new TeamLaunchError('conflict', 'creation-probe-selection');
+      throw error;
+    }
   }
 
   async prepare(
@@ -76,12 +82,12 @@ export class CreateTeamLaunchCoordinator {
     origin?: LocalModelReadinessPreparation
   ): Promise<CreateTeamLaunchPreparationSnapshot> {
     if (action === 'cancel') return this.cancelPreparation(raw);
-    return (await this.prepareModels(action, raw, origin)).snapshot;
+    return (await this.prepareModels(action, raw, origin, undefined, action === 'read')).snapshot;
   }
 
   private async prepareModels(
     action: 'start' | 'read', raw: unknown, origin?: LocalModelReadinessPreparation,
-    assertSubmissionCurrent: () => void = () => {}
+    assertSubmissionCurrent: () => void = () => {}, followAcknowledgedRead = false
   ): Promise<{ snapshot: CreateTeamLaunchPreparationSnapshot; captured: CapturedCreateTeamDraft;
     contexts: ReadonlyMap<string, string>; assertOriginal(): void }> {
     const admittedAt = Date.now(), input = this.input(raw), owner = this.options.management.probes;
@@ -90,6 +96,13 @@ export class CreateTeamLaunchCoordinator {
     const anchorCommandId = this.probeCommand(input.preparationId, 'team-lead');
     const anchorContext = this.probeContext(input, 'team-lead');
     const originalAnchor = this.original(input, 'team-lead');
+    // Only an observational read may follow the same captured live writer's acknowledged row.
+    // Submission still requires the exact complete receipt set captured before registry effects.
+    const captureOriginalCurrent = (original: Readonly<StoredModelProbe> | null, read: () => Readonly<StoredModelProbe> | null) =>
+      followAcknowledgedRead && original?.selectionFingerprintKdf !== undefined
+        ? owner.captureReadCurrent(original, read)
+        : () => managementValuesEqual(original, read());
+    const anchorCurrent = captureOriginalCurrent(originalAnchor, () => this.original(input, 'team-lead'));
     const checkInput = () => {
       this.options.assertCurrent();
       if (!this.options.profile.creation?.contextIds.includes(input.draft.contextId) ||
@@ -110,7 +123,7 @@ export class CreateTeamLaunchCoordinator {
       };
       const anchorUnchanged = () => {
         assertPreparation();
-        if (!managementValuesEqual(originalAnchor, this.original(input, 'team-lead')))
+        if (!anchorCurrent())
           throw new TeamLaunchError('conflict', 'creation-original-changed');
       };
       assertPreparation();
@@ -185,6 +198,7 @@ export class CreateTeamLaunchCoordinator {
         let saved = groups.get(row.key);
         if (saved === undefined) {
           const original = this.original(input, first.memberName);
+          const originalCurrent = captureOriginalCurrent(original, () => this.original(input, first.memberName));
           const historical = original?.selectionFingerprintKdf === undefined && original !== null;
           const selected = historical
             ? legacy?.selections.find(value => value.memberName === first.memberName)
@@ -203,7 +217,7 @@ export class CreateTeamLaunchCoordinator {
           };
           const assertOriginal = () => {
             assertPreparation();
-            if (!sourceCurrent() || !managementValuesEqual(original, this.original(input, first.memberName)))
+            if (!sourceCurrent() || !originalCurrent())
               throw new TeamLaunchError('conflict', 'creation-original-changed');
           };
           if (original) {
@@ -285,7 +299,7 @@ export class CreateTeamLaunchCoordinator {
     };
     if (action === 'read') return execute(() => {
       try {
-        return managementValuesEqual(originalAnchor, this.original(input, 'team-lead'));
+        return anchorCurrent();
       } catch { return false; }
     }, context => {
       if (originalAnchor && originalAnchor.context !== context)

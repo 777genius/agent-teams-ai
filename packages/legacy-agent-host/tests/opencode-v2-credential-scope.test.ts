@@ -58,6 +58,8 @@ test('original captured credential absence rejects later keys, revoked owners an
   const bound = captureOpenCodeV2SessionCredential(f.profile, 'TEST-provider', owner, proof, key);
   assert.equal(bound.isAbsent(), true);
   throws = true; assert.equal(bound.isAbsent(), false, 'only new reuse eligibility fails closed');
+  throws = false;
+  assert.equal(bound.isAbsent(), false, 'restored callback cannot revive a binding that observed loss');
   await assert.rejects(bound.prepare({} as Parameters<typeof bound.prepare>[0],
     {} as Parameters<typeof bound.prepare>[1]), error => error === originalFailure,
   'original preparation failure is not swallowed by the compatibility predicate');

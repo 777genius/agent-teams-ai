@@ -135,6 +135,66 @@ test('new and legacy rejected publications admit corrected Connect only across t
   }
 });
 
+test('cold catalog restores the exact retained target before selection without extending its original deadline', async t => {
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const calls: { deadline: number | undefined; providerId: string | undefined }[] = [];
+  let catalog: { profileId: string; configRevision: string; configuredDefaultModelId: null; providers: [] };
+  t.mock.method(OpenCodeV2ManagementHost.prototype, 'catalog', async function (
+    this: OpenCodeV2ManagementHost, providerId?: string, _includeModels?: boolean, deadline?: number
+  ) { calls.push({ deadline, providerId }); return catalog; });
+  t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async () => true);
+  for (const scenario of ['restored', 'absent', 'expired', 'sealed'] as const) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-cold-catalog-target-')));
+    let warm: ProviderManagementCoordinator | undefined, cold: ProviderManagementCoordinator | undefined;
+    try {
+      const seed = testProfile(root), id = 'runtime-source:' + 'c'.repeat(64);
+      const selected = { ...seed, profileId: id, configRevision: id };
+      selected.embedded!.providerConfiguration = { package: 'aisdk:@ai-sdk/openai-compatible',
+        settings: { baseURL: 'http://127.0.0.1:19332/v1', apiKey: 'TEST-LOCALHOST-ONLY' } };
+      const store = new FileManagementCommandStore(root);
+      warm = new ProviderManagementCoordinator([selected], () => {}, root);
+      const prepared = await warm.prepareProfileTarget(selected, () => {});
+      const commandId = 'TEST-original-cold-catalog-probe';
+      store.write({ ...prepared.target, schemaVersion: 1, kind: 'model.probe', commandId,
+        fingerprint: 'd'.repeat(64), providerId: 'TEST-provider', modelId: 'TEST-provider/TEST-model',
+        phase: 'completed', ok: true, resourceHeld: false, expiresAt: clock + 10000 });
+      const original = store.read(commandId);
+      assert.ok(original);
+      await warm.close();
+      warm = undefined;
+      let initialization: Promise<void> | undefined, restorations = 0;
+      const owner = cold = new ProviderManagementCoordinator([seed], () => {}, root, {
+        initializeProfiles: () => initialization ??= Promise.resolve().then(() => {
+          restorations++;
+          clock += scenario === 'expired' ? selected.timeoutMs : 17;
+          if (scenario === 'sealed') owner.seal();
+          else if (scenario !== 'absent') owner.admitRuntimeSourceProfile(selected);
+        }),
+      });
+      const request = { profileId: id, configRevision: id };
+      assert.throws(() => owner.assertTargetAvailable(request), { code: 'held' });
+      catalog = { ...request, configuredDefaultModelId: null, providers: [] };
+      calls.length = 0;
+      const admittedAt = clock;
+      if (scenario === 'restored') {
+        assert.deepEqual(await owner.catalog(request), catalog);
+        assert.deepEqual(calls, [{ deadline: admittedAt + selected.timeoutMs, providerId: undefined }]);
+      } else {
+        await assert.rejects(owner.catalog(request), { code: scenario === 'sealed' ? 'unavailable' : 'held' });
+        assert.equal(calls.length, 0, 'no native read for missing, expired or sealed original');
+      }
+      assert.equal(restorations, 1, 'join the existing one-shot initialization');
+      assert.deepEqual(store.read(commandId), original, 'cold catalog never changes the retained receipt');
+      assert.deepEqual([...store.list()], [original]);
+    } finally {
+      await cold?.close();
+      await warm?.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
 test('credential-absent catalog triplet keeps one owner and three fresh read results', async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-catalog-absent-')));
   const profile = testProfile(root);
@@ -192,16 +252,30 @@ test('overlapping V2 status and directory reads preserve the active owner and or
   const calls: { host: OpenCodeV2ManagementHost; deadline: number | undefined }[] = [];
   const closed = new Set<OpenCodeV2ManagementHost>();
   const observations: { requestIdHash: string; inputKind: string; phase: string }[] = [];
+  const hashId = (id: string) => createHash('sha256').update(id, 'utf8').digest('hex');
+  const queuedSignals = new Map(['TEST-directory', 'TEST-expired'].map(id => [hashId(id), Promise.withResolvers<void>()]));
+  const waitForQueued = async (id: string, request: Promise<unknown>) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        queuedSignals.get(hashId(id))!.promise,
+        request.then(() => { throw new Error('TEST catalog returned before queue admission'); }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('TEST queue observation missing')), 5000); }),
+      ]);
+    } finally { clearTimeout(timer); }
+  };
   t.mock.method(process.stderr, 'write', (chunk: unknown) => {
     const prefix = 'legacy-agent-host: opencode-catalog ';
     if (typeof chunk === 'string' && chunk.startsWith(prefix)) {
-      observations.push(JSON.parse(chunk.slice(prefix.length)));
+      const row: typeof observations[number] = JSON.parse(chunk.slice(prefix.length));
+      observations.push(row);
+      if (row.phase === 'queued') queuedSignals.get(row.requestIdHash)?.resolve();
       throw new Error('TEST diagnostic sink failure must not change catalog behavior');
     }
     return true;
   });
   const phasesFor = (id: string) => observations.filter(row =>
-    row.requestIdHash === createHash('sha256').update(id, 'utf8').digest('hex')).map(row => row.phase);
+    row.requestIdHash === hashId(id)).map(row => row.phase);
   let clock = Date.now(), pending = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   let closing: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   const closeEntered = Promise.withResolvers<void>();
@@ -230,7 +304,7 @@ test('overlapping V2 status and directory reads preserve the active owner and or
     const status = owner.catalog({ ...request, includeModels: true }, 'TEST-status');
     await entered.promise;
     const directory = owner.catalog(request, 'TEST-directory');
-    await Promise.resolve();
+    await waitForQueued('TEST-directory', directory);
     assert.equal(calls.length, 1);
     assert.equal(closed.size, 0);
     assert.deepEqual(phasesFor('TEST-status'), ['queued', 'started']);
@@ -263,6 +337,7 @@ test('overlapping V2 status and directory reads preserve the active owner and or
     await entered.promise;
     const expired = owner.catalog(request, 'TEST-expired');
     const expiry = assert.rejects(expired, /held/);
+    await waitForQueued('TEST-expired', expired);
     clock += profile.timeoutMs;
     pending.resolve();
     await active; await expiry;

@@ -7,7 +7,7 @@ import {
   readSync,
   readdirSync,
 } from 'node:fs';
-import { isAbsolute, join, parse, resolve } from 'node:path';
+import { isAbsolute, join, parse, resolve, sep } from 'node:path';
 
 import { TeamOwnerError } from '../../team/contracts.js';
 import { digest, safeSegment } from '../../team/identity.js';
@@ -19,7 +19,7 @@ const MAX_STATE_BYTES = 1024 * 1024;
 /** Admission is read-only: rejection must not leave a new directory or lock in legacy data. */
 function directoriesOnly(target: string): void {
   let part = parse(target).root;
-  for (const segment of target.slice(part.length).split('/').filter(Boolean)) {
+  for (const segment of target.slice(part.length).split(sep).filter(Boolean)) {
     part = join(part, segment);
     try {
       const stat = lstatSync(part);

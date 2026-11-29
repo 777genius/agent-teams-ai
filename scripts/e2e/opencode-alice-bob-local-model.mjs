@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { getExpectedRuntimeCliVersion, matchesRuntimeCliVersion } from '../lib/runtime-cli-version.mjs';
 import { CdpClient } from './comment-notification/cdp.mjs';
-import { prepareNativeDesktopEnvironment } from './opencode-native-desktop-environment.ts';
+import { prepareNativeDesktopEnvironment, removeDisposablePeerRoot } from './opencode-native-desktop-environment.ts';
 import { startGroupChatModelServer } from './group-chat-model-server.ts';
 import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
 import { hasCommittedPeerRead, selectCorrelatedPeerReplies } from './opencode-peer-read-proof.ts';
@@ -29,6 +29,7 @@ assert(matchesRuntimeCliVersion(version.stdout, getExpectedRuntimeCliVersion(run
   'Staged orchestrator CLI version mismatch');
 
 const { root, projectPath, teamName, env } = await prepareNativeDesktopEnvironment();
+const originalRoot = await lstat(root, { bigint: true });
 const output = process.env.OPENCODE_PEER_E2E_EVIDENCE ||
   path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'opencode-peer-e2e-' + randomUUID());
 await mkdir(output, { recursive: true });
@@ -356,7 +357,8 @@ async function run() {
   }, null, 2) + '\n');
   console.log('Alice/Bob native peer proof:', ledgerOutput);
 }
-try { await run(); }
+let peerProofComplete = false;
+try { await run(); peerProofComplete = true; }
 catch (error) {
   // Capture owned product launch and bootstrap state before cleanup. A timeout
   // without these original artifacts cannot distinguish a bad model route from
@@ -436,7 +438,7 @@ catch (error) {
   });
   // Never delete the disposable profile while an owned descendant may use it.
   if (processGroupRetired && process.env.OPENCODE_PEER_E2E_KEEP !== '1')
-    await rm(root, { recursive: true, force: true }).catch(error => {
+    await removeDisposablePeerRoot(root, originalRoot, peerProofComplete && !process.exitCode).catch(error => {
       process.stderr.write('TEST disposable profile cleanup failed: ' + String(error) + '\n');
       process.exitCode = 1;
     });

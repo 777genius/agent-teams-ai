@@ -6,10 +6,10 @@ import { basename, join } from 'node:path';
 import { acquireProfileWriterLease } from '../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
 import { createFilesystemTeamOwner } from '../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js';
 import { teamCommandPath } from '../../packages/legacy-agent-host/dist/team/commandEntries.js';
+import { readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 
 import type { UiCdpPort } from './desktop-ui-controls.ts';
-import type { TeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
 
 const teamName = 'test-desktop-backend';
 const commandId = 'TEST-large-accepted-task-comment';
@@ -27,19 +27,21 @@ function record(value: unknown): Record<string, unknown> {
  * the captured Owner may be larger. The 1 MiB RPC response is not used to seed.
  */
 export async function prepareDesktopOversizedCommentUiFixture(
-  root: string, seed: { taskId: string; subject: string }
+  root: string, seed: { taskId: string; subject: string }, evidence: Record<string, unknown>
 ): Promise<{ commandId: string; commentId: string; textBytes: number; textSha256: string }> {
   assert.equal(await realpath(root), root);
   assert.match(basename(root), /^TEST-desktop-backend-/);
   assert.ok(Buffer.byteLength(largeText) > 512 * 1024);
-  const profile = JSON.parse(await readFile(join(root, 'host-profile.json'), 'utf8')) as TeamHostProfile;
-  assert.equal(profile.owner.storageRoot, join(root, 'hoststore'));
-  assert.equal(profile.principalId, 'TEST-human');
-  assert.equal(profile.runtime, undefined);
-  const selected = profile.teams.find(team => team.binding.teamName === teamName);
-  assert.ok(selected, 'exact captured TEST team must exist');
-  const lease = acquireProfileWriterLease(profile.owner.storageRoot);
+  const lease = acquireProfileWriterLease(join(root, 'hoststore'));
   try {
+    lease.assertCurrent();
+    const { profile, unopenedRuntime } = await readDesktopTaskBoardFixture(root, evidence, true);
+    assert.equal(profile.owner.storageRoot, join(root, 'hoststore'));
+    assert.equal(profile.principalId, 'TEST-human');
+    const selected = profile.teams.find(team => team.binding.teamName === teamName);
+    assert.ok(selected, 'exact captured TEST team must exist');
+    assert.ok(profile.runtime && profile.runtime.members.every(member => member.teamId !== selected.binding.teamId),
+      'the original board remains unbound; only the two validated Cross-Team target policies exist');
     lease.assertCurrent();
     const owner = createFilesystemTeamOwner({
       root: profile.owner.storageRoot,
@@ -72,6 +74,9 @@ export async function prepareDesktopOversizedCommentUiFixture(
     await writeFile(join(root, 'large-comment-seed-proof.json'), JSON.stringify(proof, null, 2), {
       mode: 0o600, flag: 'wx',
     });
+    const after = await readDesktopTaskBoardFixture(root, evidence, true);
+    assert.deepEqual(after.unopenedRuntime, unopenedRuntime, 'seeding the original comment cannot open or alter a Runtime');
+    lease.assertCurrent();
     return proof;
   } finally {
     lease.release();
