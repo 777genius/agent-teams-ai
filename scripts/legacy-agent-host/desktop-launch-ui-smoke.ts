@@ -87,7 +87,7 @@ export async function waitForDesktopOpenCodePreflight(cdp: UiCdpPort, options: {
   // proof of its saved source. Only Host admission and the unchanged UI qualify readiness.
   const matchesSavedRequest = (probe: StoredModelProbe, state: Record<string, unknown>): boolean => {
     const captured = probe.readinessScope!, origin = probe.localModelReadinessOrigin!;
-    if (!/^saved-model-[a-f0-9]{64}$/.test(captured.sourceRevision)) return false;
+    if (!/^saved-model-(?:[a-f0-9]{64}|v2-[a-f0-9]{32}-[a-f0-9]{64})$/.test(captured.sourceRevision)) return false;
     assert.ok(typeof options.fixture.handleId === 'string' && options.fixture.handleId.length > 0);
     const rosterRevision = (value: Record<string, unknown>): string => {
       assert.ok(Array.isArray(value.members), 'original TEST roster members are present');

@@ -2423,47 +2423,72 @@ test('original OpenCode preflight refuses a legacy unprotected probe identity be
   assert.equal(f.inputCount(), 0);
 });
 
-test('original OpenCode prospective preflight observes its saved-source request within the original cutoff', async t => {
-  const f = originalOpenCodePreflightFixture(t), payload = f.selectSaved();
-  f.hooks.evaluate = () => {
-    if (f.state.reads === 2) { t.mock.timers.setTime(40_000); f.complete(); f.state.ready = true; }
-  };
-  const ui = await f.start();
-  assert.equal(f.commands.length, 0, 'observing a prospective request grants no input or source authority');
-  const wait = f.proof.originalPreflightWait as Record<string, unknown>;
-  assert.equal(wait.authority, 'wait-bound-only');
-  assert.equal(wait.sourceRevision, payload.launchId);
-  assert.equal(wait.deadline, 91_000);
-  assert.equal(wait.acquisitionDeadline, 101_000);
-  assert.equal(wait.commandId, f.probe.commandId);
-  await ui.click('[role="dialog"] button', 'submit original Launch team once', 'Launch team');
-  assert.deepEqual(f.commands.filter(row => row.method === 'Input.dispatchMouseEvent').map(row => row.params?.type),
-    ['mouseMoved', 'mousePressed', 'mouseReleased']);
-});
+const savedPreflightSource = (version: 'legacy' | 'v2', label: string) =>
+  version === 'legacy' ? 'saved-model-' + managementDigest(label)
+    : 'saved-model-v2-' + managementDigest('TEST-profile-salt').slice(0, 32) + '-' + managementDigest(label);
 
-for (const mismatch of ['handle', 'projectId', 'workspaceId', 'teamId', 'runId', 'memberId', 'generation'] as const) {
-  test(`original OpenCode prospective preflight never borrows a coherent saved request from another ${mismatch}`, async t => {
-    const f = originalOpenCodePreflightFixture(t);
-    f.selectSaved({ sourceRevision: 'saved-model-' + managementDigest('OTHER-saved-source'),
-      ...(mismatch === 'handle' ? { handleId: 'OTHER-handle' } : { scope: { ...f.scope, [mismatch]: 'OTHER' } }) });
-    f.hooks.evaluate = () => { f.state.ready = true; t.mock.timers.setTime(101_000); };
-    await assert.rejects(f.start(), /UI read timed out: one original OpenCode preflight command/);
-    assert.equal(f.proof.originalPreflightWait, undefined);
-    assert.equal(f.inputCount(), 0);
+for (const version of ['legacy', 'v2'] as const) {
+  test(`original OpenCode prospective preflight observes its ${version} saved-source request within the original cutoff`, async t => {
+    const f = originalOpenCodePreflightFixture(t), payload = f.selectSaved({ sourceRevision: savedPreflightSource(version, 'TEST-saved-source') });
+    f.hooks.evaluate = () => {
+      assert.equal((f.proof.originalPreflightWait as Record<string, unknown> | undefined)?.sourceRevision, payload.launchId,
+        'the exact saved source must be acquired before the original DOM read');
+      if (f.state.reads === 2) { t.mock.timers.setTime(40_000); f.complete(); f.state.ready = true; }
+    };
+    const ui = await f.start();
+    assert.equal(f.commands.length, 0, 'observing a prospective request grants no input or source authority');
+    const wait = f.proof.originalPreflightWait as Record<string, unknown>;
+    assert.equal(wait.authority, 'wait-bound-only');
+    assert.equal(wait.sourceRevision, payload.launchId);
+    assert.equal(wait.deadline, 91_000);
+    assert.equal(wait.acquisitionDeadline, 101_000);
+    assert.equal(wait.commandId, f.probe.commandId);
+    await ui.click('[role="dialog"] button', 'submit original Launch team once', 'Launch team');
+    assert.deepEqual(f.commands.filter(row => row.method === 'Input.dispatchMouseEvent').map(row => row.params?.type),
+      ['mouseMoved', 'mousePressed', 'mouseReleased']);
   });
+
+  for (const mismatch of ['handle', 'projectId', 'workspaceId', 'teamId', 'runId', 'memberId', 'generation'] as const) {
+    test(`original OpenCode prospective ${version} preflight never borrows a coherent saved request from another ${mismatch}`, async t => {
+      const f = originalOpenCodePreflightFixture(t);
+      f.selectSaved({ sourceRevision: savedPreflightSource(version, 'OTHER-saved-source'),
+        ...(mismatch === 'handle' ? { handleId: 'OTHER-handle' } : { scope: { ...f.scope, [mismatch]: 'OTHER' } }) });
+      f.hooks.evaluate = () => { f.state.ready = true; t.mock.timers.setTime(101_000); };
+      await assert.rejects(f.start(), /UI read timed out: one original OpenCode preflight command/);
+      assert.equal(f.proof.originalPreflightWait, undefined);
+      assert.equal(f.inputCount(), 0);
+    });
+  }
+
+  for (const mismatch of ['roster', 'lead', 'context', 'selection', 'action', 'destination', 'owner-roster'] as const) {
+    test(`original OpenCode prospective ${version} preflight refuses a different ${mismatch} before acquisition`, async t => {
+      const f = originalOpenCodePreflightFixture(t);
+      f.selectSaved({ sourceRevision: savedPreflightSource(version, 'TEST-saved-source'),
+        ...(mismatch === 'roster' ? { rosterRevision: managementDigest('OTHER-roster') } :
+          mismatch === 'lead' ? { memberId: 'OTHER-lead' } : {}) });
+      if (mismatch === 'context') f.probe.context = managementDigest('OTHER-context');
+      else if (mismatch === 'selection') f.probe.readinessScope!.selectionDigest = managementDigest('OTHER-selection');
+      else if (mismatch === 'action') f.probe.readinessScope!.actionDigest = managementDigest('OTHER-action');
+      else if (mismatch === 'destination') f.probe.readinessScope!.destinationKeys = [runtimeDigest({ kind: 'member', name: 'OTHER' })];
+      else if (mismatch === 'owner-roster') f.writeOwner(f.state.binding, { rosterVersion: 1 });
+      f.store.write(f.probe);
+      f.hooks.evaluate = () => { f.state.ready = true; t.mock.timers.setTime(101_000); };
+      await assert.rejects(f.start(), /UI read timed out: one original OpenCode preflight command/);
+      assert.equal(f.proof.originalPreflightWait, undefined);
+      assert.equal(f.inputCount(), 0);
+    });
+  }
 }
 
-for (const mismatch of ['roster', 'lead', 'context', 'selection', 'action', 'destination', 'owner-roster'] as const) {
-  test(`original OpenCode prospective preflight refuses a different ${mismatch} before acquisition`, async t => {
+for (const malformed of [
+  'saved-model-v2-' + 'a'.repeat(31) + '-' + 'b'.repeat(64),
+  'saved-model-v2-' + 'a'.repeat(32) + '-' + 'b'.repeat(63),
+  'saved-model-v2-' + 'A'.repeat(32) + '-' + 'b'.repeat(64),
+  'saved-model-v2-' + 'a'.repeat(32) + '-' + 'b'.repeat(64) + '-extra',
+]) {
+  test(`original OpenCode prospective preflight refuses malformed saved source ${malformed}`, async t => {
     const f = originalOpenCodePreflightFixture(t);
-    f.selectSaved(mismatch === 'roster' ? { rosterRevision: managementDigest('OTHER-roster') } :
-      mismatch === 'lead' ? { memberId: 'OTHER-lead' } : {});
-    if (mismatch === 'context') f.probe.context = managementDigest('OTHER-context');
-    else if (mismatch === 'selection') f.probe.readinessScope!.selectionDigest = managementDigest('OTHER-selection');
-    else if (mismatch === 'action') f.probe.readinessScope!.actionDigest = managementDigest('OTHER-action');
-    else if (mismatch === 'destination') f.probe.readinessScope!.destinationKeys = [runtimeDigest({ kind: 'member', name: 'OTHER' })];
-    else if (mismatch === 'owner-roster') f.writeOwner(f.state.binding, { rosterVersion: 1 });
-    f.store.write(f.probe);
+    f.selectSaved({ sourceRevision: malformed });
     f.hooks.evaluate = () => { f.state.ready = true; t.mock.timers.setTime(101_000); };
     await assert.rejects(f.start(), /UI read timed out: one original OpenCode preflight command/);
     assert.equal(f.proof.originalPreflightWait, undefined);
