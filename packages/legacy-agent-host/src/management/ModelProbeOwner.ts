@@ -9,6 +9,7 @@ import {
   nativeLocalReadinessEvidenceSchema,
   modelReadinessProbeScopeSchema,
   modelReadinessReferenceSchema,
+  selectTeamProbeCleanup,
 } from './commandRecords.js';
 export { ModelReadinessPreparationRequired } from './commandRecords.js';
 import { managementDigest, managementValuesEqual } from './identity.js';
@@ -96,7 +97,7 @@ interface PendingProbePreparation {
 /** Durable at-most-once admission for explicit model tests; lookup/restart cannot spend twice. */
 export class ModelProbeOwner {
   private readonly active = new Map<string, ActiveProbe>();
-  private readonly debt = new Set<string>();
+  private readonly debt = new Map<string, ModelReadinessProbeScope | undefined>();
   private readonly preparing = new Map<string, PendingProbePreparation>();
   private sealed = false;
   constructor(
@@ -405,13 +406,10 @@ export class ModelProbeOwner {
   /** Traversal is cleanup only; no successful-proof selection or new management target. */
   async cancelTeamPreparations(teamBindingDigest: string, actionDigest?: string, destinationKey?: string): Promise<void> {
     this.options.assertWriter();
-    const original = [...this.options.store.list()].filter((row): row is StoredModelProbe =>
-      row.kind === 'model.probe' && row.readinessScope?.teamBindingDigest === teamBindingDigest &&
-      (actionDigest === undefined || row.readinessScope.actionDigest === actionDigest) &&
-      (destinationKey === undefined || row.readinessScope.destinationKeys.length === 1 &&
-        row.readinessScope.destinationKeys[0] === destinationKey));
-    const results = await Promise.allSettled(original.map(row => this.cancelRetained(row.commandId, row.context!)));
-    if (results.some(result => result.status === 'rejected')) throw new ManagementCommandError('held');
+    const { commands, held } = selectTeamProbeCleanup(this.options.store.list(),
+      [...this.active.values()].map(entry => entry.saved), this.debt, teamBindingDigest, actionDigest, destinationKey);
+    const results = await Promise.allSettled(commands.map(row => this.cancelRetained(row.commandId, row.context!)));
+    if (held || results.some(result => result.status === 'rejected')) throw new ManagementCommandError('held');
   }
 
   /** Exact current proof only; running, held, historical text-only or expired rows cannot qualify. */
@@ -777,7 +775,7 @@ export class ModelProbeOwner {
         entry.saved.resourceHeld = true;
       }
       this.options.fence.release(entry.saved.resourceId, entry.saved.commandId, clean);
-      if (!clean) this.debt.add(entry.saved.commandId);
+      if (!clean) this.debt.set(entry.saved.commandId, structuredClone(entry.saved.readinessScope));
       if (this.active.get(entry.saved.commandId) === entry)
         this.active.delete(entry.saved.commandId);
     });

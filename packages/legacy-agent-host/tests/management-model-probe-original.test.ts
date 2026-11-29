@@ -11,6 +11,7 @@ import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import type { TestContext } from 'node:test';
 import type {
   ManagementCommandStore,
+  ModelReadinessProbeScope,
   NativeLocalReadinessEvidence,
   StoredModelProbe,
 } from '../dist/management/commandRecords.js';
@@ -558,3 +559,136 @@ for (const clean of [true, false]) {
     );
   });
 }
+
+const cleanupTeam = '4'.repeat(64);
+const cleanupAction = '5'.repeat(64);
+const cleanupDestination = 'TEST-original-destination';
+
+function cleanupScope(workspace: string): ModelReadinessProbeScope {
+  return {
+    schemaVersion: 1,
+    kind: 'team',
+    teamBindingDigest: cleanupTeam,
+    actionDigest: cleanupAction,
+    selectionDigest: '6'.repeat(64),
+    sourceRevision: 'TEST-source',
+    rosterRevision: 'TEST-roster',
+    mechanismDigest: '7'.repeat(64),
+    workspace,
+    cutoff: Date.now() + 60_000,
+    destinationKeys: [cleanupDestination],
+  };
+}
+
+test('team cleanup includes its active original even when its journal row disappeared', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+  unlinkSync(f.file());
+  const cancellation = cancellationFailure(
+    f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination)
+  );
+  await Promise.resolve();
+  assert.equal(f.counts().closes, 1);
+  assert.equal(f.aborts(), 1);
+  f.result.resolve(true);
+  f.closed.resolve(true);
+  assertFailureCode(await cancellation, 'held');
+  assert.deepEqual(f.bytes(), []);
+  assert.deepEqual(f.counts(), { ownWrites: 1, runs: 1, closes: 1, evidenceReads: 0 });
+  await assertHeldOriginal(f);
+});
+
+for (const dimension of ['team', 'action', 'destination'] as const) {
+  test(`team cleanup does not close an active original for a replacement's foreign ${dimension}`, async (t) => {
+    const f = fixture(t);
+    const scope = cleanupScope(f.root);
+    f.owner.startNativeReadiness(input, () => true, scope);
+    const replacement = {
+      ...scope,
+      ...(dimension === 'team' ? { teamBindingDigest: '8'.repeat(64) } : {}),
+      ...(dimension === 'action' ? { actionDigest: '9'.repeat(64) } : {}),
+      ...(dimension === 'destination' ? { destinationKeys: ['TEST-other-destination'] } : {}),
+    };
+    f.base.write({ ...f.read(), readinessScope: replacement });
+    const retained = f.bytes();
+    const foreign = cancellationFailure(
+      f.owner.cancelTeamPreparations(
+        replacement.teamBindingDigest!,
+        replacement.actionDigest,
+        replacement.destinationKeys[0]!
+      )
+    );
+    await Promise.resolve();
+    assert.deepEqual(f.counts(), { ownWrites: 1, runs: 1, closes: 0, evidenceReads: 0 });
+    assert.equal(f.aborts(), 0);
+    assertFailureCode(await foreign, 'held');
+    assert.deepEqual(f.bytes(), retained);
+
+    const original = cancellationFailure(
+      f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination)
+    );
+    await f.closeStarted.promise;
+    f.result.resolve(true);
+    f.closed.resolve(true);
+    assertFailureCode(await original, 'held');
+    assert.deepEqual(f.bytes(), retained);
+    assert.deepEqual(f.counts(), { ownWrites: 1, runs: 1, closes: 1, evidenceReads: 0 });
+    await assertHeldOriginal(f);
+  });
+}
+
+test('team cleanup preserves debt of a missing original without blocking unrelated scopes', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+  unlinkSync(f.file());
+  const cancellation = cancellationFailure(f.owner.cancelRetained(input.commandId, input.context));
+  await f.closeStarted.promise;
+  f.result.resolve(true);
+  f.closed.resolve(true);
+  assertFailureCode(await cancellation, 'held');
+  const counts = f.counts();
+
+  await assert.rejects(f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination), {
+    code: 'held',
+  });
+  await assert.rejects(f.owner.cancelTeamPreparations(cleanupTeam), { code: 'held' });
+  await f.owner.cancelTeamPreparations('8'.repeat(64));
+  await f.owner.cancelTeamPreparations(cleanupTeam, '9'.repeat(64));
+  await f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, 'TEST-other-destination');
+  assert.deepEqual(f.bytes(), []);
+  assert.deepEqual(f.counts(), counts);
+  await assertHeldOriginal(f);
+});
+
+test('team cleanup keeps exact selectors and joins each coherent original once', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+  await f.owner.cancelTeamPreparations('8'.repeat(64));
+  await f.owner.cancelTeamPreparations(cleanupTeam, '9'.repeat(64));
+  await f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, 'TEST-other-destination');
+  assert.deepEqual(f.counts(), { ownWrites: 1, runs: 1, closes: 0, evidenceReads: 0 });
+  const cancellation = f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination);
+  await f.closeStarted.promise;
+  f.result.resolve(true);
+  f.closed.resolve(true);
+  await cancellation;
+  await f.owner.close();
+  assert.equal(f.read().phase, 'cancelled');
+  assert.equal(f.read().readinessRetired, true);
+  assert.equal(f.read().resourceHeld, false);
+  assert.deepEqual(f.counts(), { ownWrites: 3, runs: 1, closes: 1, evidenceReads: 0 });
+});
+
+test('team cleanup retires an exact cold released original without native work', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true, cleanupScope(f.root));
+  f.result.resolve(true);
+  await f.closeStarted.promise;
+  f.closed.resolve(true);
+  await f.owner.close();
+  const completed = f.read();
+  const counts = f.counts();
+  await f.owner.cancelTeamPreparations(cleanupTeam, cleanupAction, cleanupDestination);
+  assert.deepEqual(f.read(), { ...completed, readinessRetired: true });
+  assert.deepEqual(f.counts(), { ...counts, ownWrites: counts.ownWrites + 1 });
+});
