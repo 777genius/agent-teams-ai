@@ -10,6 +10,7 @@
  */
 
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +19,7 @@ import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { createLogger } from '@shared/utils/logger';
 import { safeStorage } from 'electron';
 
+import type { AtomicWriteOptions } from '@main/utils/atomicWrite';
 import type {
   ApiKeyEntry,
   ApiKeyLookupResult,
@@ -55,10 +57,15 @@ const PBKDF2_SALT = 'claude-apikey-storage-v1';
 export class ApiKeyService {
   private readonly filePath: string;
   private cache: StoredApiKey[] | null = null;
+  private initialRead: Promise<StoredApiKey[]> | undefined;
+  private mutations = Promise.resolve();
   private aesKey: Buffer | null = null;
   private readonly reportedDecryptFailures = new Set<string>();
 
-  constructor(claudeDir?: string) {
+  constructor(
+    claudeDir?: string,
+    private readonly policy: { requireSecureBackend?: boolean } = {}
+  ) {
     const baseDir = claudeDir ?? path.join(os.homedir(), '.claude');
     this.filePath = path.join(baseDir, 'api-keys.json');
   }
@@ -79,6 +86,34 @@ export class ApiKeyService {
   }
 
   async save(request: ApiKeySaveRequest): Promise<ApiKeyEntry> {
+    return this.serialize(async () => this.saveSnapshot(request, [...(await this.readStore())]));
+  }
+
+  /** Main-only replacement of a feature's singleton credential, in one atomic snapshot. */
+  async replaceByEnvVarName(
+    request: Omit<ApiKeySaveRequest, 'id'>,
+    signal?: AbortSignal
+  ): Promise<ApiKeyEntry> {
+    return this.serialize(async () => {
+      signal?.throwIfAborted();
+      const previous = await this.readStore();
+      signal?.throwIfAborted();
+      const first = previous.find((key) => key.envVarName === request.envVarName);
+      const keys = previous.filter(
+        (key) => key.envVarName !== request.envVarName || key.id === first?.id
+      );
+      return this.saveSnapshot({ ...request, id: first?.id }, keys, {
+        signal,
+        durability: 'strict',
+      });
+    });
+  }
+
+  private async saveSnapshot(
+    request: ApiKeySaveRequest,
+    keys: StoredApiKey[],
+    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> = {}
+  ): Promise<ApiKeyEntry> {
     if (!request.name?.trim()) throw new Error('Key name is required');
     if (!request.envVarName?.trim()) throw new Error('Environment variable name is required');
     if (!ENV_KEY_RE.test(request.envVarName)) {
@@ -91,7 +126,6 @@ export class ApiKeyService {
       throw new Error('Project-scoped API keys require a project path');
     }
 
-    const keys = await this.readStore();
     const now = new Date().toISOString();
     const { method, value } = this.encrypt(request.value);
 
@@ -122,7 +156,7 @@ export class ApiKeyService {
       });
     }
 
-    await this.writeStore(keys);
+    await this.writeStore(keys, options);
     const saved = keys[request.id ? keys.findIndex((k) => k.id === request.id) : keys.length - 1];
     return {
       id: saved.id,
@@ -136,10 +170,21 @@ export class ApiKeyService {
   }
 
   async delete(id: string): Promise<void> {
-    const keys = await this.readStore();
-    const filtered = keys.filter((k) => k.id !== id);
-    if (filtered.length === keys.length) throw new Error(`API key not found: ${id}`);
-    await this.writeStore(filtered);
+    return this.serialize(async () => {
+      const keys = await this.readStore();
+      const filtered = keys.filter((k) => k.id !== id);
+      if (filtered.length === keys.length) throw new Error(`API key not found: ${id}`);
+      await this.writeStore(filtered);
+    });
+  }
+
+  private serialize<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.mutations.then(operation);
+    this.mutations = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
   }
 
   async lookup(envVarNames: string[], projectPath?: string): Promise<ApiKeyLookupResult[]> {
@@ -260,10 +305,18 @@ export class ApiKeyService {
         const buf = safeStorage.encryptString(value);
         return { method: 'safeStorage', value: buf.toString('base64') };
       } catch (err) {
+        if (this.policy.requireSecureBackend)
+          throw new Error(
+            'Secure system credential storage failed. Unlock your keychain and try again.'
+          );
         logger.warn('safeStorage encryption failed, falling back to AES-local:', err);
       }
     }
 
+    if (this.policy.requireSecureBackend)
+      throw new Error(
+        'Secure system credential storage is unavailable. Unlock your keychain and try again.'
+      );
     // Fallback: AES-256-GCM with machine-derived key
     return { method: 'aes-local', value: this.encryptAesLocal(value) };
   }
@@ -279,6 +332,10 @@ export class ApiKeyService {
 
   private decryptStored(stored: StoredApiKey): string {
     const method = this.resolveMethod(stored);
+    if (this.policy.requireSecureBackend && (method !== 'safeStorage' || !this.isSecureBackend()))
+      throw new Error(
+        'Secure system credential storage is unavailable. Unlock your keychain and sign in again.'
+      );
 
     switch (method) {
       case 'safeStorage': {
@@ -366,7 +423,6 @@ export class ApiKeyService {
     const candidates = ['/etc/machine-id', '/var/lib/dbus/machine-id'];
     for (const p of candidates) {
       try {
-        const { readFileSync } = require('node:fs') as typeof import('node:fs');
         const id = readFileSync(p, 'utf-8').trim();
         if (id) return id;
       } catch {
@@ -412,11 +468,21 @@ export class ApiKeyService {
 
   // ── Storage I/O ─────────────────────────────────────────────────────────
 
-  private async readStore(): Promise<StoredApiKey[]> {
-    if (this.cache) return this.cache;
+  private readStore(): Promise<StoredApiKey[]> {
+    if (this.cache) return Promise.resolve(this.cache);
+    this.initialRead ??= this.loadStore().catch((error: unknown) => {
+      this.initialRead = undefined;
+      throw error;
+    });
+    return this.initialRead;
+  }
+
+  private async loadStore(): Promise<StoredApiKey[]> {
     try {
       const raw = await fs.readFile(this.filePath, 'utf-8');
-      const data = JSON.parse(raw);
+      const data: unknown = JSON.parse(raw);
+      if (this.policy.requireSecureBackend && !Array.isArray(data))
+        throw new Error('Stored credentials are invalid.');
       const keys: StoredApiKey[] = Array.isArray(data) ? data : [];
 
       // Fix file permissions if insecure
@@ -429,7 +495,9 @@ export class ApiKeyService {
       }
 
       this.cache = keys;
-    } catch {
+    } catch (error) {
+      const missing = error instanceof Error && 'code' in error && error.code === 'ENOENT';
+      if (this.policy.requireSecureBackend && !missing) throw error;
       this.cache = [];
     }
     return this.cache;
@@ -464,8 +532,14 @@ export class ApiKeyService {
     return migrated;
   }
 
-  private async writeStore(keys: StoredApiKey[]): Promise<void> {
-    await atomicWriteAsync(this.filePath, JSON.stringify(keys, null, 2), { mode: 0o600 });
+  private async writeStore(
+    keys: StoredApiKey[],
+    options: Pick<AtomicWriteOptions, 'signal' | 'durability'> = {}
+  ): Promise<void> {
+    await atomicWriteAsync(this.filePath, JSON.stringify(keys, null, 2), {
+      mode: 0o600,
+      ...options,
+    });
 
     if (process.platform !== 'win32') {
       try {

@@ -16,6 +16,7 @@ import {
   type OrganizationsFeatureFacade,
   registerOrganizationsHttp,
 } from '@features/organizations/main';
+import { type PrMonitorFeature, registerPrMonitorHttp } from '@features/pr-monitor/main';
 import {
   type RecentProjectsFeatureFacade,
   registerRecentProjectsHttp,
@@ -25,7 +26,10 @@ import {
   type TeamGroupChatsFeature,
 } from '@features/team-group-chats/main';
 import { registerTokenUsageHttp, type TokenUsageFeatureFacade } from '@features/token-usage/main';
-import { registerUserAttentionHttp, type UserAttentionFeatureFacade } from '@features/user-attention/main';
+import {
+  registerUserAttentionHttp,
+  type UserAttentionFeatureFacade,
+} from '@features/user-attention/main';
 import {
   registerWorkspaceTrustHttp,
   type WorkspaceTrustStatusFeatureFacade,
@@ -76,6 +80,7 @@ export interface HttpServices {
   chunkBuilder: ChunkBuilder;
   dataCache: DataCache;
   recentProjectsFeature?: RecentProjectsFeatureFacade;
+  prMonitorFeature?: PrMonitorFeature;
   userAttentionFeature?: UserAttentionFeatureFacade;
   notificationChannelsFeature?: NotificationChannelsFeatureFacade;
   teamGroupChatsFeature?: TeamGroupChatsFeature;
@@ -110,6 +115,7 @@ export function registerHttpRoutes(
     registerTeamGroupChatsHttp(app, services.teamGroupChatsFeature);
   if (services.customTeamTemplatesFeature)
     registerCustomTeamTemplatesHttp(app, services.customTeamTemplatesFeature);
+  if (services.prMonitorFeature) registerPrMonitorHttp(app, services.prMonitorFeature);
   registerProjectRoutes(app, services);
   registerSessionRoutes(app, services);
   registerSearchRoutes(app, services);

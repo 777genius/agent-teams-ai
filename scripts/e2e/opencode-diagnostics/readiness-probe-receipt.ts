@@ -17,9 +17,19 @@ const failures = [
 const same = (a: { dev: bigint; ino: bigint }, b: { dev: bigint; ino: bigint }) =>
   a.dev === b.dev && a.ino === b.ino;
 
-/** Read only fixed metadata files under this invocation's disposable TEST root.
+/** Read only fixed metadata files selected by the scoped test observer.
  * No auth/profile/plan files, transport requests, prompts or owner startup occur. */
-async function read(directory: string, name: 'probe.json' | 'state.json' | 'stop.json') {
+async function read(
+  directory: string,
+  name:
+    | 'probe.json'
+    | 'state.json'
+    | 'stop.json'
+    | 'manifest.json'
+    | 'control.json'
+    | 'tombstone.json'
+    | 'owner-failure.json'
+) {
   try {
     const parent = await lstat(directory, { bigint: true });
     if (
@@ -279,4 +289,196 @@ export async function readReadinessProbeReceipts(
   } catch {
     return unavailable();
   }
+}
+
+export interface LocalProviderOwnerTarget {
+  teamId: string;
+  runId: string;
+}
+
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const localTeam = /^opencode-local-provider-(app|unknown|restart)-\d{13}$/;
+const ownerStates = ['starting', 'active', 'stopping', 'stopped', 'cleanup_unknown'] as const;
+
+async function canonicalDirectories(directories: string[]): Promise<boolean> {
+  try {
+    for (const directory of directories) {
+      const stat = await lstat(directory);
+      if (
+        !stat.isDirectory() ||
+        stat.isSymbolicLink() ||
+        (typeof process.getuid === 'function' && stat.uid !== process.getuid()) ||
+        (await realpath(directory)) !== directory
+      )
+        return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Capture this test's original primary target before cleanup can remove its manifest. */
+export async function readLocalProviderOwnerTarget(
+  teamsBasePath: string,
+  teamId: string
+): Promise<LocalProviderOwnerTarget | null> {
+  if (!localTeam.test(teamId)) return null;
+  const team = path.join(teamsBasePath, teamId);
+  const runtime = path.join(team, '.opencode-runtime');
+  const lanes = path.join(runtime, 'lanes');
+  const primary = path.join(lanes, 'primary');
+  if (!(await canonicalDirectories([teamsBasePath, team, runtime, lanes, primary]))) return null;
+  const manifest = await read(primary, 'manifest.json');
+  const data = row(manifest?.data);
+  return manifest?.schemaVersion === 1 &&
+    data.schemaVersion === 1 &&
+    data.teamName === teamId &&
+    typeof data.activeRunId === 'string' &&
+    uuid.test(data.activeRunId)
+    ? { teamId, runId: data.activeRunId }
+    : null;
+}
+
+type OwnerMetadata = {
+  control: unknown;
+  state: unknown;
+  stop: unknown;
+  tombstone: unknown;
+  failure: unknown;
+};
+
+/** These are observations, never sufficient authorization or a successful Stop proof. */
+export function projectLocalProviderOwnerReceipt(
+  target: LocalProviderOwnerTarget,
+  metadata: OwnerMetadata
+) {
+  const unavailable = (
+    observation: 'unavailable' | 'invalid_target' | 'foreign' | 'invalid_metadata'
+  ) => ({ authority: 'observation_only' as const, observation });
+  if (!localTeam.test(target.teamId) || !uuid.test(target.runId))
+    return unavailable('invalid_target');
+  if (metadata.control === null) return unavailable('unavailable');
+  const control = row(metadata.control),
+    original = row(control.binding);
+  if (original.teamId !== target.teamId || original.runId !== target.runId)
+    return unavailable('foreign');
+  if (
+    control.schema !== 1 ||
+    control.protocol !== 1 ||
+    typeof original.ownerId !== 'string' ||
+    !uuid.test(original.ownerId) ||
+    typeof original.controllerInstanceId !== 'string' ||
+    original.controllerInstanceId.length === 0 ||
+    original.controllerInstanceId.length > 256
+  )
+    return unavailable('invalid_metadata');
+  const matches = (value: unknown) => {
+    const candidate = row(row(value).binding);
+    return ['teamId', 'runId', 'ownerId', 'controllerInstanceId'].every(
+      (key) => candidate[key] === original[key]
+    );
+  };
+  if (
+    [metadata.state, metadata.stop, metadata.tombstone, metadata.failure].some(
+      (value) => value !== null && !matches(value)
+    )
+  )
+    return unavailable('foreign');
+  const identity = row(control.process),
+    state = row(metadata.state),
+    stop = row(row(metadata.stop).receipt);
+  const failure = row(row(metadata.failure).failure);
+  const pid =
+    typeof identity.pid === 'number' &&
+    Number.isSafeInteger(identity.pid) &&
+    identity.pid > 0 &&
+    identity.pid <= 0x7fffffff
+      ? identity.pid
+      : null;
+  const startTicks =
+    typeof identity.startTicks === 'string' &&
+    /^\d{1,30}(?::[1-9]\d{0,19})?$/.test(identity.startTicks)
+      ? identity.startTicks
+      : null;
+  const stopMembers = Array.isArray(stop.members) && stop.members.length <= 32 ? stop.members : [];
+  return {
+    authority: 'observation_only' as const,
+    observation: 'read' as const,
+    target: { teamId: target.teamId, runId: target.runId },
+    owner: { pid, startTicks },
+    runState: ownerStates.find((value) => value === state.state) ?? null,
+    stateAvailable: metadata.state !== null,
+    tombstoneAvailable: metadata.tombstone !== null,
+    stopAvailable: metadata.stop !== null,
+    stopState: ['stopped', 'cleanup_unknown'].find((value) => value === stop.state) ?? null,
+    cleanup: stopMembers.map((value) => {
+      const member = row(value),
+        cleanup = row(member.cleanup);
+      return {
+        member: ['team-lead', 'bob'].find((name) => name === member.memberId) ?? 'unclassified',
+        scopeClosed: typeof cleanup.scopeClosed === 'boolean' ? cleanup.scopeClosed : null,
+        processRetired: typeof cleanup.processRetired === 'boolean' ? cleanup.processRetired : null,
+        descendantsRetired:
+          typeof cleanup.descendantsRetired === 'boolean' ? cleanup.descendantsRetired : null,
+      };
+    }),
+    failureAvailable: metadata.failure !== null,
+    failureCategory:
+      [
+        'run_process_unknown',
+        'run_process_changed',
+        'run_owner_retired',
+        'run_owner_stale',
+        'run_control_timeout',
+        'run_control_disconnected',
+        'run_readiness_unknown',
+        'run_acquisition_timeout',
+        'run_initialization_timeout',
+        'execution_child_exited',
+        'execution_prepare_timeout',
+        'execution_timeout',
+        'execution_owner_unknown',
+        'cleanup_unknown',
+        'http_failure',
+        'transport_failure',
+        'provider_operation_unknown',
+      ].find((value) => value === failure.category) ?? null,
+  };
+}
+
+/** No directory scan: read five fixed files for the pinned team/run only. */
+export async function readLocalProviderOwnerReceipt(
+  dataRoot: string,
+  target: LocalProviderOwnerTarget
+) {
+  const empty: OwnerMetadata = {
+    control: null,
+    state: null,
+    stop: null,
+    tombstone: null,
+    failure: null,
+  };
+  if (!localTeam.test(target.teamId) || !uuid.test(target.runId))
+    return projectLocalProviderOwnerReceipt(target, empty);
+  const key = createHash('sha256')
+    .update(JSON.stringify({ runId: target.runId, teamId: target.teamId }))
+    .digest('hex')
+    .slice(0, 32);
+  const opencode = path.join(dataRoot, 'opencode'),
+    v2 = path.join(opencode, 'v2'),
+    runs = path.join(v2, 'runs');
+  const directory = path.join(runs, key);
+  if (!(await canonicalDirectories([dataRoot, opencode, v2, runs, directory])))
+    return projectLocalProviderOwnerReceipt(target, empty);
+  const control = await read(directory, 'control.json');
+  const initial = projectLocalProviderOwnerReceipt(target, { ...empty, control });
+  if (initial.observation !== 'read') return initial;
+  const [state, stop, tombstone, failure] = await Promise.all([
+    read(directory, 'state.json'),
+    read(directory, 'stop.json'),
+    read(directory, 'tombstone.json'),
+    read(directory, 'owner-failure.json'),
+  ]);
+  return projectLocalProviderOwnerReceipt(target, { control, state, stop, tombstone, failure });
 }

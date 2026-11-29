@@ -35,6 +35,11 @@ describe('ApiKeyService', () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
+  it('preserves the generic empty-store fallback for malformed stored JSON', async () => {
+    await fs.writeFile(path.join(tempDir, 'api-keys.json'), '{invalid');
+    await expect(service.list()).resolves.toEqual([]);
+  });
+
   it('persists projectPath for project-scoped API keys', async () => {
     const projectPath = path.join(tempDir, 'project-a');
     const saved = await service.save({
@@ -154,7 +159,9 @@ describe('ApiKeyService', () => {
     vi.mocked(safeStorage.getSelectedStorageBackend).mockReturnValue('gnome_libsecret');
     vi.mocked(safeStorage.encryptString).mockReturnValue(Buffer.from('encrypted-value'));
     vi.mocked(safeStorage.decryptString).mockImplementation(() => {
-      throw new Error('Error while decrypting the ciphertext provided to safeStorage.decryptString.');
+      throw new Error(
+        'Error while decrypting the ciphertext provided to safeStorage.decryptString.'
+      );
     });
 
     await service.save({
