@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
-import { InflightBoard, PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
+import { PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
+import { InflightBoard } from '@pr-monitor/react/inflight';
 import { Button } from '@renderer/components/ui/button';
 
 import { GitHubLoginPanel } from './GitHubLoginPanel';
@@ -159,6 +160,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
           </p>
           <div className="min-h-[520px] min-w-0 h-[60vh] overflow-hidden rounded-lg border border-border">
             <InflightBoard
+              key={JSON.stringify([props.contextId, props.projectId])}
               snapshot={inflightSnapshot}
               refresh={null}
               loadError={props.error?.message ?? null}
