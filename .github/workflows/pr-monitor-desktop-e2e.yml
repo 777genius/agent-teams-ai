@@ -64,6 +64,8 @@ jobs:
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
           test "$(stat -c '%u:%g:%a' "$helper")" = '0:0:4755'
+      - name: Build captured Host and ledger prerequisites
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Check feature types and security regressions
         run: |
           pnpm typecheck:pr-monitor
