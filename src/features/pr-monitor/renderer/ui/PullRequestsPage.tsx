@@ -4,11 +4,12 @@ import { Button } from '@renderer/components/ui/button';
 import { GitHubLoginPanel } from './GitHubLoginPanel';
 
 import type { DeviceLogin, MonitorError, RepositoryStatus } from '../../contracts';
-import type { PullRequestSnapshot, PullRequestSummary } from '@pr-monitor/core';
+import type { PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot } from '@pr-monitor/core';
 
 interface PullRequestsPageProps {
   repository: RepositoryStatus | null;
   items: readonly PullRequestSummary[];
+  board: RepositoryBoardSnapshot | null;
   snapshot: PullRequestSnapshot | null;
   selectedNumber?: number;
   error: MonitorError | null;
@@ -136,6 +137,26 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
             <p className="text-sm">Connect your account from the desktop app.</p>
           )}
         </div>
+      )}
+      {props.repository?.connected && props.board && (
+        <section aria-label="Repository board summary" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            ['Open', props.board.pullRequests.filter((item) => item.state === 'open').length],
+            ['Merged', props.board.pullRequests.filter((item) => item.state === 'merged').length],
+            ['In merge queue', props.board.pullRequests.filter((item) => item.queue !== null).length],
+            ['Open review threads', props.board.pullRequests.reduce((count, item) => count + item.reviewThreads.filter((thread) => !thread.isResolved && !thread.isOutdated).length, 0)],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-lg border border-border bg-surface-elevated p-3">
+              <p className="text-xs text-text-secondary">{label}</p>
+              <p className="text-xl font-semibold tabular-nums">{value}</p>
+            </div>
+          ))}
+          {Object.values(props.board.coverage).some((coverage) => coverage !== 'complete') && (
+            <p role="status" className="col-span-full text-xs text-text-secondary">
+              Repository data is partial. Inventory, review and timeline coverage are reported separately.
+            </p>
+          )}
+        </section>
       )}
       {props.repository?.connected && (
         <div className="grid min-h-0 gap-5 xl:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]">
