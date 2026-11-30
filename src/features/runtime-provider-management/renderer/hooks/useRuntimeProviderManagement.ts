@@ -1605,29 +1605,21 @@ export function useRuntimeProviderManagement(
           setErrorDiagnostics(response.error.diagnostics ?? null);
           return false;
         }
-        if (!isGlobal && response.view) {
+        const effectiveDefaultModelId = isGlobal
+          ? (providerViewRef.current?.projectDefaultModel ?? modelId)
+          : (response.view?.defaultModel ?? modelId);
+        if (isGlobal) {
+          setView((current) => projectBaseDefaultMutation(current, modelId));
+        } else if (response.view) {
           setView(response.view);
         }
-        if (!isGlobal) {
-          const effectiveDefaultModelId = response.view?.defaultModel ?? modelId;
-          setSelectedModelId(effectiveDefaultModelId);
-          setModels((current) =>
-            current.map((model) => ({
-              ...model,
-              default: model.modelId === effectiveDefaultModelId,
-            }))
-          );
-        } else {
-          const effectiveDefaultModelId = providerViewRef.current?.projectDefaultModel ?? modelId;
-          setView((current) => projectBaseDefaultMutation(current, modelId));
-          setSelectedModelId(effectiveDefaultModelId);
-          setModels((current) =>
-            current.map((model) => ({
-              ...model,
-              default: model.modelId === effectiveDefaultModelId,
-            }))
-          );
-        }
+        setSelectedModelId(effectiveDefaultModelId);
+        setModels((current) =>
+          current.map((model) => ({
+            ...model,
+            default: model.modelId === effectiveDefaultModelId,
+          }))
+        );
         const success = `${t(
           isGlobal ? 'runtimeProvider.defaults.allProjects' : 'runtimeProvider.defaults.thisProject'
         )}: ${modelId}`;
