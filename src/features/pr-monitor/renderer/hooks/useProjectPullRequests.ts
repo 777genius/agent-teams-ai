@@ -89,7 +89,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     loadedPages: 1,
     repositoryKey: null as string | null,
     includeDeployments: false,
-  includeLocalSessions: false,
+    includeLocalSessions: false,
     consentBusy: false,
     selected: undefined as number | undefined,
     error: null as MonitorError | null,
@@ -135,7 +135,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
             loadedPages: 1,
             repositoryKey: null as string | null,
             includeDeployments: false,
-  includeLocalSessions: false,
+            includeLocalSessions: false,
             consentBusy: false,
             selected: undefined as number | undefined,
             error: null as MonitorError | null,
@@ -215,7 +215,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
           if (!invalidateAuthority(error) && (error.kind === 'invalid_request' || error.kind === 'unsupported')) {
             controller.repositoryKey = null;
             controller.includeDeployments = false;
-      controller.includeLocalSessions = false;
+            controller.includeLocalSessions = false;
             controller.selected = undefined;
             controller.detail++;
             ownedDetail = controller.detail;
@@ -230,7 +230,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         controller.repositoryKey = nextRepositoryKey;
         if (repositoryChanged || !description.value.connected) {
           controller.includeDeployments = false;
-      controller.includeLocalSessions = false;
+          controller.includeLocalSessions = false;
           controller.selected = undefined;
           controller.loadedPages = 1;
           controller.detail++;
@@ -397,7 +397,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     if (controller.scope !== scope || controller.consentBusy) return;
     controller.consentBusy = true;
     controller.includeDeployments = false;
-      controller.includeLocalSessions = false;
+    controller.includeLocalSessions = false;
     controller.generation++;
     controller.detail++;
     controller.loadedPages = 1;
@@ -406,7 +406,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       loading: true,
       loadingDetail: false,
       includeDeployments: false,
-  includeLocalSessions: false,
+      includeLocalSessions: false,
       refreshProgress: null,
       board: null,
       items: [],
