@@ -225,13 +225,18 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         reader.get({ pullRequest: { repository: repo, number: request.number }, signal: combined })
       ),
     board: (
-      request: ProjectRequest & { windowStart: string },
+      request: ProjectRequest & { windowStart: string; includeDeployments?: boolean },
       signal?: AbortSignal
     ): Promise<MonitorResult<RepositoryBoardSnapshot>> =>
       read(request, signal, async (reader, repo, combined) => {
         if (!reader.repositoryBoard)
           return monitorFailure('unsupported', 'Repository-level GitHub board reads are not available in this host.');
-        const result = await reader.repositoryBoard({ repository: repo, windowStart: request.windowStart, signal: combined });
+        const result = await reader.repositoryBoard({
+          repository: repo,
+          windowStart: request.windowStart,
+          ...(request.includeDeployments === true ? { includeDeployments: true } : {}),
+          signal: combined,
+        });
         if (!result.ok || accessLost(result) || combined.aborted || !deps.projects.observeWorktree) return result;
         // Local evidence is admitted only under the same active grant and final account fence.
         const localWorktree = await deps.projects.observeWorktree(request, repo, combined).catch(() => null);

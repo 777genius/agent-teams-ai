@@ -24,6 +24,8 @@ interface PullRequestsPageProps {
   loadingDetail: boolean;
   hasMore: boolean;
   native: boolean;
+  includeDeployments?: boolean;
+  onIncludeDeploymentsChange?(enabled: boolean): void;
   login: DeviceLogin | null;
   loginError: MonitorError | null;
   loginBusy: boolean;
@@ -80,6 +82,19 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
           </div>
         )}
       </header>
+      {props.native && props.repository?.connected && props.onIncludeDeploymentsChange && (
+        <label className="flex items-center gap-2 text-sm text-text-secondary">
+          <input
+            type="checkbox"
+            checked={props.includeDeployments === true}
+            onChange={(event) => props.onIncludeDeploymentsChange?.(event.target.checked)}
+          />
+          Read GitHub deployment reports for this project (this session only)
+        </label>
+      )}
+      {props.includeDeployments && props.board?.issues.some((issue) => issue.section === 'deployments' && issue.code === 'source_permission_missing') && (
+        <p role="status" className="text-sm text-text-secondary">Deployment reports require additional GitHub repository permission. PR and CI reads remain available.</p>
+      )}
       {props.error && (
         <p role="alert" className="rounded border border-border p-3 text-sm">
           {props.error.message}
@@ -153,7 +168,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
           <p role="status" className="px-1 text-xs text-text-secondary">
             The original Inflight board is active. Repository PR, merge-queue and review evidence is connected;
-            CI workflow runs, production deployments and local agent sessions are still being integrated.
+            CI and local worktree evidence are included when available. Deployment reports do not establish current production health.
             {Object.values(props.board?.coverage ?? {}).some((coverage) => coverage !== 'complete')
               ? ' Some repository evidence is partial.'
               : ''}
@@ -165,7 +180,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
               refresh={null}
               loadError={props.error?.message ?? null}
               onRefresh={props.onRefresh}
-              projectKey={`${props.contextId}:${props.projectId}`}
+              projectKey={JSON.stringify([props.contextId, props.projectId])}
               isActive={props.isActive}
               onOpenUrl={props.onOpenUrl}
             />

@@ -42,7 +42,7 @@ export type MonitorRequest = ProjectRequest &
     | { readonly operation: 'describe' }
     | { readonly operation: 'list'; readonly page?: number }
     | { readonly operation: 'get'; readonly number: number }
-    | { readonly operation: 'board'; readonly windowStart: string }
+    | { readonly operation: 'board'; readonly windowStart: string; readonly includeDeployments?: boolean }
   );
 export type MonitorResponse = MonitorResult<
   RepositoryStatus | PullRequestPage | PullRequestSnapshot | RepositoryBoardSnapshot
@@ -84,7 +84,7 @@ export interface PrMonitorApi {
     request: ProjectRequest & { readonly number: number }
   ): Promise<MonitorResult<PullRequestSnapshot>>;
   board(
-    request: ProjectRequest & { readonly windowStart: string }
+    request: ProjectRequest & { readonly windowStart: string; readonly includeDeployments?: boolean }
   ): Promise<MonitorResult<RepositoryBoardSnapshot>>;
 }
 
@@ -122,7 +122,8 @@ export function isMonitorRequest(value: unknown): value is MonitorRequest {
     return (
       typeof request.windowStart === 'string' &&
       request.windowStart.length <= 64 &&
-      Number.isFinite(Date.parse(request.windowStart))
+      Number.isFinite(Date.parse(request.windowStart)) &&
+      (request.includeDeployments === undefined || typeof request.includeDeployments === 'boolean')
     );
   return (
     request.operation === 'get' &&

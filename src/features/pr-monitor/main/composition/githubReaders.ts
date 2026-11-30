@@ -36,7 +36,7 @@ export function createGitHubReaders() {
         const outcome = await prepared.prepared.run({
           signal: AbortSignal.timeout(5_000),
           inputs: {
-            host: { 'pr-monitor/github/host': { transport } },
+            host: { 'pr-monitor/github/host': { transport, observeDeployments: true } },
           },
         });
         if (outcome.status !== 'succeeded')

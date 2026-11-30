@@ -183,6 +183,21 @@ describe('project polling', () => {
     await act(async () => latest.select(summary(1)));
     expect(fixture.api.get).toHaveBeenCalledTimes(calls);
   });
+  it('requires explicit deployment opt-in and clears it on repository change', async () => {
+    await act(async () => root.render(<Probe />));
+    expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeDeployments');
+    await act(async () => { latest.setIncludeDeployments(true); });
+    expect(latest.includeDeployments).toBe(true);
+    expect(fixture.api.board.mock.calls.at(-1)?.[0]).toMatchObject({ includeDeployments: true });
+    await act(async () => { latest.setIncludeDeployments(false); });
+    expect(latest.includeDeployments).toBe(false);
+    expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeDeployments');
+    await act(async () => { latest.setIncludeDeployments(true); });
+    fixture.api.describe.mockResolvedValue({ ok: true, value: { repository: { ...repo, repo: 'different' }, connected: false } });
+    await act(async () => { await latest.refresh(); });
+    expect(latest.includeDeployments).toBe(false);
+    expect(latest.board).toBeNull();
+  });
   it('pauses hidden tabs and resumes without discarding the selected PR', async () => {
     await act(async () => root.render(<Probe />));
     await act(async () => latest.select(summary(1)));
