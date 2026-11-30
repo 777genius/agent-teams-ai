@@ -75,6 +75,14 @@ const omissionKeys = [
   'ambiguousRuleReference',
   'ruleMetadataLimit',
   'other',
+  'analysisIncomplete',
+  'invalidRun',
+  'invalidInvocation',
+  'invalidNotification',
+  'invalidResult',
+  'invalidLocation',
+  'invalidFlow',
+  'limitReached',
 ];
 const collect = (source, custom = options) => {
   const report = collectPasswordHashLocations(source, custom);
@@ -840,6 +848,112 @@ test('repeated references reuse bounded successful and failed metadata reads', (
     report.results.map((value) => value.runIndex),
     [1]
   );
+});
+
+test('classifies incomplete evidence without exporting a notification, invalid path or private text', () => {
+  const cases = [
+    [
+      'analysisIncomplete',
+      () => {},
+      { ...options, provenance: { ...options.provenance, analysisOutcome: 'failure' } },
+    ],
+    [
+      'invalidRun',
+      (run) => {
+        run.tool.driver.name = privateText;
+      },
+    ],
+    [
+      'invalidInvocation',
+      (run) => {
+        run.invocations = null;
+      },
+    ],
+    [
+      'invalidInvocation',
+      (run) => {
+        run.invocations[0].executionSuccessful = false;
+      },
+    ],
+    [
+      'invalidNotification',
+      (run) => {
+        run.invocations[0].toolExecutionNotifications = [
+          { level: 'error', message: { text: privateText } },
+        ];
+      },
+    ],
+    [
+      'invalidNotification',
+      (run) => {
+        run.invocations[0].toolConfigurationNotifications = [privateText];
+      },
+    ],
+    [
+      'invalidResult',
+      (run) => {
+        run.results.push(null);
+      },
+    ],
+    [
+      'invalidLocation',
+      (run) => {
+        run.results[0].locations[0] = location('src/untracked-' + privateText);
+      },
+    ],
+    [
+      'invalidLocation',
+      (run) => {
+        run.results[0].locations[0].physicalLocation.region.startLine = 0;
+      },
+    ],
+    [
+      'invalidFlow',
+      (run) => {
+        run.results[0].codeFlows = [];
+      },
+    ],
+    [
+      'invalidFlow',
+      (run) => {
+        run.results[0].codeFlows[0].threadFlows = [];
+      },
+    ],
+    [
+      'invalidFlow',
+      (run) => {
+        run.results[0].codeFlows[0].threadFlows[0].locations = [];
+      },
+    ],
+    [
+      'limitReached',
+      (run) => {
+        run.results = Array.from({ length: 10_001 }, () => ({ ruleId: 'unrelated' }));
+      },
+    ],
+  ];
+  for (const [reason, mutate, custom] of cases) {
+    const source = fixture();
+    mutate(source.runs[0]);
+    const report = collect(source, custom);
+    assert.equal(report.status, 'partial');
+    assert.equal(report.counts.omitted, 1);
+    assert.equal(report.omissionReasons[reason], 1);
+    assert.equal(report.omissionReasons.other, 0);
+    assert.doesNotMatch(JSON.stringify(report), /PRIVATE|snippet|properties|message/);
+  }
+
+  // A tool notification does not mean an omitted finding or missing flow coordinates.
+  const complete = collect(fixture());
+  const source = fixture();
+  source.runs[0].invocations[0].toolExecutionNotifications = [
+    { level: 'error', message: { text: privateText } },
+  ];
+  const partial = collect(source);
+  assert.deepEqual(partial.results, complete.results);
+  assert.equal(partial.counts.locations, complete.counts.locations);
+  assert.equal(partial.counts.flows, complete.counts.flows);
+  assert.equal(partial.omissionReasons.invalidNotification, 1);
 });
 
 test('unrelated results are omitted and failed analysis cannot look like a complete empty result', () => {
