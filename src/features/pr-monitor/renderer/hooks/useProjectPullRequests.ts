@@ -14,12 +14,13 @@ import {
 } from './authorityEpoch';
 
 import type { MonitorError, RepositoryStatus } from '../../contracts';
-import type { PullRequestSnapshot, PullRequestSummary } from '@pr-monitor/core';
+import type { PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot } from '@pr-monitor/core';
 
 interface ViewState {
   scope: string;
   repository: RepositoryStatus | null;
   items: readonly PullRequestSummary[];
+  board: RepositoryBoardSnapshot | null;
   nextPage: number | null;
   snapshot: PullRequestSnapshot | null;
   error: MonitorError | null;
@@ -30,6 +31,7 @@ const initial = (scope: string): ViewState => ({
   scope,
   repository: null,
   items: [],
+  board: null,
   nextPage: null,
   snapshot: null,
   error: null,
@@ -170,31 +172,47 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         }
         patch({ repository: description.value });
         if (!description.value.connected) {
-          patch({ items: [], nextPage: null, snapshot: null, loadingDetail: false });
+          patch({ items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false });
           return;
         }
-        const items: PullRequestSummary[] = [];
-        let nextPage: number | null = 1;
-        let refreshedPages = 0;
-        // Refresh only the range the user already loaded; never collapse later pages.
-        for (let page = 1; page <= controller.loadedPages && nextPage !== null; page++) {
-          const result = await api.prMonitor.list({
-            contextId,
-            projectId,
-            ...(page === 1 ? {} : { page }),
-          });
-          if (!currentRefresh()) return;
-          if (!result.ok) {
-            error = result.error;
-            invalidateAuthority(error);
-            return;
+        const boardResult = await api.prMonitor.board({
+          contextId,
+          projectId,
+          windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(),
+        });
+        if (!currentRefresh()) return;
+        if (boardResult.ok) {
+          controller.loadedPages = 0;
+          patch({ board: boardResult.value, items: boardResult.value.pullRequests, nextPage: null });
+        } else if (boardResult.error.kind !== 'unsupported') {
+          error = boardResult.error;
+          invalidateAuthority(error);
+          return;
+        } else {
+          const items: PullRequestSummary[] = [];
+          let nextPage: number | null = 1;
+          let refreshedPages = 0;
+          // Compatibility fallback for older packed readers without repository-level GraphQL.
+          controller.loadedPages = Math.max(1, controller.loadedPages);
+          for (let page = 1; page <= controller.loadedPages && nextPage !== null; page++) {
+            const result = await api.prMonitor.list({
+              contextId,
+              projectId,
+              ...(page === 1 ? {} : { page }),
+            });
+            if (!currentRefresh()) return;
+            if (!result.ok) {
+              error = result.error;
+              invalidateAuthority(error);
+              return;
+            }
+            items.push(...result.value.items);
+            nextPage = result.value.nextPage;
+            refreshedPages = page;
           }
-          items.push(...result.value.items);
-          nextPage = result.value.nextPage;
-          refreshedPages = page;
+          controller.loadedPages = refreshedPages;
+          patch({ board: null, items: [...new Map(items.map((item) => [item.number, item])).values()], nextPage });
         }
-        controller.loadedPages = refreshedPages;
-        patch({ items: [...new Map(items.map((item) => [item.number, item])).values()], nextPage });
         if (controller.selected !== undefined) {
           const detail = ++controller.detail;
           ownedDetail = detail;
