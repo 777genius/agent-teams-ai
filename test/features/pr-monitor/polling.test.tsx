@@ -137,6 +137,26 @@ describe('project polling', () => {
     expect(latest.board).toBeNull();
     expect(latest.repository?.connected).toBe(false);
   });
+  it('reports actual refresh steps and clears them when the board becomes inactive', async () => {
+    await act(async () => root.render(<Probe />));
+    expect(latest.refreshProgress?.trigger).toBe('startup');
+    expect(latest.refreshProgress?.endedAt).not.toBeNull();
+    let finish!: (value: unknown) => void;
+    fixture.api.list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    let pending!: Promise<void>;
+    await act(async () => { pending = latest.refresh(); });
+    expect(latest.refreshProgress?.trigger).toBe('button');
+    expect(latest.refreshProgress?.endedAt).toBeNull();
+    expect(latest.refreshProgress?.steps.at(-1)).toMatchObject({ name: 'Read pull request list', end: null, cached: false });
+    await act(async () => {
+      finish({ ok: true, value: { items: [summary(1)], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' } });
+      await pending;
+    });
+    expect(latest.refreshProgress?.endedAt).not.toBeNull();
+    expect(latest.refreshProgress?.steps.at(-1)).toMatchObject({ detail: '1 PRs observed', failed: false });
+    await act(async () => root.render(<Probe active={false} />));
+    expect(latest.refreshProgress).toBeNull();
+  });
   it('keeps manual refresh pending until the read finishes and coalesces repeated clicks', async () => {
     await act(async () => root.render(<Probe />));
     let finish!: (value: unknown) => void;

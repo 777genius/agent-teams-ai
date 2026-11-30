@@ -8,7 +8,7 @@ import { Button } from '@renderer/components/ui/button';
 import { GitHubLoginPanel } from './GitHubLoginPanel';
 
 import type { DeviceLogin, MonitorError, RepositoryStatus } from '../../contracts';
-import type { PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot } from '@pr-monitor/core';
+import type { InflightRefreshState, PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot } from '@pr-monitor/core';
 
 interface PullRequestsPageProps {
   contextId: string;
@@ -17,6 +17,7 @@ interface PullRequestsPageProps {
   repository: RepositoryStatus | null;
   items: readonly PullRequestSummary[];
   board?: RepositoryBoardSnapshot | null;
+  refreshProgress?: InflightRefreshState | null;
   snapshot: PullRequestSnapshot | null;
   selectedNumber?: number;
   error: MonitorError | null;
@@ -177,7 +178,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
             <InflightBoard
               key={JSON.stringify([props.contextId, props.projectId])}
               snapshot={inflightSnapshot}
-              refresh={null}
+              refresh={props.refreshProgress ?? null}
               loadError={props.error?.message ?? null}
               onRefresh={props.onRefresh}
               projectKey={JSON.stringify([props.contextId, props.projectId])}

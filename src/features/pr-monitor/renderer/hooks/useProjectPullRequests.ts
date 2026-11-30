@@ -14,7 +14,7 @@ import {
 } from './authorityEpoch';
 
 import type { MonitorError, RepositoryStatus } from '../../contracts';
-import type { PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot, RepositoryKey } from '@pr-monitor/core';
+import type { InflightRefreshState, InflightRefreshTrigger, PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot, RepositoryKey } from '@pr-monitor/core';
 
 interface ViewState {
   scope: string;
@@ -27,6 +27,7 @@ interface ViewState {
   loading: boolean;
   loadingDetail: boolean;
   includeDeployments: boolean;
+  refreshProgress: InflightRefreshState | null;
 }
 const initial = (scope: string): ViewState => ({
   scope,
@@ -39,6 +40,7 @@ const initial = (scope: string): ViewState => ({
   loading: false,
   loadingDetail: false,
   includeDeployments: false,
+  refreshProgress: null,
 });
 const safeError: MonitorError = {
   kind: 'offline',
@@ -89,7 +91,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     selected: undefined as number | undefined,
     error: null as MonitorError | null,
   });
-  const refreshRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const refreshRef = useRef<(trigger?: InflightRefreshTrigger) => Promise<void>>(() => Promise.resolve());
   const current = state.scope === scope ? state : initial(scope);
   const request = { contextId, projectId };
   const invalidateAuthority = useCallback(
@@ -138,7 +140,10 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       setState(initial(scope));
       setSelectedNumber(undefined);
     }
-    if (!active) return;
+    if (!active) {
+      setState((value) => value.scope === scope ? { ...value, loading: false, refreshProgress: null } : value);
+      return;
+    }
     let stopped = false;
     let pendingRefresh: Promise<void> | null = null;
     let refreshGeneration = -1;
@@ -150,21 +155,21 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       if (valid())
         setState((value) => ({ ...(value.scope === scope ? value : initial(scope)), ...patch }));
     };
-    function refresh(): Promise<void> {
+    function refresh(trigger: InflightRefreshTrigger = 'poll'): Promise<void> {
       if (!valid() || document.hidden || controller.consentBusy) return Promise.resolve();
       if (pendingRefresh) {
         // A changed consent generation needs a new read; ordinary clicks share the current read.
         if (refreshGeneration !== controller.generation) refreshAgain = true;
         return pendingRefresh;
       }
-      const pending = performRefresh();
+      const pending = performRefresh(trigger);
       pendingRefresh = pending;
       void pending.finally(() => {
         if (pendingRefresh === pending) pendingRefresh = null;
       });
       return pending;
     }
-    async function performRefresh() {
+    async function performRefresh(trigger: InflightRefreshTrigger) {
       clearTimeout(timer);
       if (controller.error?.retryAt && Date.parse(controller.error.retryAt) > Date.now()) {
         timer = setTimeout(
@@ -180,13 +185,28 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       const patch = (value: Partial<ViewState>) => {
         if (currentRefresh()) update(value);
       };
+      const startedAt = new Date().toISOString();
+      let progress: InflightRefreshState = { trigger, startedAt, endedAt: null, error: null, steps: [] };
+      const publish = () => patch({ refreshProgress: { ...progress, steps: [...progress.steps] } });
+      const beginStep = (name: string) => {
+        progress = { ...progress, steps: [...progress.steps, { name, detail: null, start: new Date().toISOString(), end: null, cached: false, failed: false }] };
+        publish();
+      };
+      const finishStep = (detail: string | null, failed = false) => {
+        const last = progress.steps.at(-1);
+        if (!last || last.end !== null) return;
+        progress = { ...progress, steps: [...progress.steps.slice(0, -1), { ...last, end: new Date().toISOString(), detail, failed }] };
+        publish();
+      };
       patch({ loading: true });
+      beginStep('Resolve repository and access');
       let error: MonitorError | null = null;
       try {
         const description = await api.prMonitor.describe({ contextId, projectId });
         if (!currentRefresh()) return;
         if (!description.ok) {
           error = description.error;
+          finishStep(null, true);
           if (!invalidateAuthority(error) && (error.kind === 'invalid_request' || error.kind === 'unsupported')) {
             controller.repositoryKey = null;
             controller.includeDeployments = false;
@@ -212,7 +232,9 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
           patch({ items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false, includeDeployments: false });
         }
         patch({ repository: description.value });
+        finishStep(description.value.connected ? 'Connected' : 'Connection required');
         if (!description.value.connected) return;
+        beginStep('Read repository board');
         const boardResult = api.prMonitor.board
           ? await api.prMonitor.board({
               contextId,
@@ -228,13 +250,17 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
             invalidateAuthority(error);
             return;
           }
+          finishStep(`${boardResult.value.pullRequests.length} PRs observed`);
           controller.loadedPages = 0;
           patch({ board: boardResult.value, items: boardResult.value.pullRequests, nextPage: null });
         } else if (boardResult.error.kind !== 'unsupported') {
           error = boardResult.error;
+          finishStep(null, true);
           invalidateAuthority(error);
           return;
         } else {
+          finishStep('Board unavailable; using list');
+          beginStep('Read pull request list');
           const items: PullRequestSummary[] = [];
           let nextPage: number | null = 1;
           let refreshedPages = 0;
@@ -249,6 +275,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
             if (!currentRefresh()) return;
             if (!result.ok) {
               error = result.error;
+              finishStep(null, true);
               invalidateAuthority(error);
               return;
             }
@@ -256,10 +283,12 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
             nextPage = result.value.nextPage;
             refreshedPages = page;
           }
+          finishStep(`${items.length} PRs observed`);
           controller.loadedPages = refreshedPages;
           patch({ board: null, items: [...new Map(items.map((item) => [item.number, item])).values()], nextPage });
         }
         if (controller.selected !== undefined) {
+          beginStep('Read selected PR details');
           const detail = ++controller.detail;
           ownedDetail = detail;
           const snapshot = await api.prMonitor.get({
@@ -267,6 +296,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
             projectId,
             number: controller.selected,
           });
+          if (currentRefresh()) finishStep(detail !== controller.detail ? 'Selection changed' : null, detail === controller.detail && !snapshot.ok);
           if (currentRefresh() && detail === controller.detail) {
             if (!snapshot.ok && invalidateAuthority(snapshot.error)) return;
             patch({ loadingDetail: false, ...(snapshot.ok ? { snapshot: snapshot.value } : {}) });
@@ -278,6 +308,9 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       } finally {
         if (valid()) {
           if (currentRefresh()) {
+            finishStep(null, error !== null);
+            progress = { ...progress, endedAt: new Date().toISOString(), error: error?.message ?? null };
+            publish();
             failures = error ? failures + 1 : 0;
             if (ownedDetail === controller.detail) controller.error = error;
             update({
@@ -299,7 +332,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       if (!document.hidden) void refresh();
     };
     document.addEventListener('visibilitychange', visibility);
-    void refresh();
+    void refresh('startup');
     return () => {
       stopped = true;
       clearTimeout(timer);
@@ -364,6 +397,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       loading: true,
       loadingDetail: false,
       includeDeployments: false,
+      refreshProgress: null,
       board: null,
       items: [],
       nextPage: null,
@@ -404,7 +438,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     controller.includeDeployments = enabled;
     // Invalidate an in-flight board response before changing the admitted source set.
     controller.generation++;
-    setState((value) => ({ ...value, includeDeployments: enabled, board: null, loading: false }));
+    setState((value) => ({ ...value, includeDeployments: enabled, board: null, loading: false, refreshProgress: null }));
     void refreshRef.current();
   }
 
@@ -456,7 +490,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     loadMore,
     connect: () => consent(true),
     disconnect: () => consent(false),
-    refresh: () => refreshRef.current(),
+    refresh: () => refreshRef.current('button'),
     connectionChanged: invalidatePrMonitorAuthority,
   };
 }

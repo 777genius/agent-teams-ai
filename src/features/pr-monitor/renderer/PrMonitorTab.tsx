@@ -25,7 +25,8 @@ export function PrMonitorTab({
         url.protocol !== 'https:' ||
         url.hostname !== 'github.com' ||
         url.username ||
-        url.password
+        url.password ||
+        url.port
       )
         return;
       if (isElectronMode()) void api.openExternal(url.href);
