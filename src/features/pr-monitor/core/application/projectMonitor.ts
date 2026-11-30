@@ -15,7 +15,7 @@ export interface ProjectRepositorySource {
     request: ProjectRequest
   ): Promise<MonitorResult<{ repository: RepositoryKey; scope: object }>>;
   currentScope(): object;
-  observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal, defaultBranch?: string | null): Promise<RepositoryBoardWorktreeObservation | null>;
+  observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal, defaultBranch?: string | null, expectedBases?: readonly { branch: string; sha: string }[]): Promise<RepositoryBoardWorktreeObservation | null>;
 }
 export interface MonitorAccount {
   readonly kind: 'cli' | 'device';
@@ -239,7 +239,13 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         });
         if (!result.ok || accessLost(result) || combined.aborted || !deps.projects.observeWorktree) return result;
         // Local evidence is admitted only under the same active grant and final account fence.
-        const localWorktree = await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch).catch(() => null);
+        const expectedBases = result.value.pullRequests.flatMap((pr) =>
+          pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
+          pr.baseBranch === result.value.defaultBranch && pr.baseSha
+            ? [{ branch: pr.headBranch, sha: pr.baseSha }] : []);
+        const localWorktree = await deps.projects.observeWorktree(
+          request, repo, combined, result.value.defaultBranch, expectedBases
+        ).catch(() => null);
         return localWorktree ? { ok: true, value: { ...result.value, localWorktree } } : result;
       }),
     reset,

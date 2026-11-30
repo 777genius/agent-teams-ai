@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -90,6 +90,37 @@ describe('native read-only worktree evidence', () => {
     expect(git('show-ref')).toBe(refs);
     const missing = await observeRegisteredWorktree({ id: 'TEST-project', path: cwd }, repository, new AbortController().signal, 'missing');
     expect(missing?.defaultBase).toBeNull();
+  });
+  it('previews committed conflicts without changing source objects, index or refs', async () => {
+    git('checkout', '-b', 'main');
+    await writeFile(path.join(cwd, 'tracked.txt'), 'main change\n');
+    git('commit', '-am', 'main advances');
+    const baseSha = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', baseSha);
+    git('checkout', 'topic');
+    await writeFile(path.join(cwd, 'tracked.txt'), 'topic change\n');
+    git('commit', '-am', 'topic advances');
+    const headSha = git('rev-parse', 'HEAD');
+    await writeFile(path.join(cwd, 'untracked.txt'), 'untouched');
+    const readObjects = async () => {
+      const root = path.join(cwd, '.git', 'objects');
+      const names = (await readdir(root, { recursive: true, withFileTypes: true }))
+        .filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).sort();
+      return Promise.all(names.map(async (name) => [name, await readFile(name)]));
+    };
+    const before = await readObjects();
+    const index = await readFile(path.join(cwd, '.git', 'index'));
+    const refs = git('show-ref');
+    const request = { id: 'TEST-project', path: cwd };
+    const expected = [{ branch: 'topic', sha: baseSha }];
+    const result = await observeRegisteredWorktree(request, repository, new AbortController().signal, 'main', expected);
+    expect(result?.conflictPreview).toEqual({ headSha, baseSha, paths: ['tracked.txt'] });
+    expect(await readObjects()).toEqual(before);
+    expect(await readFile(path.join(cwd, '.git', 'index'))).toEqual(index);
+    expect(git('show-ref')).toBe(refs);
+    expect(await readFile(path.join(cwd, 'untracked.txt'), 'utf8')).toBe('untouched');
+    const stale = await observeRegisteredWorktree(request, repository, new AbortController().signal, 'main', [{ branch: 'topic', sha: 'f'.repeat(40) }]);
+    expect(stale?.conflictPreview).toBeNull();
   });
   it('reports absent upstream as unknown, not zero commits', async () => {
     git('branch', '--unset-upstream');

@@ -8,6 +8,8 @@ import { canUseGitWithoutMacInstallerPrompt } from '@main/utils/gitAvailability'
 import { createManagedGitEnv, getManagedGitExecutable } from '@main/utils/managedGit';
 import { parseGitHubRemote } from '@pr-monitor/github';
 
+import { previewCommittedMerge } from './conflictPreview';
+
 import type { RepositoryBoardWorktreeObservation, RepositoryKey } from '@pr-monitor/core';
 
 const exec = promisify(execFile);
@@ -52,7 +54,8 @@ export async function observeRegisteredWorktree(
   worktree: { readonly id: string; readonly path: string },
   repository: RepositoryKey,
   parentSignal: AbortSignal,
-  defaultBranch?: string | null
+  defaultBranch?: string | null,
+  expectedBases: readonly { branch: string; sha: string }[] = []
 ): Promise<RepositoryBoardWorktreeObservation | null> {
   const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(12_000)]);
   try {
@@ -136,6 +139,24 @@ export async function observeRegisteredWorktree(
         // No network refresh: an absent or stale tracking reference stays unknown.
       }
     }
+    let conflictPreview: RepositoryBoardWorktreeObservation['conflictPreview'] = null;
+    const matchingBases = expectedBases.filter((item) => item.branch === observation.branch);
+    if (defaultBase && matchingBases.length > 0 &&
+        matchingBases.every((item) => item.sha.toLowerCase() === defaultBase!.sha.toLowerCase()) &&
+        !configNames.some((name) => /^(?:merge\.|core\.attributesfile$|extensions\.partialclone$|remote\..*\.promisor$)/i.test(name))) {
+      const base = defaultBase;
+      try {
+        const commonDir = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trimEnd();
+        // No merge computation is needed when the verified base is already an ancestor.
+        const paths = base.behind === 0 ? [] : await previewCommittedMerge({
+          executable, env, commonDir, baseSha: base.sha, headSha: observation.headSha, signal,
+        });
+        if (paths !== null && (await git(['rev-parse', '--verify', '--end-of-options', `refs/remotes/${base.ref}`])).trim() === base.sha)
+          conflictPreview = { headSha: observation.headSha, baseSha: base.sha, paths };
+      } catch {
+        // Preview failures do not invalidate other local observations.
+      }
+    }
     if (!(await validateRepository())) return null;
     if ((await git(['rev-parse', '--verify', 'HEAD'])).trim() !== observation.headSha ||
         (await git(['symbolic-ref', '--quiet', '--short', 'HEAD'])).trimEnd() !== observation.branch)
@@ -148,6 +169,7 @@ export async function observeRegisteredWorktree(
       headSha: observation.headSha,
       upstream,
       defaultBase,
+      conflictPreview,
       uncommitted: observation.uncommitted,
       observedAt: new Date().toISOString(),
     };

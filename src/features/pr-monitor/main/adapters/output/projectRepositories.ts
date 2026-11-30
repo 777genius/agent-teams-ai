@@ -18,7 +18,7 @@ export interface ProjectContext {
 export function projectRepositories(getContext: () => ProjectContext): ProjectRepositorySource {
   return {
     currentScope: () => getContext().getDetailReadSource(),
-    async observeWorktree(request, repository, signal, defaultBranch) {
+    async observeWorktree(request, repository, signal, defaultBranch, expectedBases) {
       const context = getContext();
       const scope = context.getDetailReadSource();
       const current = () => !signal.aborted && getContext().getDetailReadSource() === scope;
@@ -27,7 +27,7 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
       if (!current()) return null;
       const worktrees = groups.flatMap((group) => group.worktrees).filter((item) => item.id === request.projectId);
       if (worktrees.length !== 1) return null;
-      const observation = await observeRegisteredWorktree(worktrees[0]!, repository, signal, defaultBranch);
+      const observation = await observeRegisteredWorktree(worktrees[0]!, repository, signal, defaultBranch, expectedBases);
       return current() ? observation : null;
     },
     async resolve(request) {
