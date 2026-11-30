@@ -49,9 +49,12 @@ export async function revealDesktopReply(
     const top=Math.min(...fragments.map(f=>f.rect.y)),bottom=Math.max(...fragments.map(f=>f.rect.y+f.rect.height));
     const left=Math.min(...fragments.map(f=>f.rect.x)),right=Math.max(...fragments.map(f=>f.rect.x+f.rect.width));
     const firstHidden=fragments.find(f=>!f.visible)??fragments[0],clip=firstHidden.clip;
+    // Keep the original 24px margin only when both edges can fit. A nearly
+    // viewport-height report must not alternate between clipping opposite edges.
+    const padding=Math.max(0,Math.min(24,(clip.bottom-clip.top-(bottom-top))/2));
     return {visible:fragments.every(f=>f.visible),messageId,text:element.innerText,fragments,
       rect:{x:left,y:top,width:right-left,height:bottom-top},clip,scroll:firstHidden.scroll,
-      deltaY:bottom>clip.bottom?bottom-clip.bottom+24:top-clip.top-24};
+      deltaY:bottom>clip.bottom?bottom-clip.bottom+padding:top-clip.top-padding};
   })()`;
   for (let attempt = 0; attempt < 12; attempt++) {
     options.assertOwnedRenderer();
@@ -92,7 +95,13 @@ export async function revealDesktopReply(
     }
     const scroll = value.scroll as { x: number; y: number };
     const deltaY = Math.max(-600, Math.min(600, Number(value.deltaY)));
-    assert.ok(Number.isFinite(deltaY) && deltaY !== 0);
+    assert.ok(Number.isFinite(deltaY));
+    if (scoped !== null && deltaY === 0) {
+      // Geometry alone is not proof: retain the passive hit/visibility recheck.
+      await new Promise<void>((resolve) => setTimeout(resolve, 150));
+      continue;
+    }
+    assert.notEqual(deltaY, 0);
     options.assertOwnedRenderer();
     options.step({ action: 'mouseWheel', reply, x: scroll.x, y: scroll.y, deltaY });
     await cdp.send('Input.dispatchMouseEvent', {
