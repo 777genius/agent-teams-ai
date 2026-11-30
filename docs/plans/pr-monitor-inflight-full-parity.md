@@ -1,6 +1,6 @@
 # PR Monitor — полный перенос Inflight в Agent Teams Desktop
 
-Дата: 2026-11-30. Статус: план для owner review, не реализация. Ревизия 43 (40 целевых проходов, дополнительная сквозная проверка исходников и demo, детальный implementation runbook). §12–16 уточняют обязательные контракты, контрпримеры и gates; при расхождении со старой предварительной оценкой или формулировкой действует более позднее явное уточнение. §16 — исполняемый порядок работ с 108 конкретными шагами и полным acceptance crosswalk. Это план, не отчёт о реализованном коде.
+Дата: 2026-11-30. Статус: план для owner review, не реализация. Ревизия 44 (40 целевых проходов, сквозной source/demo audit, 108 базовых + 24 дополнительных implementation steps, 20 новых source-specific critical reviews). §12–20 уточняют обязательные контракты, контрпримеры, upstream semantics, точные шаги и gates; при расхождении действует более позднее явное уточнение. Всего 132 конкретных шага. Это план, не отчёт о реализованном коде.
 Цель: использовать оригинальные исходники Inflight, сохранить их внешний вид, взаимодействия и все возможности, встроить полноценную доску PR в страницу конкретного проекта Agent Teams. Не создавать ещё один аналог Inflight.
 
 ## 0. Решения владельца и исходные факты
@@ -40,7 +40,7 @@
 | F03 | Группировка stage / agent conversation / none; сортировка merge/activity/created/number | App, derive, TopBar | Все варианты, стабильный tie-break и сохранение выбора |
 | F04 | Цветные stage spans: local, checks, ready, queue, verify, deploy; merged marker; failed/cancelled/replaced runs | Track, stage, ProgressPill | Цвет, длительность, независимые workflow и попытки без смешивания |
 | F05 | Открытие/коммит/push/gate/queue in/out/merged/deployed markers, day boundary, deployment globes | Track, Timeline | Метки из подтверждённых timestamp и source identities, кликабельные разрешённые ссылки |
-| F06 | Running pill, dither gradient, dashed estimates, overdue amber, red failures | ProgressPill, Dither Kit, forecast | Время фактическое и прогноз различаются, отменённые не красим как failure; нет ETA без данных |
+| F06 | Running pill, dither gradient, dashed estimates, overdue amber, red failures | ProgressPill, Dither Kit, forecast | Время фактическое и прогноз различаются; cancelled/replaced не равно failure. Сохраняем оригинальный fallback ETA при отсутствии job history (60s minimum/25% elapsed rule) с явной меткой uncalibrated/low confidence; не выдаём fallback за точный прогноз |
 | F07 | Merge queue position/state, build-slot waiting, stacking/ejections | derive, RowLabel, Track | Реальная очередь, wait, причина выхода когда доступна, stacked PR по связи head/base |
 | F08 | Hover stage, row, section, forecast, chip, marker, top bar | Tips, RowTips, Text | Все оригинальные подсказки, доступные также focus/keyboard; не обрезаются |
 | F09 | PR detail panel: lifecycle, timing vs usual, queue, review, local branch, agent conversation | DetailPanel, PanelCards | Открыть/закрыть, сохранить выбранный PR при обновлении, показывать настоящие сведения |
@@ -161,7 +161,7 @@ Current list/get loads selected PR only. Calling get for every PR on every tick 
 4. Fixed typed GraphQL read operations for PR metadata (changed files, additions, deletions, mergedAt/mergeCommit, queue entry/state, review threads incl resolved/outdated, timeline queue events, stack metadata where supported). Variables validated; pageInfo/cursors and errors handled; no arbitrary GraphQL from renderer, no mutations. Current transport only allowlisted GET: add explicit separate read-only GraphQL capability for approved query documents, operation id, variables, repository authority and response identity validation. In Desktop gh mode use gh API graphql with JSON via stdin/private credential and same account guard; in Device Flow use trusted fetch and same grant. Do not broaden generic GET allowlist or allow arbitrary POST. Validate repo immutable ID after await and check context/authority before returning. Preserve existing methods unchanged for other consumers. On missing permission show exact capability status; do not silently expand scopes or create App.
 5. Correlate merges / base branch push / merge group queue / deployment runs using provider IDs, merge commit and branch event data. Do not assume merge SHA equals head SHA; squash/rebase/merge commits and batched deployments require actual graph relationship. Inflight master/ci.yml/queue regex hardcodes are replaced by default branch, validated workflow metadata and merge_group event/API data, optional repo configuration. For GitHub branch protection evidence use real provider result or unknown.
 6. Historical job DAG: load .github/workflows/<actual path> from relevant workflow/run ref/SHA, parse YAML as data without evaluation, resolve declared jobs, needs, reusable/matrix mapping, gate expressions and skipped cases via original flow functions; multiple workflows have distinct graph IDs. Use current definition only when provenance matches run; if historical YAML inaccessible, show real job list with unknown edges, not fake DAG or critical path. Limit file size, nested reusable depth and count, reject cycles/invalid names; no network arbitrary paths. Reusable external workflow source only if authorized and pinned, otherwise mark incomplete. Verify YAML parser dependency via project standards and TS7.
-7. Compute per-stage history medians/p90, per-job durations, backtesting error bands from actual successful comparable runs (upstream exact algorithm baseline); isolate by repository/workflow/job identity and compatible definition revision/attempt class. Exclude current evaluated run from calibration. No sample => no ETA, low sample => explicit insufficient/low confidence; not optimistic fallback. Preserve upstream grouping/stack/forecast math with coverage guards. Historical forecast logs record own predicted endpoint, time, evidence revision, terminal observation; score only known outcomes. Clock injected; monotonic elapsed for request timers, ISO UTC facts for display. Stale running display freeze as in current product; update board clock only active.
+7. Compute per-stage history medians/p90, per-job durations, backtesting error bands from actual successful comparable runs (upstream exact algorithm baseline); isolate by repository/workflow/job identity and compatible definition revision/attempt class. Exclude current evaluated run from calibration. Сохраняем оригинальное поведение: без calibration samples factor=1; неизвестная job history использует original remainingFor fallback (70th percentile typical, минимум 60s, при отсутствии более длинных samples — 25% elapsed с минимумом 60s). Это ETA с uncalibrated/low-confidence status, не точный прогноз. Не блокируем оригинальный ETA произвольным sample threshold. Не показываем «±0s accuracy» при пустой выборке: error band unknown. Отдельно не выдаём ETA только если невозможно доказать сам путь до target (например, production target не настроен), и показываем причину. Preserve upstream grouping/stack/forecast math with coverage guards. Historical forecast logs record own predicted endpoint, time, evidence revision, terminal observation; score only known outcomes. Clock injected; monotonic elapsed for request timers, ISO UTC facts for display. Stale running display freeze as in current product; update board clock only active.
 8. Maintain repository request budget centrally within existing reader. Starting tuning hypothesis: max concurrency 4, max 100 logical provider-data calls per refresh slice; actual HTTP/gh /user, authority verification, retries and GraphQL points tracked separately and bounded too (§12.3), page size <=100, active visible poll ~30s using existing scheduler/backoff, first load chunks + history lazy. Exact budgets benchmark on realistic 10/50/100+ PRs. No unbounded N×M calls; cache across same authorized grant, coalesce active board refresh; stop at budget with visible partial progress and continuation. Honor Retry-After/secondary limit, no retry storm. Do not fetch history on every tick.
 9. First paint progressive: list + known spans, then details/graph/history; partial data explicitly marked. Revisions monotonic per authority scope; ignore out-of-order provider results. No partial snapshot overwrites last good complete state incorrectly. Manual refresh joins in-flight or requests one follow-up, not parallel duplicate jobs.
 
@@ -450,7 +450,7 @@ Canonical lifecycle evidence remains from [project-snapshot.ts](https://github.c
 
 Original [derive.ts:135–210](https://github.com/theexperiencecompany/inflight/blob/55f9859add5a5e968b5af95940d7ab7524abef64/src/lib/derive.ts#L135-L210) estimates based on medians, p90, history and queue slots; [flow.ts:94–109](https://github.com/theexperiencecompany/inflight/blob/55f9859add5a5e968b5af95940d7ab7524abef64/src/lib/flow.ts#L94-L109) extrapolates beyond observed history; [accuracy.ts](https://github.com/theexperiencecompany/inflight/blob/55f9859add5a5e968b5af95940d7ab7524abef64/collector/accuracy.ts) samples displayed forecast every 2min and resolves observed actuals.
 
-- Preserve original math for original fixture. For generalized repo, require nonempty validated comparable history for stage/job and explicit source; no magic default ETA from 0 medians. Proposed initial threshold: <3 independent successful comparable runs => no calibrated ETA; 3–9 => indicative low-confidence, >=10 => normal estimate if coverage complete. These thresholds are planning decisions to validate using backtest, not claims of statistical certainty; avoid settings proliferation. If history tail exceeded, original fallback displayed as extrapolation, not guaranteed arrival; no ETA if required future stage/environment unknown. Distinguish expected range from empirical observed errors.
+- Preserve exact original math/output for the pinned fixture. Original flow.ts uses 70th percentile for typical jobs; remainingFor takes the median of historical durations that exceed elapsed time, then clamps to at least 60s. If none exceed elapsed, it uses 25% of elapsed, also with a 60s minimum. estimateEnd uses a 60s fallback for a node with no history; derive.ts uses stage medians and a minimum 60s future floor. Preserve these fallbacks to avoid silently removing original forecast functionality. Add explicit calibrationState/confidence/source metadata at the boundary: uncalibrated, low sample, calibrated, stale, unknown target. A 60s fallback is visibly uncalibrated, not a promise. Do not invent high confidence, and never interpret an empty errorBand array (original numeric 0) as zero observed error; represent it as unknown. Only omit an ETA if the target/path itself is not defined or evidence cannot identify which path applies. Sample-count thresholds may change confidence wording after backtest, never gate away the original fallback.
 - Training keyed repo/workflow/definition identity + stage/event + comparable job class/attempt; avoid training on mixed deploy jobs, matrix unrelated names, failed/cancelled/skipped, missing times, current observed run. Preserve backtest cuts 25/50/75%; leave out the entire evaluated execution's samples, not just one equal numeric duration (identical durations can belong to different runs). Record exact sample IDs, calibration factor, sample count, age and p90. No training on observations later than forecast time in replay.
 - Observed forecast ledger: stable repo/PR/run/attempt/target key, at, predictedAt, source evidence revision, algorithm revision, resolution (scored/void/expired/pending). Once per 2min only while fresh and visible as upstream; score only actual outcome after prediction, failed/ejected/head change invalidates relevant prediction, do not double-score restarts, ignore superseded/unrelated deploy. Retain pending/scored bounded 24h or documented limit; no storing transcripts. Report median error/p90/bias and sample count, absent stats show unknown. Store schema version and atomic local scoped updates.
 - Top-bar time split: upstream sums PR time, which can exceed wall hours across PRs. Preserve metric concept and 24h clipping; for overlapping independent workflows within one PR avoid counting same stage time twice (interval union per semantic bucket), define cross-bucket overlap precedence in test, show label PR-hours, not a total elapsed clock. Keep original fixture output if equivalent; document intentional deviation for generalized concurrency. Test parallel spans, red wait clipped at window, merged before window, late jobs, no evidence, DST.
@@ -678,11 +678,11 @@ Clarify no premature green:
 4. Rollout: one producer Draft PR (coherent versioned cohort), one Desktop Draft PR #1326/linked successor, no RR mutation. Review import/patch source and independent implementation review per normal policy. User visual checkpoint before Desktop merge, ordinary required exact-head checks, actual host native and supported packaged artifacts, rollback and post-merge main check. No merge/publish based on this document audit alone.
 5. Material unresolved gates: original third-party package/asset availability and license terms; actual immutable repo binding for added API endpoints; authoritative workflow definition provenance; real accessible original agent/client sources and production/registry configurations; remote event latency vs existing polling. No code/build/live tests in this revision. Resolve experimentally in P0/P1/P3 while other work proceeds. No additional infrastructure by default; any unavoidable product compromise requires explicit decision before claiming full parity.
 
-Conclusion rev 42: the architecture and sequence remain valid. The source coverage, demo omissions, shared projection ownership, exact upstream behavior, and verification distinctions are now explicit. Estimated LOC remains 3750–7750 changed production LOC as a hypothesis; no change in product scope, but revise after actual source capability/build spikes. Confidence in plan coverage high, not 100% confidence in unimplemented integration.
+Conclusion rev 44: the architecture and sequence remain valid. The source coverage, demo omissions, shared projection ownership, exact upstream behavior, and verification distinctions are now explicit. Estimated LOC remains 3750–7750 changed production LOC as a hypothesis; no change in product scope, but revise after actual source capability/build spikes. Confidence in plan coverage high, not 100% confidence in unimplemented integration.
 
-## 16. Implementation runbook rev 43 — 108 конкретных шагов от baseline до полного результата
+## 16. Implementation runbook rev 44 — 108 базовых шагов от baseline до полного результата
 
-Этот раздел отвечает на вопрос «что именно делать, в каком порядке, где и как проверить». Он не расширяет F01–F25, не заменяет A21–A40 и не вводит ещё один набор архитектурных слоёв. Все шаги запланированы, а не выполнены. Каждый шаг имеет конкретный результат и минимальный способ его проверки. Все 108 шагов распределены по девяти фазам, 12 шагов на фазу. Нумерация — рабочие batch checkpoints, а не требование 108 отдельных коммитов/PR. Объединять связанные изменения в один meaningful reviewed commit; не разбивать проект на десятки PR.
+Этот раздел отвечает на вопрос «что именно делать, в каком порядке, где и как проверить». Он не расширяет F01–F25, не заменяет A21–A40 и не вводит ещё один набор архитектурных слоёв. Все шаги запланированы, а не выполнены. Каждый шаг имеет конкретный результат и минимальный способ его проверки. Все 108 базовых шагов распределены по девяти фазам, 12 шагов на фазу; ещё 24 source-specific шага S109–S132 добавлены в §18. Итого 132 конкретных шага. Нумерация — рабочие batch checkpoints, а не требование 108 отдельных коммитов/PR. Объединять связанные изменения в один meaningful reviewed commit; не разбивать проект на десятки PR.
 
 ### 16.0. Что должно получиться глазами пользователя
 
@@ -804,8 +804,8 @@ Depends on stable P3 evidence/identity schema; original algorithm import at P1 c
 | S051 | Map actual jobs to declared nodes with unique stable matching, matrix/reusable grouping, conditional/skipped semantics, distinct independent workflow graph. | Duplicate labels, matrix names, reused workflows, skipped and rerun subset tests; unknown group explicit. |
 | S052 | Connect original RunSheet and flow renderer to per-run graph, exact span/run selection, lineage hover, critical path, failed ancestor, holding-up node and direct job link. | Original demo visual/behavior matches, multiple runs at identical timestamps open correct graph. |
 | S053 | Construct PR lifecycle stages with actual start/end, queue and execution distinction, ready intervals and cancelled/replaced history; no double-counting overlap or fake push timestamp. | Timeline pixel geometry and timestamp semantics; independent CI failure preserved; markers stable. |
-| S054 | Generalize original stage medians/p90 to seven-day comparable successful executions per workflow/definition/event/attempt class; exclude incomplete/failure/unknown durations. | Known sample numeric fixtures, absent/low-sample coverage, actual age and no magic 0. |
-| S055 | Reuse original remaining-time, forecast/dashed segment/dither and queue ordering logic; guard unknown future stages, capacity and extrapolation. | Actual supported data renders original estimate, insufficient history suppresses unsupported ETA, no false live promise. |
+| S054 | Preserve separate seven-day stage medians/p90 and 30-hour board job-duration history; normalize actual timestamps and identities. | Known sample numeric fixtures, absent/low-sample coverage, actual age and no magic 0. |
+| S055 | Reuse original remaining-time, forecast/dashed segment/dither and queue ordering logic; preserve the 60s/25%-elapsed fallback with explicit uncalibrated confidence. | Original supported data renders the original estimate; no false confidence or fabricated production target. |
 | S056 | Reuse original backtest 25/50/75% cuts with stable sample identities, exclude evaluated run entirely and future data at forecast time; compute comparable calibration/error band. | Deterministic replay, identical-duration runs not confused, no lookahead, explicit sample count. |
 | S057 | Implement observed accuracy ledger keyed repo/PR/run/attempt/target and exact displayed generation/clock, record at original interval, resolve only actual outcome and void invalidated forecast. | Restart/dedup/expired/rollback/head change tests, same engine math as UI, no transcript storage. |
 | S058 | Compute 24h PR-time buckets and section/TopBar summary from source facts, overlap union within stage and proper precedence; distinguish Landed merged-only vs verified deployed/live. | Parallel interval, old open, red waiting and 24h clipping tests; original demo stats plus explicit corrected cases. |
@@ -1036,3 +1036,222 @@ Completion requires all original user-visible capabilities F01–F25 and corresp
 Expected final report: upstream SHA and import/patch inventory; producer and Desktop PR/merge SHA; exact package cohort and hashes; list of all F evidence; original vs actual Desktop screenshot gallery; actual E2E/CI runs and platform results; real-source capabilities exercised and any unverified live inputs; explicit deviations and reasons; rollback and upstream maintenance instructions. No Review Router change.
 
 Implementation estimate remains the preliminary 3,750–7,750 changed production LOC plus imported original code and focused tests. 108 steps are checkpoints, not LOC quota, not 108 PRs or new abstractions. Re-estimate after build/data capability spikes; don't remove features to meet an estimate. Current planning confidence high, implementation/visual/functional parity not yet measured. The first implementation batch is P0/P1/P2, not another round of theoretical rewriting.
+
+## 17. Exact upstream behavior contract — source-level details that must survive
+
+This section fixes behavior from the pinned Inflight source, not just the README. Preserve original UI and algorithms unless a security/correctness defect is explicitly recorded with old behavior, new behavior, reason and regression fixture.
+
+### 17.1. GitHub inventory and PR identity
+
+- Original collector combines all open PRs regardless of age with recently updated PRs over 30h, then deduplicates. Keep this distinction: 30h is the board/history window, not an open-PR inventory cutoff. Remove Gaia-only release-please exclusion.
+- REST uses 100/page and Link pagination. Search Issues is capped at 1,000 results. Partition updated-time ranges before cap; open and recently closed/merged cursors remain separate. Repeated cursor, cap, malformed Link, permission partial or deleted PR during paging => partial coverage/continuation, never silently complete.
+- PR identity = immutable repository identity + PR number. Head identity includes head repo ID where available, head SHA, base repo and base SHA/ref. Forks can share branch names; never join CI, stack or agent only by title/branch.
+- Preserve original PR fields: title/url/state/draft/timestamps/head/base/additions/deletions/changedFiles/mergeStateStatus/mergeCommit/statusCheckRollup/mergeQueueEntry/reviewThreads/timeline events. Unknown/null/partial is not zero.
+- Original GraphQL reads reviewThreads(first:100) and timelineItems(last:60); those are bounded samples, not proof of completeness. Follow pageInfo/cursors with bounded cost. Unresolved count excludes resolved and outdated. Search Issues is discovery only; confirm every item through repo-scoped PR read and immutable repo ID.
+- Stable paging during updates uses updatedAt + PR number/ID tie-break, overlap, generation and identity dedup. If cursor invalidates, re-read affected partition. Original batches ten PRs with concurrency three; keep bounded batching and query cost, fixed GraphQL documents + variables only.
+
+Acceptance: >1,000 updated results, 250+ open, old open, recent merged/closed, fork same branch, repository rename/recreate, repeated cursor, >100 review threads, >60 timeline events and deleted PR mid-read. F01/F02/F08/F09/F21/F22; T06/T07; E05/E16.
+
+### 17.2. Workflow runs, attempts and stage semantics
+
+- Original run facts: run ID, event, branch/SHA, status/conclusion, createdAt, runStartedAt, updatedAt, URL and run_attempt. Add workflow ID/path, repository ID, job ID, attempt and definition provenance.
+- Read all relevant workflows, not only ci.yml. Keep independent workflow spans/graphs. Project config can identify production-relevant workflows without introducing a workflow marketplace.
+- Associate PR runs by provider pull_requests relation + repo/head proof; otherwise exact repo + head SHA + event semantics. Branch only corroborates. pull_request_target may execute on base ref; merge_group uses synthetic SHA; push belongs to target branch/commit.
+- Preserve attempts independently: attempt 1 failed, attempt 2 green, attempt 3 running. New attempt doesn't erase history; new head SHA begins a new evidence epoch. Cache key includes repo/workflow/run/attempt/head, not run.id alone.
+- Job identity includes job ID and attempt. Preserve all pages, matrix and reusable children, exact URL, timestamps and skipped state. Distinguish skipped/cancelled/neutral/action_required/timed_out/unknown/absent. Zero jobs or partial jobs cannot mean passed.
+- updated_at is modification time, not completion time. Use actual completedAt or verified job completion. Queued run/job start may be null. runEnd is latest confirmed job completion only when all relevant jobs/pages are complete. No synthetic one-second skipped duration.
+- Original rollup priority: failure > running > queued > all-cancelled > success; zero jobs = pending. Mixed cancelled + success is not all-cancelled. Unknown conclusion is never success. An independent green workflow cannot mask a required workflow failure.
+- Original webhook job/run updates patch only known run/attempt; unknown event causes reconciliation. An unrelated workflow event cannot advance board freshness.
+
+Acceptance: fork same branch, pull_request vs pull_request_target, merge_group, non-default push, multiple attempts, matrix rerun subset, zero jobs, cancelled, queued, delayed workflow_job, missing page, unknown conclusion and old-head green/new-head pending. F04/F05/F10/F14/F22; T06/T07/T08; E06/E07/E16.
+
+### 17.3. Stage, queue, stack and shipping semantics
+
+- local: long local gate/command spans; original >60s spans draw as bars, short events remain markers, failed short events visible.
+- checks: each applicable PR CI run with exact attempt/head. New push cancelling old run is replaced/outline, not red failure.
+- ready: from last applicable green checks to actual enqueue; current ready interval for eligible open non-draft PR. A green rollup without complete applicable checks does not prove ready.
+- queue: merge_group run + real queue entry. Preserve enqueue/ejection timestamp/reason, position, state and waiting. QUEUED = waiting for build slot; MERGEABLE = built green waiting for entries ahead; UNMERGEABLE = conflict/failed checks. Unknown state stays unknown. Provider estimatedTimeToMerge is separate from model estimate.
+- verify: default-branch build after merge. Correlate exact merge commit/group ancestry, never "first later push". Preserve cancelled/superseded run and replacement that actually contains the same merge commit.
+- deploy: selected actual deployment jobs/environment. Original deployWindow is first deploy job start through last deploy job end; skipped/no-start jobs excluded; any failure = failure, incomplete jobs = running. Generalize mapping, retain coherent target window.
+- Markers: opened, commit, push, gate, enqueued, ejected, merged, deployed. Local markers require trusted event. Workflow run createdAt is not a push event. Dedup by source event ID + kind + time; same timestamp is not a duplicate.
+- shippedBy groups PRs shipped by the same verified default-branch run. Replacement build must prove it contains the same merge commits.
+- Original MASTER_RUN_GRACE_MS is 60 minutes: recently merged PR without default-branch build temporarily says "Merged, master's run not started". After grace, mark missing/unknown instead of pending forever.
+- Stack uses verified repo/fork-aware head/base refs and commit relationships. Preserve bottom-first connectors, root/children/depth and "lands with stack". Ambiguous/cyclic relation stays unlinked.
+- Remove Gaia release-please and recent-activity filters: all open PRs discoverable; history has a documented retention window.
+- NeedYou reasons: ready-to-queue, open failing CI without linked live agent/command, open unresolved non-outdated review threads. Draft is not ready. Agent-source unavailable does not mean no agent. Keep StatusKind distinctions: live/deploying/building/merged/queued/checks/failed/ejected/green/threads/draft/working/open/closed.
+
+Acceptance: green->ready->queue, ejection/requeue, merge-group failure, merge then build missing, exact replacement build, partial/failing deploy, rollback, merged-only, shared shipper, stacked fork ambiguity. F02/F04/F05/F07/F09/F14/F16/F21; T06/T08/T10; E06/E08/E13.
+
+### 17.4. Workflow parser, DAG and RunSheet
+
+- Parse name, needs, if, uses, matrix and reusable declarations at exact run definition SHA/ref. Do not execute YAML expressions. Preserve safe event-gate classification; unknown expression = unknown gate.
+- Job match: exact name, then base + " / " matrix/reusable child, then base + " (" variant "). Ties are ambiguous. Keep job IDs; duplicate display labels stay distinct.
+- Graph key = repo + workflow ID + definition SHA + run/attempt. Missing definition => actual runtime jobs without invented dependency edges.
+- Original rollup: failure > running > queued > all-cancelled > success; zero jobs pending. Mixed cancelled + success is not all-cancelled. Progress counts grouped workflow nodes, not raw matrix jobs.
+- Preserve transitive edge reduction, DAG-depth layout, sibling ordering by average parent position, current longest lineage highlight and 120ms hover settle. Holding-up node = oldest running/queued; when finished, longest actual-duration node.
+- Critical path follows dependencies and actual/estimated finish times. Partial graph highlights only proven subgraph. Never invent edges to make graph connected.
+- RunSheet selection uses exact run/attempt/span ID, not PR number + start timestamp. Two workflows can start together; refresh must never switch selected graph silently.
+- Zero-node graph must not create -Infinity dimensions. Cycles/duplicate IDs/oversized YAML become partial/invalid, not infinite recursion.
+
+Acceptance: parallel diamond, long critical path, duplicate labels, matrix, reusable, event gate, skipped, zero nodes, cycle, changed workflow file, denied permission, simultaneous starts, attempt switch. F08/F10; T08; E07.
+
+### 17.5. Forecast, history and accuracy
+
+Three windows are separate: 30h current board, 7-day stage medians/p90, 24h TimeSplit and observed accuracy. Original per-job durations come from successful lane spans in the 30h assembled board; do not conflate with 7-day stage cohorts.
+
+- Typical job = 70th percentile. Running job remaining = median of historical durations that exceed elapsed, minimum 60s. If none exceed elapsed: 25% elapsed, minimum 60s. Unstarted node uses 70th percentile; no history uses original UNKNOWN_JOB_MS=60s. Stage forecast also has 60s floor.
+- Preserve fallback ETA; add confidence metadata: uncalibrated, low sample, calibrated, stale, unknown target. A 60s fallback is not a promise. Do not hide ETA solely because sample count is low. Omit only when target/path cannot be identified.
+- Original stage medians: first-attempt PR workflow runs -> checks; merge_group -> queue; up to 25 recent successful default-branch pushes with valid deploy jobs -> verify/deploy. Original stageStats uses updated_at - run_started_at; replace in real integration with verified completion times. Never train on failed/skipped/cancelled/unknown/incomplete jobs.
+- Calibration = median(actual remaining / estimated remaining) for estimates >60s; no samples => factor 1, uncalibrated. Error band = p90 absolute error; no samples => unknown, not ±0s.
+- Backtest cuts 25/50/75% of successful checks/queue runs. Replay only information known at the cut. Replace original duration-value removal with exact run/attempt/job identity leave-one-run-out. No future samples.
+- Accuracy records displayed checks/live forecast every 2m while GitHub current. Checks score only when same run/attempt ends green after prediction. Live score only when relevant deployment occurs after prediction. Ejection, close, subsequent red run or head change voids affected estimate. Restart deduplicates. Keep 24h horizon.
+- Score the exact same projection engine, snapshot generation, effective clock and algorithm version as UI. Hidden/stale board cannot create a fake displayed estimate.
+- Queue forecast uses real position/state, building entries, queue median, verify/deploy medians; no assumed universal slot count. Provider ETA is separate observation.
+- TimeSplit = 24h PR-hours, not wall time. Red interval begins after failure and ends at next stage or now for open PR. Parallel PRs add. Define overlap policy for multiple workflows within one PR and preserve original demo output.
+- Landed includes merged PRs without deploy (original liveAt falls back to mergedAt); actual live/deployed is separate. Empty stats never mean zero seconds.
+
+Acceptance: no/low history, job beyond history, p90, empty band, 25/50/75 replay, same duration in different runs, stale, restart, ejection, deploy, queue slots, parallel PR-hours and overlapping workflows. F06/F14/F15; T08/T11; E09.
+
+### 17.6. Agent, transcript and local source fidelity
+
+- Claude transcript: valid user/assistant events; malformed final line ignored while writing; preserve cwd/branch at event time, title, first prompt fallback, last assistant text, tool-in-progress, last 12 messages up to 700 chars. Sidechain messages are not duplicated; subagent branches/activity/local events fold into parent. Never surface tool output, harness reminders or command wrappers as conversation. Minimal bold/code rendering stays text-only.
+- Branch parser recognizes worktree add, checkout/switch new branch, gh pr create --head and git push origin HEAD:branch. This catches side branches never checked out in primary worktree.
+- Local events from structured Bash tool-use/result pairs: git commit, git push, known gate commands. Match tool-use ID, measure duration and success/failure. Pending across restart remains unknown/running until matched or expired. Preserve original mise local CI, test:one, mutation:one, lint/type-check/ratchets and pre-commit patterns where applicable.
+- Conductor: read-only DB; sessions join workspaces; workspace_pull_requests where not unlinked; Claude session ID join; preserve title/folder/branch/status/model/cost/tokens/context and multiple PR links. working -> running; needs_user/waiting_for_user -> waiting; else idle.
+- OpenCode: read-only session_v2 root/non-archived sessions with token activity, timestamps, busy, directory/model/cost; branch history only if source exposes it. Handle schema/WAL/DB replacement/corruption. bb is Claude-derived classification from .bb-plugins path, not a separate protocol.
+- Agent on PR branch if running on branch OR a structured command it started is still running in registered worktree. Session may be running on another branch. Preserve 10-minute activity bursts and branch-specific history.
+- Local Git: unpushed ahead of upstream (null without upstream), uncommitted from porcelain including untracked, behind actual default branch ref, conflict preview. No fetch. Stale remote ref = unknown, not up-to-date.
+- Worktrees must be keyed by canonical path/ID; original branch-keyed Map collapses duplicate branch names.
+- Original process inspection is macOS-only lsof/ps for zsh/bash cwd + Claude shell wrapper; extracts eval command, truncates 200 chars and deduplicates wrapper/subshell. Port via OS-specific same-user process adapter, prefer Agent Teams-owned events, revalidate PID/start time, skip inaccessible/zombie, no env/raw command logs/cross-user scan.
+- LocalCard preserves Never pushed/not pushed/pushed, changed/clean, conflicts/clean merge. Replace "On this Mac" with "On this device" only; same layout.
+- External clients need positive adapter paths. Not installed/not authorized is runtime availability, not evidence adapter is implemented.
+
+Acceptance: parent/subagent, branch created via PR command, idle transcript + running command, waiting for user, OpenCode busy, Conductor multiple PRs, bb, missing/locked DB, duplicate worktrees, branch change, command success/failure/pending, untracked file, stale upstream, Windows/macOS/Linux. F11/F12/F13; T09/T12/T13; E11/E12.
+
+### 17.7. Local Git conflict preview — account for object database writes
+
+Original local.ts invokes git merge-tree --write-tree. This can write merge-result objects although worktree/index/refs stay unchanged. Do not call it strictly read-only without proof.
+
+- P0 prototype temporary GIT_OBJECT_DIRECTORY for merge-tree output, with repository common object directory as read-only alternate. Refs/index/worktree/config stay untouched. Clean temporary objects on success/failure/cancel.
+- Verify linked worktrees, packed objects, alternates, partial clone, supported Git versions and large repositories. Record object count, refs, index checksum, worktree diff and temp cleanup before/after.
+- If isolated output cannot be proven, use disposable temporary object view/bare mirror without network or user worktree mutation. No fetch/checkout/merge/reset/index mutation.
+- If no safe implementation exists, retain other local facts and mark conflict preview unavailable; don't silently write unreachable objects into user's repo. Any policy allowing persistent objects requires explicit owner approval.
+- Process adapters inspect current user only. PID/start-time revalidation prevents PID reuse. No privilege escalation, env variables, other-user process data or unbounded transcript capture.
+
+Acceptance: repo + linked worktree, duplicate branch names, detached/no upstream, symlink escape, dirty/untracked, stale default branch, merge conflict, cancellation and no persistent Git side effect. F13/F23/F24; T05/T09/T11/T13; E12/E16.
+
+### 17.8. Registry and production identity
+
+- Original GHCR access uses anonymous repository-scoped pull token for public images. Preserve read-only least privilege; never forward GitHub token to registry.
+- Original tag mapping: release tag YYMM.DD.<sha7> or exact full SHA. Generalize through explicit project configuration, not guessed tag suffix.
+- Original live identity compares latest manifest index digest and all child platform digests. Preserve digest-set comparison; tag name alone is unstable.
+- Tag list page size 1,000; bound pages and repeated cursor. Tag-list TTL 2m; immutable digest/details cache by digest.
+- Original sizeBytes sums layers for selected first platform image, not all platforms. Preserve semantics or add separately named total field; don't silently change number meaning.
+- Health source with commit takes precedence (original short SHA comparison); kinds without health use registry latest identity and label source=registry. Failed health remains failed health, not not-live. Health without commit is weaker/unknown.
+- Preserve live/waiting/not-live-yet/replaced. Project config selects image identifiers, health endpoints, environments and deploy mapping. No Gaia namespace/endpoints/images.
+- A32 URL/DNS/redirect/body/deadline/credential policy applies to all registry/health sources.
+
+Acceptance: same platform digest/new index, moved tag, no health kind, health older/newer, 500/timeout, missing commit, multiarch, incomplete tag page, unauthorized registry, rollback. F16/F17; T10; E13/E14.
+
+### 17.9. Refresh, persistence and freshness
+
+- Original webhook events: pull_request, pull_request_review, pull_request_review_thread, merge_group, workflow_run, workflow_job, check_suite, deployment_status, push. Known job/run payload can patch immediately; unknown identity schedules refresh; PR/queue/review/deploy/push debounce full read. Desktop preserves invalidation meaning without public webhook/server.
+- Original timing: 1.5s debounce, 5m fallback GitHub poll, 10s local upload, 1s board broadcast, 250ms progress, 20s heartbeat, state save every 30s. Desktop current poll starts 30s, backs off exponentially, honors retryAt, pauses when hidden and refreshes on visibility return. Use one host coordinator, not parallel timer systems.
+- Original webhook validates HMAC SHA-256 constant-time and caps body 25MB. Any trusted existing event source must retain its authority checks. Never install webhooks.
+- workflow_job patches known job; unknown run/job triggers full refresh. workflow_run patches known run only when workflow path matches; completed/unknown run reconciles. Unrelated event cannot advance board freshness.
+- RefreshStep has name/detail/start/end/cached/failed. Error does not erase last good board. Tooltip shows active and last completed refresh.
+- Original JSON state writes sibling .partial then rename atomically every 30s; restart restores GitHub/local/estimate state and completed-job cache, migrates missing fields as stale, then fresh reads. Desktop uses existing host storage; no new DB. Never persist tokens/raw transcripts.
+- Freshness reports GitHub, local agents and transport separately. Original dims for stale GitHub/stream; local agent staleness is warning only. No demo or Mac uploader label in Desktop.
+- One in-flight refresh, one debounce, one progress owner. Manual refresh coalesces; late generation ignored; closing board cancels its subscription; revocation cancels lease-bound reads.
+
+Acceptance: nine event types, known/unknown job event, debounce, polling fallback, local freshness, manual coalescing, atomic restart, migration, error without blanking, stale freeze, no false heartbeat/demo. F18/F23/F24; T05/T11/T13; E15/E16/E18.
+
+### 17.10. UI micro-behaviors and geometry
+
+- Sections: Shipping, Merge queue, Ready not queued, Checks running, Failing, In review, Agents working, Drafts, Shipped, Quiet. Shipped/Quiet collapsed initially. Fold state survives refresh.
+- Stage/Conversation/None grouping; four orderings merge/activity/created/number. Conversation groups by lead session or no-session; active session groups first. Stack members remain together bottom-first.
+- NeedYou tooltip lists PRs/reasons. NextLive buttons jump to row. Landed tooltip includes merged-only and live images. TimeSplit categories Ready/Checks/Queue/Red/Shipping. Display, zoom, Now, Refresh and Freshness retained.
+- Axis has now/day-boundary and deployment globes; fixed sticky gutter; grid/axis align. Track has actual spans, forecast dashes, elapsed solid + Dither remainder, amber overdue, red failure, cancelled outline, queue wait and fitted labels.
+- Track markers: opened/enqueued/ejected/merged/deployed; local commit/gate; agent activity; shipped note queue duration and live time after merge. No fake push marker from workflow creation timestamp.
+- Detail panel: sticky header, state/branch/title/callout, GitHub link, diff stats, agent/local cards, Path to production, median timing tick, failed lanes, replacement, queue-behind, stack, shipped-with and local facts.
+- AgentCard: status/other branch, tool icon, title, recent/lastWords, model/folder/cost/context, internal conversation scroll, safe Open action. LocalCard facts retained.
+- RunSheet: exact run/attempt, URL, wall duration, jobs run/total, holding-up/slowest, critical chain, failed ancestor, hover lineage, usual timing, exact job link and focus restoration. Stage without lanes does not open fake graph.
+- KeyRow swatches/tooltips, refresh tooltip while running, last refresh on hover, Dither canvas resize/cleanup.
+- Original fit window: 1h minimum past, 20m future, 12h max past, 2% margin. Zoom 0.3–24 px/min. Gutter 520px, end label 150px, label fit 6.8px/character + 20px. Narrow-pane correction must not alter wide screenshots.
+- Hotkeys j/k/arrows active rows; Esc RunSheet before DetailPanel; n Now; +/- zoom; g Stage/Conversation; Display menu includes None; Cmd/Ctrl-wheel and pinch around pointer. Editable fields and other panes retain keys.
+- Preferences group/order/zoom/leftBeforeNow/scrollTop scoped per project. Reload follows current time.
+- All upstream links use host callbacks; preserve stopPropagation. No window.open _self renderer takeover. Session links use authorized ID, not raw scheme/path.
+
+Acceptance: paired screenshots + keyboard/hover/click for each group, narrow split pane, link security, focus restoration and no leaked listeners. F02/F03/F05/F06/F08/F09/F10/F11/F12/F13/F14/F17/F18/F19/F20/F21; T02/T04/T09/T10/T11/T12; E07/E10/E11/E13/E15/E17.
+
+## 18. Additional 24 source-specific implementation steps S109–S132
+
+These refine S001–S108; no 24 new PRs or architecture layers. Batch into existing phase commits.
+
+| Step | Exact action | Output / acceptance |
+| --- | --- | --- |
+| S109 | Complete PR inventory with independent open/recent-closed cursors, stable overlap/dedup and updated-time partitioning before Search cap. | Old open retained; no missing rows at cap; visible continuation. |
+| S110 | Implement paginated GraphQL metadata, review threads and queue/timeline with fixed docs, pageInfo, partial errors and bounded cost. | >100 threads and >60 timeline events counted; incomplete never means zero. |
+| S111 | Normalize workflow runs with exact PR/repo/head/event/workflow/run/attempt identity. | Forks, pull_request_target, merge_group, push and branch reuse cannot cross-attribute. |
+| S112 | Implement merge-group/queue association and history, preserving QUEUED/MERGEABLE/UNMERGEABLE, position, ETA, enqueue/ejection. | Queue state matches source; no regex-only association or invented slots. |
+| S113 | Implement merge/build/deploy correlation with merge commit, replacement run, deployment/environment and ancestry proof. | Shared shipper, squash/rebase, superseded build and rollback proven. |
+| S114 | Map all nine GitHub events to safe patch, debounce or full read; host polling fallback, no webhook registration. | Known job patch, unknown job refresh, correct freshness, no server/tunnel. |
+| S115 | Implement per-run workflow-definition resolver at exact event/ref/SHA, safe YAML, needs, gates, reusable/matrix and depth limits. | Historical definition, invalid YAML, denied permission and unknown gate handled. |
+| S116 | Implement unique job mapping, ambiguity handling, separate graph IDs and stable node/edge IDs. | Duplicate names and simultaneous workflows never merge. |
+| S117 | Implement node rollup, pending/skipped/cancelled, transitive edge reduction, layers, critical path and holding-up node. | Original graph output; zero nodes/cycles/partial graph safe. |
+| S118 | Wire RunSheet to exact run/attempt/job: progress, failure ancestry, 120ms lineage, first failed job link, open run and focus restoration. | Full graph E2E; no wrong run after refresh. |
+| S119 | Build per-job history from successful complete lanes with run/attempt/definition identity; keep 30h samples distinct. | Same duration from different runs cannot collide. |
+| S120 | Build original 7-day stage median/p90 cohorts separately: PR checks, merge_group queue, default-branch verify/deploy. | Fixture reproduced; live source uses verified completion times. |
+| S121 | Port 70th percentile, remainingFor, 25%-elapsed/60s fallback, stage floor and overdue rules; add confidence metadata. | No-history and long-overrun preserve ETA with uncalibrated state. |
+| S122 | Port queue-order forecast with real building entries/position, queue/verify/deploy medians, queueAhead and provider ETA separately. | Multiple slots/unknown capacity; no hardcoded slot count. |
+| S123 | Port 25/50/75 backtest cuts and exact leave-one-run/attempt-out, no future data. | Identical durations cannot leak into replay. |
+| S124 | Port 2-minute estimate recording and 24-hour live/checks scoring; resolve success/deploy/ejection/red/close/head-change/restart once. | Accuracy matches displayed generation; no false ±0. |
+| S125 | Implement scoped Claude transcript reader with partial-line handling, timestamps, cwd/branch, sidechain exclusion, title/recent/lastWords and safe text. | Active transcript and partial final line work. |
+| S126 | Implement subagent folding, branch extraction, Bash tool-use/result pairing, local commit/push/gate and 10-minute bursts. | Agent works on PR without primary checkout; failures/pending truthful. |
+| S127 | Implement Conductor read-only SQLite adapter, workspace/session/Claude ID, workspace PR links, status and usage; schema/WAL checks. | One session/multiple PRs and missing/locked DB. |
+| S128 | Implement OpenCode read-only session_v2 adapter, schema migration, archived/child filters, busy/tokens/cost/model; retain bb classification. | Positive OpenCode/bb fixtures; no schema false empty. |
+| S129 | Implement OS-specific current-user process-CWD inspection, preferring Agent Teams process events; PID/start-time validation and bounded command excerpt. | macOS/Linux/Windows positive and permission-denied; no cross-user scan. |
+| S130 | Implement canonical multi-worktree Git facts, untracked-inclusive status, upstream ahead, default-branch behind and isolated conflict preview. | No repo/index/worktree/object-db mutation; duplicate worktrees distinct. |
+| S131 | Implement GHCR/project registry: scoped pull token, tag policy, manifest/index/child digest, multiarch, size semantics, live/replaced/waiting and health. | Digest identity survives index wrapping; health failure distinct; bounded tags. |
+| S132 | Integrate refresh/persistence/freshness: 30h board, 7d stage history, 24h metrics, existing Desktop poll/backoff/Retry-After/visibility and atomic restore. | One coordinator, correct source ages, no stale private cache/demo label. |
+
+Dependencies: S109–S114 refine P3/P6; S115–S124 refine P4; S125–S130 refine P5; S131 refines P6; S132 refines P7. S115–S118 can start on frozen fixtures while reader work proceeds. S119–S124 use the single shared engine from S014. S125–S128 use sanitized fixtures while S129/S130 qualify per OS. S131 registry fixtures independent of live production config. Every result updates existing F/T/E ledger.
+
+## 19. Twenty additional critical source reviews (passes 41–60)
+
+These are targeted source audits and plan corrections, not executed tests or independent external approvals.
+
+| Pass | Critical detail / failure mode | Correction | Evidence |
+| --- | --- | --- | --- |
+| 41 | Original UNKNOWN_JOB_MS is 60s; remainingFor uses 25%-elapsed fallback and 60s floor. | Preserve ETA with uncalibrated confidence. | §17.5, S121, T08 |
+| 42 | Empty calibration returns factor 1 and empty errorBand numeric 0; ±0 is not perfect accuracy. | Mark calibration/band unavailable until samples exist. | §17.5, S123–S124 |
+| 43 | Original 7-day stageStats differ from 30h jobDurations. | Keep windows/cohorts distinct. | §12.1, §17.5, S119–S120 |
+| 44 | Original stageStats uses run updated_at for duration and 25 default-branch builds for verify/deploy. | Use verified completion times; preserve cohort meaning. | §17.5, S120 |
+| 45 | runEnd derives from job completions; queued/missing jobs have null times. | Preserve unknown times and complete-page proof. | §17.2, S111/S119 |
+| 46 | workflow_run/workflow_job patches only known run/attempt; unknown triggers read. | Explicit nine-event mapping and poll fallback. | §17.9, S114/S132 |
+| 47 | Original PR CI linkage by branch can cross-link forks. | Require repo/head SHA/provider relation. | §17.2, S111 |
+| 48 | Search Issues has 1,000-result cap; open PR list separate. | Time-partition search and independent cursors. | §17.1, S109 |
+| 49 | GraphQL reviewThreads(first:100)/timelineItems(last:60) capped. | Paginate and never infer zero from truncation. | §17.1, S110 |
+| 50 | Queue forecast infers build slots from QUEUED vs non-QUEUED and position. | Preserve state, don't assume universal slot count. | §17.3/17.5, S112/S122 |
+| 51 | Queue branch regex is Gaia/master-specific. | Actual queue identities; regex corroborates only. | §17.1/17.3, S112 |
+| 52 | Cancelled default-branch run may be superseded by run with same merge commit. | Link replacement only by commit/ancestry proof. | §17.3, S113 |
+| 53 | Original deployWindow uses job-name regex and first-start/last-end. | Project-scoped job/environment mapping. | §17.3/17.8, S113/S131 |
+| 54 | git merge-tree --write-tree can write objects despite no worktree/index mutation. | Temporary object store with read-only alternates. | §17.7, S130 |
+| 55 | worktreesByBranch Map collapses duplicate branches. | Key by canonical worktree path/ID. | §17.6/17.7, S130 |
+| 56 | Original process inspection is macOS-only lsof/ps. | Same-user OS adapters, bounded PID/cwd, no secrets. | §17.6/17.7, S129 |
+| 57 | Claude sidechains/subagents fold activity but not duplicate conversation. | Preserve subagent lineage and safe conversation. | §17.6, S125–S126 |
+| 58 | Conductor links workspace PRs/needs_user/usage; OpenCode differs; bb is Claude-derived. | Separate source adapters and identity joins. | §17.6, S127–S128 |
+| 59 | GHCR live identity includes index and child platform digests. | Preserve digest-set comparison, token scope, health fallback and cache. | §17.8, S131 |
+| 60 | Local freshness warning doesn't dim board; state atomically restored. | Preserve source priority, progress and atomic scoped restore. | §17.9, S132 |
+
+## 20. Final source coverage and scope reconciliation
+
+Before marking a feature complete, answer:
+1. Which exact original source function/README behavior is preserved?
+2. Which existing Agent Teams/PR Monitor owner supplies real evidence and permission?
+3. Which fixture exercises the positive behavior and which negative/partial/revoked case proves safety?
+4. Which actual Electron/packaged/live evidence proves it reaches the project board?
+
+If any answer is missing, feature remains incomplete/unverified. "Unavailable" is correct only when the positive adapter exists and the selected project genuinely lacks that optional source/permission; it cannot hide an unimplemented adapter. Distinguish implementation, sanitized fixture, actual authorized source and live evidence.
+
+Final planning counts: 132 steps S001–S132, 25 IDs F01–F25, 15 test suites T01–T15, 18 walkthroughs E01–E18, 60 source-driven review passes 01–60. These are planning checkpoints, not 132 commits or executed tests. Next useful work is P0/P1/P2 implementation with exact upstream import and actual Desktop preview; resolve remaining live source questions experimentally in parallel. Review Router remains untouched. No implementation/build/E2E/merge is claimed by this plan update.
