@@ -19,6 +19,7 @@ export function createPrMonitorHttpClient(
       Promise.resolve(
         monitorFailure('unsupported', 'Repository board reads are available in the desktop app.')
       ),
+    cancelBoardRead: nativeOnly,
     configureProduction: () => Promise.resolve(monitorFailure('unsupported', 'Configure production evidence in the desktop app.')),
     connect: () =>
       Promise.resolve(

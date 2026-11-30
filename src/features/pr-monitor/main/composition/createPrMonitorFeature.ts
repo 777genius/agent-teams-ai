@@ -18,7 +18,7 @@ import type { MonitorResponse, MonitorResult, RepositoryStatus } from '../../con
 import type { ProjectContext } from '../adapters/output/projectRepositories';
 
 export interface PrMonitorFeature {
-  read(request: unknown): Promise<MonitorResponse>;
+  read(request: unknown, callerSignal?: AbortSignal): Promise<MonitorResponse>;
   login(request: unknown): Promise<import('../../contracts').LoginResponse>;
   configureProduction(request: unknown): Promise<MonitorResult<RepositoryStatus>>;
   consent(request: unknown, enabled: boolean): Promise<MonitorResult<RepositoryStatus>>;
@@ -65,17 +65,18 @@ export function createPrMonitorFeature(
   };
   const unavailable = () => monitorFailure('unknown', 'Could not load pull requests. Try again.');
   return {
-    async read(request) {
+    async read(request, callerSignal) {
       if (!isMonitorRequest(request))
         return monitorFailure('invalid_request', 'Invalid pull request selection.');
       try {
         if (request.operation === 'describe') return await feature.describe(request);
-        const signal = AbortSignal.timeout(45_000);
+        const deadline = AbortSignal.timeout(request.operation === 'board' ? 30_000 : 45_000);
+        const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
         if (request.operation === 'list') return await feature.list(request, signal);
         if (request.operation === 'get') return await feature.get(request, signal);
         return await feature.board(request, signal);
       } catch {
-        return unavailable();
+        return callerSignal?.aborted ? monitorFailure('aborted', 'Board refresh cancelled.') : unavailable();
       }
     },
     async login(request) {

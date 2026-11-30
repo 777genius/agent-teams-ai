@@ -13,12 +13,22 @@ import type {
 export const PR_MONITOR_CHANNEL = 'pr-monitor:read';
 export const PR_MONITOR_CONSENT_CHANNEL = 'pr-monitor:consent';
 export const PR_MONITOR_LOGIN_CHANNEL = 'pr-monitor:login';
+export const PR_MONITOR_CANCEL_BOARD_CHANNEL = 'pr-monitor:cancel-board';
 export const PR_MONITOR_PRODUCTION_CHANNEL = 'pr-monitor:production-target';
 export const PR_MONITOR_ROUTE = '/api/pr-monitor/read';
 
 export interface ProjectRequest {
   readonly contextId: string;
   readonly projectId: string;
+}
+export interface BoardReadIdentity extends ProjectRequest {
+  readonly requestId: string;
+}
+export interface BoardReadRequest extends ProjectRequest {
+  readonly windowStart: string;
+  readonly requestId?: string;
+  readonly includeDeployments?: boolean;
+  readonly includeLocalSessions?: boolean;
 }
 export interface RepositoryStatus {
   readonly repository: RepositoryKey;
@@ -48,7 +58,7 @@ export type MonitorRequest = ProjectRequest &
     | { readonly operation: 'describe' }
     | { readonly operation: 'list'; readonly page?: number }
     | { readonly operation: 'get'; readonly number: number }
-    | { readonly operation: 'board'; readonly windowStart: string; readonly includeDeployments?: boolean; readonly includeLocalSessions?: boolean }
+    | ({ readonly operation: 'board' } & BoardReadRequest)
   );
 export type MonitorResponse = MonitorResult<
   RepositoryStatus | PullRequestPage | PullRequestSnapshot | RepositoryBoardSnapshot
@@ -90,9 +100,8 @@ export interface PrMonitorApi {
   get(
     request: ProjectRequest & { readonly number: number }
   ): Promise<MonitorResult<PullRequestSnapshot>>;
-  board(
-    request: ProjectRequest & { readonly windowStart: string; readonly includeDeployments?: boolean; readonly includeLocalSessions?: boolean }
-  ): Promise<MonitorResult<RepositoryBoardSnapshot>>;
+  board(request: BoardReadRequest): Promise<MonitorResult<RepositoryBoardSnapshot>>;
+  cancelBoardRead(request: BoardReadIdentity): Promise<MonitorResult<null>>;
 }
 
 export function monitorFailure(
@@ -114,6 +123,14 @@ export function isProjectRequest(value: unknown): value is ProjectRequest {
   );
 }
 
+function validBoardRequestId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
+}
+
+export function isBoardReadIdentity(value: unknown): value is BoardReadIdentity {
+  return isProjectRequest(value) && validBoardRequestId((value as ProjectRequest & Record<string, unknown>).requestId);
+}
+
 export function isMonitorRequest(value: unknown): value is MonitorRequest {
   if (!isProjectRequest(value)) return false;
   const request = value as ProjectRequest & Record<string, unknown>;
@@ -130,6 +147,7 @@ export function isMonitorRequest(value: unknown): value is MonitorRequest {
       typeof request.windowStart === 'string' &&
       request.windowStart.length <= 64 &&
       Number.isFinite(Date.parse(request.windowStart)) &&
+      (request.requestId === undefined || validBoardRequestId(request.requestId)) &&
       (request.includeDeployments === undefined || typeof request.includeDeployments === 'boolean') &&
       (request.includeLocalSessions === undefined || typeof request.includeLocalSessions === 'boolean')
     );

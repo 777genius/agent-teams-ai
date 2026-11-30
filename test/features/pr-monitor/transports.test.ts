@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   PR_MONITOR_CHANNEL,
+  PR_MONITOR_CANCEL_BOARD_CHANNEL,
   PR_MONITOR_CONSENT_CHANNEL,
   PR_MONITOR_PRODUCTION_CHANNEL,
   PR_MONITOR_ROUTE,
@@ -100,6 +101,7 @@ describe('private repository transport boundary', () => {
       contextId: 'local', projectId: 'TEST', windowStart: '2026-11-28T00:00:00Z',
     })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
     expect(await api.configureProduction({ contextId: 'local', projectId: 'TEST', configuration: null })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
+    expect(await api.cancelBoardRead({ contextId: 'local', projectId: 'TEST', requestId: 'TEST-operation' })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
     expect(post).not.toHaveBeenCalled();
   });
   it('accepts only the intended Electron top-level frame, and disposes all handlers', async () => {
@@ -142,6 +144,23 @@ describe('private repository transport boundary', () => {
     expect(instance.configureProduction).not.toHaveBeenCalled();
     await handlers.get(PR_MONITOR_PRODUCTION_CHANNEL)!(accepted, { contextId: 'local', projectId: 'TEST', configuration: null });
     expect(instance.configureProduction).toHaveBeenCalledTimes(1);
+    const operation = { operation: 'board', contextId: 'local', projectId: 'TEST', requestId: 'TEST-board', windowStart: '2026-11-28T00:00:00Z' };
+    let sourceSignal: AbortSignal | undefined;
+    vi.mocked(instance.read).mockImplementationOnce(async (_request, signal) => {
+      sourceSignal = signal;
+      return await new Promise(() => undefined);
+    });
+    const pending = handlers.get(PR_MONITOR_CHANNEL)!(accepted, operation);
+    await Promise.resolve();
+    expect(sourceSignal?.aborted).toBe(false);
+    const cancel = handlers.get(PR_MONITOR_CANCEL_BOARD_CHANNEL)!;
+    expect(await cancel({ ...accepted, senderFrame: {} }, operation)).toMatchObject({ error: { kind: 'forbidden' } });
+    expect(await cancel(accepted, { ...operation, projectId: 'other' })).toMatchObject({ ok: true });
+    expect(await cancel(accepted, { ...operation, requestId: 'old' })).toMatchObject({ ok: true });
+    expect(sourceSignal?.aborted).toBe(false);
+    expect(await cancel(accepted, operation)).toMatchObject({ ok: true });
+    expect(sourceSignal?.aborted).toBe(true);
+    expect(await pending).toMatchObject({ ok: false, error: { kind: 'aborted' } });
     dispose();
     expect(handlers.size).toBe(0);
   });

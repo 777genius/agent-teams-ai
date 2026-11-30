@@ -94,6 +94,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     selected: undefined as number | undefined,
     error: null as MonitorError | null,
   });
+  const cancelBoardRef = useRef<() => void>(() => undefined);
   const refreshRef = useRef<(trigger?: InflightRefreshTrigger) => Promise<void>>(() => Promise.resolve());
   const current = state.scope === scope ? state : initial(scope);
   const request = { contextId, projectId };
@@ -103,6 +104,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       const controller = control.current;
       if (controller.scope !== scope) return true;
       controller.generation++;
+      cancelBoardRef.current();
       controller.detail++;
       controller.loadedPages = 1;
       controller.repositoryKey = null;
@@ -165,6 +167,13 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     }
     let stopped = false;
     let pendingRefresh: Promise<void> | null = null;
+    let pendingBoard: string | null = null;
+    const cancelBoard = () => {
+      const requestId = pendingBoard;
+      pendingBoard = null;
+      if (requestId) void api.prMonitor.cancelBoardRead?.({ contextId, projectId, requestId }).catch(() => undefined);
+    };
+    cancelBoardRef.current = cancelBoard;
     let refreshGeneration = -1;
     let refreshAgain = false;
     let failures = 0;
@@ -259,15 +268,19 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         finishStep(description.value.connected ? 'Connected' : 'Connection required');
         if (!description.value.connected) return;
         beginStep('Read repository board');
+        const requestId = globalThis.crypto.randomUUID();
+        pendingBoard = requestId;
         const boardResult = api.prMonitor.board
           ? await api.prMonitor.board({
               contextId,
               projectId,
+              requestId,
               windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(),
               ...(controller.includeDeployments ? { includeDeployments: true } : {}),
               ...(controller.includeLocalSessions ? { includeLocalSessions: true } : {}),
-            })
+            }).finally(() => { if (pendingBoard === requestId) pendingBoard = null; })
           : { ok: false as const, error: { kind: 'unsupported' as const, message: 'Repository board reads are unavailable.', retryAt: null } };
+        if (pendingBoard === requestId) pendingBoard = null;
         if (!currentRefresh()) return;
         if (boardResult.ok) {
           if (repoKey(boardResult.value.repository) !== nextRepositoryKey ||
@@ -348,7 +361,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         error = safeError;
         if (currentRefresh()) { withhold(error); ownedDetail = controller.detail; }
       } finally {
-        if (valid()) {
+        if (valid() && !document.hidden) {
           if (currentRefresh()) {
             finishStep(null, error !== null);
             progress = { ...progress, endedAt: new Date().toISOString(), error: error?.message ?? null };
@@ -371,12 +384,21 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     refreshRef.current = refresh;
     const visibility = () => {
       clearTimeout(timer);
-      if (!document.hidden) void refresh();
+      if (document.hidden) {
+        controller.generation++;
+        controller.detail++;
+        cancelBoard();
+        update({ loading: false, loadingDetail: false, refreshProgress: null });
+      } else void refresh();
     };
     document.addEventListener('visibilitychange', visibility);
     void refresh('startup');
     return () => {
       stopped = true;
+      controller.generation++;
+      controller.detail++;
+      cancelBoard();
+      cancelBoardRef.current = () => undefined;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', visibility);
       refreshRef.current = () => Promise.resolve();
@@ -427,6 +449,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     controller.includeDeployments = false;
     controller.includeLocalSessions = false;
     controller.generation++;
+    cancelBoardRef.current();
     controller.detail++;
     controller.loadedPages = 1;
     setState((value) => ({
@@ -476,6 +499,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     controller.includeDeployments = enabled;
     // Invalidate an in-flight board response before changing the admitted source set.
     controller.generation++;
+    cancelBoardRef.current();
     setState((value) => ({ ...value, includeDeployments: enabled, board: null, loading: false, refreshProgress: null }));
     void refreshRef.current();
   }
@@ -487,6 +511,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         controller.includeLocalSessions === enabled) return;
     controller.includeLocalSessions = enabled;
     controller.generation++;
+    cancelBoardRef.current();
     setState((value) => ({ ...value, includeLocalSessions: enabled, board: null, loading: false, refreshProgress: null }));
     void refreshRef.current();
   }
@@ -497,6 +522,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         !current.repository?.connected || controller.repositoryKey !== repoKey(current.repository.repository)) return;
     controller.consentBusy = true;
     controller.generation++;
+    cancelBoardRef.current();
     controller.detail++;
     setState((value) => ({ ...value, board: null, loading: true, loadingDetail: false, refreshProgress: null }));
     try {

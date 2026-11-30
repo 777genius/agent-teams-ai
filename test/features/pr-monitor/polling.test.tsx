@@ -9,6 +9,7 @@ const fixture = vi.hoisted(() => ({
   api: {
     describe: vi.fn(),
     board: vi.fn(),
+    cancelBoardRead: vi.fn(async () => ({ ok: true, value: null })),
     list: vi.fn(),
     get: vi.fn(),
     connect: vi.fn(),
@@ -261,6 +262,29 @@ describe('project polling', () => {
     expect(latest.repository).toBeNull();
     expect(latest.snapshot).toBeNull();
     expect(latest.error?.kind).toBe('invalid_request');
+  });
+  it('cancels a pending native board operation on hidden or inactive view', async () => {
+    let finish!: (value: unknown) => void;
+    fixture.api.board.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await act(async () => root.render(<Probe />));
+    const request = fixture.api.board.mock.calls.at(-1)?.[0];
+    expect(request?.requestId).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(fixture.api.cancelBoardRead).toHaveBeenCalledWith({
+      contextId: 'local', projectId: 'TEST-A', requestId: request.requestId,
+    });
+    await act(async () => { finish({ ok: false, error: { kind: 'aborted', message: 'Cancelled.', retryAt: null } }); });
+    expect(latest.error).toBeNull();
+    expect(latest.loading).toBe(false);
+    await act(async () => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(fixture.api.board).toHaveBeenCalledTimes(2);
+    expect(fixture.api.board.mock.calls.at(-1)?.[0]?.requestId).not.toBe(request.requestId);
   });
   it('pauses hidden tabs and resumes without discarding the selected PR', async () => {
     await act(async () => root.render(<Probe />));
