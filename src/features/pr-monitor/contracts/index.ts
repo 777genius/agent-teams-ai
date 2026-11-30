@@ -1,6 +1,7 @@
 import type {
   PullRequestPage,
   PullRequestSnapshot,
+  RepositoryBoardSnapshot,
   ReaderError,
   RepositoryKey,
 } from '@pr-monitor/core';
@@ -41,9 +42,10 @@ export type MonitorRequest = ProjectRequest &
     | { readonly operation: 'describe' }
     | { readonly operation: 'list'; readonly page?: number }
     | { readonly operation: 'get'; readonly number: number }
+    | { readonly operation: 'board'; readonly windowStart: string }
   );
 export type MonitorResponse = MonitorResult<
-  RepositoryStatus | PullRequestPage | PullRequestSnapshot
+  RepositoryStatus | PullRequestPage | PullRequestSnapshot | RepositoryBoardSnapshot
 >;
 export interface DeviceLogin {
   readonly attemptId: string;
@@ -81,6 +83,9 @@ export interface PrMonitorApi {
   get(
     request: ProjectRequest & { readonly number: number }
   ): Promise<MonitorResult<PullRequestSnapshot>>;
+  board(
+    request: ProjectRequest & { readonly windowStart: string }
+  ): Promise<MonitorResult<RepositoryBoardSnapshot>>;
 }
 
 export function monitorFailure(
@@ -112,6 +117,12 @@ export function isMonitorRequest(value: unknown): value is MonitorRequest {
       (Number.isSafeInteger(request.page) &&
         Number(request.page) >= 1 &&
         Number(request.page) <= 1000)
+    );
+  if (request.operation === 'board')
+    return (
+      typeof request.windowStart === 'string' &&
+      request.windowStart.length <= 64 &&
+      Number.isFinite(Date.parse(request.windowStart))
     );
   return (
     request.operation === 'get' &&
