@@ -10,7 +10,7 @@ import { storedTeamCreationSchema } from '../../packages/legacy-agent-host/dist/
 import { effectId } from '../../packages/legacy-agent-host/dist/team/identity.js';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
-import { assertDesktopMembershipProjectBindings, createDesktopProjectLaunchRead, createDesktopProjectRunObserver, createDesktopSelectedProjectReadPort, desktopProjectSelectionExpression, desktopProjectTeamCardSelector, observeDesktopProjectExecution, readDesktopProjectExecutionState, selectDesktopProjectExecution } from './desktop-created-project-selection.ts';
+import { assertDesktopMembershipProjectBindings, createDesktopProjectLaunchRead, createDesktopProjectPublicationObserver, createDesktopProjectRunObserver, createDesktopSelectedProjectReadPort, desktopProjectSelectionExpression, desktopProjectTeamCardSelector, observeDesktopProjectExecution, readDesktopProjectExecutionState, selectDesktopProjectExecution } from './desktop-created-project-selection.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import type { OwnerState } from '../../packages/legacy-agent-host/dist/team/ownerState.js';
 
@@ -54,6 +54,55 @@ test('Desktop project publication may be pending without adopting a foreign or u
     { ...pendingDiscovery, unavailableOwners: [{ ownerResourceRef: f.expected.ownerResourceRef }] }));
   assert.deepEqual(observeDesktopProjectExecution(f.records, f.expected, f.logical.teamName, f.discovery),
     { logical: f.logical, execution: f.execution });
+});
+
+test('Desktop project observer distinguishes the exact pending registry receipt from held debt and requires publication', t => {
+  const f = fixture(t);
+  const original = f.records.find(value => value.record.teamId === f.execution.teamId)!;
+  const without = f.records.filter(value => value.record.teamId !== f.execution.teamId);
+  const pending = { ...original, phase: 'pending' as const, bootstrapPublished: false };
+  const pendingRecords = [...without, pending];
+  const pendingDiscovery = { ...f.discovery, bindings: f.discovery.bindings.filter(value => value.handle.handleId !== f.execution.binding.handleId) };
+  const observePublication = createDesktopProjectPublicationObserver();
+  const observe = (records: typeof f.records, discovery = pendingDiscovery) =>
+    observeDesktopProjectExecution(records, f.expected, f.logical.teamName, discovery, observePublication);
+  assert.equal(observe(without), undefined);
+  assert.equal(observe(pendingRecords), undefined);
+  // Discovery may observe the completed Host transaction before the preceding filesystem read does.
+  assert.equal(observe(pendingRecords, f.discovery), undefined);
+  assert.throws(() => selectDesktopProjectExecution(pendingRecords, f.expected, f.logical.teamName, f.discovery));
+  assert.equal(observe(f.records), undefined);
+  assert.deepEqual(observe(f.records, f.discovery), { logical: f.logical, execution: f.execution });
+  assert.throws(() => observe(pendingRecords), /published project cannot return to pending/);
+});
+
+test('Desktop project observer never accepts a different, lost or held original publication', t => {
+  const f = fixture(t);
+  const original = f.records.find(value => value.record.teamId === f.execution.teamId)!;
+  const without = f.records.filter(value => value.record.teamId !== f.execution.teamId);
+  const pending = { ...original, phase: 'pending' as const, bootstrapPublished: false };
+  const pendingRecords = [...without, pending];
+  const pendingDiscovery = { ...f.discovery, bindings: f.discovery.bindings.filter(value => value.handle.handleId !== f.execution.binding.handleId) };
+  const other = without.find(value => value.record.projectContext?.projectPath !== undefined)!;
+  for (const changed of [
+    without,
+    [...without, { ...pending, phase: 'held' as const }],
+    [...without, { ...pending, bootstrapPublished: true }],
+    [...without, { ...pending, fingerprint: '0'.repeat(64) }],
+    [...pendingRecords, pending],
+    f.records.map(value => value === other ? { ...other, phase: 'pending' as const, bootstrapPublished: false } : value),
+  ]) {
+    const observePublication = createDesktopProjectPublicationObserver();
+    assert.equal(observeDesktopProjectExecution(pendingRecords, f.expected, f.logical.teamName, pendingDiscovery, observePublication), undefined);
+    assert.throws(() => observeDesktopProjectExecution(changed, f.expected, f.logical.teamName, pendingDiscovery, observePublication));
+  }
+  const observePublication = createDesktopProjectPublicationObserver();
+  observePublication(pending);
+  assert.throws(() => observePublication({ ...original, commandId: 'TEST-replacement' }), /same original project publication/);
+  assert.throws(() => observePublication({ ...original, definition: { ...original.definition, binding: { ...original.definition.binding, teamId: 'TEST-foreign' } } }), /same original project publication/);
+  const foreign = structuredClone(f.discovery);
+  foreign.bindings.find(value => value.handle.handleId === f.execution.binding.handleId)!.ownerResourceRef = 'TEST-foreign';
+  assert.throws(() => observeDesktopProjectExecution(pendingRecords, f.expected, f.logical.teamName, foreign));
 });
 
 test('Desktop run observation permits one pending attempt and publication of the same captured run', () => {
