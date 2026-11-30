@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileDigest } from './desktop-backend-fixture.ts';
+import { readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import { assertOwnedCdpListener, command, processTable } from './desktop-backend-observations.ts';
 import { processFacts } from '../../packages/legacy-agent-host/tests/fixtures/native-input-capture.ts';
@@ -343,6 +345,37 @@ export async function readDesktopNativeStopSessions(
     }
   }
   return sessions;
+}
+
+/** Offline board modes may not have created the Runtime store at all. */
+export async function readDesktopOfflineRuntimeSessions(root: string): Promise<Record<string, unknown>[]> {
+  return readDesktopNativeStopSessions(root).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' && error.path === join(root, 'hoststore/runtime-sessions'))
+      return [];
+    throw error;
+  });
+}
+
+/** Require the entire store to contain only the exact, already-validated unopened Cross-Team rows. */
+export function orderDesktopTaskBoardRuntimeCensus(
+  sessions: Record<string, unknown>[],
+  unopened: Awaited<ReturnType<typeof readDesktopTaskBoardFixture>>['unopenedRuntime']
+): Record<string, unknown>[] {
+  const expected = unopened.filter((row) => row.record !== null);
+  assert.equal(sessions.length, expected.length, 'no additional Runtime records on the offline board');
+  return expected.map(({ binding }) => {
+    const matches = sessions.filter((session) => isDeepStrictEqual(session.binding, binding));
+    assert.equal(matches.length, 1, 'exact original unopened Cross-Team binding');
+    return matches[0]!;
+  });
+}
+
+export async function readDesktopTaskBoardRuntimeCensus(root: string, evidence: Record<string, unknown>) {
+  const fixture = await readDesktopTaskBoardFixture(root, evidence);
+  const sessions = orderDesktopTaskBoardRuntimeCensus(
+    await readDesktopOfflineRuntimeSessions(root), fixture.unopenedRuntime
+  );
+  return { ...fixture, sessions };
 }
 
 /** Read-only observations; original Host custody remains the only process owner. */

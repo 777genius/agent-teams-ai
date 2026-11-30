@@ -23,6 +23,7 @@ import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailu
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
 import { readNativeProviderArtifact } from '../../packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
 import { readDesktopFiniteMembershipPeers } from './desktop-live-membership-controlled.ts';
+import { orderDesktopTaskBoardRuntimeCensus, readDesktopOfflineRuntimeSessions } from './desktop-native-stop-fixture.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -5550,4 +5551,39 @@ test('module request activity malformed and unobserved events cannot create nega
   assert.equal(f.evidence.activity.orphanTerminalEvents, 2);
   assert.equal(JSON.stringify(f.evidence).includes('PRIVATE'), false);
   assert.equal(JSON.stringify(f.evidence).includes('TEST-private-id'), false);
+});
+
+
+test('offline board Runtime census accepts absent records and only exact unopened Cross-Team bindings', () => {
+  const binding = (index: number) => ({ backendId: 'TEST-owner', teamId: 'TEST-cross-' + index,
+    runId: 'TEST-cross-run-' + index, memberId: 'lead', generation: '1' });
+  const first = binding(0), second = binding(1);
+  const record = { phase: 'unopened', sealed: false, config: null, openFingerprint: null,
+    custody: 'released', nativeReady: false, admitted: 0, cancelled: 0 } as const;
+  const a = { binding: first, record: null }, b = { binding: second, record: null };
+  assert.deepEqual(orderDesktopTaskBoardRuntimeCensus([], []), []);
+  assert.deepEqual(orderDesktopTaskBoardRuntimeCensus([], [a, b]), []);
+  const one = { binding: first }, two = { binding: second };
+  const expected = [{ ...a, record }, { ...b, record }];
+  assert.deepEqual(orderDesktopTaskBoardRuntimeCensus([two, one], expected), [one, two]);
+  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([one], [a, b]), /no additional Runtime records/);
+  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([], expected), /no additional Runtime records/);
+  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([one, one], expected), /exact original unopened/);
+  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([one, { binding: binding(2) }], expected), /exact original unopened/);
+  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([one, { binding: { ...second, generation: '2' } }], expected), /exact original unopened/);
+});
+
+test('offline Runtime census treats only the absent store root as empty and retains real records', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'TEST-board-runtime-census-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.deepEqual(await readDesktopOfflineRuntimeSessions(root), []);
+  const directory = join(root, 'hoststore/runtime-sessions');
+  const namespace = join(directory, 'a'.repeat(64));
+  await mkdir(namespace, { recursive: true });
+  assert.deepEqual(await readDesktopOfflineRuntimeSessions(root), []);
+  const session = { binding: { teamId: 'TEST-cross-0' }, phase: 'unopened' };
+  await writeFile(join(namespace, 'b'.repeat(64) + '.json'), JSON.stringify(session));
+  assert.deepEqual(await readDesktopOfflineRuntimeSessions(root), [session]);
+  await writeFile(join(namespace, 'unexpected'), 'TEST');
+  await assert.rejects(readDesktopOfflineRuntimeSessions(root), /Unexpected Runtime namespace entries/);
 });

@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 import { digest, fileDigest } from './desktop-backend-fixture.ts';
+import { readDesktopTaskBoardRuntimeCensus } from './desktop-native-stop-fixture.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 import type { runDesktopTaskBoardUiSmoke } from './desktop-task-board-ui-smoke.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
@@ -23,8 +24,8 @@ export async function runDesktopTaskTrashRestoreUiSmoke(
 ): Promise<void> {
   assert.equal(await realpath(options.root), options.root);
   assert.match(basename(options.root), /^TEST-desktop-backend-/);
-  const profile = await json(join(options.root, 'host-profile.json'));
-  assert.equal(profile.runtime, undefined, 'Task Trash remains on the original offline Host');
+  const runtimeBefore = await readDesktopTaskBoardRuntimeCensus(options.root, options.evidence);
+  const { profile } = runtimeBefore;
   assert.equal(record(options.evidence.taskBoardUiProof).status, 'PASS');
   if (options.evidence.f08ReadTimingProof)
     assert.equal(record(options.evidence.f08ReadTimingProof).status, 'PASS');
@@ -356,5 +357,8 @@ export async function runDesktopTaskTrashRestoreUiSmoke(
   proof.beforeSha256 = digest(beforeBytes);
   proof.restoredSha256 = await fileDigest(taskPath);
   proof.peerTeamsUnchanged = peerNames;
+  const runtimeAfter = await readDesktopTaskBoardRuntimeCensus(options.root, options.evidence);
+  assert.deepEqual(runtimeAfter.unopenedRuntime, runtimeBefore.unopenedRuntime, 'original Cross-Team Runtime authority unchanged');
+  assert.deepEqual(runtimeAfter.sessions, runtimeBefore.sessions, 'Task Trash never allocates or changes Runtime records');
   proof.status = 'PASS';
 }
