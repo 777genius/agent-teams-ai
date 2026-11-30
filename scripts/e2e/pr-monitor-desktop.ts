@@ -545,13 +545,15 @@ async function run() {
   await setPhase('limited');
   await click(button('Refresh'));
   await until(async () => /Retry after/.test(await text()), 'rate limit deadline');
+  assert.equal(await evaluate("Boolean(document.querySelector('[aria-label=\"Timeline for pull request #3\"]'))"), false, 'Unverified cached PR detail remains visible');
+  assert.equal(await evaluate("Boolean(document.querySelector('.inflight-board'))"), false, 'Unverified cached board remains visible');
   const before = (await audit()).length;
   await click(button('Refresh'));
   await pause(500);
   assert.equal((await audit()).length, before, 'Manual refresh bypassed Retry-After');
   await client().screenshot(path.join(output, '04-rate-limit.png'));
   receipt.checks.push(
-    '429 Retry-After blocks manual and scheduled retry; cached timeline is visibly stale'
+    '429 Retry-After blocks manual and scheduled retry; unverified private observations are withheld'
   );
   await click(button(deviceFlow ? 'Sign out' : 'Disconnect'));
   await client().waitFor(button('Connect GitHub'), 'revoked consent');

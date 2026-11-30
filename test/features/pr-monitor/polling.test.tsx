@@ -228,6 +228,40 @@ describe('project polling', () => {
     expect(latest.includeDeployments).toBe(false);
     expect(latest.board).toBeNull();
   });
+  it('withholds prior observations on an unverified transient read and restores them only after success', async () => {
+    await act(async () => root.render(<Probe />));
+    await act(async () => latest.select(summary(1)));
+    expect(latest.items).toHaveLength(2);
+    expect(latest.snapshot?.pullRequest.number).toBe(1);
+    fixture.api.list.mockRejectedValueOnce(new Error('Account probe unavailable'));
+    await act(async () => latest.refresh());
+    expect(latest.repository?.connected).toBe(true);
+    expect(latest.items).toEqual([]);
+    expect(latest.board).toBeNull();
+    expect(latest.snapshot).toBeNull();
+    expect(latest.error?.kind).toBe('offline');
+    await act(async () => latest.refresh());
+    expect(latest.items).toHaveLength(2);
+    expect(latest.snapshot?.pullRequest.number).toBe(1);
+  });
+  it('rejects a foreign repository returned by the legacy list', async () => {
+    fixture.api.list.mockResolvedValueOnce({
+      ok: true, value: { items: [{ ...summary(1), repository: { ...repo, repo: 'other' } }], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' },
+    });
+    await act(async () => root.render(<Probe />));
+    expect(latest.repository).toBeNull();
+    expect(latest.items).toEqual([]);
+    expect(latest.error?.kind).toBe('invalid_request');
+  });
+  it('rejects a different PR number on a selected detail refresh', async () => {
+    await act(async () => root.render(<Probe />));
+    await act(async () => latest.select(summary(1)));
+    fixture.api.get.mockResolvedValueOnce({ ok: true, value: snapshot(2) });
+    await act(async () => latest.refresh());
+    expect(latest.repository).toBeNull();
+    expect(latest.snapshot).toBeNull();
+    expect(latest.error?.kind).toBe('invalid_request');
+  });
   it('pauses hidden tabs and resumes without discarding the selected PR', async () => {
     await act(async () => root.render(<Probe />));
     await act(async () => latest.select(summary(1)));
