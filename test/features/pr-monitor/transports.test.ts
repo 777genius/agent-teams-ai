@@ -92,7 +92,7 @@ describe('private repository transport boundary', () => {
     }
   });
   it('lets HTTP clients fall back to legacy list without issuing a native board request', async () => {
-    const post = vi.fn(async <T,>(_url: string, _body: unknown): Promise<T> => {
+    const post = vi.fn(async (_url: string, _body: unknown): Promise<never> => {
       throw new Error('Unexpected HTTP request');
     });
     const api = createPrMonitorHttpClient(post);
