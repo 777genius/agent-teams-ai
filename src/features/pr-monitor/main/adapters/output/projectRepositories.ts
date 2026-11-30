@@ -4,6 +4,7 @@ import { parseGitHubRemote } from '@pr-monitor/github';
 import { monitorFailure } from '../../../contracts';
 
 import { observeRegisteredWorktree } from './worktreeObservation';
+import { observeRegisteredSessions } from './sessionActivity';
 
 import type { ProjectRepositorySource } from '../../../core/application/projectMonitor';
 import type { RepositoryGroup } from '@main/types';
@@ -12,7 +13,10 @@ export interface ProjectContext {
   readonly id: string;
   readonly type: 'local' | 'ssh';
   getDetailReadSource(): object;
-  readonly projectScanner: { scanWithWorktreeGrouping(): Promise<RepositoryGroup[]> };
+  readonly projectScanner: {
+    scanWithWorktreeGrouping(): Promise<RepositoryGroup[]>;
+    resolveSessionPath?(projectId: string, sessionId: string): Promise<string | null>;
+  };
 }
 
 export function projectRepositories(getContext: () => ProjectContext): ProjectRepositorySource {
@@ -29,6 +33,20 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
       if (worktrees.length !== 1) return null;
       const observation = await observeRegisteredWorktree(worktrees[0]!, repository, signal, defaultBranch, expectedBases);
       return current() ? observation : null;
+    },
+    async observeSessions(request, local, signal) {
+      const context = getContext();
+      const scope = context.getDetailReadSource();
+      const current = () => !signal.aborted && getContext().getDetailReadSource() === scope;
+      const resolve = context.projectScanner.resolveSessionPath?.bind(context.projectScanner);
+      if (!resolve || request.contextId !== context.id || context.type !== 'local' ||
+          request.projectId !== local.worktreeId || !current()) return [];
+      const groups = await context.projectScanner.scanWithWorktreeGrouping();
+      if (!current()) return [];
+      const matches = groups.flatMap((group) => group.worktrees).filter((item) => item.id === request.projectId);
+      if (matches.length !== 1) return [];
+      const result = await observeRegisteredSessions({ worktree: matches[0]!, branch: local.branch, resolveSessionPath: resolve, signal });
+      return current() ? result : [];
     },
     async resolve(request) {
       const context = getContext();

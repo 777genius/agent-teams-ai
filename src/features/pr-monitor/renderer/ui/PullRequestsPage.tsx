@@ -27,6 +27,8 @@ interface PullRequestsPageProps {
   native: boolean;
   includeDeployments?: boolean;
   onIncludeDeploymentsChange?(enabled: boolean): void;
+  includeLocalSessions?: boolean;
+  onIncludeLocalSessionsChange?(enabled: boolean): void;
   login: DeviceLogin | null;
   loginError: MonitorError | null;
   loginBusy: boolean;
@@ -91,6 +93,13 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
             onChange={(event) => props.onIncludeDeploymentsChange?.(event.target.checked)}
           />
           Read GitHub deployment reports for this project (this session only)
+        </label>
+      )}
+      {props.native && props.repository?.connected && props.onIncludeLocalSessionsChange && (
+        <label className="flex items-center gap-2 text-sm text-text-secondary">
+          <input type="checkbox" checked={props.includeLocalSessions === true}
+            onChange={(event) => props.onIncludeLocalSessionsChange?.(event.target.checked)} />
+          Show local session activity for this project (this session only; no message text)
         </label>
       )}
       {props.includeDeployments && props.board?.issues.some((issue) => issue.section === 'deployments' && issue.code === 'source_permission_missing') && (

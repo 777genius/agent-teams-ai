@@ -27,6 +27,7 @@ interface ViewState {
   loading: boolean;
   loadingDetail: boolean;
   includeDeployments: boolean;
+  includeLocalSessions: boolean;
   refreshProgress: InflightRefreshState | null;
 }
 const initial = (scope: string): ViewState => ({
@@ -40,6 +41,7 @@ const initial = (scope: string): ViewState => ({
   loading: false,
   loadingDetail: false,
   includeDeployments: false,
+  includeLocalSessions: false,
   refreshProgress: null,
 });
 const safeError: MonitorError = {
@@ -87,6 +89,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     loadedPages: 1,
     repositoryKey: null as string | null,
     includeDeployments: false,
+  includeLocalSessions: false,
     consentBusy: false,
     selected: undefined as number | undefined,
     error: null as MonitorError | null,
@@ -104,6 +107,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       controller.loadedPages = 1;
       controller.repositoryKey = null;
       controller.includeDeployments = false;
+      controller.includeLocalSessions = false;
       controller.selected = undefined;
       controller.error = { ...error, retryAt: null };
       setSelectedNumber(undefined);
@@ -131,6 +135,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
             loadedPages: 1,
             repositoryKey: null as string | null,
             includeDeployments: false,
+  includeLocalSessions: false,
             consentBusy: false,
             selected: undefined as number | undefined,
             error: null as MonitorError | null,
@@ -210,11 +215,12 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
           if (!invalidateAuthority(error) && (error.kind === 'invalid_request' || error.kind === 'unsupported')) {
             controller.repositoryKey = null;
             controller.includeDeployments = false;
+      controller.includeLocalSessions = false;
             controller.selected = undefined;
             controller.detail++;
             ownedDetail = controller.detail;
             setSelectedNumber(undefined);
-            patch({ repository: null, items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false, includeDeployments: false });
+            patch({ repository: null, items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false, includeDeployments: false, includeLocalSessions: false });
           }
           return;
         }
@@ -224,12 +230,13 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         controller.repositoryKey = nextRepositoryKey;
         if (repositoryChanged || !description.value.connected) {
           controller.includeDeployments = false;
+      controller.includeLocalSessions = false;
           controller.selected = undefined;
           controller.loadedPages = 1;
           controller.detail++;
           ownedDetail = controller.detail;
           setSelectedNumber(undefined);
-          patch({ items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false, includeDeployments: false });
+          patch({ items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false, includeDeployments: false, includeLocalSessions: false });
         }
         patch({ repository: description.value });
         finishStep(description.value.connected ? 'Connected' : 'Connection required');
@@ -241,6 +248,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
               projectId,
               windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(),
               ...(controller.includeDeployments ? { includeDeployments: true } : {}),
+              ...(controller.includeLocalSessions ? { includeLocalSessions: true } : {}),
             })
           : { ok: false as const, error: { kind: 'unsupported' as const, message: 'Repository board reads are unavailable.', retryAt: null } };
         if (!currentRefresh()) return;
@@ -389,6 +397,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     if (controller.scope !== scope || controller.consentBusy) return;
     controller.consentBusy = true;
     controller.includeDeployments = false;
+      controller.includeLocalSessions = false;
     controller.generation++;
     controller.detail++;
     controller.loadedPages = 1;
@@ -397,6 +406,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       loading: true,
       loadingDetail: false,
       includeDeployments: false,
+  includeLocalSessions: false,
       refreshProgress: null,
       board: null,
       items: [],
@@ -439,6 +449,17 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     // Invalidate an in-flight board response before changing the admitted source set.
     controller.generation++;
     setState((value) => ({ ...value, includeDeployments: enabled, board: null, loading: false, refreshProgress: null }));
+    void refreshRef.current();
+  }
+
+  function setIncludeLocalSessions(enabled: boolean) {
+    const controller = control.current;
+    if (!active || !currentEpoch() || controller.scope !== scope || controller.consentBusy ||
+        !current.repository?.connected || controller.repositoryKey !== repoKey(current.repository.repository) ||
+        controller.includeLocalSessions === enabled) return;
+    controller.includeLocalSessions = enabled;
+    controller.generation++;
+    setState((value) => ({ ...value, includeLocalSessions: enabled, board: null, loading: false, refreshProgress: null }));
     void refreshRef.current();
   }
 
@@ -487,6 +508,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     selectedNumber: state.scope === scope ? selectedNumber : undefined,
     select,
     setIncludeDeployments,
+    setIncludeLocalSessions,
     loadMore,
     connect: () => consent(true),
     disconnect: () => consent(false),

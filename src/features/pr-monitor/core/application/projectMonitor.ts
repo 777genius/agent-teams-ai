@@ -8,6 +8,7 @@ import type {
   RepositoryKey,
   RepositoryBoardSnapshot,
   RepositoryBoardWorktreeObservation,
+  RepositoryBoardSessionActivity,
 } from '@pr-monitor/core';
 
 export interface ProjectRepositorySource {
@@ -15,6 +16,7 @@ export interface ProjectRepositorySource {
     request: ProjectRequest
   ): Promise<MonitorResult<{ repository: RepositoryKey; scope: object }>>;
   currentScope(): object;
+  observeSessions?(request: ProjectRequest, local: RepositoryBoardWorktreeObservation, signal: AbortSignal): Promise<readonly RepositoryBoardSessionActivity[]>;
   observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal, defaultBranch?: string | null, expectedBases?: readonly { branch: string; sha: string }[]): Promise<RepositoryBoardWorktreeObservation | null>;
 }
 export interface MonitorAccount {
@@ -225,7 +227,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         reader.get({ pullRequest: { repository: repo, number: request.number }, signal: combined })
       ),
     board: (
-      request: ProjectRequest & { windowStart: string; includeDeployments?: boolean },
+      request: ProjectRequest & { windowStart: string; includeDeployments?: boolean; includeLocalSessions?: boolean },
       signal?: AbortSignal
     ): Promise<MonitorResult<RepositoryBoardSnapshot>> =>
       read(request, signal, async (reader, repo, combined) => {
@@ -246,7 +248,14 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         const localWorktree = await deps.projects.observeWorktree(
           request, repo, combined, result.value.defaultBranch, expectedBases
         ).catch(() => null);
-        return localWorktree ? { ok: true, value: { ...result.value, localWorktree } } : result;
+        if (!localWorktree) return result;
+        let localSessions: readonly RepositoryBoardSessionActivity[] | undefined;
+        if (request.includeLocalSessions === true && deps.projects.observeSessions && localWorktree.upstream &&
+            result.value.pullRequests.filter((pr) => pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
+              pr.headBranch === localWorktree.branch && localWorktree.upstream!.sha.toLowerCase() === pr.headSha.toLowerCase()).length === 1) {
+          localSessions = await deps.projects.observeSessions(request, localWorktree, combined).catch(() => []);
+        }
+        return { ok: true, value: { ...result.value, localWorktree, ...(localSessions ? { localSessions } : {}) } };
       }),
     reset,
     dispose: reset,

@@ -203,6 +203,16 @@ describe('project polling', () => {
     await act(async () => latest.select(summary(1)));
     expect(fixture.api.get).toHaveBeenCalledTimes(calls);
   });
+  it('reads local session history only with explicit project opt-in', async () => {
+    await act(async () => root.render(<Probe />));
+    expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeLocalSessions');
+    await act(async () => { latest.setIncludeLocalSessions(true); });
+    expect(latest.includeLocalSessions).toBe(true);
+    expect(fixture.api.board.mock.calls.at(-1)?.[0]).toMatchObject({ includeLocalSessions: true });
+    await act(async () => { latest.setIncludeLocalSessions(false); });
+    expect(latest.includeLocalSessions).toBe(false);
+    expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeLocalSessions');
+  });
   it('requires explicit deployment opt-in and clears it on repository change', async () => {
     await act(async () => root.render(<Probe />));
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeDeployments');

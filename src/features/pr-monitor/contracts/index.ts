@@ -42,7 +42,7 @@ export type MonitorRequest = ProjectRequest &
     | { readonly operation: 'describe' }
     | { readonly operation: 'list'; readonly page?: number }
     | { readonly operation: 'get'; readonly number: number }
-    | { readonly operation: 'board'; readonly windowStart: string; readonly includeDeployments?: boolean }
+    | { readonly operation: 'board'; readonly windowStart: string; readonly includeDeployments?: boolean; readonly includeLocalSessions?: boolean }
   );
 export type MonitorResponse = MonitorResult<
   RepositoryStatus | PullRequestPage | PullRequestSnapshot | RepositoryBoardSnapshot
@@ -84,7 +84,7 @@ export interface PrMonitorApi {
     request: ProjectRequest & { readonly number: number }
   ): Promise<MonitorResult<PullRequestSnapshot>>;
   board(
-    request: ProjectRequest & { readonly windowStart: string; readonly includeDeployments?: boolean }
+    request: ProjectRequest & { readonly windowStart: string; readonly includeDeployments?: boolean; readonly includeLocalSessions?: boolean }
   ): Promise<MonitorResult<RepositoryBoardSnapshot>>;
 }
 
@@ -123,7 +123,8 @@ export function isMonitorRequest(value: unknown): value is MonitorRequest {
       typeof request.windowStart === 'string' &&
       request.windowStart.length <= 64 &&
       Number.isFinite(Date.parse(request.windowStart)) &&
-      (request.includeDeployments === undefined || typeof request.includeDeployments === 'boolean')
+      (request.includeDeployments === undefined || typeof request.includeDeployments === 'boolean') &&
+      (request.includeLocalSessions === undefined || typeof request.includeLocalSessions === 'boolean')
     );
   return (
     request.operation === 'get' &&
