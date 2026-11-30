@@ -56,6 +56,14 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       repository.owner.toLowerCase(),
       repository.repo.toLowerCase(),
     ]);
+  const retireProject = (request: ProjectRequest, keep?: string) => {
+    for (const [existingKey, lease] of grants) {
+      if (lease.projectKey === projectKey(request) && existingKey !== keep) {
+        lease.abort.abort();
+        grants.delete(existingKey);
+      }
+    }
+  };
   const changed = () =>
     monitorFailure('invalid_request', 'The project context changed. Open Pull Requests again.');
 
@@ -73,15 +81,9 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     const result = await deps.projects.resolve(request);
     if (deps.projects.currentScope() !== scope || (result.ok && result.value.scope !== scope))
       return changed();
-    if (result.ok) {
-      const resolvedKey = key(request, result.value.repository);
-      for (const [existingKey, lease] of grants) {
-        if (lease.projectKey === projectKey(request) && existingKey !== resolvedKey) {
-          lease.abort.abort();
-          grants.delete(existingKey);
-        }
-      }
-    }
+    if (result.ok) retireProject(request, key(request, result.value.repository));
+    else if (result.error.kind === 'unsupported' || result.error.kind === 'invalid_request')
+      retireProject(request);
     return result;
   }
 
@@ -115,6 +117,8 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     const connection = new AbortController();
     pendingConnections.get(intentKey)?.abort();
     pendingConnections.set(intentKey, connection);
+    // Revocation must not depend on a working filesystem or a still-resolvable origin.
+    if (!enabled) retireProject(request);
     const connectSignal = AbortSignal.any([connection.signal, AbortSignal.timeout(30_000)]);
     const current = () =>
       deps.projects.currentScope() === scope &&
@@ -174,10 +178,18 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         'Choose Connect GitHub to read pull requests for this repository.'
       );
     const combined = signal ? AbortSignal.any([signal, lease.abort.signal]) : lease.abort.signal;
-    const current = () =>
-      !combined.aborted && deps.projects.currentScope() === scope && grants.get(repoKey) === lease;
-    const initialAccount = await lease.account.isCurrent(combined);
-    if (!current()) return changed();
+    const scopeCurrent = () =>
+      deps.projects.currentScope() === scope && grants.get(repoKey) === lease;
+    const current = () => scopeCurrent() && !combined.aborted;
+    const cancelled = () => scopeCurrent()
+      ? monitorFailure('aborted', 'The pull request read was cancelled or exceeded its time budget.')
+      : changed();
+    if (!current()) return cancelled();
+    const initialAccount = await lease.account.isCurrent(combined).catch((error: unknown) => {
+      if (combined.aborted) return false;
+      throw error;
+    });
+    if (!current()) return cancelled();
     if (!initialAccount) {
       lease.abort.abort();
       grants.delete(repoKey);
@@ -188,11 +200,20 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     }
     lease.reader ??= Promise.resolve(lease.account.createReader(repo));
     const reader = await lease.reader;
-    if (!current()) return changed();
-    const response = await operation(reader, repo, combined);
-    if (!current()) return changed();
-    const finalAccount = accessLost(response) ? false : await lease.account.isCurrent(combined);
-    if (!current()) return changed();
+    if (!current()) return cancelled();
+    let response: MonitorResult<T>;
+    try {
+      response = await operation(reader, repo, combined);
+    } catch (error) {
+      if (!current()) return cancelled();
+      throw error;
+    }
+    if (!current()) return cancelled();
+    const finalAccount = accessLost(response) ? false : await lease.account.isCurrent(combined).catch((error: unknown) => {
+      if (combined.aborted) return false;
+      throw error;
+    });
+    if (!current()) return cancelled();
     if (!finalAccount) {
       lease.abort.abort();
       grants.delete(repoKey);
@@ -203,8 +224,8 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     }
     // Repository identity may change while a provider request is in flight.
     const verified = await repository(request);
-    if (!current() || !verified.ok || key(request, verified.value.repository) !== repoKey)
-      return changed();
+    if (!current()) return cancelled();
+    if (!verified.ok || key(request, verified.value.repository) !== repoKey) return changed();
     return response;
   }
 

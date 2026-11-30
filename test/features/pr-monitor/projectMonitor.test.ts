@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { isMonitorRequest } from '../../../src/features/pr-monitor/contracts';
 import { createProjectMonitor } from '../../../src/features/pr-monitor/core/application/projectMonitor';
 
-import type { ProjectMonitorDependencies } from '../../../src/features/pr-monitor/core/application/projectMonitor';
+import type { ProjectMonitorDependencies, ProjectRepositorySource } from '../../../src/features/pr-monitor/core/application/projectMonitor';
 import type {
   PullRequestPage,
   PullRequestReader,
@@ -22,7 +22,7 @@ function fixture() {
   const get = vi.fn<PullRequestReader['get']>();
   const projects = {
     currentScope: () => scope,
-    resolve: vi.fn(async () => ({ ok: true as const, value: { repository, scope } })),
+    resolve: vi.fn<ProjectRepositorySource['resolve']>(async () => ({ ok: true, value: { repository, scope } })),
   };
   const hasNativeAccount = vi.fn(() => true);
   const createReader = vi.fn(() => ({ list, get }));
@@ -70,6 +70,33 @@ describe('project account boundary', () => {
     await f.feature.disconnect(request);
     expect((await f.feature.list(request)).ok).toBe(false);
     expect(f.list).toHaveBeenCalledTimes(1);
+  });
+  it('keeps the existing grant after a caller deadline and rejects the late response', async () => {
+    const f = fixture();
+    await f.feature.connect(request);
+    const controller = new AbortController();
+    let finish!: (value: ReaderResult<PullRequestPage>) => void;
+    f.list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = f.feature.list(request, controller.signal);
+    await vi.waitFor(() => expect(f.list).toHaveBeenCalledOnce());
+    controller.abort(new DOMException('Deadline', 'TimeoutError'));
+    finish({ ok: true, value: page });
+    expect(await pending).toMatchObject({ ok: false, error: { kind: 'aborted' } });
+    expect(await f.feature.describe(request)).toMatchObject({ value: { connected: true } });
+    expect(await f.feature.list(request)).toEqual({ ok: true, value: page });
+    expect(f.createReader).toHaveBeenCalledTimes(1);
+  });
+  it('revokes an old grant even if the repository can no longer be resolved at disconnect', async () => {
+    const f = fixture();
+    await f.feature.connect(request);
+    await f.feature.list(request);
+    const signal = f.list.mock.calls[0]![0].signal!;
+    f.projects.resolve.mockResolvedValue({ ok: false, error: { kind: 'unsupported', message: 'Missing origin.', retryAt: null } });
+    await f.feature.disconnect(request);
+    expect(signal.aborted).toBe(true);
+    f.projects.resolve.mockResolvedValue({ ok: true, value: { repository, scope: f.projects.currentScope() } });
+    expect(await f.feature.describe(request)).toMatchObject({ value: { connected: false } });
+    expect(await f.feature.list(request)).toMatchObject({ error: { kind: 'consent_required' } });
   });
   it('does not transfer grants to another context object', async () => {
     const f = fixture();
