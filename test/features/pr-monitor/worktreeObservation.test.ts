@@ -1,0 +1,77 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { observeRegisteredWorktree } from '../../../src/features/pr-monitor/main/adapters/output/worktreeObservation';
+
+const repository = { provider: 'github' as const, owner: 'example', repo: 'project' };
+let cwd: string;
+let upstream: string;
+const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trimEnd();
+const observe = (signal = new AbortController().signal, root = cwd) =>
+  observeRegisteredWorktree({ id: 'TEST-project', path: root }, repository, signal);
+
+beforeEach(async () => {
+  cwd = await mkdtemp(path.join(tmpdir(), 'pr-monitor-worktree-'));
+  git('init', '-b', 'topic');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  await writeFile(path.join(cwd, 'tracked.txt'), 'initial');
+  git('add', 'tracked.txt');
+  git('commit', '-m', 'initial');
+  upstream = git('rev-parse', 'HEAD');
+  git('remote', 'add', 'origin', 'https://github.com/example/project.git');
+  git('update-ref', 'refs/remotes/origin/topic', upstream);
+  git('branch', '--set-upstream-to=origin/topic');
+});
+afterEach(async () => { await rm(cwd, { recursive: true, force: true }); });
+
+describe('native read-only worktree evidence', () => {
+  it('counts tracked/untracked files and verified ahead commits without writing index or refs', async () => {
+    await writeFile(path.join(cwd, 'second.txt'), 'second');
+    git('add', 'second.txt');
+    git('commit', '-m', 'ahead');
+    await writeFile(path.join(cwd, 'tracked.txt'), 'modified');
+    await writeFile(path.join(cwd, 'new file.txt'), 'untracked');
+    const before = await readFile(path.join(cwd, '.git', 'index'));
+    const refs = git('show-ref');
+    const head = git('rev-parse', 'HEAD');
+    const result = await observe();
+    expect(result).toMatchObject({
+      worktreeId: 'TEST-project', branch: 'topic', headSha: head, uncommitted: 2,
+      upstream: { ref: 'origin/topic', sha: upstream, ahead: 1 },
+    });
+    expect(JSON.stringify(result)).not.toContain('tracked.txt');
+    expect(await readFile(path.join(cwd, '.git', 'index'))).toEqual(before);
+    expect(git('show-ref')).toBe(refs);
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(await readFile(path.join(cwd, 'tracked.txt'), 'utf8')).toBe('modified');
+  });
+  it('counts a staged rename once even with an untracked file', async () => {
+    git('mv', 'tracked.txt', 'renamed.txt');
+    await writeFile(path.join(cwd, 'new.txt'), 'untracked');
+    expect(await observe()).toMatchObject({ uncommitted: 2 });
+  });
+  it('reports absent upstream as unknown, not zero commits', async () => {
+    git('branch', '--unset-upstream');
+    expect(await observe()).toMatchObject({ upstream: null, uncommitted: 0 });
+  });
+  it('rejects changed origin, nested paths, detached head, and aborted requests', async () => {
+    await mkdir(path.join(cwd, 'nested'));
+    expect(await observe(undefined, path.join(cwd, 'nested'))).toBeNull();
+    expect(await observe(AbortSignal.abort())).toBeNull();
+    git('remote', 'set-url', 'origin', 'https://github.com/other/project.git');
+    expect(await observe()).toBeNull();
+    git('remote', 'set-url', 'origin', 'https://github.com/example/project.git');
+    git('checkout', '--detach');
+    expect(await observe()).toBeNull();
+  });
+  it('declines a worktree whose local configuration could execute a clean filter', async () => {
+    git('config', 'filter.test.clean', 'test-filter-not-executed');
+    expect(await observe()).toBeNull();
+  });
+});

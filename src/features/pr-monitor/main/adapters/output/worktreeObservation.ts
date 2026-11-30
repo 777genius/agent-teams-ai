@@ -86,10 +86,14 @@ export async function observeRegisteredWorktree(
     const validateRepository = async () => {
       const top = await realpath((await git(['rev-parse', '--show-toplevel'])).trimEnd());
       if (path.relative(cwd, top) !== '') return false;
-      const remote = parseGitHubRemote((await git(['config', '--local', '--no-includes', '--get', 'remote.origin.url'])).trim());
+      const remote = parseGitHubRemote((await git(['config', '--get-all', 'remote.origin.url'])).trim());
       return remote !== null && sameRepository(remote, repository);
     };
     if (!(await validateRepository())) return null;
+    // Status can invoke a configured clean/process filter. A read-only monitor must
+    // not execute it or silently report a modified interpretation of those files.
+    const configNames = (await git(['config', '--null', '--name-only', '--list'])).split('\0');
+    if (configNames.some((name) => /^filter\..*\.(?:clean|process)$/i.test(name))) return null;
     const observation = parseStatus(await git([
       'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--ignore-submodules=all',
     ]));
@@ -99,12 +103,14 @@ export async function observeRegisteredWorktree(
       try {
         const ref = (await git(['rev-parse', '--symbolic-full-name', '@{upstream}'])).trim();
         const sha = (await git(['rev-parse', '--verify', '@{upstream}'])).trim();
+        if (!validSha(sha) || ref !== `refs/remotes/origin/${observation.branch}`) return null;
         const shallow = (await git(['rev-parse', '--is-shallow-repository'])).trim();
         // Recompute the count against the exact immutable object, not the mutable status header.
         const ahead = Number((await git(['rev-list', '--count', `${sha}..${observation.headSha}`])).trim());
         if (ref === `refs/remotes/origin/${observation.branch}` && validSha(sha) &&
             shallow === 'false' && Number.isSafeInteger(ahead) && ahead >= 0) {
-          upstream = { ref: observation.upstream, sha, ahead };
+          const after = (await git(['rev-parse', '--verify', '@{upstream}'])).trim();
+          if (after === sha) upstream = { ref: observation.upstream, sha, ahead };
         }
       } catch {
         // Missing/ambiguous tracking is not evidence that nothing has been pushed.
