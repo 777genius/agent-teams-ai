@@ -3,6 +3,8 @@ import { parseGitHubRemote } from '@pr-monitor/github';
 
 import { monitorFailure } from '../../../contracts';
 
+import { observeRegisteredWorktree } from './worktreeObservation';
+
 import type { ProjectRepositorySource } from '../../../core/application/projectMonitor';
 import type { RepositoryGroup } from '@main/types';
 
@@ -16,6 +18,18 @@ export interface ProjectContext {
 export function projectRepositories(getContext: () => ProjectContext): ProjectRepositorySource {
   return {
     currentScope: () => getContext().getDetailReadSource(),
+    async observeWorktree(request, repository, signal) {
+      const context = getContext();
+      const scope = context.getDetailReadSource();
+      const current = () => !signal.aborted && getContext().getDetailReadSource() === scope;
+      if (request.contextId !== context.id || context.type !== 'local' || !current()) return null;
+      const groups = await context.projectScanner.scanWithWorktreeGrouping();
+      if (!current()) return null;
+      const worktrees = groups.flatMap((group) => group.worktrees).filter((item) => item.id === request.projectId);
+      if (worktrees.length !== 1) return null;
+      const observation = await observeRegisteredWorktree(worktrees[0]!, repository, signal);
+      return current() ? observation : null;
+    },
     async resolve(request) {
       const context = getContext();
       const scope = context.getDetailReadSource();

@@ -6,6 +6,8 @@ import type {
   PullRequestReaderWithBoard,
   PullRequestSnapshot,
   RepositoryKey,
+  RepositoryBoardSnapshot,
+  RepositoryBoardWorktreeObservation,
 } from '@pr-monitor/core';
 
 export interface ProjectRepositorySource {
@@ -13,6 +15,7 @@ export interface ProjectRepositorySource {
     request: ProjectRequest
   ): Promise<MonitorResult<{ repository: RepositoryKey; scope: object }>>;
   currentScope(): object;
+  observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal): Promise<RepositoryBoardWorktreeObservation | null>;
 }
 export interface MonitorAccount {
   readonly kind: 'cli' | 'device';
@@ -205,12 +208,16 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     board: (
       request: ProjectRequest & { windowStart: string },
       signal?: AbortSignal
-    ): Promise<MonitorResult<import('@pr-monitor/core').RepositoryBoardSnapshot>> =>
-      read(request, signal, (reader, repo, combined) =>
-        reader.repositoryBoard
-          ? reader.repositoryBoard({ repository: repo, windowStart: request.windowStart, signal: combined })
-          : Promise.resolve(monitorFailure('unsupported', 'Repository-level GitHub board reads are not available in this host.'))
-      ),
+    ): Promise<MonitorResult<RepositoryBoardSnapshot>> =>
+      read(request, signal, async (reader, repo, combined) => {
+        if (!reader.repositoryBoard)
+          return monitorFailure('unsupported', 'Repository-level GitHub board reads are not available in this host.');
+        const result = await reader.repositoryBoard({ repository: repo, windowStart: request.windowStart, signal: combined });
+        if (!result.ok || accessLost(result) || combined.aborted || !deps.projects.observeWorktree) return result;
+        // Local evidence is admitted only under the same active grant and final account fence.
+        const localWorktree = await deps.projects.observeWorktree(request, repo, combined).catch(() => null);
+        return localWorktree ? { ok: true, value: { ...result.value, localWorktree } } : result;
+      }),
     reset,
     dispose: reset,
   };

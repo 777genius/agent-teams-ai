@@ -1,0 +1,130 @@
+import { execFile } from 'node:child_process';
+import { realpath } from 'node:fs/promises';
+import { devNull } from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+import { canUseGitWithoutMacInstallerPrompt } from '@main/utils/gitAvailability';
+import { createManagedGitEnv, getManagedGitExecutable } from '@main/utils/managedGit';
+import { parseGitHubRemote } from '@pr-monitor/github';
+
+import type { RepositoryBoardWorktreeObservation, RepositoryKey } from '@pr-monitor/core';
+
+const exec = promisify(execFile);
+const validSha = (value: string) => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(value);
+const sameRepository = (left: RepositoryKey, right: RepositoryKey) =>
+  left.owner.toLowerCase() === right.owner.toLowerCase() &&
+  left.repo.toLowerCase() === right.repo.toLowerCase();
+
+function parseStatus(output: string) {
+  let branch: string | null = null;
+  let headSha: string | null = null;
+  let upstream: string | null = null;
+  let ahead: number | null = null;
+  let uncommitted = 0;
+  const entries = output.split('\0');
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index]!;
+    if (!entry) continue;
+    if (entry.startsWith('# branch.head ')) branch = entry.slice(14);
+    else if (entry.startsWith('# branch.oid ')) headSha = entry.slice(13);
+    else if (entry.startsWith('# branch.upstream ')) upstream = entry.slice(18);
+    else if (entry.startsWith('# branch.ab ')) {
+      const match = /^# branch\.ab \+(\d+) -\d+$/.exec(entry);
+      if (match && Number.isSafeInteger(Number(match[1]))) ahead = Number(match[1]);
+    } else if (/^[12u?] /.test(entry)) {
+      uncommitted++;
+      // Porcelain v2 rename/copy has a second NUL-delimited pathname.
+      if (entry.startsWith('2 ')) {
+        if (!entries[index + 1]) return null;
+        index++;
+      }
+    } else if (!entry.startsWith('# ')) return null;
+  }
+  if (!branch || branch.startsWith('(') || !headSha || !validSha(headSha)) return null;
+  return { branch, headSha, upstream, ahead, uncommitted };
+}
+
+/** Only call for a worktree selected from the current registered project scanner.
+ * No network, shell, index writes, file names or transcript contents cross this port.
+ */
+export async function observeRegisteredWorktree(
+  worktree: { readonly id: string; readonly path: string },
+  repository: RepositoryKey,
+  parentSignal: AbortSignal
+): Promise<RepositoryBoardWorktreeObservation | null> {
+  const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(12_000)]);
+  try {
+    signal.throwIfAborted();
+    if (!path.isAbsolute(worktree.path)) return null;
+    const cwd = await realpath(worktree.path);
+    const executable = getManagedGitExecutable();
+    if (executable === 'git' && !(await canUseGitWithoutMacInstallerPrompt())) return null;
+    // Ignore inherited Git redirections, repository overrides and injected configuration.
+    const inherited = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_'))
+    );
+    const env = {
+      ...createManagedGitEnv(inherited, { gitCommand: true }),
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_OPTIONAL_LOCKS: '0',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      GIT_TERMINAL_PROMPT: '0',
+    };
+    const git = async (args: readonly string[]) => {
+      signal.throwIfAborted();
+      const result = await exec(executable, [
+        '-c', 'core.fsmonitor=false',
+        '-c', 'core.untrackedCache=false',
+        '-c', 'status.submoduleSummary=false',
+        ...args,
+      ], { cwd, env, signal, timeout: 4_000, maxBuffer: 1024 * 1024, windowsHide: true, encoding: 'utf8' });
+      return result.stdout;
+    };
+    const validateRepository = async () => {
+      const top = await realpath((await git(['rev-parse', '--show-toplevel'])).trimEnd());
+      if (path.relative(cwd, top) !== '') return false;
+      const remote = parseGitHubRemote((await git(['config', '--local', '--no-includes', '--get', 'remote.origin.url'])).trim());
+      return remote !== null && sameRepository(remote, repository);
+    };
+    if (!(await validateRepository())) return null;
+    const observation = parseStatus(await git([
+      'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--ignore-submodules=all',
+    ]));
+    if (!observation) return null;
+    let upstream: RepositoryBoardWorktreeObservation['upstream'] = null;
+    if (observation.upstream === `origin/${observation.branch}` && observation.ahead !== null) {
+      try {
+        const ref = (await git(['rev-parse', '--symbolic-full-name', '@{upstream}'])).trim();
+        const sha = (await git(['rev-parse', '--verify', '@{upstream}'])).trim();
+        const shallow = (await git(['rev-parse', '--is-shallow-repository'])).trim();
+        // Recompute the count against the exact immutable object, not the mutable status header.
+        const ahead = Number((await git(['rev-list', '--count', `${sha}..${observation.headSha}`])).trim());
+        if (ref === `refs/remotes/origin/${observation.branch}` && validSha(sha) &&
+            shallow === 'false' && Number.isSafeInteger(ahead) && ahead >= 0) {
+          upstream = { ref: observation.upstream, sha, ahead };
+        }
+      } catch {
+        // Missing/ambiguous tracking is not evidence that nothing has been pushed.
+      }
+    }
+    if (!(await validateRepository())) return null;
+    if ((await git(['rev-parse', '--verify', 'HEAD'])).trim() !== observation.headSha ||
+        (await git(['symbolic-ref', '--quiet', '--short', 'HEAD'])).trimEnd() !== observation.branch)
+      return null;
+    signal.throwIfAborted();
+    return {
+      worktreeId: worktree.id,
+      label: path.basename(cwd).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 120) || 'Worktree',
+      branch: observation.branch,
+      headSha: observation.headSha,
+      upstream,
+      uncommitted: observation.uncommitted,
+      observedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
