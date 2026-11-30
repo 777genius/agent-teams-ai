@@ -4,6 +4,7 @@ import { refreshRuntimeProviderConnection } from '../../../../src/features/runti
 import {
   getRuntimeProviderConnectedCountObservation,
   getRuntimeProviderDirectoryReadToken,
+  invalidateRuntimeProviderDirectoryScopeReads,
   observeRuntimeProviderDirectoryRevision,
   publishRuntimeProviderConnectedCount,
   resetRuntimeProviderDirectoryCacheForTests,
@@ -219,6 +220,95 @@ describe('refreshRuntimeProviderConnection', () => {
         runtimeRevision: 'runtime-new', connected: 3,
       });
       if (phase === 'before-start') expect(refreshExternal).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['summary-error', 'project'],
+    ['summary-reject', 'project'],
+    ['external-reject', 'project'],
+    ['directory-reject', 'project'],
+    ['summary-error', 'global'],
+    ['summary-reject', 'global'],
+    ['external-reject', 'global'],
+    ['directory-reject', 'global'],
+    ['summary-error', 'current'],
+    ['summary-reject', 'current'],
+    ['external-reject', 'current'],
+    ['directory-reject', 'current'],
+  ] as const)(
+    'fences a failed post-credential %s read against the %s generation',
+    async (phase, scope) => {
+      const projectPath = '/tmp/TEST-overlapping-credential-refresh';
+      const revision = 'same-runtime';
+      observeRuntimeProviderDirectoryRevision(revision);
+      let rejectFailure!: (error: Error) => void;
+      const failure = new Promise<never>((_, reject) => {
+        rejectFailure = reject;
+      });
+      let resolveSummary!: (response: unknown) => void;
+      const summaryResponse = new Promise<unknown>((resolve) => {
+        resolveSummary = resolve;
+      });
+      loadProviderDirectory.mockImplementationOnce(() =>
+        phase === 'summary-error' ? summaryResponse : failure
+      );
+      const refreshExternal = vi.fn(() =>
+        phase === 'external-reject' ? failure : Promise.resolve(true)
+      );
+      const refreshDirectory = vi.fn(() =>
+        phase === 'directory-reject' ? failure : Promise.resolve(true)
+      );
+      const refresh = refreshRuntimeProviderConnection({
+        runtimeId: 'opencode',
+        projectPath,
+        runtimeRevision: revision,
+        directorySupported: phase.startsWith('summary'),
+        isContextCurrent: () => true,
+        isRuntimeRevisionCurrent: () => true,
+        refreshExternal,
+        refreshView: async () => true,
+        refreshDirectory,
+      });
+
+      const pendingRead =
+        phase === 'external-reject'
+          ? refreshExternal
+          : phase === 'directory-reject'
+            ? refreshDirectory
+            : loadProviderDirectory;
+      await vi.waitFor(() => expect(pendingRead).toHaveBeenCalledOnce());
+      if (scope !== 'current') {
+        invalidateRuntimeProviderDirectoryScopeReads(scope === 'global' ? null : projectPath);
+      }
+      const token = getRuntimeProviderDirectoryReadToken(projectPath);
+      publishRuntimeProviderConnectedCount({
+        projectPath,
+        readToken: token,
+        connected: 3,
+        runtimeRevision: revision,
+        fetchedAt: new Date().toISOString(),
+        source: 'summary-all',
+      });
+
+      if (phase === 'summary-error') {
+        resolveSummary({ error: { code: 'runtime-unhealthy', message: 'Summary failed' } });
+      } else {
+        rejectFailure(new Error('Read failed'));
+      }
+
+      expect(await refresh).toBe('warning');
+      if (scope === 'current') {
+        expect(getRuntimeProviderDirectoryReadToken(projectPath)).not.toBe(token);
+        expect(getRuntimeProviderConnectedCountObservation(projectPath)).toBeNull();
+      } else {
+        expect(getRuntimeProviderDirectoryReadToken(projectPath)).toBe(token);
+        expect(getRuntimeProviderConnectedCountObservation(projectPath)).toMatchObject({
+          connected: 3,
+          runtimeRevision: revision,
+          source: 'summary-all',
+        });
+      }
     }
   );
 
