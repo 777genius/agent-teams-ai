@@ -1,9 +1,9 @@
 /** Main filesystem readiness capture without Electron service composition. */
-export { captureManagedProviderRuntimePreferences } from './application/captureManagedProviderRuntimePreferences';
 export {
   isPrivateNetworkRuntimeLocalProviderUrl,
   normalizeRuntimeLocalProviderTarget,
 } from '../core/domain';
+export { captureManagedProviderRuntimePreferences } from './application/captureManagedProviderRuntimePreferences';
 export { JsonLocalProviderPrivateNetworkApprovalStore } from './infrastructure/LocalProviderPrivateNetworkApprovalStore';
 export {
   createOpenCodeGlobalConfigEnvironmentResolver,

@@ -6,7 +6,7 @@ import {
   createHttpCustomTeamTemplatesApi,
   type CustomTeamTemplatesApi,
 } from '@features/custom-team-templates';
-import { gatewayUnavailable, type GatewayProviderApi } from '@features/gateway-provider/contracts';
+import { type GatewayProviderApi, gatewayUnavailable } from '@features/gateway-provider/contracts';
 import {
   createEmptyMemberLogPreviewResponse,
   createEmptyMemberLogStreamResponse,

@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { captureRendererLoadFailure } from '@main/sentry';
-import { loadDesktopRenderer } from '@main/utils/loadDesktopRenderer';
+import { loadDevDesktopRenderer, loadPackagedDesktopRenderer } from '@main/utils/loadDesktopRenderer';
 import { resolveRendererEntry } from '@main/utils/rendererEntry';
 
 vi.mock('electron', () => ({ app: { isPackaged: true } }));
@@ -24,7 +24,7 @@ describe('Desktop renderer load retains the PR Monitor sender binding', () => {
       }),
       loadFile: vi.fn(() => Promise.resolve()),
     };
-    loadDesktopRenderer(window, true, undefined, { warn: vi.fn(), error: vi.fn() }, (url) => {
+    loadDevDesktopRenderer(window, { warn: vi.fn(), error: vi.fn() }, (url) => {
       events.push('bind:' + url);
     });
     expect(events).toEqual(['bind:http://localhost:12345', 'load:http://localhost:12345']);
@@ -43,7 +43,7 @@ describe('Desktop renderer load retains the PR Monitor sender binding', () => {
       }),
     };
     const logger = { warn: vi.fn(), error: vi.fn() };
-    loadDesktopRenderer(window, false, entry, logger, (url) => {
+    loadPackagedDesktopRenderer(window, entry, logger, (url) => {
       events.push('bind:' + url);
     });
     expect(events).toEqual(['bind:' + pathToFileURL(entry.filePath).href, 'load:' + entry.filePath]);
@@ -56,5 +56,16 @@ describe('Desktop renderer load retains the PR Monitor sender binding', () => {
       diagnostics
     );
     expect(captureRendererLoadFailure).toHaveBeenCalledWith(error, 'renderer_load_file', diagnostics);
+  });
+
+  it('does not publish a URL or load an unselected packaged renderer', () => {
+    const window = { loadURL: vi.fn(), loadFile: vi.fn() };
+    const bind = vi.fn();
+    const logger = { warn: vi.fn(), error: vi.fn() };
+    loadPackagedDesktopRenderer(window, undefined, logger, bind);
+    expect(bind).not.toHaveBeenCalled();
+    expect(window.loadURL).not.toHaveBeenCalled();
+    expect(window.loadFile).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });
