@@ -11,6 +11,8 @@ export interface RegistryImageEvidence {
   readonly image: string;
   readonly commit: string;
   readonly tag: string | null;
+  /** Tags are mutable; only the exact manifest revision corroborates the requested commit. */
+  readonly commitMatch: 'revision-matched' | 'revision-mismatch' | 'tag-only' | 'unknown';
   readonly candidate: ImageManifest | null;
   readonly latest: ImageManifest | null;
   /** Registry identity only; never claims current live production. */
@@ -131,7 +133,7 @@ async function readManifest(read: ImageRead, ref: string): Promise<ImageManifest
   const child = await read('/manifests/', index.firstPlatformDigest, MANIFEST_ACCEPT);
   if (child.status !== 200) return index;
   const platform = parseRegistryManifest(child, index.firstPlatformDigest);
-  if (platform.firstPlatformDigest) throw new Error('Unexpected nested image index');
+  if (platform.kind !== 'image') throw new Error('Unexpected nested image index');
   return { ...index, sizeBytes: platform.sizeBytes, createdAt: index.createdAt ?? platform.createdAt };
 }
 
@@ -166,7 +168,10 @@ export async function readGhcrImage(input: {
   }
   return {
     image: input.image, commit: input.commit, tag, candidate, latest,
-    relation: candidate && latest ? sameRegistryIdentity(candidate, latest) ? 'same-digest' : 'different-digest' : 'unknown',
+    commitMatch: !candidate ? 'unknown' : candidate.revision === null ? 'tag-only' :
+      candidate.revision === input.commit ? 'revision-matched' : 'revision-mismatch',
+    relation: candidate && latest ? sameRegistryIdentity(candidate, latest) ? 'same-digest' :
+      candidate.platformSetComplete && latest.platformSetComplete ? 'different-digest' : 'unknown' : 'unknown',
     coverage: candidate && latest ? 'complete' : candidate || latest ? 'partial' : 'unavailable',
   };
 }

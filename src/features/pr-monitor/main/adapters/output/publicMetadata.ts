@@ -83,8 +83,10 @@ function readResponse(response: import('node:http').IncomingMessage): Promise<Me
     let size = 0;
     const chunks: Buffer[] = [];
     const encoding = response.headers['content-encoding'];
-    const declared = Number(response.headers['content-length']);
-    if ((encoding && encoding !== 'identity') || declared > MAX_BYTES) {
+    const lengthHeader = response.headers['content-length'];
+    const declared = lengthHeader === undefined ? null : Number(lengthHeader);
+    if ((encoding && encoding !== 'identity') ||
+        (declared !== null && (!Number.isSafeInteger(declared) || declared < 0 || declared > MAX_BYTES))) {
       response.destroy();
       reject(new Error('Metadata response exceeds limits'));
       return;
@@ -92,13 +94,16 @@ function readResponse(response: import('node:http').IncomingMessage): Promise<Me
     response.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size > MAX_BYTES) {
-        response.destroy(new Error('Metadata response exceeds limits'));
+        reject(new Error('Metadata response exceeds limits'));
+        response.destroy();
       } else chunks.push(chunk);
     });
     response.once('error', reject);
     response.once('aborted', () => reject(new Error('Metadata response aborted')));
     response.once('end', () => {
       try {
+        if (size > MAX_BYTES || (declared !== null && size !== declared))
+          throw new Error('Incomplete metadata response');
         const bytes = Buffer.concat(chunks);
         const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
         resolve({ status, headers, body, digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex') });
@@ -147,7 +152,7 @@ export function createPinnedMetadataReader(network: MetadataNetwork = pinnedNetw
     if (!addresses.length || addresses.length > 16 ||
         addresses.some((item) => item.family !== isIP(item.address) || !isPublicInternetAddress(item.address)))
       throw new Error('Unsafe metadata destination');
-    const result = await network.get({ ...input, signal }, addresses);
+    const result = await abortable(network.get({ ...input, signal }, addresses), signal);
     signal.throwIfAborted();
     if (result.status >= 300 && result.status < 400) throw new Error('Metadata redirect rejected');
     return result;

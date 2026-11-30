@@ -52,7 +52,7 @@ describe('GHCR metadata evidence', () => {
     const index = json({ schemaVersion: 2, mediaType: indexType, manifests: [
       { digest: child.digest, mediaType: imageType, platform: { os: 'linux', architecture: 'amd64' } },
       { digest: digest('c'), mediaType: imageType, platform: { os: 'linux', architecture: 'arm64' } },
-      { digest: digest('d'), mediaType: imageType, platform: { os: 'unknown', architecture: 'unknown' } },
+      { digest: digest('d'), mediaType: imageType, platform: { os: 'unknown', architecture: 'unknown' }, annotations: { 'vnd.docker.reference.type': 'attestation-manifest' } },
     ] }, indexType);
     const network: MetadataRead = vi.fn(async (request) => {
       expect(request.url.origin).toBe('https://ghcr.io');
@@ -68,6 +68,7 @@ describe('GHCR metadata evidence', () => {
     });
     const result = await readGhcrImage({ image, commit: sha, tagMode: 'full-sha', signal, network });
     expect(result?.relation).toBe('same-digest');
+    expect(result?.commitMatch).toBe('tag-only');
     expect(result?.candidate?.platforms).toEqual(['linux/amd64','linux/arm64']);
     expect(result?.candidate?.sizeBytes).toBe(123);
     expect(result?.candidate?.createdAt).toBeNull();
@@ -87,9 +88,17 @@ describe('GHCR metadata evidence', () => {
   it('rejects digest mismatch and does not treat a single overlapping platform as identical', () => {
     const response = json({ schemaVersion: 2, mediaType: imageType, layers: [] }, imageType);
     expect(() => parseRegistryManifest(response, digest('e'))).toThrow(/digest/);
-    const left = { digest: digest('a'), platformDigests: [digest('b'), digest('c')], platforms: [], sizeBytes: null, createdAt: null, firstPlatformDigest: null };
+    const left = { kind: 'index' as const, platformSetComplete: true, revision: null, digest: digest('a'), platformDigests: [digest('b'), digest('c')], platforms: [], sizeBytes: null, createdAt: null, firstPlatformDigest: null };
     expect(sameRegistryIdentity(left, { ...left, digest: digest('d'), platformDigests: [digest('b'), digest('e')] })).toBe(false);
     expect(sameRegistryIdentity(left, { ...left, digest: digest('d') })).toBe(true);
+    expect(sameRegistryIdentity(left, { ...left, digest: digest('d'), platformSetComplete: false })).toBe(false);
+  });
+  it('does not equate a mutable SHA tag with proof of the image revision', async () => {
+    const network: MetadataRead = async () => json({
+      schemaVersion: 2, mediaType: imageType, layers: [],
+      annotations: { 'org.opencontainers.image.revision': 'b'.repeat(40) },
+    }, imageType);
+    expect((await readGhcrImage({ image, commit: sha, tagMode: 'full-sha', signal, network }))?.commitMatch).toBe('revision-mismatch');
   });
   it('uses only unique explicit release tags, not a guessed short-SHA substring', () => {
     expect(resolveReleaseTag(['2611.30.aaaaaaa', 'random-aaaaaaa'], sha)).toBe('2611.30.aaaaaaa');
