@@ -61,7 +61,7 @@ import type {
   UpdateSchedulePatch,
 } from './schedule';
 import type { SshAPI } from './ssh';
-import type { MemberStatsResult } from './team';
+import type { AgentConfig, MemberStatsResult } from './team';
 import type {
   AddTaskCommentRequest,
   AttachmentFileData,
@@ -229,10 +229,7 @@ export interface CostBreakdown {
 // Agent Config
 // =============================================================================
 
-export interface AgentConfig {
-  name: string;
-  color?: string;
-}
+export type { AgentConfig } from './team';
 
 // =============================================================================
 // Notifications API

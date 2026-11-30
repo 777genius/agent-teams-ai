@@ -188,6 +188,11 @@ for (const boundary of ['stop', 'deadline', 'attempt-limit'] as const) {
       })) as CommandReceipt;
       assert.equal(followup.phase, 'completed');
       assert.equal(followup.goal?.goalId, before.goalId);
+      const followupDeliveries = f.teamStore
+        .fenced(() => f.teamStore.list<DeliveryIntent>('outbox'))
+        .filter((row) => row.commandId === followup.commandId && row.binding.memberId === 'lead-id');
+      assert.equal(followupDeliveries.length, 1, 'the automatic followup has one original lead notification');
+      const followupDelivery = followupDeliveries[0]!;
       await eventually(
         () =>
           f.teamStore
@@ -195,6 +200,27 @@ for (const boundary of ['stop', 'deadline', 'attempt-limit'] as const) {
             .some((row) => row.commandId === followup.commandId && row.phase === 'not_admitted'),
         'the derived automatic notification reaches its closed original admission gate'
       );
+      const retiredDelivery = f.teamStore
+        .fenced(() => f.teamStore.list<DeliveryIntent>('outbox'))
+        .find((row) => row.deliveryId === followupDelivery.deliveryId);
+      assert.equal(retiredDelivery?.phase, 'not_admitted');
+      const cancelledInputs = f.runtime('lead')!.inputs.filter(
+        (input) => input.intent.inputId === followupDelivery.inputId
+      );
+      assert.equal(cancelledInputs.length, 1, 'retirement retains exactly one original Runtime input');
+      const cancelled = cancelledInputs[0]!;
+      assert.equal(cancelled.phase, 'cancelled');
+      assert.deepEqual(retiredDelivery!.runtimeReceipt, {
+        schemaVersion: 1,
+        inputId: cancelled.intent.inputId,
+        binding: cancelled.intent.binding,
+        fingerprint: cancelled.fingerprint,
+        operationRef: cancelled.operationRef,
+        phase: cancelled.phase,
+      });
+      const manual = f.runtime('worker')!.inputs.find((input) => input.intent.inputId === manualId);
+      assert.ok(manual && ['claimed', 'consumed'].includes(manual.phase));
+      assert.equal(manual.terminal, undefined, 'no later human completion is needed to publish cancellation');
       assert.equal(
         f.session().submits.length,
         1,

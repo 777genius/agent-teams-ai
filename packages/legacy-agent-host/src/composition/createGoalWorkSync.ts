@@ -154,6 +154,9 @@ export function createGoalWorkSync(options: {
     await goals.retireObsolete(options.delivery());
     options.assertWriter();
     if (options.isSealed()) return;
+    await team.owner.resumeDeliveries(options.delivery());
+    options.assertWriter();
+    if (options.isSealed()) return;
     goal = goals.snapshot();
     if (!goal) return;
     try { assertGoalWorkspaceIsolation(team.definition.binding.teamId, options.entries.values(), options.isCurrent, options.readRuntime); }
