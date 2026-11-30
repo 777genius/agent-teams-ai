@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { app } from 'electron';
 
 import { captureRendererLoadFailure } from '../sentry';
+
 import { getDevRendererLocation } from './rendererLocation';
 
 import type { RendererEntry } from '@main/utils/rendererEntry';
