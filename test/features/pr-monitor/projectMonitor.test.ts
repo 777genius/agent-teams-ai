@@ -7,6 +7,8 @@ import type { ProjectMonitorDependencies, ProjectRepositorySource } from '../../
 import type {
   PullRequestPage,
   PullRequestReader,
+  PullRequestReaderWithBoard,
+  RepositoryBoardSnapshot,
   PullRequestSnapshot,
   ReaderResult,
   RepositoryKey,
@@ -16,7 +18,7 @@ const repository: RepositoryKey = { provider: 'github', owner: 'TEST', repo: 'fi
 const request = { contextId: 'local', projectId: 'TEST-project' };
 const page: PullRequestPage = { items: [], nextPage: null, fetchedAt: '2026-11-28T18:00:00Z' };
 
-function fixture() {
+function fixture(observeProduction?: ProjectMonitorDependencies['observeProduction']) {
   let scope = {};
   const list = vi.fn<PullRequestReader['list']>(async () => ({ ok: true, value: page }));
   const get = vi.fn<PullRequestReader['get']>();
@@ -25,7 +27,7 @@ function fixture() {
     resolve: vi.fn<ProjectRepositorySource['resolve']>(async () => ({ ok: true, value: { repository, scope } })),
   };
   const hasNativeAccount = vi.fn(() => true);
-  const createReader = vi.fn(() => ({ list, get }));
+  const createReader = vi.fn<() => PullRequestReaderWithBoard>(() => ({ list, get }));
   const isCurrent = vi.fn(async () => true);
   const connectAccount = vi.fn<ProjectMonitorDependencies['connectAccount']>(async () =>
     hasNativeAccount()
@@ -33,7 +35,7 @@ function fixture() {
       : { ok: false, error: { kind: 'sign_in_required', message: 'Sign in.', retryAt: null } }
   );
   return {
-    feature: createProjectMonitor({ projects, connectAccount }),
+    feature: createProjectMonitor({ projects, connectAccount, ...(observeProduction ? { observeProduction } : {}) }),
     connectAccount,
     list,
     get,
@@ -48,6 +50,60 @@ function fixture() {
 }
 
 describe('project account boundary', () => {
+  it('reads configured production only under the current grant and rejects a retired source response', async () => {
+    const observation = { environment: 'production', observedAt: page.fetchedAt, health: null, registry: null };
+    const observe = vi.fn<NonNullable<ProjectMonitorDependencies['observeProduction']>>(async () => observation);
+    const f = fixture(observe);
+    const snapshot: RepositoryBoardSnapshot = {
+      repository, repositoryId: 'TEST-repo', defaultBranch: 'main',
+      generatedAt: page.fetchedAt, windowStart: page.fetchedAt, pullRequests: [],
+      coverage: { openPullRequests: 'complete', historyPullRequests: 'complete', metadata: 'complete', reviewThreads: 'complete', timeline: 'complete' }, issues: [],
+    };
+    const readBoard = vi.fn<NonNullable<PullRequestReaderWithBoard['repositoryBoard']>>(async () => ({ ok: true, value: snapshot }));
+    f.createReader.mockImplementation(() => ({ list: f.list, get: f.get, repositoryBoard: readBoard }));
+    const config = { version: 1 as const, environment: 'production', health: null, registry: null };
+    expect(await f.feature.configureProduction(request, config)).toMatchObject({ ok: false, error: { kind: 'consent_required' } });
+    await f.feature.connect(request);
+    const boardRequest = { ...request, windowStart: page.fetchedAt };
+    await f.feature.board(boardRequest);
+    expect(observe).not.toHaveBeenCalled();
+    expect(readBoard.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeDeployments');
+    expect(await f.feature.configureProduction(request, config)).toMatchObject({ ok: true, value: { productionTarget: { environment: 'production' } } });
+    expect(await f.feature.board(boardRequest)).toMatchObject({ ok: true, value: { production: observation, githubObservedAt: page.fetchedAt } });
+    expect(readBoard.mock.calls.at(-1)?.[0]).toHaveProperty('includeDeployments', true);
+    let finish!: (value: typeof observation) => void;
+    observe.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = f.feature.board(boardRequest);
+    await vi.waitFor(() => expect(observe).toHaveBeenCalledTimes(2));
+    const signal = observe.mock.calls[1]![2];
+    await f.feature.configureProduction(request, null);
+    expect(signal.aborted).toBe(true);
+    finish(observation);
+    expect(await pending).toMatchObject({ ok: false, error: { kind: 'aborted' } });
+    const next = await f.feature.board(boardRequest);
+    expect(next.ok && next.value.production).toBeUndefined();
+    await f.feature.disconnect(request);
+    await f.feature.connect(request);
+    expect(await f.feature.describe(request)).not.toHaveProperty('value.productionTarget');
+  });
+
+  it('does not apply late production settings to a replacement grant', async () => {
+    const f = fixture();
+    await f.feature.connect(request);
+    let finish!: () => void;
+    const waiting = new Promise<void>((resolve) => { finish = resolve; });
+    f.projects.resolve.mockImplementationOnce(async () => {
+      await waiting;
+      return { ok: true, value: { repository, scope: f.projects.currentScope() } };
+    });
+    const pending = f.feature.configureProduction(request, { version: 1, environment: 'production', registry: null, health: null });
+    await f.feature.disconnect(request);
+    await f.feature.connect(request);
+    finish();
+    expect(await pending).toMatchObject({ ok: false });
+    expect(await f.feature.describe(request)).not.toHaveProperty('value.productionTarget');
+  });
+
   it('describes a project without accessing the GitHub CLI account', async () => {
     const f = fixture();
     expect(await f.feature.describe(request)).toEqual({
