@@ -661,9 +661,6 @@ export class ProviderManagementCoordinator {
     const admittedAt = Date.now();
     this.assertCurrent();
     if (this.initializeProfiles) await this.initializeProfiles();
-    const admittedAt = Date.now();
-    this.assertCurrent();
-    if (this.initializeProfiles) await this.initializeProfiles();
     const profile = this.select(input.profileId, input.configRevision);
     const deadline = admittedAt + profile.timeoutMs;
     await this.prepareProfileTarget(profile, () => {
