@@ -33,7 +33,7 @@ interface PullRequestsPageProps {
   onSelect(item: PullRequestSummary): void;
   onConnect(): void;
   onDisconnect(): void;
-  onRefresh(): void;
+  onRefresh(): Promise<void>;
   onLoadMore(): void;
   onOpenUrl(url: string): void;
 }
@@ -60,7 +60,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
         </div>
         {props.repository?.connected && (
           <div className="flex gap-2">
-            <Button variant="outline" onClick={props.onRefresh} disabled={props.loading}>
+            <Button variant="outline" onClick={() => { void props.onRefresh(); }} disabled={props.loading}>
               Refresh
             </Button>
             {props.native && props.repository.accountKind === 'device' && (
@@ -164,7 +164,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
               snapshot={inflightSnapshot}
               refresh={null}
               loadError={props.error?.message ?? null}
-              onRefresh={async () => { props.onRefresh(); }}
+              onRefresh={props.onRefresh}
               projectKey={`${props.contextId}:${props.projectId}`}
               isActive={props.isActive}
               onOpenUrl={props.onOpenUrl}

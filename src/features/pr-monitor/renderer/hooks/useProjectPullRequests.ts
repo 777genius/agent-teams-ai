@@ -83,7 +83,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     selected: undefined as number | undefined,
     error: null as MonitorError | null,
   });
-  const refreshRef = useRef<() => void>(() => undefined);
+  const refreshRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const current = state.scope === scope ? state : initial(scope);
   const request = { contextId, projectId };
   const invalidateAuthority = useCallback(
@@ -130,7 +130,8 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     }
     if (!active) return;
     let stopped = false;
-    let busy = false;
+    let pendingRefresh: Promise<void> | null = null;
+    let refreshGeneration = -1;
     let refreshAgain = false;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -139,12 +140,21 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       if (valid())
         setState((value) => ({ ...(value.scope === scope ? value : initial(scope)), ...patch }));
     };
-    async function refresh() {
-      if (!valid() || document.hidden || controller.consentBusy) return;
-      if (busy) {
-        refreshAgain = true;
-        return;
+    function refresh(): Promise<void> {
+      if (!valid() || document.hidden || controller.consentBusy) return Promise.resolve();
+      if (pendingRefresh) {
+        // A changed consent generation needs a new read; ordinary clicks share the current read.
+        if (refreshGeneration !== controller.generation) refreshAgain = true;
+        return pendingRefresh;
       }
+      const pending = performRefresh();
+      pendingRefresh = pending;
+      void pending.finally(() => {
+        if (pendingRefresh === pending) pendingRefresh = null;
+      });
+      return pending;
+    }
+    async function performRefresh() {
       clearTimeout(timer);
       if (controller.error?.retryAt && Date.parse(controller.error.retryAt) > Date.now()) {
         timer = setTimeout(
@@ -153,8 +163,8 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         );
         return;
       }
-      busy = true;
       const generation = ++controller.generation;
+      refreshGeneration = generation;
       let ownedDetail = controller.detail;
       const currentRefresh = () => valid() && controller.generation === generation;
       const patch = (value: Partial<ViewState>) => {
@@ -232,7 +242,6 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       } catch {
         error = safeError;
       } finally {
-        busy = false;
         if (valid()) {
           if (currentRefresh()) {
             failures = error ? failures + 1 : 0;
@@ -250,9 +259,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         }
       }
     }
-    refreshRef.current = () => {
-      void refresh();
-    };
+    refreshRef.current = refresh;
     const visibility = () => {
       clearTimeout(timer);
       if (!document.hidden) void refresh();
@@ -263,7 +270,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       stopped = true;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', visibility);
-      refreshRef.current = () => undefined;
+      refreshRef.current = () => Promise.resolve();
     };
   }, [active, contextId, currentEpoch, invalidateAuthority, projectId, scope]);
 
@@ -338,7 +345,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       controller.detail++;
       controller.error = result.ok ? null : result.error;
       setSelectedNumber(undefined);
-      if (result.ok && enabled) refreshRef.current();
+      if (result.ok && enabled) void refreshRef.current();
     } catch {
       controller.consentBusy = false;
       if (control.current === controller && currentEpoch())

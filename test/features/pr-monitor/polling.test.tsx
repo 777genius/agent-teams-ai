@@ -137,6 +137,34 @@ describe('project polling', () => {
     expect(latest.board).toBeNull();
     expect(latest.repository?.connected).toBe(false);
   });
+  it('keeps manual refresh pending until the read finishes and coalesces repeated clicks', async () => {
+    await act(async () => root.render(<Probe />));
+    let finish!: (value: unknown) => void;
+    fixture.api.list.mockImplementationOnce(
+      () => new Promise((resolve) => { finish = resolve; })
+    );
+    const count = fixture.api.list.mock.calls.length;
+    let pending!: Promise<void>;
+    let settled = false;
+    await act(async () => {
+      pending = latest.refresh();
+      void pending.then(() => { settled = true; });
+    });
+    expect(latest.loading).toBe(true);
+    expect(settled).toBe(false);
+    expect(latest.refresh()).toBe(pending);
+    await act(async () => {
+      finish({
+        ok: true,
+        value: { items: [summary(3)], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' },
+      });
+      await pending;
+    });
+    expect(settled).toBe(true);
+    expect(latest.loading).toBe(false);
+    expect(latest.items.map((item) => item.number)).toEqual([3]);
+    expect(fixture.api.list).toHaveBeenCalledTimes(count + 1);
+  });
   it('pauses hidden tabs and resumes without discarding the selected PR', async () => {
     await act(async () => root.render(<Probe />));
     await act(async () => latest.select(summary(1)));
