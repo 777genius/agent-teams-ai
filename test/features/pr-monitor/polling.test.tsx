@@ -165,6 +165,24 @@ describe('project polling', () => {
     expect(latest.items.map((item) => item.number)).toEqual([3]);
     expect(fixture.api.list).toHaveBeenCalledTimes(count + 1);
   });
+  it('clears the old selection and rejects a late detail when the origin changes', async () => {
+    await act(async () => root.render(<Probe />));
+    let finish!: (value: unknown) => void;
+    fixture.api.get.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    let pending!: Promise<void>;
+    await act(async () => { pending = latest.select(summary(1)); });
+    const other = { ...repo, repo: 'different' };
+    fixture.api.describe.mockResolvedValue({ ok: true, value: { repository: other, connected: false } });
+    await act(async () => { await latest.refresh(); });
+    await act(async () => { finish({ ok: true, value: snapshot(1) }); await pending; });
+    expect(latest.repository?.repository).toEqual(other);
+    expect(latest.selectedNumber).toBeUndefined();
+    expect(latest.snapshot).toBeNull();
+    expect(latest.items).toEqual([]);
+    const calls = fixture.api.get.mock.calls.length;
+    await act(async () => latest.select(summary(1)));
+    expect(fixture.api.get).toHaveBeenCalledTimes(calls);
+  });
   it('pauses hidden tabs and resumes without discarding the selected PR', async () => {
     await act(async () => root.render(<Probe />));
     await act(async () => latest.select(summary(1)));
