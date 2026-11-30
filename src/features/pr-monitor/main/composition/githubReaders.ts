@@ -1,7 +1,7 @@
 import { assemblyFor, declareModule, input } from '@get-modular/assembly';
 import { githubGroup, GitHubHost, githubModule } from '@pr-monitor/github/module';
 
-import type { PullRequestReader } from '@pr-monitor/core';
+import type { PullRequestReaderWithBoard } from '@pr-monitor/core';
 import type { GitHubTransport } from '@pr-monitor/github';
 import type { GitHubCapabilities } from '@pr-monitor/github/module';
 
@@ -28,7 +28,7 @@ function prepare() {
 export function createGitHubReaders() {
   let graph: ReturnType<typeof prepare> | undefined;
   return {
-    get(transport: GitHubTransport): Promise<PullRequestReader> {
+    get(transport: GitHubTransport): Promise<PullRequestReaderWithBoard> {
       graph ??= prepare();
       return graph.then(async (prepared) => {
         if (prepared.status === 'failed')
