@@ -9,7 +9,7 @@ import type { PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot }
 interface PullRequestsPageProps {
   repository: RepositoryStatus | null;
   items: readonly PullRequestSummary[];
-  board: RepositoryBoardSnapshot | null;
+  board?: RepositoryBoardSnapshot | null;
   snapshot: PullRequestSnapshot | null;
   selectedNumber?: number;
   error: MonitorError | null;
