@@ -30,7 +30,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
   interface Lease {
     readonly abort: AbortController;
     readonly account: MonitorAccount;
-    reader?: Promise<PullRequestReader>;
+    reader?: Promise<PullRequestReaderWithBoard>;
   }
   const grants = new Map<string, Lease>();
   const pendingConnections = new Map<string, AbortController>();
