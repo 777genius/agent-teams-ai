@@ -12,7 +12,7 @@ import {
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { command, processTable } from './desktop-backend-observations.ts';
 import { readCreateDialogDiagnostics } from './desktop-create-diagnostics.ts';
-import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
+import { captureDesktopProjectOracle, createDesktopProjectLaunchRead, desktopProjectTeamCardSelector } from './desktop-created-project-selection.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
 import type { startNativeTeamModel } from '../../packages/legacy-agent-host/tests/fixtures/native-claude-team/model.ts';
@@ -172,7 +172,7 @@ export async function runDesktopCreateUiSmoke(
   assert.equal(tasks[0]!.owner, 'team-lead');
   assert.equal(tasks[0]!.status, 'completed');
   // Create returns to the logical Teams list. Open its original project-scoped card first.
-  await ui.click('[role="button"][data-team-name="test-created-native"]', 'open original created Team card');
+  await ui.click(desktopProjectTeamCardSelector(selection.logical.binding.handleId), 'open original created Team card', undefined, 'test-created-native');
   await ui.click('button[aria-label^="lead,"]', 'open original created lead thread');
   await ui.waitRead(
     `document.body.innerText.includes('REPLY_NATIVE_ONE')`,

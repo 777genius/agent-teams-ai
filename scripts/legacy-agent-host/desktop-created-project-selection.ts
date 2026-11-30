@@ -68,6 +68,11 @@ export function assertDesktopMembershipProjectBindings(value: unknown, seedHandl
   }
 }
 
+/** The visible card label is not the logical Host selection key. */
+export function desktopProjectTeamCardSelector(logicalHandleId: string): string {
+  return `[role="button"][data-team-name=${JSON.stringify(hostTeamSelectionKey(logicalHandleId))}]`;
+}
+
 /** Read the exact ordinary focused Team/project tuple; never choose a project or mutate the store. */
 export function desktopProjectSelectionExpression(identity: Readonly<Pick<Expected, 'contextId' | 'ownerResourceRef' | 'projectPath'>>, logicalHandleId: string) {
   const key = hostTeamSelectionKey(logicalHandleId);
