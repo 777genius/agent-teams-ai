@@ -1,0 +1,51 @@
+name: Refresh vendored PR Monitor lockfile
+
+on:
+  push:
+    branches:
+      - feat/inflight-board-desktop
+    paths:
+      - package.json
+      - pnpm-lock.yaml
+      - vendor/pr-monitor/**
+      - .github/workflows/refresh-pr-monitor-vendor-lock.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pr-monitor-vendor-lock-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e289664e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+      - run: npm install --global pnpm@11.25.0 --ignore-scripts
+      - run: pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
+      - name: Rebase lock update and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin feat/inflight-board-desktop
+          git rebase origin/feat/inflight-board-desktop
+          pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
+          if git diff --quiet -- pnpm-lock.yaml; then
+            echo "Lockfile already matches vendored package manifests."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pnpm-lock.yaml
+          git commit -m "chore: refresh vendored PR Monitor lockfile"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/feat/inflight-board-desktop"
