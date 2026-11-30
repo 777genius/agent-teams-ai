@@ -312,6 +312,55 @@ describe('refreshRuntimeProviderConnection', () => {
     }
   );
 
+  it.each(['project-switch', 'revision-switch', 'between-dispatches'] as const)(
+    'refuses stale replacement reads at the actual microtask dispatch (%s)',
+    async (phase) => {
+      const projectPath = '/tmp/TEST-post-write-dispatch';
+      let contextCurrent = true;
+      let revision = 'runtime-old';
+      observeRuntimeProviderDirectoryRevision(revision);
+      const external = deferredBoolean();
+      const replace = () => {
+        if (phase === 'revision-switch') {
+          revision = 'runtime-new';
+          observeRuntimeProviderDirectoryRevision(revision);
+        } else {
+          contextCurrent = false;
+        }
+      };
+      const refreshView = vi.fn(() => {
+        if (phase === 'between-dispatches') replace();
+        return true;
+      });
+      const refreshDirectory = vi.fn(async () => true);
+      const refresh = refreshRuntimeProviderConnection({
+        runtimeId: 'opencode',
+        projectPath,
+        runtimeRevision: 'runtime-old',
+        directorySupported: false,
+        isContextCurrent: () => contextCurrent,
+        isRuntimeRevisionCurrent: () => revision === 'runtime-old',
+        refreshExternal: () => external.promise,
+        refreshView,
+        refreshDirectory,
+      });
+
+      external.resolve(true);
+      if (phase !== 'between-dispatches') {
+        // The external continuation queues the settled-summary continuation.
+        // Switch after that continuation checks currentness, but before its
+        // queued view/directory callbacks actually dispatch.
+        queueMicrotask(() => {
+          queueMicrotask(replace);
+        });
+      }
+
+      expect(await refresh).toBe('stale');
+      expect(refreshView).toHaveBeenCalledTimes(phase === 'between-dispatches' ? 1 : 0);
+      expect(refreshDirectory).not.toHaveBeenCalled();
+    }
+  );
+
   it('still starts the directory refresh when the provider view rejects', async () => {
     const refreshDirectory = vi.fn(async () => true);
     const result = await refreshRuntimeProviderConnection({

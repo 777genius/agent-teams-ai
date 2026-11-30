@@ -109,8 +109,8 @@ export async function refreshRuntimeProviderConnection(
     // fast view failure can invalidate an in-flight, successful directory read.
     const replacementReadToken = getRuntimeProviderDirectoryReadToken(input.projectPath);
     const [viewResult, directoryResult] = await Promise.allSettled([
-      Promise.resolve().then(() => input.refreshView()),
-      Promise.resolve().then(() => input.refreshDirectory()),
+      Promise.resolve().then(() => (isCurrent() ? input.refreshView() : false)),
+      Promise.resolve().then(() => (isCurrent() ? input.refreshDirectory() : false)),
     ]);
     if (!isCurrent()) return 'stale';
     if (
