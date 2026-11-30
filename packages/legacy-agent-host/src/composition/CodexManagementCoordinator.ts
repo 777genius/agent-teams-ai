@@ -17,6 +17,14 @@ import type { ModelProbeInput, NativeModelProbe } from '../management/ModelProbe
 import type { OAuthNativeConversation } from '../management/OAuthOperationOwner.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 
+type QueuedMetadataRead = {
+  target: ManagementTarget;
+  includeModels: boolean;
+  includeRateLimits: boolean;
+  result: Promise<CodexMetadataSnapshot>;
+  waiters: number;
+};
+
 /** Selected finite Codex account operations, separate from OAuth and conversation owners. */
 export class CodexManagementCoordinator {
   private readonly profiles: Map<string, CodexManagementProfile>;
@@ -25,6 +33,7 @@ export class CodexManagementCoordinator {
   private sealed = false;
   private readonly held = new Set<string>();
   private readonly queued = new Map<string, number>();
+  private readonly queuedReads = new Map<string, QueuedMetadataRead>();
 
   constructor(
     profiles: CodexManagementProfile[],
@@ -204,9 +213,34 @@ export class CodexManagementCoordinator {
     await this.prepareTarget(profile, () => {
       this.select(profile.profileId, profile.configRevision);
     });
-    return this.enqueue(profile, (host) =>
-      host.read(input.includeModels === true, input.includeRateLimits === true)
-    );
+    const target = this.target(profile.profileId, profile.configRevision);
+    const key = target.resourceId, includeModels = input.includeModels === true,
+      includeRateLimits = input.includeRateLimits === true;
+    let read = this.queuedReads.get(key);
+    // Rejoin only the last identical read which has not started. In particular,
+    // neither a different target nor a later credential/model operation may be crossed.
+    if (!read || !managementValuesEqual(read.target, target) ||
+        read.includeModels !== includeModels || read.includeRateLimits !== includeRateLimits) {
+      const result: Promise<CodexMetadataSnapshot> = this.enqueue(profile, (host) => {
+        if (this.queuedReads.get(key)?.result === result) this.queuedReads.delete(key);
+        return host.read(includeModels, includeRateLimits);
+      }, target);
+      read = { target, includeModels, includeRateLimits, result, waiters: 0 };
+      this.queuedReads.set(key, read);
+    }
+    if (read.waiters >= 8) throw new ManagementCommandError('held');
+    read.waiters++;
+    try {
+      const value = await read.result;
+      // Each caller retains its own captured target and only receives a fresh,
+      // physically settled observation. No cache survives the queued operation.
+      assertManagementTarget(target, this.target(profile.profileId, profile.configRevision));
+      if (this.held.has(key)) throw new ManagementCommandError('held');
+      return structuredClone(value);
+    } finally {
+      read.waiters--;
+      if (this.queuedReads.get(key) === read) this.queuedReads.delete(key);
+    }
   }
 
   async mutate(
@@ -246,6 +280,8 @@ export class CodexManagementCoordinator {
     const key = expected.resourceId;
     const count = this.queued.get(key) ?? 0;
     if (count >= 8 || this.held.has(key)) throw new ManagementCommandError('held');
+    // Any newly admitted operation is a FIFO barrier for an earlier queued read.
+    this.queuedReads.delete(key);
     this.queued.set(key, count + 1);
     const previous = this.running.get(key) ?? Promise.resolve();
     const pending = previous.catch(() => {}).then(() => this.runOnce(profile, expected, action, createProcess));
