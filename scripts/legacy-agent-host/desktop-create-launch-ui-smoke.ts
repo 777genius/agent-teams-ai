@@ -171,6 +171,8 @@ export async function runDesktopCreateUiSmoke(
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0]!.owner, 'team-lead');
   assert.equal(tasks[0]!.status, 'completed');
+  // Create returns to the logical Teams list. Open its original project-scoped card first.
+  await ui.click('[role="button"][data-team-name="test-created-native"]', 'open original created Team card');
   await ui.click('button[aria-label^="lead,"]', 'open original created lead thread');
   await ui.waitRead(
     `document.body.innerText.includes('REPLY_NATIVE_ONE')`,

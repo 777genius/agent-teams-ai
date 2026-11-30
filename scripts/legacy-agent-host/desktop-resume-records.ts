@@ -24,6 +24,26 @@ export async function rows(path: string): Promise<Record<string, unknown>[]> {
   return Promise.all(entries.filter(entry => !staging.test(entry.name)).map(entry => json(join(path, entry.name))));
 }
 
+/** Fresh ordinary V2 Desktop evidence must retain the complete protected credential wrapper. */
+export function readDesktopOpenCodeCheckpointSession(opaque: Record<string, unknown>): string {
+  assert.deepEqual(Object.keys(opaque).sort(), ['checkpoint', 'credential', 'kind', 'version']);
+  assert.equal(opaque.kind, 'opencode-v2-credential-checkpoint'); assert.equal(opaque.version, 1);
+  const credential = record(opaque.credential), kdf = record(credential.fingerprintKdf);
+  assert.deepEqual(Object.keys(credential).sort(), ['digest', 'fingerprintKdf']);
+  assert.deepEqual(Object.keys(kdf).sort(), ['salt', 'version']);
+  assert.equal(kdf.version, 1);
+  assert.equal(typeof kdf.salt, 'string'); assert.match(kdf.salt as string, /^[a-f0-9]{32}$/);
+  assert.equal(typeof credential.digest, 'string'); assert.match(credential.digest as string, /^[a-f0-9]{64}$/);
+  const native = record(opaque.checkpoint);
+  assert.deepEqual(Object.keys(native).sort(), ['compatibility', 'engine', 'nativeSessionId', 'version']);
+  assert.equal(native.engine, 'opencode-v2'); assert.equal(native.version, 1);
+  assert.equal(typeof native.compatibility, 'string'); assert.match(native.compatibility as string, /^[a-f0-9]{64}$/);
+  assert.equal(typeof native.nativeSessionId, 'string');
+  const nativeSession = native.nativeSessionId as string;
+  assert.match(nativeSession, /^ses_[a-f0-9]{40}$/);
+  return nativeSession;
+}
+
 /** Private TEST evidence only. Reads the exact published payload, never creates a checkpoint. */
 export async function checkpoint(root: string, session: Record<string, unknown>, provider: 'claude' | 'codex' | 'opencode' = 'claude') {
   const published = (session.checkpoints as unknown[]).map(record).filter(row => row.status === 'published');
@@ -48,11 +68,7 @@ export async function checkpoint(root: string, session: Record<string, unknown>,
   assert.equal(payload.reference, `cp1-${jsonDigest({ binding: session.binding, checkpointId: payload.checkpointId })}`);
   const opaque = record(payload.opaque);
   if (provider === 'opencode') {
-    assert.deepEqual(Object.keys(opaque).sort(), ['compatibility', 'engine', 'nativeSessionId', 'version']);
-    assert.equal(opaque.engine, 'opencode-v2'); assert.equal(opaque.version, 1);
-    assert.match(String(opaque.compatibility), /^[a-f0-9]{64}$/);
-    const nativeSession = String(opaque.nativeSessionId);
-    assert.match(nativeSession, /^ses_[a-f0-9]{40}$/);
+    const nativeSession = readDesktopOpenCodeCheckpointSession(opaque);
     const { historyPath, history } = await openCodeHistory(root, session, nativeSession);
     return { attempt, payload, path, nativeSession, historyPath, history,
       historySha256: digest(history), payloadFileSha256: digest(await readFile(path)) };

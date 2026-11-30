@@ -182,7 +182,7 @@ import type {
   SessionsPaginationOptions,
   SubagentDetail,
 } from '@main/types';
-export type { MemberWorkSyncElectronApi } from '@features/member-work-sync/contracts';
+export type { MemberWorkSyncElectronApi };
 export type {
   ClaudeRootFolderSelection,
   ClaudeRootInfo,

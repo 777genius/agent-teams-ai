@@ -267,7 +267,7 @@ import {
   removeIpcHandlers,
   shutdownDesktopAgentBackend,
 } from './ipc/handlers';
-import { loadDesktopRenderer } from './utils/loadDesktopRenderer';
+import { loadDevDesktopRenderer, loadPackagedDesktopRenderer } from './utils/loadDesktopRenderer';
 import { resolveRendererIndexPath } from './utils/rendererLocation';
 import { registerOpenCodeStartupCleanupHandlers } from './ipc/openCodeStartupCleanup';
 import { registerRendererLogHandlers } from './ipc/rendererLogs';
@@ -3327,10 +3327,14 @@ function createWindow(): void {
   rendererRecoveryController = recovery;
   announcementsLifecycle.registerMainWindow(mainWindow);
   markRendererUnavailable(mainWindow);
-
-  loadDesktopRenderer(mainWindow, isDev, rendererEntry, logger, (url) => {
+  const setRendererUrl = (url: string): void => {
     prMonitorRendererUrl = url;
-  });
+  };
+  if (isDev) {
+    loadDevDesktopRenderer(mainWindow, logger, setRendererUrl);
+  } else {
+    loadPackagedDesktopRenderer(mainWindow, rendererEntry, logger, setRendererUrl);
+  }
 
   // Notify renderer when entering/leaving fullscreen (so traffic light padding can be removed)
   mainWindow.on('enter-full-screen', () => {

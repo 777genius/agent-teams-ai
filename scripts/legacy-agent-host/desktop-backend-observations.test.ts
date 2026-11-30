@@ -1486,7 +1486,7 @@ function emulatedObserverFixture(t: TestContext, mode: string,
   const executable = { path: join(root, 'TEST-peer.mjs'), sha256: digest('TEST never executed\n') };
   fs.writeFileSync(executable.path, 'TEST never executed\n');
   const peers = (['runtime', 'management'] as const).map(role => ({ root, role,
-    environment: { HOME: root, CODEX_HOME: root, TEST_PEER_ROLE: role } }));
+    environment: { HOME: root, CODEX_HOME: root, CODEX_API_KEY: 'TEST-ONLY-NOT-A-REAL-KEY', TEST_PEER_ROLE: role } }));
   const member = { provider: 'codex', protocolRevision: '0.162.0', teamId: 'TEST-team', memberId: 'TEST-member',
     principalId: 'TEST-user', sessionId: 'TEST-session', generation: 1, configRevision: 'TEST-1', model: 'TEST-model',
     accountBinding: 'TEST-account', cwd: root, executable, environment: peers[0]!.environment,
