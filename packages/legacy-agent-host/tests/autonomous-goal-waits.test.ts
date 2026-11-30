@@ -236,3 +236,66 @@ test('missing original input and a pending interaction alone retain finalization
   assert.equal(f.goal()!.published, undefined);
   assert.equal(f.session().submits.length, 1);
 });
+
+for (const outcome of ['failed', 'cancelled'] as const) {
+  test(`fresh ${outcome} CI evidence under the Team fence invalidates a stale finalization projection`, async t => {
+    let owner: TeamGoals | undefined;
+    let suspendReconcile = false;
+    const rootCommandId = `TEST-late-ci-${outcome}-intake`;
+    const reconcile = TeamGoals.prototype.reconcileCandidate;
+    t.mock.method(TeamGoals.prototype, 'reconcileCandidate', function (this: TeamGoals,
+      ...args: Parameters<TeamGoals['reconcileCandidate']>) {
+      if (this.snapshot()?.rootCommandId === rootCommandId) {
+        owner = this;
+        // Hold only the outer reconciliation projection; the real signed report, stores,
+        // Runtime settlement and final under-fence reconciliation remain unchanged.
+        if (suspendReconcile) return;
+      }
+      return reconcile.apply(this, args);
+    });
+    const f = await goalHost(t, { solo: true });
+    await f.open('lead');
+    success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+      text: 'TEST require the fresh original CI evidence before publishing', actionMode: 'do',
+      autonomousGoal: { durationHours: 1, maxAttempts: 8 } } }, rootCommandId));
+    await eventually(() => f.session().submits.length === 1 && owner !== undefined,
+      'the original lead input and owner exist');
+    assert.ok(owner);
+    assert.equal((await f.tool('lead', 'goal_propose', {
+      commandId: 'TEST-stale-projection-candidate', result: 'TEST candidate before CI observation',
+    }) as GoalStatus).disposition, 'finalizing');
+    const initial = f.goal()!, candidate = initial.proposal!;
+    suspendReconcile = true;
+    try {
+      const status = await f.tool('lead', 'member_work_sync_status', {
+        commandId: 'TEST-stale-projection-status',
+      }) as MemberWorkSyncStatus;
+      assert.ok(status.reportToken);
+      const report = await f.tool('lead', 'member_work_sync_report', {
+        commandId: 'TEST-stale-projection-report', state: 'blocked', taskIds: [],
+        agendaFingerprint: status.agenda.fingerprint, reportToken: status.reportToken,
+        wait: { kind: 'ci', repository: 'TEST-owner/TEST-repository', runId: '3001',
+          expectedCommit: 'd'.repeat(40), horizonAt: initial.deadlineAt, status: outcome },
+      }) as { accepted: boolean };
+      assert.equal(report.accepted, true, JSON.stringify(report));
+      assert.equal(owner.workSyncReports().length, 1, 'the accepted original report is durable');
+      f.session().finish(0);
+      await eventually(() => f.runtime('lead')?.inputs[0]?.terminal === 'succeeded',
+        'the original proposing input reaches its actual terminal');
+      const record = f.runtime('lead');
+      assert.ok(record);
+      assert.equal(f.goal()!.disposition, 'finalizing');
+      // Simulate a stale outside-fence wait projection, not an additional native report.
+      reconcile.call(owner, [record], false, undefined, candidate.evidenceFingerprint);
+      assert.equal(f.goal()!.disposition, 'active');
+      assert.equal(f.goal()!.proposal, undefined);
+      assert.equal(f.goal()!.published, undefined);
+      assert.equal(f.goal()!.goalId, initial.goalId);
+      assert.equal(f.goal()!.deadlineAt, initial.deadlineAt);
+      assert.equal(f.goal()!.attemptLimit, initial.attemptLimit);
+      assert.deepEqual(f.goal()!.debits, initial.debits);
+      const page = success<{ messages: { messageId?: string }[] }>(await f.rpc('team.messages.page', {}));
+      assert.equal(page.messages.filter(row => row.messageId === candidate.resultMessageId).length, 0);
+    } finally { suspendReconcile = false; }
+  });
+}

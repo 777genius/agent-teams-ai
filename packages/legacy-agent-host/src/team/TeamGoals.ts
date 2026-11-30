@@ -521,7 +521,7 @@ export class TeamGoals {
         if (goal.disposition === 'finalizing' && (grant.revision ?? 1) !== goal.proposal.authorityRevision)
           waitFailure = 'proposal-authority-changed';
         if (goal.disposition === 'finalizing' && inspectGoalWaits(
-          this.workSyncReports(), this.continuations(), goal.deadlineAt).some(wait => wait.pending))
+          this.workSyncReports(), this.continuations(), goal.deadlineAt).some(wait => wait.pending || wait.attentionReason))
           waitFailure ??= 'verification-waiting';
       }
       const next = reconcileGoalCandidate(goal, tasks, inputs, pendingWait || missing, waitFailure, evidenceFingerprint);
