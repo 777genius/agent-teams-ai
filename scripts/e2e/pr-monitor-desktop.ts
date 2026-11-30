@@ -377,6 +377,16 @@ async function run() {
     `document.querySelector('.inflight-board [aria-label="PR 3"]')?.innerText.includes('2nd in queue')`,
     'fixture merge queue position in the original detail panel'
   );
+  await client().waitFor(
+    `Array.from(document.querySelectorAll('.inflight-board [aria-label="PR 3"] .path-item')).some(e=>e.textContent?.includes('TEST Build'))`,
+    'fixture-specific workflow attempts in the original detail panel'
+  );
+  await click(`Array.from(document.querySelectorAll('.inflight-board [aria-label="PR 3"] button.path-item')).find(e=>e.textContent?.includes('TEST Build'))`);
+  await client().waitFor(
+    `document.querySelector('.inflight-board [aria-label="Run graph"]')?.innerText.includes('TEST matrix')`,
+    'original run graph with actual attempt jobs from the provider fixture'
+  );
+  await click(`document.querySelector('.inflight-board [aria-label="Close run graph"]')`);
   await click(`document.querySelector('.inflight-board [aria-label="PR 3"] [aria-label="Close"]')`);
   assert(
     !/live in 0s|build \+ deploy 0s/i.test(boardText),

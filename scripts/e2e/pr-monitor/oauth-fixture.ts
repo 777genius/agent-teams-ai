@@ -89,7 +89,7 @@ export async function githubFixtureFetch(
       baseRefName: 'main',
       headRefOid: headSha,
       baseRefOid: 'b'.repeat(40),
-      headRepository: { id: 'head-repo-3', nameWithOwner: 'TEST/fixture' },
+      headRepository: { id: 'TEST-repository-node', nameWithOwner: 'TEST/fixture' },
       author: { login: 'TEST-contributor' },
       additions: 5,
       deletions: 2,
