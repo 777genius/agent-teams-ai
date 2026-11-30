@@ -23,6 +23,7 @@ import { TeamMemberWorktreeManager } from './TeamMemberWorktreeManager';
 import { TeamMetaStore } from './TeamMetaStore';
 import { TeamSentMessagesStore } from './TeamSentMessagesStore';
 
+import type { TeamFileWritePolicy } from './teamFileWritePolicy';
 import type { CaptureLegacyNativeStopSourceFence } from './provisioning/LegacyNativeStopPublication';
 import type { ProvisioningGroupChatCallbacks } from './provisioning/TeamProvisioningGroupChatPorts';
 import type { MemberGatewayRuntimeSeams } from './provisioning/TeamProvisioningMemberGatewayRuntime';
@@ -85,6 +86,10 @@ export class TeamProvisioningService extends TeamProvisioningOpenCodeAggregatePr
 
   private launchAdmissionGuard: (() => void) | null = null;
   private pendingLaunchAdmissions = 0;
+
+  setTranscriptFileWritePolicy(policy: TeamFileWritePolicy): void {
+    this.bootstrapTranscriptFacade.setTeamFileWritePolicy(policy);
+  }
 
   setLaunchAdmissionGuard(guard: () => void): void {
     this.launchAdmissionGuard = guard;
