@@ -1571,6 +1571,8 @@ export function useRuntimeProviderManagement(
       setWarningMessage(null);
       const projectContext = getProjectContextSnapshot();
       const isGlobal = scope === 'all_projects';
+      const isCurrent = () =>
+        isProjectContextCurrent(projectContext, isGlobal ? 'runtime' : 'project');
       if (
         intendedProjectPath !== undefined &&
         normalizeProjectContextPath(intendedProjectPath) !== projectContext.path
@@ -1597,7 +1599,7 @@ export function useRuntimeProviderManagement(
           'Set default model timed out',
           250_000
         );
-        if (!isGlobal && !isProjectContextCurrent(projectContext)) return false;
+        if (!isCurrent()) return false;
         if (response.error) {
           setError(response.error.message);
           setErrorDiagnostics(response.error.diagnostics ?? null);
@@ -1635,16 +1637,17 @@ export function useRuntimeProviderManagement(
         } catch {
           refreshed = false;
         }
+        if (!isCurrent()) return false;
         if (isGlobal) {
           const refreshContext = getProjectContextSnapshot();
           let viewRefreshed = await refresh({ silent: true });
+          if (!isCurrent()) return false;
           if (!viewRefreshed && !isProjectContextCurrent(refreshContext)) {
             viewRefreshed = await refresh({ silent: true });
           }
           refreshed = refreshed && viewRefreshed;
-        } else if (!isProjectContextCurrent(projectContext)) {
-          return false;
         }
+        if (!isCurrent()) return false;
         if (refreshed) {
           setSuccessMessage(success);
         } else {
@@ -1654,7 +1657,7 @@ export function useRuntimeProviderManagement(
         }
         return true;
       } catch (defaultError) {
-        if (!isGlobal && !isProjectContextCurrent(projectContext)) return false;
+        if (!isCurrent()) return false;
         setError(
           defaultError instanceof Error ? defaultError.message : 'Failed to set OpenCode default'
         );
