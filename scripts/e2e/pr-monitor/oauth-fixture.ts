@@ -25,8 +25,8 @@ export async function githubFixtureFetch(
     files.auditPath,
     JSON.stringify({ provider: 'oauth', path: target.pathname, method }) + '\n'
   );
-  const json = (body: unknown) =>
-    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
   if (target.hostname === 'github.com') {
     assert.equal(method, 'POST');
     assert(typeof init?.body === 'string' || init?.body instanceof URLSearchParams);
@@ -55,6 +55,9 @@ export async function githubFixtureFetch(
   const authorization = new Headers(init?.headers).get('authorization');
   if (target.pathname === '/graphql') {
     assert.equal(method, 'POST');
+    if (state.phase === 'unauthorized') return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 401);
+    if (state.phase === 'limited') return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 429, { 'Retry-After': '120' });
+    if (state.phase === 'offline') return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 503);
     assert(
       authorization === 'Bearer TEST_PRIVATE_OAUTH_ACCESS' ||
       (state.cliAuthenticated && authorization === 'Bearer TEST_PRIVATE_CLI_ACCESS'),
@@ -62,6 +65,7 @@ export async function githubFixtureFetch(
     );
     assert(typeof init?.body === 'string');
     const request = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+    const headSha = state.phase === 'pushed' ? 'c'.repeat(40) : 'a'.repeat(40);
     const pull = {
       id: 'PR_node_3',
       number: 3,
@@ -75,7 +79,7 @@ export async function githubFixtureFetch(
       mergedAt: null,
       headRefName: 'TEST-topic',
       baseRefName: 'main',
-      headRefOid: 'a'.repeat(40),
+      headRefOid: headSha,
       baseRefOid: 'b'.repeat(40),
       headRepository: { id: 'head-repo-3', nameWithOwner: 'TEST/fixture' },
       author: { login: 'TEST-contributor' },
