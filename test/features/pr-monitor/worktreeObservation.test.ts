@@ -74,6 +74,23 @@ describe('native read-only worktree evidence', () => {
     await writeFile(path.join(cwd, 'new.txt'), 'untracked');
     expect(await observe()).toMatchObject({ uncommitted: 2 });
   });
+  it('counts default-branch distance without fetching or changing index or refs', async () => {
+    git('checkout', '-b', 'main');
+    await writeFile(path.join(cwd, 'base.txt'), 'base-only');
+    git('add', 'base.txt');
+    git('commit', '-m', 'base advances');
+    const baseSha = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', baseSha);
+    git('checkout', 'topic');
+    const before = await readFile(path.join(cwd, '.git', 'index'));
+    const refs = git('show-ref');
+    const result = await observeRegisteredWorktree({ id: 'TEST-project', path: cwd }, repository, new AbortController().signal, 'main');
+    expect(result?.defaultBase).toEqual({ ref: 'origin/main', sha: baseSha, behind: 1 });
+    expect(await readFile(path.join(cwd, '.git', 'index'))).toEqual(before);
+    expect(git('show-ref')).toBe(refs);
+    const missing = await observeRegisteredWorktree({ id: 'TEST-project', path: cwd }, repository, new AbortController().signal, 'missing');
+    expect(missing?.defaultBase).toBeNull();
+  });
   it('reports absent upstream as unknown, not zero commits', async () => {
     git('branch', '--unset-upstream');
     expect(await observe()).toMatchObject({ upstream: null, uncommitted: 0 });

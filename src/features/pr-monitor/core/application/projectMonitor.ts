@@ -15,7 +15,7 @@ export interface ProjectRepositorySource {
     request: ProjectRequest
   ): Promise<MonitorResult<{ repository: RepositoryKey; scope: object }>>;
   currentScope(): object;
-  observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal): Promise<RepositoryBoardWorktreeObservation | null>;
+  observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal, defaultBranch?: string | null): Promise<RepositoryBoardWorktreeObservation | null>;
 }
 export interface MonitorAccount {
   readonly kind: 'cli' | 'device';
@@ -239,7 +239,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         });
         if (!result.ok || accessLost(result) || combined.aborted || !deps.projects.observeWorktree) return result;
         // Local evidence is admitted only under the same active grant and final account fence.
-        const localWorktree = await deps.projects.observeWorktree(request, repo, combined).catch(() => null);
+        const localWorktree = await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch).catch(() => null);
         return localWorktree ? { ok: true, value: { ...result.value, localWorktree } } : result;
       }),
     reset,

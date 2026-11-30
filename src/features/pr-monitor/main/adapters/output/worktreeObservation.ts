@@ -51,7 +51,8 @@ function parseStatus(output: string) {
 export async function observeRegisteredWorktree(
   worktree: { readonly id: string; readonly path: string },
   repository: RepositoryKey,
-  parentSignal: AbortSignal
+  parentSignal: AbortSignal,
+  defaultBranch?: string | null
 ): Promise<RepositoryBoardWorktreeObservation | null> {
   const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(12_000)]);
   try {
@@ -116,6 +117,25 @@ export async function observeRegisteredWorktree(
         // Missing/ambiguous tracking is not evidence that nothing has been pushed.
       }
     }
+    let defaultBase: RepositoryBoardWorktreeObservation['defaultBase'] = null;
+    if (defaultBranch && defaultBranch.length <= 512) {
+      const ref = `refs/remotes/origin/${defaultBranch}`;
+      try {
+        await git(['check-ref-format', ref]);
+        const shallow = (await git(['rev-parse', '--is-shallow-repository'])).trim();
+        if (shallow === 'false') {
+          const baseSha = (await git(['rev-parse', '--verify', '--end-of-options', ref])).trim();
+          if (validSha(baseSha)) {
+            const behind = Number((await git(['rev-list', '--count', `${observation.headSha}..${baseSha}`])).trim());
+            const after = (await git(['rev-parse', '--verify', '--end-of-options', ref])).trim();
+            if (after === baseSha && Number.isSafeInteger(behind) && behind >= 0)
+              defaultBase = { ref: `origin/${defaultBranch}`, sha: baseSha, behind };
+          }
+        }
+      } catch {
+        // No network refresh: an absent or stale tracking reference stays unknown.
+      }
+    }
     if (!(await validateRepository())) return null;
     if ((await git(['rev-parse', '--verify', 'HEAD'])).trim() !== observation.headSha ||
         (await git(['symbolic-ref', '--quiet', '--short', 'HEAD'])).trimEnd() !== observation.branch)
@@ -127,6 +147,7 @@ export async function observeRegisteredWorktree(
       branch: observation.branch,
       headSha: observation.headSha,
       upstream,
+      defaultBase,
       uncommitted: observation.uncommitted,
       observedAt: new Date().toISOString(),
     };
