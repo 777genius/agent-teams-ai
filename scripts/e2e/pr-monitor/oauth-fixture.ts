@@ -65,6 +65,14 @@ export async function githubFixtureFetch(
     );
     assert(typeof init?.body === 'string');
     const request = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+    const operation = request.query.includes('RepositoryBoardInventory')
+      ? 'RepositoryBoardInventory'
+      : 'RepositoryBoardPullRequestDetails';
+    assert(request.query.includes(operation), 'Unexpected repository board operation');
+    await appendFile(
+      files.auditPath,
+      JSON.stringify({ provider: 'oauth', path: target.pathname, method, operation }) + '\n'
+    );
     const headSha = state.phase === 'pushed' ? 'c'.repeat(40) : 'a'.repeat(40);
     const pull = {
       id: 'PR_node_3',

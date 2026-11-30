@@ -354,10 +354,30 @@ async function run() {
   );
   const boardText = String(await evaluate(`document.querySelector('.inflight-board').innerText`));
   assert(/Pull Requests|Need you|Merge queue|Stage/.test(boardText), 'Original Inflight board controls/sections missing');
-  assert(
-    (await audit()).some((event) => isRecord(event) && event.path === '/graphql' && event.method === 'POST'),
-    'Repository-wide GraphQL inventory and detail reads were not exercised'
+  const boardAudit = await audit();
+  for (const operation of ['RepositoryBoardInventory', 'RepositoryBoardPullRequestDetails']) {
+    assert(
+      boardAudit.some(
+        (event) =>
+          isRecord(event) &&
+          event.path === '/graphql' &&
+          event.method === 'POST' &&
+          event.operation === operation
+      ),
+      `Repository-wide GraphQL operation ${operation} was not exercised`
+    );
+  }
+  assert.equal(
+    await evaluate(`Array.from(document.querySelectorAll('.inflight-board [data-pr="3"] .chip .num')).some(e=>e.textContent?.trim()==='1')`),
+    true,
+    'Fixture unresolved review thread was not rendered'
   );
+  await click(`document.querySelector('.inflight-board [data-pr="3"]')`);
+  await client().waitFor(
+    `document.querySelector('.inflight-board [aria-label="PR 3"]')?.innerText.includes('2nd in queue')`,
+    'fixture merge queue position in the original detail panel'
+  );
+  await click(`document.querySelector('.inflight-board [aria-label="PR 3"] [aria-label="Close"]')`);
   assert(
     !/live in 0s|build \+ deploy 0s/i.test(boardText),
     'Unavailable stage history must not be presented as a zero-second production ETA'
