@@ -51,6 +51,7 @@ interface Pending {
   fact: HostPendingInteraction;
   request: ToolApprovalRequest;
   visible: boolean;
+  visibilityGeneration: number;
   outcome: 'pending' | 'checking' | 'submitted' | 'unknown';
   originalReply?: {
     commandId: string;
@@ -95,6 +96,7 @@ export function createHostToolApprovals(options: {
   function hide(entry: Pending): void {
     if (!entry.visible) return;
     entry.visible = false;
+    entry.visibilityGeneration++;
     emit({
       dismissed: true,
       teamName: entry.request.teamName,
@@ -103,14 +105,26 @@ export function createHostToolApprovals(options: {
     });
   }
   function forget(entry: Pending): void {
-    hide(entry);
+    if (pending.get(entry.request.requestId) !== entry) return;
     pending.delete(entry.request.requestId);
-    requestByInteraction.delete(
-      JSON.stringify([entry.resource.key, entry.fact.inputId, entry.fact.interactionRef])
-    );
+    const key = JSON.stringify([entry.resource.key, entry.fact.inputId, entry.fact.interactionRef]);
+    if (requestByInteraction.get(key) === entry.request.requestId) requestByInteraction.delete(key);
+    hide(entry);
   }
   function current(check: Current, outcome: 'not-dispatched' | 'unknown' = 'not-dispatched'): void {
     if (!check()) throw new HostTeamOperationError('forbidden', outcome);
+  }
+  // A hidden/replaced observation cannot be renewed by an in-flight UI action.
+  function assertObserved(entry: Pending, generation: number, outcome: Pending['outcome']): void {
+    current(entry.current);
+    if (
+      pending.get(entry.request.requestId) !== entry ||
+      !entry.visible ||
+      entry.visibilityGeneration !== generation ||
+      entry.outcome !== outcome ||
+      entry.fact.expiresAt <= Date.now()
+    )
+      throw new HostTeamOperationError('hold', 'not-dispatched');
   }
   async function read(request: BackendOperationRequest, check: Current) {
     current(check);
@@ -196,8 +210,8 @@ export function createHostToolApprovals(options: {
       let entry = pending.get(requestId);
       present.add(requestId);
       if (entry && JSON.stringify(entry.fact) !== JSON.stringify(fact)) {
-        hide(entry); // A changed payload cannot reuse a retained interaction identity.
-        entry.outcome = 'unknown';
+        entry.outcome = 'unknown'; // A changed payload cannot reuse a retained interaction identity.
+        hide(entry);
         continue;
       }
       if (!entry) {
@@ -206,6 +220,7 @@ export function createHostToolApprovals(options: {
           current: check,
           fact: structuredClone(fact),
           visible: false,
+          visibilityGeneration: 0,
           outcome: 'pending',
           request: projectHostToolApproval(
             fact,
@@ -222,7 +237,7 @@ export function createHostToolApprovals(options: {
         pending.set(requestId, entry);
         requestByInteraction.set(key, requestId);
       }
-      if (!entry.visible) {
+      if (!entry.visible && entry.outcome !== 'unknown') {
         entry.visible = true;
         emit(entry.request);
       }
@@ -446,9 +461,8 @@ export function createHostToolApprovals(options: {
     const entry = pending.get(requestId);
     if (!entry || entry.request.teamName !== teamName || entry.request.runId !== runId)
       throw new HostTeamOperationError('forbidden', 'not-dispatched');
-    current(entry.current);
-    if (entry.outcome !== 'pending' || entry.fact.expiresAt <= Date.now())
-      throw new HostTeamOperationError('hold', 'not-dispatched');
+    const observationGeneration = entry.visibilityGeneration;
+    assertObserved(entry, observationGeneration, 'pending');
     const reply = captureHostToolReply(entry.fact, allow, message);
     const payload = {
       memberId: entry.resource.memberId,
@@ -474,7 +488,7 @@ export function createHostToolApprovals(options: {
         entry.current
       );
       assertPending(value, entry);
-      current(entry.current);
+      assertObserved(entry, observationGeneration, 'checking');
       entry.originalReply = { commandId, payload: structuredClone(payload) };
       entry.outcome = 'submitted';
       dispatched = true;
@@ -491,6 +505,7 @@ export function createHostToolApprovals(options: {
       }
       const state = response.value;
       if (
+        entry.outcome !== 'submitted' ||
         !state ||
         !('attached' in state) ||
         state.memberId !== payload.memberId ||
@@ -502,7 +517,9 @@ export function createHostToolApprovals(options: {
         throw new HostTeamOperationError('hold', 'unknown', commandId);
       forget(entry);
     } catch (error) {
-      entry.outcome = dispatched ? 'unknown' : 'pending';
+      // Do not heal an observed payload conflict with a late read/refusal.
+      if (entry.outcome === 'checking' || entry.outcome === 'submitted')
+        entry.outcome = dispatched ? 'unknown' : 'pending';
       throw error;
     }
   }
@@ -549,14 +566,16 @@ export function createHostToolApprovals(options: {
       filePath !== (entry.fact.toolInput.file_path ?? entry.fact.toolInput.notebook_path)
     )
       throw new HostTeamOperationError('forbidden', 'not-dispatched');
-    current(entry.current);
+    const observationGeneration = entry.visibilityGeneration;
+    const assertPreview = () => assertObserved(entry, observationGeneration, 'pending');
+    assertPreview();
     let offset = 0,
       expectedSha256: string | undefined,
       expectedSource: string | undefined;
     let previousFlags: string | undefined;
     const chunks: string[] = [];
     for (let count = 0; count < 7; count++) {
-      current(entry.current);
+      assertPreview();
       const payload = {
         memberId: entry.resource.memberId,
         expectedGeneration: entry.resource.generation,
@@ -575,6 +594,7 @@ export function createHostToolApprovals(options: {
         },
         entry.current
       );
+      assertPreview();
       if (
         !value ||
         !('sourceFingerprint' in value) ||
@@ -616,7 +636,7 @@ export function createHostToolApprovals(options: {
           character.charCodeAt(0)
         );
         const hash = await crypto.subtle.digest('SHA-256', bytes);
-        current(entry.current);
+        assertPreview();
         const digest = [...new Uint8Array(hash)]
           .map((byte) => byte.toString(16).padStart(2, '0'))
           .join('');
@@ -631,6 +651,7 @@ export function createHostToolApprovals(options: {
           entry.current
         );
         assertPending(latest, entry);
+        assertPreview();
         return {
           content: new TextDecoder().decode(bytes),
           exists: value.exists,

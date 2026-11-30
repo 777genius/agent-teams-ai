@@ -99,6 +99,10 @@ function fixture(
   questionText = 'Proceed with TEST?'
 ) {
   let runtimeReadGate: Promise<void> | undefined;
+  let mutationGate: Promise<void> | undefined;
+  let failActivity = false;
+  let commandText = 'printf TEST';
+  let contentRevision = 0;
   let authorized = true,
     generation = 'TEST-generation',
     abort = false,
@@ -149,7 +153,7 @@ function fixture(
           interactionRef: fact.interactionRef,
           request:
             kind === 'permission'
-              ? { kind, tool: 'Bash', input: { command: 'printf TEST' } }
+              ? { kind, tool: 'Bash', input: { command: commandText } }
               : {
                   kind,
                   questions: [
@@ -212,9 +216,12 @@ function fixture(
             ],
           },
         };
-      if (request.operation === 'runtime.activity.snapshot')
+      if (request.operation === 'runtime.activity.snapshot') {
+        if (failActivity) throw new Error('TEST activity unavailable');
         return projectBackendResult(request, { ok: true, value: snapshot() });
+      }
       if (request.operation === 'runtime.activity.feed') {
+        if (failActivity) throw new Error('TEST activity unavailable');
         const next = snapshot();
         return projectBackendResult(request, {
           ok: true,
@@ -229,6 +236,13 @@ function fixture(
                 sequence: 10,
                 data: { kind: 'state', state: next.state },
               },
+              ...(contentRevision
+                ? next.latest.interactions.map((event, index) => ({
+                    ...event,
+                    sequence: 11 + index,
+                    eventId: `TEST-content-${contentRevision}-${index}`,
+                  }))
+                : []),
             ],
           },
         });
@@ -243,8 +257,10 @@ function fixture(
       replies.push(structuredClone(request));
       const pending = facts.find((fact) => fact.interactionRef === request.payload.interactionRef)!;
       pending.phase = 'resolved';
+      const reply = runtime();
+      await mutationGate;
       if (loseReply) throw new Error('TEST lost response after original effect');
-      return { ok: true, value: runtime() };
+      return { ok: true, value: reply };
     },
   };
   const legacy = {
@@ -286,6 +302,20 @@ function fixture(
     },
     abort: () => {
       abort = true;
+    },
+    setCommand: (value: string) => {
+      commandText = value;
+      contentRevision++;
+    },
+    failActivity: (value: boolean) => {
+      failActivity = value;
+    },
+    deferMutation: () => {
+      let resume!: () => void;
+      mutationGate = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      return resume;
     },
     deferRuntimeRead: () => {
       let resume!: () => void;
@@ -511,6 +541,88 @@ describe('captured Host interactions in the original approval UI', () => {
     expect(f.replies).toHaveLength(0);
     expect(f.state.resolvedApprovals.size).toBe(0);
   });
+  it.each(['changed', 'changed-aba', 'hidden', 'hidden-aba', 'removed-replaced'] as const)(
+    'never dispatches a stale original approval after an observed %s transition',
+    async (transition) => {
+      const f = fixture();
+      await ready();
+      const request = f.state.pendingApprovals[0]!;
+      const resume = f.deferRuntimeRead();
+      const response = f.api.respondToToolApproval(
+        request.teamName,
+        request.runId,
+        request.requestId,
+        true
+      );
+      const rejected = expect(response).rejects.toThrow();
+      try {
+        if (transition.startsWith('changed')) {
+          f.setCommand('printf TEST-changed');
+        } else if (transition.startsWith('hidden')) {
+          f.failActivity(true);
+        } else {
+          f.facts[0]!.phase = 'unknown';
+        }
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.state.pendingApprovals).toHaveLength(0);
+        if (transition === 'changed-aba') {
+          f.setCommand('printf TEST');
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(f.state.pendingApprovals).toHaveLength(0);
+        } else if (transition === 'hidden-aba') {
+          f.failActivity(false);
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(f.state.pendingApprovals[0]?.requestId).toBe(request.requestId);
+        } else if (transition === 'removed-replaced') {
+          f.facts[0]!.phase = 'pending';
+          f.setCommand('printf TEST');
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(f.state.pendingApprovals).toHaveLength(1);
+          expect(f.state.pendingApprovals[0]!.requestId).not.toBe(request.requestId);
+        }
+      } finally {
+        resume();
+      }
+      await rejected;
+      expect(f.replies).toHaveLength(0);
+      expect(f.state.resolvedApprovals.size).toBe(0);
+      if (transition === 'hidden-aba') {
+        await f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+        expect(f.replies).toHaveLength(1);
+      } else if (transition === 'changed-aba') {
+        await expect(
+          f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true)
+        ).rejects.toThrow();
+        expect(f.replies).toHaveLength(0);
+      }
+    }
+  );
+
+  it('does not acknowledge a dispatched reply after observing a conflicting retained payload', async () => {
+    const f = fixture();
+    await ready();
+    const request = f.state.pendingApprovals[0]!;
+    const resume = f.deferMutation();
+    const reply = f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+    const rejected = expect(reply).rejects.toThrow();
+    await ready();
+    expect(f.replies).toHaveLength(1);
+    try {
+      f.facts[0]!.phase = 'pending';
+      f.setCommand('printf TEST-changed');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.state.pendingApprovals).toHaveLength(0);
+      f.setCommand('printf TEST');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.state.pendingApprovals).toHaveLength(0);
+    } finally {
+      resume();
+    }
+    await rejected;
+    expect(f.replies).toHaveLength(1);
+    expect(f.state.resolvedApprovals.size).toBe(0);
+  });
+
   it('joins only exact pending content and refuses malformed question options or uncertain state', () => {
     const f = fixture('question');
     const original = f.activitySnapshot();
