@@ -10,7 +10,7 @@ import { storedTeamCreationSchema } from '../../packages/legacy-agent-host/dist/
 import { effectId } from '../../packages/legacy-agent-host/dist/team/identity.js';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
-import { assertDesktopMembershipProjectBindings, createDesktopProjectLaunchRead, createDesktopProjectRunObserver, createDesktopSelectedProjectReadPort, desktopProjectSelectionExpression, observeDesktopProjectExecution, readDesktopProjectExecutionState, selectDesktopProjectExecution } from './desktop-created-project-selection.ts';
+import { assertDesktopMembershipProjectBindings, createDesktopProjectLaunchRead, createDesktopProjectRunObserver, createDesktopSelectedProjectReadPort, desktopProjectSelectionExpression, desktopProjectTeamCardSelector, observeDesktopProjectExecution, readDesktopProjectExecutionState, selectDesktopProjectExecution } from './desktop-created-project-selection.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
 import type { OwnerState } from '../../packages/legacy-agent-host/dist/team/ownerState.js';
 
@@ -401,3 +401,12 @@ for (const mode of ['selected', 'hydration-pending', 'switch-before-final-input'
     } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
   });
 }
+
+
+test('created Team card targets the original logical Host key, not its display name or execution child', () => {
+  const logical = 'TEST-logical /"key"';
+  const execution = 'TEST-execution';
+  assert.equal(desktopProjectTeamCardSelector(logical), '[role="button"][data-team-name="host-team:TEST-logical%20%2F%22key%22"]');
+  assert.notEqual(desktopProjectTeamCardSelector(logical), desktopProjectTeamCardSelector(execution));
+  assert.notEqual(desktopProjectTeamCardSelector(logical), '[role="button"][data-team-name="test-created-native"]');
+});

@@ -1,5 +1,5 @@
-import { TeamMemberLogsFinder } from '../TeamMemberLogsFinder';
 import { delegateTeamFileWritePolicy, type TeamFileWritePolicy } from '../teamFileWritePolicy';
+import { TeamMemberLogsFinder } from '../TeamMemberLogsFinder';
 import { TeamTranscriptProjectResolver } from '../TeamTranscriptProjectResolver';
 
 import {

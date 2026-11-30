@@ -67,6 +67,7 @@ import {
 } from './TeamBootstrapStateReader';
 import { resolveProjectPathFromConfig, TeamConfigReader } from './TeamConfigReader';
 import { setTeamDeleted, updateTeamConfiguration } from './TeamConfigurationMutations';
+import { delegateTeamFileWritePolicy, type TeamFileWritePolicy } from './teamFileWritePolicy';
 import { TeamInboxReader } from './TeamInboxReader';
 import { TeamInboxWriter } from './TeamInboxWriter';
 import { TeamKanbanManager } from './TeamKanbanManager';
@@ -100,7 +101,6 @@ import { TeamTaskCommentNotificationJournal } from './TeamTaskCommentNotificatio
 import { TeamTaskReader } from './TeamTaskReader';
 import { compactTeamTaskForSnapshot } from './teamTaskSnapshotCompaction';
 import { TeamTaskWriter } from './TeamTaskWriter';
-import { delegateTeamFileWritePolicy, type TeamFileWritePolicy } from './teamFileWritePolicy';
 import { TeamTranscriptProjectResolver } from './TeamTranscriptProjectResolver';
 
 import type { PersistedTaskChangePresenceIndex } from './cache/taskChangePresenceCacheTypes';

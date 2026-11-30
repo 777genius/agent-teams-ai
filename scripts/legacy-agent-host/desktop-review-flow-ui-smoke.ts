@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { fileDigest } from './desktop-backend-fixture.ts';
+import { readDesktopTaskBoardRuntimeCensus } from './desktop-native-stop-fixture.ts';
 import { revealDesktopTaskReviewCard } from './desktop-task-review-card-readiness.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 import type { runDesktopTaskBoardUiSmoke } from './desktop-task-board-ui-smoke.ts';
@@ -24,10 +25,10 @@ export async function runDesktopReviewFlowUiSmoke(
   assert.equal(await realpath(options.root), options.root);
   assert.match(basename(options.root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
   assert.equal(await realpath(join(options.root, 'claude')), join(options.root, 'claude'));
-  const profile = await json(join(options.root, 'host-profile.json'));
-  assert.equal(record(profile.owner).storageRoot, join(options.root, 'hoststore'));
-  assert.equal(profile.principalId, 'TEST-human');
-  assert.equal(profile.runtime, undefined, 'this proof never allocates a native provider');
+  const runtimeBefore = await readDesktopTaskBoardRuntimeCensus(options.root, options.evidence);
+  assert.equal(runtimeBefore.profile.owner.storageRoot, join(options.root, 'hoststore'));
+  assert.equal(runtimeBefore.profile.principalId, 'TEST-human');
+  assert.deepEqual(runtimeBefore.sessions, [], 'Review Flow begins before any Runtime record is admitted');
   assert.equal(record(options.evidence.taskReviewCycleUiProof).status, 'PASS');
   const created = record(record(options.evidence.taskBoardUiProof).createReceipt);
   assert.equal(record(created.binding).teamName, 'test-desktop-backend');
@@ -220,6 +221,8 @@ export async function runDesktopReviewFlowUiSmoke(
   assert.equal(await readFile(taskPath, 'utf8'), acceptedTaskBytes);
   assert.equal(await readFile(boardPath, 'utf8'), approvedBoardBytes);
   assert.equal(priorCommands.length - initialCommands.length, 3);
+  const runtimeAfter = await readDesktopTaskBoardRuntimeCensus(options.root, options.evidence);
+  assert.deepEqual(runtimeAfter.sessions, runtimeBefore.sessions, 'Review Flow never allocates a native provider');
   Object.assign(proof, { status: 'PASS', override, inherit, approval, humanEvent,
     restoredDefault: 'agent_approval', inheritedAfterReload: true,
     screenshot: { path: screenshotPath, sha256: await fileDigest(screenshotPath) } });

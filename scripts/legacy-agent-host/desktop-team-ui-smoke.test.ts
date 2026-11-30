@@ -25,6 +25,7 @@ import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailu
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
 import { readNativeProviderArtifact } from '../../packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
 import { readDesktopFiniteMembershipPeers } from './desktop-live-membership-controlled.ts';
+import { orderDesktopTaskBoardRuntimeCensus, readDesktopOfflineRuntimeSessions } from './desktop-native-stop-fixture.ts';
 import { FileTeamRegistryStore } from '../../packages/legacy-agent-host/dist/adapters/team-registry/FileTeamRegistryStore.js';
 import { projectTeamFixture } from '../../packages/legacy-agent-host/tests/projectTeamFixture.ts';
 import { observeDesktopProjectExecution, selectDesktopProjectExecution } from './desktop-created-project-selection.ts';
@@ -6068,4 +6069,49 @@ test('Desktop project oracle refuses each partially foreign parent tuple even wh
         expected: foreignField === 'logicalTeamId' ? logical.teamId : logical.binding.handleId });
     assert.deepEqual(journalBytes(), before, 'refusing the partial parent tuple cannot touch its original receipt');
   }
+});
+
+
+test('offline board Runtime census accepts absent records and only exact unopened Cross-Team bindings', () => {
+  const binding = (index: number) => ({ backendId: 'TEST-owner', teamId: 'TEST-cross-' + index,
+    runId: 'TEST-cross-run-' + index, memberId: 'lead', generation: '1' });
+  const first = binding(0), second = binding(1);
+  const record = { phase: 'unopened', sealed: false, config: null, openFingerprint: null,
+    custody: 'released', nativeReady: false, admitted: 0, cancelled: 0 } as const;
+  const a = { binding: first, record: null }, b = { binding: second, record: null };
+  const profileId = 'TEST-original-profile';
+  const order = (sessions: Record<string, unknown>[], rows: Parameters<typeof orderDesktopTaskBoardRuntimeCensus>[1]) =>
+    orderDesktopTaskBoardRuntimeCensus(sessions, rows, profileId);
+  assert.deepEqual(order([], []), []);
+  assert.deepEqual(order([], [a, b]), []);
+  const { admitted: _admitted, cancelled: _cancelled, ...facts } = record;
+  const one = { binding: first, profileId, ...facts, inputs: [], interactions: [] };
+  const two = { ...one, binding: second };
+  const expected = [{ ...a, record }, { ...b, record }];
+  assert.deepEqual(order([two, one], expected), [one, two]);
+  assert.throws(() => order([one], [a, b]), /no additional Runtime records/);
+  assert.throws(() => order([], expected), /no additional Runtime records/);
+  assert.throws(() => order([one, one], expected), /exact original unopened/);
+  assert.throws(() => order([one, { ...two, binding: binding(2) }], expected), /exact original unopened/);
+  assert.throws(() => order([one, { ...two, binding: { ...second, generation: '2' } }], expected), /exact original unopened/);
+  assert.throws(() => order([one, { ...two, profileId: 'TEST-foreign' }], expected), /original Runtime profile/);
+  assert.throws(() => order([one, { ...two, nativeReady: true }], expected), /physical Runtime row/);
+  assert.throws(() => order([one, { ...two, sessionRef: 'TEST-live' }], expected));
+  assert.throws(() => order([one, { ...two, inputs: [{ phase: 'completed' }] }], expected));
+  assert.throws(() => order([one, { ...two, inputs: [{ phase: 'admitted' }] }], expected), /physical Runtime row/);
+});
+
+test('offline Runtime census treats only the absent store root as empty and retains real records', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'TEST-board-runtime-census-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.deepEqual(await readDesktopOfflineRuntimeSessions(root), []);
+  const directory = join(root, 'hoststore/runtime-sessions');
+  const namespace = join(directory, 'a'.repeat(64));
+  await mkdir(namespace, { recursive: true });
+  assert.deepEqual(await readDesktopOfflineRuntimeSessions(root), []);
+  const session = { binding: { teamId: 'TEST-cross-0' }, phase: 'unopened' };
+  await writeFile(join(namespace, 'b'.repeat(64) + '.json'), JSON.stringify(session));
+  assert.deepEqual(await readDesktopOfflineRuntimeSessions(root), [session]);
+  await writeFile(join(namespace, 'unexpected'), 'TEST');
+  await assert.rejects(readDesktopOfflineRuntimeSessions(root), /Unexpected Runtime namespace entries/);
 });
