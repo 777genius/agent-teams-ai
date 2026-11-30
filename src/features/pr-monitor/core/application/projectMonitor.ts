@@ -41,6 +41,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     reader?: Promise<PullRequestReaderWithBoard>;
     production: ProductionTargetConfig | null;
     sourceAbort: AbortController;
+    productionIntent?: object;
   }
   const grants = new Map<string, Lease>();
   const pendingConnections = new Map<string, AbortController>();
@@ -154,12 +155,21 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
   }
 
   async function configureProduction(request: ProjectRequest, configuration: ProductionTargetConfig | null): Promise<MonitorResult<RepositoryStatus>> {
+    const scope = currentScope();
+    const active = [...grants].find(([, lease]) => lease.projectKey === projectKey(request));
+    if (!active) return monitorFailure('consent_required', 'Connect GitHub before configuring production evidence.');
+    const [repoKey, lease] = active;
+    const intent = {};
+    lease.productionIntent = intent;
+    // Retire previous sources before filesystem revalidation.
+    lease.sourceAbort.abort();
+    lease.sourceAbort = new AbortController();
+    lease.production = null;
     const result = await repository(request);
+    if (deps.projects.currentScope() !== scope || grants.get(repoKey) !== lease ||
+        lease.productionIntent !== intent || lease.abort.signal.aborted) return changed();
     if (!result.ok) return result;
-    const repoKey = key(request, result.value.repository);
-    const lease = grants.get(repoKey);
-    if (!lease) return monitorFailure('consent_required', 'Connect GitHub before configuring production evidence.');
-    if (deps.projects.currentScope() !== result.value.scope || lease.abort.signal.aborted) return changed();
+    if (result.value.scope !== scope || key(request, result.value.repository) !== repoKey) return changed();
     lease.sourceAbort.abort();
     lease.sourceAbort = new AbortController();
     lease.production = configuration;
@@ -303,6 +313,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         if (combined.aborted) return monitorFailure('aborted', 'The board source configuration changed.');
         return { ok: true, value: {
           ...result.value,
+          githubObservedAt: result.value.githubObservedAt ?? result.value.generatedAt,
           generatedAt: new Date().toISOString(),
           ...(localWorktree ? { localWorktree } : {}),
           ...(localSessions ? { localSessions } : {}),
