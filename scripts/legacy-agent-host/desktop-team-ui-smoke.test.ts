@@ -5561,16 +5561,26 @@ test('offline board Runtime census accepts absent records and only exact unopene
   const record = { phase: 'unopened', sealed: false, config: null, openFingerprint: null,
     custody: 'released', nativeReady: false, admitted: 0, cancelled: 0 } as const;
   const a = { binding: first, record: null }, b = { binding: second, record: null };
-  assert.deepEqual(orderDesktopTaskBoardRuntimeCensus([], []), []);
-  assert.deepEqual(orderDesktopTaskBoardRuntimeCensus([], [a, b]), []);
-  const one = { binding: first }, two = { binding: second };
+  const profileId = 'TEST-original-profile';
+  const order = (sessions: Record<string, unknown>[], rows: Parameters<typeof orderDesktopTaskBoardRuntimeCensus>[1]) =>
+    orderDesktopTaskBoardRuntimeCensus(sessions, rows, profileId);
+  assert.deepEqual(order([], []), []);
+  assert.deepEqual(order([], [a, b]), []);
+  const { admitted: _admitted, cancelled: _cancelled, ...facts } = record;
+  const one = { binding: first, profileId, ...facts, inputs: [], interactions: [] };
+  const two = { ...one, binding: second };
   const expected = [{ ...a, record }, { ...b, record }];
-  assert.deepEqual(orderDesktopTaskBoardRuntimeCensus([two, one], expected), [one, two]);
-  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([one], [a, b]), /no additional Runtime records/);
-  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([], expected), /no additional Runtime records/);
-  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([one, one], expected), /exact original unopened/);
-  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([one, { binding: binding(2) }], expected), /exact original unopened/);
-  assert.throws(() => orderDesktopTaskBoardRuntimeCensus([one, { binding: { ...second, generation: '2' } }], expected), /exact original unopened/);
+  assert.deepEqual(order([two, one], expected), [one, two]);
+  assert.throws(() => order([one], [a, b]), /no additional Runtime records/);
+  assert.throws(() => order([], expected), /no additional Runtime records/);
+  assert.throws(() => order([one, one], expected), /exact original unopened/);
+  assert.throws(() => order([one, { ...two, binding: binding(2) }], expected), /exact original unopened/);
+  assert.throws(() => order([one, { ...two, binding: { ...second, generation: '2' } }], expected), /exact original unopened/);
+  assert.throws(() => order([one, { ...two, profileId: 'TEST-foreign' }], expected), /original Runtime profile/);
+  assert.throws(() => order([one, { ...two, nativeReady: true }], expected), /physical Runtime row/);
+  assert.throws(() => order([one, { ...two, sessionRef: 'TEST-live' }], expected));
+  assert.throws(() => order([one, { ...two, inputs: [{ phase: 'completed' }] }], expected));
+  assert.throws(() => order([one, { ...two, inputs: [{ phase: 'admitted' }] }], expected), /physical Runtime row/);
 });
 
 test('offline Runtime census treats only the absent store root as empty and retains real records', async (t) => {
