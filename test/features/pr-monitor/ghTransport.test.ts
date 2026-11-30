@@ -79,6 +79,21 @@ describe('GitHub CLI read transport', () => {
     });
   });
 
+  it('returns a conditional 304 emitted by gh with a nonzero exit', async () => {
+    credential();
+    exec.mockRejectedValueOnce({
+      code: 1,
+      stdout: 'HTTP/2.0 304 Not Modified\r\nETag: "same"\r\n\r\n',
+      stderr: 'gh: HTTP 304',
+    });
+    expect(await transport({ ...request, headers: { 'if-none-match': '"same"' } })).toEqual({
+      status: 304,
+      headers: { etag: '"same"' },
+      body: null,
+    });
+    expect(exec.mock.calls[2]?.[1]).toContain('if-none-match: "same"');
+  });
+
   it('does not use another account when CLI configuration switches A to B to A', async () => {
     let active = 'TEST_ACCOUNT_A';
     exec.mockImplementation(async (_binary: string, args: string[], options: ExecCliOptions) => {
@@ -177,6 +192,7 @@ describe('GitHub CLI read transport', () => {
   it.each([
     { stderr: 'authentication temporarily unavailable: TEST_PRIVATE_CLI_ACCESS' },
     { code: 1, stdout: response(200, { private: 'TEST_PRIVATE_CLI_ACCESS' }) },
+    { code: 1, stdout: 'HTTP/2.0 302 Found\nLocation: https://example.test\n\n' },
     { code: 1, stdout: 'HTTP/2.0 500 Error\n\nTEST_PRIVATE_CLI_ACCESS' },
   ])('replaces secret-bearing failed output with a safe error', async (failure) => {
     credential();
