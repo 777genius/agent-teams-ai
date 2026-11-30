@@ -99,10 +99,10 @@ test('a captured authority fence never recreates a namespace detached after its 
   const team = join(root, 'teams', 'test-detached');
   // Controlled filesystem schedule: purge's async unlink can finish after the
   // synchronous preflight but before controller lock acquisition. No new API.
-  const seam = store as unknown as { validateNamespace(): void };
-  const validate = seam.validateNamespace.bind(store);
+  const seam = store as unknown as { validateLockNamespace(): void };
+  const validate = seam.validateLockNamespace.bind(store);
   let detach = true;
-  seam.validateNamespace = () => {
+  seam.validateLockNamespace = () => {
     validate();
     if (detach) {
       detach = false;

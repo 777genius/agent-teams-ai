@@ -1,4 +1,5 @@
 import { TeamMemberLogsFinder } from '../TeamMemberLogsFinder';
+import { delegateTeamFileWritePolicy, type TeamFileWritePolicy } from '../teamFileWritePolicy';
 import { TeamTranscriptProjectResolver } from '../TeamTranscriptProjectResolver';
 
 import {
@@ -14,7 +15,6 @@ import { type RetainedClaudeLogsSnapshot } from './TeamProvisioningRetainedLogs'
 import { TeamProvisioningTranscriptClaudeLogsCache } from './TeamProvisioningTranscriptClaudeLogs';
 
 import type { TeamConfigReader } from '../TeamConfigReader';
-import type { TeamFileWritePolicy } from '../teamFileWritePolicy';
 import type { TeamInboxReader } from '../TeamInboxReader';
 import type { TeamMembersMetaStore } from '../TeamMembersMetaStore';
 import type { TeamConfig } from '@shared/types';
@@ -114,9 +114,17 @@ export class TeamProvisioningBootstrapTranscriptFacade {
   private readonly persistedTranscriptClaudeLogs: TeamProvisioningBootstrapTranscriptClaudeLogsPort;
   private readonly bootstrapTranscriptOutcomePorts: TeamProvisioningBootstrapTranscriptOutcomePorts;
 
+  private teamFileWritePolicy: TeamFileWritePolicy;
+
+  setTeamFileWritePolicy(policy: TeamFileWritePolicy): void {
+    this.teamFileWritePolicy = policy;
+  }
+
   constructor(deps: TeamProvisioningBootstrapTranscriptFacadeDeps) {
+    this.teamFileWritePolicy = deps.canWriteTeamFiles;
+    const policy = delegateTeamFileWritePolicy(() => this.teamFileWritePolicy);
     const createTranscriptProjectResolver = (): TeamTranscriptProjectResolver =>
-      new TeamTranscriptProjectResolver(deps.canWriteTeamFiles, {
+      new TeamTranscriptProjectResolver(policy, {
         getConfig: (teamName) =>
           requireBootstrapTranscriptFacadeDependency(
             deps.configReader,

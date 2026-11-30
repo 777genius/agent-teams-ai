@@ -101,7 +101,16 @@ export const OpenCodeDefaultModelInheritanceCard = ({
             <div className="text-xs font-medium text-[var(--color-text-secondary)]">
               {t('runtimeProvider.defaults.allProjects')}
             </div>
-            <div className="mt-1 break-all text-sm font-medium text-[var(--color-text)]">
+            <div
+              data-testid={
+                !baseUnavailableReason &&
+                model.baseModelId &&
+                model.baseDisplayName === model.baseModelId
+                  ? 'opencode-default-base-model-id'
+                  : undefined
+              }
+              className="mt-1 break-all text-sm font-medium text-[var(--color-text)]"
+            >
               {baseUnavailableReason
                 ? unavailableLabel
                 : (model.baseDisplayName ?? translatedOpenCodeDefault)}
@@ -156,7 +165,17 @@ export const OpenCodeDefaultModelInheritanceCard = ({
                   </Badge>
                 ) : null}
               </div>
-              <div className="mt-1 break-all text-sm font-medium text-[var(--color-text)]">
+              <div
+                data-testid={
+                  projectPath &&
+                  !projectUnavailableReason &&
+                  model.projectEffectiveModelId &&
+                  model.projectEffectiveDisplayName === model.projectEffectiveModelId
+                    ? 'opencode-default-project-model-id'
+                    : undefined
+                }
+                className="mt-1 break-all text-sm font-medium text-[var(--color-text)]"
+              >
                 {projectPath
                   ? projectUnavailableReason
                     ? unavailableLabel

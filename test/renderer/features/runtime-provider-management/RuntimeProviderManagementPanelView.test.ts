@@ -1840,6 +1840,10 @@ describe('RuntimeProviderManagementPanelView', () => {
     });
     expect(host.textContent).toContain('Pending Evidence Model');
     expect(host.textContent).not.toContain('Unavailable in current runtime');
+    expect(host.querySelectorAll('[data-testid="opencode-default-base-model-id"]')).toHaveLength(1);
+    expect(host.querySelector('[data-testid="opencode-default-base-model-id"]')?.textContent).toBe(
+      pendingEvidenceModel.modelId
+    );
   });
 
   it('keeps an unmatched base default visible without treating catalog absence as unavailable', async () => {
@@ -1873,9 +1877,69 @@ describe('RuntimeProviderManagementPanelView', () => {
 
     const inheritanceCard = host.querySelector('[data-testid="opencode-default-inheritance"]');
     expect(inheritanceCard?.textContent).toContain(baseModelId);
+    expect(host.querySelectorAll('[data-testid="opencode-default-base-model-id"]')).toHaveLength(1);
+    expect(host.querySelector('[data-testid="opencode-default-base-model-id"]')?.textContent).toBe(
+      baseModelId
+    );
+    expect(host.querySelector('[data-testid="opencode-default-project-model-id"]')).toBeNull();
     expect(inheritanceCard?.textContent).not.toContain('Unavailable in current runtime');
     expect(inheritanceCard?.textContent).not.toContain('Model was not found in the live catalog');
   });
+
+  it.each([null, 'test-local/TEST-project-model'])(
+    'exposes the exact visible default route once when display name equals the model ID (project override %s)',
+    async (projectOverride) => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = trackRenderRoot(createRoot(host));
+      const baseModelId = 'test-local/TEST-model';
+      const projectPath = '/workspace/project-a';
+      const effectiveId = projectOverride ?? baseModelId;
+      const configuredModels = [...new Set([baseModelId, effectiveId])].map((modelId) => ({
+        providerId: 'test-local',
+        modelId,
+        displayName: modelId,
+        sourceLabel: 'TEST local',
+        free: false,
+        default: modelId === baseModelId,
+        availability: 'available' as const,
+        accessKind: 'configured_authless' as const,
+        routeKind: 'configured_local' as const,
+        proofState: 'verified' as const,
+        requiresExecutionProof: true,
+        accessReason: null,
+      }));
+      await act(async () => {
+        root.render(
+          React.createElement(RuntimeProviderManagementPanelView, {
+            state: createState({
+              view: {
+                ...createState().view!,
+                configuredModels,
+                projectPath,
+                projectDefaultModel: projectOverride,
+                allProjectsDefaultModel: baseModelId,
+                defaultModel: effectiveId,
+                defaultModelSource: projectOverride ? 'project' : 'all_projects',
+              },
+            }),
+            actions: createActions(),
+            disabled: false,
+            projectPath,
+            bundledRuntimeVersion: '0.0.75',
+          })
+        );
+        await Promise.resolve();
+      });
+      await selectOpenCodeTab(host, 'Models');
+      const base = host.querySelectorAll('[data-testid="opencode-default-base-model-id"]');
+      const project = host.querySelectorAll('[data-testid="opencode-default-project-model-id"]');
+      expect(base).toHaveLength(1);
+      expect(project).toHaveLength(1);
+      expect(base[0]?.textContent).toBe(baseModelId);
+      expect(project[0]?.textContent).toBe(effectiveId);
+    }
+  );
 
   it('does not repeat runtime diagnostics already shown by the outer OpenCode summary', async () => {
     const host = document.createElement('div');

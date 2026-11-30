@@ -200,6 +200,7 @@ import {
   TeamMcpConfigBuilder,
 } from '@main/services/team/TeamMcpConfigBuilder';
 import { TeamTranscriptProjectResolver } from '@main/services/team/TeamTranscriptProjectResolver';
+import { restrictTeamFileWritePolicy } from '@main/services/team/teamFileWritePolicy';
 import { killTrackedCliProcesses } from '@main/utils/childProcess';
 import { extractNotificationContent } from '@main/utils/inboxNotificationContent';
 import { createBudgetNotificationSink } from '@features/token-usage/main';
@@ -1765,11 +1766,11 @@ async function initializeServices(): Promise<void> {
   cliInstallerService = new CliInstallerService(Date.now, getDesktopProviderStatusPort());
   openCodeRuntimeInstallerService = new OpenCodeRuntimeInstallerService();
   ptyTerminalService = new PtyTerminalService();
-  // Transcript lookups and the log tracker write only in teams this profile manages (none yet).
-  const isTeamManagedByThisProfile = (teamName: string): Promise<boolean> =>
-    teamProvisioningService
-      ? teamProvisioningService.isTeamManagedByThisProfile(teamName)
-      : Promise.resolve(false);
+  const isTeamManagedByThisProfile = restrictTeamFileWritePolicy(
+    (name) => teamProvisioningService?.isTeamManagedByThisProfile(name) ?? Promise.resolve(false),
+    () => teamBackupService?.sourceWriteAdmission,
+    isDesktopAgentBackendSelected
+  );
   const teamMemberLogsConfigReader = new TeamConfigReader();
   const teamMemberLogsFinder = new TeamMemberLogsFinder(
     teamMemberLogsConfigReader,
@@ -1878,9 +1879,8 @@ async function initializeServices(): Promise<void> {
     teamBudget.createTeamBudgetAdmission(() => tokenUsageFeature),
     (teamName) => captureDesktopNativeStopWorkSyncFence(() => memberWorkSyncFeature, teamName)
   );
-  teamDataService.setTeamProfileOwnership((teamName) =>
-    teamProvisioningService.isTeamManagedByThisProfile(teamName)
-  );
+  teamProvisioningService.setTranscriptFileWritePolicy(isTeamManagedByThisProfile);
+  teamDataService.setTeamProfileOwnership(isTeamManagedByThisProfile);
   teamGroupChatsFeature = createDesktopTeamGroupChats({
     snapshot: (teamName) => teamProvisioningService.getTeamAgentRuntimeSnapshot(teamName),
     openCodeRun: (...args) => readOpenCodeGroupRun?.(...args) ?? Promise.resolve(null),

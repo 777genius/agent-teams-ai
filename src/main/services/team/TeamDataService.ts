@@ -100,13 +100,13 @@ import { TeamTaskCommentNotificationJournal } from './TeamTaskCommentNotificatio
 import { TeamTaskReader } from './TeamTaskReader';
 import { compactTeamTaskForSnapshot } from './teamTaskSnapshotCompaction';
 import { TeamTaskWriter } from './TeamTaskWriter';
+import { delegateTeamFileWritePolicy, type TeamFileWritePolicy } from './teamFileWritePolicy';
 import { TeamTranscriptProjectResolver } from './TeamTranscriptProjectResolver';
 
 import type { PersistedTaskChangePresenceIndex } from './cache/taskChangePresenceCacheTypes';
 import type { TaskChangePresenceRepository } from './cache/TaskChangePresenceRepository';
 import type { TaskCommentNotificationJournalStore } from './TaskCommentNotificationJournalStore';
 import type { TeamConfigurationUpdate } from './TeamConfigurationMutations';
-import type { TeamFileWritePolicy } from './teamFileWritePolicy';
 import type { TeamLogSourceTracker } from './TeamLogSourceTracker';
 import type { TeamMetaFile } from './TeamMetaStore';
 import type {
@@ -326,8 +326,7 @@ export class TeamDataService {
    * lookups write nothing under a team directory and process listings only read. The
    * team data worker is never wired.
    */
-  private teamProfileOwnership: (teamName: string) => Promise<boolean> = () =>
-    Promise.resolve(false);
+  private teamProfileOwnership: TeamFileWritePolicy = () => Promise.resolve(false);
   private readonly projectResolver: TeamTranscriptProjectResolver;
 
   constructor(
@@ -355,8 +354,9 @@ export class TeamDataService {
   ) {
     this.projectResolver =
       projectResolver ??
-      createUiSnapshotProjectResolver(configReader, (teamName) =>
-        this.isTeamManagedByThisProfile(teamName)
+      createUiSnapshotProjectResolver(
+        configReader,
+        delegateTeamFileWritePolicy(() => this.teamProfileOwnership)
       );
     const getInboxMessagesWindow =
       typeof this.inboxReader.getMessagesWindow === 'function'
@@ -589,7 +589,7 @@ export class TeamDataService {
    * The same check decides whether transcript lookups may write the team's transcript
    * index or repair the projectPath in its config.json.
    */
-  setTeamProfileOwnership(isManagedByThisProfile: (teamName: string) => Promise<boolean>): void {
+  setTeamProfileOwnership(isManagedByThisProfile: TeamFileWritePolicy): void {
     this.teamProfileOwnership = isManagedByThisProfile;
   }
 

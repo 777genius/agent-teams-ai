@@ -48,9 +48,14 @@ export class TeamOwnerStore implements TeamStore {
   }
 
   fenced<T>(action: () => T): T {
-    this.validateNamespace();
-    // Only synchronous calls on this exact store may reuse its still-held outer lock.
-    if (this.fenceDepth) return action();
+    // Nested same-store calls keep the full fresh namespace observation.
+    if (this.fenceDepth) {
+      this.validateNamespace();
+      return action();
+    }
+    // The lock is inside .host-owner: validate that exact ancestor chain before
+    // acquiring it, then validate the complete team/tasks namespace under lock.
+    this.validateLockNamespace();
     return withTeamFileFence(
       join(this.directory, 'authority'),
       () => {
@@ -66,29 +71,39 @@ export class TeamOwnerStore implements TeamStore {
     );
   }
 
+  /** Check every ancestor without repeatedly normalizing its whole path prefix. */
+  private validateDirectoryPath(target: string, required = false): void {
+    let part = parse(target).root;
+    let cursor = part.length;
+    while (cursor <= target.length) {
+      const next = target.indexOf(sep, cursor), end = next < 0 ? target.length : next;
+      part = end === cursor ? join(part, '') : target.slice(0, end);
+      cursor = next < 0 ? target.length + 1 : next + 1;
+      try {
+        const stat = lstatSync(part);
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          if (required) throw new TeamOwnerError('hold');
+          return;
+        }
+        throw error;
+      }
+    }
+  }
+
+  /** Validate the lock's parent chain before the controller can touch it. */
+  private validateLockNamespace(): void {
+    const timing = beginModelReadinessNamespaceTiming();
+    try {
+      this.validateDirectoryPath(this.directory, true);
+    } finally {
+      timing?.finish();
+    }
+  }
+
   /** Reject changed/symlinked product paths before the portable controller can follow them. */
   private validateNamespace(): void {
-    const directoryPath = (target: string, required = false): void => {
-      let part = parse(target).root;
-      // Constructor/join already normalize these targets. Keep every fresh
-      // ancestor read without repeatedly normalizing its whole path prefix.
-      let cursor = part.length;
-      while (cursor <= target.length) {
-        const next = target.indexOf(sep, cursor), end = next < 0 ? target.length : next;
-        part = end === cursor ? join(part, '') : target.slice(0, end);
-        cursor = next < 0 ? target.length + 1 : next + 1;
-        try {
-          const stat = lstatSync(part);
-          if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            if (required) throw new TeamOwnerError('hold');
-            return;
-          }
-          throw error;
-        }
-      }
-    };
     const tree = (target: string): void => {
       let entries;
       try {
@@ -107,8 +122,8 @@ export class TeamOwnerStore implements TeamStore {
     const tasks = join(this.root, 'tasks', this.teamName);
     const timing = beginModelReadinessNamespaceTiming();
     try {
-      directoryPath(this.directory, true);
-      directoryPath(tasks);
+      this.validateDirectoryPath(this.directory, true);
+      this.validateDirectoryPath(tasks);
       timing?.tree();
       tree(team);
       tree(tasks);

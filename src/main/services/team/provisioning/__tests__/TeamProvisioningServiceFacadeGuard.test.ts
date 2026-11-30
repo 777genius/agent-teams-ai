@@ -53,6 +53,8 @@ const DECLARED_PUBLIC_SERVICE_ENTRYPOINTS = [
   'setLaunchAdmissionGuard',
   'setRuntimeRecoveryFailureObserver',
   'setTeamChangeEmitter',
+  // App composition injects the same source publication policy into transcript lookups.
+  'setTranscriptFileWritePolicy',
   // Existing Stop entrypoint forwards the captured WorkSync owner through the normal Stop chain.
   'stopTeam',
 ] as const;
@@ -153,6 +155,8 @@ const DOCUMENTED_EFFECTIVE_PUBLIC_SERVICE_INSTANCE_MEMBERS = [
   'setRuntimeTurnSettledEnvironmentProvider',
   'setRuntimeTurnSettledHookSettingsProvider',
   'setTeamChangeEmitter',
+  // App composition injects the same source publication policy into transcript lookups.
+  'setTranscriptFileWritePolicy',
   'setToolApprovalEventEmitter',
   'setWorkspaceTrustCoordinator',
   'skipMemberForLaunch',
