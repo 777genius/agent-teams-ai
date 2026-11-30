@@ -1,4 +1,18 @@
 import type { BackendAttachmentChunk } from './attachments';
+
+/** Answer keys are original question text, not 256-character Runtime identifiers.
+ * Retain the existing normalized activity content budget (16 KiB of UTF-8). */
+export const MAX_BACKEND_QUESTION_KEY_BYTES = 16 * 1024;
+export function isBackendQuestionKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_BACKEND_QUESTION_KEY_BYTES &&
+    !value.includes('\0') &&
+    new TextEncoder().encode(value).byteLength <= MAX_BACKEND_QUESTION_KEY_BYTES
+  );
+}
+
 export interface BackendToolApprovalSettings {
   autoAllowAll: boolean;
   autoAllowFileEdits: boolean;

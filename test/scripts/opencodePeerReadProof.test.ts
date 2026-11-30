@@ -445,3 +445,64 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     }
   }
 );
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'retired peer TEST cleanup accepts the original immutable image rmdir failure on probe',
+  async () => {
+    const root = await disposableRoot(), image = authorityImage(root);
+    const probe = path.join(image, 'probe');
+    try {
+      await mkdir(probe, { recursive: true });
+      await chmod(image, 0o500);
+      await assert.rejects(rm(root, { recursive: true, force: true }), {
+        code: 'EACCES', syscall: 'rmdir', path: probe,
+      });
+      await retireDisposableRoot(root);
+      await assert.rejects(lstat(root), { code: 'ENOENT' });
+    } finally {
+      await removeFixture(root, [image]);
+    }
+  }
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'an unqualified peer cannot repair an immutable image rmdir failure',
+  async () => {
+    const root = await disposableRoot(), image = authorityImage(root);
+    const probe = path.join(image, 'probe');
+    try {
+      await mkdir(probe, { recursive: true });
+      await chmod(image, 0o500);
+      await assert.rejects(retireDisposableRoot(root, false), {
+        code: 'EACCES', syscall: 'rmdir', path: probe,
+      });
+      assert.equal((await lstat(image)).mode & 0o777, 0o500);
+    } finally {
+      await removeFixture(root, [image]);
+    }
+  }
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a nested or unrelated rmdir failure cannot unseal its directory',
+  async () => {
+    const root = await disposableRoot(), unrelated = path.join(root, 'unrelated');
+    const image = authorityImage(root), nested = path.join(image, 'probe');
+    try {
+      await mkdir(path.join(unrelated, 'probe'), { recursive: true });
+      await chmod(unrelated, 0o500);
+      await assert.rejects(retireDisposableRoot(root), { code: 'EACCES', syscall: 'rmdir' });
+      assert.equal((await lstat(unrelated)).mode & 0o777, 0o500);
+      await chmod(unrelated, 0o700);
+      await rm(unrelated, { recursive: true, force: true });
+
+      await mkdir(path.join(nested, 'foreign'), { recursive: true });
+      await chmod(nested, 0o500);
+      await assert.rejects(retireDisposableRoot(root), { code: 'EACCES', syscall: 'rmdir' });
+      assert.equal((await lstat(nested)).mode & 0o777, 0o500);
+      assert((await lstat(path.join(nested, 'foreign'))).isDirectory());
+    } finally {
+      await removeFixture(root, [unrelated, image, nested]);
+    }
+  }
+);

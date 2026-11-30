@@ -185,6 +185,14 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
       ambiguousRuleReference: 0,
       ruleMetadataLimit: 0,
       other: 0,
+      analysisIncomplete: 0,
+      invalidRun: 0,
+      invalidInvocation: 0,
+      invalidNotification: 0,
+      invalidResult: 0,
+      invalidLocation: 0,
+      invalidFlow: 0,
+      limitReached: 0,
     },
     results: [],
   };
@@ -198,7 +206,7 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
     if (!remainingMetadata) rejectRule('ruleMetadataLimit');
     remainingMetadata--;
   };
-  if (provenance.analysisOutcome !== 'success') incomplete();
+  if (provenance.analysisOutcome !== 'success') incomplete('analysisIncomplete');
   const unavailable = () => ({ ...report, status: 'unavailable', reason: 'invalid-sarif' });
   if (
     !row(sarif) ||
@@ -228,12 +236,13 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
   };
   for (const [runIndex, run] of sarif.runs.entries()) {
     if (!row(run) || run.tool?.driver?.name !== 'CodeQL' || !Array.isArray(run.results)) {
-      incomplete();
+      incomplete('invalidRun');
       continue;
     }
     const resolveRule = createRuleResolver(run.tool, visitMetadata);
     if (run.invocations !== undefined) {
-      if (!Array.isArray(run.invocations) || run.invocations.length > 64) incomplete();
+      if (!Array.isArray(run.invocations) || run.invocations.length > 64)
+        incomplete('invalidInvocation');
       else
         for (const invocation of run.invocations) {
           if (
@@ -242,7 +251,7 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
             (invocation.executionSuccessful !== undefined &&
               typeof invocation.executionSuccessful !== 'boolean')
           )
-            incomplete();
+            incomplete('invalidInvocation');
           for (const kind of ['toolExecutionNotifications', 'toolConfigurationNotifications']) {
             const notifications = invocation?.[kind];
             if (
@@ -251,7 +260,7 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
                 notifications.length > 128 ||
                 notifications.some((value) => !row(value) || value.level === 'error'))
             )
-              incomplete();
+              incomplete('invalidNotification');
           }
         }
     }
@@ -300,12 +309,12 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
     };
     for (const [resultIndex, result] of run.results.entries()) {
       if (report.counts.results >= 10_000) {
-        incomplete();
+        incomplete('limitReached');
         break;
       }
       report.counts.results++;
       if (!row(result)) {
-        incomplete();
+        incomplete('invalidResult');
         continue;
       }
       const resolution = resolveRule(result);
@@ -315,14 +324,14 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
         continue;
       }
       if (report.results.length >= 128) {
-        incomplete();
+        incomplete('limitReached');
         break;
       }
       const selected = { runIndex, resultIndex, locations: [] };
       report.results.push(selected);
       const add = (location, identity) => {
         if (report.counts.locations >= 4096) {
-          incomplete();
+          incomplete('limitReached');
           return false;
         }
         report.counts.locations++;
@@ -342,7 +351,7 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
                 region.startColumn !== undefined &&
                 region.endColumn < region.startColumn)))
         ) {
-          incomplete();
+          incomplete('invalidLocation');
           return true;
         }
         selected.locations.push({
@@ -358,36 +367,36 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
       for (const kind of ['locations', 'relatedLocations']) {
         const values = result[kind];
         if (!Array.isArray(values)) {
-          if (kind === 'locations' || values !== undefined) incomplete();
+          if (kind === 'locations' || values !== undefined) incomplete('invalidLocation');
           continue;
         }
-        if (kind === 'locations' && !values.length) incomplete();
+        if (kind === 'locations' && !values.length) incomplete('invalidLocation');
         for (let index = 0; index < Math.min(values.length, 4096); index++)
           if (!add(values[index], { kind, locationIndex: index })) break;
-        if (values.length > 4096) incomplete();
+        if (values.length > 4096) incomplete('limitReached');
       }
       if (!Array.isArray(result.codeFlows) || !result.codeFlows.length) {
-        incomplete();
+        incomplete('invalidFlow');
         continue;
       }
       for (const [codeFlowIndex, flow] of result.codeFlows.entries()) {
         if (report.counts.flows >= 512) {
-          incomplete();
+          incomplete('limitReached');
           break;
         }
         report.counts.flows++;
         if (!Array.isArray(flow?.threadFlows) || !flow.threadFlows.length) {
-          incomplete();
+          incomplete('invalidFlow');
           continue;
         }
         for (const [threadFlowIndex, thread] of flow.threadFlows.entries()) {
           if (report.counts.threads >= 1024) {
-            incomplete();
+            incomplete('limitReached');
             break;
           }
           report.counts.threads++;
           if (!Array.isArray(thread?.locations) || !thread.locations.length) {
-            incomplete();
+            incomplete('invalidFlow');
             continue;
           }
           for (
@@ -409,7 +418,7 @@ export function collectPasswordHashLocations(sarif, { trackedPaths, workspace, p
             if (!add(location, { kind: 'flow', codeFlowIndex, threadFlowIndex, locationIndex }))
               break;
           }
-          if (thread.locations.length > 4096) incomplete();
+          if (thread.locations.length > 4096) incomplete('limitReached');
         }
       }
     }

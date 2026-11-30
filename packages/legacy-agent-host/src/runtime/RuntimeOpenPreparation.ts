@@ -101,6 +101,13 @@ export class RuntimeOpenPreparation {
       }), assertAuthority);
   }
 
+  /** Inside the original member fence: new outbox writes must not invalidate an
+   * in-flight private preparation. Existing receipts and Stop remain independent. */
+  isPreparing(binding: RuntimeBinding): boolean {
+    const pending = this.pending.get(runtimeDigest(binding));
+    return pending !== undefined && !pending.claimed && !pending.lost;
+  }
+
   /** Caller must already hold the original member fence and current Stop authority. */
   retire(binding: RuntimeBinding): boolean {
     const key = runtimeDigest(binding), pending = this.pending.get(key);

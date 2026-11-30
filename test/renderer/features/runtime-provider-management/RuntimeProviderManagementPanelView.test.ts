@@ -1714,8 +1714,21 @@ describe('RuntimeProviderManagementPanelView', () => {
         },
       }, type, model);
       for (const type of ['base', 'project'] as const) {
-        const secondary = host.querySelector(`[data-testid="opencode-default-${type}-model-id"]`);
+        const model = type === 'base' ? base : project;
+        const ids = host.querySelectorAll(`[data-testid="opencode-default-${type}-model-id"]`);
+        expect(ids).toHaveLength(1);
+        const id = ids[0]!;
+        const rows = Array.from(id.parentElement!.children).filter((row) =>
+          row.classList.contains('break-all')
+        );
+        expect(rows).toHaveLength(friendlyNames ? 2 : 1);
+        const secondary = rows[1] ?? null;
         expect(secondary !== null).toBe(friendlyNames);
+        expect(id).toBe(secondary ?? rows[0]);
+        expect(id.textContent?.trim()).toBe(model);
+        expect(rows[0]!.textContent?.trim()).toBe(
+          friendlyNames ? `Friendly model ${type === 'base' ? 0 : 1}` : model
+        );
       }
       expect(observe('base', base)).toBe(true);
       expect(observe('project', project)).toBe(true);
@@ -1727,6 +1740,16 @@ describe('RuntimeProviderManagementPanelView', () => {
         secondary.textContent = project;
         secondary.previousElementSibling!.textContent = base;
         expect(observe('base', base)).toBe(false);
+      } else {
+        for (const type of ['base', 'project'] as const) {
+          host.querySelector(`[data-testid="opencode-default-${type}-model-id"]`)!
+            .removeAttribute('data-testid');
+        }
+        expect(observe('base', base)).toBe(true);
+        expect(observe('project', project)).toBe(true);
+        expect(observe('base', project)).toBe(false);
+        expect(observe('project', base)).toBe(false);
+        expect(observe('base', 'local/TEST-absent')).toBe(false);
       }
       host.removeAttribute('role');
       expect(observe('base', base)).toBe(false);

@@ -1451,10 +1451,13 @@ jobs:
                 const retained = launch.liveMembership.filter(row => row.intent.commandId === value.receipt.commandId);
                 assert.equal(retained.length, 1);
                 assert.ok(isDeepStrictEqual(retained[0].capture, value.captured));
-                assert.equal(retained[0].captureDigest, runtimeDigest(value.captured));
+                liveRuntimeCaptureSchema.parse(retained[0].capture);
+                // The proof projection is schema-ordered; Runtime commits the original persisted JSON order.
+                assert.equal(retained[0].captureDigest, runtimeDigest(retained[0].capture));
+                assert.equal(retained[0].captureDigest, value.receipt.liveMembership.capture.captureDigest);
                 const path = join(namespace.directory, 'launches/mcp-recipes',
                   runtimeDigest([value.captured.commandId, value.captured.member.memberId]) + '.json');
-                return { path, bytes: requiredBytes(path, 2 * 1024 * 1024) };
+                return { path, bytes: requiredBytes(path, 2 * 1024 * 1024), capture: retained[0].capture };
               });
               const assertBaseOriginal = () => {
                 assert.equal(realpathSync(root), root);
@@ -1506,7 +1509,7 @@ jobs:
                 ['anthropic', 'TEST-claude-sonnet'], ['codex', 'TEST-model'], ['test-provider', 'TEST-model'], ['test-provider', 'TEST-model'],
               ]);
               assert.notEqual(proof.added.readiness.probe.commandId, proof.restored.readiness.probe.commandId);
-              for (const value of [proof.added, proof.restored]) {
+              for (const [index, value] of [proof.added, proof.restored].entries()) {
                 const { reference, consumer, probe } = value.readiness;
                 const selected = probes.filter(row => row.commandId === probe.commandId);
                 assert.equal(selected.length, 1);
@@ -1527,7 +1530,7 @@ jobs:
                 assert.equal(scope.sourceRevision, capture.captureDigest); assert.equal(scope.cutoff, probe.expiresAt);
                 assert.equal(reference.mechanismDigest, scope.mechanismDigest);
                 assertOriginal();
-                const compiled = compileLiveRosterMember(profile, originalTeam, value.captured, sources, false, templates);
+                const compiled = compileLiveRosterMember(profile, originalTeam, originals[index].capture, sources, false, templates);
                 assert.equal(compiled.selection.configurationDigest, value.captured.configurationDigest);
                 assert.equal(compiled.selection.principalId, value.selection.principalId);
                 assert.deepEqual(compiled.selection.delivery, value.selection.delivery);

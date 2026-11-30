@@ -4,11 +4,16 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeInteraction } from '../../../packages/legacy-agent-host/src/composition/runtimeControlValues';
+import { normalizeActivity } from '../../../packages/legacy-agent-host/src/runtime/normalizeActivity';
+import { MAX_BACKEND_QUESTION_KEY_BYTES } from '../../../src/features/agent-backend/contracts/toolApprovals';
 import { parseBackendOperation } from '../../../src/features/agent-backend/main/adapters/input/validateBackendOperation';
 import { projectBackendResult } from '../../../src/features/agent-backend/main/adapters/output/projectBackendResult';
 import { createHostTeamsApi } from '../../../src/features/agent-backend/renderer/createHostTeamsApi';
 import { hostTeamSelectionKey } from '../../../src/features/agent-backend/renderer/hostTeamRouting';
-import { pendingHostToolInteractions } from '../../../src/features/agent-backend/renderer/projectHostToolApproval';
+import {
+  captureHostToolReply,
+  pendingHostToolInteractions,
+} from '../../../src/features/agent-backend/renderer/projectHostToolApproval';
 import { applyToolApprovalEvent } from '../../../src/renderer/store/team/toolApprovalEvents';
 
 import type {
@@ -88,8 +93,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
+function fixture(
+  kind: 'permission' | 'question' = 'permission',
+  count = 1,
+  questionText = 'Proceed with TEST?'
+) {
   let runtimeReadGate: Promise<void> | undefined;
+  let mutationGate: Promise<void> | undefined;
+  let failActivity = false;
+  let contentMissing = false;
+  let forceResync = false;
+  let controlAvailable = true;
+  let refuseReply = false;
+  let commandText = 'printf TEST';
+  let contentRevision = 0;
   let authorized = true,
     generation = 'TEST-generation',
     abort = false,
@@ -131,7 +148,7 @@ function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
       tools: [],
       usage: [],
       compaction: null,
-      interactions: facts.map((fact, index) => ({
+      interactions: (contentMissing ? [] : facts).map((fact, index) => ({
         sequence: index + 1,
         eventId: `TEST-event-${index}`,
         inputId: fact.inputId,
@@ -140,12 +157,12 @@ function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
           interactionRef: fact.interactionRef,
           request:
             kind === 'permission'
-              ? { kind, tool: 'Bash', input: { command: 'printf TEST' } }
+              ? { kind, tool: 'Bash', input: { command: commandText } }
               : {
                   kind,
                   questions: [
                     {
-                      question: 'Proceed with TEST?',
+                      question: questionText,
                       options: [{ label: 'Use TEST fixture' }, { label: 'Stop here' }],
                       multiSelect: false,
                     },
@@ -196,16 +213,19 @@ function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
                 status: 'pending-human',
                 nativeReady: true,
                 usable: false,
-                controlAvailable: true,
+                controlAvailable,
                 noAllocation: false,
                 reason: 'human-required',
               },
             ],
           },
         };
-      if (request.operation === 'runtime.activity.snapshot')
+      if (request.operation === 'runtime.activity.snapshot') {
+        if (failActivity) throw new Error('TEST activity unavailable');
         return projectBackendResult(request, { ok: true, value: snapshot() });
+      }
       if (request.operation === 'runtime.activity.feed') {
+        if (failActivity) throw new Error('TEST activity unavailable');
         const next = snapshot();
         return projectBackendResult(request, {
           ok: true,
@@ -213,13 +233,20 @@ function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
             memberId: next.memberId,
             cursor: next.cursor,
             retainedFrom: 1,
-            hasMore: false,
+            hasMore: forceResync,
             events: [
               {
                 eventId: 'TEST-latest-state',
                 sequence: 10,
                 data: { kind: 'state', state: next.state },
               },
+              ...(contentRevision
+                ? next.latest.interactions.map((event, index) => ({
+                    ...event,
+                    sequence: 11 + index,
+                    eventId: `TEST-content-${contentRevision}-${index}`,
+                  }))
+                : []),
             ],
           },
         });
@@ -233,9 +260,12 @@ function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
       parseBackendOperation(request);
       replies.push(structuredClone(request));
       const pending = facts.find((fact) => fact.interactionRef === request.payload.interactionRef)!;
-      pending.phase = 'resolved';
+      if (!refuseReply) pending.phase = 'resolved';
+      const reply = runtime();
+      await mutationGate;
+      if (refuseReply) return { ok: false, code: 'hold', outcome: 'not-dispatched' };
       if (loseReply) throw new Error('TEST lost response after original effect');
-      return { ok: true, value: runtime() };
+      return { ok: true, value: reply };
     },
   };
   const legacy = {
@@ -277,6 +307,30 @@ function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
     },
     abort: () => {
       abort = true;
+    },
+    contentMissing: (value: boolean) => {
+      contentMissing = value;
+      forceResync = true;
+    },
+    controlAvailable: (value: boolean) => {
+      controlAvailable = value;
+    },
+    refuseReply: (value: boolean) => {
+      refuseReply = value;
+    },
+    setCommand: (value: string) => {
+      commandText = value;
+      contentRevision++;
+    },
+    failActivity: (value: boolean) => {
+      failActivity = value;
+    },
+    deferMutation: () => {
+      let resume!: () => void;
+      mutationGate = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      return resume;
     },
     deferRuntimeRead: () => {
       let resume!: () => void;
@@ -502,6 +556,159 @@ describe('captured Host interactions in the original approval UI', () => {
     expect(f.replies).toHaveLength(0);
     expect(f.state.resolvedApprovals.size).toBe(0);
   });
+  it.each(['changed', 'changed-aba', 'hidden', 'hidden-aba', 'removed-replaced'] as const)(
+    'never dispatches a stale original approval after an observed %s transition',
+    async (transition) => {
+      const f = fixture();
+      await ready();
+      const request = f.state.pendingApprovals[0]!;
+      const resume = f.deferRuntimeRead();
+      const response = f.api.respondToToolApproval(
+        request.teamName,
+        request.runId,
+        request.requestId,
+        true
+      );
+      const rejected = expect(response).rejects.toThrow();
+      try {
+        if (transition.startsWith('changed')) {
+          f.setCommand('printf TEST-changed');
+        } else if (transition.startsWith('hidden')) {
+          f.failActivity(true);
+        } else {
+          f.facts[0]!.phase = 'unknown';
+        }
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.state.pendingApprovals).toHaveLength(0);
+        if (transition === 'changed-aba') {
+          f.setCommand('printf TEST');
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(f.state.pendingApprovals).toHaveLength(0);
+        } else if (transition === 'hidden-aba') {
+          f.failActivity(false);
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(f.state.pendingApprovals[0]?.requestId).toBe(request.requestId);
+        } else if (transition === 'removed-replaced') {
+          f.facts[0]!.phase = 'pending';
+          f.setCommand('printf TEST');
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(f.state.pendingApprovals).toHaveLength(1);
+          expect(f.state.pendingApprovals[0]!.requestId).not.toBe(request.requestId);
+        }
+      } finally {
+        resume();
+      }
+      await rejected;
+      expect(f.replies).toHaveLength(0);
+      expect(f.state.resolvedApprovals.size).toBe(0);
+      if (transition === 'hidden-aba') {
+        await f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+        expect(f.replies).toHaveLength(1);
+      } else if (transition === 'changed-aba') {
+        await expect(
+          f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true)
+        ).rejects.toThrow();
+        expect(f.replies).toHaveLength(0);
+      }
+    }
+  );
+
+  it('does not acknowledge a dispatched reply after observing a conflicting retained payload', async () => {
+    const f = fixture();
+    await ready();
+    const request = f.state.pendingApprovals[0]!;
+    const resume = f.deferMutation();
+    const reply = f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+    const rejected = expect(reply).rejects.toThrow();
+    await ready();
+    expect(f.replies).toHaveLength(1);
+    try {
+      f.facts[0]!.phase = 'pending';
+      f.setCommand('printf TEST-changed');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.state.pendingApprovals).toHaveLength(0);
+      f.setCommand('printf TEST');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.state.pendingApprovals).toHaveLength(0);
+    } finally {
+      resume();
+    }
+    await rejected;
+    expect(f.replies).toHaveLength(1);
+    expect(f.state.resolvedApprovals.size).toBe(0);
+  });
+
+  it.each([
+    ['content', 'unknown'],
+    ['content', 'submitted'],
+    ['resource', 'unknown'],
+    ['resource', 'submitted'],
+  ] as const)(
+    'does not mint another request after missing %s during %s original reply',
+    async (missing, outcome) => {
+      const f = fixture();
+      await ready();
+      const request = f.state.pendingApprovals[0]!;
+      const resume = outcome === 'submitted' ? f.deferMutation() : undefined;
+      f.loseReply();
+      const reply = f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+      const rejected = expect(reply).rejects.toThrow('lost response');
+      await ready();
+      expect(f.replies).toHaveLength(1);
+      if (!resume) await rejected;
+      try {
+        // A stale/incomplete observation of the original still-pending identity is
+        // not a native acknowledgement, including when its control view is absent.
+        f.facts[0]!.phase = 'pending';
+        if (missing === 'content') f.contentMissing(true);
+        else f.controlAvailable(false);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.state.pendingApprovals).toHaveLength(0);
+        if (missing === 'content') f.contentMissing(false);
+        else f.controlAvailable(true);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.state.pendingApprovals).toHaveLength(0);
+      } finally {
+        resume?.();
+      }
+      await rejected;
+      await expect(
+        f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, false)
+      ).rejects.toThrow();
+      expect(f.replies).toHaveLength(1);
+      expect(f.state.resolvedApprovals.size).toBe(0);
+    }
+  );
+
+  it('restores the same request after an explicit not-dispatched refusal during missing content', async () => {
+    const f = fixture();
+    await ready();
+    const request = f.state.pendingApprovals[0]!;
+    f.refuseReply(true);
+    const resume = f.deferMutation();
+    const reply = f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+    const rejected = expect(reply).rejects.toThrow();
+    await ready();
+    expect(f.replies).toHaveLength(1);
+    try {
+      f.contentMissing(true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.state.pendingApprovals).toHaveLength(0);
+      f.contentMissing(false);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.state.pendingApprovals).toHaveLength(0);
+    } finally {
+      resume();
+    }
+    await rejected;
+    f.refuseReply(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.state.pendingApprovals[0]?.requestId).toBe(request.requestId);
+    await f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+    expect(f.replies).toHaveLength(2);
+    expect(f.state.pendingApprovals).toHaveLength(0);
+  });
+
   it('joins only exact pending content and refuses malformed question options or uncertain state', () => {
     const f = fixture('question');
     const original = f.activitySnapshot();
@@ -524,6 +731,107 @@ describe('captured Host interactions in the original approval UI', () => {
     expired.state!.interactions[0]!.expiresAt = Date.now();
     expect(pendingHostToolInteractions(expired, Date.now())).toEqual([]);
   });
+  it.each([
+    ['long ASCII', 'TEST question '.repeat(30)],
+    ['multibyte', 'TEST 问题🙂 '.repeat(80)],
+    ['near activity bound', 'Q'.repeat(MAX_BACKEND_QUESTION_KEY_BYTES - 512)],
+  ] as const)('renders and submits the complete %s question through the original Sheet', async (_label, question) => {
+    const f = fixture('question', 1, question);
+    const questions = [
+      {
+        question,
+        options: [{ label: 'Use TEST fixture' }, { label: 'Stop here' }],
+        multiSelect: false,
+      },
+    ];
+    const original = normalizeActivity({
+      kind: 'interaction',
+      sessionRef: 'TEST-native',
+      inputId: 'TEST-input-A',
+      operationRef: 'TEST-operation',
+      interactionRef: 'TEST-interaction-0',
+      request: { kind: 'question', questions },
+    } as Parameters<typeof normalizeActivity>[0]);
+    expect(original).toMatchObject({ kind: 'interaction', request: { kind: 'question', questions } });
+    await ready();
+    expect(f.state.pendingApprovals).toHaveLength(1);
+    expect(f.state.pendingApprovals[0]!.toolInput.questions).toEqual(questions);
+    const sheet = await mount(f);
+    expect(sheet.host.textContent).toContain(question);
+    await sheet.click('Use TEST fixture');
+    await sheet.click('toolApproval.submit');
+    expect(f.replies).toHaveLength(1);
+    const reply = { kind: 'question', answers: { [question]: 'Use TEST fixture' } };
+    expect(f.replies[0]!.payload).toMatchObject({
+      inputId: 'TEST-input-A',
+      interactionRef: 'TEST-interaction-0',
+      expectedGeneration: 'TEST-generation',
+      reply,
+    });
+    expect(runtimeInteraction.parse(f.replies[0]!.payload)).toMatchObject({ reply });
+    expect(f.calls.some((request) => request.operation === 'runtime.interrupt')).toBe(false);
+    expect(f.legacy.respondToToolApproval).not.toHaveBeenCalled();
+  });
+
+  it('keeps a long question deniable and refuses a foreign answer key', async () => {
+    const question = 'TEST original question '.repeat(20);
+    const f = fixture('question', 1, question);
+    const pending = pendingHostToolInteractions(f.activitySnapshot(), Date.now());
+    expect(pending).toHaveLength(1);
+    expect(() =>
+      captureHostToolReply(pending[0]!, true, JSON.stringify({ [question + '?']: 'Use TEST fixture' }))
+    ).toThrow('Invalid question answer');
+    await ready();
+    const sheet = await mount(f);
+    expect(sheet.host.textContent).toContain(question);
+    await sheet.click('toolApproval.deny');
+    expect(f.replies).toHaveLength(1);
+    expect(runtimeInteraction.parse(f.replies[0]!.payload)).toMatchObject({
+      reply: { kind: 'question', decision: 'deny' },
+    });
+    expect(f.calls.some((request) => request.operation === 'runtime.interrupt')).toBe(false);
+  });
+
+  it.each([
+    ['ASCII limit', 'Q'.repeat(MAX_BACKEND_QUESTION_KEY_BYTES), true],
+    ['ASCII over limit', 'Q'.repeat(MAX_BACKEND_QUESTION_KEY_BYTES + 1), false],
+    ['CJK limit', '问'.repeat(5461) + 'x', true],
+    ['CJK over limit', '问'.repeat(5462), false],
+    ['emoji limit', '🙂'.repeat(4096), true],
+    ['emoji over limit', '🙂'.repeat(4097), false],
+    ['NUL', 'question\0text', false],
+    ['empty', '', false],
+  ] as const)('agrees on the %s answer key at Main and Host boundaries', (_label, question, valid) => {
+    const base = {
+      memberId: 'TEST-member',
+      expectedGeneration: 'TEST-generation',
+      inputId: 'TEST-input',
+      interactionRef: 'TEST-ref',
+      reply: { kind: 'question', answers: { [question]: 'TEST answer' } },
+    };
+    const envelope = (payload: unknown) => ({
+      handle: { handleId: 'TEST-owner' },
+      commandId: 'TEST-response',
+      operation: 'runtime.interaction',
+      payload,
+    });
+    if (valid) {
+      expect(parseBackendOperation(envelope(base))).toMatchObject({ payload: base });
+      expect(runtimeInteraction.parse(base)).toEqual(base);
+    } else {
+      expect(() => parseBackendOperation(envelope(base))).toThrow();
+      expect(() => runtimeInteraction.parse(base)).toThrow();
+    }
+    // The text-key limit is not a larger limit for authority/identity fields.
+    for (const field of ['memberId', 'inputId', 'interactionRef', 'expectedGeneration'] as const) {
+      const invalid = { ...base, [field]: 'x'.repeat(257), reply: {
+        kind: 'question', answers: { 'TEST question': 'TEST answer' },
+      } };
+      expect(() => parseBackendOperation(envelope(invalid))).toThrow();
+      expect(() => runtimeInteraction.parse(invalid)).toThrow();
+    }
+  });
+
   it('validates question denial as a disjoint JSON reply at Main and Host transport boundaries', () => {
     const base = {
       memberId: 'TEST-member',

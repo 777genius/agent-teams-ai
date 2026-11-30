@@ -7,6 +7,7 @@ import { createProviderLaunchAuthorityMarker, PROVIDER_LAUNCH_AUTHORITY_MARKER_A
 
 import { createDesktopUiControls, desktopAnimationFramesExpression } from './desktop-ui-controls.ts';
 import { createDesktopUpdateNoticePreparation, dismissOriginalUpdateNotice } from './desktop-update-notice.ts';
+import { revealDesktopReply } from './desktop-reply-visibility.ts';
 
 type Frame = { settlesAt: number; value: unknown; animationFrames?: true };
 const offeredValue = { kind: 'TEST-read-value' };
@@ -1159,4 +1160,108 @@ test('late packaged update preparation spends the original target deadline befor
     await assert.rejects(f.late(), /Original UI update notice preparation exceeded its captured deadline; no mutation retry/);
     assert.deepEqual(f.dispatches.filter(row => row.params?.type === 'mousePressed'), []);
   } finally { t.mock.timers.reset(); }
+});
+
+function scopedReplyGeometryFixture(
+  start: number,
+  mode: 'visible' | 'covered' | 'duplicate' | 'foreign' | 'too-tall' = 'visible'
+) {
+  const reply = Array.from({ length: 12 }, (_, index) => 'TEST original report line ' + index).join('\n');
+  const messageId = 'TEST-original-cost';
+  const top = 71, height = mode === 'too-tall' ? 240 : 250;
+  let firstLine = start, reads = 0, ownerChecks = 0;
+  const wheel: number[] = [], steps: Record<string, unknown>[] = [];
+  const rect = (y: number, h: number) => ({ x: 20, y, width: 500, height: h,
+    left: 20, right: 520, top: y, bottom: y + h });
+  const scroll = {
+    offsetWidth: 500, offsetHeight: height, clientWidth: 500, clientHeight: height,
+    clientTop: 0, clientLeft: 0, scrollHeight: 1200, parentElement: null,
+    getBoundingClientRect: () => rect(top, height),
+  };
+  const row = {
+    getAttribute(name: string) { assert.equal(name, 'data-timeline-row-key'); return mode === 'foreign' ? 'TEST-foreign' : messageId; },
+    innerText: reply, parentElement: scroll, offsetWidth: 500, offsetHeight: 248,
+    clientWidth: 500, clientHeight: 248, clientTop: 0, clientLeft: 0,
+    getClientRects: () => [rect(firstLine, 248)], getBoundingClientRect: () => rect(firstLine, 248),
+    contains(value: unknown) { return value === row; },
+  };
+  const node = { textContent: reply, parentElement: row };
+  const cdp = {
+    async evaluate(expression: string) {
+      reads++;
+      return runInNewContext(expression, {
+        innerWidth: 800, innerHeight: 600,
+        NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
+        document: {
+          querySelectorAll(selector: string) {
+            assert.equal(selector, '[data-timeline-row-key]');
+            return mode === 'duplicate' ? [row, row] : [row];
+          },
+          createTreeWalker(target: unknown, filter: number) {
+            assert.equal(target, row);
+            assert.ok(filter === 1 || filter === 4);
+            let pending = filter === 4;
+            return { nextNode() { if (!pending) return null; pending = false; return node; } };
+          },
+          createRange() {
+            return { selectNodeContents(value: unknown) { assert.equal(value, node); },
+              getClientRects: () => Array.from({ length: 12 }, (_, index) => rect(firstLine + index * 21, 17)) };
+          },
+          elementFromPoint(_x: number, y: number) { return mode !== 'covered' && y >= top && y <= top + height ? row : scroll; },
+        },
+        getComputedStyle(value: unknown) {
+          return { visibility: 'visible', opacity: '1', overflowY: value === scroll ? 'auto' : 'visible', overflowX: 'visible' };
+        },
+      }) as unknown;
+    },
+    async send(method: string, params?: Record<string, unknown>) {
+      assert.equal(method, 'Input.dispatchMouseEvent');
+      assert.equal(params?.type, 'mouseWheel');
+      assert.equal(params?.deltaX, 0);
+      const delta = Number(params?.deltaY);
+      assert.ok(Number.isFinite(delta) && delta !== 0);
+      wheel.push(delta); firstLine -= delta;
+      return {};
+    },
+  };
+  return { wheel, steps, get reads() { return reads; }, get ownerChecks() { return ownerChecks; },
+    run: () => revealDesktopReply(cdp, reply, { messageId,
+      assertOwnedRenderer() { ownerChecks++; }, step(value) { steps.push(value); },
+    }) };
+}
+
+test('near-full-height Codex usage report reveals both clipped edges without oscillation', async () => {
+  for (const [start, expected] of [[293, 221], [49, -23]] as const) {
+    const f = scopedReplyGeometryFixture(start);
+    const result = await f.run();
+    assert.ok(result && typeof result === 'object' && 'visible' in result);
+    assert.equal(result.visible, true);
+    assert.deepEqual(f.wheel, [expected]);
+    assert.equal(f.reads, 2);
+    assert.equal(f.ownerChecks, 3);
+    assert.equal(f.steps.filter(step => step.assertion === 'exact native reply fully visible within all clipped ancestors').length, 1);
+  }
+});
+
+test('scoped reply still refuses covered, foreign, duplicate and physically oversized reports', async t => {
+  const originalTimeout = globalThis.setTimeout;
+  let waits = 0;
+  try {
+    t.mock.method(globalThis, 'setTimeout', (done: () => void, delay: number) => {
+      assert.equal(delay, 150, 'the original bounded passive cadence is unchanged');
+      waits++; queueMicrotask(done); return {} as ReturnType<typeof setTimeout>;
+    });
+    for (const mode of ['covered', 'duplicate', 'foreign', 'too-tall'] as const) {
+      const f = scopedReplyGeometryFixture(72, mode);
+      const before = waits;
+      await assert.rejects(f.run(), /Reply viewport visibility unconfirmed; no business mutation replay/);
+      assert.equal(f.reads, 12);
+      assert.equal(waits - before, 12);
+      assert.equal(f.steps.some(step => step.assertion), false);
+      if (mode !== 'too-tall') assert.deepEqual(f.wheel, []);
+    }
+  } finally {
+    t.mock.restoreAll();
+    assert.equal(globalThis.setTimeout, originalTimeout);
+  }
 });

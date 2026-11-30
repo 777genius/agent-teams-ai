@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { DeliveryRecovery } from '../dist/team/DeliveryRecovery.js';
+import { createRuntimeDeliveryPort } from '../dist/composition/runtimeDeliveryPort.js';
+import type { DeliveryIntent } from '../dist/team/contracts.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { readRuntimeAllocationOriginal } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
@@ -26,7 +30,7 @@ const config = (generation = 1): OpenConfig => ({
 const held = (error: unknown): boolean => error instanceof RuntimeOwnerError && error.code === 'hold';
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, withEvents = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-runtime-preclaim-')));
   const files = new FileRuntimeStore(root), writes: RuntimeSessionRecord[] = [];
   const store: RuntimeStore = { fenced: (selected, action) => files.fenced(selected, tx => action({
@@ -91,7 +95,8 @@ function fixture(t: TestContext) {
     },
   };
   const owner = new RuntimeOwner({
-    store, checkpoints: files, driverFactory: factory, profileId: 'TEST-profile',
+    store, checkpoints: files, ...(withEvents ? { events: files } : {}),
+    driverFactory: factory, profileId: 'TEST-profile',
     hostIncarnation: 'TEST-host', authorize: (_binding, action) =>
       action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted,
   });
@@ -142,6 +147,124 @@ test('Runtime preparation has no opening/unknown record and exact callers share 
   assert.equal(first.phase, 'allocated'); assert.deepEqual(replay, first);
   assert.deepEqual(f.count(), { prepares: 1, opens: 1 });
   assert.equal(f.targetWrites().filter(row => row.phase === 'opening').length, 1);
+});
+
+for (const withEvents of [false, true]) for (const withPrior of [false, true])
+test(`new Team outbox admission waits for its original preclaim (events=${withEvents}, prior=${withPrior})`,
+  { timeout: 10000 }, async t => {
+  const f = fixture(t, withEvents);
+  const existing = {
+    binding: binding(), deliveryId: 'TEST-prior', inputId: 'TEST-prior',
+    messageId: 'TEST-prior-message', content: 'TEST already queued',
+  };
+  const priorReceipt = withPrior ? await f.owner.admitDelivery(existing) : undefined;
+  const team = new TeamOwnerStore(f.root, 'TEST-team');
+  const intent: DeliveryIntent = {
+    schemaVersion: 1, binding: { ...binding(), teamName: 'TEST-team' },
+    deliveryId: 'TEST-initial-prompt', inputId: 'TEST-initial-prompt',
+    messageId: 'TEST-message', commandId: 'TEST-original-launch-prompt',
+    principalId: 'TEST-human', content: 'TEST original prompt',
+    authorityRevision: 1, phase: 'pending',
+  };
+  const path = `outbox/${intent.deliveryId}.json`;
+  team.fenced(() => team.write(path, intent));
+  const recovery = new DeliveryRecovery(team, () => true);
+  const port = createRuntimeDeliveryPort(f.owner, () => {});
+  f.arm();
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const context = await f.entered();
+  const before = f.owner.readCapturedSession(binding()).record;
+  const beforeWrites = f.targetWrites().length;
+  assert.deepEqual(await recovery.resume(port), [{ deliveryId: intent.deliveryId, outcome: 'pending' }]);
+  assert.deepEqual(team.fenced(() => team.read(path)), intent, 'the durable Team intent is unchanged');
+  assert.deepEqual(f.owner.readCapturedSession(binding()).record, before);
+  assert.equal(f.targetWrites().length, beforeWrites, 'deferral writes no Runtime row or receipt');
+  assert.deepEqual(await f.owner.lookupDelivery(intent), { inputId: intent.inputId, outcome: 'not_admitted' });
+  if (withPrior) {
+    assert.deepEqual(await f.owner.admitDelivery(existing), priorReceipt, 'existing receipt is still readable');
+    await assert.rejects(f.owner.admitDelivery({ ...existing, content: 'TEST foreign payload' }), { code: 'conflict' });
+  }
+  f.admit(false);
+  await assert.rejects(f.owner.admitDelivery(intent), { code: 'forbidden' });
+  f.admit(true);
+  const unrelated = { ...binding(), memberId: 'TEST-unrelated' };
+  assert.equal((await f.owner.admitDelivery({
+    binding: unrelated, deliveryId: 'TEST-other', inputId: 'TEST-other',
+    messageId: 'TEST-other-message', content: 'TEST unrelated member',
+  })).outcome, 'admitted');
+  context.assertCurrent();
+  f.release();
+  assert.equal((await opening).phase, 'allocated');
+  assert.deepEqual(await recovery.resume(port), [{ deliveryId: intent.deliveryId, outcome: 'admitted' }]);
+  const published = team.fenced(() => team.read<DeliveryIntent>(path))!;
+  assert.equal(published.phase, 'admitted');
+  const admitted = await f.owner.lookupDelivery(intent);
+  assert.equal(admitted.outcome, 'admitted');
+  assert.deepEqual(published.runtimeReceipt, admitted.receipt);
+  assert.deepEqual({ ...published, phase: 'pending', runtimeReceipt: undefined },
+    { ...intent, runtimeReceipt: undefined });
+  const record = f.owner.readCapturedSession(binding()).record!;
+  assert.equal(record.inputs.length, withPrior ? 2 : 1);
+  assert.equal(record.inputs.at(-1)?.intent.inputId, intent.inputId);
+  assert.equal(record.inputs.at(-1)?.intent.content, intent.content);
+  assert.deepEqual(await recovery.resume(port), []);
+  assert.deepEqual(await f.owner.admitDelivery(intent), admitted);
+  assert.deepEqual(f.owner.readCapturedSession(binding()).record, record);
+  assert.deepEqual(f.count(), { prepares: 1, opens: 1 });
+});
+
+test('authorized cancellation of a deferred unseen delivery still publishes its original tombstone and refuses allocation',
+  { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm();
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const rejected = assert.rejects(opening, held);
+  const context = await f.entered();
+  const input = { binding: binding(), deliveryId: 'TEST-input', inputId: 'TEST-input',
+    messageId: 'TEST-message', content: 'TEST original queued delivery' };
+  assert.deepEqual(await f.owner.admitDelivery(input), { inputId: input.inputId, outcome: 'not_admitted' });
+  const cancelled = await f.owner.cancelDelivery(input);
+  assert.equal(cancelled.outcome, 'not_admitted');
+  assert.ok(cancelled.receipt);
+  assert.equal(f.owner.readCapturedSession(binding()).record?.inputs[0]?.phase, 'cancelled');
+  assert.throws(context.assertCurrent, held);
+  f.release(); await rejected;
+  assert.deepEqual(await f.owner.admitDelivery(input), cancelled);
+  assert.equal(f.count().opens, 0);
+});
+
+test('Stop still retires deferred admission without waiting for private preparation or creating a replacement',
+  { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm();
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const rejected = assert.rejects(opening, held);
+  await f.entered();
+  const input = { binding: binding(), deliveryId: 'TEST-stop-input', inputId: 'TEST-stop-input',
+    messageId: 'TEST-message', content: 'TEST input before Stop' };
+  const absent = { inputId: input.inputId, outcome: 'not_admitted' };
+  assert.deepEqual(await f.owner.admitDelivery(input), absent);
+  const stopped = await f.owner.stopSession(binding());
+  await rejected;
+  assert.equal(stopped.phase, 'closed'); assert.equal(stopped.custody, 'released');
+  assert.equal(stopped.openFingerprint, null);
+  assert.deepEqual(await f.owner.admitDelivery(input), absent);
+  f.release(); await tick();
+  assert.deepEqual(f.owner.readCapturedSession(binding()).record, stopped);
+  assert.equal(f.count().opens, 0);
+});
+
+test('a settled preparation refusal releases deferred admission without creating native custody',
+  { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm(); f.failPreparation();
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const rejected = assert.rejects(opening, /TEST preparation failed/);
+  await f.entered();
+  const input = { binding: binding(), deliveryId: 'TEST-input', inputId: 'TEST-input',
+    messageId: 'TEST-message', content: 'TEST original queued delivery' };
+  assert.deepEqual(await f.owner.admitDelivery(input), { inputId: input.inputId, outcome: 'not_admitted' });
+  f.release(); await rejected;
+  assert.equal((await f.owner.admitDelivery(input)).outcome, 'admitted');
+  assert.equal(f.owner.readCapturedSession(binding()).record?.phase, 'unopened');
+  assert.equal(f.count().opens, 0);
 });
 
 test('same pending Runtime binding rejects different configuration and a competing generation', { timeout: 10000 }, async t => {

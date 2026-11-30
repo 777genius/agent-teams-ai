@@ -1,4 +1,7 @@
-import { readBackendToolApprovalSettings } from '../../../contracts/toolApprovals';
+import {
+  isBackendQuestionKey,
+  readBackendToolApprovalSettings,
+} from '../../../contracts/toolApprovals';
 
 import { InvalidBackendOperation, object, text } from './backendOperationInput';
 
@@ -173,7 +176,10 @@ export function parseBackendRuntimeOperation(
           throw new InvalidBackendOperation();
         const answerData = interactionData(reply.answers, Object.keys(reply.answers));
         const answers = Object.fromEntries(
-          Object.entries(answerData).map(([key, answer]) => [text(key), text(answer, 20_000)])
+          Object.entries(answerData).map(([key, answer]) => {
+            if (!isBackendQuestionKey(key)) throw new InvalidBackendOperation();
+            return [key, text(answer, 20_000)];
+          })
         );
         captured = { kind: 'question', answers };
       } else throw new InvalidBackendOperation();

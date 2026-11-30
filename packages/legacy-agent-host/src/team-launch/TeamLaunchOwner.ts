@@ -1,6 +1,6 @@
 import { appendNativeLaunchMember, validateNativeLaunchAdditions } from './nativeLaunchAddition.js';
 import type { NativeLaunchAddition } from './nativeLaunchAddition.js';
-import { retryLaunchMember, readNativeRetry } from './launchRetry.js';
+import { retryLaunchMember, readNativeRetry, hasUnopenedLaunchQueue } from './launchRetry.js';
 import type { NativeLaunchRetryAuthority, LaunchRetryInput } from './launchRetry.js';
 import type { MemberActionAuthority } from './memberActions.js';
 import {
@@ -573,8 +573,8 @@ export class TeamLaunchOwner {
       attempt.nativeReady = false;
       attempt.usable = false;
       attempt.controlAvailable = false;
-      if (!source) {
-        // Private preparation can still own the original open before any Runtime row exists.
+      if (!source || hasUnopenedLaunchQueue(observation, definition.binding, attempt)) {
+        // Private preparation can still own the original open with no allocated Runtime.
         // Its expiry is uncertainty, not proof that a replacement attempt may allocate.
         const preparing = attempt.hostIncarnation === this.options.hostIncarnation &&
           this.active.has(`${member.memberId}:${attempt.attemptId}`);

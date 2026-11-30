@@ -1628,6 +1628,60 @@ describe('useRuntimeProviderManagement', () => {
     await act(async () => root.unmount());
   });
 
+  it('ignores a credential response from a replaced runtime even after returning to its revision', async () => {
+    const provider = createOpenAiLocalProvider();
+    let resolveForget!: (response: RuntimeProviderManagementProviderResponse) => void;
+    const forgetCredential = vi.fn(
+      () => new Promise<RuntimeProviderManagementProviderResponse>((resolve) => {
+        resolveForget = resolve;
+      })
+    );
+    const loadView = vi.fn(async () => ({
+      schemaVersion: 1 as const,
+      runtimeId: 'opencode' as const,
+      view: createRuntimeView([provider]),
+    }));
+    const loadProviderDirectory = vi.fn(async () => createEmptyDirectoryResponse());
+    const onProviderChanged = vi.fn();
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: {
+        runtimeProviderManagement: { loadView, loadProviderDirectory, forgetCredential },
+      } as unknown as ElectronAPI,
+    });
+    const root = createRoot(host);
+    const render = async (runtimeRevision: string) => {
+      await act(async () => {
+        root.render(React.createElement(ConfigurableHarness, {
+          enabled: true, runtimeRevision,
+          projectPath: '/tmp/TEST-runtime-credential-race',
+          onProviderChanged,
+        }));
+      });
+    };
+    await render('runtime-a');
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = actions!.forgetProvider('openai');
+      await vi.waitFor(() => expect(forgetCredential).toHaveBeenCalledOnce());
+    });
+    await render('runtime-b');
+    await render('runtime-a');
+    expect(state?.view?.providers[0]?.state).toBe('connected');
+    await act(async () => {
+      resolveForget({
+        schemaVersion: 1, runtimeId: 'opencode',
+        provider: { ...provider, state: 'not-connected' },
+      });
+      await pending;
+    });
+    expect(state?.view?.providers[0]?.state).toBe('connected');
+    expect(state?.successMessage).toBeNull();
+    expect(state?.warningMessage).toBeNull();
+    expect(onProviderChanged).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
   it('masks cached rows and ignores pending responses when the OpenCode binary changes', async () => {
     observeRuntimeProviderDirectoryRevision('runtime-v1');
     const previousEntry = {
@@ -3109,6 +3163,162 @@ describe('useRuntimeProviderManagement', () => {
       await Promise.resolve();
     });
   });
+
+  it.each([
+    ['response', 'replace'],
+    ['response', 'aba'],
+    ['response-error', 'replace'],
+    ['rejection', 'aba'],
+    ['external', 'replace'],
+    ['refresh', 'aba'],
+    ['response', 'project'],
+    ['refresh', 'project'],
+  ] as const)(
+    'scopes all-projects default completion to its runtime (%s, %s)',
+    async (phase, transition) => {
+      const modelId = 'openai/new-default';
+      const replacementModelId = 'openai/replacement-default';
+      const sameRuntime = transition === 'project';
+      let currentModelId: string | null = null;
+      let resolveMutation!: (value: RuntimeProviderManagementViewResponse) => void;
+      let rejectMutation!: (reason: Error) => void;
+      let resolveExternal!: (value: boolean) => void;
+      let resolveRefresh!: (value: RuntimeProviderManagementViewResponse) => void;
+      let holdNextRefresh = false;
+      const viewResponse = (
+        projectPath: string | null,
+        defaultModel: string | null
+      ): RuntimeProviderManagementViewResponse => ({
+        schemaVersion: 1,
+        runtimeId: 'opencode',
+        view: {
+          ...createRuntimeView(),
+          projectPath,
+          defaultModel,
+          allProjectsDefaultModel: defaultModel,
+          defaultModelSource: defaultModel ? 'all_projects' : null,
+        },
+      });
+      const loadView = vi.fn((input: { projectPath?: string | null }) => {
+        if (holdNextRefresh) {
+          holdNextRefresh = false;
+          return new Promise<RuntimeProviderManagementViewResponse>((resolve) => {
+            resolveRefresh = resolve;
+          });
+        }
+        return Promise.resolve(viewResponse(input.projectPath ?? null, currentModelId));
+      });
+      const setDefaultModel = vi.fn(
+        () =>
+          new Promise<RuntimeProviderManagementViewResponse>((resolve, reject) => {
+            resolveMutation = resolve;
+            rejectMutation = reject;
+          })
+      );
+      const onProviderChanged = vi.fn(() =>
+        phase === 'external'
+          ? new Promise<boolean>((resolve) => {
+              resolveExternal = resolve;
+            })
+          : Promise.resolve(true)
+      );
+      Object.defineProperty(window, 'electronAPI', {
+        configurable: true,
+        value: {
+          runtimeProviderManagement: {
+            loadView,
+            setDefaultModel,
+            loadProviderDirectory: vi.fn(async () => createEmptyDirectoryResponse()),
+          },
+        } as unknown as ElectronAPI,
+      });
+
+      const root = createRoot(host);
+      const render = async (runtimeRevision: string, projectPath: string) => {
+        await act(async () => {
+          root.render(
+            React.createElement(ConfigurableHarness, {
+              enabled: true,
+              runtimeRevision,
+              projectPath,
+              onProviderChanged,
+            })
+          );
+        });
+      };
+      const projectA = '/tmp/TEST-global-default-a';
+      const projectB = '/tmp/TEST-global-default-b';
+      await render('runtime-a', projectA);
+      let pending!: Promise<boolean>;
+      await act(async () => {
+        pending = actions!.setDefaultModel('openai', modelId, 'all_projects');
+      });
+      expect(setDefaultModel).toHaveBeenCalledWith({
+        runtimeId: 'opencode',
+        providerId: 'openai',
+        modelId,
+        probe: false,
+        scope: 'all_projects',
+        projectPath: projectA,
+      });
+
+      if (phase === 'external' || phase === 'refresh') {
+        holdNextRefresh = phase === 'refresh';
+        await act(async () => resolveMutation(viewResponse(projectA, modelId)));
+        expect(onProviderChanged).toHaveBeenCalledWith('configuration');
+        if (phase === 'refresh') expect(resolveRefresh).toBeTypeOf('function');
+      }
+
+      currentModelId = sameRuntime ? modelId : replacementModelId;
+      if (sameRuntime) {
+        await render('runtime-a', projectB);
+      } else {
+        await render('runtime-b', projectA);
+        if (transition === 'aba') await render('runtime-a', projectA);
+      }
+      const readsBeforeCompletion = loadView.mock.calls.length;
+      let result: boolean | undefined;
+      await act(async () => {
+        if (phase === 'external') {
+          resolveExternal(true);
+        } else if (phase === 'refresh') {
+          resolveRefresh(viewResponse(projectA, modelId));
+        } else if (phase === 'response-error') {
+          resolveMutation({
+            schemaVersion: 1,
+            runtimeId: 'opencode',
+            error: { code: 'unsupported-action', message: 'Stale failure', recoverable: true },
+          });
+        } else if (phase === 'rejection') {
+          rejectMutation(new Error('Stale rejection'));
+        } else {
+          resolveMutation(viewResponse(projectA, modelId));
+        }
+        result = await pending;
+      });
+
+      expect(result).toBe(sameRuntime);
+      expect(state?.view?.projectPath).toBe(sameRuntime ? projectB : projectA);
+      expect(state?.view?.defaultModel).toBe(currentModelId);
+      expect(state?.selectedModelId).toBe(currentModelId);
+      expect(state?.error).toBeNull();
+      expect(state?.warningMessage).toBeNull();
+      expect(state?.savingDefaultModelId).toBeNull();
+      if (sameRuntime) {
+        expect(state?.successMessage).toContain(modelId);
+        expect(onProviderChanged).toHaveBeenCalledOnce();
+        expect(loadView).toHaveBeenCalledTimes(readsBeforeCompletion + 1);
+      } else {
+        expect(state?.successMessage).toBeNull();
+        expect(loadView).toHaveBeenCalledTimes(readsBeforeCompletion);
+        expect(onProviderChanged).toHaveBeenCalledTimes(
+          phase === 'external' || phase === 'refresh' ? 1 : 0
+        );
+      }
+
+      await act(async () => root.unmount());
+    }
+  );
 
   it('clears pending provider save state after project context changes', async () => {
     const connectedProvider: RuntimeProviderConnectionDto = {

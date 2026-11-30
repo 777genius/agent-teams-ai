@@ -278,6 +278,10 @@ export class RuntimeOwner {
       ) {
         throw new RuntimeOwnerError('busy');
       }
+      // No Runtime receipt yet: the original Team outbox remains pending and
+      // its next progress-driven pass performs the same-ID admission.
+      if (this.opening.isPreparing(intent.binding))
+        return { inputId: intent.inputId, outcome: 'not_admitted' };
       const input: RuntimeInput = {
         intent,
         fingerprint: deliveryFingerprint(intent),
