@@ -67,9 +67,9 @@ export function createPrMonitorFeature(
       try {
         if (request.operation === 'describe') return await feature.describe(request);
         const signal = AbortSignal.timeout(45_000);
-        return request.operation === 'list'
-          ? await feature.list(request, signal)
-          : await feature.get(request, signal);
+        if (request.operation === 'list') return await feature.list(request, signal);
+        if (request.operation === 'get') return await feature.get(request, signal);
+        return await feature.board(request, signal);
       } catch {
         return unavailable();
       }
