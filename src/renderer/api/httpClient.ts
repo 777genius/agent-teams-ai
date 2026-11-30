@@ -67,6 +67,7 @@ import {
 import { SENTRY_ENVIRONMENT, SENTRY_RELEASE } from '@shared/utils/sentryConfig';
 
 import { createBrowserReviewApi } from './browserReviewApi';
+import { createBrowserRuntimeProviderError } from './browserRuntimeProviderError';
 import { createAgentBackendReviewHttpTransport } from './createAgentBackendReviewHttpTransport';
 import { createHttpNotificationHistoryApi } from './notificationHistoryHttp';
 import { buildTokenUsageSnapshotRoute } from './tokenUsageSnapshotRoute';
@@ -90,7 +91,6 @@ import type {
   RuntimeProviderCompanionInput,
   RuntimeProviderCompanionStatusDto,
   RuntimeProviderManagementApi,
-  RuntimeProviderModelTestRuntimeId,
 } from '@features/runtime-provider-management/contracts';
 import type { TeamImportApi } from '@features/team-import/contracts';
 import type { TerminalWorkspaceElectronApi } from '@features/terminal-workspace/contracts';
@@ -207,20 +207,6 @@ function createBrowserCompanionStatus(
   };
 }
 
-function createBrowserRuntimeProviderError<T extends RuntimeProviderModelTestRuntimeId>(
-  runtimeId: T,
-  code: 'runtime-unhealthy' | 'unsupported-action'
-) {
-  return {
-    schemaVersion: 1 as const,
-    runtimeId,
-    error: {
-      code,
-      message: 'Runtime provider management is not available in browser mode.',
-      recoverable: true,
-    },
-  };
-}
 export class HttpAPIClient implements ElectronAPI {
   agentBackend = createAgentBackendHttpClient(
     (route, request) => this.post(route, request),

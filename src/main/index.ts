@@ -1,4 +1,3 @@
-import { pathToFileURL } from 'node:url';
 // Increase UV thread pool size BEFORE async I/O: startup binary resolution,
 // subprocess work, watchers, and IPC filesystem requests share this pool.
 // The default four threads can block Windows startup.
@@ -270,7 +269,8 @@ import {
   removeIpcHandlers,
   shutdownDesktopAgentBackend,
 } from './ipc/handlers';
-import { getDevRendererLocation, resolveRendererIndexPath } from './utils/rendererLocation';
+import { loadDesktopRenderer } from './utils/loadDesktopRenderer';
+import { resolveRendererIndexPath } from './utils/rendererLocation';
 import { registerOpenCodeStartupCleanupHandlers } from './ipc/openCodeStartupCleanup';
 import { registerRendererLogHandlers } from './ipc/rendererLogs';
 import { setReviewMainWindow } from './ipc/review';
@@ -3308,29 +3308,9 @@ function createWindow(): void {
   announcementsLifecycle.registerMainWindow(mainWindow);
   markRendererUnavailable(mainWindow);
 
-  // Load the renderer
-  if (isDev) {
-    // electron-vite may move the dev server off 5173 if it's already taken.
-    // Always prefer the URL it provides via env; fallback to the default port.
-    const { configured, url: devUrl } = getDevRendererLocation(process.env);
-    if (!configured) {
-      logger.warn(
-        `[dev] renderer dev server URL env not set; falling back to ${devUrl}. ` +
-          `If you see "Port 5173 is in use" in the terminal, the UI may appear stuck until this is fixed.`
-      );
-    } else {
-      logger.warn(`[dev] loading renderer from ${devUrl}`);
-    }
-    prMonitorRendererUrl = devUrl;
-    void mainWindow.loadURL(devUrl);
-  } else if (rendererEntry) {
-    prMonitorRendererUrl = pathToFileURL(rendererEntry.filePath).href;
-    void mainWindow.loadFile(rendererEntry.filePath).catch((error: unknown) => {
-      const diagnostics = rendererEntry.diagnostics(app.isPackaged, error);
-      logger.error('Failed to load renderer entry HTML:', error, diagnostics);
-      captureRendererLoadFailure(error, 'renderer_load_file', diagnostics);
-    });
-  }
+  loadDesktopRenderer(mainWindow, isDev, rendererEntry, logger, (url) => {
+    prMonitorRendererUrl = url;
+  });
 
   // Notify renderer when entering/leaving fullscreen (so traffic light padding can be removed)
   mainWindow.on('enter-full-screen', () => {

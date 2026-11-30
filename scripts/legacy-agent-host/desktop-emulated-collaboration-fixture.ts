@@ -25,6 +25,7 @@ export const collaborationPeerSources = [
   'packages/legacy-agent-host/dist/adapters/providers/OpenCodeMcpPolicyPlugin.js',
 ] as const;
 const providers = ['claude', 'codex', 'opencode'] as const;
+const finiteCodexKey = 'TEST-ONLY-NOT-A-REAL-KEY';
 
 /** Saved TEST roster only. Every later allocation, membership change and message comes from the UI/Host. */
 export async function prepareDesktopEmulatedCollaborationFixture(repo: string, pnpmEntry: string) {
@@ -58,7 +59,7 @@ ${provider === 'codex' ? "if(process.argv.length===3&&process.argv[2]==='--versi
         TEST_PEER_COLLABORATION_SHA256: sources[3]!.sha256,
         ...(provider === 'claude' ? { CLAUDE_CONFIG_DIR: join(root, 'config') }
           : { TEST_PEER_HELPER_SHA256: sources[2]!.sha256 }),
-        ...(provider === 'codex' ? { CODEX_HOME: join(root, 'config') } : {}),
+        ...(provider === 'codex' ? { CODEX_HOME: join(root, 'config'), CODEX_API_KEY: finiteCodexKey } : {}),
         ...(provider === 'opencode' ? { TEST_PEER_MCP_POLICY_SHA256: sources[4]!.sha256,
           OPENCODE_CONFIG_CONTENT: JSON.stringify({ autoupdate: false, share: 'disabled',
           model: 'test-provider/TEST-model', small_model: 'test-provider/TEST-model', provider: { 'test-provider': {
@@ -71,6 +72,7 @@ ${provider === 'codex' ? "if(process.argv.length===3&&process.argv[2]==='--versi
     return { provider, memberName, executable, peers };
   }));
   fixture.appEnvironment.CODEX_CLI_PATH = selections[1]!.executable.path;
+  fixture.appEnvironment.CODEX_API_KEY = finiteCodexKey;
   const openCodeConfig = record(JSON.parse(selections[2]!.peers[0]!.environment.OPENCODE_CONFIG_CONTENT!));
   const projectPath = join(fixture.root, 'workspace/opencode.json'), projectBytes = JSON.stringify({ provider: openCodeConfig.provider });
   await writeFile(projectPath, projectBytes, { mode: 0o600, flag: 'wx' });
@@ -171,6 +173,8 @@ export async function verifyDesktopEmulatedCollaborationFixture(fixture: Desktop
     const selection = selected.collaboration.selections.find(value => value.provider === row.provider); assert.ok(selection);
     assert.deepEqual(row.executable, selection.executable);
     assert.deepEqual(row.environment, selection.peers.find(value => value.role === row.environment.TEST_PEER_ROLE)?.environment);
+    assert.equal(row.environment.CODEX_API_KEY, row.provider === 'codex' ? finiteCodexKey : undefined,
+      'only the captured Codex TEST peer receives the synthetic key');
   }
   return { provider: 'claude', providers: [...providers], sources: selected.sources,
     executables: selected.collaboration.selections.map(row => ({ provider: row.provider, ...row.executable })),
