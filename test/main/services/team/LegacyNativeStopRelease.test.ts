@@ -14,6 +14,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createLegacySourceWriteAdmissionPolicy } from '../../../../src/main/composition/legacySourceWriteAdmission';
 import { nativeReleaseDigest } from '../../../../src/main/services/team/provisioning/LegacyNativeStopCensus';
 import * as nativeCensus from '../../../../src/main/services/team/provisioning/LegacyNativeStopCensus';
 import {
@@ -29,6 +30,10 @@ import {
   selectLegacyNativeStopReleaseProof,
 } from '../../../../src/main/services/team/provisioning/LegacyNativeStopRelease';
 import { applyConfigPostLaunchMaterialization } from '../../../../src/main/services/team/provisioning/TeamProvisioningConfigMaterialization';
+import {
+  captureTeamFilePublication,
+  restrictTeamFileWritePolicy,
+} from '../../../../src/main/services/team/teamFileWritePolicy';
 import {
   captureCliProcessStop,
   readVerifiedCliProcessRelease,
@@ -434,6 +439,52 @@ describe('bounded old Desktop native release proof (no native process execution)
 
     f.write('config.json', { ...config, sessionHistory: ['TEST-session', 'TEST-foreign-session'] });
     expect(readLegacyNativeStopRelease(f.teamDir, f.teamName)).toBeNull();
+  });
+
+  it('fences transcript publications before and after the actual cold Stop receipt', async () => {
+    const f = fixture();
+    materializeCurrentSoloConfig(f);
+    const cache = join(f.teamDir, 'cache', 'transcript-affinity');
+    mkdirSync(cache, { recursive: true });
+    const cacheFile = join(cache, 'TEST-project.json');
+    writeFileSync(cacheFile, '{"original":true}');
+    const source = createLegacySourceWriteAdmissionPolicy({
+      teamsRoot: f.root,
+      selectedHost: true,
+      isCurrentOwner: () => true,
+      withIdentityFence: (_teamName, operation) => operation(),
+    });
+    const policy = restrictTeamFileWritePolicy(
+      () => Promise.resolve(true),
+      () => source,
+      () => true
+    );
+    const beforeStop = captureTeamFilePublication(policy, f.teamName);
+    await beforeStop(async () => writeFileSync(cacheFile, '{"original":"updated"}'));
+    expect(readFileSync(cacheFile, 'utf8')).toBe('{"original":"updated"}');
+
+    const capturedBeforeRelease = captureTeamFilePublication(policy, f.teamName);
+    const attempt = f.capture()!;
+    expect(attempt).not.toBeNull();
+    recordVerifiedCliProcessRelease(f.child, [f.identity]);
+    const proof = attempt.complete()!;
+    expect(proof).not.toBeNull();
+    f.publish(proof);
+    expect(readLegacyNativeStopRelease(f.teamDir, f.teamName)).toEqual(proof);
+    expect(source.capture(f.teamName).kind).toBe('read-only');
+    const configBefore = readFileSync(join(f.teamDir, 'config.json'));
+    const bytesBefore = readFileSync(cacheFile);
+    const write = vi.fn(async () => {
+      writeFileSync(cacheFile, '{}');
+      writeFileSync(join(f.teamDir, 'config.json'), '{}');
+    });
+
+    await expect(capturedBeforeRelease(write)).rejects.toThrow('read-only');
+    await captureTeamFilePublication(policy, f.teamName)(write);
+    expect(write).not.toHaveBeenCalled();
+    expect(readFileSync(cacheFile)).toEqual(bytesBefore);
+    expect(readFileSync(join(f.teamDir, 'config.json'))).toEqual(configBefore);
+    expect(readLegacyNativeStopRelease(f.teamDir, f.teamName)).toEqual(proof);
   });
 
   it.each([
