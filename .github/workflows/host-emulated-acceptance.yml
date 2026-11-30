@@ -1400,11 +1400,105 @@ jobs:
               // Validate the original durable probe bodies independently of the process effects.
               // The producer does not persist a PID-to-command join, so no such join is inferred.
               const { FileManagementCommandStore } = await import('./packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js');
-              const probes = [...new FileManagementCommandStore(join(root, 'hoststore'), true).list()]
-                .filter(row => row.kind === 'model.probe');
+              const probeStore = new FileManagementCommandStore(join(root, 'hoststore'), true);
+              const commandRows = () => [...probeStore.list()].sort((a, b) => a.commandId.localeCompare(b.commandId));
+              const originalCommands = commandRows();
+              const probes = originalCommands.filter(row => row.kind === 'model.probe');
               assert.equal(probes.length, 4); assert.equal(new Set(probes.map(row => row.commandId)).size, 4);
+              const { isDeepStrictEqual } = await import('node:util');
+              const { lstatSync } = await import('node:fs');
+              const { readTeamHostProfile } = await import('./packages/legacy-agent-host/dist/composition/readProfile.js');
+              const { TeamOwnerStore } = await import('./packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js');
+              const { FileHostFingerprintIdentity } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js');
+              const { PreparedRuntimeRecipeTemplates } = await import('./packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
+              const { compileLiveRosterMember, liveRuntimeCaptureSchema } = await import('./packages/legacy-agent-host/dist/composition/captureLiveRosterMember.js');
+              const { runtimeCaptureSourceSchema, runtimeCaptureRegistration } = await import('./packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js');
+              const { teamModelProbeProfile } = await import('./packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js');
+              const { runtimeDigest } = await import('./packages/legacy-agent-host/dist/runtime/identity.js');
+              const { readCapturedMcpBytes } = await import('./packages/legacy-agent-host/dist/mcp-catalog/capturedFile.js');
+              assert.equal(receipt.root, root);
+              const profilePath = join(root, 'host-profile.json');
+              assert.equal(receipt.paths.profile, profilePath);
+              const profile = readTeamHostProfile(profilePath, receipt.pins.profileSha256);
+              assert.equal(profile.owner.storageRoot, join(root, 'hoststore'));
+              const definitions = profile.teams.filter(row => row.binding.teamName === 'test-desktop-backend');
+              assert.equal(definitions.length, 1);
+              const definition = definitions[0];
+              assert.equal(definition.binding.backendId, profile.owner.ownerId);
+              assert.equal(definition.binding.teamId, definition.scope.teamId);
+              const namespace = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, { createNamespace: false });
+              const namespaceIdentity = lstatSync(namespace.directory, { bigint: true });
+              const requiredBytes = (path, limit) => {
+                const bytes = readCapturedMcpBytes(path, limit);
+                assert.ok(bytes);
+                return bytes;
+              };
+              const launchId = proof.initial.capture.launchId;
+              const launchPath = join(namespace.directory, 'launches', runtimeDigest(launchId) + '.json');
+              const launchBytes = requiredBytes(launchPath, 1024 * 1024);
+              const launch = JSON.parse(launchBytes.toString('utf8'));
+              assert.equal(launch.definition.launchId, launchId);
+              assert.equal(launch.fingerprint, runtimeDigest(launch.definition));
+              runtimeCaptureSourceSchema.parse(launch.definition.capture);
+              const originalTeam = { definition, launchId, capture: launch.definition.capture };
+              const registration = runtimeCaptureRegistration(originalTeam, originalTeam.capture);
+              assert.equal(registration.launchId, launchId);
+              assert.equal(registration.commandId, proof.initial.capture.commandId);
+              assert.equal(registration.expectedRevision, proof.initial.capture.configurationRevision);
+              assert.deepEqual(registration.members, proof.initial.capture.members);
+              const originals = [proof.added, proof.restored].map(value => {
+                liveRuntimeCaptureSchema.parse(value.captured);
+                const retained = launch.liveMembership.filter(row => row.intent.commandId === value.receipt.commandId);
+                assert.equal(retained.length, 1);
+                assert.ok(isDeepStrictEqual(retained[0].capture, value.captured));
+                assert.equal(retained[0].captureDigest, runtimeDigest(value.captured));
+                const path = join(namespace.directory, 'launches/mcp-recipes',
+                  runtimeDigest([value.captured.commandId, value.captured.member.memberId]) + '.json');
+                return { path, bytes: requiredBytes(path, 2 * 1024 * 1024) };
+              });
+              const assertBaseOriginal = () => {
+                assert.equal(realpathSync(root), root);
+                assert.ok(isDeepStrictEqual(readTeamHostProfile(profilePath, receipt.pins.profileSha256), profile));
+                const current = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, { createNamespace: false });
+                const named = lstatSync(current.directory, { bigint: true });
+                assert.ok(named.dev === namespaceIdentity.dev && named.ino === namespaceIdentity.ino);
+                assert.ok(requiredBytes(launchPath, 1024 * 1024).equals(launchBytes));
+                for (const original of originals)
+                  assert.ok(requiredBytes(original.path, 2 * 1024 * 1024).equals(original.bytes));
+                for (const pin of [...proof.fixturePins.sources, ...proof.fixturePins.executables]) {
+                  assert.equal(realpathSync(pin.path), pin.path);
+                  assert.equal(sha(pin.path), pin.sha256);
+                }
+              };
+              let sourceStore, sourceSnapshot, sources;
+              const assertOriginal = () => {
+                assertBaseOriginal();
+                assert.ok(isDeepStrictEqual(commandRows(), originalCommands));
+                if (sourceStore) assert.ok(isDeepStrictEqual(sourceStore.read(), sourceSnapshot));
+              };
+              const identity = new FileHostFingerprintIdentity(profile.owner.storageRoot, {
+                ownerId: profile.owner.ownerId, profileId: profile.owner.profileId,
+              }, assertOriginal).readExisting();
+              assert.ok(identity);
+              if ([proof.added, proof.restored].some(value => value.captured.sourceReference !== undefined)) {
+                const { FileRuntimeSourceIndex } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js');
+                const { RuntimeSourceIndex } = await import('./packages/legacy-agent-host/dist/composition/RuntimeSourceIndex.js');
+                sourceStore = new FileRuntimeSourceIndex(profile.owner.storageRoot, assertBaseOriginal, true);
+                sourceSnapshot = sourceStore.read();
+                assertOriginal();
+                sources = new RuntimeSourceIndex(profile, assertOriginal, { captureFingerprintIdentity: () => identity });
+                await sources.initialize();
+                assertOriginal();
+              }
+              const templates = await PreparedRuntimeRecipeTemplates.prepare({
+                templates: profile.runtime.providerTemplates, identity,
+                assertCurrent: assertOriginal, assertPreparationCurrent: assertOriginal,
+              });
+              assertOriginal();
               for (const probe of probes) {
-                assert.match(probe.profileId, /^team-probe-[a-f0-9]{64}$/u);
+                assert.match(probe.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
+                assert.ok(probe.profileId.startsWith('team-probe-v2-' + identity.value.fingerprintKdf.salt + '-'));
+                assert.deepEqual(probe.selectionFingerprintKdf, identity.value.fingerprintKdf);
                 assert.equal(probe.configRevision, probe.profileId);
                 assert.equal(probe.phase, 'completed'); assert.equal(probe.ok, true); assert.equal(probe.resourceHeld, false);
               }
@@ -1432,7 +1526,14 @@ jobs:
                 assert.equal(scope.kind, 'team'); assert.equal(scope.rosterRevision, capture.expectedRevision);
                 assert.equal(scope.sourceRevision, capture.captureDigest); assert.equal(scope.cutoff, probe.expiresAt);
                 assert.equal(reference.mechanismDigest, scope.mechanismDigest);
-                assert.equal(probe.profileId, 'team-probe-' + value.captured.configurationDigest);
+                assertOriginal();
+                const compiled = compileLiveRosterMember(profile, originalTeam, value.captured, sources, false, templates);
+                assert.equal(compiled.selection.configurationDigest, value.captured.configurationDigest);
+                assert.equal(compiled.selection.principalId, value.selection.principalId);
+                assert.deepEqual(compiled.selection.delivery, value.selection.delivery);
+                const expectedProfile = await teamModelProbeProfile(compiled.profile, identity, assertOriginal);
+                assertOriginal();
+                assert.equal(probe.profileId, expectedProfile.profileId);
                 assert.equal(probe.configRevision, probe.profileId);
                 assert.equal(consumer.actionId, value.receipt.commandId); assert.equal(consumer.groupCommandId, probe.commandId);
                 assert.equal(consumer.memberId, value.member.memberId); assert.deepEqual(consumer.binding, value.binding);
