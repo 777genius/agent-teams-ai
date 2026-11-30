@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import fs from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createRequire } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
@@ -99,10 +100,10 @@ test('a captured authority fence never recreates a namespace detached after its 
   const team = join(root, 'teams', 'test-detached');
   // Controlled filesystem schedule: purge's async unlink can finish after the
   // synchronous preflight but before controller lock acquisition. No new API.
-  const seam = store as unknown as { validateLockNamespace(): void };
-  const validate = seam.validateLockNamespace.bind(store);
+  const seam = store as unknown as { validateNamespace(): void };
+  const validate = seam.validateNamespace.bind(store);
   let detach = true;
-  seam.validateLockNamespace = () => {
+  seam.validateNamespace = () => {
     validate();
     if (detach) {
       detach = false;
@@ -170,4 +171,49 @@ test('captured controller fences refuse missing parents; ordinary legacy fences 
     }),
     'captured-existing'
   );
+});
+
+
+test('a pre-existing foreign Team or tasks subtree is refused before publishing the authority lock', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-preflight-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const team = join(root, 'teams', 'test-fence');
+  const tasks = join(root, 'tasks', 'test-fence');
+  const ambient = join(root, 'TEST-ambient');
+  mkdirSync(tasks, { recursive: true });
+  mkdirSync(ambient);
+  const lock = join(store.directory, 'authority.lock');
+  let publications = 0;
+  const link = fs.linkSync;
+  const mock = t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
+    const result = link(...args);
+    if (args[1] === lock) publications++;
+    return result;
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(store.fenced(() => true), true);
+    assert.equal(publications, 1, 'positive control observes the real controller lock publication');
+    for (const directory of [team, tasks]) {
+      const alias = join(directory, 'TEST-foreign');
+      symlinkSync(ambient, alias, process.platform === 'win32' ? 'junction' : 'dir');
+      let entered = false;
+      const before = publications;
+      try {
+        assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+        assert.equal(entered, false);
+        assert.equal(publications, before, 'pre-existing foreign subtree must not reach lock publication');
+        assert.equal(existsSync(lock), false);
+        assert.deepEqual(fs.readdirSync(ambient), []);
+      } finally {
+        rmSync(alias, { recursive: true });
+      }
+      assert.equal(store.fenced(() => true), true);
+      assert.equal(publications, before + 1, 'fresh valid namespace still obtains the original lock');
+    }
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
