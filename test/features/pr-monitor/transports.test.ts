@@ -8,6 +8,7 @@ import {
 } from '../../../src/features/pr-monitor/contracts';
 import { registerPrMonitorHttp } from '../../../src/features/pr-monitor/main/adapters/input/http';
 import { registerPrMonitorIpc } from '../../../src/features/pr-monitor/main/adapters/input/ipc';
+import { createPrMonitorHttpClient } from '../../../src/features/pr-monitor/renderer/adapters/httpClient';
 
 import type { PrMonitorFeature } from '../../../src/features/pr-monitor/main';
 import type { IpcMain } from 'electron';
@@ -64,6 +65,39 @@ describe('private repository transport boundary', () => {
         .statusCode
     ).toBe(404);
     await app.close();
+  });
+  it('rejects valid native board reads over HTTP but preserves malformed-request semantics', async () => {
+    const app = Fastify();
+    const instance = feature();
+    registerPrMonitorHttp(app, instance);
+    try {
+      const scope = { contextId: 'local', projectId: 'TEST' };
+      const headers = { host: 'localhost:3456', origin: 'http://localhost:3456' };
+      const invalid = await app.inject({
+        method: 'POST', url: PR_MONITOR_ROUTE, headers,
+        payload: { ...scope, operation: 'list', page: 0 },
+      });
+      expect(invalid.json().error.kind).toBe('invalid_request');
+      const board = await app.inject({
+        method: 'POST', url: PR_MONITOR_ROUTE, headers,
+        payload: { ...scope, operation: 'board', windowStart: '2026-11-28T00:00:00Z' },
+      });
+      expect(board.statusCode).toBe(403);
+      expect(board.json().error.kind).toBe('forbidden');
+      expect(instance.read).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+  it('lets HTTP clients fall back to legacy list without issuing a native board request', async () => {
+    const post = vi.fn(async <T,>(_url: string, _body: unknown): Promise<T> => {
+      throw new Error('Unexpected HTTP request');
+    });
+    const api = createPrMonitorHttpClient(post);
+    expect(await api.board({
+      contextId: 'local', projectId: 'TEST', windowStart: '2026-11-28T00:00:00Z',
+    })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
+    expect(post).not.toHaveBeenCalled();
   });
   it('accepts only the intended Electron top-level frame, and disposes all handlers', async () => {
     const handlers = new Map<string, (...args: unknown[]) => unknown>();

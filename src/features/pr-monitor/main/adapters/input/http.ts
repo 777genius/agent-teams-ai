@@ -14,8 +14,12 @@ export function registerPrMonitorHttp(app: FastifyInstance, feature: PrMonitorFe
           monitorFailure('forbidden', 'Pull Requests is available from the local application only.')
         );
     // Repository board may include native local session evidence. Preserve the legacy HTTP read surface.
-    if (!isMonitorRequest(request.body) || request.body.operation === 'board')
-      return reply.code(403).send(monitorFailure('forbidden', 'This read is available in the desktop application only.'));
+    if (!isMonitorRequest(request.body))
+      return monitorFailure('invalid_request', 'Invalid pull request selection.');
+    if (request.body.operation === 'board')
+      return reply
+        .code(403)
+        .send(monitorFailure('forbidden', 'This read is available in the desktop application only.'));
     // HTTP may reuse an explicit desktop grant, but cannot grant credential access.
     return feature.read(request.body);
   });
