@@ -13,6 +13,7 @@ import {
 } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { PrMonitorAction } from '@features/pr-monitor/renderer';
 import {
   type TaskDetailFileLinkIntent,
   type TaskDetailIdentity,
@@ -2913,6 +2914,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                   </div>
 
                   <div ref={teamHeaderActionsRef} className="flex shrink-0 items-center gap-1">
+                    <PrMonitorAction projectId={projectId} />
                     {data.isAlive && (
                       <Tooltip>
                         <TooltipTrigger asChild>

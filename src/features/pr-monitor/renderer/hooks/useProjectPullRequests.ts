@@ -50,8 +50,9 @@ export function nextPollDelay(error: MonitorError | null, failures: number, now:
   );
 }
 
-export function useProjectPullRequests(projectId: string, active: boolean) {
-  const contextId = useStore((state) => state.activeContextId);
+export function useProjectPullRequests(projectId: string, active: boolean, contextIdOverride?: string) {
+  const activeContextId = useStore((state) => state.activeContextId);
+  const contextId = contextIdOverride ?? activeContextId;
   const epoch = useSyncExternalStore(
     subscribeContextScopedRequestEpoch,
     captureContextScopedRequestEpoch,

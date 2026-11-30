@@ -6,13 +6,15 @@ import { PullRequestsPage } from './ui/PullRequestsPage';
 
 export function PrMonitorTab({
   projectId,
+  contextId,
   isActive,
 }: Readonly<{
   projectId: string;
+  contextId?: string;
   isActive: boolean;
 }>): React.JSX.Element {
-  const state = useProjectPullRequests(projectId, isActive);
-  const login = useGitHubLogin(projectId, isActive, state.connectionChanged);
+  const state = useProjectPullRequests(projectId, isActive, contextId);
+  const login = useGitHubLogin(projectId, isActive, state.connectionChanged, contextId);
   const open = (value: string): void => {
     try {
       const url = new URL(value);

@@ -9,8 +9,9 @@ import {
 
 import type { DeviceLogin, MonitorError } from '../../contracts';
 
-export function useGitHubLogin(projectId: string, active: boolean, onConnected: () => void) {
-  const contextId = useStore((state) => state.activeContextId);
+export function useGitHubLogin(projectId: string, active: boolean, onConnected: () => void, contextIdOverride?: string) {
+  const activeContextId = useStore((state) => state.activeContextId);
+  const contextId = contextIdOverride ?? activeContextId;
   const epoch = useSyncExternalStore(
     subscribeContextScopedRequestEpoch,
     captureContextScopedRequestEpoch,

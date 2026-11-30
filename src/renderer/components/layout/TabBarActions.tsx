@@ -7,7 +7,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
-import { PrMonitorAction } from '@features/pr-monitor/renderer';
 import { useAttentionInbox } from '@features/user-attention/renderer';
 import { isElectronMode } from '@renderer/api';
 import { Badge } from '@renderer/components/ui/badge';
@@ -100,7 +99,6 @@ export const TabBarActions = (): React.JSX.Element => {
       className="ml-2 flex shrink-0 items-center gap-1"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
-      <PrMonitorAction />
       {/* Update app button — compact header action so tabs stay usable */}
       {(updateStatus === 'error' ||
         updateStatus === 'available' ||

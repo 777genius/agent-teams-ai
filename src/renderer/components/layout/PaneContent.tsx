@@ -178,7 +178,7 @@ const PaneTabSlot = ({ tab, isActive, isPaneFocused }: PaneTabSlotProps): React.
           {tab.type === 'notifications' && <NotificationsView />}
           {tab.type === 'attention' && <AttentionInboxView />}
           {tab.type === 'pr-monitor' && tab.projectId && (
-            <PrMonitorTab projectId={tab.projectId} isActive={isActive} />
+            <PrMonitorTab projectId={tab.projectId} contextId={tab.contextId} isActive={isActive} />
           )}
           {tab.type === 'settings' && <SettingsView isActive={isActive} />}
           {tab.type === 'teams' && <TeamListView tabId={tab.id} isActive={isActive} />}
