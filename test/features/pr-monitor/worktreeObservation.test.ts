@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { gitIdentityResolver } from '@main/services/parsing/GitIdentityResolver';
+
 import { observeRegisteredWorktree } from '../../../src/features/pr-monitor/main/adapters/output/worktreeObservation';
 
 const repository = { provider: 'github' as const, owner: 'example', repo: 'project' };
@@ -50,6 +52,22 @@ describe('native read-only worktree evidence', () => {
     expect(git('show-ref')).toBe(refs);
     expect(git('rev-parse', 'HEAD')).toBe(head);
     expect(await readFile(path.join(cwd, 'tracked.txt'), 'utf8')).toBe('modified');
+  });
+  it('resolves a real linked worktree to its common repository without dropping its absolute root', async () => {
+    const parent = await mkdtemp(path.join(tmpdir(), 'pr-monitor-linked-'));
+    const linked = path.join(parent, 'linked');
+    try {
+      git('worktree', 'add', '-b', 'linked-topic', linked);
+      const identity = await gitIdentityResolver.resolveIdentity(linked, { forceRefresh: true });
+      const main = await gitIdentityResolver.resolveIdentity(cwd, { forceRefresh: true });
+      expect(identity?.remoteUrl).toBe('https://github.com/example/project.git');
+      expect(identity?.mainGitDir).toBe(main?.mainGitDir);
+      expect(await gitIdentityResolver.getBranch(linked, { forceRefresh: true })).toBe('linked-topic');
+      expect(await observe(undefined, linked)).toMatchObject({ branch: 'linked-topic', uncommitted: 0 });
+    } finally {
+      git('worktree', 'remove', '--force', linked);
+      await rm(parent, { recursive: true, force: true });
+    }
   });
   it('counts a staged rename once even with an untracked file', async () => {
     git('mv', 'tracked.txt', 'renamed.txt');
