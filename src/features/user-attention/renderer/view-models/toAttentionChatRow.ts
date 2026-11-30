@@ -6,17 +6,22 @@ import type { ChatListViewItem } from '@features/team-direct-chats/renderer';
 export function toAttentionChatRow(chat: AttentionChat): ChatListViewItem {
   // Reuse Messenger's canonical presentation (sender attribution,
   // sanitized previews, avatars and unread styling) rather than cloning it.
-  return toChatListViewItems([
-    {
-      scope: chat.scope,
-      displayName: chat.name,
-      member: chat.scope.kind === 'direct' ? { name: chat.name } : undefined,
-      previewMessage: chat.latestUnread,
-      latestActivityTimestamp: chat.latestUnread.timestamp,
-      unreadCount: chat.unreadCount,
-      attentionCount: chat.unreadCount,
-    },
-  ], '')[0];
+  return toChatListViewItems(
+    [
+      {
+        scope: chat.scope,
+        displayName: chat.name,
+        member: chat.scope.kind === 'direct' ? { name: chat.name } : undefined,
+        previewMessage: chat.latestUnread,
+        latestActivityTimestamp: chat.latestUnread.timestamp,
+        unreadCount: chat.unreadCount,
+        attentionCount: chat.unreadCount,
+      },
+    ],
+    '',
+    undefined,
+    { truncateMessagePreview: false }
+  )[0];
 }
 
 export function relativeAttentionAge(
