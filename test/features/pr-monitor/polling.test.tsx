@@ -8,6 +8,7 @@ const fixture = vi.hoisted(() => ({
   epoch: 1,
   api: {
     describe: vi.fn(),
+    board: vi.fn(),
     list: vi.fn(),
     get: vi.fn(),
     connect: vi.fn(),
@@ -80,6 +81,10 @@ beforeEach(() => {
     ok: true,
     value: { repository: repo, connected: true },
   });
+  fixture.api.board.mockResolvedValue({
+    ok: false,
+    error: { kind: 'unsupported', message: 'Legacy reader.', retryAt: null },
+  });
   fixture.api.list.mockResolvedValue({
     ok: true,
     value: { items: [summary(1), summary(2)], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' },
@@ -98,6 +103,40 @@ afterEach(async () => {
 });
 
 describe('project polling', () => {
+  it('clears board observations immediately on disconnect and keeps them cleared after consent changes', async () => {
+    const board = {
+      repository: repo,
+      repositoryId: 'TEST-repository',
+      defaultBranch: 'main',
+      windowStart: '2026-11-28T06:00:00Z',
+      generatedAt: '2026-11-28T16:00:00Z',
+      pullRequests: [],
+      coverage: {
+        openPullRequests: 'complete',
+        historyPullRequests: 'complete',
+        metadata: 'complete',
+        reviewThreads: 'complete',
+        timeline: 'complete',
+      },
+      issues: [],
+    };
+    fixture.api.board.mockResolvedValue({ ok: true, value: board });
+    await act(async () => root.render(<Probe />));
+    expect(latest.board).toEqual(board);
+    let finish!: (value: unknown) => void;
+    fixture.api.disconnect.mockImplementationOnce(
+      () => new Promise((resolve) => { finish = resolve; })
+    );
+    let pending!: Promise<void>;
+    await act(async () => { pending = latest.disconnect(); });
+    expect(latest.board).toBeNull();
+    await act(async () => {
+      finish({ ok: true, value: { repository: repo, connected: false } });
+      await pending;
+    });
+    expect(latest.board).toBeNull();
+    expect(latest.repository?.connected).toBe(false);
+  });
   it('pauses hidden tabs and resumes without discarding the selected PR', async () => {
     await act(async () => root.render(<Probe />));
     await act(async () => latest.select(summary(1)));

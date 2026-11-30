@@ -311,7 +311,15 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     controller.generation++;
     controller.detail++;
     controller.loadedPages = 1;
-    setState((value) => ({ ...value, loading: true, loadingDetail: false }));
+    setState((value) => ({
+      ...value,
+      loading: true,
+      loadingDetail: false,
+      board: null,
+      items: [],
+      nextPage: null,
+      snapshot: null,
+    }));
     try {
       const result = await api.prMonitor[enabled ? 'connect' : 'disconnect'](request);
       if (control.current !== controller || !currentEpoch()) return;
@@ -321,6 +329,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         loading: false,
         repository: result.ok ? result.value : value.repository,
         items: [],
+        board: null,
         nextPage: null,
         snapshot: null,
         error: result.ok ? null : result.error,
