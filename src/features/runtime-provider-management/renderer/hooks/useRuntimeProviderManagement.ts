@@ -1608,11 +1608,12 @@ export function useRuntimeProviderManagement(
         const effectiveDefaultModelId = isGlobal
           ? (providerViewRef.current?.projectDefaultModel ?? modelId)
           : (response.view?.defaultModel ?? modelId);
-        if (isGlobal) {
-          setView((current) => projectBaseDefaultMutation(current, modelId));
-        } else if (response.view) {
-          setView(response.view);
+        if (isGlobal || response.view) {
+          viewLoadRequestSeq.current += 1;
+          setLoading(false);
         }
+        if (isGlobal) setView((current) => projectBaseDefaultMutation(current, modelId));
+        else if (response.view) setView(response.view);
         setSelectedModelId(effectiveDefaultModelId);
         setModels((current) =>
           current.map((model) => ({
@@ -1712,6 +1713,8 @@ export function useRuntimeProviderManagement(
         const nextView = presentManagementView(
           response.view ?? projectClearedDefaultMutation(providerViewRef.current)
         );
+        viewLoadRequestSeq.current += 1;
+        setLoading(false);
         setView(nextView);
         setSelectedModelId(nextView?.defaultModel ?? null);
         setModels((current) =>
