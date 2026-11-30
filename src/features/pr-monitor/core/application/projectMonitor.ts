@@ -3,7 +3,7 @@ import { monitorFailure } from '../../contracts';
 import type { MonitorResult, ProjectRequest, RepositoryStatus } from '../../contracts';
 import type {
   PullRequestPage,
-  PullRequestReader,
+  PullRequestReaderWithBoard,
   PullRequestSnapshot,
   RepositoryKey,
 } from '@pr-monitor/core';
@@ -16,7 +16,7 @@ export interface ProjectRepositorySource {
 }
 export interface MonitorAccount {
   readonly kind: 'cli' | 'device';
-  createReader(repository: RepositoryKey): PullRequestReader | Promise<PullRequestReader>;
+  createReader(repository: RepositoryKey): PullRequestReaderWithBoard | Promise<PullRequestReaderWithBoard>;
   isCurrent(signal: AbortSignal): Promise<boolean>;
 }
 export interface ProjectMonitorDependencies {
@@ -124,22 +124,21 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     }
   }
 
-  function accessLost(response: MonitorResult<PullRequestPage | PullRequestSnapshot>): boolean {
+  function accessLost(response: MonitorResult<unknown>): boolean {
     if (!response.ok)
       return ['unauthorized', 'forbidden', 'not_found'].includes(response.error.kind);
-    return (
-      'issues' in response.value &&
-      response.value.issues.some(
-        (issue) => issue.code === 'unauthorized' || issue.code === 'forbidden'
-      )
+    const value = response.value;
+    return Boolean(
+      value && typeof value === 'object' && 'issues' in value && Array.isArray(value.issues) &&
+      value.issues.some((issue: { code?: string }) => issue.code === 'unauthorized' || issue.code === 'forbidden')
     );
   }
 
-  async function read<T extends PullRequestPage | PullRequestSnapshot>(
+  async function read<T>(
     request: ProjectRequest,
     signal: AbortSignal | undefined,
     operation: (
-      reader: PullRequestReader,
+      reader: PullRequestReaderWithBoard,
       repo: RepositoryKey,
       signal: AbortSignal
     ) => Promise<MonitorResult<T>>
@@ -202,6 +201,15 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     ): Promise<MonitorResult<PullRequestSnapshot>> =>
       read(request, signal, (reader, repo, combined) =>
         reader.get({ pullRequest: { repository: repo, number: request.number }, signal: combined })
+      ),
+    board: (
+      request: ProjectRequest & { windowStart: string },
+      signal?: AbortSignal
+    ): Promise<MonitorResult<import('@pr-monitor/core').RepositoryBoardSnapshot>> =>
+      read(request, signal, (reader, repo, combined) =>
+        reader.repositoryBoard
+          ? reader.repositoryBoard({ repository: repo, windowStart: request.windowStart, signal: combined })
+          : Promise.resolve(monitorFailure('unsupported', 'Repository-level GitHub board reads are not available in this host.'))
       ),
     reset,
     dispose: reset,
