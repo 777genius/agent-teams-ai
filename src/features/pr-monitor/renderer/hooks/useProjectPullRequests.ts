@@ -175,11 +175,13 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
           patch({ items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false });
           return;
         }
-        const boardResult = await api.prMonitor.board({
-          contextId,
-          projectId,
-          windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(),
-        });
+        const boardResult = api.prMonitor.board
+          ? await api.prMonitor.board({
+              contextId,
+              projectId,
+              windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(),
+            })
+          : { ok: false as const, error: { kind: 'unsupported' as const, message: 'Repository board reads are unavailable.', retryAt: null } };
         if (!currentRefresh()) return;
         if (boardResult.ok) {
           controller.loadedPages = 0;
