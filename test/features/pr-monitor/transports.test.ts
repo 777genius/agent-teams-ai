@@ -148,7 +148,7 @@ describe('private repository transport boundary', () => {
     let sourceSignal: AbortSignal | undefined;
     vi.mocked(instance.read).mockImplementationOnce(async (_request, signal) => {
       sourceSignal = signal;
-      return await new Promise(() => undefined);
+      return await new Promise<never>(() => undefined);
     });
     const pending = handlers.get(PR_MONITOR_CHANNEL)!(accepted, operation);
     await Promise.resolve();

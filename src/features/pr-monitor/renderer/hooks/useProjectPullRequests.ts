@@ -50,6 +50,9 @@ const safeError: MonitorError = {
   retryAt: null,
 };
 
+let boardSequence = 0;
+const newBoardRequestId = () => globalThis.crypto?.randomUUID?.() ?? `board-${Date.now()}-${++boardSequence}`;
+
 const repoKey = (repo: RepositoryKey) => JSON.stringify([repo.owner.toLowerCase(), repo.repo.toLowerCase()]);
 
 export function nextPollDelay(error: MonitorError | null, failures: number, now: number): number {
@@ -268,7 +271,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         finishStep(description.value.connected ? 'Connected' : 'Connection required');
         if (!description.value.connected) return;
         beginStep('Read repository board');
-        const requestId = globalThis.crypto.randomUUID();
+        const requestId = newBoardRequestId();
         pendingBoard = requestId;
         const boardResult = api.prMonitor.board
           ? await api.prMonitor.board({
