@@ -688,6 +688,56 @@ jobs:
             assert.equal(dirname(root), realpathSync(process.env.RUNNER_TEMP));
             assert.match(basename(root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
             const receipt = JSON.parse(readFileSync(path, 'utf8'));
+            if (lane === 'opencode-v2-quit-active' &&
+                filename === 'desktop-backend-receipt.json' && receipt.status === 'INCOMPLETE') {
+              try {
+                assert.equal(receipt.root, root); assert.equal(receipt.mode, mode);
+                assert.deepEqual(receipt.selectedSourceHashesBeforeApp, currentSources);
+                const choice = (value, values) => values.includes(value) ? value : null;
+                const flag = value => typeof value === 'boolean' ? value : null;
+                const count = value => Number.isSafeInteger(value) && value >= 0 && value <= 256 ? value : null;
+                const reasons = ['not-started', 'opening', 'runtime-unconfigured', 'observation-unavailable',
+                  'stopped', 'binding-mismatch', 'context-applied', 'bootstrap-timeout', 'dependency-unavailable',
+                  'context-unconfirmed', 'custody-unresolved', 'retained-interaction-unavailable',
+                  'human-decision', 'interaction-expired', 'launch-policy'];
+                const project = reply => {
+                  const value = reply?.value;
+                  const rows = Array.isArray(value?.members) ? value.members : [];
+                  return {
+                    recorded: reply !== undefined, ok: flag(reply?.ok),
+                    status: choice(value?.status, ['pending', 'partial', 'ready', 'failed']),
+                    ready: count(value?.ready), expected: count(value?.expected),
+                    memberCount: Array.isArray(value?.members) ? count(rows.length) : null,
+                    membersOmitted: rows.length > 8,
+                    members: rows.slice(0, 8).map(row => ({
+                      status: choice(row?.attempt?.status,
+                        ['not-started', 'pending-bootstrap', 'pending-human', 'ready', 'failed', 'unknown', 'skipped']),
+                      reason: choice(row?.attempt?.reason, reasons),
+                      nativeReady: flag(row?.attempt?.nativeReady),
+                      contextApplied: flag(row?.attempt?.contextApplied),
+                      noAllocation: flag(row?.attempt?.noAllocation),
+                    })),
+                  };
+                };
+                const failure = typeof receipt.failure === 'string' && receipt.failure.length <= 4000
+                  ? receipt.failure : '';
+                const message = 'Original OpenCode setup observation deadline expired';
+                const preparation = receipt.nativeConfiguredPreparation;
+                const line = JSON.stringify({
+                  event: 'TEST_DESKTOP_NATIVE_SETUP_FAILURE', schemaVersion: 1, atomicWithFailure: false,
+                  failureRecorded: typeof receipt.failure === 'string',
+                  reason: failure === message || failure.startsWith(message + '\n') ? 'setup-deadline' : null,
+                  launch: project(receipt.nativeLaunchResponse),
+                  lastProgress: project(receipt.nativeLaunchProgressResponse),
+                  preparationConsumed: count(preparation?.consumed),
+                  preparationProbeRecorded: preparation?.probe !== undefined,
+                  preparationModelMatches: typeof preparation?.probe?.requestedModel === 'string'
+                    ? preparation.probe.requestedModel === 'TEST-model' : null,
+                  setupStatus: choice(receipt.nativeSetup?.status, ['opening', 'ready']),
+                });
+                if (Buffer.byteLength(line, 'utf8') <= 4096) console.log(line);
+              } catch {}
+            }
             assert.equal(receipt.root, root); assert.equal(receipt.mode, mode); assert.equal(receipt.status, 'PASS');
             return { path, root, receipt, sha256: sha(path) };
           }
@@ -968,6 +1018,37 @@ jobs:
             const rows = readFileSync(join(process.env.RUNNER_TEMP, `host-emulated-${mode}.log`), 'utf8')
               .split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
             const last = rows.findLast(row => row.receipt && row.status);
+            if (lane === 'cross-team' && last?.status === 'INCOMPLETE') {
+              try {
+                const prepared = rows.filter(row => row.phase === 'prepared');
+                assert.equal(prepared.length, 1);
+                assert.equal(prepared[0].receipt, last.receipt);
+                const path = realpathSync(last.receipt), root = dirname(path);
+                assert.equal(path, last.receipt); assert.equal(basename(path), 'desktop-backend-receipt.json');
+                assert.equal(dirname(root), realpathSync(process.env.RUNNER_TEMP));
+                assert.match(basename(root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
+                const receipt = JSON.parse(readFileSync(path, 'utf8'));
+                assert.equal(receipt.root, root); assert.equal(receipt.mode, mode);
+                assert.equal(receipt.status, 'INCOMPLETE');
+                assert.equal(receipt.source.head, inputs.sourceHead); assert.equal(receipt.source.dirty, false);
+                const failure = typeof receipt.failure === 'string' && receipt.failure.length <= 4000
+                  ? receipt.failure : '';
+                const known = [
+                  ['task-review-runtime-policy', 'offline Task review proof must not allocate native providers'],
+                  ['review-flow-runtime-policy', 'this proof never allocates a native provider'],
+                ];
+                const reason = known.find(([, message]) => failure === message || failure.startsWith(message + '\n'))?.[0] ?? null;
+                const status = proof => ['PASS', 'INCOMPLETE'].includes(proof?.status) ? proof.status : null;
+                const line = JSON.stringify({
+                  event: 'TEST_DESKTOP_CROSS_TEAM_FAILURE', schemaVersion: 1, atomicWithFailure: false,
+                  failureRecorded: typeof receipt.failure === 'string', reason,
+                  taskBoardStatus: status(receipt.taskBoardUiProof),
+                  taskReviewCycleStatus: status(receipt.taskReviewCycleUiProof),
+                  reviewFlowStatus: status(receipt.reviewFlowUiProof),
+                });
+                if (Buffer.byteLength(line, 'utf8') <= 4096) console.log(line);
+              } catch {}
+            }
             assert.ok(last && last.status === 'PASS', 'original UI flow and cleanup must pass');
             const receipt = JSON.parse(readFileSync(last.receipt, 'utf8'));
             const root = realpathSync(dirname(last.receipt));
