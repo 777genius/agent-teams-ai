@@ -199,7 +199,7 @@ test('a pre-existing foreign Team or tasks subtree is refused before publishing 
       const alias = join(directory, 'TEST-foreign');
       symlinkSync(ambient, alias, process.platform === 'win32' ? 'junction' : 'dir');
       let entered = false;
-      const before = publications;
+      const before: number = publications;
       try {
         assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
         assert.equal(entered, false);
