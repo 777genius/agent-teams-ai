@@ -1,5 +1,6 @@
 import { createPinnedMetadataReader, type MetadataRead } from './publicMetadata';
 import { readGhcrImage } from './ghcrRegistry';
+import { parseProductionTarget } from '../../../contracts';
 
 import type { ProductionTargetConfig } from '../../../contracts';
 import type { RepositoryBoardProductionObservation, RepositoryBoardSnapshot } from '@pr-monitor/core';
@@ -41,6 +42,9 @@ export async function observeProductionTarget(
   parent: AbortSignal,
   network: MetadataRead = createPinnedMetadataReader()
 ): Promise<RepositoryBoardProductionObservation | null> {
+  const validated = parseProductionTarget(config);
+  if (!validated) return null;
+  config = validated;
   const signal = AbortSignal.any([parent, AbortSignal.timeout(12_000)]);
   if (signal.aborted) return null;
   const commit = latestMerge(board);
