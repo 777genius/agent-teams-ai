@@ -1,6 +1,7 @@
-import { InflightBoard, PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
-import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 import { useMemo } from 'react';
+
+import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
+import { InflightBoard, PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
 import { Button } from '@renderer/components/ui/button';
 
 import { GitHubLoginPanel } from './GitHubLoginPanel';
