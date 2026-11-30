@@ -172,8 +172,7 @@ async function setup() {
       server.close(() => resolve(port));
     });
   });
-  const oauthFixture = deviceFlow
-    ? `
+  const oauthFixture = `
 if(process.type==='browser' && require('node:worker_threads').isMainThread) {
  const original=globalThis.fetch;
  globalThis.fetch=async (url,init)=>{
@@ -182,8 +181,7 @@ if(process.type==='browser' && require('node:worker_threads').isMainThread) {
   const fixture=await import(${JSON.stringify(pathToFileURL(path.join(repo, 'scripts/e2e/pr-monitor/oauth-fixture.ts')).href)});
   return fixture.githubFixtureFetch(url,init,${JSON.stringify({ statePath, auditPath, gh })});
  };
-}`
-    : '';
+}`;
   const config = path.join(root, 'electron.pr-monitor.config.ts');
   await writeFile(
     config,
@@ -350,6 +348,22 @@ async function run() {
     `${page}.innerText.includes('TEST deterministic pull request')`,
     'real reader list'
   );
+  await client().waitFor(
+    `document.querySelector('.inflight-board') && document.querySelector('.inflight-board').innerText.includes('TEST deterministic pull request')`,
+    'original Inflight board rendered from repository-wide GraphQL evidence'
+  );
+  const boardText = String(await evaluate(`document.querySelector('.inflight-board').innerText`));
+  assert(/Pull Requests|Need you|Merge queue|Stage/.test(boardText), 'Original Inflight board controls/sections missing');
+  assert(
+    (await audit()).some((event) => isRecord(event) && event.path === '/graphql' && event.method === 'POST'),
+    'Repository-wide GraphQL inventory and detail reads were not exercised'
+  );
+  assert(
+    !/live in 0s|build \+ deploy 0s/i.test(boardText),
+    'Unavailable stage history must not be presented as a zero-second production ETA'
+  );
+  await client().screenshot(path.join(output, '02-inflight-board.png'));
+  receipt.checks.push('Original Inflight React board, scoped styles, repository inventory, queue/review evidence and no fabricated ETA');
   if (deviceFlow) {
     const file = path.join(userData, 'data', 'pr-monitor-credentials', 'api-keys.json');
     const contents = await readFile(file, 'utf8');

@@ -52,8 +52,103 @@ export async function githubFixtureFetch(
     });
   }
   assert.equal(target.hostname, 'api.github.com');
+  const authorization = new Headers(init?.headers).get('authorization');
+  if (target.pathname === '/graphql') {
+    assert.equal(method, 'POST');
+    assert(
+      authorization === 'Bearer TEST_PRIVATE_OAUTH_ACCESS' ||
+      (state.cliAuthenticated && authorization === 'Bearer TEST_PRIVATE_CLI_ACCESS'),
+      'GraphQL request must use the scoped GitHub account credential'
+    );
+    assert(typeof init?.body === 'string');
+    const request = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
+    const pull = {
+      id: 'PR_node_3',
+      number: 3,
+      title: 'TEST deterministic pull request',
+      url: 'https://github.com/TEST/fixture/pull/3',
+      state: 'OPEN',
+      isDraft: false,
+      createdAt: '2026-11-28T12:00:00Z',
+      updatedAt: '2026-11-28T12:05:00Z',
+      closedAt: null,
+      mergedAt: null,
+      headRefName: 'TEST-topic',
+      baseRefName: 'main',
+      headRefOid: 'a'.repeat(40),
+      baseRefOid: 'b'.repeat(40),
+      headRepository: { id: 'head-repo-3', nameWithOwner: 'TEST/fixture' },
+      author: { login: 'TEST-contributor' },
+      additions: 5,
+      deletions: 2,
+      changedFiles: 1,
+      mergeCommit: null,
+      mergeable: 'MERGEABLE',
+      mergeStateStatus: 'CLEAN',
+    };
+    if (request.query.includes('RepositoryBoardInventory')) {
+      const states = request.variables.states as string[];
+      return json({
+        data: {
+          repository: {
+            id: 'TEST-repository-node',
+            defaultBranchRef: { name: 'main' },
+            pullRequests: {
+              nodes: states.includes('OPEN') ? [pull] : [],
+              pageInfo: { hasNextPage: false, endCursor: null },
+            },
+          },
+        },
+      });
+    }
+    assert(request.query.includes('RepositoryBoardPullRequestDetails'));
+    const ids = request.variables.ids as string[];
+    return json({
+      data: {
+        nodes: ids.map((id) => ({
+          id,
+          mergeQueueEntry: {
+            id: 'TEST-queue-entry',
+            position: 2,
+            state: 'MERGEABLE',
+            estimatedTimeToMerge: 180,
+          },
+          reviewThreads: {
+            totalCount: 1,
+            pageInfo: { hasNextPage: false },
+            nodes: [{
+              id: 'TEST-review-thread',
+              isResolved: false,
+              isOutdated: false,
+              path: 'src/index.ts',
+              line: 8,
+              comments: {
+                pageInfo: { hasNextPage: false },
+                nodes: [{
+                  id: 'TEST-review-comment',
+                  author: { login: 'TEST-reviewer' },
+                  body: 'Please handle this edge case.',
+                  createdAt: '2026-11-28T12:04:00Z',
+                  url: 'https://github.com/TEST/fixture/pull/3#discussion_r1',
+                }],
+              },
+            }],
+          },
+          timelineItems: {
+            pageInfo: { hasPreviousPage: false },
+            nodes: [{
+              __typename: 'AddedToMergeQueueEvent',
+              id: 'TEST-enqueue-event',
+              createdAt: '2026-11-28T12:03:00Z',
+              actor: { login: 'TEST-maintainer' },
+            }],
+          },
+        })),
+      },
+    });
+  }
   assert.equal(method, 'GET');
-  assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer TEST_PRIVATE_OAUTH_ACCESS');
+  assert.equal(authorization, 'Bearer TEST_PRIVATE_OAUTH_ACCESS');
   if (target.pathname === '/user')
     return json({
       id: 123,
