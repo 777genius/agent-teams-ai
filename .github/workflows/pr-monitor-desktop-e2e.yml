@@ -8,6 +8,7 @@ on:
       - 'src/features/pr-monitor/**'
       - 'test/features/pr-monitor/**'
       - 'src/main/startPrMonitorFeature.ts'
+      - 'src/main/utils/loadDesktopRenderer.ts'
       - 'src/main/index.ts'
       - 'src/main/http/**'
       - 'src/main/services/extensions/apikeys/ApiKeyService.ts'
@@ -21,6 +22,8 @@ on:
       - 'vendor/pr-monitor/**'
       - 'tsconfig.pr-monitor.json'
       - 'scripts/tsconfig/tsconfig.desktop-e2e.json'
+      - 'packages/legacy-agent-host/**'
+      - 'packages/task-change-ledger/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -64,6 +67,8 @@ jobs:
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
           test "$(stat -c '%u:%g:%a' "$helper")" = '0:0:4755'
+      - name: Build captured Host and ledger prerequisites
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Check feature types and security regressions
         run: |
           pnpm typecheck:pr-monitor
