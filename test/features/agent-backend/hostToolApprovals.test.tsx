@@ -4,11 +4,16 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runtimeInteraction } from '../../../packages/legacy-agent-host/src/composition/runtimeControlValues';
+import { normalizeActivity } from '../../../packages/legacy-agent-host/src/runtime/normalizeActivity';
+import { MAX_BACKEND_QUESTION_KEY_BYTES } from '../../../src/features/agent-backend/contracts/toolApprovals';
 import { parseBackendOperation } from '../../../src/features/agent-backend/main/adapters/input/validateBackendOperation';
 import { projectBackendResult } from '../../../src/features/agent-backend/main/adapters/output/projectBackendResult';
 import { createHostTeamsApi } from '../../../src/features/agent-backend/renderer/createHostTeamsApi';
 import { hostTeamSelectionKey } from '../../../src/features/agent-backend/renderer/hostTeamRouting';
-import { pendingHostToolInteractions } from '../../../src/features/agent-backend/renderer/projectHostToolApproval';
+import {
+  captureHostToolReply,
+  pendingHostToolInteractions,
+} from '../../../src/features/agent-backend/renderer/projectHostToolApproval';
 import { applyToolApprovalEvent } from '../../../src/renderer/store/team/toolApprovalEvents';
 
 import type {
@@ -88,7 +93,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
+function fixture(
+  kind: 'permission' | 'question' = 'permission',
+  count = 1,
+  questionText = 'Proceed with TEST?'
+) {
   let runtimeReadGate: Promise<void> | undefined;
   let authorized = true,
     generation = 'TEST-generation',
@@ -145,7 +154,7 @@ function fixture(kind: 'permission' | 'question' = 'permission', count = 1) {
                   kind,
                   questions: [
                     {
-                      question: 'Proceed with TEST?',
+                      question: questionText,
                       options: [{ label: 'Use TEST fixture' }, { label: 'Stop here' }],
                       multiSelect: false,
                     },
@@ -524,6 +533,107 @@ describe('captured Host interactions in the original approval UI', () => {
     expired.state!.interactions[0]!.expiresAt = Date.now();
     expect(pendingHostToolInteractions(expired, Date.now())).toEqual([]);
   });
+  it.each([
+    ['long ASCII', 'TEST question '.repeat(30)],
+    ['multibyte', 'TEST 问题🙂 '.repeat(80)],
+    ['near activity bound', 'Q'.repeat(MAX_BACKEND_QUESTION_KEY_BYTES - 512)],
+  ] as const)('renders and submits the complete %s question through the original Sheet', async (_label, question) => {
+    const f = fixture('question', 1, question);
+    const questions = [
+      {
+        question,
+        options: [{ label: 'Use TEST fixture' }, { label: 'Stop here' }],
+        multiSelect: false,
+      },
+    ];
+    const original = normalizeActivity({
+      kind: 'interaction',
+      sessionRef: 'TEST-native',
+      inputId: 'TEST-input-A',
+      operationRef: 'TEST-operation',
+      interactionRef: 'TEST-interaction-0',
+      request: { kind: 'question', questions },
+    } as Parameters<typeof normalizeActivity>[0]);
+    expect(original).toMatchObject({ kind: 'interaction', request: { kind: 'question', questions } });
+    await ready();
+    expect(f.state.pendingApprovals).toHaveLength(1);
+    expect(f.state.pendingApprovals[0]!.toolInput.questions).toEqual(questions);
+    const sheet = await mount(f);
+    expect(sheet.host.textContent).toContain(question);
+    await sheet.click('Use TEST fixture');
+    await sheet.click('toolApproval.submit');
+    expect(f.replies).toHaveLength(1);
+    const reply = { kind: 'question', answers: { [question]: 'Use TEST fixture' } };
+    expect(f.replies[0]!.payload).toMatchObject({
+      inputId: 'TEST-input-A',
+      interactionRef: 'TEST-interaction-0',
+      expectedGeneration: 'TEST-generation',
+      reply,
+    });
+    expect(runtimeInteraction.parse(f.replies[0]!.payload)).toMatchObject({ reply });
+    expect(f.calls.some((request) => request.operation === 'runtime.interrupt')).toBe(false);
+    expect(f.legacy.respondToToolApproval).not.toHaveBeenCalled();
+  });
+
+  it('keeps a long question deniable and refuses a foreign answer key', async () => {
+    const question = 'TEST original question '.repeat(20);
+    const f = fixture('question', 1, question);
+    const pending = pendingHostToolInteractions(f.activitySnapshot(), Date.now());
+    expect(pending).toHaveLength(1);
+    expect(() =>
+      captureHostToolReply(pending[0]!, true, JSON.stringify({ [question + '?']: 'Use TEST fixture' }))
+    ).toThrow('Invalid question answer');
+    await ready();
+    const sheet = await mount(f);
+    expect(sheet.host.textContent).toContain(question);
+    await sheet.click('toolApproval.deny');
+    expect(f.replies).toHaveLength(1);
+    expect(runtimeInteraction.parse(f.replies[0]!.payload)).toMatchObject({
+      reply: { kind: 'question', decision: 'deny' },
+    });
+    expect(f.calls.some((request) => request.operation === 'runtime.interrupt')).toBe(false);
+  });
+
+  it.each([
+    ['ASCII limit', 'Q'.repeat(MAX_BACKEND_QUESTION_KEY_BYTES), true],
+    ['ASCII over limit', 'Q'.repeat(MAX_BACKEND_QUESTION_KEY_BYTES + 1), false],
+    ['CJK limit', '问'.repeat(5461) + 'x', true],
+    ['CJK over limit', '问'.repeat(5462), false],
+    ['emoji limit', '🙂'.repeat(4096), true],
+    ['emoji over limit', '🙂'.repeat(4097), false],
+    ['NUL', 'question\0text', false],
+    ['empty', '', false],
+  ] as const)('agrees on the %s answer key at Main and Host boundaries', (_label, question, valid) => {
+    const base = {
+      memberId: 'TEST-member',
+      expectedGeneration: 'TEST-generation',
+      inputId: 'TEST-input',
+      interactionRef: 'TEST-ref',
+      reply: { kind: 'question', answers: { [question]: 'TEST answer' } },
+    };
+    const envelope = (payload: unknown) => ({
+      handle: { handleId: 'TEST-owner' },
+      commandId: 'TEST-response',
+      operation: 'runtime.interaction',
+      payload,
+    });
+    if (valid) {
+      expect(parseBackendOperation(envelope(base))).toMatchObject({ payload: base });
+      expect(runtimeInteraction.parse(base)).toEqual(base);
+    } else {
+      expect(() => parseBackendOperation(envelope(base))).toThrow();
+      expect(() => runtimeInteraction.parse(base)).toThrow();
+    }
+    // The text-key limit is not a larger limit for authority/identity fields.
+    for (const field of ['memberId', 'inputId', 'interactionRef', 'expectedGeneration'] as const) {
+      const invalid = { ...base, [field]: 'x'.repeat(257), reply: {
+        kind: 'question', answers: { 'TEST question': 'TEST answer' },
+      } };
+      expect(() => parseBackendOperation(envelope(invalid))).toThrow();
+      expect(() => runtimeInteraction.parse(invalid)).toThrow();
+    }
+  });
+
   it('validates question denial as a disjoint JSON reply at Main and Host transport boundaries', () => {
     const base = {
       memberId: 'TEST-member',

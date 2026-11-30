@@ -1,3 +1,5 @@
+import { isBackendQuestionKey } from '../contracts/toolApprovals';
+
 import type { BackendActivitySnapshot, BackendOperationPayloads } from '../contracts/operations';
 import type { ToolApprovalRequest } from '@shared/types/team';
 
@@ -35,9 +37,7 @@ function renderableQuestions(value: unknown): boolean {
       const question = data(item);
       if (
         !question ||
-        typeof question.question !== 'string' ||
-        !question.question ||
-        question.question.length > 256 ||
+        !isBackendQuestionKey(question.question) ||
         (question.header !== undefined && typeof question.header !== 'string') ||
         (question.multiSelect !== undefined && typeof question.multiSelect !== 'boolean') ||
         !Array.isArray(question.options) ||
@@ -155,8 +155,7 @@ export function captureHostToolReply(
     Object.entries(parsed).map(([question, answer]) => {
       if (
         !labels.has(question) ||
-        question.length > 256 ||
-        question.includes('\0') ||
+        !isBackendQuestionKey(question) ||
         typeof answer !== 'string' ||
         !answer ||
         answer.length > 20_000 ||
