@@ -6,6 +6,7 @@ import {
   createHttpCustomTeamTemplatesApi,
   type CustomTeamTemplatesApi,
 } from '@features/custom-team-templates';
+import { gatewayUnavailable, type GatewayProviderApi } from '@features/gateway-provider/contracts';
 import {
   createEmptyMemberLogPreviewResponse,
   createEmptyMemberLogStreamResponse,
@@ -80,7 +81,6 @@ import type {
   ConnectionInfoV1,
   ExternalAgentConnectionApi,
 } from '@features/external-agent-connection/contracts';
-import type { GatewayProviderApi } from '@features/gateway-provider/contracts';
 import type { MemberLogStreamApi } from '@features/member-log-stream/contracts';
 import type { NotificationChannelsApi } from '@features/notification-channels/contracts';
 import type { ProjectFolderElectronApi } from '@features/project-folder/contracts';
@@ -220,9 +220,6 @@ function createBrowserRuntimeProviderError<T extends RuntimeProviderModelTestRun
       recoverable: true,
     },
   };
-}
-function gatewayUnavailable(): never {
-  throw new Error('Gateway providers are available in the desktop app.');
 }
 export class HttpAPIClient implements ElectronAPI {
   agentBackend = createAgentBackendHttpClient(

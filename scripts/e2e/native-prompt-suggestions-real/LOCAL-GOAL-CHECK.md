@@ -4,11 +4,11 @@ Operator checklist for PR #1315. Use the exact current PR source in a separate c
 
 ## 1. Prepare the original environment
 
-Record the full PR head and Stage 1 base, OS/architecture, installed native CLI versions and Node/pnpm versions. Verify the repository remote; fetch refs/pull/1315/head and compare FETCH_HEAD with the selected full SHA before creating a new detached worktree. Never stash, reset or clean someone else's work. Use Node v24.21.0 and the packageManager pin from package.json with the frozen lockfile. Follow the existing installation procedure when dependencies are missing. No automatic upgrades, substitute binaries, new accounts or widened permissions.
+Record the full PR head and Stage 1 base, OS/architecture, installed native CLI versions and Node/pnpm versions. Verify the repository remote; fetch refs/pull/1315/head and compare FETCH_HEAD with the selected full SHA before creating a new detached worktree. Never stash, reset or clean someone else's work. Use the qualified Host/canary Node v24.21.0, the canonical root/renderer Node from .node-version (26.12.1 at this revision), and the packageManager pin from package.json with the frozen lockfile. Follow the existing installation procedure when dependencies are missing. No automatic upgrades, substitute binaries, new accounts or widened permissions.
 
 ## 2. Model-free local qualification
 
-Set EXPECTED_HEAD to the selected full SHA, enter the isolated checkout, and execute:
+Set EXPECTED_HEAD to the selected full SHA and enter the isolated checkout. Select the qualified Host Node v24.21.0 in PATH so pnpm child commands use that same runtime, then execute:
 
 ```bash
 node --test scripts/e2e/native-prompt-suggestions-real/local-goal-check.test.mjs
@@ -28,7 +28,7 @@ The launcher uses the original Host build, test typecheck, and all existing auto
 | G12/G14/G15 independent-member isolation, evidence refusal and authority | autonomous-goal-isolation, -native-authority, -evidence, -intake |
 | G16/G17 finite model wiring and bounded runner/diagnostic evidence | autonomous-goal-native-model, -real-runner, -real-preflight, -real-diagnostics; genuine and long-run acceptance separate |
 
-Run the existing focused renderer/transport regressions from the same checkout, retaining actual stdout/stderr and exit codes:
+Switch PATH to the qualified root Node selected by .node-version (26.12.1 at this revision), then run the existing focused renderer/transport regressions from the same checkout. Retain actual stdout/stderr and exit codes:
 
 ```bash
 pnpm --filter agent-teams-mcp build
@@ -48,7 +48,7 @@ The focused launcher is not a replacement for the existing full Host suite (pnpm
 
 ## 3. Native preflight and actual CLI/model proof
 
-Use the existing runner, not a second provider harness. Before each real invocation record the owner-approved original account/model/binary and actual remaining allowance, reconcile prior attempts and cleanup. The original bounded genuine Codex route still requires its original account, Codex 0.162.0, gpt-6.1-sol, the fresh model-free preflight and the exact original zero-input helper TEST-native-open-probe-phase.mjs (12,641 bytes, SHA256 f9e152193188de442db8c4f1ec1f3342599583071a810692fc0af7d4602d7f95). Recover that exact helper and invocation from the original workstation/worktree or saved evidence; do not reconstruct it. An additional local Claude or Codex qualification requires explicit separate approval and its own reconciled allowance, never a substitute for the original required tuple or a second spend of the same allowance.
+Switch PATH back to the qualified Host Node v24.21.0 for the native runner. Use the existing runner, not a second provider harness. Before each real invocation record the owner-approved original account/model/binary and actual remaining allowance, reconcile prior attempts and cleanup. The original bounded genuine Codex route still requires its original account, Codex 0.162.0, gpt-6.1-sol, the fresh model-free preflight and the exact original zero-input helper TEST-native-open-probe-phase.mjs (12,641 bytes, SHA256 f9e152193188de442db8c4f1ec1f3342599583071a810692fc0af7d4602d7f95). Recover that exact helper and invocation from the original workstation/worktree or saved evidence; do not reconstruct it. An additional local Claude or Codex qualification requires explicit separate approval and its own reconciled allowance, never a substitute for the original required tuple or a second spend of the same allowance.
 
 Set REAL_CODEX_BIN / REAL_CLAUDE_BIN to the selected qualified absolute native executable and REAL_CODEX_MODEL / REAL_CLAUDE_MODEL to the approved model. Use a fresh mode-0700 REAL_RECEIPT_DIR outside the checkout for each invocation. The original runner's existing Codex guard admits 0.162.0 and restricts 0.169.0 to darwin-arm64; it does not establish other tuple support. With the exact Host already built, run the following model-free preflights separately, without --strict so the intentional preflight-only result is exit 3:
 

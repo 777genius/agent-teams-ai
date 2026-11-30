@@ -103,6 +103,8 @@ jobs:
           cache: pnpm
       - name: Install frozen dependencies for native Electron
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Build captured Host and ledger prerequisites
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Ensure Electron installed before GUI startup
         run: node ./scripts/ensure-electron-install.cjs --strict
       - name: Stage pinned terminal runtime before GUI startup

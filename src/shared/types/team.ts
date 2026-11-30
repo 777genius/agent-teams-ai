@@ -51,6 +51,11 @@ export type {
 
 export type TeamProjectContextMode = 'shared' | 'per_project';
 
+export interface AgentConfig {
+  name: string;
+  color?: string;
+}
+
 export interface TeamMember {
   name: string;
   agentId?: string;

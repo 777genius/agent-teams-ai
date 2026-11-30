@@ -238,6 +238,14 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
     const api = 'window.__TEST_retainedApi.teams';
     const callTeams = <T = Record<string, unknown>>(method: string, args: unknown[], timeout?: number) =>
       app!.call<T>(`${api}[${literal(method)}](...${literal(args)})`, timeout);
+    const readHistory = async (key: string) => {
+      const data = await callTeams('getData', [key]);
+      const page = await callTeams('getMessagesPage', [key, { limit: 100 }]);
+      assert.ok(Array.isArray(data.tasks));
+      assert.ok(Array.isArray(page.messages));
+      assert.deepEqual([page.hasMore, page.nextCursor], [false, null]);
+      return { tasks: data.tasks, messages: page.messages };
+    };
     const host = (operation: string, commandId: string, payload: unknown) => app!.call(
       `window.__TEST_retainedApi.agentBackend.invoke(${literal({ handle: { handleId: fixture!.handleId }, operation, commandId, payload })})`);
     const waitLegacyControl = () => waitFor(async () => {
@@ -296,7 +304,7 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
     const seedProcesses = await legacyChildren();
     assert.ok(seedProcesses.length > 0, 'real old-owner V1 native process'); natives.push(...seedProcesses);
     await callTeams('stop', [legacyTeam]); legacyStopped = true;
-    const savedLegacy = await callTeams('getData', [legacyTeam]);
+    const savedLegacy = await readHistory(legacyTeam);
     const callsBeforeUpgrade = model.observations.length;
     steps.push({ observed: 'actual_legacy_fork_V1_history_before_new_Host_selection', runId: created.runId,
       nativeSessionId: originalNativeSession, taskId: legacyTask.id,
@@ -306,7 +314,7 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
     assert.equal(seedProcesses.some(originalLinuxProcessPresent), false);
     app = await start(1);
     await waitLegacyControl();
-    const retainedData = await callTeams('getData', [legacyTeam]);
+    const retainedData = await readHistory(legacyTeam);
     assert.deepEqual(retainedData.tasks, savedLegacy.tasks);
     assert.deepEqual(retainedData.messages, savedLegacy.messages);
     assert.deepEqual(await readLegacyReply(originalLegacyMember, 'REPLY_TEST_RETAINED_V1_HISTORY'), historicalReply,
@@ -379,13 +387,13 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
     await writeFile(join(root, 'coexistence-original-ui.png'), Buffer.from(screenshot.data, 'base64'), { mode: 0o600 });
     await callTeams('stop', [legacyTeam]);
     legacyStopped = true;
-    const before = { legacy: await callTeams('getData', [legacyTeam]), host: await callTeams('getData', [hostKey]) };
+    const before = { legacy: await readHistory(legacyTeam), host: await readHistory(hostKey) };
     const callsBeforeCold = model.observations.length;
     await recordAppChildren();
     await app.close(); app = undefined; source();
     app = await start(2);
     await waitLegacyControl();
-    const after = { legacy: await callTeams('getData', [legacyTeam]), host: await callTeams('getData', [hostKey]) };
+    const after = { legacy: await readHistory(legacyTeam), host: await readHistory(hostKey) };
     assert.deepEqual(record(after.legacy).tasks, record(before.legacy).tasks);
     assert.deepEqual(record(after.legacy).messages, record(before.legacy).messages);
     assert.deepEqual(record(after.host).tasks, record(before.host).tasks);

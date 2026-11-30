@@ -439,7 +439,13 @@ export async function exerciseRetainedDonorHistory(input: {
   let displayId: string, messageText: string, attachment: Record<string, unknown> | undefined;
   let savedReview: Record<string, unknown> | undefined;
   let inferenceAtDonorQuit: number | undefined;
-  const getData = () => app!.call(`window.__TEST_retainedApi.teams.getData(${literal(teamName)})`);
+  const getData = async (): Promise<Record<string, unknown>> => {
+    const data = await app!.call(`window.__TEST_retainedApi.teams.getData(${literal(teamName)})`);
+    const page = await app!.call(`window.__TEST_retainedApi.teams.getMessagesPage(${literal(teamName)},{limit:100})`);
+    assert.ok(Array.isArray(page.messages));
+    assert.deepEqual([page.hasMore, page.nextCursor], [false, null]);
+    return { ...data, messages: page.messages };
+  };
   const getTask = () => app!.call(`window.__TEST_retainedApi.teams.getTask(${literal(teamName)},${literal(taskId!)})`);
   const captureProcesses = async () => {
     const values = [

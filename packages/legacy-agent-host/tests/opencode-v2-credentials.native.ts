@@ -258,6 +258,12 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
         const proof = await deriveSecretFingerprint(credentialCommandSchema.parse(original), retained.fingerprintKdf);
         assert.ok(secretFingerprintsEqual(retained.fingerprint, proof.fingerprint),
           'TEST exact original protected credential intent');
+        const reread = await readOriginalJournal(original.commandId);
+        assert.deepEqual(reread.identity, { dev: before.dev, ino: before.ino, size: before.size,
+          mtimeNs: before.mtimeNs, ctimeNs: before.ctimeNs, mode: before.mode },
+        'TEST original timeout journal file remains current');
+        assert.ok(reread.bytes.equals(buffer.subarray(0, length)),
+          'TEST original timeout journal bytes remain current');
         const current = await file.stat({ bigint: true });
         const named = await lstat(join(root, 'store/management-commands',
           managementDigest(original.commandId) + '.json'), { bigint: true });
