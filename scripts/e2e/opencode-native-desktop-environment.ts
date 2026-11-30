@@ -84,7 +84,8 @@ export async function removeDisposablePeerRoot(
       return;
     } catch (error) {
       if (!allowUnseal || !(error instanceof Error) || !('code' in error) || error.code !== 'EACCES' ||
-          !('syscall' in error) || error.syscall !== 'unlink' || !('path' in error) ||
+          !('syscall' in error) || (error.syscall !== 'unlink' && error.syscall !== 'rmdir') ||
+          !('path' in error) ||
           typeof error.path !== 'string') throw error;
       const relative = path.relative(root, error.path).split(path.sep);
       if (relative.length !== 9 || relative[0] !== 'runtime-data' || relative[1] !== 'opencode' ||
