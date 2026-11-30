@@ -13,7 +13,7 @@ import {
   subscribePrMonitorAuthorityEpoch,
 } from './authorityEpoch';
 
-import type { MonitorError, RepositoryStatus } from '../../contracts';
+import type { MonitorError, ProductionTargetConfig, RepositoryStatus } from '../../contracts';
 import type { InflightRefreshState, InflightRefreshTrigger, PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot, RepositoryKey } from '@pr-monitor/core';
 
 interface ViewState {
@@ -463,6 +463,35 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     void refreshRef.current();
   }
 
+  async function configureProduction(configuration: ProductionTargetConfig | null) {
+    const controller = control.current;
+    if (!active || !currentEpoch() || controller.scope !== scope || controller.consentBusy ||
+        !current.repository?.connected || controller.repositoryKey !== repoKey(current.repository.repository)) return;
+    controller.consentBusy = true;
+    controller.generation++;
+    controller.detail++;
+    setState((value) => ({ ...value, board: null, loading: true, loadingDetail: false, refreshProgress: null }));
+    try {
+      const result = await api.prMonitor.configureProduction({ ...request, configuration });
+      if (control.current !== controller || !currentEpoch()) return;
+      if (result.ok) {
+        setState((value) => ({ ...value, repository: result.value, error: null }));
+      } else if (result.error.kind === 'consent_required' || result.error.kind === 'sign_in_required') {
+        invalidateAuthority(result.error);
+      } else {
+        setState((value) => ({ ...value, error: result.error }));
+      }
+    } catch {
+      if (control.current === controller && currentEpoch()) setState((value) => ({ ...value, error: safeError }));
+    } finally {
+      controller.consentBusy = false;
+      if (control.current === controller && currentEpoch()) {
+        setState((value) => ({ ...value, loading: false }));
+        void refreshRef.current();
+      }
+    }
+  }
+
   async function loadMore() {
     if (
       !active ||
@@ -509,6 +538,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     select,
     setIncludeDeployments,
     setIncludeLocalSessions,
+    configureProduction,
     loadMore,
     connect: () => consent(true),
     disconnect: () => consent(false),

@@ -1,6 +1,6 @@
-import { monitorFailure } from '../../contracts';
+import { monitorFailure, summarizeProductionTarget } from '../../contracts';
 
-import type { MonitorResult, ProjectRequest, RepositoryStatus } from '../../contracts';
+import type { MonitorResult, ProductionTargetConfig, ProjectRequest, RepositoryStatus } from '../../contracts';
 import type {
   PullRequestPage,
   PullRequestReaderWithBoard,
@@ -9,6 +9,7 @@ import type {
   RepositoryBoardSnapshot,
   RepositoryBoardWorktreeObservation,
   RepositoryBoardSessionActivity,
+  RepositoryBoardProductionObservation,
 } from '@pr-monitor/core';
 
 export interface ProjectRepositorySource {
@@ -28,6 +29,7 @@ export interface ProjectMonitorDependencies {
   readonly projects: ProjectRepositorySource;
   readonly connectAccount: (signal: AbortSignal) => Promise<MonitorResult<MonitorAccount>>;
   readonly login?: RepositoryStatus['login'];
+  readonly observeProduction?: (config: ProductionTargetConfig, board: RepositoryBoardSnapshot, signal: AbortSignal) => Promise<RepositoryBoardProductionObservation | null>;
 }
 
 /** Host policy only: project membership and explicit use of a native GitHub account. */
@@ -37,6 +39,8 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     readonly account: MonitorAccount;
     readonly projectKey: string;
     reader?: Promise<PullRequestReaderWithBoard>;
+    production: ProductionTargetConfig | null;
+    sourceAbort: AbortController;
   }
   const grants = new Map<string, Lease>();
   const pendingConnections = new Map<string, AbortController>();
@@ -99,6 +103,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         connected: lease !== undefined,
         accountKind: lease?.account.kind,
         login: deps.login,
+        ...(lease?.production ? { productionTarget: summarizeProductionTarget(lease.production) } : {}),
       },
     };
   }
@@ -139,13 +144,26 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         const verified = await repository(request);
         if (!current() || !verified.ok || key(request, verified.value.repository) !== repoKey)
           return changed();
-        grants.set(repoKey, { abort: new AbortController(), account: connected.value, projectKey: projectKey(request) });
+        grants.set(repoKey, { abort: new AbortController(), account: connected.value, projectKey: projectKey(request), production: null, sourceAbort: new AbortController() });
       }
       return status(request, result.value.repository);
     } finally {
       connection.abort();
       if (pendingConnections.get(intentKey) === connection) pendingConnections.delete(intentKey);
     }
+  }
+
+  async function configureProduction(request: ProjectRequest, configuration: ProductionTargetConfig | null): Promise<MonitorResult<RepositoryStatus>> {
+    const result = await repository(request);
+    if (!result.ok) return result;
+    const repoKey = key(request, result.value.repository);
+    const lease = grants.get(repoKey);
+    if (!lease) return monitorFailure('consent_required', 'Connect GitHub before configuring production evidence.');
+    if (deps.projects.currentScope() !== result.value.scope || lease.abort.signal.aborted) return changed();
+    lease.sourceAbort.abort();
+    lease.sourceAbort = new AbortController();
+    lease.production = configuration;
+    return status(request, result.value.repository);
   }
 
   function accessLost(response: MonitorResult<unknown>): boolean {
@@ -164,7 +182,8 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     operation: (
       reader: PullRequestReaderWithBoard,
       repo: RepositoryKey,
-      signal: AbortSignal
+      signal: AbortSignal,
+      lease: Lease
     ) => Promise<MonitorResult<T>>
   ): Promise<MonitorResult<T>> {
     const result = await repository(request);
@@ -177,7 +196,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         'consent_required',
         'Choose Connect GitHub to read pull requests for this repository.'
       );
-    const combined = signal ? AbortSignal.any([signal, lease.abort.signal]) : lease.abort.signal;
+    const combined = AbortSignal.any([lease.abort.signal, lease.sourceAbort.signal, ...(signal ? [signal] : [])]);
     const scopeCurrent = () =>
       deps.projects.currentScope() === scope && grants.get(repoKey) === lease;
     const current = () => scopeCurrent() && !combined.aborted;
@@ -203,7 +222,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     if (!current()) return cancelled();
     let response: MonitorResult<T>;
     try {
-      response = await operation(reader, repo, combined);
+      response = await operation(reader, repo, combined, lease);
     } catch (error) {
       if (!current()) return cancelled();
       throw error;
@@ -231,6 +250,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
 
   return {
     describe,
+    configureProduction,
     connect: (request: ProjectRequest) => consent(request, true),
     disconnect: (request: ProjectRequest) => consent(request, false),
     list: (
@@ -251,32 +271,43 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       request: ProjectRequest & { windowStart: string; includeDeployments?: boolean; includeLocalSessions?: boolean },
       signal?: AbortSignal
     ): Promise<MonitorResult<RepositoryBoardSnapshot>> =>
-      read(request, signal, async (reader, repo, combined) => {
+      read(request, signal, async (reader, repo, combined, lease) => {
         if (!reader.repositoryBoard)
           return monitorFailure('unsupported', 'Repository-level GitHub board reads are not available in this host.');
         const result = await reader.repositoryBoard({
           repository: repo,
           windowStart: request.windowStart,
-          ...(request.includeDeployments === true ? { includeDeployments: true } : {}),
+          ...(request.includeDeployments === true || lease.production !== null ? { includeDeployments: true } : {}),
           signal: combined,
         });
-        if (!result.ok || accessLost(result) || combined.aborted || !deps.projects.observeWorktree) return result;
+        if (!result.ok || accessLost(result) || combined.aborted) return result;
+        const config = lease.production;
+        const production = config && deps.observeProduction
+          ? deps.observeProduction(config, result.value, combined).catch(() => null)
+          : Promise.resolve(null);
         // Local evidence is admitted only under the same active grant and final account fence.
         const expectedBases = result.value.pullRequests.flatMap((pr) =>
           pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
           pr.baseBranch === result.value.defaultBranch && pr.baseSha
             ? [{ branch: pr.headBranch, sha: pr.baseSha }] : []);
-        const localWorktree = await deps.projects.observeWorktree(
-          request, repo, combined, result.value.defaultBranch, expectedBases
-        ).catch(() => null);
-        if (!localWorktree) return result;
+        const localWorktree = deps.projects.observeWorktree
+          ? await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null)
+          : null;
         let localSessions: readonly RepositoryBoardSessionActivity[] | undefined;
-        if (request.includeLocalSessions === true && deps.projects.observeSessions && localWorktree.upstream &&
+        if (request.includeLocalSessions === true && deps.projects.observeSessions && localWorktree?.upstream &&
             result.value.pullRequests.filter((pr) => pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
               pr.headBranch === localWorktree.branch && localWorktree.upstream!.sha.toLowerCase() === pr.headSha.toLowerCase()).length === 1) {
           localSessions = await deps.projects.observeSessions(request, localWorktree, combined).catch(() => []);
         }
-        return { ok: true, value: { ...result.value, localWorktree, ...(localSessions ? { localSessions } : {}) } };
+        const observedProduction = await production;
+        if (combined.aborted) return monitorFailure('aborted', 'The board source configuration changed.');
+        return { ok: true, value: {
+          ...result.value,
+          generatedAt: new Date().toISOString(),
+          ...(localWorktree ? { localWorktree } : {}),
+          ...(localSessions ? { localSessions } : {}),
+          ...(observedProduction ? { production: observedProduction } : {}),
+        } };
       }),
     reset,
     dispose: reset,

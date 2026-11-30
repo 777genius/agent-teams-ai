@@ -3,8 +3,10 @@ import {
   isMonitorRequest,
   isProjectRequest,
   monitorFailure,
+  parseProductionTarget,
 } from '../../contracts';
 import { createProjectMonitor } from '../../core/application/projectMonitor';
+import { observeProductionTarget } from '../adapters/output/productionTarget';
 import { projectRepositories } from '../adapters/output/projectRepositories';
 import { githubCredentialStore } from '../infrastructure/githubCredentialStore';
 import { githubLoginConfiguration } from '../infrastructure/githubLoginConfiguration';
@@ -18,6 +20,7 @@ import type { ProjectContext } from '../adapters/output/projectRepositories';
 export interface PrMonitorFeature {
   read(request: unknown): Promise<MonitorResponse>;
   login(request: unknown): Promise<import('../../contracts').LoginResponse>;
+  configureProduction(request: unknown): Promise<MonitorResult<RepositoryStatus>>;
   consent(request: unknown, enabled: boolean): Promise<MonitorResult<RepositoryStatus>>;
   reset(): void;
   dispose(): void;
@@ -44,6 +47,7 @@ export function createPrMonitorFeature(
   });
   const feature = createProjectMonitor({
     projects,
+    observeProduction: observeProductionTarget,
     connectAccount: accounts.connect,
     login: {
       available: accounts.flow.configured,
@@ -124,6 +128,13 @@ export function createPrMonitorFeature(
       } catch {
         return unavailable();
       }
+    },
+    async configureProduction(request) {
+      if (!isProjectRequest(request)) return monitorFailure('invalid_request', 'Invalid project selection.');
+      const configuration = parseProductionTarget((request as unknown as Record<string, unknown>).configuration);
+      if (configuration === undefined) return monitorFailure('invalid_request', 'Invalid production target settings.');
+      try { return await feature.configureProduction(request, configuration); }
+      catch { return unavailable(); }
     },
     async consent(request, enabled) {
       if (!isProjectRequest(request))

@@ -4,6 +4,7 @@ import {
   PR_MONITOR_CHANNEL,
   PR_MONITOR_CONSENT_CHANNEL,
   PR_MONITOR_LOGIN_CHANNEL,
+  PR_MONITOR_PRODUCTION_CHANNEL,
 } from '../contracts';
 
 import type { PrMonitorApi } from '../contracts';
@@ -23,6 +24,7 @@ export function createPrMonitorBridge(): PrMonitorApi {
     list: (request) => ipcRenderer.invoke(PR_MONITOR_CHANNEL, { ...request, operation: 'list' }),
     get: (request) => ipcRenderer.invoke(PR_MONITOR_CHANNEL, { ...request, operation: 'get' }),
     board: (request) => ipcRenderer.invoke(PR_MONITOR_CHANNEL, { ...request, operation: 'board' }),
+    configureProduction: (request) => ipcRenderer.invoke(PR_MONITOR_PRODUCTION_CHANNEL, request),
     connect: (request) => ipcRenderer.invoke(PR_MONITOR_CONSENT_CHANNEL, request, true),
     disconnect: (request) => ipcRenderer.invoke(PR_MONITOR_CONSENT_CHANNEL, request, false),
   };

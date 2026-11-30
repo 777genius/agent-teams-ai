@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   PR_MONITOR_CHANNEL,
   PR_MONITOR_CONSENT_CHANNEL,
+  PR_MONITOR_PRODUCTION_CHANNEL,
   PR_MONITOR_ROUTE,
 } from '../../../src/features/pr-monitor/contracts';
 import { registerPrMonitorHttp } from '../../../src/features/pr-monitor/main/adapters/input/http';
@@ -19,6 +20,7 @@ const feature = (): PrMonitorFeature => ({
     error: { kind: 'consent_required', message: 'Connect first.', retryAt: null },
   })),
   consent: vi.fn(),
+  configureProduction: vi.fn(),
   login: vi.fn(),
   reset: vi.fn(),
   dispose: vi.fn(),
@@ -97,6 +99,7 @@ describe('private repository transport boundary', () => {
     expect(await api.board({
       contextId: 'local', projectId: 'TEST', windowStart: '2026-11-28T00:00:00Z',
     })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
+    expect(await api.configureProduction({ contextId: 'local', projectId: 'TEST', configuration: null })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
     expect(post).not.toHaveBeenCalled();
   });
   it('accepts only the intended Electron top-level frame, and disposes all handlers', async () => {
@@ -135,6 +138,10 @@ describe('private repository transport boundary', () => {
       )
     ).toMatchObject({ error: { kind: 'forbidden' } });
     expect(instance.consent).not.toHaveBeenCalled();
+    expect(await handlers.get(PR_MONITOR_PRODUCTION_CHANNEL)!({ ...accepted, senderFrame: {} }, {})).toMatchObject({ error: { kind: 'forbidden' } });
+    expect(instance.configureProduction).not.toHaveBeenCalled();
+    await handlers.get(PR_MONITOR_PRODUCTION_CHANNEL)!(accepted, { contextId: 'local', projectId: 'TEST', configuration: null });
+    expect(instance.configureProduction).toHaveBeenCalledTimes(1);
     dispose();
     expect(handlers.size).toBe(0);
   });

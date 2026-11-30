@@ -1,3 +1,4 @@
+import { validRegistryImage } from '../../../contracts/productionTarget';
 import { createPinnedMetadataReader, type MetadataRead, type MetadataResponse } from './publicMetadata';
 import { MANIFEST_ACCEPT, parseRegistryManifest, sameRegistryIdentity, validDigest, type ImageManifest } from './registryManifest';
 
@@ -20,10 +21,6 @@ export interface RegistryImageEvidence {
   readonly coverage: 'complete' | 'partial' | 'unavailable';
 }
 
-export function validRegistryImage(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 255 &&
-    /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*){1,5}$/.test(value);
-}
 const validTag = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(value);
 

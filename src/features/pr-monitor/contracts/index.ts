@@ -1,3 +1,7 @@
+import type { ProductionTargetConfig, ProductionTargetSummary } from './productionTarget';
+
+export type { ProductionTargetConfig, ProductionTargetSummary } from './productionTarget';
+export { parseProductionTarget, summarizeProductionTarget } from './productionTarget';
 import type {
   PullRequestPage,
   PullRequestSnapshot,
@@ -9,6 +13,7 @@ import type {
 export const PR_MONITOR_CHANNEL = 'pr-monitor:read';
 export const PR_MONITOR_CONSENT_CHANNEL = 'pr-monitor:consent';
 export const PR_MONITOR_LOGIN_CHANNEL = 'pr-monitor:login';
+export const PR_MONITOR_PRODUCTION_CHANNEL = 'pr-monitor:production-target';
 export const PR_MONITOR_ROUTE = '/api/pr-monitor/read';
 
 export interface ProjectRequest {
@@ -18,6 +23,7 @@ export interface ProjectRequest {
 export interface RepositoryStatus {
   readonly repository: RepositoryKey;
   readonly connected: boolean;
+  readonly productionTarget?: ProductionTargetSummary;
   readonly accountKind?: 'cli' | 'device';
   readonly login?: {
     readonly available: boolean;
@@ -75,6 +81,7 @@ export interface PrMonitorApi {
   ): Promise<MonitorResult<null>>;
   signOut(request: ProjectRequest): Promise<MonitorResult<null>>;
   describe(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
+  configureProduction(request: ProjectRequest & { readonly configuration: ProductionTargetConfig | null }): Promise<MonitorResult<RepositoryStatus>>;
   connect(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
   disconnect(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
   list(

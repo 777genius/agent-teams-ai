@@ -64,6 +64,7 @@ export function PrMonitorTab({
       }}
       onIncludeDeploymentsChange={state.setIncludeDeployments}
       onIncludeLocalSessionsChange={state.setIncludeLocalSessions}
+      onConfigureProduction={state.configureProduction}
       onRefresh={state.refresh}
       onLoadMore={() => {
         void state.loadMore();

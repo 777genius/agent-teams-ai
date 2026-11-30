@@ -5,9 +5,10 @@ import { PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
 import { InflightBoard } from '@pr-monitor/react/inflight';
 import { Button } from '@renderer/components/ui/button';
 
+import { ProductionTargetSettings } from './ProductionTargetSettings';
 import { GitHubLoginPanel } from './GitHubLoginPanel';
 
-import type { DeviceLogin, MonitorError, RepositoryStatus } from '../../contracts';
+import type { DeviceLogin, MonitorError, ProductionTargetConfig, RepositoryStatus } from '../../contracts';
 import type { InflightRefreshState, PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot } from '@pr-monitor/core';
 
 interface PullRequestsPageProps {
@@ -29,6 +30,7 @@ interface PullRequestsPageProps {
   onIncludeDeploymentsChange?(enabled: boolean): void;
   includeLocalSessions?: boolean;
   onIncludeLocalSessionsChange?(enabled: boolean): void;
+  onConfigureProduction?(configuration: ProductionTargetConfig | null): Promise<void>;
   login: DeviceLogin | null;
   loginError: MonitorError | null;
   loginBusy: boolean;
@@ -101,6 +103,11 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
             onChange={(event) => props.onIncludeLocalSessionsChange?.(event.target.checked)} />
           Show local session activity for this project (this session only; no message text)
         </label>
+      )}
+      {props.native && props.repository?.connected && props.onConfigureProduction && (
+        <ProductionTargetSettings key={JSON.stringify([props.contextId, props.projectId, props.repository.repository, props.repository.productionTarget ?? null])}
+          {...(props.repository.productionTarget ? { target: props.repository.productionTarget } : {})}
+          busy={props.loading} onApply={props.onConfigureProduction} />
       )}
       {props.includeDeployments && props.board?.issues.some((issue) => issue.section === 'deployments' && issue.code === 'source_permission_missing') && (
         <p role="status" className="text-sm text-text-secondary">Deployment reports require additional GitHub repository permission. PR and CI reads remain available.</p>
