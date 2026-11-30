@@ -1,5 +1,5 @@
 import { execCli } from '@main/utils/childProcess';
-import { isGitHubReadPath } from '@pr-monitor/github';
+import { createFetchGraphQLTransport, isGitHubReadPath } from '@pr-monitor/github';
 
 import { authenticatedGhCredential } from './ghAccount';
 import { parseGhResponse } from './ghProcess';
@@ -13,7 +13,7 @@ export function createGhTransport(
   expectedAccountId: string
 ): GitHubTransport {
   const prefix = `/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repo)}/`;
-  return async (request) => {
+  const transport: GitHubTransport = async (request) => {
     if (!isGitHubReadPath(request.path) || !request.path.startsWith(prefix)) {
       throw new Error('Invalid repository request.');
     }
@@ -54,4 +54,15 @@ export function createGhTransport(
       throw new Error('GitHub could not be reached.');
     }
   };
+  const graphql = createFetchGraphQLTransport({
+    getToken: async (signal) => {
+      const credential = await authenticatedGhCredential(signal);
+      if (!credential || credential.accountId !== expectedAccountId)
+        throw new Error("GitHub account could not be verified.");
+      const token = credential.env.GH_TOKEN;
+      if (!token || token.length > 4096) throw new Error("GitHub account could not be verified.");
+      return token;
+    },
+  });
+  return Object.assign(transport, { graphql });
 }
