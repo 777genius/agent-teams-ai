@@ -1,4 +1,5 @@
 import { api, isElectronMode } from '@renderer/api';
+import { useStore } from '@renderer/store';
 
 import { useGitHubLogin } from './hooks/useGitHubLogin';
 import { useProjectPullRequests } from './hooks/useProjectPullRequests';
@@ -13,8 +14,10 @@ export function PrMonitorTab({
   contextId?: string;
   isActive: boolean;
 }>): React.JSX.Element {
-  const state = useProjectPullRequests(projectId, isActive, contextId);
-  const login = useGitHubLogin(projectId, isActive, state.connectionChanged, contextId);
+  const activeContextId = useStore((state) => state.activeContextId);
+  const scopedContextId = contextId ?? activeContextId;
+  const state = useProjectPullRequests(projectId, isActive, scopedContextId);
+  const login = useGitHubLogin(projectId, isActive, state.connectionChanged, scopedContextId);
   const open = (value: string): void => {
     try {
       const url = new URL(value);
@@ -34,6 +37,9 @@ export function PrMonitorTab({
   return (
     <PullRequestsPage
       {...state}
+      contextId={scopedContextId}
+      projectId={projectId}
+      isActive={isActive}
       login={login.login}
       loginError={login.error}
       loginBusy={login.busy}

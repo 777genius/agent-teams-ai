@@ -1,4 +1,6 @@
-import { PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
+import { InflightBoard, PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
+import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
+import { useMemo } from 'react';
 import { Button } from '@renderer/components/ui/button';
 
 import { GitHubLoginPanel } from './GitHubLoginPanel';
@@ -7,6 +9,9 @@ import type { DeviceLogin, MonitorError, RepositoryStatus } from '../../contract
 import type { PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot } from '@pr-monitor/core';
 
 interface PullRequestsPageProps {
+  contextId: string;
+  projectId: string;
+  isActive: boolean;
   repository: RepositoryStatus | null;
   items: readonly PullRequestSummary[];
   board?: RepositoryBoardSnapshot | null;
@@ -32,11 +37,15 @@ interface PullRequestsPageProps {
 }
 
 export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.JSX.Element {
+  const inflightSnapshot = useMemo(
+    () => (props.board ? projectRepositoryBoardToInflight(props.board) : null),
+    [props.board]
+  );
   const installationUrl = props.repository?.login?.installationUrl;
   return (
     <section
       aria-label="Pull Requests"
-      className="flex min-w-0 flex-1 flex-col gap-5 overflow-auto bg-surface p-6 text-text"
+      className={`flex min-w-0 flex-1 flex-col gap-5 bg-surface text-text ${inflightSnapshot ? "overflow-hidden p-3" : "overflow-auto p-6"}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -138,27 +147,29 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
           )}
         </div>
       )}
-      {props.repository?.connected && props.board && (
-        <section aria-label="Repository board summary" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            ['Open', props.board.pullRequests.filter((item) => item.state === 'open').length],
-            ['Merged', props.board.pullRequests.filter((item) => item.state === 'merged').length],
-            ['In merge queue', props.board.pullRequests.filter((item) => item.queue !== null).length],
-            ['Open review threads', props.board.pullRequests.reduce((count, item) => count + item.reviewThreads.filter((thread) => !thread.isResolved && !thread.isOutdated).length, 0)],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-lg border border-border bg-surface-elevated p-3">
-              <p className="text-xs text-text-secondary">{label}</p>
-              <p className="text-xl font-semibold tabular-nums">{value}</p>
-            </div>
-          ))}
-          {Object.values(props.board.coverage).some((coverage) => coverage !== 'complete') && (
-            <p role="status" className="col-span-full text-xs text-text-secondary">
-              Repository data is partial. Inventory, review and timeline coverage are reported separately.
-            </p>
-          )}
-        </section>
+      {props.repository?.connected && inflightSnapshot && (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+          <p role="status" className="px-1 text-xs text-text-secondary">
+            The original Inflight board is active. Repository PR, merge-queue and review evidence is connected;
+            CI workflow runs, production deployments and local agent sessions are still being integrated.
+            {Object.values(props.board?.coverage ?? {}).some((coverage) => coverage !== 'complete')
+              ? ' Some repository evidence is partial.'
+              : ''}
+          </p>
+          <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border">
+            <InflightBoard
+              snapshot={inflightSnapshot}
+              refresh={null}
+              loadError={props.error?.message ?? null}
+              onRefresh={async () => { props.onRefresh(); }}
+              projectKey={`${props.contextId}:${props.projectId}`}
+              isActive={props.isActive}
+              onOpenUrl={props.onOpenUrl}
+            />
+          </div>
+        </div>
       )}
-      {props.repository?.connected && (
+      {props.repository?.connected && !inflightSnapshot && (
         <div className="grid min-h-0 gap-5 xl:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]">
           <div>
             <PullRequestList
