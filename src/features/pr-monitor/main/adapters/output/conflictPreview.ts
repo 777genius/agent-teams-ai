@@ -56,7 +56,7 @@ export async function previewCommittedMerge(input: {
     });
     await run(['init', '--bare', '--template=', '--object-format=' + (baseSha.length === 40 ? 'sha1' : 'sha256')]);
     await writeFile(path.join(temporary, 'objects', 'info', 'alternates'), objects + '\n', { flag: 'wx' });
-    const args = ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', baseSha, headSha];
+    const args = ['--attr-source=' + baseSha, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', baseSha, headSha];
     let stdout: string;
     let conflicted = false;
     try {

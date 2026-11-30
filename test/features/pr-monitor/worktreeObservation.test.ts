@@ -122,6 +122,26 @@ describe('native read-only worktree evidence', () => {
     const stale = await observeRegisteredWorktree(request, repository, new AbortController().signal, 'main', [{ branch: 'topic', sha: 'f'.repeat(40) }]);
     expect(stale?.conflictPreview).toBeNull();
   });
+  it('honors committed union merge attributes in the isolated preview', async () => {
+    await writeFile(path.join(cwd, '.gitattributes'), '*.txt merge=union\n');
+    git('add', '.gitattributes');
+    git('commit', '-m', 'attributes');
+    git('checkout', '-b', 'main');
+    await writeFile(path.join(cwd, 'tracked.txt'), 'base update\n');
+    git('commit', '-am', 'main advances');
+    const baseSha = git('rev-parse', 'HEAD');
+    git('update-ref', 'refs/remotes/origin/main', baseSha);
+    git('checkout', 'topic');
+    await writeFile(path.join(cwd, 'tracked.txt'), 'topic update\n');
+    git('commit', '-am', 'topic advances');
+    const result = await observeRegisteredWorktree(
+      { id: 'TEST-project', path: cwd }, repository, new AbortController().signal,
+      'main', [{ branch: 'topic', sha: baseSha }]
+    );
+    expect(result?.conflictPreview).toEqual({
+      headSha: git('rev-parse', 'HEAD'), baseSha, paths: [],
+    });
+  });
   it('reports absent upstream as unknown, not zero commits', async () => {
     git('branch', '--unset-upstream');
     expect(await observe()).toMatchObject({ upstream: null, uncommitted: 0 });
