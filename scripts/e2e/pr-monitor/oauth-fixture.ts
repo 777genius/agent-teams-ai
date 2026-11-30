@@ -5,6 +5,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
 import { parseFixtureState } from './fixture-state.ts';
+import { PRODUCTION_HEAD, PRODUCTION_SHA, productionTime } from './production-fixture.ts';
 
 interface FixtureFiles {
   statePath: string;
@@ -98,6 +99,8 @@ export async function githubFixtureFetch(
       mergeable: 'MERGEABLE',
       mergeStateStatus: 'CLEAN',
     };
+    const mergedAt = productionTime(state);
+    const merged = mergedAt ? { ...pull, id: 'PR_node_4', number: 4, title: 'TEST merged production change', url: 'https://github.com/TEST/fixture/pull/4', state: 'MERGED', createdAt: mergedAt, updatedAt: mergedAt, closedAt: mergedAt, mergedAt, headRefName: 'TEST-production-topic', headRefOid: PRODUCTION_HEAD, mergeCommit: { oid: PRODUCTION_SHA } } : null;
     if (request.query.includes('RepositoryBoardInventory')) {
       const states = request.variables.states as string[];
       return json({
@@ -106,7 +109,7 @@ export async function githubFixtureFetch(
             id: 'TEST-repository-node',
             defaultBranchRef: { name: 'main' },
             pullRequests: {
-              nodes: states.includes('OPEN') ? [pull] : [],
+              nodes: states.includes('OPEN') ? [pull] : merged ? [merged] : [],
               pageInfo: { hasNextPage: false, endCursor: null },
             },
           },
@@ -117,7 +120,7 @@ export async function githubFixtureFetch(
     const ids = request.variables.ids as string[];
     return json({
       data: {
-        nodes: ids.map((id) => ({
+        nodes: ids.map((id) => id === 'PR_node_4' ? ({ id, mergeQueueEntry: null, reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false }, nodes: [] }, timelineItems: { pageInfo: { hasPreviousPage: false }, nodes: [{ __typename: 'MergedEvent', id: 'TEST-merged', createdAt: mergedAt, actor: { login: 'TEST-maintainer' } }] } }) : ({
           id,
           mergeQueueEntry: {
             id: 'TEST-queue-entry',

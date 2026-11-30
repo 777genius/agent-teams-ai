@@ -33,10 +33,10 @@ export function ProductionTargetSettings({ target, busy, onApply }: {
         setError('');
         void onApply(config);
       }}>
-        <label className="grid gap-1 text-xs">GitHub environment<input className={input} value={environment} maxLength={128} onChange={(e) => setEnvironment(e.target.value)} required disabled={busy} /></label>
-        <label className="grid gap-1 text-xs">GHCR image (optional)<input className={input} placeholder="owner/image" value={image} maxLength={255} onChange={(e) => setImage(e.target.value)} disabled={busy} /></label>
+        <label className="grid gap-1 text-xs">GitHub environment<input name="production-environment" className={input} value={environment} maxLength={128} onChange={(e) => setEnvironment(e.target.value)} required disabled={busy} /></label>
+        <label className="grid gap-1 text-xs">GHCR image (optional)<input name="production-image" className={input} placeholder="owner/image" value={image} maxLength={255} onChange={(e) => setImage(e.target.value)} disabled={busy} /></label>
         <label className="grid gap-1 text-xs">Tag mapping<select className={input} value={tagMode} onChange={(e) => setTagMode(e.target.value === 'release-date-short-sha' ? 'release-date-short-sha' : 'full-sha')} disabled={busy}><option value="full-sha">Full commit SHA</option><option value="release-date-short-sha">YYMM.DD.sha7</option></select></label>
-        <label className="grid gap-1 text-xs">Public health URL (optional)<input className={input} type="url" value={url} maxLength={2048} onChange={(e) => setUrl(e.target.value)} disabled={busy} /></label>
+        <label className="grid gap-1 text-xs">Public health URL (optional)<input name="production-health" className={input} type="url" value={url} maxLength={2048} onChange={(e) => setUrl(e.target.value)} disabled={busy} /></label>
         {url && <><label className="grid gap-1 text-xs">Commit field<input className={input} value={commitField} onChange={(e) => setCommitField(e.target.value)} disabled={busy} /></label><label className="grid gap-1 text-xs">Healthy boolean field<input className={input} value={healthyField} onChange={(e) => setHealthyField(e.target.value)} disabled={busy} /></label></>}
         <Button type="submit" variant="outline" disabled={busy}>Apply production target</Button>
         {target && <Button type="button" variant="ghost" disabled={busy} onClick={() => { setError(''); void onApply(null); }}>Clear production target</Button>}

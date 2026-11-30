@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 
 import { parseFixtureState } from './fixture-state.ts';
+import { ENVIRONMENT, PRODUCTION_HEAD, PRODUCTION_SHA, productionTime } from './production-fixture.ts';
 
 const statePath = process.env.PR_MONITOR_E2E_STATE;
 const auditPath = process.env.PR_MONITOR_E2E_AUDIT;
@@ -107,9 +108,17 @@ if (state.phase === 'unauthorized') {
     ...times,
   };
   const request = url.pathname;
+  const mergedAt = productionTime(state);
+  const deploymentAt = mergedAt ? new Date(Date.parse(mergedAt) + 60_000).toISOString() : null;
   let body: unknown;
   if (request.endsWith('/pulls')) body = [pull];
   else if (request.endsWith('/pulls/3')) body = pull;
+  else if (request.endsWith('/pulls/4') && mergedAt) body = { ...pull, number: 4, title: 'TEST merged production change', state: 'closed', merged_at: mergedAt, merge_commit_sha: PRODUCTION_SHA, head: { sha: PRODUCTION_HEAD, ref: 'TEST-production-topic' }, created_at: mergedAt, updated_at: mergedAt };
+  else if (request.endsWith('/deployments') && mergedAt) {
+    assert.equal(url.searchParams.get('sha'), PRODUCTION_SHA);
+    body = [{ id: 61, sha: PRODUCTION_SHA, environment: ENVIRONMENT, created_at: mergedAt }];
+  }
+  else if (request.endsWith('/deployments/61/statuses') && deploymentAt) body = [{ id: 62, state: 'success', created_at: deploymentAt }];
   else if (request.endsWith('/check-runs'))
     body = {
       total_count: 1,
@@ -139,7 +148,7 @@ if (state.phase === 'unauthorized') {
         html_url: 'https://github.com/TEST/fixture/pull/3#review-5',
       },
     ];
-  else if (request.endsWith('/actions/runs')) body = { total_count: 1, workflow_runs: [run] };
+  else if (request.endsWith('/actions/runs')) body = url.searchParams.get('head_sha') === PRODUCTION_SHA && mergedAt ? { total_count: 0, workflow_runs: [] } : { total_count: 1, workflow_runs: [run] };
   else if (request.endsWith('/attempts/1'))
     body = {
       ...run,

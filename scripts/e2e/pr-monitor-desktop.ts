@@ -16,6 +16,7 @@ import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { writeExecutableFixture } from './pr-monitor/executable-fixture.ts';
 import { type FixturePhase, parseFixtureState } from './pr-monitor/fixture-state.ts';
 import { assertNoAgentRuntimeLaunch } from './pr-monitor/runtime-audit.ts';
+import { ENVIRONMENT, HEALTH_HOST, IMAGE, productionMetadataBanner } from './pr-monitor/production-fixture.ts';
 
 interface Receipt {
   scope: string;
@@ -35,6 +36,7 @@ const claude = path.join(root, 'claude');
 const userData = path.join(root, 'user-data');
 const project = path.join(root, 'TEST-project');
 const statePath = path.join(root, 'github-state.json');
+const productionAt = new Date(Date.now() - 5 * 60_000).toISOString();
 const auditPath = path.join(root, 'github-audit.ndjson');
 const runtimeAudit = path.join(root, 'runtime-audit.ndjson');
 const receipt: Receipt = {
@@ -121,7 +123,7 @@ async function setPhase(phase: FixturePhase) {
   const previous = await readFile(statePath, 'utf8')
     .then(parseFixtureState)
     .catch(() => ({ cliAuthenticated: !deviceFlow, oauthApproved: false }));
-  await writeFile(statePath, JSON.stringify({ ...previous, phase }));
+  await writeFile(statePath, JSON.stringify({ ...previous, phase, productionAt }));
 }
 async function text(): Promise<string> {
   const value = await evaluate(`${page}.innerText`);
@@ -192,7 +194,7 @@ const pattern=/export function findGitHubCli\\(\\): string \\| null \\{[\\s\\S]+
 if(!pattern.test(source))throw new Error('CLI discovery fixture no longer matches production adapter');
 return source.replace(pattern,${JSON.stringify('export function findGitHubCli(): string | null { return ' + JSON.stringify(gh) + '; }')});}};
 const output=base.main.build.rollupOptions.output;
-export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture)}}}}},renderer:{...base.renderer,server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
+export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }))}}}}},renderer:{...base.renderer,server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
   );
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -455,6 +457,39 @@ async function run() {
   receipt.checks.push(
     'Green CI preserves pending stale-SHA review, merge not ready, retry attempts and jobs'
   );
+
+  // Exercise the original board with a real native project target configuration.
+  await setPhase('production');
+  const productionEvents = async () => (await audit()).filter((event) => isRecord(event) && event.provider === 'production-metadata');
+  assert.equal((await productionEvents()).length, 0, 'No metadata reads before explicit configuration');
+  const targetSummary = `Array.from(${page}.querySelectorAll('summary')).find(e=>e.textContent?.startsWith('Production target'))`;
+  await click(targetSummary);
+  for (const [name, value] of [['production-environment', ENVIRONMENT], ['production-image', IMAGE], ['production-health', 'https://' + HEALTH_HOST + '/status']]) {
+    await evaluate(`(() => {const input=document.querySelector('input[name="'+${JSON.stringify(name)}+'"]');if(!input)throw new Error('Missing production setting');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+  }
+  await click(button('Apply production target'));
+  await client().waitFor(`document.querySelector('.inflight-board [data-pr="4"]')?.innerText.includes('TEST merged production change')`, 'recent merged production PR');
+  await click(`document.querySelector('.inflight-board [data-pr="4"]')`);
+  const productionPanel = `document.querySelector('.inflight-board [aria-label="PR 4"]')`;
+  await client().waitFor(`${productionPanel}?.innerText.includes('observed live') && ${productionPanel}.innerText.includes('test/fixture') && ${productionPanel}.innerText.includes('Reported GitHub deployments')`, 'configured health and GHCR evidence in original PR panel');
+  assert((await productionEvents()).some((event) => isRecord(event) && event.host === HEALTH_HOST && event.hasBearer === false));
+  assert((await productionEvents()).some((event) => isRecord(event) && event.host === 'ghcr.io' && event.path === '/token' && event.hasBearer === false));
+  assert((await productionEvents()).some((event) => isRecord(event) && event.host === 'ghcr.io' && event.hasBearer === true));
+  await client().screenshot(path.join(output, '03-production-observed.png'));
+  await setPhase('rollback');
+  await click(button('Refresh'));
+  await client().waitFor(`${productionPanel}?.innerText.includes('different commit') && !${productionPanel}.innerText.includes('observed live')`, 'rollback supersedes previous live evidence');
+  await click(`${productionPanel}.querySelector('[aria-label="Close"]')`);
+  const openSettings = await evaluate(`Boolean((${targetSummary})?.parentElement?.open)`);
+  if (!openSettings) await click(targetSummary);
+  await click(button('Clear production target'));
+  await client().waitFor(`${page}.innerText.includes('Production target · Not configured') && Boolean(document.querySelector('.inflight-board'))`, 'production target revoked');
+  const retired = (await productionEvents()).length;
+  await setPhase('passed');
+  await click(button('Refresh'));
+  await client().waitFor(`!document.querySelector('.inflight-board [data-pr="4"]')`, 'production fixture history removed');
+  assert.equal((await productionEvents()).length, retired, 'No production reads after target revocation');
+  receipt.checks.push('Configured native production: pinned DNS, health commit, anonymous GHCR manifest, deployment status, rollback and revocation');
   await setPhase('pushed');
   await click(button('Refresh'));
   await until(
