@@ -61,6 +61,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       repository.owner.toLowerCase(),
       repository.repo.toLowerCase(),
     ]);
+  const activeGrant = (request: ProjectRequest) => [...grants.values()].find((lease) => lease.projectKey === projectKey(request));
   const retireProject = (request: ProjectRequest, keep?: string) => {
     for (const [existingKey, lease] of grants) {
       if (lease.projectKey === projectKey(request) && existingKey !== keep) {
@@ -83,8 +84,11 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
 
   async function repository(request: ProjectRequest) {
     const scope = currentScope();
+    const originalGrant = activeGrant(request);
     const result = await deps.projects.resolve(request);
-    if (deps.projects.currentScope() !== scope || (result.ok && result.value.scope !== scope))
+    // A resolution from an obsolete grant must not retire or authorize its replacement.
+    if (deps.projects.currentScope() !== scope || activeGrant(request) !== originalGrant ||
+        (result.ok && result.value.scope !== scope))
       return changed();
     if (result.ok) retireProject(request, key(request, result.value.repository));
     else if (result.error.kind === 'unsupported' || result.error.kind === 'invalid_request')
@@ -196,6 +200,9 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       lease: Lease
     ) => Promise<MonitorResult<T>>
   ): Promise<MonitorResult<T>> {
+    currentScope();
+    const originalGrant = activeGrant(request);
+    const originalSource = originalGrant?.sourceAbort;
     const result = await repository(request);
     if (!result.ok) return result;
     const { scope, repository: repo } = result.value;
@@ -206,6 +213,9 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         'consent_required',
         'Choose Connect GitHub to read pull requests for this repository.'
       );
+    if (lease !== originalGrant) return changed();
+    if (lease.sourceAbort !== originalSource)
+      return monitorFailure('aborted', 'The board source configuration changed.');
     const combined = AbortSignal.any([lease.abort.signal, lease.sourceAbort.signal, ...(signal ? [signal] : [])]);
     const scopeCurrent = () =>
       deps.projects.currentScope() === scope && grants.get(repoKey) === lease;

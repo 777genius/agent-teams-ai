@@ -220,6 +220,60 @@ describe('project account boundary', () => {
       });
     }
   );
+  it.each([false, true])('never admits a pre-existing read into a replacement grant (%s)', async (alreadyConnected) => {
+    const f = fixture();
+    if (alreadyConnected) await f.feature.connect(request);
+    let finish!: () => void;
+    const waiting = new Promise<void>((resolve) => { finish = resolve; });
+    f.projects.resolve.mockImplementationOnce(async () => {
+      const scope = f.projects.currentScope();
+      await waiting;
+      return { ok: true, value: { repository, scope } };
+    });
+    const pending = f.feature.list(request);
+    if (alreadyConnected) await f.feature.disconnect(request);
+    await f.feature.connect(request);
+    finish();
+    expect(await pending).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
+    expect(f.list).not.toHaveBeenCalled();
+    expect(await f.feature.describe(request)).toMatchObject({ value: { connected: true } });
+    expect(await f.feature.list(request)).toEqual({ ok: true, value: page });
+  });
+  it('does not retire a new-origin grant on a late resolution from the old origin', async () => {
+    const f = fixture();
+    await f.feature.connect(request);
+    let finish!: () => void;
+    const waiting = new Promise<void>((resolve) => { finish = resolve; });
+    f.projects.resolve.mockImplementationOnce(async () => {
+      const scope = f.projects.currentScope();
+      await waiting;
+      return { ok: true, value: { repository, scope } };
+    });
+    const pending = f.feature.describe(request);
+    const other = { ...repository, repo: 'replacement' };
+    f.projects.resolve.mockResolvedValue({ ok: true, value: { repository: other, scope: f.projects.currentScope() } });
+    await f.feature.connect(request);
+    finish();
+    expect(await pending).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
+    expect(await f.feature.describe(request)).toMatchObject({ value: { connected: true, repository: other } });
+  });
+  it('does not read a newly selected production source through an old pending resolution', async () => {
+    const f = fixture();
+    await f.feature.connect(request);
+    let finish!: () => void;
+    const waiting = new Promise<void>((resolve) => { finish = resolve; });
+    f.projects.resolve.mockImplementationOnce(async () => {
+      const scope = f.projects.currentScope();
+      await waiting;
+      return { ok: true, value: { repository, scope } };
+    });
+    const pending = f.feature.list(request);
+    await f.feature.configureProduction(request, { version: 1, environment: 'production', registry: null, health: null });
+    finish();
+    expect(await pending).toMatchObject({ ok: false, error: { kind: 'aborted' } });
+    expect(f.list).not.toHaveBeenCalled();
+    expect(await f.feature.list(request)).toEqual({ ok: true, value: page });
+  });
   it('rejects an in-flight result after disconnect and reconnect', async () => {
     const f = fixture();
     let finish!: (result: ReaderResult<PullRequestPage>) => void;
