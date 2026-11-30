@@ -33,6 +33,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
   interface Lease {
     readonly abort: AbortController;
     readonly account: MonitorAccount;
+    readonly projectKey: string;
     reader?: Promise<PullRequestReaderWithBoard>;
   }
   const grants = new Map<string, Lease>();
@@ -45,8 +46,10 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     grants.clear();
     grantedScope = undefined;
   };
+  const projectKey = (request: ProjectRequest) => JSON.stringify([request.contextId, request.projectId]);
   const key = (request: ProjectRequest, repository: RepositoryKey): string =>
     JSON.stringify([
+      request.contextId,
       request.projectId,
       repository.owner.toLowerCase(),
       repository.repo.toLowerCase(),
@@ -68,6 +71,15 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     const result = await deps.projects.resolve(request);
     if (deps.projects.currentScope() !== scope || (result.ok && result.value.scope !== scope))
       return changed();
+    if (result.ok) {
+      const resolvedKey = key(request, result.value.repository);
+      for (const [existingKey, lease] of grants) {
+        if (lease.projectKey === projectKey(request) && existingKey !== resolvedKey) {
+          lease.abort.abort();
+          grants.delete(existingKey);
+        }
+      }
+    }
     return result;
   }
 
@@ -118,7 +130,10 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         const connected = await deps.connectAccount(connectSignal);
         if (!current()) return changed();
         if (!connected.ok) return connected;
-        grants.set(repoKey, { abort: new AbortController(), account: connected.value });
+        const verified = await repository(request);
+        if (!current() || !verified.ok || key(request, verified.value.repository) !== repoKey)
+          return changed();
+        grants.set(repoKey, { abort: new AbortController(), account: connected.value, projectKey: projectKey(request) });
       }
       return status(request, result.value.repository);
     } finally {
@@ -184,6 +199,10 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         'GitHub access changed or expired. Check repository access, then connect GitHub again.'
       );
     }
+    // Repository identity may change while a provider request is in flight.
+    const verified = await repository(request);
+    if (!current() || !verified.ok || key(request, verified.value.repository) !== repoKey)
+      return changed();
     return response;
   }
 

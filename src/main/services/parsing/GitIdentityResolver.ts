@@ -74,9 +74,12 @@ class GitIdentityResolver {
    * @param projectPath - The filesystem path to check
    * @returns RepositoryIdentity or null if not a git repo
    */
-  async resolveIdentity(projectPath: string): Promise<RepositoryIdentity | null> {
+  async resolveIdentity(
+    projectPath: string,
+    options?: { forceRefresh?: boolean }
+  ): Promise<RepositoryIdentity | null> {
     const cached = this.identityCache.get(projectPath);
-    if (cached && cached.expiry > Date.now()) {
+    if (!options?.forceRefresh && cached && cached.expiry > Date.now()) {
       return cached.value;
     }
 

@@ -43,11 +43,13 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
         );
       const groups = await context.projectScanner.scanWithWorktreeGrouping();
       if (!current()) return monitorFailure('invalid_request', 'The project context changed.');
-      const worktree = groups
+      const matches = groups
         .flatMap((group) => group.worktrees)
-        .find((item) => item.id === request.projectId);
-      // Group scanning intentionally omits Git I/O; resolve only this known project.
-      const identity = worktree ? await gitIdentityResolver.resolveIdentity(worktree.path) : null;
+        .filter((item) => item.id === request.projectId);
+      // Authorization decisions must not reuse the discovery cache after origin changes.
+      const identity = matches.length === 1
+        ? await gitIdentityResolver.resolveIdentity(matches[0]!.path, { forceRefresh: true })
+        : null;
       if (!current()) return monitorFailure('invalid_request', 'The project context changed.');
       const repository = identity?.remoteUrl ? parseGitHubRemote(identity.remoteUrl) : null;
       if (!repository)

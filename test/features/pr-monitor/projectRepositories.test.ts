@@ -60,6 +60,7 @@ describe('repository admission scope', () => {
         expect(result).toMatchObject({ error: { kind: 'invalid_request' } });
       }
       expect(identity.resolve).toHaveBeenCalledTimes(stage === 'scan' ? 0 : 1);
+      if (stage !== 'scan') expect(identity.resolve).toHaveBeenCalledWith('/TEST/project', { forceRefresh: true });
     }
   );
 });

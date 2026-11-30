@@ -88,6 +88,21 @@ describe('project account boundary', () => {
     await f.feature.disconnect(request);
     expect(await f.feature.list(other)).toEqual({ ok: true, value: page });
   });
+  it('rejects a late provider response after the project remote changes and retires the old grant', async () => {
+    const f = fixture();
+    await f.feature.connect(request);
+    let finish!: (value: ReaderResult<PullRequestPage>) => void;
+    f.list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = f.feature.list(request);
+    await vi.waitFor(() => expect(f.list).toHaveBeenCalledOnce());
+    f.projects.resolve.mockResolvedValue({
+      ok: true, value: { repository: { ...repository, repo: 'different' }, scope: f.projects.currentScope() },
+    });
+    finish({ ok: true, value: page });
+    expect(await pending).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
+    f.projects.resolve.mockResolvedValue({ ok: true, value: { repository, scope: f.projects.currentScope() } });
+    expect(await f.feature.describe(request)).toMatchObject({ value: { connected: false } });
+  });
   it('does not reuse a project grant after its repository remote changes', async () => {
     const f = fixture();
     await f.feature.connect(request);

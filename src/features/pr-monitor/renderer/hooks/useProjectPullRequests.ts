@@ -177,10 +177,24 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         if (!currentRefresh()) return;
         if (!description.ok) {
           error = description.error;
-          invalidateAuthority(error);
+          if (!invalidateAuthority(error) && (error.kind === 'invalid_request' || error.kind === 'unsupported')) {
+            controller.selected = undefined;
+            controller.detail++;
+            ownedDetail = controller.detail;
+            setSelectedNumber(undefined);
+            patch({ repository: null, items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false });
+          }
           return;
         }
-        patch({ repository: description.value });
+        // Never display an earlier repository's private board under a newly resolved origin.
+        if (currentRefresh()) setState((value) => {
+          const previous = value.repository?.repository;
+          const next = description.value.repository;
+          const changed = previous && (previous.owner.toLowerCase() !== next.owner.toLowerCase() ||
+            previous.repo.toLowerCase() !== next.repo.toLowerCase());
+          return changed ? { ...initial(scope), repository: description.value, loading: true }
+            : { ...value, repository: description.value };
+        });
         if (!description.value.connected) {
           patch({ items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false });
           return;
