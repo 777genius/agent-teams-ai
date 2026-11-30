@@ -20,7 +20,7 @@ import { createRuntimeMemberProviderFactory } from '../dist/composition/createRu
 import { ToolEvidenceWindows } from '../dist/evidence/ToolEvidenceWindows.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 
-test('closed provider authority reads one fresh state with three namespace traversals and keeps original refusals', async (t) => {
+test('closed provider authority reads one fresh state with two namespace traversals and keeps original refusals', async (t) => {
   const f = await fixture(t);
   const entry = [...f.entries.values()].find(value => value.binding.memberId === 'A')!;
   const team = entry.team;
@@ -71,11 +71,11 @@ test('closed provider authority reads one fresh state with three namespace trave
   try {
     assert.equal(legacy.isCurrent(), true);
     const baseline = { lockPublications, namespaceTraversals, stateReads };
-    assert.deepEqual(baseline, { lockPublications: 1, namespaceTraversals: 6, stateReads: 7 });
+    assert.deepEqual(baseline, { lockPublications: 1, namespaceTraversals: 5, stateReads: 7 });
     lockPublications = currentChecks = stateReads = namespaceTraversals = 0;
     assert.equal(authority.isCurrent(), true);
     const closed = { lockPublications, namespaceTraversals, stateReads };
-    assert.deepEqual(closed, { lockPublications: 1, namespaceTraversals: 3, stateReads: 1 });
+    assert.deepEqual(closed, { lockPublications: 1, namespaceTraversals: 2, stateReads: 1 });
     t.diagnostic(JSON.stringify({ baseline, closed }));
     assert.equal(currentChecks, 0, 'qualified native lineage does not enter the legacy fallback');
     assert.equal(closedChecks, 1);
@@ -85,7 +85,7 @@ test('closed provider authority reads one fresh state with three namespace trave
     assert.equal(authority.isCurrent(), true);
     assert.equal(lockPublications, 2, 'a later check obtains fresh authority');
     assert.equal(stateReads, 2);
-    assert.equal(namespaceTraversals, 6);
+    assert.equal(namespaceTraversals, 4);
 
     const beforeReplacement = lockPublications, beforeCallbacks = closedChecks;
     entry.team = { ...team };
