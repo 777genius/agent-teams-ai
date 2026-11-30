@@ -101,6 +101,10 @@ function fixture(
   let runtimeReadGate: Promise<void> | undefined;
   let mutationGate: Promise<void> | undefined;
   let failActivity = false;
+  let contentMissing = false;
+  let forceResync = false;
+  let controlAvailable = true;
+  let refuseReply = false;
   let commandText = 'printf TEST';
   let contentRevision = 0;
   let authorized = true,
@@ -144,7 +148,7 @@ function fixture(
       tools: [],
       usage: [],
       compaction: null,
-      interactions: facts.map((fact, index) => ({
+      interactions: (contentMissing ? [] : facts).map((fact, index) => ({
         sequence: index + 1,
         eventId: `TEST-event-${index}`,
         inputId: fact.inputId,
@@ -209,7 +213,7 @@ function fixture(
                 status: 'pending-human',
                 nativeReady: true,
                 usable: false,
-                controlAvailable: true,
+                controlAvailable,
                 noAllocation: false,
                 reason: 'human-required',
               },
@@ -229,7 +233,7 @@ function fixture(
             memberId: next.memberId,
             cursor: next.cursor,
             retainedFrom: 1,
-            hasMore: false,
+            hasMore: forceResync,
             events: [
               {
                 eventId: 'TEST-latest-state',
@@ -256,9 +260,10 @@ function fixture(
       parseBackendOperation(request);
       replies.push(structuredClone(request));
       const pending = facts.find((fact) => fact.interactionRef === request.payload.interactionRef)!;
-      pending.phase = 'resolved';
+      if (!refuseReply) pending.phase = 'resolved';
       const reply = runtime();
       await mutationGate;
+      if (refuseReply) return { ok: false, code: 'hold', outcome: 'not-dispatched' };
       if (loseReply) throw new Error('TEST lost response after original effect');
       return { ok: true, value: reply };
     },
@@ -302,6 +307,16 @@ function fixture(
     },
     abort: () => {
       abort = true;
+    },
+    contentMissing: (value: boolean) => {
+      contentMissing = value;
+      forceResync = true;
+    },
+    controlAvailable: (value: boolean) => {
+      controlAvailable = value;
+    },
+    refuseReply: (value: boolean) => {
+      refuseReply = value;
     },
     setCommand: (value: string) => {
       commandText = value;
@@ -621,6 +636,77 @@ describe('captured Host interactions in the original approval UI', () => {
     await rejected;
     expect(f.replies).toHaveLength(1);
     expect(f.state.resolvedApprovals.size).toBe(0);
+  });
+
+  it.each([
+    ['content', 'unknown'],
+    ['content', 'submitted'],
+    ['resource', 'unknown'],
+    ['resource', 'submitted'],
+  ] as const)(
+    'does not mint another request after missing %s during %s original reply',
+    async (missing, outcome) => {
+      const f = fixture();
+      await ready();
+      const request = f.state.pendingApprovals[0]!;
+      const resume = outcome === 'submitted' ? f.deferMutation() : undefined;
+      f.loseReply();
+      const reply = f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+      const rejected = expect(reply).rejects.toThrow('lost response');
+      await ready();
+      expect(f.replies).toHaveLength(1);
+      if (!resume) await rejected;
+      try {
+        // A stale/incomplete observation of the original still-pending identity is
+        // not a native acknowledgement, including when its control view is absent.
+        f.facts[0]!.phase = 'pending';
+        if (missing === 'content') f.contentMissing(true);
+        else f.controlAvailable(false);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.state.pendingApprovals).toHaveLength(0);
+        if (missing === 'content') f.contentMissing(false);
+        else f.controlAvailable(true);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(f.state.pendingApprovals).toHaveLength(0);
+      } finally {
+        resume?.();
+      }
+      await rejected;
+      await expect(
+        f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, false)
+      ).rejects.toThrow();
+      expect(f.replies).toHaveLength(1);
+      expect(f.state.resolvedApprovals.size).toBe(0);
+    }
+  );
+
+  it('restores the same request after an explicit not-dispatched refusal during missing content', async () => {
+    const f = fixture();
+    await ready();
+    const request = f.state.pendingApprovals[0]!;
+    f.refuseReply(true);
+    const resume = f.deferMutation();
+    const reply = f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+    const rejected = expect(reply).rejects.toThrow();
+    await ready();
+    expect(f.replies).toHaveLength(1);
+    try {
+      f.contentMissing(true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.state.pendingApprovals).toHaveLength(0);
+      f.contentMissing(false);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.state.pendingApprovals).toHaveLength(0);
+    } finally {
+      resume();
+    }
+    await rejected;
+    f.refuseReply(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.state.pendingApprovals[0]?.requestId).toBe(request.requestId);
+    await f.api.respondToToolApproval(request.teamName, request.runId, request.requestId, true);
+    expect(f.replies).toHaveLength(2);
+    expect(f.state.pendingApprovals).toHaveLength(0);
   });
 
   it('joins only exact pending content and refuses malformed question options or uncertain state', () => {

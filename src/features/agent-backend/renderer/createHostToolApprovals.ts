@@ -111,6 +111,18 @@ export function createHostToolApprovals(options: {
     if (requestByInteraction.get(key) === entry.request.requestId) requestByInteraction.delete(key);
     hide(entry);
   }
+  // Missing display content is not a native reply acknowledgement. Keep only the
+  // existing uncertain/in-flight identity until its original finite expiry.
+  function retireObservation(entry: Pending): void {
+    if (
+      (entry.outcome === 'submitted' || entry.outcome === 'unknown') &&
+      entry.fact.expiresAt > Date.now()
+    ) {
+      hide(entry);
+    } else {
+      forget(entry);
+    }
+  }
   function current(check: Current, outcome: 'not-dispatched' | 'unknown' = 'not-dispatched'): void {
     if (!check()) throw new HostTeamOperationError('forbidden', outcome);
   }
@@ -237,14 +249,14 @@ export function createHostToolApprovals(options: {
         pending.set(requestId, entry);
         requestByInteraction.set(key, requestId);
       }
-      if (!entry.visible && entry.outcome !== 'unknown') {
+      if (!entry.visible && (entry.outcome === 'pending' || entry.outcome === 'checking')) {
         entry.visible = true;
         emit(entry.request);
       }
     }
     for (const entry of [...pending.values()])
       if (entry.resource.key === resource.key && !present.has(entry.request.requestId))
-        forget(entry);
+        retireObservation(entry);
   }
   async function poll(): Promise<void> {
     if (polling) return;
@@ -263,6 +275,8 @@ export function createHostToolApprovals(options: {
         tools.clear();
       }
       priorScope = check;
+      for (const entry of [...pending.values()])
+        if (entry.fact.expiresAt <= Date.now()) forget(entry);
       const connections = await options.backend.getConnections();
       if (!active()) return;
       if (connections.state !== 'ready') {
@@ -420,7 +434,8 @@ export function createHostToolApprovals(options: {
       }
       for (const [key] of resources)
         if (!retained.has(key)) {
-          for (const entry of [...pending.values()]) if (entry.resource.key === key) forget(entry);
+          for (const entry of [...pending.values()])
+            if (entry.resource.key === key) retireObservation(entry);
           resources.delete(key);
         }
     } catch {
