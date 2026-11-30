@@ -323,7 +323,8 @@ export function useRuntimeProviderManagement(
   }, []);
   const { getProjectContextSnapshot, isProjectContextCurrent } = useRuntimeProviderProjectContext(
     currentProjectPath,
-    options.runtimeId
+    options.runtimeId,
+    settledRuntimeRevision
   );
   const openModelPickerState = useCallback(
     (providerId: string, mode: RuntimeProviderModelPickerMode): void => {

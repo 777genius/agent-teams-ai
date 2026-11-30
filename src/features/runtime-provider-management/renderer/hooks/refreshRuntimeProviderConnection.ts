@@ -87,24 +87,26 @@ async function refreshSharedDirectory(input: ConnectionRefreshInput): Promise<bo
 export async function refreshRuntimeProviderConnection(
   input: ConnectionRefreshInput
 ): Promise<'refreshed' | 'warning' | 'stale'> {
+  const isCurrent = (): boolean => input.isContextCurrent() && input.isRuntimeRevisionCurrent();
+  if (!isCurrent()) return 'stale';
   // Preserve the existing full cache if the post-write refresh succeeds.
   // Stale in-flight pre-write reads may no longer publish into this scope.
   invalidateRuntimeProviderDirectoryScopeReads(input.projectPath);
   const sharedDirectoryRefresh = refreshSharedDirectory(input);
   try {
     const externalRefreshResult = await input.refreshExternal();
-    if (!input.isContextCurrent()) return 'stale';
+    if (!isCurrent()) return 'stale';
     // A failed summary invalidates the scope again. Let it settle before
     // either replacement read starts, while keeping view and directory parallel.
     const sharedDirectoryRefreshed = await sharedDirectoryRefresh;
-    if (!input.isContextCurrent()) return 'stale';
+    if (!isCurrent()) return 'stale';
     // Observe both results before downgrading cache authority. Otherwise a
     // fast view failure can invalidate an in-flight, successful directory read.
     const [viewResult, directoryResult] = await Promise.allSettled([
       Promise.resolve().then(() => input.refreshView()),
       Promise.resolve().then(() => input.refreshDirectory()),
     ]);
-    if (!input.isContextCurrent() || !input.isRuntimeRevisionCurrent()) return 'stale';
+    if (!isCurrent()) return 'stale';
     if (directoryResult.status === 'rejected') {
       markRuntimeProviderDirectoryScopeUnverified(input.projectPath);
     }
@@ -119,7 +121,7 @@ export async function refreshRuntimeProviderConnection(
       : 'refreshed';
   } catch {
     await sharedDirectoryRefresh;
-    if (!input.isContextCurrent()) return 'stale';
+    if (!isCurrent()) return 'stale';
     markRuntimeProviderDirectoryScopeUnverified(input.projectPath);
     return 'warning';
   }

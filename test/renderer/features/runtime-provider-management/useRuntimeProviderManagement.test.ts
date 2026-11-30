@@ -1628,6 +1628,60 @@ describe('useRuntimeProviderManagement', () => {
     await act(async () => root.unmount());
   });
 
+  it('ignores a credential response from a replaced runtime even after returning to its revision', async () => {
+    const provider = createOpenAiLocalProvider();
+    let resolveForget!: (response: RuntimeProviderManagementProviderResponse) => void;
+    const forgetCredential = vi.fn(
+      () => new Promise<RuntimeProviderManagementProviderResponse>((resolve) => {
+        resolveForget = resolve;
+      })
+    );
+    const loadView = vi.fn(async () => ({
+      schemaVersion: 1 as const,
+      runtimeId: 'opencode' as const,
+      view: createRuntimeView([provider]),
+    }));
+    const loadProviderDirectory = vi.fn(async () => createEmptyDirectoryResponse());
+    const onProviderChanged = vi.fn();
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: {
+        runtimeProviderManagement: { loadView, loadProviderDirectory, forgetCredential },
+      } as unknown as ElectronAPI,
+    });
+    const root = createRoot(host);
+    const render = async (runtimeRevision: string) => {
+      await act(async () => {
+        root.render(React.createElement(ConfigurableHarness, {
+          enabled: true, runtimeRevision,
+          projectPath: '/tmp/TEST-runtime-credential-race',
+          onProviderChanged,
+        }));
+      });
+    };
+    await render('runtime-a');
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = actions!.forgetProvider('openai');
+      await vi.waitFor(() => expect(forgetCredential).toHaveBeenCalledOnce());
+    });
+    await render('runtime-b');
+    await render('runtime-a');
+    expect(state?.view?.providers[0]?.state).toBe('connected');
+    await act(async () => {
+      resolveForget({
+        schemaVersion: 1, runtimeId: 'opencode',
+        provider: { ...provider, state: 'not-connected' },
+      });
+      await pending;
+    });
+    expect(state?.view?.providers[0]?.state).toBe('connected');
+    expect(state?.successMessage).toBeNull();
+    expect(state?.warningMessage).toBeNull();
+    expect(onProviderChanged).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
+
   it('masks cached rows and ignores pending responses when the OpenCode binary changes', async () => {
     observeRuntimeProviderDirectoryRevision('runtime-v1');
     const previousEntry = {

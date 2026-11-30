@@ -5,17 +5,23 @@ import type { RuntimeProviderManagementRuntimeId } from '../../contracts';
 interface ProjectContextSnapshot {
   path: string | null;
   runtimeId: RuntimeProviderManagementRuntimeId;
+  runtimeRevision: string | null;
   generation: number;
 }
 
-/** Async operations retain their original project/runtime and cannot outlive this hook. */
+/** Async operations retain their original project/runtime revision and cannot outlive this hook. */
 export function useRuntimeProviderProjectContext(
   path: string | null,
-  runtimeId: RuntimeProviderManagementRuntimeId
+  runtimeId: RuntimeProviderManagementRuntimeId,
+  runtimeRevision: string | null = null
 ) {
-  const current = useRef<ProjectContextSnapshot>({ path, runtimeId, generation: 0 });
-  if (current.current.path !== path || current.current.runtimeId !== runtimeId) {
-    current.current = { path, runtimeId, generation: current.current.generation + 1 };
+  const current = useRef<ProjectContextSnapshot>({ path, runtimeId, runtimeRevision, generation: 0 });
+  if (
+    current.current.path !== path ||
+    current.current.runtimeId !== runtimeId ||
+    current.current.runtimeRevision !== runtimeRevision
+  ) {
+    current.current = { path, runtimeId, runtimeRevision, generation: current.current.generation + 1 };
   }
   useEffect(
     () => () => {
@@ -28,6 +34,7 @@ export function useRuntimeProviderProjectContext(
     (snapshot: ProjectContextSnapshot): boolean =>
       current.current.path === snapshot.path &&
       current.current.runtimeId === snapshot.runtimeId &&
+      current.current.runtimeRevision === snapshot.runtimeRevision &&
       current.current.generation === snapshot.generation,
     []
   );
