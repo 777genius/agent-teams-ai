@@ -1,6 +1,6 @@
 # PR Monitor — полный перенос Inflight в Agent Teams Desktop
 
-Дата: 2026-11-30. Статус: план для owner review, не реализация. Ревизия 42 (40 целевых проходов + дополнительная сквозная проверка исходников и demo). §12–15 уточняют обязательные контракты, контрпримеры и gates; при расхождении со старой предварительной оценкой или формулировкой действует более позднее явное уточнение.
+Дата: 2026-11-30. Статус: план для owner review, не реализация. Ревизия 43 (40 целевых проходов, дополнительная сквозная проверка исходников и demo, детальный implementation runbook). §12–16 уточняют обязательные контракты, контрпримеры и gates; при расхождении со старой предварительной оценкой или формулировкой действует более позднее явное уточнение. §16 — исполняемый порядок работ с 108 конкретными шагами и полным acceptance crosswalk. Это план, не отчёт о реализованном коде.
 Цель: использовать оригинальные исходники Inflight, сохранить их внешний вид, взаимодействия и все возможности, встроить полноценную доску PR в страницу конкретного проекта Agent Teams. Не создавать ещё один аналог Inflight.
 
 ## 0. Решения владельца и исходные факты
@@ -679,3 +679,360 @@ Clarify no premature green:
 5. Material unresolved gates: original third-party package/asset availability and license terms; actual immutable repo binding for added API endpoints; authoritative workflow definition provenance; real accessible original agent/client sources and production/registry configurations; remote event latency vs existing polling. No code/build/live tests in this revision. Resolve experimentally in P0/P1/P3 while other work proceeds. No additional infrastructure by default; any unavoidable product compromise requires explicit decision before claiming full parity.
 
 Conclusion rev 42: the architecture and sequence remain valid. The source coverage, demo omissions, shared projection ownership, exact upstream behavior, and verification distinctions are now explicit. Estimated LOC remains 3750–7750 changed production LOC as a hypothesis; no change in product scope, but revise after actual source capability/build spikes. Confidence in plan coverage high, not 100% confidence in unimplemented integration.
+
+## 16. Implementation runbook rev 43 — 108 конкретных шагов от baseline до полного результата
+
+Этот раздел отвечает на вопрос «что именно делать, в каком порядке, где и как проверить». Он не расширяет F01–F25, не заменяет A21–A40 и не вводит ещё один набор архитектурных слоёв. Все шаги запланированы, а не выполнены. Каждый шаг имеет конкретный результат и минимальный способ его проверки. Все 108 шагов распределены по девяти фазам, 12 шагов на фазу. Нумерация — рабочие batch checkpoints, а не требование 108 отдельных коммитов/PR. Объединять связанные изменения в один meaningful reviewed commit; не разбивать проект на десятки PR.
+
+### 16.0. Что должно получиться глазами пользователя
+
+Основной маршрут: пользователь находится на странице выбранной команды с конкретным проектом -> видит кнопку Pull Requests -> нажимает -> открывается самостоятельная полноразмерная вкладка PRs этого проекта -> подключает уже авторизованный gh либо существующий Device Flow, если требуется -> видит оригинальный Inflight Board со всеми доступными PR выбранного репозитория -> раскрывает любые группы, открывает PR, его run graph, переходит по GitHub ссылкам и к своим авторизованным сессиям -> видит реальное обновление CI, queue, agents, deploy и статистики -> закрывает вкладку или возвращается к команде штатной навигацией.
+
+Пользователь не должен видеть новый отдельный продукт, логин на сторонний сервер, вторую систему проектов, отдельный GitHub App, создание webhook или обязательную установку сервера. Публичный standalone Inflight не запускается внутри iframe; переносим оригинальный код в наш feature boundary. Review Router вообще не меняется, включая его package pins, UI и связанные PR. Сохраняем имеющийся read-only GitHub monitor и его доказанные свойства.
+
+### 16.1. Карта конкретных владельцев и файлов
+
+Текущие пути проверены в зафиксированных исходниках. Предлагаемые имена новых файлов ниже — ориентиры для реализации: не создавать их механически, если существующий owner уже реализует ту же ответственность. Фактические public exports и module contract revision сверять в P0/P3. Не менять чужую архитектуру под предложенные имена.
+
+| Responsibility | Existing owner / source path | Planned narrow change |
+| --- | --- | --- |
+| Core canonical PR types | producer packages/core/src/features/pull-request-lifecycle/application/models/snapshot.ts | Add repository board evidence, stable identities and coverage as additive types; keep list/get types |
+| Current lifecycle projection | producer packages/core/src/features/pull-request-lifecycle/application/use-cases/project-snapshot.ts | Reuse status semantics; shared board projection uses facts, never bypasses current-head checks |
+| Pure upstream engine | upstream src/model.ts, src/lib/{derive,flow,backtest,explain,stage,time,time-split,tools,images,key,text,freshness}, collector/accuracy.ts | Single pure engine in Core, mechanical source relocation with manifest; curated public boundary |
+| GitHub reader | producer packages/github/src/features/github-pull-requests/adapters/reader.ts | Repository-wide board read alongside existing reader |
+| Rate/cache/request | producer packages/github/src/features/github-pull-requests/adapters/{request-client,request-path,transport,pagination,workflow-details,validation,mapping,errors}.ts | Reuse request primitives, attempt mapping and cooldown; narrowly extend approved operation grammar |
+| Modular assembly | producer packages/github/src/features/github-pull-requests/composition/github-pull-requests.contracts.ts and existing declaration/module/group | Add versioned board read capability without breaking revision-1 reader/host contracts; test real Get Modular assembly |
+| Shared visual component | producer packages/react/src/features/timeline and public src/index.ts | Add Inflight Board subpath; preserve old exports, original CSS and components |
+| Project authorization | Desktop src/features/pr-monitor/core/application/projectMonitor.ts | Extend existing grant/lease read boundary; no new credential store or duplicated grant state |
+| Registered project mapping | Desktop src/features/pr-monitor/main/adapters/output/projectRepositories.ts | Verify actual project scope and remote binding; no renderer path acceptance |
+| Native feature entry | Desktop src/features/pr-monitor/main/composition/createPrMonitorFeature.ts | Explicit exhaustive describe/list/get/board dispatch, bounded operation lifecycle; never fall through new operation to get |
+| Existing native account/readers | Desktop src/features/pr-monitor/main/composition/{githubAccounts,githubReaders}.ts and main/infrastructure/{ghTransport,ghAccount,ghProcess,githubOAuth,githubCredentialStore}.ts | Use existing credentials/CLI/Device Flow/Get Modular; only typed additional read capability |
+| Public host contract | Desktop src/features/pr-monitor/contracts/index.ts | Extend request/response and validators, board-specific DTO/correlation; no raw arbitrary data/source URL |
+| IPC/preload/local HTTP | Desktop src/features/pr-monitor/main/adapters/input/{ipc,http}.ts and preload/index.ts | Validate sender/context and operation; explicit separate native sensitive projection vs existing local HTTP allowlist |
+| Project button | Desktop src/features/pr-monitor/renderer/PrMonitorAction.tsx | Explicit project/context from team page, reuse visible button/tooltip and tab store |
+| Team owner / navigation | Desktop src/renderer/components/team/{TeamDetailView,ProjectScopedTeamDetailView,TeamSessionsSection}.tsx; src/renderer/components/layout/{TabBarActions,PaneContent}.tsx; src/renderer/utils/projectLookup.ts | Minimal composition, use existing scoped resolution, remove duplicate global entry when replacement ready |
+| Renderer board shell | Desktop src/features/pr-monitor/renderer/{PrMonitorTab.tsx,ui/PullRequestsPage.tsx,hooks/useProjectPullRequests.ts,hooks/authorityEpoch.ts} | Replace old permanent layout with original Board, preserve connect/login and epoch semantics; single refresh owner |
+| Existing native source owners | Desktop src/main/services/parsing/GitIdentityResolver.ts, src/main/services/editor/GitStatusService.ts, src/main/services/discovery/SessionMetadataIndex.ts, src/features/token-usage/ | Audit actual capabilities; reuse existing narrow APIs, no duplicate parser/service unless demonstrably missing |
+| Tests and distribution | Desktop test/features/pr-monitor, scripts/e2e/pr-monitor, vendor/pr-monitor/manifest.json, producer tools/check-packed.ts and tools/run-tests.ts | Extend existing fixture/native runner, package assets, provenance and regression scope |
+
+Known source-specific constraints: current createPrMonitorFeature.read uses describe, then list vs get ternary, 45-second operation timeout. Current GitHub Get Modular contracts have ids pr-monitor/github/host and pr-monitor/github/reader, revision 1. Current local HTTP route calls the same feature.read after local access check; adding board to common union without explicit HTTP gate could expose local session data. New capability must not silently broaden existing HTTP or revision-1 consumer behavior. Current producer package build is native TS compile only, so CSS/assets require deliberate build/pack integration. Keep all existing invariants.
+
+### 16.2. P0 — baseline, exact inventory and experiment design (12 steps)
+
+P0 is discovery and preparation, not weeks of writing more generic plans. Work may proceed in independent lanes; the unresolved live data/permission items do not prevent source import and fixture work. Output: one evidence/inventory ledger, pinned source revisions, existing tests and baseline. Do not claim anything ran until it actually did.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S001 | Fetch current main and relevant branches in both repos plus upstream; record full commit/tree IDs, working tree status and open PR scope. Do not touch unrelated dirty checkout. | Source pins and clean worktrees recorded; #1326 remains Desktop plan/integration Draft PR; producer draft linked once created. |
+| S002 | Re-read AGENTS.md, foundation/feature boundary and current branch protection/CI requirements. Identify mandatory reviewers, normal merge path, native TS7 versions and package policy. | Exact policy/commands, no guessed gate; no bypass, no independent new App/server. |
+| S003 | Inventory upstream tree at pinned SHA, each src/collector file, CSS, asset, package and standalone script. Mark disposition per §15.2. Follow actual imports recursively; detect missing resources. | Complete manifest seed with paths/blob SHA/ownership/disposition; no unclassified file or import. |
+| S004 | Record owner's reported author permission and actual available terms; inspect upstream license evidence, Allo OFL, HeroUI, gaia-icons, Simple Icons, Dither Kit and brand resources. | Rights/provenance checklist by component and asset, no invented license or unapproved redistribution. Unclear terms recorded for resolution without blocking independent read-only analysis. |
+| S005 | Isolate upstream build environment with its frozen lockfile, React and tooling versions. Build original demo without production credentials, network source collector or installing webhook. | Reproducible original app build command and dependency receipt; exact fixture blob and screenshot baseline or precise build failure. |
+| S006 | Capture original screenshots and interactions at fixed 30h window/clock/font/DPR/viewport. Inventory TopBar, every row/state, hover, details, RunSheet, keyboard, zoom, history, agent/deploy and refresh. | Baseline gallery and interaction IDs mapped to F01–F25; distinguish screenshots absent in original demo. |
+| S007 | Create supplemental fixture design for §15.1 gaps: closed/cancelled/local/bb/waiting/empty/partial/duplicate identity/rollback. Keep original JSON unchanged. | Fixture coverage table; actual source examples sanitized; all missing model states intentionally represented. |
+| S008 | Inspect producer existing reader/cache/path/contracts and host lease/transport; make endpoint capability ledger (§12.2) with permission, identity witness, pagination and failure type. | Fixed operation list and safe proof design per endpoint, no unbounded/raw GraphQL or route passthrough. Identify unsupported live permissions separately. |
+| S009 | Audit real Agent Teams git/worktree/session/runtime/usage owners including provider capabilities, repo mapping, branch history and deep link. Inspect available source APIs, not only filenames. | Field-by-field ownership ledger and verified gaps; no new parser if owner exists; external source opt-in path described. |
+| S010 | Select test evidence for deployment/registry/queue: authorized test repo if available, recorded sanitized API fixtures and disposable source endpoints. Define production target evidence vs absent config. | Per-capability positive fixture and safe live validation plan, no production writes/keys; explicit unavailable live fields. |
+| S011 | Execute existing producer checks and affected Desktop typecheck/test/native E2E baseline where environment permits; record exact commands, failing baseline and existing package archive hashes. | Baseline receipts at actual commits; failed/unavailable evidence accurately marked, not converted to PASS. |
+| S012 | Resolve phase boundaries, producer/host owner map and smallest build spike; commit ledger and update LOC only from observed gaps. Freeze F/T crosswalk and list remaining external decisions. | P0 exit: sources, baseline, test plan and ownership verified or explicitly noted; UI work can proceed despite unresolved optional live provider access. |
+
+### 16.3. P1 — original source migration and visual qualification (12 steps)
+
+Dependencies: S001–S007 and relevant rights evidence. Build experiment is allowed to reveal missing packages/asset constraints; no broad host dependency update. P1 delivers the original UI as reusable package and clean packed-consumer preview. It is not yet the fully functional Desktop integration.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S013 | Create one producer Draft PR from current main; add import manifest and separate pristine import commit for selected original frontend/pure sources; preserve original relative structure where possible. | Exact imported blob/hash record; no arbitrary reformats or reimplementation; current public exports remain. |
+| S014 | Place pure model/derive/flow/backtest and actual helper dependency closure in Core boundary per §15.3, import via curated export, move pure accuracy logic only once. | Native compile and import-graph witness: no React/Electron in Core; one source of projections and forecast. |
+| S015 | Import original Timeline/Track/RowLabel/TopBar/DetailPanel/RunSheet/other components plus all related CSS, icons and Dither Kit. Exclude standalone server/entry points with manifest reason, retain every user-visible behavior. | Imported UI file coverage against inventory and actual dependency closure, no missing component or silent substitution. |
+| S016 | Extract Board from App.tsx; replace standalone useLive, top-level DEMO/localStorage and global assumptions with props/controlled context, injected clock, onRefresh, safe host actions. | Isolated Board can render exact fixture without server or browser globals on import; original App behavior present. |
+| S017 | Bundle original HeroUI/Tailwind dependencies and scoped CSS via smallest compatible existing build pipeline. Transform root/global selectors, isolate preflight/portals and root measurements. | Actual emitted scoped CSS, no host reset, original computed values and font; failing portal/dependency spike handled explicitly before redesign. |
+| S018 | Adapt asset paths for Allo, brand images, raw single icon SVG and Dither canvas; retain notices; resolve Vite-only imports in producer build, no runtime network assets. | Offline asset load, correct computed font and image sizes; no entire icon registry or duplicate React. |
+| S019 | Implement minimal boundary patches for focus, external/session links, stable span identity, scoped prefs, root sizing and unknown availability; keep visual components otherwise unchanged. | Patch IDs mapped to reasons and tests, same demo layout and interaction; no unexplained changes to styling. |
+| S020 | Add additive public Board/CSS exports and package asset manifest, update producer build/pack/check coverage. Preserve existing root API and Get Modular reader. | Clean installed tarballs include JS/types/CSS/resources; original root imports work SSR; no dependency version regressions for old consumers. |
+| S021 | Add deterministic upstream import command, verify pinned manifest paths/hashes/patch application, temp staging and no mutation on error. No network during normal build. | Same pin twice produces no diff; tampered hash, new dependency, patch conflict, invalid path and unavailable source fail safely. |
+| S022 | Run exact original demo through isolated packed consumer. Freeze clock/viewport/DPR/fonts and capture all comparable states; compare pixels and geometry, investigate each material difference. | Paired screenshot gallery with real baseline, no hidden masks for missing features; intentional corrected semantics labelled. |
+| S023 | Run supplemental visual interaction fixtures: collapsed groups, zero job graph, local worktree, waiting/other-branch agents, cancellation/replacement, unknown fields, narrow panes, tooltip/portal and dither resize/disposal. | Positive tests for previously absent states and UI edge cases, no NaN, no leaked timers or focus. |
+| S024 | Run producer native TS7/architecture/static/tests/pack, review source and patch ledger; correct defects before handoff. Share packed preview and artifact links. | P1 exit: reproducible source import and packed preview, old APIs intact. Actual Desktop packaged parity deferred to S100–S104, not claimed here. |
+
+### 16.4. P2 — project-specific Agent Teams UX and host shell (12 steps)
+
+Can start navigation owner work after P0 in parallel with P1. Integration fixture waits for a usable Board entrypoint. No new router, no team/task page redesign, no temporary second production PR board.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S025 | Trace shared/physical/logical team route in ProjectScopedTeamDetailView and exact header composition in TeamDetailView. Resolve displayed project via existing projectLookup/registered context. | Correct project ID/path origin for each branch; no global selectedProjectId fallback. |
+| S026 | Adapt PrMonitorAction to accept explicit context/project; place visible Pull Requests action in team header, reuse Button, GitPullRequest icon, translations and responsive layout. | Button works on authorized known project even before team runs; pending/unsupported project has clear state. |
+| S027 | Keep eligibility describe scoped, cancel stale results, revalidate context at click and avoid provider reads before consent. | Delayed response from project A cannot enable action in B; click never accepts arbitrary renderer path/repository. |
+| S028 | Reuse pr-monitor tab type and existing pane/tab store. Key by scoped context and canonical registered project, restore/focus existing tab in correct pane. | Same project via two teams opens one board; different worktree projects remain independently scoped, no duplicates. |
+| S029 | Ensure old tab restored after project/context switch stays fixed, not retargeted. Apply minimal compatible tab migration only if existing persisted identity insufficient. | Restored stale/unavailable tab masked until revalidated; close/back returns normal team navigation. |
+| S030 | Pass isActive/isPaneFocused and visibility from PaneContent to PrMonitorTab. Scope shortcuts, scroll, progress and polling by actual pane/window visibility. | Two visible panes independent; only focused board handles hotkeys; hidden/minimized tab does not poll. |
+| S031 | Replace PullRequestsPage two-column main view with full-height/full-width original Board region. Keep existing GitHub connect/login/cancel/sign-out/install notice shell; loading/error/empty states explicit. | Original board fills content region, no permanent duplicate list; auth flow unchanged. |
+| S032 | Wire dev-only fixture to actual Desktop tab for visual preview; prevent fixture availability/default from production build and do not mislabel preview as live data. | Clicking real team header in Electron opens original board with clear test data; owner can inspect actual host layout. |
+| S033 | Connect host external links and session navigation callbacks; preserve upstream row-click propagation, RunSheet close order, link validation and no window.open _self takeover. | PR/job/run/deploy links and allowed session actions behave correctly, malicious URL rejected, no renderer navigation. |
+| S034 | Restore zoom/relative scroll/group/order preferences per project view, bound values and cancel debounce on scope change. Test host theme light/dark with original dark board and all portal overlays. | Prefs isolated, no CSS leakage, no keyboard theft or hidden listeners, original visual preserved. |
+| S035 | Remove duplicate global TabBarActions PR button only after scoped action verified; preserve existing saved tab and project access paths. | No duplicate ambiguous entry, minimal diff in team/layout files, old navigation unaffected. |
+| S036 | Run actual host navigation + preview interaction tests in single/split panes; capture screenshots from real header click and compare board region. | P2 visual checkpoint for owner. No claim of actual repository board data until P3–P7; PR remains draft. |
+
+### 16.5. P3 — truthful repository-wide GitHub data and authorization (12 steps)
+
+This is largest data boundary. Do not extend generic GET route to accept arbitrary URLs; do not call old get() for every row on every refresh. Keep v1 reader intact for Review Router and existing detail semantics. Use actual provider limits and evidence, not the hardcoded Gaia collector.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S037 | Define additive board evidence contract with stable repo/PR/head/run/attempt/job/source identities, coverage reason, source observedAt and bounded continuation; retain old DTO. | Type/serialization tests, exact units/nullability, no credentials or raw payloads, old consumer compiles. |
+| S038 | Design new board Get Modular capability using actual declaration/module/group pattern; keep revision-1 host/reader contracts stable, version additive capability when needed. | Real assembly positive and missing-binding rejection, existing list/get composition regression. |
+| S039 | Resolve immutable GitHub repository identity under existing granted account; verify safe per-endpoint route/response proof including name-reuse/rename case. Extend existing lease, not create parallel account owner. | Identity-binding tests, fail closed where endpoint proof impossible, no cache handoff across replacement repo. |
+| S040 | Implement typed bounded endpoint builders and fixed GraphQL read operations for needed metadata, queue/thread events and workflow graph sources. Validate variables and pagination, no arbitrary POST/query from renderer. | Positive fixture + malformed path/escape/mutation/cursor/partial error tests; permissions documented. |
+| S041 | Preserve gh CLI and Device Flow credential reacquisition, same-credential /user witness and existing read validation, cancellation and scope. Introduce board operations only through trusted main adapters. | CLI/device fixture A→B→A, lost repo authority and aborted operation tests; no tokens in logs/UI. |
+| S042 | Implement inventory of all authorized open PR (regardless age) plus recent closed/merged/updated PR within board history, stable cursor/dedup. Explicit incomplete coverage for capped source. | Old open, closed, draft, release branch, pagination repeats, forked branch and empty cases correct. |
+| S043 | Load repository Actions runs across actual relevant workflows/events/time windows. Preserve independent providers, exact head/run/attempt identities, current and historical attempts, bounded interval pagination. | Parallel workflows, >provider cap witness, branch name collisions, changed head and incomplete list tests. |
+| S044 | Reuse attempt-specific jobs read, complete-page proof, terminal cache with TTL/revalidation, ETag, checks/status/review collectors and correct timestamp semantics. | Rerun, skipped/cancelled/unknown, stale corrected terminal data, missing start/end, legacy status tests. |
+| S045 | Read PR metadata and thread/queue timeline pagination; include actual diff stats, mergedAt/merge commit, stack candidate relationship, queue position/ejection reason and coverage. | GraphQL positive/null/partial/error cases; no missing data mapped to zero/no threads, no inferred merge authority. |
+| S046 | Implement bounded scheduler/cache/continuation: mandatory authority checks first, current active rows, selected run detail, history/slow sources; track logical, physical and GraphQL cost. | Measured 10/50/100/300+ row fixture, reserve final proof, max concurrency/cooldown, no N×M polling. |
+| S047 | Map canonical evidence into original Inflight model through one pure adapter, explicit availability/status precedence, full stable marker/span identity. Keep original list/detail independent CI/review/merge facts available. | Field ledger coverage; one source of truth, original comparable fixture expected results, all semantic counterexamples §12.8/15.4. |
+| S048 | Execute producer tests, Get Modular composition, old root contract and board packed-consumer path; integrate first real raw API fixture through canonical reader (not final UI mock). | P3 exit: bounded authenticated repository board reads proven at fixture boundary, exact live capabilities separately labelled; no unsafe unverified access. |
+
+### 16.6. P4 — original CI graph, ETA and statistics engine (12 steps)
+
+Depends on stable P3 evidence/identity schema; original algorithm import at P1 can be tested earlier. Preserve original math on exact source fixture, correct only generalized assumptions. Do not duplicate algorithms in renderer and main.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S049 | Associate actual workflow definition path/ref/SHA with each run/event, including PR merge ref, pull_request_target, reusable and merge_group. Verify provenance or mark graph unknown. | Same path different revision test; no current YAML presented as historical definition without proof. |
+| S050 | Implement bounded allowlisted YAML read and safe parser with actual declared jobs/needs, duplicate keys, cycle/size/depth handling. No evaluation or external arbitrary fetch. | Valid diamond, malformed/cyclic/unknown definition fixtures; no fake edges, empty graph safe. |
+| S051 | Map actual jobs to declared nodes with unique stable matching, matrix/reusable grouping, conditional/skipped semantics, distinct independent workflow graph. | Duplicate labels, matrix names, reused workflows, skipped and rerun subset tests; unknown group explicit. |
+| S052 | Connect original RunSheet and flow renderer to per-run graph, exact span/run selection, lineage hover, critical path, failed ancestor, holding-up node and direct job link. | Original demo visual/behavior matches, multiple runs at identical timestamps open correct graph. |
+| S053 | Construct PR lifecycle stages with actual start/end, queue and execution distinction, ready intervals and cancelled/replaced history; no double-counting overlap or fake push timestamp. | Timeline pixel geometry and timestamp semantics; independent CI failure preserved; markers stable. |
+| S054 | Generalize original stage medians/p90 to seven-day comparable successful executions per workflow/definition/event/attempt class; exclude incomplete/failure/unknown durations. | Known sample numeric fixtures, absent/low-sample coverage, actual age and no magic 0. |
+| S055 | Reuse original remaining-time, forecast/dashed segment/dither and queue ordering logic; guard unknown future stages, capacity and extrapolation. | Actual supported data renders original estimate, insufficient history suppresses unsupported ETA, no false live promise. |
+| S056 | Reuse original backtest 25/50/75% cuts with stable sample identities, exclude evaluated run entirely and future data at forecast time; compute comparable calibration/error band. | Deterministic replay, identical-duration runs not confused, no lookahead, explicit sample count. |
+| S057 | Implement observed accuracy ledger keyed repo/PR/run/attempt/target and exact displayed generation/clock, record at original interval, resolve only actual outcome and void invalidated forecast. | Restart/dedup/expired/rollback/head change tests, same engine math as UI, no transcript storage. |
+| S058 | Compute 24h PR-time buckets and section/TopBar summary from source facts, overlap union within stage and proper precedence; distinguish Landed merged-only vs verified deployed/live. | Parallel interval, old open, red waiting and 24h clipping tests; original demo stats plus explicit corrected cases. |
+| S059 | Connect source freshness/clock guards to forecasts and durations. Freeze stale data, distinct generatedAt/observedAt/wall clock and DST handling. | Time jump, old snapshot, provider future timestamp, unavailable history, no negative/NaN durations. |
+| S060 | Qualify pure engine plus actual board RunSheet/top-bar/forecast interactions on original and generalized fixtures; compare math outputs and accuracy evidence using same generation. | P4 exit: original graph, forecast and statistics capabilities all exercise positive path; no duplicate calculation owner. |
+
+### 16.7. P5 — AI agents, external clients and Git worktrees (12 steps)
+
+May run in parallel with P6 after P3 contracts. The original supports Conductor, Claude Code (including bb classification) and OpenCode. Existing Agent Teams providers should be represented via their actual data owners, with unavailable fields honest. Full original client capability is in scope; privacy-safe opt-in adapters when genuinely necessary. Do not build an all-filesystem collector.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S061 | Complete per-provider field/permission ledger from actual existing runtime, session metadata, process lifecycle and token usage owners. Separate authoritative live state from cached metadata. | Provider-by-field source table incl original clients, unavailable fields and adapter work; no guessed cost/state. |
+| S062 | Define narrow project-scoped local evidence port and actual scope/session identity mapping using existing registered repository/worktree owner. | Local adapter accepts only verified project context; test same branch different repo and distinct worktree IDs. |
+| S063 | Reuse registered worktree identity and branch/tracking refs, get dirty/unpushed/behind facts, track untracked completeness and detached/no-upstream cases. | Real disposable Git repo fixtures on supported platforms, no arbitrary path or cwd, no worktree/index/HEAD mutation. |
+| S064 | Implement safe conflict preview via existing owner if supported; verify side effects, timeout and cancellation, compute only when needed. | Conflict/non-conflict/unknown, no unsafe merge/checkout/fetch; before/after Git state witness. |
+| S065 | Map scoped structured runtime events to agent activity bursts, branch-at-event-time history and verified command intervals; active commands while transcript idle correctly represented. | Branch switch, concurrent agents, long command and cross-project isolation fixtures; no global process scan. |
+| S066 | Integrate existing authorized Claude Code and OpenCode session sources, preserve original metadata, recent/last message fallback and bb classification from verified source where applicable. | Positive source fixtures, read-only bounded access and no mixing provider/session IDs. |
+| S067 | Implement minimal original Conductor external opt-in adapter if existing owner absent; read authorized DB safely, handle concurrent writes/schema/version/unavailable platform. | Positive sanitized schema fixture and explicit permission handling; no copying private DB or silent placeholder parity. |
+| S068 | Map supported additional Agent Teams providers through existing session/runtime registry, tool icons/labels and usage owners; no new provider SDK or reverse engineering outside original scope. | Positive existing provider examples and explicit unavailable state for unsupported fields; no invented data. |
+| S069 | Link session evidence to PR with verified repo/worktree/branch/time or exact PR relation, stable provider/session key and deterministic lead selection; preserve multiple linked agents. | Same name/session collision, branch moved, fork, multiple PR/agent history, no wrong association. |
+| S070 | Project last messages, commands and metrics with existing session authorization, bounded safe text/redaction, local-only sensitive fields, allowed session deep link. | No unauthorized cross-team transcript, secrets or raw URLs in HTTP/cache/logs; correct recent chat UI formatting/scroll. |
+| S071 | Wire original agent cards, pulse/activity rail, tooltips, worktree/local gate/commit/push facts, tokens/cost/context and working-on-other-branch semantics. | Full positive/unknown UI cases including waiting, bb, other branch, long command, worktree conflict; original icons/visual. |
+| S072 | Run actual local Git integration and native runtime/agent E2E where available, plus recorded source fixtures for each original client adapter; record privacy and source access limits. | P5 exit: every original agent/local capability implemented/exercised or specifically marked unresolved, no hiding missing adapter behind unavailable label. |
+
+### 16.8. P6 — merge queue, deployment, registry and production evidence (12 steps)
+
+Depends on P3 identity and source model; parallel with P5. Original Gaia-specific hardcodes are implementation assumptions to replace, not user-visible features to preserve. Full production functionality requires a configured/observable target; no writes to actual production.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S073 | Audit real provider deployment/queue event evidence and existing project settings owner. Choose minimal configuration for actual production environment/workflow/registry/health mapping. | Small validated project-scoped contract, default no arbitrary endpoint, no generic rules engine. |
+| S074 | Read actual queue entry/events and group evidence; reconstruct enqueued/ejected/wait/position/behind relationship only from provider facts. | Queue missing/permission partial, ejection reasons, active group and no invented position; original timeline chips. |
+| S075 | Resolve stacked PR relationships by verified head/base repo/branch identity, cycle/ambiguity guard, preserve bottom-first connectors. | Same branch forks, cycle, multiple possible parents, merged parent and grouped sorting correct. |
+| S076 | Correlate merge commit to base/default branch build and replacement build with exact provider association or proven ancestry, bounded cached comparison. | Squash/rebase/merge, unrelated later successful push, cancelled/replaced run and group shipper witnesses. |
+| S077 | Read deploy/environment status evidence using validated capability; associate actual run/job/environment and deployment identity, handle delayed/out-of-order/rollback. | Merged-only vs building vs deploying vs reported deployment vs currently live distinct. |
+| S078 | Generalize original image kind and repository metadata to configured project registry/image identifiers. Retain original UI cards/icons where applicable, no Gaia URLs or image names as defaults. | Configured project images render; unsupported/unconfigured explicitly indicated; no cross-project registry metadata. |
+| S079 | Implement GHCR read-only manifest/tag/digest/size/architecture/time mapping with bounded pagination/cache and validated token challenge; never download layers. | Multiarch, moved tag, invalid challenge, huge response, missing metadata and anonymous public access fixtures. |
+| S080 | Implement configured health-source read in trusted main with allowed origin/host/port, DNS/IP actual-connection checks, timeout/body limit, redirect denied, no ambient auth. | SSRF/private IP/DNS change/IPv6/redirect tests; no secret forwarding, no arbitrary renderer endpoint. |
+| S081 | Resolve current live/replaced/not live/unknown evidence using actual deployment/health source and weaker labelled tag fallback. Handle rollback, environment switch and health failure truthfully. | Failed health is not not-live, latest tag not guaranteed production; no false Landed/live counts. |
+| S082 | Wire original Shipping/Shipped, deployment globe and tooltip, shared shipped-with links, image lists, build/deploy timeline and registry/health details. | Positive visual and interaction fixtures for queue/ship/deploy/registry, original detail semantics. |
+| S083 | Integrate selected target settings into existing project settings or PR shell with validated scope and no new credential store. Clear/revalidate affected evidence on target change. | No-config, invalid config, configured target, change target, missing permission and safe link cases. |
+| S084 | Run deployment/registry fixture pipeline and authorized live read-only smoke where available; verify all correlations and actual source limits. | P6 exit: full positive feature paths implemented; explicit live/config evidence gaps, zero production writes or Gaia hardcodes. |
+
+### 16.9. P7 — integrate the actual board, refresh and lifecycle (12 steps)
+
+Depends on stable P2–P6. One board, one authority boundary, one refresh coordinator; no separate production demo or second polling path. Existing native consent/login, local HTTP restrictions and secure storage remain.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S085 | Extend ProjectMonitor's existing read/lease ownership for board evidence; bind source reads to current grant and registered repo/project. Maintain old list/get and account reset semantics. | Grant/lease race regression, same-account per-request authority, no second credential map. |
+| S086 | Add typed board request/response, operation nonce and bounded refresh/cancel/progress semantics to contracts. Exhaustive validator/discriminated dispatch instead of existing list/get fallthrough. | Unknown operations rejected, no accidental get, invalid fields/sizes rejected, structured clone safe. |
+| S087 | Extend createPrMonitorFeature and IPC/preload only through trusted sender/local authority; board progress scoped to subscriber; cancel lost consumer. Explicitly restrict local HTTP operation allowlist/projection. | Wrong frame/context, raw path, foreign progress nonce and sensitive HTTP access denied; old describe/list/get retained. |
+| S088 | Compose shared producer board reader and local/deploy sources using existing Get Modular/host owner, exact source deadlines/abort controllers; no unbounded await or raw errors. | Real composition test and canonical evidence from raw provider fixtures through main. |
+| S089 | Implement one coordinator per authorized board scope, monotonic generation, in-flight coalescing and at most one follow-up, current source/authority verification before publication. | Late generation ignored, duplicate refresh coalesced, close-one/close-all/lease revoke semantics correct. |
+| S090 | Update renderer hook to consume board state, replace old polling path, keep login/consent and current epochs. Scope immutable data/prefs to project and active visibility. | Project A/B, A→B→A account/context, hidden pane and signout mask test; no stale private first frame. |
+| S091 | Map actual source progress steps into original RefreshButton tooltip and source freshness; separate poll/IPC status from SSE/webhooks; partial/stale/unknown clearly rendered. | Progress ordering, cached/failed steps, open while running, retry/error and no falsely live/demo labels. |
+| S092 | Handle incremental board updates and active poll using bounded scheduler; local trusted events if already available, no unapproved remote webhook. Preserve selection/scroll and unchanged row identities. | Update current PR/run/agent/deploy from actual fixture events or poll, no all-history reload, stable UI. |
+| S093 | Implement minimal scoped persistence of history/accuracy/preferences if required through existing storage owner; version/TTL/size/atomicity and authority revalidation. | Restart restores only permitted state, invalid/corrupt cache safe, signout/revocation clears inaccessible data. |
+| S094 | Handle network loss, provider rate limit, optional capability denial vs repo revocation, stale duration freeze, reconnect and mandatory final revalidation before private data reuse. | Offline, 403/429, Retry-After, access loss during 304, retry and visibility-return tests. |
+| S095 | Wire actual complete production Board to new cohort, remove default/demo-only UI path, preserve old detail facts compactly and existing local HTTP surface. | Actual app header click reaches canonical real-source board, no duplicate permanent view or test payload production. |
+| S096 | Execute full real Electron main/preload/renderer fixture scenarios, both existing auth paths, local/agent/deploy sources and all F evidence. Capture performance and final visual comparison. | P7 exit: full integrated fixture E2E verified on exact source, any live-only/config limits documented; continue P8, not prematurely merge. |
+
+### 16.10. P8 — end-to-end qualification, release and ordinary merge (12 steps)
+
+Merge/release only after applicable normal repository policy and the agreed user visual checkpoint. No sign-off from a docs audit, no queued/skipped PASS. Run affected local checks and independent CI in parallel where possible, continue independent work while CI queued. Do not treat a pending runner as a blocker. No Review Router change.
+
+| Step | Action / exact work | Output and local acceptance |
+| --- | --- | --- |
+| S097 | Complete source manifest/patch/rights ledger and all F/T/A crosswalk rows; audit no original feature silently dropped, no stale demo paths, no unrelated scope. | Each feature has positive implementation path, tests and exact limitation; unimplemented row cannot count as full. |
+| S098 | Execute producer full check with pinned TS7/lock and clean packed-consumer test, old API and actual Get Modular composition, Linux/Windows/macOS matrix. | Exact reviewed producer head and successful required gates; no scanner/test weakenings. |
+| S099 | Produce coherent next-version archive cohort from reviewed producer source; verify source SHA, each tarball hash, contents/exports/peers/asset notices. Update only Desktop vendor manifest/lock and package pins together. | Reproducible provenance, one React instance, no RR source/pin changes; no public npm release claim. |
+| S100 | Run Desktop affected typecheck/lint/test and existing #1320 regressions, native Electron CLI and Device Flow fixtures, real main/preload and board navigation. | Exact integration source receipts; old auth/permissions, HTTP and unrelated tabs/shortcuts preserved. |
+| S101 | Complete full E2E scenario matrix §16.13: current-head CI/queue/ETA/DAG/history/agents/worktree/production, source failures, project isolation, persistence/recovery. | Every F01–F25 exercised positive and relevant negative paths; distinguish fixture vs live. |
+| S102 | Run supported packaged Desktop platform/architecture builds and actual installed/bundled renderer smoke; verify CSS/fonts/icons/CSP and lazy load offline. | Actual Linux/Windows/macOS evidence as required by current repo matrix; no reliance on dev-server-only success. |
+| S103 | Execute source-approved live read-only verification against actual authorized repo/runtime/registry where available; record exact capabilities and sample IDs. | Live proof for what was observed, missing external access explicit; fixture success not called live success. |
+| S104 | Produce owner visual gallery/preview with original vs actual Desktop board, same fixture/time/font and documented corrections; check all interaction and narrow-pane states. | User can inspect actual interface. No change to visual design beyond approved host/availability/accessibility adaptations. |
+| S105 | Review both full diffs against normal policy and exact heads; independent source approval as required, fix critical/high and in-scope defects, rerun affected and required gates. | No unresolved blocking findings; all required current-head checks PASS, review bound to source. |
+| S106 | Normal producer merge after its own gates and required review; verify merged main tree/package provenance. If merge produces different bytes, rebuild and repin Desktop exact cohort, requalify affected checks. | Actual producer merged source matches delivered archive; no hidden package drift. |
+| S107 | After owner visual confirmation and required exact-head Desktop checks, normal Desktop merge. Verify main CI and actual package/artifact/smoke per repo policy, no admin bypass or production key substitutions. | Merged Desktop tree verified, documented artifacts and CI evidence; no unnecessary release/deploy if not requested. |
+| S108 | Exercise rollback to previous known cohort/revision in safe fixture, close evidence ledger, report actual shipped scope, remaining external verification limits and upstream update procedure. | Final delivery record with PR/commit/run/artifact links, no unsupported completion claim; Review Router unchanged. |
+
+### 16.11. Contract ledger — concrete shape and owner, not extra framework
+
+Implement minimal typed discriminants in existing packages. The exact TypeScript property names should follow current naming/conventions. Required facts below are not optional merely because a proposed field is difficult; a value may be explicitly unavailable when its source cannot prove it. New types must not break revision-1 API. Avoid serializing full raw provider responses.
+
+| Boundary object | Required content | Validation and lifecycle |
+| --- | --- | --- |
+| Project board request | registered contextId/projectId, bounded operation intent, optional opaque continuation, consumer correlation ID | Main resolves actual project; no repo URL/path/token/query from renderer; correlation ID is not authority |
+| Lease/repository binding | host scope object/generation, registered project, verified remote and immutable repo identity, durable account ID, consent/authority generation | Before/after provider await proof; abort on invalidation; cache only inside authorized scope |
+| Board evidence generation | opaque generation/sequence, repository ID, default branch, observedAt, windowStart, inventory continuation/coverage, per-source health | Newer generation only; no mixing repo/head epochs; explicit incomplete source |
+| PR evidence | number, exact repo/head/base, state/draft, created/updated/merged/closed times, diff counts, metadata/coverage | No stale head as current, null unknown, no branch-only cross-fork association |
+| CI evidence | workflowId/path/definition identity, runId/attempt/headSha/event, observed timestamps, job IDs/status, current vs historical, exact links | Stable keys, known terminal times only, independent checks/status, no inferred successful missing/skipped |
+| Review/queue evidence | actual reviews, current commit, unresolved/outdated thread pages, provider queue entry/position/events, coverage | Pagination/partial errors respected; ready state not authorization; optional denial distinct |
+| Local evidence | verified project/worktree/repo, branch/ref/dirty/unpushed/behind/conflict facts and observedAt | Read-only, no raw filesystem outside admitted project, tracked-only vs complete |
+| Agent evidence | scoped session/provider identity, activity intervals and branch history, model/state, authorized excerpts, metrics, safe deep-link ID | Separate session authority, bounded/redacted, unknown fields not 0; local-only sensitive view |
+| Deployment evidence | repo/target/env/deploy ID/run/attempt/commit, ancestry/association proof, observed status, current-live evidence source | Merge/build/deployed/live separate; rollback and replaced state; no arbitrary network source |
+| Registry evidence | configured image/registry identity, tag/digest/size/platform/time, health/source status and coverage | No ambient credentials, validated source endpoints, unknown not not-live |
+| Projection generation | same immutable evidence revision, effective clock, algorithm revision, original Snapshot view and availability | One shared pure engine; same input => same output; no duplicate authoritative data copy |
+| Refresh progress | consumer/operation/generation/sequence, step ID, bounded detail/status/timestamps, error class/retryAt | No foreign subscriber, old sequence ignored, no raw errors; cancel on disposal |
+| Persisted local history | versioned scoped non-secret comparable statistics/accuracy, bounded prefs and timestamps | TTL/size/atomic update, revalidate grant before private read, no raw transcript or token |
+
+Three explicit invariants:
+1. Renderer is a consumer of authorized data; it cannot select arbitrary repo/account, construct provider requests, or promote its own inferred status to authority.
+2. Every board snapshot generation has a consistent scope and explicit source completeness. A partial newer source never silently erases a verified older fact or upgrades incomplete coverage to complete. An older fact cannot become current-head evidence if identity changed.
+3. Every original visible field has known provenance, unknown/unconfigured/denied state where appropriate, and a positive test. "Unavailable" is correct runtime behavior for absent data, not evidence an unimplemented adapter is complete.
+
+### 16.12. F01–F25 acceptance crosswalk — exact work and proof
+
+This is the coverage map for the existing 25 acceptance IDs, not an additional 25 features. For each row, retain source UI and demonstrate both behavior and real source mapping; some proof categories require configured live data. A row is not complete merely because its UI renders. Mark implemented/fixture/native/visual/live separately as §15.7.
+
+| Feature | Implementation steps | Required proof |
+| --- | --- | --- |
+| F01 Board/axis | S015–S022, S042–S047, S053, S095 | Original and embedded same fixture geometry, actual repository row/time source; T02/T06 |
+| F02 Sections/folds | S015, S023, S047, S058 | All 10 stage sections, history folds and truthful state precedence; T02/T06 |
+| F03 Group/order | S016/S019/S023, S034 | Stage/conversation/none, original ordering, stack order, scoped preferences; T02/T04 |
+| F04 Stages/CI spans | S043/S044/S047/S053 | Parallel workflows and exact attempts, cancellation/replacement/skipped, timestamps; T06/T08 |
+| F05 Markers | S045/S053/S065/S071/S074/S077/S082 | Open/commit/push/gate/queue/merge/deploy from actual evidence, no duplicate/fake marker; T06/T09/T10 |
+| F06 Forecast/progress | S015/S018, S054–S059 | Original dither/dashes/overdue, calibrated/unknown/stale positive and negative; T02/T08 |
+| F07 Queue/stack | S045, S074–S076/S082 | Queue position/wait/ejection, verified stack/fork/cycle, no imaginary queue; T07/T10 |
+| F08 All tooltips | S015/S017/S019/S023, S052/S071/S082/S091 | Original tooltip legend, stage/agent/graph/marker/status, keyboard/focus, portal; T02/T12 |
+| F09 PR detail | S015/S019/S033/S047/S071/S082 | Path to production, diff counts, review/merge/checks, stack/shipped-with/local/agent details; T02/T06/T09 |
+| F10 Run graph | S044/S049–S052 | Actual per-run DAG, matrices/reusable, critical lineage, failed ancestor, exact job links; T08 |
+| F11 Agent rail/state | S061–S069/S071 | Verified branch activity and live process, agent working/idle/other branch; T09 |
+| F12 Agent details | S066–S071 | Original client positive fixtures incl bb, session conversation, model, token/cost/context/deep link and privacy; T09 |
+| F13 Local Git | S062–S065/S071 | Real disposable worktree dirty/behind/unpushed/conflict/local markers, no mutation; T09 |
+| F14 TopBar metrics | S054–S059/S082/S091 | Need you, next live, Landed merged/live split, 24h time metrics, freshness/accuracy; T02/T08/T10 |
+| F15 ETA accuracy | S014/S054–S060/S093 | Seven-day history, backtest and observed forecast ledger shared engine, restart/low samples; T08/T11 |
+| F16 Shipping | S073/S076/S077/S081/S082 | Merge vs build vs deploy vs live, multiple PR shipped, rollback/replacement actual evidence; T10 |
+| F17 Images/production | S078–S084 | Configured registry/image digest/tag/size/arch/live/health and unknown, SSRF negative; T10 |
+| F18 Refresh/freshness | S085–S094 | Actual polling/local transport progress, source ages, stale/error/retry, no fake SSE; T11 |
+| F19 View interactions | S016/S019/S023/S028–S034 | Zoom/pinch/scroll/keyboard/now/group/order/save/restore/active focus; T02/T04 |
+| F20 Original styling | S013–S024/S034/S102/S104 | Source provenance and actual packaged CSS/font/assets; paired screenshots and host isolation; T01/T02/T03 |
+| F21 History/compact rows | S042/S047/S053/S058 | Old open PR kept, recent merged/closed, folded Shipped/Quiet, stack order; T06 |
+| F22 Existing semantics | S037–S048/S085–S095/S100 | Old root API + existing CLI/device/HTTP/independent lanes/detail, no regression; T03/T05/T12 |
+| F23 Project scope | S025–S030/S039/S041/S085–S094 | Real team button/tab/split pane, project/account/repo/lease races, no hidden polling; T04/T05/T11 |
+| F24 Recovery | S057/S089/S093/S094 | Restart/offline/history continuity and auth revalidation, revoked cache inaccessible; T11/T13 |
+| F25 Original demo | S005–S007/S013–S024/S104 | Exact unmodified original demo + supplemental fixtures, no production demo, actual visual gallery; T01/T02 |
+
+### 16.13. End-to-end walkthroughs (E01–E18), including full journey and failure/recovery
+
+Use existing Desktop E2E fixture and actual Electron main/preload/renderer. For visual comparisons keep original/pinned input, same viewport/DPR/clock/font. For data integration, start at raw provider fixture or authorized real source, not synthetic final renderer snapshot. Test steps below may be grouped in existing test suites T01–T15; don't create 18 separate harnesses. E01–E18 are planned, not executed.
+
+| Scenario | Sequence (Given -> When -> Then) | Evidence |
+| --- | --- | --- |
+| E01 Real entry | Team with verified project -> click Pull Requests -> existing tab type opens exact project, all authorized PR rows, no extra server | Actual Electron UI interaction, screenshot/header and repo binding |
+| E02 CLI connect | Existing authorized gh fixture -> Connect -> actual main validates account/repo, reads board, no token renderer | Existing native executable fixture/IPC audit plus read counters |
+| E03 Device Flow | gh unavailable -> existing login -> pending/slow_down/cancel/success -> connect to same authorized project and board | Existing oauth fixture, OS storage and secret isolation, no production keys |
+| E04 Scope | Team A -> PRs -> open B / same project other team / split panes -> focus A, switch context/restart | Real tab navigation; A never shows B, existing tab reused, private data masked on invalidation |
+| E05 Inventory | 300+ open incl old/draft/release branch + recent closed/merged -> progressively load -> group/fold/scroll and continuation | Raw API pagination, visible coverage, no hidden loss of PR |
+| E06 Live CI | Two workflows same head, one queued/running/failing and other successful -> new attempt/retry/head -> update board | Exact attempt/head correlation, no fake green, historical spans retained |
+| E07 DAG | Select parallel/matrix/reusable run -> open graph -> hover lineage -> select job -> open exact link; workflow definition changes | Actual graph+source fixture, screenshots, wrong definition/zero jobs safe |
+| E08 Queue | PR ready, queued, merge group, ejected, requeued, merged; stack parent and fork ambiguity | Timeline/chips/position/stack, actual provider events; no inferred position |
+| E09 ETA | Comparable history -> running workflow -> dashed forecast and progress -> completion -> accuracy recorded -> restart | Same shared engine output, actual timing/scoring/dedup; low/absent history negative |
+| E10 UI parity | Original fixture and embedded board -> each group/order, hover, detail, graph, zoom/pinch, now, history, preferences | Paired screenshots, deterministic geometry and interactions, narrow split pane |
+| E11 Agents | Authorized session starts/changes worktree/runs long command while idle -> activity -> detail -> allowed session action | Real runtime path where available and sanitized original-client fixtures; correct branch history |
+| E12 Worktrees | Real temporary Git repo with two worktrees -> dirty/untracked/unpushed/behind/conflicts/detached -> read board | Before/after repo state, no write/fetch/checkout, truthful missing upstream |
+| E13 Production | PRs merged -> build/deploy -> selected target live -> replacement/rollback; actual registry metadata | Raw source/deployment fixture, verified correlation; merged-only not live |
+| E14 Source config | No deploy/registry -> valid configured target -> partial/failed health -> malicious URL denied | Truthful unknown vs failed, no arbitrary requests or token forwarding |
+| E15 Refresh | Initial load -> manual double click -> local event/poll -> partial response -> rate limit -> offline -> reconnect | Actual progress sequence, coalescing, budgets, Retry-After, stale freeze, no fake SSE |
+| E16 Revocation | Cached data/progress active -> account/repo/context revoke/change mid-await -> return to view | Immediate masking, aborts, no late publication, no foreign subscriber or stale cache reuse |
+| E17 Packaged | Install/launch supported platform build -> real team action -> original board, assets loaded offline -> switch other host view | Actual packaged renderer smoke, CSS/font/portal isolation, old unrelated UI intact |
+| E18 Update/rollback | Pin upstream new revision/synthetic changed fixture -> sync twice -> patch conflict/tamper test -> pack new cohort -> rollback old | Reproducible source manifest and artifacts, no Review Router changes, old API unchanged |
+
+### 16.14. Verification commands and evidence protocol
+
+Commands below verified in current producer/Desktop manifests or prior Desktop PR Monitor plan at pinned heads. Run them in the correct repo root with its frozen dependency/toolchain setup. Re-read actual scripts on current implementation HEAD, including platform-specific native harness options and required CI workflows, before running. No assertion that any command was executed in rev 43.
+
+| Repo / phase | Existing command or entrypoint | Qualification |
+| --- | --- | --- |
+| Producer baseline/build | pnpm build | Native TS7 builds Core/GitHub/React and tests; extend to scoped CSS/assets without second global pipeline |
+| Producer focused | pnpm check:fast | Build + existing static and test route |
+| Producer static | pnpm check:static | Toolchain doctor, Foundation, topology, architecture, coverage, native typecheck/lint |
+| Producer tests | pnpm test | Existing tools/run-tests.ts; add actual board suites/fixtures |
+| Producer package | pnpm pack:check | Existing tools/check-packed.ts; extend clean consumer to new subpath/CSS/assets, keep old API |
+| Producer full | pnpm check | Complete build/static/tests/pack/format route and required matrix |
+| Desktop affected compiler | pnpm typecheck:pr-monitor | Existing native compiler tsconfig.pr-monitor.json; update test coverage paths narrowly |
+| Desktop affected tests | pnpm exec vitest run test/features/pr-monitor | Current auth/transport/project/renderer/architecture regressions plus new suites |
+| Desktop native E2E | pnpm test:e2e:pr-monitor | Existing scripts/e2e/pr-monitor-desktop.ts; use actual Electron main/preload/renderer |
+| Desktop Linux native session | dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts | Existing isolated fixture display/keyring; use its supported args, not fabricated auth |
+| Desktop Linux Device Flow | dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --device-flow | Existing fixture mode, OS credential handling; no real device credentials |
+| Desktop workspace/build | pnpm typecheck:workspace; pnpm build | Real host compilation and Electron bundle; verify exact installed artifacts separately |
+| Desktop full | pnpm check and repo-required current workflow matrix | Do not assume a focused check substitutes for full qualification |
+
+For each execution, record: repo and exact HEAD/tree, command/run ID, fixture and dependency pin, platform, start/end, exit code, assertions passed/skipped/failed, log/artifact link or hash, relevant F/A/T/E IDs, limitations and reviewer. A check on a previous head is historical unless exact runtime tree and required policy establish equivalence. Do not repeatedly rerun queued CI, disable flaky gates, bypass required reviewers or widen permissions to manufacture success. Fix actual code and requalify. Continue independent steps while CI runs.
+
+### 16.15. Detailed integration acceptance: phase exit gates, dependencies and parallel work
+
+- G0: source inventory and current baseline known; rights/permissions/dependency unknowns explicit, no fabricated fact. Can start source import and navigation while live access unresolved.
+- G1: original UI in clean packed consumer, exact fixture and supplemental interactions, deterministic import and static checks. If dependency build spike fails, fix minimal boundary or obtain precise asset/dependency decision; do not redraw.
+- G2: actual Desktop team action opens original board fixture in project scope, existing auth shell preserved. Owner can inspect visual here, no production completion.
+- G3: canonical board reader with safe repo/account identity, typed endpoints, bounded requests and positive raw source fixtures. Old consumer API unchanged.
+- G4: original graph, ETA, statistics, one shared engine and truthful source availability. P5/P6 independently ready after G3, can develop concurrently.
+- G5: original agent/client/local features positive source paths and privacy/non-mutation proofs.
+- G6: queue/deploy/registry/production positive source paths and exact source semantics.
+- G7: actual integrated Electron board with native authorization, refresh, recovery, scope and all acceptance features through real source-boundary fixtures.
+- G8: exact-head review and CI, actual packaged native smoke, owner visual review, authorized live checks where applicable, coherent producer + Desktop merge and post-merge evidence. Missing original supported feature is not an acceptable completion. Missing configured live evidence clearly distinct from implementation and fixture coverage; don't promise 100% live parity without it.
+
+Parallel sequence: P0 source/permissions + baseline lanes; P1 producer UI/import and P2 host project navigation independent until Board export; P3 producer data and host authorization design can proceed while UI visual comparison; P4 calculations, P5 local/agent and P6 production independent after stable evidence schema; P7 joins in one Desktop board; P8 qualification. Keep writers on non-overlapping files, shared contracts reviewed before dependent changes. No phase requires all later CI before earlier independent work. No scope change or unrelated refactoring to satisfy a generic architecture rule.
+
+### 16.16. Upstream maintenance procedure after first successful integration
+
+1. Select an explicit upstream commit SHA and read its actual diff and new paths/dependency changes; no floating main dependency at build/runtime.
+2. Read recorded original import and patch manifest, check new feature/asset/license changes and identify which upstream code is still imported.
+3. Run deterministic maintenance sync in clean worktree staging only approved source subset; reapply minimal mechanical/behavior patches. Fail before writing on conflicts or unexplained files.
+4. Resolve actual patch conflicts with smallest boundary change, retain original UI and algorithms; update source disposition and acceptance ledger for genuinely new capabilities. No automatic mass reformat.
+5. Rebuild original new upstream baseline and matching embedded fixture. Preserve old supported behaviors, test new ones; update source hash and screenshot references.
+6. Run producer old/new public API, static/Get Modular/pack, full required cross-platform CI. Update only Desktop new cohort pins and exact provenance; do not touch RR automatically.
+7. Run Desktop affected/native/packaged E2E, visual diff and authority tests; owner review of changed UI if meaningful. Normal reviewed PR merge after gates, no auto-merge on upstream fetch.
+8. If update incompatible, retain last verified pin until corrected. Roll back versioned archive cohort and associated Desktop integration together, not unrelated dependencies/settings; prefs migration backward-compatible.
+
+### 16.17. Open decisions and explicit non-goals (read before starting)
+
+No need to ask owner again for confirmed requirements: original full functionality and original visual, Desktop-only consumer, team page button, new project tab, use original source, existing architecture, author reported permission. The following are genuine unresolved engineering/permission decisions, not a request to reduce scope:
+- Verify actual source/package/asset license terms and ability to ship original assets. Owner's report of permission is accepted as intent; record scope without exposing correspondence, independently check third-party terms.
+- Establish safe immutable provider repo identity proof per newly added endpoint and actual source permissions. If an endpoint cannot safely deliver data, seek an approved provider-supported alternative; do not weaken current grant guarantees.
+- Verify historical workflow definition identity for all relevant event types; no false DAG from latest YAML.
+- Establish positive source adapters for original external client capabilities, live runtime evidence and configured registry/health/deploy source. Absent installation/permission is not equivalent to implemented feature. Source-specific unavailable state is valid only if positive adapter path is implemented/tested.
+- Resolve latency difference explicitly: existing visible poll gives live-updating board but not identical remote webhook push timing. Reuse any actually existing authorized event feed if available; otherwise state latency and obtain owner agreement for exact transport parity if required. No new server/tunnel/App/webhook by implication.
+- Original dark palette is default inside board; host chrome theme unchanged. User specifically asked original look, so separate light design is not required. Optional small accessibility/responsive corrections recorded and visual-reviewed.
+
+Do not implement GitHub writes/merge/rerun/approve from the board, new central server, external tunnel, new auth provider, new GitHub App, global all-project dashboard, generic plugin platform, additional SCM providers, unrelated UI redesign, database service, changes to Review Router or unapproved deployment/release. No global React/TS downgrade. No fabricated metrics or permissions. No second permanent UI or duplicate forecast engine.
+
+### 16.18. Final readiness and definition of done
+
+Completion requires all original user-visible capabilities F01–F25 and corresponding source custody/positive data paths, no hidden missing features. Every implemented step S001–S108 has a durable test/evidence or explicit not-applicable reason for a truly absent external source, with no substitution of an unimplemented capability for unavailable runtime data. Every original UI comparison uses actual original source and same fixture, not a manually drawn approximation. All old Desktop semantics, security, navigation, supported platform artifacts and consumer compatibility preserved.
+
+Expected final report: upstream SHA and import/patch inventory; producer and Desktop PR/merge SHA; exact package cohort and hashes; list of all F evidence; original vs actual Desktop screenshot gallery; actual E2E/CI runs and platform results; real-source capabilities exercised and any unverified live inputs; explicit deviations and reasons; rollback and upstream maintenance instructions. No Review Router change.
+
+Implementation estimate remains the preliminary 3,750–7,750 changed production LOC plus imported original code and focused tests. 108 steps are checkpoints, not LOC quota, not 108 PRs or new abstractions. Re-estimate after build/data capability spikes; don't remove features to meet an estimate. Current planning confidence high, implementation/visual/functional parity not yet measured. The first implementation batch is P0/P1/P2, not another round of theoretical rewriting.
