@@ -172,7 +172,10 @@ describe('IndexedDbComposerDraftRepository', () => {
 
   it('restores a displaced draft with unfinished goal limits and allows disabling them', async () => {
     const repository = new IndexedDbComposerDraftRepository();
-    const plain = { ...attempt('goal-displaced').snapshot.content, text: 'Keep the displaced draft' };
+    const plain = {
+      ...attempt('goal-displaced').snapshot.content,
+      text: 'Keep the displaced draft',
+    };
     const draft = { ...plain, autonomousGoal: { durationHours: 0, maxAttempts: 0 } };
     expect(
       await repository.saveWorking(alice, '0', 'goal-editing', draft, { kind: 'plain' })
