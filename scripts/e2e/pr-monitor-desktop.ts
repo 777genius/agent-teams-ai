@@ -374,7 +374,7 @@ async function run() {
     true,
     'Fixture unresolved review thread was not rendered'
   );
-  await click(`document.querySelector('.inflight-board [data-pr="3"]')`);
+  await click(`document.querySelector('.inflight-board [data-pr="3"] .gutter .title')`);
   await client().waitFor(
     `document.querySelector('.inflight-board [aria-label="PR 3"]')?.innerText.includes('2nd in queue')`,
     'fixture merge queue position in the original detail panel'
@@ -468,8 +468,12 @@ async function run() {
     await evaluate(`(() => {const input=document.querySelector('input[name="'+${JSON.stringify(name)}+'"]');if(!input)throw new Error('Missing production setting');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
   }
   await click(button('Apply production target'));
+  const shippedSection = `Array.from(document.querySelectorAll('.inflight-board .section-head')).find(e=>e.querySelector('.section-name')?.textContent?.trim()==='Shipped')`;
+  await client().waitFor(`Boolean(${shippedSection})`, 'recent merged production group');
+  if (await evaluate(`Boolean((${shippedSection})?.closest('.section')?.classList.contains('collapsed'))`))
+    await click(shippedSection);
   await client().waitFor(`document.querySelector('.inflight-board [data-pr="4"]')?.innerText.includes('TEST merged production change')`, 'recent merged production PR');
-  await click(`document.querySelector('.inflight-board [data-pr="4"]')`);
+  await click(`document.querySelector('.inflight-board [data-pr="4"] .gutter .title')`);
   const productionPanel = `document.querySelector('.inflight-board [aria-label="PR 4"]')`;
   await client().waitFor(`${productionPanel}?.innerText.includes('observed live') && ${productionPanel}.innerText.includes('test/fixture') && ${productionPanel}.innerText.includes('Reported GitHub deployments')`, 'configured health and GHCR evidence in original PR panel');
   assert((await productionEvents()).some((event) => isRecord(event) && event.host === HEALTH_HOST && event.hasBearer === false));
