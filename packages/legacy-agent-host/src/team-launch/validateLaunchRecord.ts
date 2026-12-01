@@ -6,6 +6,7 @@ import { validateRestoreJournal } from './validateRestoreJournal.js';
 import { validateResumePreparations } from './launchResume.js';
 import { validateLaunchPreparation } from './launchPreparation.js';
 import { validateLaunchReadiness } from './launchReadiness.js';
+import { validProfileDigestPairs } from '../management/commandIdentity.js';
 /** Existing launch record validation, shared without another persistence authority. */
 export function validateLaunchRecord(
   record: TeamLaunchRecord,
@@ -17,6 +18,7 @@ export function validateLaunchRecord(
     record.schemaVersion !== 1 ||
     record.fingerprint !== fingerprint ||
     runtimeDigest(record.definition) !== fingerprint ||
+    record.definition.members.some(member => !validProfileDigestPairs(member)) ||
     !Array.isArray(record.members) ||
     record.members.length !== memberCount ||
     !Array.isArray(record.retries)

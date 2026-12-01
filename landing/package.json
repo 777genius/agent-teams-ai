@@ -85,6 +85,7 @@
     "vite": "$vite",
     "vue": "3.5.43",
     "vue-i18n": "$vue-i18n",
-    "markdown-it": "14.3.3"
+    "markdown-it": "14.3.3",
+    "ws": "8.23.0"
   }
 }

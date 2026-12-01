@@ -327,6 +327,7 @@ export function createRuntimeMemberProviderFactory(options: {
         const connection = {
           ...owner.connect(principalId),
           execute: goalConnection.execute,
+          ...(goalConnection.executePrepared ? { executePrepared: goalConnection.executePrepared } : {}),
           goals: goalConnection.goals,
           ...(groups ? { groups } : {}),
           ...(crossTeam ? { crossTeam } : {}),

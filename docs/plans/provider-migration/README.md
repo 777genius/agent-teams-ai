@@ -192,6 +192,59 @@ control требует точный Node 24.21.0 и одинаково не вк
 до/после изменения; guard не ослаблен, его исходная qualification остаётся в CI.
 Два source review раунда выполнены; свежие native/platform outcomes ещё требуются.
 
+### Согласованные readers и выбранная подготовка Team — C02–C04
+
+Следующая добавочная порция перенесена после независимого source review каждой
+части. Она сохраняет существующие owners, Team fences, Task policy и MCP schemas.
+Новый G2/G3 source issuer, Main protocol и свежие identity writers пока не включены.
+
+| Часть | Проверенное поведение |
+| --- | --- |
+| Парные profile readers | Все четыре пары hash/identity читаются вместе, включая checkpoint fallback. Исторические данные сохраняют прежний алгоритм; own-undefined и неполные пары отвергаются. История использует checking-only original Header без KDF и переписывания records. |
+| Task и MCP | Каноническая Task policy применяется один раз к принадлежащему ей provisional work. До записи effects проверяются исходные grant, selections, attachments, receipt/absence и все реальные notifications. Одинаковые команды присоединяются к одной операции; изменённая команда не подменяет original. MCP фиксирует prepared method и не вызывает синхронный fallback после отказа. |
+| Cross-Team | Перед отправкой сохраняются обе фактические стороны, binding, grants и исходная квитанция. Полный terminal replay всё ещё проверяет target/generation/visibility, но не запускает новую подготовку или доставку. Неподтверждённое завершение не даёт права на source write. |
+| Initial | Строгий V2 reader проверяет один whole-parent aggregate на attach batch и выбранные recipes под исходным descriptor. V1 authoring и исторический алгоритм сохраняются. Actual entry и holder принадлежат одной выдаче; удаление/копирование DTO не сбрасывает наблюдавшую потерю. Все probes и абсолютные cutoffs фиксируются до await. |
+| Templates | Подготавливаются выбранные provider subsets, а синхронная публикация объединяет их с фактическим последним nominal proof. Повторный warm read возвращает тот же объект; потеря последнего cache, включая пустой набор, не создаёт новую цепочку originals. B material и шесть публичных labels не изменены. |
+
+Task recovery сохраняет original retractions без нового credential admission
+только на реально подключённой prepared ветке; прежняя синхронная ветка сохраняет
+свои исходные preflight brackets. Recovery не присоединяется к собственной
+операции. Seal завершает публичное ожидание, но owner удерживает фактическую
+подготовку и private-work cleanup; непроверенная очистка сохраняется как debt.
+Потеря внешнего Team fence тоже sticky: возвращение того же каталога не оживляет
+приостановленную операцию. Чистые отрицательные записи освобождают Task payload
+только после подтверждённого завершения и очистки.
+
+Ревью дополнительно воспроизвело и закрыло четыре Cross-Team late/replay случая,
+потерю внешнего Task fence и два template cache/ancestry случая. Проверки используют
+реальные stores, физическую замену/удаление, исходные Task notifications и MCP HTTP;
+native provider при этих локальных controls не запускается. На общем дереве
+**269/269 Host cases в 16 suites и 44/44 Cross-Team cases** проходят без skips;
+строгая сборка Host проходит. Отдельный saved-team-model probe проходит все девять
+режимов в одном case без skips. Строгие typecheck graphs девяти изменённых Host
+tests/fixtures и двух Cross-Team tests проходят. Полный Host test typecheck дважды
+завершился локальным кодом 137 без TypeScript diagnostics, включая отдельный
+последовательный запуск; он не считается пройденным и остаётся обязательной
+проверкой CI. Отдельные локальные результаты не суммируются с этими числами
+повторно. Исходная native/Desktop/Windows приёмка итогового head, активный
+cold/selected путь и оставшаяся Family C integration остаются открытыми.
+
+Отдельный подтверждённый landing CI blocker
+[GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)
+закрыт обновлением только `ws` до исправленной `8.23.0` в обоих dependency graphs.
+Закреплённый `pnpm 11.22.0` устанавливает frozen lockfile с прежней release-age
+policy. Оба существующих audit helpers завершаются успешно: high/critical — 0;
+оставшиеся low/moderate — 16/62 в root и 1/24 в landing. Обычный localhost echo,
+один ping/pong и normal close с фактически установленной `ws 8.23.0` проходят.
+Версии Node, TypeScript, pnpm, audit policy и age exceptions не изменены.
+
+Следующий G2 план сверен с текущими файлами: общий чистый codec и retained
+physical reader ограничены семью существующими production/package путями.
+Сохраняются точная descriptor grammar, разные Main error adapters, raw 0644 policy,
+256 KiB cap и immediate-parent identity без его изменяемых timestamps. Оба review
+раунда выполнены до реализации. Carrier/factoring и реальные producer call sites
+учтены отдельно; source issuer и фактический lease join требуют согласованного G3.
+
 ## Актуальное продолжение — 12 ноября 2026
 
 [Полное соответствие текущему frontend: десять отдельных планов](frontend-parity-2026-11-12/README.md)

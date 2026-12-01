@@ -10,7 +10,8 @@ import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { modelReadinessMechanismDigest } from '../team-launch/launchReadiness.js';
 import { applyLaunchConfiguration, launchConfigurationSchema } from './launchConfiguration.js';
 import { teamModelProbeMechanism } from './teamLaunchModelProbe.js';
-import { prepareInitialRuntimeSource } from './prepareInitialRuntimeSource.js';
+import { prepareInitialRuntimeProfileFingerprint, prepareInitialRuntimeRecipeFingerprint,
+  prepareInitialRuntimeSource } from './prepareInitialRuntimeSource.js';
 import { assertMemberModelReadinessFileHandoffsAvailable,
   assertPreparedMemberModelReadiness } from './prepareTeamModelReadiness.js';
 
@@ -45,13 +46,18 @@ const targetSchema = z.object({
   ]),
 }).strict();
 
-/** Private hashed-profile input only. No Runtime request or renderer selector accepts this shape. */
-export const initialRuntimeModelAdmissionSchema = z.object({
-  schemaVersion: z.literal(1), captureDigest: hash, ownerDigest: hash, principalId: id,
+const initialShape = {
+  captureDigest: hash, ownerDigest: hash, principalId: id,
   teamDigest: hash, teamBindingDigest: hash, profileDigest: hash, action: actionSchema,
-  sourceFingerprintKdf: secretFingerprintKdfSchema.optional(),
   targets: z.array(targetSchema).min(1).max(256),
-}).strict().refine(value => {
+};
+/** Private hashed-profile input only. An inline descriptor does not change a retained V1 algorithm. */
+export const initialRuntimeModelAdmissionSchema = z.discriminatedUnion('schemaVersion', [
+  z.object({ schemaVersion: z.literal(1), ...initialShape,
+    sourceFingerprintKdf: secretFingerprintKdfSchema.optional() }).strict(),
+  z.object({ schemaVersion: z.literal(2), ...initialShape,
+    sourceFingerprintKdf: secretFingerprintKdfSchema }).strict(),
+]).refine(value => {
   const { captureDigest, ...body } = value;
   return managementDigest(body) === captureDigest &&
     new Set(value.targets.map(target => target.memberId)).size === value.targets.length &&
@@ -67,6 +73,18 @@ export type InitialRuntimeModelAction = z.infer<typeof actionSchema>;
 export interface InitialRuntimeMemberAdmission {
   readonly admissions: readonly InitialRuntimeModelAdmission[];
 }
+
+type InitialSource = { assertCurrent(): void };
+interface InitialMemberRecord {
+  readonly parent: TeamHostProfile;
+  readonly entry: MemberEntry;
+  readonly holder: InitialRuntimeMemberAdmission;
+  readonly seed: OpenCodeMemberProfile;
+  readonly sources: Map<string, InitialSource>;
+  assertCurrent(): void;
+}
+// Both private keys name the SAME issuance. Removing/copying the entry's DTO cannot mint a replacement holder.
+const preparedSources = new WeakMap<InitialRuntimeMemberAdmission | MemberEntry, InitialMemberRecord>();
 
 function held(): never { throw new RuntimeOwnerError('hold'); }
 const equal = (left: unknown, right: unknown) => managementDigest(left) === managementDigest(right);
@@ -166,7 +184,15 @@ export async function captureInitialRuntimeModelAdmission(profile: TeamHostProfi
 
 /** Pre-mutation constructor seed only. A selected entry retains provenance, never fresh initial authority. */
 export function captureInitialRuntimeMemberAdmission(profile: TeamHostProfile,
-  entry: MemberEntry): InitialRuntimeMemberAdmission | undefined {
+  entry: MemberEntry, assertParentCurrent: () => void): InitialRuntimeMemberAdmission | undefined {
+  const issued = preparedSources.get(entry);
+  if (issued) {
+    if (issued.parent !== profile || issued.entry !== entry) held();
+    issued.assertCurrent();
+    return issued.holder;
+  }
+  if (entry.initialModelAdmission !== undefined) held();
+  assertParentCurrent();
   const originals = profile.runtime?.initialModelAdmissions ?? [];
   if (entry.profile.provider !== 'opencode' || entry.team.capture !== undefined ||
       entry.team.configurationRevision !== undefined) return undefined;
@@ -185,20 +211,53 @@ export function captureInitialRuntimeMemberAdmission(profile: TeamHostProfile,
   const admissions = originals.filter(raw => raw.action.teamId === entry.binding.teamId &&
     raw.targets.some(target => target.memberId === entry.profile.memberId)).map(raw => {
     const admission = initialRuntimeModelAdmissionSchema.parse(raw), target = admission.targets.find(row => row.memberId === entry.profile.memberId)!;
-    if (admission.ownerDigest !== managementDigest(profile.owner) || admission.principalId !== profile.principalId ||
-        admission.profileDigest !== profileDigest(profile, entry.binding.teamId) ||
-        admission.teamDigest !== managementDigest(team) ||
-        target.recipeDigest !== managementDigest(seed) || !equal(target.binding, normalizeBinding(delivery))) held();
+    assertInitialParent(profile, admission, seed);
+    if (!equal(target.binding, normalizeBinding(delivery))) held();
     return admission;
   });
-  return admissions.length ? immutable({ admissions: structuredClone(admissions) }) : undefined;
+  if (!admissions.length) return undefined;
+  const holder = immutable({ admissions: structuredClone(admissions) });
+  const originalSeed = structuredClone(seed);
+  let lost = false;
+  const assertCurrent = () => {
+    if (lost) held();
+    try {
+      assertParentCurrent();
+      if (entry.initialModelAdmission !== holder || !managementValuesEqual(seed, originalSeed) ||
+          !managementValuesEqual(entry.baseProfile, originalSeed) ||
+          !equal(team.binding, entry.team.definition.binding) || !equal(team.scope, entry.team.definition.scope)) held();
+    } catch (error) { lost = true; throw error; }
+  };
+  const record: InitialMemberRecord = { parent: profile, entry, holder, seed,
+    sources: new Map(), assertCurrent };
+  entry.initialModelAdmission = holder;
+  preparedSources.set(holder, record);
+  preparedSources.set(entry, record);
+  assertCurrent();
+  return holder;
+}
+
+function assertInitialParent(profile: TeamHostProfile, admission: InitialRuntimeModelAdmission,
+  member: OpenCodeMemberProfile): void {
+  const team = capturedTeam(profile, admission.action.teamId);
+  const target = admission.targets.find(row => row.memberId === member.memberId);
+  const originalMember = profile.runtime?.members.find(row =>
+    row.teamId === team.binding.teamId && row.memberId === member.memberId);
+  const delivery = team.members.find(row => row.memberId === member.memberId)?.delivery;
+  if (!target || !originalMember || !delivery || !managementValuesEqual(originalMember, member) ||
+      admission.ownerDigest !== managementDigest(profile.owner) || admission.principalId !== profile.principalId ||
+      admission.teamDigest !== managementDigest(team) ||
+      admission.teamBindingDigest !== runtimeDigest({ backendId: team.binding.backendId,
+        teamId: team.binding.teamId, teamName: team.binding.teamName }) ||
+      !equal(target.binding, normalizeBinding(delivery)) ||
+      admission.schemaVersion === 1 && (admission.profileDigest !== profileDigest(profile, team.binding.teamId) ||
+        target.recipeDigest !== managementDigest(member))) held();
 }
 
 function initialScope(admission: InitialRuntimeModelAdmission, member: OpenCodeMemberProfile,
   cutoff: number, mechanismDigest: string): ModelReadinessProbeScope {
   const target = admission.targets.find(row => row.memberId === member.memberId);
-  if (!target || target.source.kind !== 'native-local-readiness' ||
-      target.recipeDigest !== managementDigest(member)) held();
+  if (!target || target.source.kind !== 'native-local-readiness') held();
   return { schemaVersion: 1, kind: 'native', teamBindingDigest: admission.teamBindingDigest,
     actionDigest: managementDigest(admission.action), selectionDigest: managementDigest(target),
     sourceRevision: admission.captureDigest, rosterRevision: admission.teamDigest,
@@ -206,17 +265,45 @@ function initialScope(admission: InitialRuntimeModelAdmission, member: OpenCodeM
     destinationKeys: [runtimeDigest({ launchId: target.binding.runId, memberId: target.memberId })] };
 }
 
-/** New original operation only; the caller prepared the exact target before its existing admission. */
-export function initialRuntimeModelProbeScope(admission: InitialRuntimeModelAdmission,
-  member: OpenCodeMemberProfile, cutoff: number, prepared: PreparedManagementTarget): ModelReadinessProbeScope {
+/** New original operation only; verification consumes the caller's already captured absolute cutoff. */
+export async function initialRuntimeModelProbeScope(options: {
+  profile: TeamHostProfile; admission: InitialRuntimeModelAdmission; member: OpenCodeMemberProfile;
+  cutoff: number; prepared: PreparedManagementTarget;
+  assertParentCurrent(): void; assertPreparationCurrent(): void;
+}): Promise<ModelReadinessProbeScope> {
+  const { profile, admission, member, cutoff, prepared } = options;
   const parsed = initialRuntimeModelAdmissionSchema.parse(admission);
+  const original = structuredClone(profile), originalMember = structuredClone(member);
   const target = parsed.targets.find(row => row.memberId === member.memberId);
   if (!(prepared instanceof PreparedManagementTarget) || !parsed.sourceFingerprintKdf || !target ||
       target.source.kind !== 'native-local-readiness' ||
       target.source.probe.profileId !== prepared.target.profileId ||
       target.source.probe.configRevision !== prepared.target.configRevision) held();
-  prepared.assertMatches({ ...teamModelProbeMechanism(member),
-    profileId: prepared.target.profileId, configRevision: prepared.target.configRevision });
+  const assertOriginal = () => {
+    options.assertParentCurrent();
+    if (!managementValuesEqual(profile, original) || !managementValuesEqual(member, originalMember) ||
+        !managementValuesEqual(admission, parsed) ||
+        profile.runtime?.initialModelAdmissions?.filter(row => managementValuesEqual(row, parsed)).length !== 1) held();
+    assertInitialParent(profile, parsed, member);
+    prepared.assertMatches({ ...teamModelProbeMechanism(member),
+      profileId: prepared.target.profileId, configRevision: prepared.target.configRevision });
+  };
+  const preparing = () => {
+    options.assertPreparationCurrent();
+    if (!Number.isSafeInteger(cutoff) || cutoff <= Date.now()) held();
+    assertOriginal();
+  };
+  preparing();
+  if (parsed.schemaVersion === 2) {
+    const aggregate = await prepareInitialRuntimeProfileFingerprint(profile, parsed.action.teamId,
+      parsed.sourceFingerprintKdf, assertOriginal, preparing);
+    if (!secretFingerprintsEqual(aggregate, parsed.profileDigest)) held();
+    const recipe = await prepareInitialRuntimeRecipeFingerprint(member,
+      { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
+      parsed.sourceFingerprintKdf, assertOriginal, preparing);
+    if (!secretFingerprintsEqual(recipe, target.recipeDigest)) held();
+  }
+  preparing();
   return initialScope(parsed, member, cutoff, prepared.mechanismDigest);
 }
 
@@ -224,63 +311,98 @@ type InitialLaunch = Pick<TeamLaunchOwner, 'read' | 'readModelReadiness' | 'read
   'readModelReadinessAction' | 'attachModelReadiness' | 'retireModelReadiness'>;
 type Management = Parameters<typeof capturePreparedModelReference>[0]['management'];
 
-type InitialSource = { assertCurrent(): void };
-const preparedSources = new WeakMap<InitialRuntimeMemberAdmission, Map<string, InitialSource>>();
-
 function initialSelection(entry: MemberEntry, captureDigest: string) {
+  preparedSources.get(entry)?.assertCurrent();
   const original = entry.initialModelAdmission;
+  const record = original && preparedSources.get(original);
+  if (!record || record.holder !== original || record.entry !== entry || preparedSources.get(entry) !== record) held();
+  record.assertCurrent();
   const matches = original?.admissions.filter(row => row.captureDigest === captureDigest) ?? [];
   const admission = matches[0], target = admission?.targets.find(row => row.memberId === entry.profile.memberId);
   if (matches.length !== 1 || !original || !admission || !target || entry.profile.provider !== 'opencode' ||
       entry.baseProfile.provider !== 'opencode' || entry.team.capture !== undefined ||
-      entry.team.configurationRevision !== undefined || target.recipeDigest !== managementDigest(entry.baseProfile) ||
+      entry.team.configurationRevision !== undefined ||
       !equal(entry.profile, { ...entry.baseProfile, generation: entry.profile.generation }) ||
       !equal({ ...entry.binding, generation: target.binding.generation }, target.binding)) held();
   initialRuntimeModelAdmissionSchema.parse(admission);
-  return { original, admission, target, profile: entry.baseProfile };
+  assertInitialParent(record.parent, admission, entry.baseProfile);
+  return { original, record, admission, target, profile: entry.baseProfile };
 }
 
 /** Prepare only this retained original before an existing async attach or cold admission boundary. */
 export async function prepareInitialRuntimeModelAdmissionSource(entry: MemberEntry, captureDigest: string,
   assertPreparationCurrent: () => void): Promise<void> {
+  await prepareInitialSources([entry], captureDigest, assertPreparationCurrent);
+}
+
+/** Private batch only: no public digest cache, and no partial holder publication across selected members. */
+async function prepareInitialSources(entries: readonly MemberEntry[], captureDigest: string,
+  assertPreparationCurrent: () => void): Promise<void> {
   assertPreparationCurrent();
-  const selected = initialSelection(entry, captureDigest);
-  const original = structuredClone(selected.original), profile = structuredClone(selected.profile);
-  const key = managementDigest({ captureDigest, memberId: profile.memberId });
+  const selected = entries.map(entry => {
+    const value = initialSelection(entry, captureDigest);
+    const key = managementDigest({ captureDigest, memberId: value.profile.memberId });
+    return { entry, ...value, key, existing: value.record.sources.get(key),
+      current: structuredClone({ profile: entry.profile, binding: entry.binding, selection: entry.selection }) };
+  });
+  const first = selected[0];
+  if (!first || new Set(entries).size !== entries.length || selected.some(row =>
+    row.record.parent !== first.record.parent || !managementValuesEqual(row.admission, first.admission))) held();
   const assertOriginal = () => {
-    const current = initialSelection(entry, captureDigest);
-    if (current.original !== selected.original || !managementValuesEqual(current.original, original) ||
-        !managementValuesEqual(current.profile, profile)) held();
+    for (const row of selected) row.record.assertCurrent();
   };
-  const existing = preparedSources.get(selected.original)?.get(key);
-  if (existing) {
-    let current = false;
-    try { existing.assertCurrent(); current = true; } catch { /* A new capture must verify the same original. */ }
-    assertPreparationCurrent();
+  const preparing = () => {
     assertOriginal();
-    if (current) return;
+    assertPreparationCurrent();
+    for (const row of selected) {
+      if (initialSelection(row.entry, captureDigest).record !== row.record ||
+          row.record.sources.get(row.key) !== row.existing ||
+          !managementValuesEqual(row.current, { profile: row.entry.profile,
+            binding: row.entry.binding, selection: row.entry.selection })) held();
+      // An observed lost source remains lost. A later invocation never replaces this same issued witness.
+      row.existing?.assertCurrent();
+    }
+  };
+  preparing();
+  if (selected.every(row => row.existing)) return;
+  const admission = first.admission, descriptor = admission.sourceFingerprintKdf;
+  if (admission.schemaVersion === 2) {
+    const aggregate = await prepareInitialRuntimeProfileFingerprint(first.record.parent, admission.action.teamId,
+      admission.sourceFingerprintKdf, assertOriginal, preparing);
+    if (!secretFingerprintsEqual(aggregate, admission.profileDigest)) held();
   }
-  const descriptor = selected.admission.sourceFingerprintKdf;
-  const source = descriptor === undefined
-    ? captureLegacySource(selected.profile, selected.admission, assertOriginal)
-    : await prepareInitialRuntimeSource(selected.profile, descriptor, assertOriginal, assertPreparationCurrent);
-  assertOriginal();
-  assertPreparationCurrent();
-  source.assertCurrent();
-  if (descriptor !== undefined && (!('sourceDigest' in source) || !('accountDigest' in source) ||
-      typeof source.sourceDigest !== 'string' || typeof source.accountDigest !== 'string' ||
-      !secretFingerprintsEqual(source.sourceDigest, selected.target.sourceDigest) ||
-      !secretFingerprintsEqual(source.accountDigest, selected.target.accountDigest))) held();
-  const records = preparedSources.get(selected.original) ?? new Map<string, InitialSource>();
-  records.set(key, source);
-  preparedSources.set(selected.original, records);
+  const prepared: { record: InitialMemberRecord; key: string; source: InitialSource }[] = [];
+  for (const row of selected) {
+    preparing();
+    if (row.existing) continue;
+    if (admission.schemaVersion === 2) {
+      const owner = row.record.parent.owner;
+      const recipe = await prepareInitialRuntimeRecipeFingerprint(row.profile,
+        { ownerId: owner.ownerId, profileId: owner.profileId }, admission.sourceFingerprintKdf,
+        row.record.assertCurrent, preparing);
+      if (!secretFingerprintsEqual(recipe, row.target.recipeDigest)) held();
+    }
+    const source = descriptor === undefined
+      ? captureLegacySource(row.profile, admission, row.record.assertCurrent)
+      : await prepareInitialRuntimeSource(row.profile, descriptor, row.record.assertCurrent, preparing);
+    preparing();
+    source.assertCurrent();
+    if (descriptor !== undefined && (!('sourceDigest' in source) || !('accountDigest' in source) ||
+        typeof source.sourceDigest !== 'string' || typeof source.accountDigest !== 'string' ||
+        !secretFingerprintsEqual(source.sourceDigest, row.target.sourceDigest) ||
+        !secretFingerprintsEqual(source.accountDigest, row.target.accountDigest))) held();
+    prepared.push({ record: row.record, key: row.key, source });
+  }
+  preparing();
+  for (const row of prepared) row.source.assertCurrent();
+  for (const row of prepared) row.record.sources.set(row.key, row.source);
 }
 
 function sourceFor(entry: MemberEntry, captureDigest: string, isCurrent: () => boolean) {
   if (!isCurrent()) held();
   const selected = initialSelection(entry, captureDigest);
   const key = managementDigest({ captureDigest, memberId: selected.profile.memberId });
-  const source = preparedSources.get(selected.original)?.get(key);
+  const source = selected.record.sources.get(key);
   if (!source) held();
   source.assertCurrent();
   return { admission: selected.admission, target: selected.target, assertCurrent() {
@@ -336,6 +458,16 @@ export async function attachInitialRuntimeModelAdmission(options: {
   const captured = entries.map(entry => ({ ...inspect(entry, summary),
     admission: structuredClone(entry.initialModelAdmission), profile: structuredClone(entry.profile),
     binding: structuredClone(entry.binding), baseProfile: structuredClone(entry.baseProfile) }));
+  // Every actual probe and its original cutoff precedes the first asynchronous material check.
+  const probes = captured.map(({ entry, observed }) => {
+    if (observed.target.source.kind === 'native-bootstrap') return undefined;
+    const locator = observed.target.source.probe;
+    if (!management || !captureReference || entry.profile.provider !== 'opencode') return held();
+    const original = structuredClone(management.probes.readRetainedProbe(locator.commandId, locator.context));
+    if (original.profileId !== locator.profileId || original.configRevision !== locator.configRevision ||
+        !original.readinessScope) held();
+    return { locator, original, cutoff: original.readinessScope.cutoff };
+  });
   const assertCaptured = () => {
     assertCurrent();
     const current = launch.read();
@@ -344,18 +476,20 @@ export async function attachInitialRuntimeModelAdmission(options: {
           !equal(row.entry.baseProfile, row.baseProfile) || !equal(row.entry.binding, row.binding)) held();
       inspect(row.entry, current);
     }
+    for (const row of probes) if (row) {
+      if (!management || Date.now() >= row.cutoff || !managementValuesEqual(row.original,
+        management.probes.readRetainedProbe(row.locator.commandId, row.locator.context))) held();
+    }
   };
   const prepared = new Map<string, PreparedModelReadinessReference>();
-  for (const { entry, observed } of captured) {
-    await prepareInitialRuntimeModelAdmissionSource(entry, admission.captureDigest, assertCaptured);
-    assertCaptured();
+  await prepareInitialSources(entries, admission.captureDigest, assertCaptured);
+  assertCaptured();
+  for (const [index, { entry }] of captured.entries()) {
     sourceFor(entry, admission.captureDigest, isCurrent).assertCurrent();
-    if (observed.target.source.kind !== 'native-bootstrap') {
-      const locator = observed.target.source.probe;
+    const probe = probes[index];
+    if (probe) {
+      const { locator, original } = probe;
       if (!management || !captureReference || entry.profile.provider !== 'opencode') return held();
-      const original = structuredClone(management.probes.readRetainedProbe(locator.commandId, locator.context));
-      if (original.profileId !== locator.profileId || original.configRevision !== locator.configRevision ||
-          !original.readinessScope) held();
       const candidate = { ...teamModelProbeMechanism(entry.profile),
         profileId: original.profileId, configRevision: original.configRevision };
       const sameOriginal = () => {
@@ -366,10 +500,14 @@ export async function attachInitialRuntimeModelAdmission(options: {
       if (admission.sourceFingerprintKdf) {
         const target = await management.prepareProfileTarget(candidate, sameOriginal);
         sameOriginal();
-        expected = initialRuntimeModelProbeScope(admission, entry.profile, original.readinessScope.cutoff, target);
+        if (!(target instanceof PreparedManagementTarget) || target.target.profileId !== locator.profileId ||
+            target.target.configRevision !== locator.configRevision) held();
+        target.assertMatches(candidate);
+        sourceFor(entry, admission.captureDigest, isCurrent).assertCurrent();
+        expected = initialScope(admission, entry.profile, probe.cutoff, target.mechanismDigest);
       } else {
         // Historical qualification only: preserve the original IDs and exact existing scope.
-        expected = initialScope(admission, entry.profile, original.readinessScope.cutoff,
+        expected = initialScope(admission, entry.profile, probe.cutoff,
           modelReadinessMechanismDigest(candidate));
       }
       if (!equal(original.readinessScope, expected)) held();

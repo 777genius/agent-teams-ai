@@ -23,6 +23,7 @@ import type {
   PreparedTaskMutation,
   TaskBoardPolicy,
   TaskMutationPort,
+  TeamInputPreparation,
   TeamInputPreflight,
   TaskNotification,
   TeamStore,
@@ -41,6 +42,13 @@ interface Obligations {
   retractions: Retraction[];
 }
 
+export interface CapturedTaskPreparation {
+  readonly inputs: readonly Parameters<TeamInputPreparation>[0][];
+  assertCurrent(): void;
+  consume(receipt: CommandReceipt): PreparedTaskMutation;
+  dispose(): void;
+}
+
 /** Continuation of one canonical Task decision; no policy or notification is invoked on replay. */
 export class TaskRecovery {
   private running: Promise<{ commandId: string; outcome: 'completed' | 'held' }[]> | undefined;
@@ -49,8 +57,9 @@ export class TaskRecovery {
     private readonly store: TeamStore,
     private readonly mutations: TaskMutationPort,
     private readonly current: (receipt: CommandReceipt) => boolean,
-    private readonly finish: (receipt: CommandReceipt) => void,
-    private readonly inputPreflight: TeamInputPreflight
+    private readonly finish: (receipt: CommandReceipt) => void | Promise<CommandReceipt>,
+    private readonly inputPreflight: TeamInputPreflight,
+    private readonly hasSelectedPreparation = false
   ) {}
 
   private key(receipt: CommandReceipt): string {
@@ -67,14 +76,84 @@ export class TaskRecovery {
     return !!this.mutations.load(receipt);
   }
 
+  /** The Team fence has already captured real write authority and this prospective receipt. */
+  capture(receipt: CommandReceipt, actor: string,
+    apply: (board: TaskBoardPolicy) => JsonValue): CapturedTaskPreparation {
+    const original = structuredClone(receipt), saved = this.mutations.load(original);
+    const plan = saved && structuredClone(saved), capability = this.mutations.provisional;
+    if (!plan && !capability) throw new TeamOwnerError('hold');
+    const obligations = structuredClone(this.obligations(original) ?? null);
+    const provisional = plan ? undefined : capability!.capture(original, actor, apply);
+    let lost = false, consumed = false;
+    let observed: { intents: DeliveryIntent[]; outbox: (DeliveryIntent | null)[] } | undefined;
+    const assertPlan = () => {
+      if (lost || consumed) throw new TeamOwnerError('hold');
+      try {
+        if (plan) {
+          if (digest(this.mutations.load(original) ?? null) !== digest(plan)) throw new TeamOwnerError('hold');
+          this.mutations.validate(original);
+        } else capability!.assertCurrent(original, provisional!);
+        if (digest(this.obligations(original) ?? null) !== digest(obligations)) throw new TeamOwnerError('hold');
+        for (const [index, intent] of (observed?.intents ?? []).entries())
+          if (digest(this.store.read(`outbox/${intent.deliveryId}.json`) ?? null) !== digest(observed!.outbox[index]))
+            throw new TeamOwnerError('hold');
+      } catch (error) { lost = true; throw error; }
+    };
+    const inputs = () => {
+      assertPlan();
+      if (!observed) {
+        const result = plan ? { rejected: false as const, mutation: plan }
+          : capability!.inspect(original, provisional!);
+        const intents = result.rejected ? [] : this.notificationDeliveries(original, result.mutation.notifications);
+        const outbox = intents.map(intent => {
+          const old = this.store.read<DeliveryIntent>(`outbox/${intent.deliveryId}.json`);
+          if (old && digest(deliveryIdentity(old)) !== digest(deliveryIdentity(intent))) throw new TeamOwnerError('hold');
+          return structuredClone(old ?? null);
+        });
+        observed = { intents, outbox };
+      }
+      return observed.intents.flatMap((intent, index) => observed!.outbox[index] ? []
+        : [{ binding: structuredClone(intent.binding), content: intent.content }]);
+    };
+    return Object.freeze<CapturedTaskPreparation>({
+      get inputs() { return inputs(); },
+      assertCurrent: assertPlan,
+      consume: current => {
+        const { phase: _before, ...before } = original, { phase: _after, ...after } = current;
+        if (digest(before) !== digest(after)) throw new TeamOwnerError('hold');
+        assertPlan();
+        consumed = true;
+        return plan ?? capability!.commit(current, provisional!,
+          notifications => this.preflightNotifications(current, notifications, true));
+      },
+      dispose: () => { if (provisional) capability!.dispose(provisional); },
+    });
+  }
+
+  private notificationDeliveries(receipt: CommandReceipt, notifications: readonly TaskNotification[]): DeliveryIntent[] {
+    if (receipt.authorityRevision === undefined || !receipt.taskRecipients) throw new TeamOwnerError('hold');
+    return notifications.flatMap(notification => {
+      const member = receipt.taskRecipients!.find(entry => entry.name === notification.member);
+      if (!member?.delivery) return [];
+      const deliveryId = effectId('task-notification', receipt.binding.backendId, receipt.binding.teamId,
+        receipt.commandId, notification.messageId);
+      return [{ schemaVersion: 1 as const, binding: structuredClone(member.delivery), commandId: receipt.commandId,
+        principalId: receipt.principalId, messageId: notification.messageId, deliveryId, inputId: deliveryId,
+        content: notification.content, authorityRevision: receipt.authorityRevision!, phase: 'pending' as const }];
+    });
+  }
+
   private preflightNotifications(
     receipt: CommandReceipt, notifications: readonly TaskNotification[], fresh = false
   ): void {
-    if (!receipt.taskRecipients) throw new TeamOwnerError('hold');
-    for (const notification of notifications) {
-      const recipient = receipt.taskRecipients.find((entry) => entry.name === notification.member);
-      if (!recipient?.delivery) continue;
-      if (!this.inputPreflight({ binding: recipient.delivery, content: notification.content })) {
+    for (const intent of this.notificationDeliveries(receipt, notifications)) {
+      const old = this.hasSelectedPreparation && !fresh &&
+        this.store.read<DeliveryIntent>(`outbox/${intent.deliveryId}.json`);
+      if (old) {
+        if (digest(deliveryIdentity(old)) !== digest(deliveryIdentity(intent))) throw new TeamOwnerError('hold');
+        continue;
+      }
+      if (!this.inputPreflight({ binding: intent.binding, content: intent.content })) {
         if (fresh) throw new TaskPolicyRejected();
         throw new TeamOwnerError('hold');
       }
@@ -85,51 +164,28 @@ export class TaskRecovery {
     const plan = this.mutations.load(receipt);
     if (!plan) return;
     this.mutations.validate(receipt);
-    this.preflightNotifications(receipt, plan.notifications);
+    // Legacy synchronous owners retain their original preflight brackets. Prepared owners
+    // can retract saved inputs without credentials, then preflight new inputs at finish.
+    if (!this.hasSelectedPreparation) this.preflightNotifications(receipt, plan.notifications);
   }
 
   commit(
     receipt: CommandReceipt,
     actor: string,
     members: TeamMember[],
-    apply: (board: TaskBoardPolicy) => JsonValue
+    apply: (board: TaskBoardPolicy) => JsonValue,
+    captured?: CapturedTaskPreparation
   ): PreparedTaskMutation {
     if (!this.current(receipt)) throw new TeamOwnerError('hold');
-    const plan = this.mutations.load(receipt) ?? this.mutations.prepare(receipt, actor, apply,
-      (notifications) => this.preflightNotifications(receipt, notifications, true));
+    const plan = captured ? captured.consume(receipt) :
+      this.mutations.load(receipt) ?? this.mutations.prepare(receipt, actor, apply,
+        (notifications) => this.preflightNotifications(receipt, notifications, true));
     this.preflightNotifications(receipt, plan.notifications);
     let obligations = this.obligations(receipt);
     if (!obligations) {
-      if (receipt.authorityRevision === undefined || !receipt.taskRecipients)
-        throw new TeamOwnerError('hold');
-      const deliveries: DeliveryIntent[] = [];
-      for (const notification of plan.notifications) {
-        const member = receipt.taskRecipients.find((entry) => entry.name === notification.member);
-        // Saved/offline roster members have a product inbox, but no current native target.
-        if (!member?.delivery) continue;
-        const deliveryId = effectId(
-          'task-notification',
-          receipt.binding.backendId,
-          receipt.binding.teamId,
-          receipt.commandId,
-          notification.messageId
-        );
-        deliveries.push({
-          schemaVersion: 1,
-          binding: structuredClone(member.delivery),
-          commandId: receipt.commandId,
-          principalId: receipt.principalId,
-          messageId: notification.messageId,
-          deliveryId,
-          inputId: deliveryId,
-          content: notification.content,
-          authorityRevision: receipt.authorityRevision,
-          phase: 'pending',
-        });
-      }
       obligations = {
         fingerprint: receipt.fingerprint,
-        deliveries,
+        deliveries: this.notificationDeliveries(receipt, plan.notifications),
         retractions: this.store
           .list<DeliveryIntent>('outbox')
           .filter((intent) => plan.removedMessageIds.includes(intent.messageId))
@@ -404,7 +460,7 @@ export class TaskRecovery {
           });
         }
         // finish enters the owner fence itself; never recursively acquire its file lock.
-        this.finish(receipt);
+        await this.finish(receipt);
         results.push({ commandId: receipt.commandId, outcome: 'completed' });
       } catch {
         results.push({ commandId: receipt.commandId, outcome: 'held' });

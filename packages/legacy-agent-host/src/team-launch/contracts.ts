@@ -2,13 +2,16 @@ import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.
 import type { TeamStore } from '../team/ports.js';
 import type { JsonValue } from '../contracts.js';
 import type { LaunchWorktreeReceipt } from './worktreeContracts.js';
+import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 
 /** Private configuration selected before native allocation; interpreted only by composition. */
 export interface PreparedLaunchMember {
   memberId: string;
   configuration: JsonValue;
   configurationDigest: string;
+  configurationIdentity?: ProfileDigestIdentity;
   baseConfigurationDigest: string;
+  baseConfigurationIdentity?: ProfileDigestIdentity;
   configRevision: string;
 }
 export interface LaunchPreparation {
@@ -28,12 +31,14 @@ export interface ExpectedLaunchMember {
   memberId: string;
   binding: RuntimeBinding | null;
   configurationDigest: string | null;
+  configurationIdentity?: ProfileDigestIdentity;
   contextDigest: string | null;
   configRevision: string | null;
   skipped: boolean;
   timeoutMs: number;
   runtimeGeneration?: number;
   baseConfigurationDigest?: string;
+  baseConfigurationIdentity?: ProfileDigestIdentity;
   restore?: { commandId: string; reference: string; sourceBinding: RuntimeBinding };
 }
 export interface TeamLaunchDefinition {

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,9 +8,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createFilesystemTeamOwner } from '../../../packages/legacy-agent-host/src/adapters/team/createFilesystemTeamOwner';
 import { createHostCrossTeamComposition } from '../../../packages/legacy-agent-host/src/composition/createHostCrossTeamComposition';
 import { capturedTeam } from '../../../packages/legacy-agent-host/src/composition/runtimeCaptureSource';
-import { startTeamMcpEndpoint } from '../../../packages/legacy-agent-host/src/mcp/endpoint';
-import { CrossTeamOutbox } from '../../../packages/legacy-agent-host/src/cross-team/CrossTeamOutbox';
 import { CascadeGuard } from '../../../packages/legacy-agent-host/src/cross-team/CascadeGuard';
+import { CrossTeamOutbox } from '../../../packages/legacy-agent-host/src/cross-team/CrossTeamOutbox';
+import { startTeamMcpEndpoint } from '../../../packages/legacy-agent-host/src/mcp/endpoint';
 import { memberBinding } from '../../../packages/legacy-agent-host/src/team/DeliveryRecovery';
 import { BackendOperationsFacade } from '../../../src/features/agent-backend/main/adapters/input/BackendOperationsFacade';
 import { createHostCrossTeamApi } from '../../../src/features/agent-backend/renderer/createHostCrossTeamApi';
@@ -18,14 +18,16 @@ import { hostTeamSelectionKey } from '../../../src/features/agent-backend/render
 
 import type { HostedTeam } from '../../../packages/legacy-agent-host/src/composition/MemberEntry';
 import type { TeamHostProfile } from '../../../packages/legacy-agent-host/src/composition/TeamHost';
-import type { TeamMcpEndpoint } from '../../../packages/legacy-agent-host/src/mcp/contracts';
 import type { JsonValue } from '../../../packages/legacy-agent-host/src/contracts';
-import type { AgentBackendApi } from '../../../src/features/agent-backend/contracts/operations';
-import type { BackendOwnerRouter } from '../../../src/features/agent-backend/main/application/BackendOwnerRouter';
+import type { TeamMcpEndpoint } from '../../../packages/legacy-agent-host/src/mcp/contracts';
 import type {
   ImmutableDelivery,
   RuntimeMemberBinding,
 } from '../../../packages/legacy-agent-host/src/team/contracts';
+import type { OwnerState } from '../../../packages/legacy-agent-host/src/team/ownerState';
+import type { TeamInputPreparation } from '../../../packages/legacy-agent-host/src/team/ports';
+import type { AgentBackendApi } from '../../../src/features/agent-backend/contracts/operations';
+import type { BackendOwnerRouter } from '../../../src/features/agent-backend/main/application/BackendOwnerRouter';
 
 const roots: string[] = [],
   endpoints: TeamMcpEndpoint[] = [];
@@ -35,7 +37,7 @@ afterEach(async () => {
   roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true }));
 });
 function fixture(projectRouting: Pick<Parameters<typeof createHostCrossTeamComposition>[0],
-  'resolveTarget' | 'assertPair'> = {}) {
+  'resolveTarget' | 'assertPair'> & { prepareInput?: TeamInputPreparation } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-cross-team-headless-')));
   roots.push(root);
   const profile: Pick<TeamHostProfile, 'owner' | 'principalId'> = {
@@ -199,6 +201,228 @@ function fixture(projectRouting: Pick<Parameters<typeof createHostCrossTeamCompo
     },
   };
 }
+
+function selectedPreparation() {
+  const result = Promise.withResolvers<{ assertCurrent(): void }>();
+  const settlement = Promise.withResolvers<{ confirmed: true } | { confirmed: false }>();
+  let original: (() => void) | undefined;
+  const prepareInput = vi.fn<TeamInputPreparation>((_input, assertOriginal) => {
+    original = assertOriginal;
+    assertOriginal();
+    return { result: result.promise, settlement: settlement.promise };
+  });
+  return { result, settlement, prepareInput,
+    assertOriginal: () => { if (!original) throw new Error('TEST no original'); original(); } };
+}
+function selectedPort(f: ReturnType<typeof fixture>) {
+  const port = f.composition.memberPort(f.team('alpha'), 'native', f.binding('alpha'), () => true);
+  const target = port.listTargets().find(row => row.teamName === 'beta')!;
+  return { port, request: { commandId: 'TEST-selected-preparation', toTeam: target.resourceRef,
+    text: 'TEST original selected input', conversationId: 'TEST-selected-conversation' } };
+}
+
+it('selected Cross-Team preparation keeps source, target and outbox absent until actual settlement', async () => {
+  const preparation = selectedPreparation(), f = fixture({ prepareInput: preparation.prepareInput });
+  const { port, request } = selectedPort(f), before = crossFiles(f.root);
+  const sent = port.send(request);
+  try {
+    expect(preparation.prepareInput).toHaveBeenCalledTimes(1);
+    expect(f.inputPreflight).not.toHaveBeenCalled();
+    expect(crossFiles(f.root)).toEqual(before);
+    expect(f.team('alpha').owner.crossTeamCommands('native').lookup(request.commandId)).toBeUndefined();
+    expect(f.team('beta').connection.pendingDeliveries()).toEqual([]);
+    const input = preparation.prepareInput.mock.calls[0]![0];
+    expect(input.binding).toEqual(f.binding('beta'));
+    expect(input.content).toContain(request.text);
+    expect(input.content.length).toBeGreaterThan(request.text.length);
+    preparation.result.resolve({ assertCurrent: preparation.assertOriginal });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(crossFiles(f.root)).toEqual(before);
+    preparation.settlement.resolve({ confirmed: true });
+    await expect(sent).resolves.toMatchObject({ phase: 'completed', deduplicated: false });
+    expect(f.team('beta').connection.pendingDeliveries()).toHaveLength(1);
+    expect(f.team('alpha').owner.crossTeamCommands('native').lookup(request.commandId)?.phase).toBe('completed');
+    expect(f.inputPreflight.mock.calls.every(([value]) => value.content === input.content)).toBe(true);
+    expect(() => preparation.assertOriginal()).not.toThrow();
+  } finally {
+    preparation.result.resolve({ assertCurrent() {} });
+    preparation.settlement.resolve({ confirmed: true });
+    await sent.catch(() => undefined);
+  }
+});
+
+it('selected Cross-Team preparation refusal never falls back or writes a source receipt', async () => {
+  const preparation = selectedPreparation(), f = fixture({ prepareInput: preparation.prepareInput });
+  const { port, request } = selectedPort(f), before = crossFiles(f.root);
+  const sent = port.send(request);
+  try {
+    expect(preparation.prepareInput).toHaveBeenCalledTimes(1);
+    const refused = expect(sent).rejects.toThrow('TEST selected refusal');
+    preparation.result.reject(new Error('TEST selected refusal'));
+    await refused;
+    expect(crossFiles(f.root)).toEqual(before);
+    expect(f.inputPreflight).not.toHaveBeenCalled();
+  } finally {
+    preparation.result.resolve({ assertCurrent() {} });
+    preparation.settlement.resolve({ confirmed: true });
+    await sent.catch(() => undefined);
+  }
+});
+
+it('selected Cross-Team preparation requires confirmed actual settlement before publication', async () => {
+  const preparation = selectedPreparation(), f = fixture({ prepareInput: preparation.prepareInput });
+  const { port, request } = selectedPort(f), before = crossFiles(f.root);
+  const sent = port.send(request);
+  try {
+    expect(preparation.prepareInput).toHaveBeenCalledTimes(1);
+    const refused = expect(sent).rejects.toMatchObject({ code: 'hold' });
+    preparation.result.resolve({ assertCurrent: preparation.assertOriginal });
+    preparation.settlement.resolve({ confirmed: false });
+    await refused;
+    expect(crossFiles(f.root)).toEqual(before);
+    expect(f.inputPreflight).not.toHaveBeenCalled();
+  } finally {
+    preparation.result.resolve({ assertCurrent() {} });
+    preparation.settlement.resolve({ confirmed: true });
+    await sent.catch(() => undefined);
+  }
+});
+
+it.each(['source-owner', 'target-team', 'target-owner', 'target-connection', 'target-binding',
+  'target-generation', 'source-grant'] as const)(
+  'selected Cross-Team preparation cannot revive its observed-lost %s', async loss => {
+    const preparation = selectedPreparation(), f = fixture({ prepareInput: preparation.prepareInput });
+    const { port, request } = selectedPort(f), before = crossFiles(f.root);
+    const sent = port.send(request);
+    let restore = () => {};
+    try {
+      expect(preparation.prepareInput).toHaveBeenCalledTimes(1);
+      const source = f.team('alpha'), target = f.team('beta');
+      if (loss === 'source-owner' || loss === 'target-owner') {
+        const team = loss === 'source-owner' ? source : target, original = team.owner;
+        team.owner = f.team('gamma').owner;
+        restore = () => { team.owner = original; };
+      } else if (loss === 'target-team') {
+        f.teams.set('beta', { ...target });
+        restore = () => { f.teams.set('beta', target); };
+      } else if (loss === 'target-connection') {
+        const original = target.connection;
+        target.connection = target.owner.connect('human');
+        restore = () => { target.connection = original; };
+      } else if (loss === 'target-binding') {
+        const original = target.definition.binding;
+        target.definition.binding = { ...original, backendId: 'TEST-other-owner' };
+        restore = () => { target.definition.binding = original; };
+      } else {
+        const path = join(f.root, 'teams', loss === 'source-grant' ? 'alpha' : 'beta', '.host-owner/state.json');
+        const bytes = readFileSync(path), state: OwnerState = JSON.parse(bytes.toString('utf8'));
+        if (loss === 'source-grant') {
+          const grant = state.grants.find(row => row.principalId === 'native')!;
+          grant.revision = (grant.revision ?? 1) + 1;
+        } else state.members[0]!.delivery!.generation = 'TEST-replaced-generation';
+        writeFileSync(path, JSON.stringify(state));
+        restore = () => { writeFileSync(path, bytes); };
+      }
+      expect(() => preparation.assertOriginal()).toThrow();
+      restore();
+      expect(() => preparation.assertOriginal()).toThrow();
+      const held = expect(sent).rejects.toThrow();
+      preparation.result.resolve({ assertCurrent: preparation.assertOriginal });
+      preparation.settlement.resolve({ confirmed: true });
+      await held;
+      expect(crossFiles(f.root)).toEqual(before);
+      expect(f.inputPreflight).not.toHaveBeenCalled();
+    } finally {
+      restore();
+      preparation.result.resolve({ assertCurrent() {} });
+      preparation.settlement.resolve({ confirmed: true });
+      await sent.catch(() => undefined);
+    }
+  }
+);
+
+it('selected Cross-Team preparation still requires final full input policy before source publication', async () => {
+  const preparation = selectedPreparation(), f = fixture({ prepareInput: preparation.prepareInput });
+  const { port, request } = selectedPort(f), before = crossFiles(f.root);
+  const sent = port.send(request);
+  try {
+    expect(preparation.prepareInput).toHaveBeenCalledTimes(1);
+    f.inputBytes.set('beta', 0);
+    const invalid = expect(sent).rejects.toMatchObject({ code: 'invalid' });
+    preparation.result.resolve({ assertCurrent: preparation.assertOriginal });
+    preparation.settlement.resolve({ confirmed: true });
+    await invalid;
+    expect(f.inputPreflight).toHaveBeenCalledTimes(1);
+    expect(crossFiles(f.root)).toEqual(before);
+  } finally {
+    preparation.result.resolve({ assertCurrent() {} });
+    preparation.settlement.resolve({ confirmed: true });
+    await sent.catch(() => undefined);
+  }
+});
+
+it.each(['pending-promise', 'value'] as const)(
+  'Cross-Team refuses a selected proof with a non-void %s before source publication', async resultKind => {
+    const preparation = selectedPreparation(), f = fixture({ prepareInput: preparation.prepareInput });
+    const { port, request } = selectedPort(f), before = crossFiles(f.root);
+    const release = Promise.withResolvers<void>();
+    let actual: Promise<void> | undefined;
+    const sent = port.send(request);
+    try {
+      const refused = expect(sent).rejects.toMatchObject({ code: 'hold' });
+      preparation.result.resolve({ assertCurrent: resultKind === 'pending-promise'
+        ? () => { actual = release.promise.then(preparation.assertOriginal); return actual; }
+        : () => { preparation.assertOriginal(); return false; } });
+      preparation.settlement.resolve({ confirmed: true });
+      await refused;
+      expect(crossFiles(f.root)).toEqual(before);
+      expect(f.inputPreflight).not.toHaveBeenCalled();
+      expect(() => preparation.assertOriginal()).toThrow();
+    } finally {
+      release.resolve();
+      await actual?.catch(() => undefined);
+      await sent.catch(() => undefined);
+    }
+  }
+);
+
+it.each(['target-generation', 'pair-visibility'] as const)(
+  'Cross-Team completed replay rechecks %s without new material and keeps original history readable', async change => {
+    let pairAllowed = true;
+    const prepareInput = vi.fn<TeamInputPreparation>((_input, assertOriginal) => ({
+      result: Promise.resolve({ assertCurrent: assertOriginal }),
+      settlement: Promise.resolve({ confirmed: true }),
+    }));
+    const f = fixture({ prepareInput, assertPair() { if (!pairAllowed) throw new Error('TEST pair hidden'); } });
+    const { port, request } = selectedPort(f);
+    await expect(port.send(request)).resolves.toMatchObject({ phase: 'completed' });
+    expect(prepareInput).toHaveBeenCalledTimes(1);
+    const original = f.team('alpha').owner.crossTeamCommands('native').lookup(request.commandId)!;
+    const path = join(f.root, 'teams/beta/.host-owner/state.json'), bytes = readFileSync(path);
+    if (change === 'target-generation') {
+      const state: OwnerState = JSON.parse(bytes.toString('utf8'));
+      state.members[0]!.delivery!.generation = 'TEST-later-generation';
+      writeFileSync(path, JSON.stringify(state));
+    } else pairAllowed = false;
+    const before = crossFiles(f.root), preflights = f.inputPreflight.mock.calls.length;
+    try {
+      await expect(port.send(request)).rejects.toThrow();
+      expect(prepareInput).toHaveBeenCalledTimes(1);
+      expect(f.inputPreflight).toHaveBeenCalledTimes(preflights);
+      expect(crossFiles(f.root)).toEqual(before);
+      expect(f.team('alpha').owner.crossTeamCommands('native').lookup(request.commandId)).toEqual(original);
+    } finally {
+      writeFileSync(path, bytes);
+      pairAllowed = true;
+    }
+    f.inputBytes.set('beta', 0);
+    await expect(port.send(request)).resolves.toMatchObject({ phase: 'completed', deduplicated: true });
+    expect(prepareInput).toHaveBeenCalledTimes(1);
+    expect(f.inputPreflight).toHaveBeenCalledTimes(preflights);
+    expect(f.team('beta').connection.pendingDeliveries()).toHaveLength(1);
+  }
+);
 
 it('pages retained cross-Team outbox through real HTTP without losing accepted text or changing storage', async () => {
   let now = Date.now();

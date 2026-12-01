@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { launchPreparationFingerprint } from '../dist/team-launch/launchPreparation.js';
 import { validateLaunchRecord } from '../dist/team-launch/validateLaunchRecord.js';
 import { liveRosterValidationRecord } from '../dist/team-launch/liveRosterMembership.js';
+import { applyUnconfiguredMemberSelections } from '../dist/team-launch/applyUnconfiguredMemberSelections.js';
+import { attachLaunchReadiness, selectedReadiness, selectedReadinessSource,
+  validateLaunchReadiness } from '../dist/team-launch/launchReadiness.js';
+import type { TestContext } from 'node:test';
+import type { ProfileDigestIdentity } from '../src/management/commandIdentity.ts';
 import type { MemberActionRecord } from '../src/team-launch/memberActions.ts';
 import type { ExpectedLaunchMember, TeamLaunchRecord } from '../src/team-launch/contracts.ts';
 import type { LiveLaunchIntent, LiveLaunchMembership } from '../src/team-launch/liveRosterMembership.ts';
@@ -200,4 +210,145 @@ test('prepared Restart and Skip remain readable through the live Remove and Rest
   const forged = changed(record);
   forged.preparation!.members[0]!.configurationDigest = d('TEST-forged-prepared-origin');
   assert.throws(() => check(forged), /Team launch hold/);
+});
+
+const protectedIdentity: ProfileDigestIdentity = {
+  version: 1, fingerprintKdf: { version: 1, salt: '1'.repeat(32) },
+};
+const foreignIdentity: ProfileDigestIdentity = {
+  version: 1, fingerprintKdf: { version: 1, salt: '2'.repeat(32) },
+};
+function reseal(record: TeamLaunchRecord): TeamLaunchRecord {
+  for (const row of record.memberActions ?? []) {
+    const { fingerprint: _fingerprint, phase: _phase, ...body } = row;
+    row.fingerprint = d(body);
+  }
+  if (record.preparation) record.preparation.fingerprint = launchPreparationFingerprint(record.preparation);
+  record.fingerprint = d(record.definition);
+  return record;
+}
+function protectedRecord(skipped: boolean, protectedBase: boolean): TeamLaunchRecord {
+  const record = changed(makeRecord(skipped));
+  for (const member of [
+    ...record.definition.members, ...record.preparation!.members,
+    ...record.memberActions!.flatMap(row => [row.source, row.selected]),
+  ]) {
+    member.configurationIdentity = changed(protectedIdentity);
+    if (protectedBase) member.baseConfigurationIdentity = changed(protectedIdentity);
+  }
+  return reseal(record);
+}
+function physicalBindings(t: TestContext, record: TeamLaunchRecord) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-paired-launch-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'TEST-paired-team');
+  store.write('launches/' + d(binding.runId) + '.json', record);
+  return new FileTeamRuntimeBindings(store);
+}
+
+for (const protectedBase of [false, true]) {
+  test((protectedBase ? 'protected' : 'legacy') + ' base and protected effective pairs survive Restart and Skip', t => {
+    const record = protectedRecord(true, protectedBase), before = changed(record);
+    assert.doesNotThrow(() => checked(record));
+    const selected = physicalBindings(t, record).current(binding)!;
+    assert.deepEqual(selected.configurationIdentity, protectedIdentity);
+    assert.equal(Object.hasOwn(selected, 'baseConfigurationIdentity'), protectedBase);
+    if (protectedBase) assert.deepEqual(selected.baseConfigurationIdentity, protectedIdentity);
+    assert.equal(selected.configurationDigest, record.definition.members[0]!.configurationDigest);
+    assert.equal(selected.baseConfigurationDigest, baseDigest);
+    assert.equal(selected.skipped, true);
+    assert.equal(selected.workAllowed, false);
+    assert.deepEqual(record, before);
+  });
+}
+
+for (const field of ['configurationIdentity', 'baseConfigurationIdentity'] as const) {
+  for (const loss of ['missing', 'foreign', 'own-undefined'] as const) {
+    test('preparation ' + field + ' ' + loss + ' cannot borrow the unchanged selection hash', () => {
+      const record = protectedRecord(true, true), member = record.preparation!.members[0]!;
+      if (loss === 'missing') delete member[field];
+      else if (loss === 'foreign') member[field] = changed(foreignIdentity);
+      else Reflect.set(member, field, undefined);
+      reseal(record);
+      assert.throws(() => checked(record), /Team launch hold/);
+    });
+  }
+}
+
+test('paired metadata cannot replace required hashes or turn null Skip into a configured selection', () => {
+  for (const field of ['configurationDigest', 'baseConfigurationDigest'] as const) {
+    const record = protectedRecord(false, true);
+    Reflect.deleteProperty(record.preparation!.members[0]!, field);
+    reseal(record);
+    assert.throws(() => checked(record), /Team launch hold/);
+  }
+  const member: ExpectedLaunchMember = { memberId: 'TEST-unconfigured', binding: null,
+    configurationDigest: null, contextDigest: null, configRevision: null, skipped: true, timeoutMs: 1000 };
+  const definition = { launchId: binding.runId, rosterRevision: 'TEST-unconfigured', members: [member] };
+  assert.deepEqual(applyUnconfiguredMemberSelections(definition, undefined), definition);
+  for (const identity of [protectedIdentity, undefined]) {
+    const invalid = changed(definition);
+    Reflect.set(invalid.members[0]!, 'configurationIdentity', identity);
+    assert.throws(() => applyUnconfiguredMemberSelections(invalid, undefined), /Team launch hold/);
+  }
+});
+
+test('readiness consumers and direct selectors compare the actual effective and base pairs', () => {
+  const record = protectedRecord(false, true), member = record.definition.members[0]!;
+  const withReadiness = attachLaunchReadiness(record, { consumer: {
+    memberId: member.memberId, actionId: 'TEST-continuation', actorDigest: d(actor), inputDigest: d('TEST-input'),
+    binding: member.binding!, baseConfigurationDigest: member.baseConfigurationDigest!,
+    baseConfigurationIdentity: changed(protectedIdentity), configurationDigest: member.configurationDigest!,
+    configurationIdentity: changed(protectedIdentity), configRevision: member.configRevision!,
+    continuation: { reference: 'cp1-' + d('TEST-source'), sourceBinding: binding },
+  } });
+  const selected = { binding: member.binding!, configRevision: member.configRevision!,
+    configurationDigest: member.configurationDigest!, configurationIdentity: changed(protectedIdentity) };
+  assert.doesNotThrow(() => selectedReadiness(withReadiness, selected));
+  assert.ok(selectedReadinessSource(withReadiness, selected));
+  for (const field of ['configurationIdentity', 'baseConfigurationIdentity'] as const) {
+    for (const identity of [undefined, foreignIdentity]) {
+      const changedRecord = changed(withReadiness), consumer = changedRecord.readiness!.consumers[0]!;
+      if (identity === undefined) delete consumer[field];
+      else consumer[field] = changed(identity);
+      const { consumerId: _consumerId, disposition: _disposition, ...body } = consumer;
+      consumer.consumerId = d(body);
+      assert.throws(() => validateLaunchReadiness(changedRecord), /Team launch hold/);
+      Reflect.set(consumer, field, undefined);
+      assert.throws(() => validateLaunchReadiness(changedRecord), /Team launch hold/);
+    }
+  }
+  const absent = { ...selected };
+  Reflect.deleteProperty(absent, 'configurationIdentity');
+  assert.throws(() => selectedReadiness(withReadiness, absent), /Team launch hold/);
+  Reflect.set(absent, 'configurationIdentity', undefined);
+  assert.throws(() => selectedReadinessSource(withReadiness, absent), /Team launch hold/);
+});
+
+test('checkpoint fallback projects the effective pair from its one actual prepared parent', t => {
+  const record = protectedRecord(false, true), original = record.memberActions![0]!.source;
+  delete record.memberActions;
+  const reference = 'cp1-' + d('TEST-checkpoint-pair');
+  const restored: ExpectedLaunchMember = { ...original,
+    binding: { ...binding, generation: 'TEST-paired-restore' }, runtimeGeneration: 2,
+    configurationDigest: d('TEST-protected-restored-profile'),
+    restore: { commandId: 'TEST-paired-restore', reference, sourceBinding: binding },
+  };
+  record.definition.members = [restored];
+  record.restorations = [{ commandId: restored.restore!.commandId,
+    fingerprint: d({ memberId: binding.memberId, reference }), member: restored }];
+  const attempt = record.members[0]!.attempts[0]!;
+  record.members[0]!.attempts = [
+    { ...attempt, attemptId: 'TEST-source-attempt', claimed: true, noAllocation: false },
+    { ...attempt, attemptId: 'restore-' + d(restored.restore!.commandId) },
+  ];
+  record.members[0]!.currentAttemptId = record.members[0]!.attempts[1]!.attemptId;
+  reseal(record);
+  assert.doesNotThrow(() => checked(record));
+  const selected = physicalBindings(t, record).current(binding, reference)!;
+  assert.equal(selected.configurationDigest, restored.configurationDigest);
+  assert.equal(selected.checkpointSource!.configurationDigest, preparedDigest);
+  assert.deepEqual(selected.checkpointSource!.configurationIdentity, protectedIdentity);
+  assert.deepEqual(selected.checkpointSource!.baseConfigurationIdentity, protectedIdentity);
+  assert.equal(selected.checkpointSource!.generation, undefined);
 });

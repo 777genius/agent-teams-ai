@@ -1255,6 +1255,11 @@ test('Team probe read rejects completed evidence after physical config-directory
           configRevision: request.configRevision, context: request.context }],
       })];
     }
+    const originalInitialProfile = initialProfile && structuredClone(initialProfile);
+    const assertInitialParent = () => {
+      if (!initialProfile || !originalInitialProfile || !managementValuesEqual(initialProfile, originalInitialProfile))
+        throw new ManagementCommandError('held');
+    };
     const preparedTarget = await own.targets.prepare(management, () => {
       const stat = lstatSync(own.root);
       return { resourceId: runtimeDigest({ account: management.accountBinding, mode }),
@@ -1327,7 +1332,9 @@ test('Team probe read rejects completed evidence after physical config-directory
     };
     try {
       const admittedAt = Date.now(), cutoff = admittedAt + 1000;
-      const scope = initialProfile ? initialRuntimeModelProbeScope(initialProfile.runtime!.initialModelAdmissions![0]!, member, cutoff, preparedTarget)
+      const scope = initialProfile ? await initialRuntimeModelProbeScope({ profile: initialProfile,
+        admission: initialProfile.runtime!.initialModelAdmissions![0]!, member, cutoff, prepared: preparedTarget,
+        assertParentCurrent: assertInitialParent, assertPreparationCurrent: assertInitialParent })
         : { schemaVersion: 1 as const, kind: mode === 'local' ? 'team' as const : 'native' as const,
         teamBindingDigest: runtimeDigest(own.team.definition.binding), actionDigest: runtimeDigest(request.commandId),
         selectionDigest: runtimeDigest({ providerId, modelId }), sourceRevision: 'TEST-source', rosterRevision: 'TEST-roster',
@@ -1460,7 +1467,7 @@ test('Team probe read rejects completed evidence after physical config-directory
             open: async () => { throw Error('TEST no business allocation in account proof'); } } });
         try {
           if (initialProfile) {
-            const captured = captureInitialRuntimeMemberAdmission(initialProfile, entry); assert.ok(captured);
+            const captured = captureInitialRuntimeMemberAdmission(initialProfile, entry, assertInitialParent); assert.ok(captured);
             entry.initialModelAdmission = captured;
             const admit = (actorDigest = runtimeDigest('TEST-actor')) => attachInitialRuntimeModelAdmission({ launch, entries: [entry], management: manager,
               captureReference: capturePreparedModelReference,

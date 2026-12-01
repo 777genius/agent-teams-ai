@@ -364,6 +364,9 @@ jobs:
           New-Item -ItemType Directory -Path native-evidence | Out-Null
           $head | Set-Content native-evidence/source-sha.txt
       - name: Install frozen dependencies
+        # Windows x64 native TypeScript resolves hard links into the store without its lib.d.ts.
+        env:
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ matrix.arch == 'x64' && 'copy' || 'auto' }}
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
       - name: Build shared Host process primitive
         run: |

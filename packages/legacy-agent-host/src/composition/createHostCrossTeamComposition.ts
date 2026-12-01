@@ -16,7 +16,7 @@ import { teamRegistryScopeSchema } from '../team-registry/contracts.js';
 import { createCrossTeamPairAuthority } from './CrossTeamPairAuthority.js';
 import type { HostedTeam } from './MemberEntry.js';
 import type { TeamHostProfile } from './TeamHost.js';
-import type { TeamInputPreflight } from '../team/ports.js';
+import type { TeamInputPreflight, TeamInputPreparation } from '../team/ports.js';
 import type { HostMethod } from '../index.js';
 import type { JsonValue } from '../contracts.js';
 import type { CommandReceipt, ImmutableDelivery, RuntimeMemberBinding } from '../team/contracts.js';
@@ -69,6 +69,7 @@ export function createHostCrossTeamComposition(options: {
   assertCurrent(): void;
   activeInputs(binding: RuntimeMemberBinding): readonly ImmutableDelivery[];
   inputPreflight?: TeamInputPreflight;
+  prepareInput?: TeamInputPreparation;
   resolveTarget?(source: HostedTeam, requested: HostedTeam, sourceHandle?: string,
     targetHandle?: string, visibleOnly?: boolean): { team: HostedTeam; handleId?: string };
   assertPair?(source: HostedTeam, target: HostedTeam): void;
@@ -90,7 +91,25 @@ export function createHostCrossTeamComposition(options: {
   }
   function targetPort(original: CapturedCrossTeamIdentity['target']) {
     const team = authority.selected(original),
-      connection = team.owner.connect(original.principalId);
+      owner = team.owner, originalConnection = team.connection,
+      binding = structuredClone(team.definition.binding), prepareInput = options.prepareInput,
+      connection = owner.connect(original.principalId);
+    const assertCaptured = (intent: CapturedCrossTeamIntent) => {
+      authority.assertPair(intent);
+      const source = authority.selected(intent.pair.source);
+      if (authority.selected(original) !== team || team.owner !== owner ||
+          team.connection !== originalConnection ||
+          digest(team.definition.binding) !== digest(binding) ||
+          digest(authority.source(source, intent.pair.source.principalId,
+            intent.pair.source.handleId)) !== digest(intent.pair.source) ||
+          digest(authority.target(team, original.principalId, original.recipient.name,
+            original.handleId)) !== digest(original)) throw new TeamOwnerError('hold');
+      options.assertPair?.(source, team);
+    };
+    const capturedInput = (intent: CapturedCrossTeamIntent) => ({
+      binding: memberBinding({ ...binding, ...original.recipient }),
+      content: crossTeamInboundText(intent),
+    });
     const project = (receipt: CommandReceipt | undefined) => {
       if (!receipt) return undefined;
       if (!receipt.crossTeam) throw new TeamOwnerError('conflict');
@@ -102,22 +121,26 @@ export function createHostCrossTeamComposition(options: {
       };
     };
     return {
+      assertCaptured,
+      ...(prepareInput ? {
+        prepare(intent: CapturedCrossTeamIntent, assertOriginal: () => void) {
+          assertOriginal();
+          return prepareInput(capturedInput(intent), assertOriginal);
+        },
+      } : {}),
       preflight(intent: CapturedCrossTeamIntent) {
-        authority.assertPair(intent);
-        options.assertPair?.(authority.selected(intent.pair.source), team);
-        if (digest(authority.target(team, original.principalId, original.recipient.name,
-          original.handleId)) !== digest(original)) throw new TeamOwnerError('hold');
-        const input = {
-          binding: memberBinding({ ...team.definition.binding, ...original.recipient }),
-          content: crossTeamInboundText(intent),
-        };
+        assertCaptured(intent);
+        const input = capturedInput(intent);
         if (!(options.inputPreflight?.(input) ?? runtimeInputFits(input.content)))
           throw new TeamOwnerError('invalid');
       },
       lookup: (commandId: string) => project(connection.lookup(commandId)),
       receive: (intent: CapturedCrossTeamIntent) =>
-        project(team.owner.receiveCrossTeam(original.principalId, intent))!,
-      assertOriginal: (intent: CapturedCrossTeamIntent) => authority.assertTarget(intent),
+        project(owner.receiveCrossTeam(original.principalId, intent))!,
+      assertOriginal: (intent: CapturedCrossTeamIntent) => {
+        assertCaptured(intent);
+        authority.assertTarget(intent);
+      },
     };
   }
   function coordinator(
@@ -127,14 +150,22 @@ export function createHostCrossTeamComposition(options: {
     target: (request: HostCrossTeamSend) => CapturedCrossTeamIdentity['target'],
     handleId?: string
   ) {
-    const commands = source.owner.crossTeamCommands(principalId);
+    const owner = source.owner, connection = source.connection,
+      binding = digest(source.definition.binding),
+      commands = owner.crossTeamCommands(principalId);
+    const assertCurrent = () => {
+      guard();
+      if (options.teams.get(source.definition.binding.teamId) !== source ||
+          digest(source.definition.binding) !== binding ||
+          source.owner !== owner || source.connection !== connection) throw new TeamOwnerError('hold');
+    };
     return createHostCrossTeamCoordinator({
       commands,
       outbox,
       cascade,
-      assertCurrent: guard,
+      assertCurrent,
       captureOriginal(request) {
-        guard();
+        assertCurrent();
         const originalSource = authority.source(source, principalId, handleId);
         if (request.fromMember !== originalSource.actor) throw new TeamOwnerError('forbidden');
         return {
@@ -408,9 +439,13 @@ export function createHostCrossTeamComposition(options: {
           ...(taskRefs === undefined ? {} : { taskRefs }),
         };
         const service = coordinator(canonical!, principalId, guard, () => {
-          const chosen = catalog(true).find((row) => row.side.resourceRef === input.toTeam);
-          if (!chosen) throw new TeamOwnerError('hold');
-          return chosen.side;
+          guard();
+          const target = authority.selected(selected.side);
+          options.assertPair?.(canonical!, target);
+          if (digest(authority.target(target, selected.side.principalId,
+            selected.side.recipient.name, selected.side.handleId)) !== digest(selected.side))
+            throw new TeamOwnerError('hold');
+          return selected.side;
         });
         return service.send(input.commandId, digest(json(input)), request);
       },

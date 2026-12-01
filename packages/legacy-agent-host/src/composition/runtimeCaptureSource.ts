@@ -14,6 +14,7 @@ import { effectId } from '../team/identity.js';
 import { memberSettingsSchema, savedTeamSettingsSchema } from '../team/rosterSchema.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { profileDigestIdentitySchema, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { applyLaunchConfiguration } from './launchConfiguration.js';
 import { captureClaudeSettingSources } from './claudeSettingSources.js';
 import { captureRuntimeMcp } from './captureRuntimeMcp.js';
@@ -38,6 +39,14 @@ const id = z
   .max(256)
   .refine((value) => !value.includes('\0'));
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const captureMemberSchema = z.object({
+  memberId: id,
+  name: id,
+  role: z.enum(['lead', 'member']),
+  settings: memberSettingsSchema,
+  recipeDigest: hash,
+  recipeIdentity: profileDigestIdentitySchema.optional(),
+}).strict();
 export const runtimeCaptureSourceSchema = z
   .object({
     commandId: id,
@@ -49,17 +58,7 @@ export const runtimeCaptureSourceSchema = z
     recipeSources: z.array(runtimeSourceReferenceSchema.extend({ memberId: id }).strict()).min(1).max(256).optional(),
     savedSettings: savedTeamSettingsSchema.refine(settings => isAbsolute(settings.cwd)),
     members: z
-      .array(
-        z
-          .object({
-            memberId: id,
-            name: id,
-            role: z.enum(['lead', 'member']),
-            settings: memberSettingsSchema,
-            recipeDigest: hash,
-          })
-          .strict()
-      )
+      .array(captureMemberSchema.refine(validProfileDigestPairs))
       .min(1)
       .max(256),
     worktrees: capturedWorktreesSchema.optional(),
@@ -70,7 +69,7 @@ export const runtimeCaptureSourceSchema = z
 export type RuntimeCaptureSource = z.infer<typeof runtimeCaptureSourceSchema>;
 
 const runtimeCaptureMaterialSchema = runtimeCaptureSourceSchema.extend({
-  members: z.array(runtimeCaptureSourceSchema.shape.members.element.omit({ recipeDigest: true })).min(1).max(256),
+  members: z.array(captureMemberSchema.omit({ recipeDigest: true, recipeIdentity: true })).min(1).max(256),
 });
 export type RuntimeCaptureMaterial = z.infer<typeof runtimeCaptureMaterialSchema>;
 

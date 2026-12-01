@@ -13,7 +13,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { TeamOwnerError } from '../../team/contracts.js';
 import { digest, safeSegment } from '../../team/identity.js';
 import { createTeamPolicy } from './ControllerAdapter.js';
-import { TaskPolicyRejected } from '../../team/ports.js';
+import { TaskPolicyRejected, TaskPreparationCleanupUnconfirmed } from '../../team/ports.js';
 import { prepareTaskClarificationAnswerNotification } from './TaskClarificationAnswerNotifier.js';
 import { prepareTaskEditNotification } from './TaskEditNotifier.js';
 
@@ -21,7 +21,10 @@ import type { CommandReceipt } from '../../team/contracts.js';
 import type { JsonValue } from '../../contracts.js';
 import type {
   PreparedTaskMutation,
+  ProvisionalTaskMutation,
+  ProvisionalTaskResult,
   TaskBoardPolicy,
+  TaskMutationPreparation,
   TaskMutationPort,
   TaskNotification,
   TeamStore,
@@ -51,11 +54,36 @@ interface Plan extends PreparedTaskMutation {
   reviewFlowDefaults: { directory: string; directoryIdentity: string | null; version: FileVersion | null };
 }
 
+interface TaskCapture {
+  receipt: string;
+  work: string;
+  source: Record<string, FileVersion>;
+  target: Record<string, FileVersion>;
+  sourceDirectories: Record<string, string>;
+  workDirectories: Record<string, string>;
+  defaults: Plan['reviewFlowDefaults'];
+  workDefaults: FileVersion | null;
+  changed: string[];
+  outcome: ProvisionalTaskResult;
+  lost: boolean;
+  consumed: boolean;
+  disposed: boolean;
+}
+
 const MAX_FILES = 10_000;
 const MAX_BYTES = 64 * 1024 * 1024;
 
 /** Only the JSON closure used by the exposed Task commands, never host/runtime state. */
 export class TaskEffectPlan implements TaskMutationPort {
+  private readonly captures = new WeakMap<ProvisionalTaskMutation, TaskCapture>();
+  readonly provisional: TaskMutationPreparation = Object.freeze<TaskMutationPreparation>({
+    capture: (receipt, actor, apply) => this.capture(receipt, actor, apply),
+    inspect: (receipt, capture) => structuredClone(this.assertCapture(receipt, capture).outcome),
+    assertCurrent: (receipt, capture) => { this.assertCapture(receipt, capture); },
+    commit: (receipt, capture, validate) => this.commitCapture(receipt, capture, validate),
+    dispose: capture => this.disposeCapture(capture),
+  });
+
   constructor(
     private readonly root: string,
     private readonly teamName: string,
@@ -184,7 +212,35 @@ export class TaskEffectPlan implements TaskMutationPort {
   ): PreparedTaskMutation {
     const previous = this.readPlan(receipt);
     if (previous) return previous;
-    const source = this.scan(this.root);
+    const capture = this.capture(receipt, actor, apply);
+    try { return this.commitCapture(receipt, capture, validateNotifications); }
+    finally { this.disposeCapture(capture); }
+  }
+
+  private versions(files: Record<string, SourceFile>): Record<string, FileVersion> {
+    return Object.fromEntries(Object.entries(files).map(([path, file]) => [path, file.version]));
+  }
+
+  private directories(base: string): Record<string, string> {
+    const result: Record<string, string> = {};
+    for (const path of ['', 'teams', `teams/${this.teamName}`, `teams/${this.teamName}/inboxes`,
+      'tasks', `tasks/${this.teamName}`]) {
+      const identity = this.identity(join(base, path), true);
+      if (identity) result[path] = identity;
+    }
+    return result;
+  }
+
+  private receiptIdentity(receipt: CommandReceipt): string {
+    // Only the existing owner's phase transition can change before consuming this private plan.
+    const { phase: _phase, ...original } = receipt;
+    return digest(original);
+  }
+
+  private capture(receipt: CommandReceipt, actor: string,
+    apply: (board: TaskBoardPolicy) => JsonValue): ProvisionalTaskMutation {
+    if (this.readPlan(receipt)) throw new TeamOwnerError('hold');
+    const source = this.scan(this.root), sourceDirectories = this.directories(this.root);
     const defaults = this.file(this.reviewFlowDefaultsDirectory, 'review-flow-defaults.json');
     const defaultsSource: Plan['reviewFlowDefaults'] = {
       directory: this.reviewFlowDefaultsDirectory,
@@ -192,114 +248,143 @@ export class TaskEffectPlan implements TaskMutationPort {
       version: defaults?.version ?? null,
     };
     const work = join(this.root, 'teams', this.teamName, '.host-owner', 'task-work', randomUUID());
-    // Only an unprepared private snapshot is disposable. No live product file is touched here.
-    rmSync(work, { recursive: true, force: true });
-    mkdirSync(work, { recursive: true });
+    let workIdentity: string | undefined;
     try {
+      mkdirSync(work, { recursive: true });
+      workIdentity = this.identity(work, true);
       for (const [path, file] of Object.entries(source)) {
         mkdirSync(dirname(join(work, path)), { recursive: true });
         writeFileSync(join(work, path), file.bytes, { flag: 'wx' });
       }
-      // Default bytes participate in the exact read closure, never the write allowlist.
       if (defaults) writeFileSync(join(work, 'review-flow-defaults.json'), defaults.bytes, { flag: 'wx' });
       const board = createTeamPolicy(work, this.teamName).taskBoard(actor);
-      let result: JsonValue;
+      let result: JsonValue | undefined, rejected = false;
       try {
         if (receipt.command.operation !== 'task.board.review-flow') board.getKanbanState({ strict: true });
         result = apply(board);
         prepareTaskEditNotification(work, this.teamName, receipt, actor, result, this.reviewFlowDefaultsDirectory);
         prepareTaskClarificationAnswerNotification(work, this.teamName, receipt, actor, result, this.reviewFlowDefaultsDirectory);
         board.getKanbanState({ strict: true });
-      } catch {
-        throw new TaskPolicyRejected();
-      }
-      const taskId =
-        receipt.command.operation === 'task.create'
-          ? receipt.effects.taskId
-          : receipt.command.operation === 'message.send' ||
-              (receipt.command.operation === 'task.board.order' ||
-               receipt.command.operation === 'task.board.review-flow')
-            ? ''
-            : receipt.command.payload.taskId;
-      // Board ordering has no synthetic Task identity. Its exact board state is
-      // retained alongside the same full file preimage and publication plan.
-      const taskHash = digest(
-        (receipt.command.operation === 'task.board.order' ||
-         receipt.command.operation === 'task.board.review-flow')
-          ? board.getKanbanState()
-          : board.getTask(taskId)
-      );
+      } catch { rejected = true; }
       const target = this.scan(work);
-      const { notifications, removedMessageIds } = this.notifications(source, target, !!receipt.goal);
-      validateNotifications?.(notifications);
-      for (const path of Object.keys(source)) if (!target[path]) throw new TeamOwnerError('hold');
-      if (digest(this.scan(this.root)) !== digest(source)) throw new TeamOwnerError('hold');
-      this.checkDefaults(defaultsSource);
+      let outcome: ProvisionalTaskResult = { rejected: true };
+      if (!rejected) {
+        if (result === undefined) throw new TeamOwnerError('hold');
+        const taskId = receipt.command.operation === 'task.create' ? receipt.effects.taskId
+          : receipt.command.operation === 'message.send' ||
+            receipt.command.operation === 'task.board.order' || receipt.command.operation === 'task.board.review-flow'
+            ? '' : receipt.command.payload.taskId;
+        const taskHash = digest(receipt.command.operation === 'task.board.order' ||
+          receipt.command.operation === 'task.board.review-flow' ? board.getKanbanState() : board.getTask(taskId));
+        const notifications = this.notifications(source, target, !!receipt.goal);
+        for (const path of Object.keys(source)) if (!target[path]) throw new TeamOwnerError('hold');
+        let reassignedTaskId: string | undefined;
+        if (receipt.goal && receipt.command.operation === 'task.assign') {
+          const task = board.getTask(receipt.command.payload.taskId);
+          const before = source[`tasks/${this.teamName}/${safeSegment(task.id)}.json`];
+          if (!before) throw new TeamOwnerError('hold');
+          const original = JSON.parse(before.bytes) as { owner?: unknown };
+          const owner = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : '';
+          if (owner(original.owner) !== owner(task.owner)) reassignedTaskId = task.id;
+        }
+        outcome = { rejected: false, mutation: { result, taskHash, ...notifications,
+          ...(reassignedTaskId ? { reassignedTaskId } : {}) } };
+      }
+      const capture = Object.freeze({}) as ProvisionalTaskMutation;
+      const state: TaskCapture = {
+        receipt: this.receiptIdentity(receipt), work,
+        source: this.versions(source), target: this.versions(target), sourceDirectories,
+        workDirectories: this.directories(work), defaults: defaultsSource,
+        workDefaults: this.file(work, 'review-flow-defaults.json')?.version ?? null,
+        changed: Object.keys(target).filter(path => source[path]?.bytes !== target[path]!.bytes)
+          .sort((a, b) => Number(b.startsWith('tasks/')) - Number(a.startsWith('tasks/')) || a.localeCompare(b)),
+        outcome: structuredClone(outcome), lost: false, consumed: false, disposed: false,
+      };
+      if (!workIdentity || state.workDirectories[''] !== workIdentity) throw new TeamOwnerError('hold');
+      this.captures.set(capture, state);
+      this.assertCapture(receipt, capture);
+      return capture;
+    } catch (error) {
+      try {
+        const current = this.identity(work, true);
+        if (current !== workIdentity) throw new TeamOwnerError('hold');
+        if (workIdentity) {
+          rmSync(work, { recursive: true, force: true });
+          if (this.identity(work, true) !== undefined) throw new TeamOwnerError('hold');
+        }
+      } catch { throw new TaskPreparationCleanupUnconfirmed(); }
+      throw error;
+    }
+  }
+
+  private assertCapture(receipt: CommandReceipt, capture: ProvisionalTaskMutation): TaskCapture {
+    const state = this.captures.get(capture);
+    if (!state || state.lost || state.consumed || state.disposed ||
+        state.receipt !== this.receiptIdentity(receipt)) throw new TeamOwnerError('hold');
+    this.checkCapture(receipt, state);
+    return state;
+  }
+
+  private checkCapture(receipt: CommandReceipt, state: TaskCapture): void {
+    try {
+      this.checkDefaults(state.defaults);
+      if (state.receipt !== this.receiptIdentity(receipt) ||
+          digest(this.directories(this.root)) !== digest(state.sourceDirectories) ||
+          digest(this.versions(this.scan(this.root))) !== digest(state.source) ||
+          digest(this.directories(state.work)) !== digest(state.workDirectories) ||
+          digest(this.versions(this.scan(state.work))) !== digest(state.target) ||
+          digest(this.file(state.work, 'review-flow-defaults.json')?.version ?? null) !== digest(state.workDefaults))
+        throw new TeamOwnerError('hold');
+    } catch (error) { state.lost = true; throw error; }
+  }
+
+  private commitCapture(receipt: CommandReceipt, capture: ProvisionalTaskMutation,
+    validateNotifications?: (notifications: readonly TaskNotification[]) => void): PreparedTaskMutation {
+    const state = this.assertCapture(receipt, capture);
+    if (this.readPlan(receipt)) throw new TeamOwnerError('hold');
+    state.consumed = true;
+    if (state.outcome.rejected) throw new TaskPolicyRejected();
+    try {
+      const mutation = structuredClone(state.outcome.mutation);
+      validateNotifications?.(structuredClone(mutation.notifications));
+      this.checkCapture(receipt, state);
+      if (this.readPlan(receipt)) throw new TeamOwnerError('hold');
       const writes: Write[] = [];
-      // Product Task/board state precedes inbox publication; the complete plan is already durable.
-      const changed = Object.keys(target)
-        .filter((path) => source[path]?.bytes !== target[path]!.bytes)
-        .sort(
-          (a, b) =>
-            Number(b.startsWith('tasks/')) - Number(a.startsWith('tasks/')) || a.localeCompare(b)
-        );
-      for (const path of changed) {
+      // The complete durable plan still precedes publication of any product file.
+      for (const path of state.changed) {
+        const target = this.file(state.work, path);
+        if (!target || digest(target.version) !== digest(state.target[path])) throw new TeamOwnerError('hold');
         mkdirSync(dirname(join(this.root, path)), { recursive: true });
         const stage = `${dirname(path)}/.host-task-${digest(receipt.commandId)}-${writes.length}.stage`;
-        // Existing stage without a durable plan can only belong to this unprepared attempt.
         rmSync(join(this.root, stage), { force: true });
-        writeFileSync(join(this.root, stage), target[path]!.bytes, { flag: 'wx', flush: true });
+        writeFileSync(join(this.root, stage), target.bytes, { flag: 'wx', flush: true });
         const staged = this.file(this.root, stage);
         if (!staged) throw new TeamOwnerError('hold');
-        writes.push({
-          path,
-          ...(source[path] ? { before: source[path]!.version } : {}),
-          after: staged.version,
-          stage,
-        });
+        writes.push({ path, ...(state.source[path] ? { before: state.source[path] } : {}),
+          after: staged.version, stage });
       }
-      const directories: Record<string, string> = {};
-      for (const path of [
-        '',
-        'teams',
-        `teams/${this.teamName}`,
-        `teams/${this.teamName}/inboxes`,
-        'tasks',
-        `tasks/${this.teamName}`,
-      ]) {
-        const identity = this.identity(join(this.root, path), true);
-        if (identity) directories[path] = identity;
-      }
-      let reassignedTaskId: string | undefined;
-      if (receipt.goal && receipt.command.operation === 'task.assign') {
-        const task = board.getTask(receipt.command.payload.taskId);
-        const before = source[`tasks/${this.teamName}/${safeSegment(task.id)}.json`];
-        if (!before) throw new TeamOwnerError('hold');
-        const original = JSON.parse(before.bytes) as { owner?: unknown };
-        const owner = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : '';
-        if (owner(original.owner) !== owner(task.owner)) reassignedTaskId = task.id;
-      }
-      const plan: Plan = {
-        schemaVersion: 1,
-        fingerprint: receipt.fingerprint,
-        commandId: receipt.commandId,
-        result,
-        taskHash,
-        notifications,
-        removedMessageIds,
-        ...(reassignedTaskId ? { reassignedTaskId } : {}),
-        writes,
-        directories,
-        reviewFlowDefaults: defaultsSource,
-        source: Object.fromEntries(
-          Object.entries(source).map(([path, file]) => [path, file.version])
-        ),
-      };
+      const plan: Plan = { schemaVersion: 1, fingerprint: receipt.fingerprint,
+        commandId: receipt.commandId, ...mutation, writes, directories: this.directories(this.root),
+        reviewFlowDefaults: state.defaults, source: state.source };
       this.store.write(this.key(receipt), plan);
       return plan;
-    } finally {
-      rmSync(work, { recursive: true, force: true });
-    }
+    } catch (error) { state.lost = true; throw error; }
+  }
+
+  private disposeCapture(capture: ProvisionalTaskMutation): void {
+    const state = this.captures.get(capture);
+    if (!state) throw new TeamOwnerError('hold');
+    if (state.disposed) return;
+    if (this.identity(state.work, true) !== state.workDirectories['']) throw new TeamOwnerError('hold');
+    rmSync(state.work, { recursive: true, force: true });
+    if (this.identity(state.work, true) !== undefined) throw new TeamOwnerError('hold');
+    state.disposed = true;
+    state.source = {};
+    state.target = {};
+    state.sourceDirectories = {};
+    state.workDirectories = {};
+    state.changed = [];
+    state.outcome = { rejected: true };
   }
 
   private notifications(

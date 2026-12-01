@@ -5,6 +5,7 @@ import {
   runtimeDigest,
 } from '../runtime/identity.js';
 import { TeamLaunchError } from './contracts.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import type {
   ExpectedLaunchMember,
   TeamLaunchRecord,
@@ -53,6 +54,7 @@ export function validateRestoreJournal(record: TeamLaunchRecord): void {
         next.runtimeGeneration! < 1 ||
         !/^[a-f0-9]{64}$/.test(next.configurationDigest ?? '') ||
         !/^[a-f0-9]{64}$/.test(next.baseConfigurationDigest ?? '') ||
+        !validProfileDigestPairs(next) ||
         row.fingerprint !== runtimeDigest({ memberId: next.memberId, reference: restore.reference })
       )
         throw new Error();
@@ -71,7 +73,8 @@ export function validateRestoreJournal(record: TeamLaunchRecord): void {
         prior &&
         (runtimeDigest(prior.binding) !== runtimeDigest(restore.sourceBinding) ||
           next.runtimeGeneration! <= prior.runtimeGeneration! ||
-          next.baseConfigurationDigest !== prior.baseConfigurationDigest ||
+          !sameProfileDigestPair(next.baseConfigurationDigest, next.baseConfigurationIdentity,
+            prior.baseConfigurationDigest, prior.baseConfigurationIdentity) ||
           next.contextDigest !== prior.contextDigest ||
           next.configRevision !== prior.configRevision ||
           next.timeoutMs !== prior.timeoutMs)
