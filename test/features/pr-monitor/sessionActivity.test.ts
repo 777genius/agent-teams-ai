@@ -1,149 +1,262 @@
-import assert from "node:assert/strict";
-import path from "node:path";
-import { test } from "node:test";
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
-import type { ParsedMessage } from "@main/types/messages";
-import { getPricing } from "@shared/utils/pricing";
+import { describe, expect, it } from 'vitest';
 
+import type { ParsedMessage } from '@main/types/messages';
+import {
+  observeRegisteredSessions,
+  redactSessionPreview,
+  summarizeSessionMessages,
+} from '../../../src/features/pr-monitor/main/adapters/output/sessionActivity';
 import {
   collectBranchActivity,
   collectWorktreeActivity,
-} from "../../../src/features/pr-monitor/main/adapters/output/branchActivity";
-import {
-  redactSessionPreview,
-  summarizeSessionMessages,
-} from "../../../src/features/pr-monitor/main/adapters/output/sessionActivity";
+} from '../../../src/features/pr-monitor/main/adapters/output/branchActivity';
 
-const now = Date.parse("2026-11-30T12:00:00Z");
-const root = path.resolve("registered-worktree");
+const model = 'anthropic.claude-sonnet-4-5-20250929-v1:0';
 
-function event(minute: number, branch: string, cwd = root) {
-  return { id: String(minute), at: now - minute * 60_000, branch, cwd };
-}
-
-function assistantMessage(input: {
-  id: string;
-  minute: number;
-  branch: string;
-  cwd: string;
-  text: string;
-  usage?: {
-    input_tokens: number;
-    output_tokens: number;
-    cache_read_input_tokens: number;
-    cache_creation_input_tokens: number;
-  };
-}): ParsedMessage {
+function parsedMessage(
+  input: Partial<ParsedMessage> & Pick<ParsedMessage, 'uuid' | 'type' | 'timestamp'>,
+): ParsedMessage {
   return {
-    uuid: input.id,
+    uuid: input.uuid,
     parentUuid: null,
-    type: "assistant",
-    timestamp: new Date(now - input.minute * 60_000),
-    content: [{ type: "text", text: input.text }],
+    type: input.type,
+    timestamp: input.timestamp,
+    content: '',
     isSidechain: false,
     isMeta: false,
-    isSynthetic: false,
-    isReplay: false,
-    isCompactSummary: false,
     toolCalls: [],
     toolResults: [],
-    cwd: input.cwd,
-    gitBranch: input.branch,
-    model: "claude-3-5-sonnet-20241022",
-    ...(input.usage ? { usage: input.usage } : {}),
-  } as unknown as ParsedMessage;
+    ...input,
+  };
 }
 
-await test("branch activity is bounded to the registered worktree and split at branch switches", () => {
-  const events = [
-    event(50, "topic"),
-    event(49, "topic"),
-    event(48, "other"),
-    event(47, "topic"),
-    event(46, "topic", path.resolve("other-worktree")),
-    event(20 * 60, "topic"),
-  ];
-  assert.deepEqual(collectBranchActivity(events, root, "topic", now), [
-    [new Date(now - 50 * 60_000).toISOString(), new Date(now - 49 * 60_000).toISOString()],
-    [new Date(now - 47 * 60_000).toISOString(), new Date(now - 47 * 60_000).toISOString()],
-  ]);
-});
+describe('native session activity', () => {
+  it('splits branch changes, unknown context, gaps and unrelated worktree events', () => {
+    const root = path.resolve('registered-worktree');
+    const nested = path.join(root, 'nested');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const event = (minute: number, branch?: string, cwd = root) => ({
+      id: String(minute), at: now - minute * 60_000, ...(branch === undefined ? {} : { branch }), cwd,
+    });
+    const events = [
+      event(50, 'topic'), event(49, 'topic'), event(48, 'other'), event(47, 'topic'),
+      event(46, 'topic', path.resolve('other-worktree')), event(45, 'topic'), event(44),
+      event(30, 'topic'), event(29, 'topic', nested),
+    ];
+    expect(collectBranchActivity(events, root, 'topic', now)).toEqual([
+      ['2026-11-30T11:10:00.000Z', '2026-11-30T11:11:00.000Z'],
+      ['2026-11-30T11:13:00.000Z', '2026-11-30T11:13:00.000Z'],
+      ['2026-11-30T11:15:00.000Z', '2026-11-30T11:15:00.000Z'],
+      ['2026-11-30T11:30:00.000Z', '2026-11-30T11:31:00.000Z'],
+    ]);
+    expect(collectWorktreeActivity(events, root, now)).toEqual([
+      ['2026-11-30T11:10:00.000Z', '2026-11-30T11:16:00.000Z'],
+      ['2026-11-30T11:30:00.000Z', '2026-11-30T11:31:00.000Z'],
+    ]);
+  });
 
-await test("overall worktree activity includes nested folders and visits to other branches", () => {
-  const events = [
-    event(10, "feature/one", path.join(root, "src")),
-    event(9, "feature/two", path.join(root, "tests")),
-    event(8, "feature/one", path.join(root, "src")),
-    event(7, "outside", path.resolve("other-worktree")),
-  ];
-  assert.deepEqual(collectWorktreeActivity(events, root, now), [
-    [new Date(now - 10 * 60_000).toISOString(), new Date(now - 8 * 60_000).toISOString()],
-  ]);
-  assert.equal(collectBranchActivity(events, root, "feature/one", now).length, 2);
-});
+  it('redacts provider tokens, bearer credentials, environment secrets, URL credentials and private keys', () => {
+    const githubToken = 'ghp_' + 'a'.repeat(32);
+    const openAiKey = 'sk-proj-' + 'b'.repeat(32);
+    const jwt = 'eyJ' + 'c'.repeat(12) + '.' + 'd'.repeat(12) + '.' + 'e'.repeat(12);
+    const bearer = 'Bearer ' + 'f'.repeat(40);
+    const privateKey = '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----';
+    const preview = redactSessionPreview([
+      'GITHUB_TOKEN=' + githubToken,
+      'OPENAI_API_KEY=' + openAiKey,
+      'Authorization: ' + bearer,
+      'session=' + jwt,
+      'https://user:password@example.invalid/private',
+      privateKey,
+    ].join(' | '));
+    for (const secret of [githubToken, openAiKey, bearer, jwt, 'user:password', 'private-key-material']) {
+      expect(preview).not.toContain(secret);
+    }
+    expect(preview).toContain('[redacted private key]');
+    expect(preview).toContain('[redacted]');
+  });
 
-await test("session previews redact credentials, provider keys and private-key blocks", () => {
-  const raw = [
-    "Deploy with ghp_abcdefghijklmnopqrstuvwxyz1234567890",
-    "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456",
-    "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature",
-    "https://user:password@example.test/path",
-    "-----BEGIN PRIVATE KEY-----secret-material-----END PRIVATE KEY-----",
-  ].join(" ");
-  const preview = redactSessionPreview(raw);
-  assert.match(preview, /\\[redacted\\]/);
-  assert.doesNotMatch(preview, /ghp_abcdefghijklmnopqrstuvwxyz|sk-proj-abcdefghijklmnopqrstuvwxyz|password@example|secret-material|eyJhbGci/);
-  assert.ok(preview.length <= 280);
-});
-
-await test("session summary exposes bounded metadata without absolute paths or raw secrets", () => {
-  const secret = "ghp_abcdefghijklmnopqrstuvwxyz1234567890";
-  const messages = [
-    assistantMessage({
-      id: "assistant-1",
-      minute: 10,
-      branch: "feature/one",
-      cwd: root,
-      text: "Inspect the release and update the project board.",
+  it('projects redacted conversation, cross-branch activity, usage and context from main-thread messages only', () => {
+    const root = path.resolve('registered-worktree');
+    const cwd = path.join(root, 'src');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const user = parsedMessage({
+      uuid: 'user-one',
+      type: 'user',
+      timestamp: new Date(now - 5 * 60_000),
+      content: 'Implement the board. GITHUB_TOKEN=ghp_' + 'a'.repeat(32),
+      cwd,
+      gitBranch: 'feature',
+    });
+    const assistant = parsedMessage({
+      uuid: 'assistant-one',
+      type: 'assistant',
+      timestamp: new Date(now - 60_000),
+      content: [{ type: 'text', text: 'Implemented the board. Bearer ' + 'b'.repeat(40 }],
+      cwd,
+      gitBranch: 'release',
+      model,
       usage: {
-        input_tokens: 1000,
-        output_tokens: 100,
-        cache_read_input_tokens: 200,
-        cache_creation_input_tokens: 50,
+        input_tokens: 100,
+        output_tokens: 50,
+        cache_read_input_tokens: 25,
+        cache_creation_input_tokens: 10,
       },
-    }),
-    assistantMessage({
-      id: "assistant-2",
-      minute: 5,
-      branch: "feature/two",
-      cwd: path.join(root, "src"),
-      text: `The temporary credential is ${secret}; OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456`,
-    }),
-  ];
-  const summary = summarizeSessionMessages(
-    messages,
-    root,
-    path.join(path.sep, "home", "test", ".claude", "projects", "project", "session.jsonl"),
-    "feature/one",
-    now,
-  );
-  assert.ok(summary);
-  assert.equal(summary.tool, "claude-code");
-  assert.equal(summary.title, "Inspect the release and update the project board.");
-  assert.equal(summary.folder, "src");
-  assert.equal(summary.branch, "feature/two");
-  assert.equal(summary.model, "claude-3-5-sonnet-20241022");
-  assert.equal(summary.tokens, 1350);
-  assert.ok(summary.activity.length > 0);
-  assert.deepEqual(Object.keys(summary.branchActivity).sort(), ["feature/one", "feature/two"]);
-  assert.equal(summary.recent.length, 2);
-  assert.ok(summary.lastWords?.text.includes("[redacted]"));
-  assert.ok(!summary.lastWords?.text.includes(secret));
-  assert.ok(summary.recent.every((message) => !message.text.includes(secret)));
-  assert.ok(summary.folder.length > 0);
-  assert.ok(summary.costUsd === null || (Number.isFinite(summary.costUsd) && summary.costUsd >= 0));
-  assert.ok(summary.contextPct === null || (summary.contextPct >= 0 && summary.contextPct <= 100));
-  assert.ok(["running", "idle", "waiting", "unknown"].includes(summary.state));
-  assert.ok(["talking", "tool", "waiting", null].includes(summary.activityState));
-  assert.ok(getPricing("claude-3-5-sonnet-20241022") === null || summary.costUsd !== null);
+    });
+    const sidechain = parsedMessage({
+      uuid: 'sidechain-one',
+      type: 'assistant',
+      timestamp: new Date(now - 30_000),
+      content: [{ type: 'text', text: 'private sidechain output' }],
+      cwd,
+      gitBranch: 'feature',
+      isSidechain: true,
+    });
+    const summary = summarizeSessionMessages(
+      [user, assistant, sidechain],
+      root,
+      path.join(root, '.claude', 'projects', 'session-one.jsonl'),
+      'feature',
+      now,
+    );
+    expect(summary).not.toBeNull();
+    expect(summary).toMatchObject({
+      tool: 'claude-code',
+      title: 'Implement the board. GITHUB_TOKEN=[redacted]',
+      folder: 'src',
+      branch: 'release',
+      state: 'idle',
+      model,
+      activityState: 'waiting',
+      tokens: 185,
+      contextPct: 0.1,
+    });
+    expect(summary?.costUsd).toBeGreaterThan(0);
+    expect(summary?.activity).toEqual([
+      ['2026-11-30T11:55:00.000Z', '2026-11-30T11:59:00.000Z'],
+    ]);
+    expect(summary?.branchActivity.feature).toEqual([
+      ['2026-11-30T11:55:00.000Z', '2026-11-30T11:55:00.000Z'],
+    ]);
+    expect(summary?.branchActivity.release).toEqual([
+      ['2026-11-30T11:59:00.000Z', '2026-11-30T11:59:00.000Z'],
+    ]);
+    expect(summary?.recent).toHaveLength(2);
+    expect(summary?.recent[0]?.text).not.toContain('ghp_');
+    expect(summary?.lastWords?.text).not.toContain('Bearer');
+    expect(JSON.stringify(summary)).not.toContain('private sidechain output');
+    expect(JSON.stringify(summary)).not.toContain(root);
+  });
+
+  it('keeps an unfinished tool turn distinct from a process-liveness claim', () => {
+    const root = path.resolve('registered-worktree');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const tool = parsedMessage({
+      uuid: 'assistant-tool',
+      type: 'assistant',
+      timestamp: new Date(now - 30_000),
+      content: [{
+        type: 'tool_use',
+        id: 'tool-one',
+        name: 'Bash',
+        input: { command: 'pnpm test' },
+      }],
+      toolCalls: [{ id: 'tool-one', name: 'Bash', input: { command: 'pnpm test' }, isTask: false }],
+      cwd: root,
+      gitBranch: 'feature',
+    });
+    const summary = summarizeSessionMessages(
+      [tool],
+      root,
+      path.join(root, 'sessions', 'session-one.jsonl'),
+      'feature',
+      now,
+    );
+    expect(summary).toMatchObject({
+      state: 'running',
+      activityState: 'tool',
+      recent: [],
+      lastWords: null,
+      costUsd: null,
+      tokens: null,
+      contextPct: null,
+    });
+  });
+
+  it('reads only registered bounded session files and emits no transcript paths', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-session-'));
+    const storage = path.join(root, 'registered-sessions');
+    const worktree = path.join(root, 'worktree');
+    const sessionId = 'session-one';
+    const sessionPath = path.join(storage, sessionId + '.jsonl');
+    const now = new Date();
+    try {
+      await mkdir(storage, { recursive: true });
+      await mkdir(worktree, { recursive: true });
+      const entries = [
+        {
+          type: 'user',
+          uuid: 'user-one',
+          parentUuid: null,
+          isSidechain: false,
+          userType: 'external',
+          cwd: worktree,
+          sessionId,
+          version: '1.0.0',
+          gitBranch: 'feature',
+          timestamp: new Date(now.getTime() - 60_000).toISOString(),
+          message: { role: 'user', content: 'Build the board' },
+        },
+        {
+          type: 'assistant',
+          uuid: 'assistant-one',
+          parentUuid: 'user-one',
+          isSidechain: false,
+          userType: 'external',
+          cwd: worktree,
+          sessionId,
+          version: '1.0.0',
+          gitBranch: 'feature',
+          timestamp: now.toISOString(),
+          requestId: 'request-one',
+          message: {
+            role: 'assistant',
+            model,
+            id: 'message-one',
+            type: 'message',
+            content: [{ type: 'text', text: 'The board is ready.' }],
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            usage: { input_tokens: 100, output_tokens: 50 },
+          },
+        },
+      ];
+      await writeFile(sessionPath, entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+      const result = await observeRegisteredSessions({
+        worktree: { id: 'project-one', path: worktree, sessions: [sessionId, '../unregistered'] },
+        branch: 'feature',
+        resolveSessionPath: async (projectId, id) => {
+          expect(projectId).toBe('project-one');
+          return id === sessionId ? sessionPath : path.join(storage, id + '.jsonl');
+        },
+        signal: new AbortController().signal,
+      });
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        worktreeId: 'project-one',
+        tool: 'local-session',
+        state: 'idle',
+        title: 'Build the board',
+        branch: 'feature',
+      });
+      expect(JSON.stringify(result)).not.toContain(storage);
+      expect(JSON.stringify(result)).not.toContain(worktree);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
