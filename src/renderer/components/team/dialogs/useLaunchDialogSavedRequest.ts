@@ -61,13 +61,17 @@ export function useLaunchDialogSavedRequest(
   useEffect(() => {
     if (!scope || switching) return;
     let cancelled = false;
-    const current = () => !cancelled && isContextScopedRequestEpochCurrent(epoch);
+    const current = () =>
+      !cancelled &&
+      isContextScopedRequestEpochCurrent(epoch) &&
+      identity === `${lifetime.current.revision}:${lifetime.current.scope}`;
     let deadline: ReturnType<typeof setTimeout>;
     const timeout = new Promise<never>((_, reject) => {
       deadline = setTimeout(() => reject(new Error('Saved source read timed out')), READ_BUDGET_MS);
     });
     void Promise.race([
       Promise.resolve().then(async () => {
+        if (!current()) throw new Error('Saved source read retired');
         const [request, projectSkipPermissions] = await Promise.all([
           retained ? retained.read() : teamName ? api.teams.getSavedRequest(teamName) : null,
           projectPermissionTeamName === undefined
