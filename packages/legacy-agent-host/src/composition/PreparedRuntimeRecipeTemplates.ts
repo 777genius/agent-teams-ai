@@ -11,6 +11,13 @@ import type { RuntimeMemberProfile } from './runtimeProfile.js';
 
 const held = (): never => { throw new TeamLaunchError('hold', 'runtime-template-original'); };
 const provider = (value: RuntimeMemberProfile) => value.provider;
+const templateIdentityIssuer = Symbol('runtime-template-identity');
+const checkTemplateGuard = (result: unknown): void => {
+  if (result !== undefined) {
+    void Promise.resolve(result).catch(() => {});
+    held();
+  }
+};
 
 /** At most three original raw proofs, prepared once by the Host before synchronous recipe selection. */
 export class PreparedRuntimeRecipeTemplates {
@@ -18,14 +25,20 @@ export class PreparedRuntimeRecipeTemplates {
   readonly #templates: readonly RuntimeMemberProfile[];
   readonly #fingerprints: ReadonlyMap<RuntimeMemberProfile['provider'], string>;
   readonly #current: () => void;
+  readonly #rawTemplates: readonly RuntimeMemberProfile[];
+  readonly #header: CapturedHostFingerprintIdentity;
 
-  private constructor(templates: readonly RuntimeMemberProfile[],
+  private constructor(issuer: typeof templateIdentityIssuer, templates: readonly RuntimeMemberProfile[],
     fingerprints: ReadonlyMap<RuntimeMemberProfile['provider'], string>,
-    fingerprintKdf: Readonly<SecretFingerprintKdf>, current: () => void) {
+    rawTemplates: readonly RuntimeMemberProfile[], header: CapturedHostFingerprintIdentity,
+    current: () => void) {
+    if (issuer !== templateIdentityIssuer) held();
     current();
     this.#templates = templates;
     this.#fingerprints = fingerprints;
-    this.fingerprintKdf = Object.freeze({ ...fingerprintKdf });
+    this.#rawTemplates = rawTemplates;
+    this.#header = header;
+    this.fingerprintKdf = Object.freeze({ ...header.value.fingerprintKdf });
     this.#current = current;
     Object.freeze(this);
   }
@@ -40,25 +53,59 @@ export class PreparedRuntimeRecipeTemplates {
     assertCurrent(): void;
     assertPreparationCurrent?(): void;
   }): Promise<PreparedRuntimeRecipeTemplates> {
+    return PreparedRuntimeRecipeTemplates.prepareSelected({
+      ...options, providers: options.templates.map(provider),
+      assertPreparationCurrent: options.assertPreparationCurrent ?? (() => {}),
+      publish: build => build(undefined),
+    });
+  }
+
+  /** The caller publishes synchronously against its latest actual proof, never a stale async result. */
+  static async prepareSelected(options: {
+    templates: readonly RuntimeMemberProfile[];
+    providers: readonly RuntimeMemberProfile['provider'][];
+    identity: CapturedHostFingerprintIdentity;
+    previous?: PreparedRuntimeRecipeTemplates;
+    assertCurrent(): void;
+    assertPreparationCurrent(): void;
+    publish(build: (latest: PreparedRuntimeRecipeTemplates | undefined) => PreparedRuntimeRecipeTemplates):
+      PreparedRuntimeRecipeTemplates;
+  }): Promise<PreparedRuntimeRecipeTemplates> {
     const { templates, identity, assertCurrent, assertPreparationCurrent } = options;
+    const providers = [...options.providers];
     if (templates.length > 3 || new Set(templates.map(provider)).size !== templates.length ||
-        templates.some(value => !['claude', 'codex', 'opencode'].includes(value.provider))) held();
-    identity.assertCurrent();
-    assertCurrent();
-    assertPreparationCurrent?.();
-    const original = structuredClone(templates), fingerprints = new Map<RuntimeMemberProfile['provider'], string>();
+        templates.some(value => !['claude', 'codex', 'opencode'].includes(value.provider)) ||
+        providers.length > 3 || new Set(providers).size !== providers.length ||
+        templates.length > 0 && providers.length === 0 ||
+        providers.some(selected => !templates.some(template => template.provider === selected))) held();
+    checkTemplateGuard(identity.assertCurrent());
+    checkTemplateGuard(assertCurrent());
+    checkTemplateGuard(assertPreparationCurrent());
+    const original = structuredClone(templates);
+    const adopt = (value: PreparedRuntimeRecipeTemplates | undefined) => {
+      if (value === undefined) return undefined;
+      if (!PreparedRuntimeRecipeTemplates.is(value) || value.#rawTemplates !== templates ||
+          value.#header.value !== identity.value || !managementValuesEqual(value.#templates, original)) held();
+      value.assertCurrent();
+      return value;
+    };
+    const previous = adopt(options.previous);
+    const fingerprints = new Map(previous ? previous.#fingerprints : undefined);
     let lost = false;
     const current = () => {
       if (lost) held();
       try {
-        identity.assertCurrent();
-        assertCurrent();
+        checkTemplateGuard(identity.assertCurrent());
+        checkTemplateGuard(assertCurrent());
         if (!managementValuesEqual(templates, original)) held();
+        previous?.assertCurrent();
       } catch (error) { lost = true; throw error; }
     };
-    const preparing = () => { current(); assertPreparationCurrent?.(); };
-    for (const template of original) {
+    const preparing = () => { current(); checkTemplateGuard(assertPreparationCurrent()); };
+    for (const selected of providers) {
       preparing();
+      if (fingerprints.has(selected)) continue;
+      const template = original.find(value => value.provider === selected) ?? held();
       const proof = await deriveProtectedMaterialFingerprint({
         domain: 'agent-teams/runtime-template/v2',
         ownerId: identity.value.ownerId, profileId: identity.value.profileId, template,
@@ -67,9 +114,44 @@ export class PreparedRuntimeRecipeTemplates {
       fingerprints.set(template.provider, proof.fingerprint);
     }
     preparing();
-    const result = new PreparedRuntimeRecipeTemplates(original, fingerprints, identity.value.fingerprintKdf, current);
+    let publishing = true, issued: PreparedRuntimeRecipeTemplates | undefined;
+    let result: PreparedRuntimeRecipeTemplates;
+    try {
+      result = options.publish(latest => {
+        if (!publishing || issued) held();
+        preparing();
+        const originalLatest = adopt(latest), combined = new Map(originalLatest ? originalLatest.#fingerprints : undefined);
+        if (previous && (!originalLatest || [...previous.#fingerprints].some(([selected, fingerprint]) =>
+          combined.get(selected) !== fingerprint))) held();
+        for (const [selected, fingerprint] of fingerprints) {
+          const retained = combined.get(selected);
+          if (retained !== undefined && retained !== fingerprint) held();
+          combined.set(selected, fingerprint);
+        }
+        preparing();
+        originalLatest?.assertCurrent();
+        if (originalLatest && combined.size === originalLatest.#fingerprints.size) {
+          issued = originalLatest;
+        } else {
+          const publishedCurrent = () => {
+            current();
+            if (originalLatest !== previous) originalLatest?.assertCurrent();
+          };
+          issued = new PreparedRuntimeRecipeTemplates(templateIdentityIssuer, original, combined,
+            templates, identity, publishedCurrent);
+        }
+        preparing();
+        return issued;
+      });
+    } finally { publishing = false; }
+    const completed = issued;
+    if (!completed || result !== completed) {
+      void Promise.resolve(result).catch(() => {});
+      return held();
+    }
     preparing();
-    return result;
+    completed.assertCurrent();
+    return completed;
   }
 
   assertCurrent(): void { this.#current(); }

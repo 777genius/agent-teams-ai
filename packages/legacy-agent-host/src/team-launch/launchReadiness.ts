@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { modelReadinessReferenceSchema } from '../management/commandRecords.js';
+import { profileDigestIdentitySchema, sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { managementDigest } from '../management/identity.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { TeamLaunchError } from './contracts.js';
 
 import type { JsonValue } from '../contracts.js';
 import type { ModelReadinessReference } from '../management/commandRecords.js';
+import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { LaunchAttempt, TeamLaunchRecord } from './contracts.js';
@@ -45,6 +47,8 @@ export type LiveReadinessCapture = Pick<LaunchReadinessCaptureAdmission,
 const consumerSchema = z.object({
   consumerId: hash, memberId: id, actionId: id, actorDigest: hash, inputDigest: hash,
   binding, sourceAttemptId: id, baseConfigurationDigest: hash, configurationDigest: hash,
+  baseConfigurationIdentity: profileDigestIdentitySchema.optional(),
+  configurationIdentity: profileDigestIdentitySchema.optional(),
   configRevision: id, cutoff: time.optional(),
   groupCommandId: id.optional(),
   policyCommandId: id.optional(),
@@ -56,7 +60,7 @@ const consumerSchema = z.object({
     predecessorConsumerId: hash.optional(),
   }).strict().optional(),
   disposition: z.enum(['pending', 'consumed', 'retired']),
-}).strict().refine(value => value.memberId === value.binding.memberId &&
+}).strict().refine(value => validProfileDigestPairs(value) && value.memberId === value.binding.memberId &&
   (value.initialProfile ? value.cutoff === undefined && value.groupCommandId === undefined &&
     value.policyCommandId === undefined && value.admissionOnly === undefined && value.continuation === undefined
     : value.continuation === undefined ? value.cutoff !== undefined : value.groupCommandId === undefined));
@@ -114,7 +118,8 @@ function validateInitialReadiness(record: TeamLaunchRecord, consumer: LaunchRead
   const previous = consumers.find(row => row.consumerId === source.predecessorConsumerId);
   if (!previous?.initialProfile || consumers.indexOf(previous) >= consumers.indexOf(consumer) ||
       previous.memberId !== consumer.memberId || previous.disposition !== 'retired' ||
-      previous.baseConfigurationDigest !== consumer.baseConfigurationDigest ||
+      !sameProfileDigestPair(previous.baseConfigurationDigest, previous.baseConfigurationIdentity,
+        consumer.baseConfigurationDigest, consumer.baseConfigurationIdentity) ||
       previous.initialProfile.captureDigest !== source.captureDigest ||
       previous.initialProfile.commandId !== source.commandId || previous.initialProfile.actionDigest !== source.actionDigest)
     held('launch-readiness-initial-predecessor');
@@ -126,10 +131,14 @@ function validateInitialReadiness(record: TeamLaunchRecord, consumer: LaunchRead
         consumer.sourceAttemptId !== `action-${runtimeDigest(action.input.commandId)}` ||
         runtimeDigest(action.actor) !== consumer.actorDigest || managementDigest(input) !== consumer.inputDigest ||
         runtimeDigest(action.source.binding) !== runtimeDigest(previous.binding) ||
-        action.source.configurationDigest !== previous.configurationDigest ||
+        !validProfileDigestPairs(action.source) || !validProfileDigestPairs(action.selected) ||
+        !sameProfileDigestPair(action.source.configurationDigest, action.source.configurationIdentity,
+          previous.configurationDigest, previous.configurationIdentity) ||
         runtimeDigest(action.selected.binding) !== runtimeDigest(consumer.binding) ||
-        action.selected.configurationDigest !== consumer.configurationDigest ||
-        action.selected.baseConfigurationDigest !== consumer.baseConfigurationDigest ||
+        !sameProfileDigestPair(action.selected.configurationDigest, action.selected.configurationIdentity,
+          consumer.configurationDigest, consumer.configurationIdentity) ||
+        !sameProfileDigestPair(action.selected.baseConfigurationDigest, action.selected.baseConfigurationIdentity,
+          consumer.baseConfigurationDigest, consumer.baseConfigurationIdentity) ||
         action.selected.configRevision !== consumer.configRevision)
       held('launch-readiness-initial-action');
     return;
@@ -140,7 +149,8 @@ function validateInitialReadiness(record: TeamLaunchRecord, consumer: LaunchRead
       retry.fingerprint !== consumer.inputDigest || before?.attemptId !== previous.sourceAttemptId ||
       !before.claimed || previous.actorDigest !== consumer.actorDigest ||
       runtimeDigest(previous.binding) !== runtimeDigest(consumer.binding) ||
-      previous.configurationDigest !== consumer.configurationDigest || previous.configRevision !== consumer.configRevision)
+      !sameProfileDigestPair(previous.configurationDigest, previous.configurationIdentity,
+        consumer.configurationDigest, consumer.configurationIdentity) || previous.configRevision !== consumer.configRevision)
     held('launch-readiness-initial-retry');
 }
 
@@ -162,8 +172,11 @@ export function validateLaunchReadiness(record: TeamLaunchRecord): void {
     if (consumer.admissionOnly) continue;
     const member = record.definition.members.find(row => row.memberId === consumer.memberId);
     if (!member?.binding || member.skipped || runtimeDigest(member.binding) !== runtimeDigest(consumer.binding) ||
-        member.configurationDigest !== consumer.configurationDigest || member.configRevision !== consumer.configRevision ||
-        member.baseConfigurationDigest !== consumer.baseConfigurationDigest)
+        !validProfileDigestPairs(member) ||
+        !sameProfileDigestPair(member.configurationDigest, member.configurationIdentity,
+          consumer.configurationDigest, consumer.configurationIdentity) || member.configRevision !== consumer.configRevision ||
+        !sameProfileDigestPair(member.baseConfigurationDigest, member.baseConfigurationIdentity,
+          consumer.baseConfigurationDigest, consumer.baseConfigurationIdentity))
       held('launch-readiness-selection');
   }
 }
@@ -334,12 +347,15 @@ export function attachLaunchReadiness(record: TeamLaunchRecord, input: {
 
 export function selectedReadiness(record: TeamLaunchRecord, selected: {
   binding: RuntimeBinding; configRevision: string; configurationDigest: string;
+  configurationIdentity?: ProfileDigestIdentity;
 }): { consumer: LaunchReadinessConsumer; attempt: LaunchAttempt; reference?: ModelReadinessReference } {
   validateLaunchReadiness(record);
+  if (!validProfileDigestPairs(selected)) held('launch-readiness-required');
   const consumer = record.readiness?.consumers.find(row => row.memberId === selected.binding.memberId &&
     row.disposition !== 'retired' && runtimeDigest(row.binding) === runtimeDigest(selected.binding));
   if (!consumer || consumer.admissionOnly || consumer.configRevision !== selected.configRevision ||
-      consumer.configurationDigest !== selected.configurationDigest ||
+      !sameProfileDigestPair(consumer.configurationDigest, consumer.configurationIdentity,
+        selected.configurationDigest, selected.configurationIdentity) ||
       record.members.find(row => row.memberId === consumer.memberId)?.currentAttemptId !== consumer.sourceAttemptId)
     held('launch-readiness-required');
   const reference = record.readiness!.groups.find(row => row.commandId === consumer.groupCommandId);
@@ -354,16 +370,21 @@ export function selectedReadiness(record: TeamLaunchRecord, selected: {
 /** Exact current attempt's historical provenance. This is never an allocation qualification. */
 export function selectedReadinessSource(record: TeamLaunchRecord, selected: {
   binding: RuntimeBinding; configRevision: string; configurationDigest: string;
+  configurationIdentity?: ProfileDigestIdentity;
 }) {
   validateLaunchReadiness(record);
+  if (!validProfileDigestPairs(selected)) held('launch-readiness-source');
   const member = record.definition.members.find(row => row.memberId === selected.binding.memberId);
-  if (!member || runtimeDigest(member.binding) !== runtimeDigest(selected.binding) ||
-      member.configRevision !== selected.configRevision || member.configurationDigest !== selected.configurationDigest)
+  if (!member || !validProfileDigestPairs(member) || runtimeDigest(member.binding) !== runtimeDigest(selected.binding) ||
+      member.configRevision !== selected.configRevision ||
+      !sameProfileDigestPair(member.configurationDigest, member.configurationIdentity,
+        selected.configurationDigest, selected.configurationIdentity))
     held('launch-readiness-source');
   const attempt = record.members.find(row => row.memberId === member.memberId)?.currentAttemptId;
   const matches = record.readiness?.consumers.filter(row => !row.admissionOnly &&
     row.sourceAttemptId === attempt && runtimeDigest(row.binding) === runtimeDigest(selected.binding) &&
-    row.configurationDigest === selected.configurationDigest && row.configRevision === selected.configRevision) ?? [];
+    sameProfileDigestPair(row.configurationDigest, row.configurationIdentity,
+      selected.configurationDigest, selected.configurationIdentity) && row.configRevision === selected.configRevision) ?? [];
   if (matches.length > 1) held('launch-readiness-source-ambiguous');
   const consumer = matches[0];
   if (!consumer) return undefined;
@@ -390,7 +411,8 @@ export function consumeLaunchReadiness(record: TeamLaunchRecord, consumerId: str
   const current = record.readiness?.consumers.find(row => row.consumerId === consumerId);
   if (!current) held('launch-readiness-expired');
   assertLaunchReadinessConsumable(current, () => selectedReadiness(record, { binding: current.binding,
-    configRevision: current.configRevision, configurationDigest: current.configurationDigest }).attempt);
+    configRevision: current.configRevision, configurationDigest: current.configurationDigest,
+    ...(current.configurationIdentity ? { configurationIdentity: current.configurationIdentity } : {}) }).attempt);
   if (current.disposition === 'consumed') return record;
   return { ...record, readiness: { ...record.readiness!, consumers: record.readiness!.consumers.map(row =>
     row.consumerId === consumerId ? { ...row, disposition: 'consumed' as const } : row) } };

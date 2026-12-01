@@ -4,7 +4,7 @@ import {
   renameSync, rmSync, symlinkSync, truncateSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
@@ -17,6 +17,7 @@ import { runtimeCaptureSourceSchema } from '../dist/composition/runtimeCaptureSo
 import { scheduledRunCaptureSchema } from '../dist/composition/scheduledRunCapture.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
+import { liveExpectedMemberSchema } from '../dist/team-launch/liveRosterMembership.js';
 import type { JsonValue } from '../dist/contracts.js';
 import type { SecretFingerprintKdf } from '../dist/management/secretFingerprint.js';
 import type { ExpectedLaunchMember, TeamLaunchRecord } from '../dist/team-launch/contracts.js';
@@ -231,3 +232,87 @@ test('only the fixed capture namespaces affect Header eligibility', t => {
   f.history.assertCompatible();
   assert.equal(existsSync(row.path), true);
 });
+
+type PairHolder = {
+  name: string;
+  family: Family;
+  parent: readonly (string | number)[];
+  digest: string;
+  identity: string;
+  schema: { safeParse(value: unknown): { success: boolean } };
+};
+const pairedHolders: readonly PairHolder[] = [
+  { name: 'capture recipe', family: 'source', parent: ['definition', 'capture', 'members', 0],
+    digest: 'recipeDigest', identity: 'recipeIdentity', schema: runtimeCaptureSourceSchema.shape.members.element },
+  { name: 'worktree intent recipe', family: 'intent', parent: ['worktreePreparation', 'intent', 'members', 0],
+    digest: 'recipeDigest', identity: 'recipeIdentity', schema: runtimeCaptureSourceSchema.shape.members.element },
+  { name: 'live seed template', family: 'live-seed', parent: ['liveMembership', 0, 'seed'],
+    digest: 'templateDigest', identity: 'templateDigestIdentity', schema: liveRuntimeCaptureSeedSchema },
+  { name: 'live capture template', family: 'live-capture', parent: ['liveMembership', 0, 'capture'],
+    digest: 'templateDigest', identity: 'templateDigestIdentity', schema: liveRuntimeCaptureSchema },
+  { name: 'live capture recipe', family: 'live-capture', parent: ['liveMembership', 0, 'capture'],
+    digest: 'recipeDigest', identity: 'recipeIdentity', schema: liveRuntimeCaptureSchema },
+  { name: 'live capture configuration', family: 'live-capture', parent: ['liveMembership', 0, 'capture'],
+    digest: 'configurationDigest', identity: 'configurationIdentity', schema: liveRuntimeCaptureSchema },
+  { name: 'native capture recipe', family: 'native', parent: ['nativeAdditions', 0, 'capture'],
+    digest: 'recipeDigest', identity: 'recipeIdentity', schema: nativeMemberRuntimeCaptureSchema },
+  { name: 'scheduled recipe', family: 'scheduled', parent: [],
+    digest: 'recipeDigest', identity: 'recipeIdentity', schema: scheduledRunCaptureSchema },
+  { name: 'expected effective configuration', family: 'source', parent: ['definition', 'members', 0],
+    digest: 'configurationDigest', identity: 'configurationIdentity', schema: liveExpectedMemberSchema },
+  { name: 'expected base configuration', family: 'source', parent: ['definition', 'members', 0],
+    digest: 'baseConfigurationDigest', identity: 'baseConfigurationIdentity', schema: liveExpectedMemberSchema },
+];
+function pairParent(value: unknown, path: readonly (string | number)[]): Record<string, unknown> {
+  let parent = value;
+  for (const key of path) {
+    assert.ok(parent !== null && typeof parent === 'object');
+    parent = Reflect.get(parent, key);
+  }
+  assert.ok(parent !== null && typeof parent === 'object' && !Array.isArray(parent));
+  return parent as Record<string, unknown>;
+}
+function resealHistory(value: unknown): void {
+  const record = value as TeamLaunchRecord;
+  if (!record.definition) return;
+  record.fingerprint = runtimeDigest(record.definition);
+  for (const row of record.liveMembership ?? []) {
+    row.fingerprint = runtimeDigest(row.intent);
+    if (row.seed !== undefined) row.seedDigest = runtimeDigest(row.seed);
+    if (row.capture !== undefined) row.captureDigest = runtimeDigest(row.capture);
+  }
+  for (const row of record.nativeAdditions ?? []) {
+    const { fingerprint: _fingerprint, ...body } = row;
+    row.fingerprint = runtimeDigest(body);
+  }
+}
+
+for (const selected of pairedHolders) {
+  test(selected.name + ' keeps its complete original pair in strict readers and Header history', t => {
+    const f = fixture(t), identity = f.header.createInitial(() => f.history.assertCompatible());
+    const row = f.write(selected.family), value: unknown = JSON.parse(readFileSync(row.path, 'utf8'));
+    const parent = pairParent(value, selected.parent), name = relative(row.store.directory, row.path).split(sep).join('/');
+    parent[selected.identity] = { version: 1, fingerprintKdf: { ...identity.value.fingerprintKdf } };
+    assert.equal(selected.schema.safeParse(parent).success, true);
+    assert.equal(selected.schema.safeParse({ ...parent, [selected.identity]: undefined }).success, false);
+    const missingHash = { ...parent };
+    delete missingHash[selected.digest];
+    assert.equal(selected.schema.safeParse(missingHash).success, false);
+    const historical = { ...parent };
+    delete historical[selected.identity];
+    assert.equal(selected.schema.safeParse(historical).success, true, 'markerless original remains readable');
+    resealHistory(value);
+    row.store.write(name, value);
+    const before = readFileSync(row.path);
+    f.history.assertCompatible(identity.value.fingerprintKdf);
+    assert.throws(() => f.history.assertCompatible(), 'protected parent requires its existing Header');
+    assert.deepEqual(readFileSync(row.path), before);
+    parent[selected.identity] = { version: 1, fingerprintKdf: descriptor('7') };
+    resealHistory(value);
+    row.store.write(name, value);
+    const foreign = readFileSync(row.path);
+    assert.throws(() => f.history.assertCompatible(identity.value.fingerprintKdf));
+    assert.deepEqual(readFileSync(row.path), foreign, 'history observation never repairs a foreign original');
+    identity.assertCurrent();
+  });
+}

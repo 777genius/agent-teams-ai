@@ -1,4 +1,5 @@
 import { runtimeDigest } from '../runtime/identity.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { TeamLaunchError } from './contracts.js';
 import type { LaunchPreparation, TeamLaunchRecord, TeamLaunchOptions } from './contracts.js';
 import { memberActionBlocksSelection } from './memberActions.js';
@@ -36,7 +37,9 @@ function matchesPreparationOrigin(
   for (let step = 0; step <= actions.length; step++) {
     if (
       current.memberId !== prepared.memberId ||
-      current.baseConfigurationDigest !== prepared.baseConfigurationDigest ||
+      !validProfileDigestPairs(current) ||
+      !sameProfileDigestPair(current.baseConfigurationDigest, current.baseConfigurationIdentity,
+        prepared.baseConfigurationDigest, prepared.baseConfigurationIdentity) ||
       current.configRevision !== prepared.configRevision
     ) return false;
     const digest = runtimeDigest(current);
@@ -64,7 +67,8 @@ function matchesPreparationOrigin(
     // An actual restore is an independently qualified historical boundary.
     if (current.restore) return restored.length === 1;
     if (restored.length) return false;
-    return current.configurationDigest === prepared.configurationDigest;
+    return sameProfileDigestPair(current.configurationDigest, current.configurationIdentity,
+      prepared.configurationDigest, prepared.configurationIdentity);
   }
   return false;
 }
@@ -98,12 +102,15 @@ export function validateLaunchPreparation(record: TeamLaunchRecord): void {
         !identity(member.configRevision) ||
         !hash(member.configurationDigest) ||
         !hash(member.baseConfigurationDigest) ||
+        !validProfileDigestPairs(member) ||
         !member.configuration ||
         typeof member.configuration !== 'object' ||
         Array.isArray(member.configuration) ||
         !selected?.binding ||
         selected.configRevision !== member.configRevision ||
-        selected.baseConfigurationDigest !== member.baseConfigurationDigest ||
+        !validProfileDigestPairs(selected) ||
+        !sameProfileDigestPair(selected.baseConfigurationDigest, selected.baseConfigurationIdentity,
+          member.baseConfigurationDigest, member.baseConfigurationIdentity) ||
         !matchesPreparationOrigin(record, selected, member)
       )
         throw new Error();
@@ -172,10 +179,14 @@ export function publishLaunchPreparation(options: {
         if (
           !selected?.binding ||
           selected.skipped ||
-          selected.baseConfigurationDigest !== member.baseConfigurationDigest
+          !validProfileDigestPairs(selected) || !validProfileDigestPairs(member) ||
+          !sameProfileDigestPair(selected.baseConfigurationDigest, selected.baseConfigurationIdentity,
+            member.baseConfigurationDigest, member.baseConfigurationIdentity)
         )
           throw new TeamLaunchError('conflict', 'launch-member');
         selected.configurationDigest = member.configurationDigest;
+        if (member.configurationIdentity === undefined) delete selected.configurationIdentity;
+        else selected.configurationIdentity = structuredClone(member.configurationIdentity);
         selected.configRevision = member.configRevision;
       }
       record.preparation = preparation;

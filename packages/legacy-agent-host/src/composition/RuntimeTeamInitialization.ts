@@ -74,7 +74,7 @@ export class RuntimeTeamInitialization {
         ownerId: profile.owner.ownerId, team, baseProfile });
       const key = runtimeDigest(normalizeBinding(entry.binding));
       const initial = profile.runtime?.initialModelAdmissions?.length &&
-        captureInitialRuntimeMemberAdmission(profile, entry);
+        captureInitialRuntimeMemberAdmission(profile, entry, () => this.assertOriginal());
       if (initial) entry.initialModelAdmission = initial;
       if (entries.has(key)) throw new RuntimeOwnerError('invalid');
       entries.set(key, entry);

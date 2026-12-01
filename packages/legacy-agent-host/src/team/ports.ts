@@ -2,9 +2,19 @@ import type { AttachmentReference, AttachmentUpload } from '../attachments/uploa
 import type { AttachmentMetadata } from '../attachments/contracts.js';
 import type { JsonValue } from '../contracts.js';
 import type { CommandReceipt, ImmutableDelivery, RuntimeMemberBinding, TeamReviewFlowSettings } from './contracts.js';
+import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 
 /** Readonly check of the original captured native input; authority errors remain exceptions. */
 export type TeamInputPreflight = (input: Readonly<Pick<ImmutableDelivery, 'binding' | 'content' | 'attachments'>>) => boolean;
+
+/** Selected original preparation; response completion never substitutes for actual cleanup. */
+export type TeamInputPreparation = (
+  input: Readonly<Pick<ImmutableDelivery, 'binding' | 'content' | 'attachments'>>,
+  assertOriginal: () => void
+) => {
+  result: Promise<{ assertCurrent(): void }>;
+  settlement: Promise<{ confirmed: true } | { confirmed: false }>;
+};
 
 /** Private launch-owned technical selection; Team retains business membership/grants. */
 export interface TeamRuntimeSelection {
@@ -14,7 +24,9 @@ export interface TeamRuntimeSelection {
   skipped?: boolean;
   generation: number;
   configurationDigest: string;
+  configurationIdentity?: ProfileDigestIdentity;
   baseConfigurationDigest: string;
+  baseConfigurationIdentity?: ProfileDigestIdentity;
   /** Private admitted launch options, without credentials or native process selectors. */
   configuration?: JsonValue;
   restore?: { commandId: string; reference: string; sourceBinding: RuntimeMemberBinding };
@@ -26,7 +38,9 @@ export interface TeamRuntimeSelection {
     attemptId: string;
     hostIncarnation: string;
     baseConfigurationDigest: string;
+    baseConfigurationIdentity?: ProfileDigestIdentity;
     configurationDigest?: string;
+    configurationIdentity?: ProfileDigestIdentity;
     generation?: number;
   };
 }
@@ -148,9 +162,30 @@ export interface PreparedTaskMutation {
 }
 
 export class TaskPolicyRejected extends Error {}
+/** Private work may survive a failed capture even when no nominal handle could be issued. */
+export class TaskPreparationCleanupUnconfirmed extends Error {}
+
+declare const provisionalTaskMutation: unique symbol;
+/** Issued only by the actual Task mutation adapter; structural copies do not qualify. */
+export interface ProvisionalTaskMutation {
+  readonly [provisionalTaskMutation]: true;
+}
+export type ProvisionalTaskResult =
+  | { rejected: true }
+  | { rejected: false; mutation: PreparedTaskMutation };
+export interface TaskMutationPreparation {
+  capture(receipt: CommandReceipt, actor: string,
+    apply: (board: TaskBoardPolicy) => JsonValue): ProvisionalTaskMutation;
+  inspect(receipt: CommandReceipt, capture: ProvisionalTaskMutation): ProvisionalTaskResult;
+  assertCurrent(receipt: CommandReceipt, capture: ProvisionalTaskMutation): void;
+  commit(receipt: CommandReceipt, capture: ProvisionalTaskMutation,
+    validateNotifications?: (notifications: readonly TaskNotification[]) => void): PreparedTaskMutation;
+  dispose(capture: ProvisionalTaskMutation): void;
+}
 
 /** Task-only canonical policy preparation and exact file publication, within Team's fence. */
 export interface TaskMutationPort {
+  readonly provisional?: TaskMutationPreparation;
   load(receipt: CommandReceipt): PreparedTaskMutation | undefined;
   prepare(
     receipt: CommandReceipt,

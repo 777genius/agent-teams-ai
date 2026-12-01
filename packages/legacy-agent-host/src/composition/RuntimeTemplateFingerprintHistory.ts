@@ -1,6 +1,7 @@
 import { lstatSync, opendirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { managementValuesEqual } from '../management/identity.js';
+import { validProfileDigestPairs } from '../management/commandIdentity.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { readCapturedMcpBytes } from '../mcp-catalog/capturedFile.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
@@ -34,9 +35,24 @@ export class RuntimeTemplateFingerprintHistory {
 
   assertCompatible(descriptor?: Readonly<SecretFingerprintKdf>): void {
     const expected = descriptor === undefined ? undefined : secretFingerprintKdfSchema.parse(descriptor);
+    const checkPairs = (value: object) => {
+      if (!validProfileDigestPairs(value)) held();
+      for (const key of ['recipeIdentity', 'templateDigestIdentity',
+        'configurationIdentity', 'baseConfigurationIdentity']) {
+        if (!Object.hasOwn(value, key)) continue;
+        const identity = Reflect.get(value, key) as { fingerprintKdf: SecretFingerprintKdf };
+        if (!expected || !managementValuesEqual(identity.fingerprintKdf, expected)) held();
+      }
+    };
     const check = (value: { templateIdentity?: { fingerprintKdf: SecretFingerprintKdf } | undefined }) => {
+      checkPairs(value);
       if (value.templateIdentity && (!expected ||
           !managementValuesEqual(value.templateIdentity.fingerprintKdf, expected))) held();
+    };
+    const checkCapture = (value: unknown) => {
+      const capture = runtimeCaptureSourceSchema.parse(value);
+      check(capture);
+      for (const member of capture.members) checkPairs(member);
     };
     this.each(this.teams, () => this.assertRoot(), (team, teamsCurrent) => {
       if (team.isSymbolicLink()) held();
@@ -57,15 +73,30 @@ export class RuntimeTemplateFingerprintHistory {
             validateLaunchRecord(liveRosterValidationRecord(record), record.fingerprint, record.definition.members.length);
             validateNativeLaunchAdditions(record);
             validateMemberSelectionChain(record);
-            if (record.definition.capture !== undefined) check(runtimeCaptureSourceSchema.parse(record.definition.capture));
+            for (const member of record.definition.members) checkPairs(member);
+            for (const member of record.preparation?.members ?? []) checkPairs(member);
+            for (const consumer of record.readiness?.consumers ?? []) checkPairs(consumer);
+            for (const action of record.memberActions ?? []) { checkPairs(action.source); checkPairs(action.selected); }
+            for (const row of record.restorations ?? []) checkPairs(row.member);
+            if (record.definition.capture !== undefined) checkCapture(record.definition.capture);
             if (record.worktreePreparation !== undefined)
-              check(runtimeCaptureSourceSchema.parse(record.worktreePreparation.intent));
+              checkCapture(record.worktreePreparation.intent);
             for (const row of record.liveMembership ?? []) {
-              if (row.seed !== undefined) check(liveRuntimeCaptureSeedSchema.parse(row.seed));
-              if (row.capture !== undefined) check(liveRuntimeCaptureSchema.parse(row.capture));
+              if (row.intent.source) checkPairs(row.intent.source);
+              if (row.intent.previous) checkPairs(row.intent.previous);
+              if (row.selected) checkPairs(row.selected);
+              for (const capture of [
+                ...(row.seed === undefined ? [] : [liveRuntimeCaptureSeedSchema.parse(row.seed)]),
+                ...(row.capture === undefined ? [] : [liveRuntimeCaptureSchema.parse(row.capture)]),
+              ]) {
+                check(capture);
+                if (capture.previous) checkPairs(capture.previous);
+              }
             }
-            for (const row of record.nativeAdditions ?? [])
+            for (const row of record.nativeAdditions ?? []) {
+              checkPairs(row.member);
               check(nativeMemberRuntimeCaptureSchema.parse(row.capture));
+            }
           });
           this.records(join(owner, 'scheduled-runs'), 512 * 1024, ownerCurrent, (name, value) => {
             const capture = scheduledRunCaptureSchema.parse(value);

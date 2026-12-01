@@ -123,7 +123,21 @@ export async function startTeamMcpEndpoint(
   const nativeMemberCreation = options.connection.nativeMemberCreation;
   const nativeMemberActions = options.connection.nativeMemberActions;
   const workSync = options.connection.workSync;
+  const prepared = options.connection.executePrepared?.bind(options.connection);
   const connection = Object.freeze({
+    ...(prepared ? { executePrepared: async (...args: Parameters<NonNullable<typeof prepared>>) => {
+      const [command, context = {}] = args, original = context.assertCurrent;
+      const guard = () => {
+        assertCurrent();
+        const value: unknown = original?.();
+        if (value !== undefined) { void Promise.resolve(value).catch(() => {}); throw new McpToolFailure('forbidden'); }
+        assertCurrent();
+      };
+      guard();
+      const receipt = await prepared(command, { ...context, assertCurrent: guard });
+      guard();
+      return receipt;
+    } } : {}),
     execute: options.connection.execute.bind(options.connection),
     lookup: options.connection.lookup.bind(options.connection),
     getTask: options.connection.getTask.bind(options.connection),

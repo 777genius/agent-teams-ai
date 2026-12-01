@@ -4,7 +4,7 @@ import { createNativeMemberActionMcpTools } from './nativeMemberActionTools.js';
 import { createWorkSyncMcpTools } from './workSyncTools.js';
 import { createReadMcpTools } from './readTools.js';
 import { createProcessMcpTools } from './processTools.js';
-import { defineTool as define, formatToolResult as result } from './toolDefinition.js';
+import { defineTool, formatToolResult as result } from './toolDefinition.js';
 import type { BoundTool } from './toolDefinition.js';
 import { createCrossTeamMcpTools } from './crossTeamTools.js';
 import { z } from 'zod';
@@ -53,6 +53,13 @@ function present<T extends object>(value: T): { [K in keyof T]: Exclude<T[K], un
 
 /** Shared handlers use the injected owner connection. No controller or filesystem access. */
 export function createTeamMcpTools(connection: TeamMcpConnection) {
+  const prepared = connection.executePrepared?.bind(connection);
+  const execute = prepared ?? connection.execute.bind(connection);
+  const define: typeof defineTool = (name, description, schema, invoke, mutation = true) => {
+    const tool = defineTool(name, description, schema, invoke, mutation);
+    if (prepared && mutation) tool.asynchronous = true;
+    return tool;
+  };
   const tools: BoundTool[] = [
     ...createGroupMcpTools(connection.groups),
     define(
@@ -72,7 +79,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
         descriptionTaskRefs: refs,
       }),
       ({ commandId, ...payload }) =>
-        connection.execute({ commandId, operation: 'task.create', payload: present(payload) })
+        execute({ commandId, operation: 'task.create', payload: present(payload) })
     ),
     define(
       'task_update',
@@ -84,21 +91,21 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
         description: descriptionText.optional(),
       }),
       ({ commandId, ...payload }) =>
-        connection.execute({ commandId, operation: 'task.update', payload: present(payload) })
+        execute({ commandId, operation: 'task.update', payload: present(payload) })
     ),
     define(
       'task_set_owner',
       'Assign/reassign or explicitly clear Task ownership through canonical Team policy.',
       z.strictObject({ ...command, ...task, owner: name.nullable() }),
       ({ commandId, ...payload }) =>
-        connection.execute({ commandId, operation: 'task.assign', payload })
+        execute({ commandId, operation: 'task.assign', payload })
     ),
     define(
       'task_lifecycle',
       'Start/complete/delete/restore/return a task to pending using canonical Team policy.',
       z.strictObject({ ...command, ...task, action }),
       ({ commandId, ...payload }) =>
-        connection.execute({ commandId, operation: 'task.lifecycle', payload })
+        execute({ commandId, operation: 'task.lifecycle', payload })
     ),
     define(
       'task_set_status',
@@ -109,7 +116,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
         status: z.enum(['pending', 'in_progress', 'completed', 'deleted']),
       }),
       ({ commandId, taskId, status }) =>
-        connection.execute({
+        execute({
           commandId,
           operation: 'task.lifecycle',
           payload: {
@@ -130,14 +137,14 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
       'Add one comment as the authenticated member; TaskRefs are data, not authority.',
       z.strictObject({ ...command, ...task, text, taskRefs: refs }),
       ({ commandId, ...payload }) =>
-        connection.execute({ commandId, operation: 'task.comment', payload: present(payload) })
+        execute({ commandId, operation: 'task.comment', payload: present(payload) })
     ),
     define(
       'task_set_clarification',
       'Set or explicitly clear durable task clarification through Team policy.',
       z.strictObject({ ...command, ...task, value: z.enum(['lead', 'user', 'clear']) }),
       ({ commandId, taskId, value }) =>
-        connection.execute({
+        execute({
           commandId,
           operation: 'task.clarification',
           payload: { taskId, value: value === 'clear' ? null : value },
@@ -154,7 +161,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
           relationship: z.enum(['blocked-by', 'blocks', 'related']),
         }),
         ({ commandId, taskId, targetId, relationship }) =>
-          connection.execute({
+          execute({
             commandId,
             operation: 'task.relationship',
             payload: {
@@ -171,7 +178,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
       'Request canonical review of completed work as the captured actor.',
       z.strictObject({ ...command, ...task, reviewer: name.optional() }),
       ({ commandId, ...payload }) =>
-        connection.execute({
+        execute({
           commandId,
           operation: 'task.review',
           payload: { ...present(payload), action: 'request' },
@@ -182,7 +189,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
       'Begin review as the captured reviewer; assigned-reviewer policy applies.',
       z.strictObject({ ...command, ...task }),
       ({ commandId, ...payload }) =>
-        connection.execute({
+        execute({
           commandId,
           operation: 'task.review',
           payload: { ...payload, action: 'start' },
@@ -192,7 +199,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
       'review_complete',
       'Complete the exact AI review cycle; returns reviewed Done or the new Lead sign-off request. Only a human can grant final acceptance.',
       z.strictObject({ ...command, ...task, expectedReviewRequestId: identifier, note: text.optional() }),
-      ({ commandId, ...payload }) => connection.execute({ commandId, operation: 'task.review',
+      ({ commandId, ...payload }) => execute({ commandId, operation: 'task.review',
         payload: { ...present(payload), action: 'complete' } })
     ),
     define(
@@ -206,7 +213,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
         suppressTaskComment: z.boolean().optional(),
       }),
       ({ commandId, ...payload }) =>
-        connection.execute({
+        execute({
           commandId,
           operation: 'task.review',
           payload: { ...present(payload), action: 'approve' },
@@ -217,7 +224,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
       'Return reviewed work to pending with a fix request and TaskRefs.',
       z.strictObject({ ...command, ...task, comment: text, taskRefs: refs, expectedReviewRequestId: identifier.optional() }),
       ({ commandId, ...payload }) =>
-        connection.execute({
+        execute({
           commandId,
           operation: 'task.review',
           payload: { ...present(payload), action: 'request_changes' },
@@ -259,7 +266,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
       'Persist a visible message and delivery intent as the authenticated member. Business completion does not imply native delivery.',
       z.strictObject({ ...command, to: name, text, taskRefs: refs }),
       ({ commandId, ...payload }) =>
-        connection.execute({ commandId, operation: 'message.send', payload: present(payload) })
+        execute({ commandId, operation: 'message.send', payload: present(payload) })
     ),
     define(
       'command_lookup',
@@ -276,7 +283,7 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
         `Task ${fixed} with the current actor and canonical Team guards.`,
         z.strictObject({ ...command, ...task }),
         ({ commandId, taskId }) =>
-          connection.execute({
+          execute({
             commandId,
             operation: 'task.lifecycle',
             payload: { taskId, action: fixed },

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +12,7 @@ import { PreparedManagementTarget } from '../dist/management/PreparedManagementT
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
@@ -20,6 +23,7 @@ import { SecretFingerprintError } from '../dist/management/secretFingerprint.js'
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 
 const options = { concurrency: false, timeout: 15_000 };
 const held = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
@@ -50,6 +54,286 @@ function fixture(t: TestContext, withTemplates = true) {
   const create = () => createHostProviderManagementComposition(profile, assertWriter, () => {});
   return { root, profile, template, create, revoke: () => { current = false; },
     header: join(root, '.host-fingerprint-identity.json') };
+}
+
+test('template material cannot be issued through the runtime constructor', options, t => {
+  const f = fixture(t), identity = new FileHostFingerprintIdentity(f.root,
+    { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId }, () => {}).createInitial(() => {});
+  assert.throws(() => Reflect.construct(PreparedRuntimeRecipeTemplates, [
+    [f.template], new Map([[f.template.provider, 'a'.repeat(64)]]), identity.value.fingerprintKdf, () => {},
+  ]), templateHeld);
+});
+
+function selectedTemplates(t: TestContext) {
+  const f = fixture(t), owner = { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId };
+  const headerOwner = new FileHostFingerprintIdentity(f.root, owner, () => {});
+  const identity = headerOwner.createInitial(() => {});
+  const opencode = runtimeMemberProfileSchema.parse({
+    provider: 'opencode', cwd: f.root, executable: f.template.executable,
+    environment: { HOME: f.root, XDG_CONFIG_HOME: f.root, XDG_DATA_HOME: f.root, XDG_CACHE_HOME: f.root },
+    teamId: 'TEST-template-team', memberId: 'TEST-opencode-member', principalId: 'TEST-opencode-principal',
+    sessionId: 'TEST-opencode-session', generation: 0, configRevision: 'TEST-template-revision',
+    model: 'TEST-model', accountBinding: 'TEST-account', limits: f.template.limits,
+    protocolRevision: '1.19.4', endpoint: 'http://127.0.0.1:12345',
+    nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
+  });
+  const templates = [f.template, opencode], bytes = readFileSync(f.header);
+  const jobs: { released: boolean; release(): void }[] = [], pending: Promise<PreparedRuntimeRecipeTemplates>[] = [];
+  const mock = t.mock.method(crypto, 'scrypt', (...[input, salt, length, settings, next]: Parameters<typeof crypto.scrypt>) => {
+    assert.ok(Buffer.isBuffer(input)); assert.ok(Buffer.isBuffer(salt));
+    assert.equal(length, 32);
+    assert.deepEqual(settings, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+    const job = { released: false, release() {
+      if (job.released) return;
+      job.released = true;
+      next(null, crypto.createHash('sha256').update(input).update(salt).digest());
+    } };
+    jobs.push(job);
+  });
+  syncBuiltinESMExports();
+  t.after(async () => {
+    mock.mock.restore(); syncBuiltinESMExports();
+    jobs.forEach(job => job.release());
+    await Promise.allSettled(pending);
+  });
+  let latest: PreparedRuntimeRecipeTemplates | undefined, parentCurrent = true;
+  const assertCurrent = () => { if (!parentCurrent) throw new TeamLaunchError('hold', 'TEST-original-parent'); };
+  const request = (providers: readonly RuntimeMemberProfile['provider'][], assertPreparationCurrent = () => {}) => ({
+    templates, providers, identity, ...(latest ? { previous: latest } : {}), assertCurrent, assertPreparationCurrent,
+    publish(build: (current: PreparedRuntimeRecipeTemplates | undefined) => PreparedRuntimeRecipeTemplates) {
+      const before = latest, next = build(before);
+      assert.equal(latest, before, 'TEST synchronous publication cannot overwrite another current proof');
+      assertCurrent(); assertPreparationCurrent();
+      latest = next;
+      return next;
+    },
+  });
+  const prepare = (selection: Parameters<typeof PreparedRuntimeRecipeTemplates.prepareSelected>[0]) => {
+    const result = PreparedRuntimeRecipeTemplates.prepareSelected(selection);
+    pending.push(result); void result.catch(() => {});
+    return result;
+  };
+  const start = (providers: readonly RuntimeMemberProfile['provider'][], assertPreparationCurrent = () => {}) =>
+    prepare(request(providers, assertPreparationCurrent));
+  return { ...f, owner, identity, opencode, templates, bytes, jobs, request, prepare, start,
+    captureHeader: () => headerOwner.readExisting()!,
+    current: () => latest, parent: (value: boolean) => { parentCurrent = value; },
+    async releaseNext() {
+      const job = jobs.find(value => !value.released);
+      assert.ok(job, 'TEST actual crypto callback must be pending'); job.release();
+      await new Promise<void>(done => setImmediate(done));
+    },
+  };
+}
+
+for (const firstProvider of ['claude', 'opencode'] as const) {
+  test('concurrent selected templates preserve both subsets when ' + firstProvider + ' completes first', options, async t => {
+    const f = selectedTemplates(t), secondProvider = firstProvider === 'claude' ? 'opencode' : 'claude';
+    const first = f.start([firstProvider]), second = f.start([secondProvider]);
+    assert.equal(f.current(), undefined, 'neither pending operation grants synchronous material');
+    await f.releaseNext();
+    const one = await first, firstTemplate = f.templates.find(value => value.provider === firstProvider)!;
+    const secondTemplate = f.templates.find(value => value.provider === secondProvider)!;
+    assert.match(one.fingerprint(firstTemplate), /^[a-f0-9]{64}$/);
+    assert.throws(() => one.fingerprint(secondTemplate), templateHeld);
+    await f.releaseNext();
+    const both = await second;
+    assert.equal(f.current(), both);
+    assert.equal(both.fingerprint(firstTemplate), one.fingerprint(firstTemplate));
+    assert.match(both.fingerprint(secondTemplate), /^[a-f0-9]{64}$/);
+    assert.equal(f.jobs.length, 2);
+    assert.equal(await f.start([firstProvider]), both, 'same owned proof is reused without a new derivation');
+    assert.equal(f.jobs.length, 2);
+    assert.deepEqual(readFileSync(f.header), f.bytes);
+  });
+}
+
+test('overlapping same-provider preparation cannot overwrite the latest other-provider subset', options, async t => {
+  const f = selectedTemplates(t), first = f.start(['claude']), other = f.start(['opencode']), overlap = f.start(['claude']);
+  await f.releaseNext(); const original = await first;
+  await f.releaseNext(); const combined = await other;
+  await f.releaseNext();
+  assert.equal(await overlap, combined);
+  assert.equal(f.current(), combined);
+  assert.equal(combined.fingerprint(f.template), original.fingerprint(f.template));
+  assert.match(combined.fingerprint(f.opencode), /^[a-f0-9]{64}$/);
+  assert.equal(f.jobs.length, 3);
+});
+
+test('ready selected subsets reuse the same physical Header without growing the proof chain', options, async t => {
+  const f = selectedTemplates(t), pending = f.start(['claude']); await f.releaseNext(); const original = await pending;
+  for (let index = 0; index < 4; index++) {
+    const identity = f.captureHeader();
+    assert.notEqual(identity, f.identity); assert.equal(identity.value, f.identity.value);
+    const reused = await f.prepare({ ...f.request(['claude']), identity, assertCurrent() { identity.assertCurrent(); } });
+    assert.equal(reused, original, 'a new checking wrapper over the same original must not add a proof ancestor');
+  }
+  assert.equal(f.jobs.length, 1);
+});
+
+test('publication cannot resurrect a prior subset after the latest cache loses it', options, async t => {
+  const f = selectedTemplates(t), first = f.start(['claude']); await f.releaseNext(); const one = await first;
+  const second = f.start(['opencode']); await f.releaseNext(); const both = await second;
+  for (const smaller of [undefined, one])
+    await assert.rejects(f.prepare({ ...f.request(['claude']), publish: build => build(smaller) }), templateHeld);
+  assert.equal(f.current(), both);
+  assert.doesNotThrow(() => both.fingerprint(f.template));
+  assert.doesNotThrow(() => both.fingerprint(f.opencode));
+  assert.equal(f.jobs.length, 2);
+});
+
+test('an empty selected proof cannot be reissued after its original publication cache is lost', options, async t => {
+  const f = selectedTemplates(t), templates: RuntimeMemberProfile[] = [];
+  const request = { ...f.request([]), templates };
+  const original = await f.prepare(request);
+  await assert.rejects(f.prepare({ ...request, previous: original, publish: build => build(undefined) }), templateHeld);
+  assert.equal(await f.prepare({ ...request, previous: original }), original);
+  assert.doesNotThrow(() => original.assertCurrent());
+  assert.equal(f.jobs.length, 0);
+});
+
+test('an expired selected waiter cannot publish or retire another completed subset', options, async t => {
+  const f = selectedTemplates(t); let current = true;
+  const valid = f.start(['opencode']), expired = f.start(['claude'], () => {
+    if (!current) throw new Error('TEST original selected cutoff');
+  });
+  await f.releaseNext(); const completed = await valid;
+  current = false;
+  const refusal = assert.rejects(expired, /TEST original selected cutoff/);
+  await f.releaseNext(); await refusal;
+  assert.equal(f.current(), completed);
+  assert.match(completed.fingerprint(f.opencode), /^[a-f0-9]{64}$/);
+  assert.throws(() => completed.fingerprint(f.template), templateHeld);
+  const fresh = f.start(['claude']); await f.releaseNext(); const both = await fresh;
+  assert.match(both.fingerprint(f.template), /^[a-f0-9]{64}$/);
+  assert.equal(both.fingerprint(f.opencode), completed.fingerprint(f.opencode));
+});
+
+test('selected template proof retains stable parent lifetime but not the completed operation cutoff', options, async t => {
+  const f = selectedTemplates(t); let preparing = true;
+  const assertOperation = () => { if (!preparing) throw new Error('TEST preparation ended'); };
+  const first = f.start(['claude'], assertOperation); await f.releaseNext(); await first;
+  const second = f.start(['opencode'], assertOperation); await f.releaseNext(); const both = await second;
+  preparing = false;
+  assert.doesNotThrow(() => both.fingerprint(f.template));
+  f.parent(false); assert.throws(() => both.assertCurrent(), templateHeld);
+  f.parent(true); assert.throws(() => both.assertCurrent(), templateHeld);
+  assert.deepEqual(readFileSync(f.header), f.bytes);
+});
+
+test('latest subset donation retains its own original guard after a concurrent publication', options, async t => {
+  const f = selectedTemplates(t); let originalCurrent = true;
+  const first = f.prepare({ ...f.request(['claude']), assertCurrent() {
+    if (!originalCurrent) throw new TeamLaunchError('hold', 'TEST-donated-original');
+  } });
+  const second = f.start(['opencode']);
+  await f.releaseNext(); await first;
+  await f.releaseNext(); const both = await second;
+  originalCurrent = false; assert.throws(() => both.assertCurrent(), templateHeld);
+  originalCurrent = true; assert.throws(() => both.assertCurrent(), templateHeld);
+  f.identity.assertCurrent();
+  assert.deepEqual(readFileSync(f.header), f.bytes);
+});
+
+test('selected templates reject copied parents, foreign Header observations and unissued proofs locally', options, async t => {
+  const f = selectedTemplates(t), pending = f.start(['claude']); await f.releaseNext(); const original = await pending;
+  const otherHeader = new FileHostFingerprintIdentity(f.root, f.owner, () => {}).readExisting()!;
+  assert.deepEqual(otherHeader.value, f.identity.value);
+  assert.notEqual(otherHeader.value, f.identity.value);
+  const forged = Object.create(Object.getPrototypeOf(original)) as PreparedRuntimeRecipeTemplates;
+  for (const change of [{ templates: structuredClone(f.templates) }, { identity: otherHeader }, { previous: forged }]) {
+    await assert.rejects(f.prepare({ ...f.request(['claude']), ...change }), templateHeld);
+    assert.equal(f.current(), original);
+    assert.doesNotThrow(() => original.fingerprint(f.template));
+  }
+  const { previous: _previous, ...request } = f.request(['claude']);
+  const foreign = f.prepare({ ...request, templates: structuredClone(f.templates), publish: build => build(undefined) });
+  await f.releaseNext();
+  await assert.rejects(f.prepare({ ...f.request(['claude']), previous: await foreign }), templateHeld);
+  assert.equal(f.current(), original);
+  assert.equal(f.jobs.length, 2, 'none of the foreign selections can start another crypto job');
+  assert.deepEqual(readFileSync(f.header), f.bytes);
+});
+
+test('empty, duplicate and absent selected providers refuse before crypto admission', options, async t => {
+  const f = selectedTemplates(t);
+  for (const providers of [[], ['claude', 'claude'], ['codex']] as const)
+    await assert.rejects(f.start(providers), templateHeld);
+  assert.equal(f.jobs.length, 0); assert.equal(f.current(), undefined);
+  const empty = await PreparedRuntimeRecipeTemplates.prepare({ templates: [], identity: f.identity, assertCurrent() {} });
+  assert.ok(PreparedRuntimeRecipeTemplates.is(empty), 'the existing empty prepare(all) contract stays compatible');
+});
+
+test('selected template currentness checks must complete synchronously without returning a value', options, async t => {
+  const f = selectedTemplates(t);
+  for (const check of [() => false, () => Promise.resolve()]) {
+    for (const change of [{ assertCurrent: check }, { assertPreparationCurrent: check },
+      { identity: { value: f.identity.value, assertCurrent: check } }])
+      await assert.rejects(f.prepare({ ...f.request(['claude']), ...change }), templateHeld);
+  }
+  assert.equal(f.jobs.length, 0); assert.equal(f.current(), undefined);
+  const valid = f.start(['claude']); await f.releaseNext();
+  assert.match((await valid).fingerprint(f.template), /^[a-f0-9]{64}$/);
+});
+
+test('a selected publication builder cannot escape, repeat or return a substituted proof', options, async t => {
+  const f = selectedTemplates(t), first = f.start(['claude']); await f.releaseNext(); const original = await first;
+  type Builder = Parameters<Parameters<typeof PreparedRuntimeRecipeTemplates.prepareSelected>[0]['publish']>[0];
+  let escaped: Builder | undefined;
+  await assert.rejects(f.prepare({ ...f.request(['claude']), publish(build) {
+    escaped = build; return original;
+  } }), templateHeld);
+  assert.ok(escaped); assert.throws(() => escaped!(original), templateHeld);
+  await assert.rejects(f.prepare({ ...f.request(['claude']), publish(build) {
+    build(original); return build(original);
+  } }), templateHeld);
+  await assert.rejects(f.prepare({ ...f.request(['claude']), publish(build) {
+    build(original); return Object.create(Object.getPrototypeOf(original)) as PreparedRuntimeRecipeTemplates;
+  } }), templateHeld);
+  assert.equal(f.current(), original);
+  assert.doesNotThrow(() => original.fingerprint(f.template));
+  assert.equal(f.jobs.length, 1);
+});
+
+test('synchronous owner publication refuses a reentrant cache replacement without overwriting it', options, async t => {
+  const f = selectedTemplates(t), one = f.start(['claude']); await f.releaseNext(); const original = await one;
+  const two = f.start(['opencode']); await f.releaseNext(); const complete = await two;
+  let cache = original, publishing = false;
+  await assert.rejects(f.prepare({ ...f.request(['claude']), previous: original,
+    assertCurrent() { if (publishing) cache = complete; },
+    publish(build) {
+      const before = cache; publishing = true;
+      let next: PreparedRuntimeRecipeTemplates;
+      try { next = build(before); } finally { publishing = false; }
+      if (cache !== before) throw new TeamLaunchError('hold', 'TEST-reentrant-template-publication');
+      cache = next; return next;
+    },
+  }), templateHeld);
+  assert.equal(cache, complete);
+  assert.doesNotThrow(() => complete.fingerprint(f.template));
+  assert.doesNotThrow(() => complete.fingerprint(f.opencode));
+  assert.equal(f.jobs.length, 2);
+});
+
+for (const loss of ['raw-parent', 'header'] as const) {
+  test('accumulated template proof keeps observed ' + loss + ' loss sticky after restoration', options, async t => {
+    const f = selectedTemplates(t), first = f.start(['claude']); await f.releaseNext(); await first;
+    const next = f.start(['opencode']); await f.releaseNext(); const both = await next;
+    const original = f.opencode.environment.HOME;
+    if (loss === 'raw-parent') f.opencode.environment.HOME = 'TEST-replaced';
+    else unlinkSync(f.header);
+    assert.throws(() => both.assertCurrent());
+    if (loss === 'raw-parent') f.opencode.environment.HOME = original!;
+    else writeFileSync(f.header, f.bytes, { mode: 0o600 });
+    assert.throws(() => both.fingerprint(f.template));
+    const { previous: _previous, ...request } = f.request(['claude']);
+    const fresh = f.prepare({ ...request, templates: structuredClone(f.templates),
+      identity: new FileHostFingerprintIdentity(f.root, f.owner, () => {}).readExisting()!,
+      publish: build => build(undefined) });
+    await f.releaseNext(); assert.match((await fresh).fingerprint(f.template), /^[a-f0-9]{64}$/);
+    assert.throws(() => both.assertCurrent());
+    assert.deepEqual(readFileSync(f.header), f.bytes);
+  });
 }
 
 test('no templates and no Sources require no identity file or preparation', options, async t => {

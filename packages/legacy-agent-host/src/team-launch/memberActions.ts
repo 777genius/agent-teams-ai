@@ -1,4 +1,5 @@
 import { runtimeDigest as digest } from '../runtime/identity.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { TeamLaunchError } from './contracts.js';
 import { liveRosterHistoryFull, liveRosterMemberBlocked, liveRosterSelectionEdges, validateLiveRosterLaunch } from './liveRosterMembership.js';
 import type {
@@ -60,6 +61,7 @@ const sameMember = (a: ExpectedLaunchMember, b: ExpectedLaunchMember) =>
 const shape = (member: ExpectedLaunchMember, strictNative: boolean) => {
   id(member.memberId);
   if (
+    !validProfileDigestPairs(member) ||
     typeof member.skipped !== 'boolean' ||
     !Number.isSafeInteger(member.timeoutMs) ||
     member.timeoutMs < 1 ||
@@ -145,7 +147,8 @@ export function validateMemberActions(record: ActionLaunchRecord): void {
       ) ||
       row.fingerprint !== fingerprint(row) ||
       (row.phase === 'unallocated' && !row.noAllocation) ||
-      row.source.baseConfigurationDigest !== row.selected.baseConfigurationDigest ||
+      !sameProfileDigestPair(row.source.baseConfigurationDigest, row.source.baseConfigurationIdentity,
+        row.selected.baseConfigurationDigest, row.selected.baseConfigurationIdentity) ||
       row.source.contextDigest !== row.selected.contextDigest ||
       row.source.configRevision !== row.selected.configRevision ||
       row.source.timeoutMs !== row.selected.timeoutMs
@@ -234,7 +237,8 @@ export function validateMemberSelectionChain(record: ActionLaunchRecord): void {
       const next = bySource.get(key)!;
       if (
         next.member.runtimeGeneration! <= selected.member.runtimeGeneration! ||
-        (!next.live && (next.member.baseConfigurationDigest !== selected.member.baseConfigurationDigest ||
+        (!next.live && (!sameProfileDigestPair(next.member.baseConfigurationDigest, next.member.baseConfigurationIdentity,
+        selected.member.baseConfigurationDigest, selected.member.baseConfigurationIdentity) ||
         next.member.contextDigest !== selected.member.contextDigest ||
         next.member.configRevision !== selected.member.configRevision))
       )
