@@ -224,8 +224,8 @@ export class TeamOwnerStore implements TeamStore {
           }
         }
         if (!fullCensusRequired) {
-          timing?.tree();
           if (!ownerCensusRequired) return { ...previous, lockHeld };
+          timing?.tree();
           const ownerDirectories = scanDirectoryTree(this.directory, true);
           const directories = [
             ...previous.directories.filter(row => !isOwnerPath(row.path)),
