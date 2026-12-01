@@ -207,6 +207,27 @@ describe('native session activity', () => {
     expect(stale?.activityState).toBeNull();
   });
 
+  it('classifies Claude transcripts under a registered bb plugin worktree as bb', () => {
+    const root = path.resolve('repository', '.bb-plugins', 'workspace');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const message = parsedMessage({
+      uuid: 'bb-session-message',
+      type: 'assistant',
+      timestamp: new Date(now - 60_000),
+      content: [{ type: 'text', text: 'Working on the change.' }],
+      cwd: root,
+      gitBranch: 'feature',
+    });
+    const summary = summarizeSessionMessages(
+      [message],
+      root,
+      path.join(root, '.claude', 'projects', 'session-one.jsonl'),
+      'feature',
+      now,
+    );
+    expect(summary?.tool).toBe('bb');
+  });
+
   it('projects only classified git and quality-gate events and safe pending command labels', () => {
     const root = path.resolve('registered-worktree');
     const now = Date.parse('2026-11-30T12:00:00Z');
