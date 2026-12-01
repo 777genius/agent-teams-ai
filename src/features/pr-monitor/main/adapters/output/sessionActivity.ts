@@ -703,11 +703,14 @@ export async function observeRegisteredSessions(input: {
       const { messages } = await parseJsonlStream(Readable.from([data]));
       signal.throwIfAborted();
       const now = Date.now();
-      const summary = summarizeSessionMessages(messages, root, resolved, branch, now, {
-        id: sessionId,
-        tool: 'claude-code',
-        ...metadataById.get(sessionId),
-      });
+      const summary = summarizeSessionMessages(
+        messages,
+        root,
+        resolved,
+        branch,
+        now,
+        { id: sessionId, ...metadataById.get(sessionId) },
+      );
       if (summary) output.push({
         id: createHash('sha256').update(JSON.stringify([worktree.id, sessionId])).digest('hex'),
         worktreeId: worktree.id,
