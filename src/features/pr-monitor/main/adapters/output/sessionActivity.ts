@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 
+import { isTextContent } from '@main/types';
 import { isParsedRealUserMessage, type ParsedMessage } from '@main/types/messages';
 import type { Session as ProjectSession } from '@main/types/domain';
 import { parseJsonlStream } from '@main/utils/jsonl';
@@ -73,6 +74,33 @@ function toolForSessionPath(
   if (segments.includes('opencode')) return 'opencode';
   if (segments.includes('conductor')) return 'conductor';
   return 'local-session';
+}
+
+function isMainThreadMessage(message: ParsedMessage): boolean {
+  return !message.isSidechain && !message.agentId;
+}
+
+function isWithinWorktree(root: string, cwd: string): boolean {
+  if (!path.isAbsolute(cwd)) return false;
+  const relative = path.relative(root, path.resolve(cwd));
+  return relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+function messageText(message: ParsedMessage): string {
+  if (typeof message.content === 'string') return message.content.trim();
+  return message.content.filter(isTextContent).map((block) => block.text).join('\n').trim();
+}
+
+function folderFor(root: string, events: readonly BranchActivityEvent[]): string {
+  const cwd = [...events].reverse().map((event) => event.cwd)
+    .find((value): value is string => typeof value === 'string' && isWithinWorktree(root, value));
+  const relative = cwd ? path.relative(root, path.resolve(cwd)) : '';
+  const parts = relative.split(path.sep).filter((part) => part && part !== '.' && part !== '..').slice(-3);
+  const folder = parts.join('/')
+    .replace(/[\\u0000-\\u001f\\u007f\\u202a-\\u202e\\u2066-\\u2069]/g, '')
+    .slice(0, 120);
+  return folder || path.basename(root).replace(/[\\u0000-\\u001f\\u007f]/g, '').slice(0, 120) || 'Worktree';
 }
 
 function safeTokenCount(value: unknown): number {
@@ -242,7 +270,7 @@ export function summarizeSessionMessages(
   const displayMessages = mainMessages.flatMap((message) => {
     if (message.type === 'user' && !isParsedRealUserMessage(message)) return [];
     if (message.type !== 'user' && message.type !== 'assistant') return [];
-    const text = messageText(message);
+    const text = redactSessionPreview(messageText(message));
     const at = message.timestamp.getTime();
     if (!text || !Number.isFinite(at)) return [];
     return [{
