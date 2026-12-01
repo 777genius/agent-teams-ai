@@ -336,7 +336,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           : null;
         const localWorktrees = localWorktreeResult?.worktrees ?? (fallbackLocalWorktree ? [fallbackLocalWorktree] : []);
         const localWorktreesCoverage = localWorktreeResult?.coverage ??
-          (fallbackLocalWorktree ? 'complete' as const : 'unavailable' as const);
+          (fallbackLocalWorktree ? 'partial' as const : 'unavailable' as const);
         const localWorktree = localWorktrees.find((item) => item.worktreeId === request.projectId) ?? localWorktrees[0] ?? null;
         const expectedHeads = result.value.pullRequests.flatMap((pr) =>
           pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId
