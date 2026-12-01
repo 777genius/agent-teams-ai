@@ -1,7 +1,7 @@
 import { parseStandaloneSlashCommand } from '@shared/utils/slashCommands';
 
 import { readAutonomousGoalOptions } from '../contracts/autonomousGoal';
-import { HostTeamOperationError } from '../contracts/taskSubmission';
+import { HostTaskSubmissionRefusal, HostTeamOperationError } from '../contracts/taskSubmission';
 
 import { projectHostTaskReceipt } from './projectHostTaskReceipt';
 import { runRetainedHostTaskSubmission } from './retainedTaskSubmissions';
@@ -206,7 +206,8 @@ export function createHostTeamMutations(options: {
         });
         if (command.operation === 'task.attachment.add') payload.attachment = uploaded[0];
         else payload.attachments = uploaded;
-      } catch {
+      } catch (error) {
+        if (attempt && current() && error instanceof HostTaskSubmissionRefusal) throw error;
         throw new HostTeamOperationError('attachment-upload', 'unknown', command.commandId);
       }
     }
