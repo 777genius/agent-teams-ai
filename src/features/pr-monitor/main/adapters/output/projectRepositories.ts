@@ -33,6 +33,26 @@ export interface ProjectContext {
 export function projectRepositories(getContext: () => ProjectContext): ProjectRepositorySource {
   return {
     currentScope: () => getContext().getDetailReadSource(),
+    async observeWorktrees(request, repository, signal, defaultBranch, expectedBases) {
+      const context = getContext();
+      const scope = context.getDetailReadSource();
+      const current = () => !signal.aborted && getContext().getDetailReadSource() === scope;
+      if (request.contextId !== context.id || context.type !== 'local' || !current()) return [];
+      const groups = await context.projectScanner.scanWithWorktreeGrouping();
+      if (!current()) return [];
+      const groupMatches = groups.filter((group) => group.worktrees.some((item) => item.id === request.projectId));
+      if (groupMatches.length !== 1) return [];
+      const observations = await Promise.all(groupMatches[0]!.worktrees.map(async (item) => {
+        try {
+          return await observeRegisteredWorktree(item, repository, signal, defaultBranch, expectedBases);
+        } catch {
+          return null;
+        }
+      }));
+      return current()
+        ? observations.filter((item): item is NonNullable<typeof item> => item !== null)
+        : [];
+    },
     async observeWorktree(request, repository, signal, defaultBranch, expectedBases) {
       const context = getContext();
       const scope = context.getDetailReadSource();
@@ -45,38 +65,45 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
       const observation = await observeRegisteredWorktree(worktrees[0]!, repository, signal, defaultBranch, expectedBases);
       return current() ? observation : null;
     },
-    async observeSessions(request, local, signal) {
+    async observeSessions(request, localWorktrees, signal) {
       const context = getContext();
       const scope = context.getDetailReadSource();
       const current = () => !signal.aborted && getContext().getDetailReadSource() === scope;
       const resolve = context.projectScanner.resolveSessionPath?.bind(context.projectScanner);
-      if (!resolve || request.contextId !== context.id || context.type !== 'local' ||
-          request.projectId !== local.worktreeId || !current()) return [];
+      if (!resolve || request.contextId !== context.id || context.type !== 'local' || !current()) return [];
       const groups = await context.projectScanner.scanWithWorktreeGrouping();
       if (!current()) return [];
-      const matches = groups.flatMap((group) => group.worktrees).filter((item) => item.id === request.projectId);
-      if (matches.length !== 1) return [];
-      // Use the scanner's bounded, newest-first page and its freshness-aware isOngoing
-      // metadata instead of treating an old unfinished transcript as a live process.
-      const page = await context.projectScanner.listSessionsPaginated?.(
-        request.projectId,
-        null,
-        4,
-        { metadataLevel: 'deep', includeTotalCount: false, prefilterAll: false },
-      );
-      if (!current()) return [];
-      const sessionMetadata: Pick<Session, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>[] | undefined =
-        page?.sessions.map(({ id, isOngoing, model, firstMessage, contextConsumption }) => ({
-          id, isOngoing, model, firstMessage, contextConsumption,
-        }));
-      const result = await observeRegisteredSessions({
-        worktree: matches[0]!,
-        branch: local.branch,
-        resolveSessionPath: resolve,
-        ...(sessionMetadata !== undefined ? { sessionMetadata } : {}),
-        signal,
-      });
-      return current() ? result : [];
+      const discovered = groups.flatMap((group) => group.worktrees);
+      const output: RepositoryBoardSessionActivity[] = [];
+      // Keep the read bounded across the whole repository, not just per worktree.
+      for (const local of localWorktrees.slice(0, 12)) {
+        if (output.length >= 12 || signal.aborted) break;
+        const matches = discovered.filter((item) => item.id === local.worktreeId);
+        if (matches.length !== 1) continue;
+        const limit = Math.min(4, 12 - output.length);
+        // ProjectScanner supplies newest-first, freshness-aware metadata for the same registered project.
+        const page = await context.projectScanner.listSessionsPaginated?.(
+          local.worktreeId,
+          null,
+          limit,
+          { metadataLevel: 'deep', includeTotalCount: false, prefilterAll: false },
+        );
+        if (!current()) return [];
+        const sessionMetadata: Pick<Session, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>[] | undefined =
+          page?.sessions.map(({ id, isOngoing, model, firstMessage, contextConsumption }) => ({
+            id, isOngoing, model, firstMessage, contextConsumption,
+          }));
+        const result = await observeRegisteredSessions({
+          worktree: matches[0]!,
+          branch: local.branch,
+          resolveSessionPath: resolve,
+          ...(sessionMetadata !== undefined ? { sessionMetadata } : {}),
+          signal,
+        });
+        if (!current()) return [];
+        output.push(...result.slice(0, 12 - output.length));
+      }
+      return current() ? output : [];
     },
     async resolve(request) {
       const context = getContext();
