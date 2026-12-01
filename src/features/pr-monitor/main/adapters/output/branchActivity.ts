@@ -1,35 +1,78 @@
-import path from 'node:path';
+import path from "node:path";
 
-export interface BranchEvent {
+export interface BranchActivityEvent {
   readonly id: string;
   readonly at: number;
-  readonly cwd?: string;
   readonly branch?: string;
+  readonly cwd?: string;
 }
 
-const MAX_INTERVALS = 300;
-const BURST_GAP = 10 * 60_000;
+type ActivityInterval = readonly [string, string];
 
-/** Events have already passed the existing parser's conversation classification. */
-export function collectBranchActivity(events: readonly BranchEvent[], worktreePath: string, branch: string, now: number): [string, string][] {
-  const lower = now - 30 * 60 * 60_000;
-  const intervals: [number, number][] = [];
-  let current: [number, number] | undefined;
-  const seen = new Set<string>();
-  for (const event of events.toSorted((a, b) => a.at - b.at)) {
-    if (!Number.isFinite(event.at) || event.at < lower || event.at > now) continue;
-    const key = JSON.stringify([event.id, event.at]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    // Do not carry earlier context forward on a different or unknown branch.
-    if (!event.cwd || !path.isAbsolute(event.cwd) || path.relative(worktreePath, path.resolve(event.cwd)) !== '' || event.branch !== branch) {
+const WINDOW_MS = 30.5 * 60 * 60 * 1_000;
+const GAP_MS = 10 * 60 * 1_000;
+const MAX_INTERVALS = 300;
+
+function belongsToWorktree(cwd: string, worktreeRoot: string): boolean {
+  if (!path.isAbsolute(cwd)) return false;
+  const relative = path.relative(worktreeRoot, path.resolve(cwd));
+  return relative === "" ||
+    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+function collectIntervals(
+  events: readonly BranchActivityEvent[],
+  worktreePath: string,
+  now: number,
+  branch?: string,
+): ActivityInterval[] {
+  const root = path.resolve(worktreePath);
+  const lower = now - WINDOW_MS;
+  const sorted = [...events].sort((a, b) => a.at - b.at);
+  const intervals: Array<{ start: number; end: number }> = [];
+  let current: { start: number; end: number } | undefined;
+
+  for (const event of sorted) {
+    if (
+      !Number.isFinite(event.at) ||
+      event.at < lower ||
+      event.at > now + 5_000 ||
+      !event.cwd ||
+      !belongsToWorktree(event.cwd, root) ||
+      (branch !== undefined && event.branch !== branch)
+    ) {
       current = undefined;
       continue;
     }
-    if (!current || event.at - current[1] > BURST_GAP) {
-      current = [event.at, event.at];
+
+    if (current && event.at - current.end <= GAP_MS) {
+      current.end = event.at;
+    } else {
+      current = { start: event.at, end: event.at };
       intervals.push(current);
-    } else current[1] = event.at;
+    }
   }
-  return intervals.slice(-MAX_INTERVALS).map(([a, b]) => [new Date(a).toISOString(), new Date(b).toISOString()]);
+
+  return intervals.slice(-MAX_INTERVALS).map(({ start, end }) => [
+    new Date(start).toISOString(),
+    new Date(end).toISOString(),
+  ]);
+}
+
+export function collectBranchActivity(
+  events: readonly BranchActivityEvent[],
+  worktreePath: string,
+  branch: string,
+  now: number,
+): ActivityInterval[] {
+  return collectIntervals(events, worktreePath, now, branch);
+}
+
+/** All worktree activity, including activity while the agent visited another branch. */
+export function collectWorktreeActivity(
+  events: readonly BranchActivityEvent[],
+  worktreePath: string,
+  now: number,
+): ActivityInterval[] {
+  return collectIntervals(events, worktreePath, now);
 }
