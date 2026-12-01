@@ -27,6 +27,18 @@ const MAX_SESSIONS = 4;
 const MAX_PREVIEW_CHARS = 700;
 const MAX_RECENT_MESSAGES = 12;
 const MAX_BRANCHES = 20;
+const OPEN_CODE_MAX_MESSAGES = 3_000;
+
+export type LocalSessionCoverage = 'complete' | 'partial' | 'unavailable';
+export interface LocalSessionObservation {
+  readonly sessions: RepositoryBoardSessionActivity[];
+  readonly coverage: LocalSessionCoverage;
+}
+
+const emptySessionObservation = (coverage: LocalSessionCoverage): LocalSessionObservation => ({
+  sessions: [],
+  coverage,
+});
 
 type SessionSummary = Omit<RepositoryBoardSessionActivity, 'id' | 'worktreeId' | 'observedAt'>;
 
@@ -630,14 +642,43 @@ export async function readConductorSessionMetadata(
 }
 
 /** Read-only OpenCode session summaries, strictly scoped to the exact registered worktree path. */
+interface SqliteSidecarSnapshot {
+  readonly valid: boolean;
+  readonly stat: Awaited<ReturnType<typeof lstat>> | null;
+}
+
+async function sqliteSidecarSnapshot(file: string): Promise<SqliteSidecarSnapshot> {
+  try {
+    const info = await lstat(file);
+    return {
+      valid: info.isFile() && !info.isSymbolicLink() && info.size <= SQLITE_MAX_BYTES,
+      stat: info,
+    };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? { valid: true, stat: null }
+      : { valid: false, stat: null };
+  }
+}
+
+function sameSqliteSnapshot(
+  before: Awaited<ReturnType<typeof lstat>> | null,
+  after: Awaited<ReturnType<typeof lstat>> | null,
+): boolean {
+  if (before === null || after === null) return before === after;
+  return before.dev === after.dev && before.ino === after.ino &&
+    before.size === after.size && before.mtimeMs === after.mtimeMs;
+}
+
+/** Read-only OpenCode session summaries, strictly scoped to the exact registered worktree path. */
 export async function observeOpenCodeSessions(input: {
   worktree: { id: string; path: string };
   branch: string;
   signal: AbortSignal;
   dataHome?: string;
   now?: () => number;
-}): Promise<RepositoryBoardSessionActivity[]> {
-  if (input.signal.aborted) return [];
+}): Promise<LocalSessionObservation> {
+  if (input.signal.aborted) return emptySessionObservation('unavailable');
   const xdgHome = process.env.XDG_DATA_HOME?.trim();
   const appDataHome = process.env.APPDATA?.trim();
   const defaultDataHome = process.platform === 'darwin'
@@ -649,29 +690,48 @@ export async function observeOpenCodeSessions(input: {
       : path.join(os.homedir(), '.local', 'share');
   const configuredHome = input.dataHome ??
     (xdgHome && path.isAbsolute(xdgHome) ? xdgHome : defaultDataHome);
-  if (!path.isAbsolute(configuredHome)) return [];
+  if (!path.isAbsolute(configuredHome)) return emptySessionObservation('unavailable');
   const databasePath = path.join(configuredHome, 'opencode', 'opencode.db');
   let database: DatabaseSync | undefined;
+  let databasePresent = false;
   try {
     const root = await realpath(input.worktree.path);
     const dataHome = await realpath(configuredHome);
-    const before = await lstat(databasePath);
-    if (!before.isFile() || before.isSymbolicLink() || before.size <= 0 || before.size > SQLITE_MAX_BYTES) return [];
+    let before: Awaited<ReturnType<typeof lstat>>;
+    try {
+      before = await lstat(databasePath);
+      databasePresent = true;
+    } catch (error) {
+      return emptySessionObservation(
+        (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'unavailable' : 'partial',
+      );
+    }
+    if (!before.isFile() || before.isSymbolicLink() || before.size <= 0 || before.size > SQLITE_MAX_BYTES)
+      return emptySessionObservation('partial');
     const resolved = await realpath(databasePath);
-    if (resolved !== path.join(dataHome, 'opencode', 'opencode.db')) return [];
+    if (resolved !== path.join(dataHome, 'opencode', 'opencode.db'))
+      return emptySessionObservation('partial');
+    const walBefore = await sqliteSidecarSnapshot(resolved + '-wal');
+    const shmBefore = await sqliteSidecarSnapshot(resolved + '-shm');
+    if (!walBefore.valid || !shmBefore.valid) return emptySessionObservation('partial');
+
     database = new DatabaseSync(resolved, { readOnly: true });
     const columns = tableColumns(database, 'session_v2');
     if (!hasColumns(columns, [
       'id', 'title', 'directory', 'model', 'time_created', 'time_updated', 'time_busy',
       'cost', 'tokens_input', 'tokens_output', 'parent_id', 'time_archived',
-    ])) return [];
+    ])) return emptySessionObservation('partial');
+
     const now = input.now?.() ?? Date.now();
+    if (!Number.isFinite(now)) return emptySessionObservation('partial');
+    let coverage: LocalSessionCoverage = 'complete';
     const rows = database.prepare(
       'SELECT id, title, directory, model, time_created, time_updated, time_busy, cost, tokens_input, tokens_output ' +
       'FROM session_v2 WHERE directory = ? AND time_updated >= ? AND parent_id IS NULL AND tokens_input > 0 ' +
       'AND time_archived IS NULL ORDER BY time_updated DESC LIMIT ?',
-    ).all(root, now - OPEN_CODE_LOOKBACK_MS, MAX_SESSIONS) as Array<Record<string, unknown>>;
-    const branch = safeBranch(input.branch);
+    ).all(root, now - OPEN_CODE_LOOKBACK_MS, MAX_SESSIONS + 1) as Array<Record<string, unknown>>;
+    if (rows.length > MAX_SESSIONS) coverage = 'partial';
+    const selectedRows = rows.slice(0, MAX_SESSIONS);
     const messageEvents = new Map<string, BranchActivityEvent[]>();
     const messageColumns = tableColumns(database, 'message');
     if (hasColumns(messageColumns, ['id', 'session_id', 'time_created'])) {
@@ -679,32 +739,49 @@ export async function observeOpenCodeSessions(input: {
         'SELECT id, time_created FROM message WHERE session_id = ? AND time_created >= ? ' +
         'ORDER BY time_created DESC LIMIT ?',
       );
-      for (const row of rows) {
+      for (const row of selectedRows) {
         const sessionId = typeof row.id === 'string' ? row.id : '';
-        if (!sessionId) continue;
-        const messages = readMessages.all(sessionId, now - OPEN_CODE_LOOKBACK_MS, 3_000) as Array<Record<string, unknown>>;
-        const events = messages.flatMap((message): BranchActivityEvent[] => {
+        if (!sessionId) {
+          coverage = 'partial';
+          continue;
+        }
+        const messages = readMessages.all(
+          sessionId, now - OPEN_CODE_LOOKBACK_MS, OPEN_CODE_MAX_MESSAGES + 1,
+        ) as Array<Record<string, unknown>>;
+        if (messages.length > OPEN_CODE_MAX_MESSAGES) coverage = 'partial';
+        const events = messages.slice(0, OPEN_CODE_MAX_MESSAGES).flatMap((message): BranchActivityEvent[] => {
           const at = typeof message.time_created === 'number' ? message.time_created : NaN;
-          if (!Number.isFinite(at) || at > now || at < now - OPEN_CODE_LOOKBACK_MS) return [];
+          if (!Number.isFinite(at) || at > now || at < now - OPEN_CODE_LOOKBACK_MS) {
+            coverage = 'partial';
+            return [];
+          }
           return [{
             id: typeof message.id === 'string' ? message.id : String(at),
             at,
             cwd: root,
-            ...(branch ? { branch } : {}),
           }];
         }).reverse();
         messageEvents.set(sessionId, events);
       }
+    } else {
+      // A migrated or locked message table is not proof of an empty activity history.
+      coverage = 'partial';
     }
-    database.close();
-    database = undefined;
-    if (input.signal.aborted) return [];
-    return rows.flatMap((row) => {
+
+    const sessions: RepositoryBoardSessionActivity[] = [];
+    const branch = safeBranch(input.branch);
+    for (const row of selectedRows) {
       const sessionId = typeof row.id === 'string' ? row.id : '';
-      if (!/^ses_[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return [];
+      if (!/^ses_[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
+        coverage = 'partial';
+        continue;
+      }
       const created = typeof row.time_created === 'number' ? row.time_created : NaN;
       const updated = typeof row.time_updated === 'number' ? row.time_updated : NaN;
-      if (!Number.isFinite(created) || !Number.isFinite(updated) || updated < created || updated > now) return [];
+      if (!Number.isFinite(created) || !Number.isFinite(updated) || updated < created || updated > now) {
+        coverage = 'partial';
+        continue;
+      }
       const fallbackStart = new Date(created).toISOString();
       const fallbackEnd = new Date(updated).toISOString();
       const events = messageEvents.get(sessionId) ?? [];
@@ -712,11 +789,6 @@ export async function observeOpenCodeSessions(input: {
       const activity: Array<[string, string]> = observedActivity.length
         ? observedActivity
         : [[fallbackStart, fallbackEnd]];
-      const branchActivity = branch
-        ? collectBranchActivity(events, root, branch, now)
-        : [];
-      const start = activity[0]![0];
-      const end = activity[activity.length - 1]![1];
       const busy = Boolean(row.time_busy);
       const state: RepositoryBoardSessionActivity['state'] = busy
         ? now - updated <= OPEN_CODE_RUNNING_MS ? 'running' : 'unknown'
@@ -726,7 +798,7 @@ export async function observeOpenCodeSessions(input: {
       const tokenTotal = inputTokens === null || outputTokens === null ? null : inputTokens + outputTokens;
       const costUsd = optionalNonNegativeNumber(row.cost);
       const title = typeof row.title === 'string' ? redactSessionPreview(row.title) : 'OpenCode session';
-      return [{
+      sessions.push({
         id: createHash('sha256').update(JSON.stringify([input.worktree.id, 'opencode', sessionId])).digest('hex'),
         worktreeId: input.worktree.id,
         tool: 'opencode',
@@ -735,10 +807,11 @@ export async function observeOpenCodeSessions(input: {
         branch,
         state,
         model: openCodeModel(row.model),
-        start,
-        end,
+        start: activity[0]![0],
+        end: activity[activity.length - 1]![1],
         activity,
-        branchActivity: branch ? { [branch]: branchActivity.length ? branchActivity : activity } : {},
+        // OpenCode's session_v2/message schema does not provide a verified per-message branch.
+        branchActivity: {},
         events: [],
         commands: [],
         lastWords: null,
@@ -748,10 +821,21 @@ export async function observeOpenCodeSessions(input: {
         tokens: tokenTotal !== null && Number.isSafeInteger(tokenTotal) ? tokenTotal : null,
         contextPct: null,
         observedAt: new Date(now).toISOString(),
-      }];
-    });
+      });
+    }
+
+    database.close();
+    database = undefined;
+    if (input.signal.aborted) return emptySessionObservation('unavailable');
+    const after = await lstat(databasePath).catch(() => null);
+    const walAfter = await sqliteSidecarSnapshot(resolved + '-wal');
+    const shmAfter = await sqliteSidecarSnapshot(resolved + '-shm');
+    if (!after || !sameSqliteSnapshot(before, after) || !walAfter.valid || !shmAfter.valid ||
+        !sameSqliteSnapshot(walBefore.stat, walAfter.stat))
+      return emptySessionObservation('partial');
+    return { sessions, coverage };
   } catch {
-    return [];
+    return emptySessionObservation(databasePresent ? 'partial' : 'unavailable');
   } finally {
     database?.close();
   }
@@ -763,36 +847,51 @@ export async function observeRegisteredSessions(input: {
   resolveSessionPath: (projectId: string, sessionId: string) => Promise<string | null>;
   sessionMetadata?: readonly SessionMetadata[];
   signal: AbortSignal;
-}): Promise<RepositoryBoardSessionActivity[]> {
+}): Promise<LocalSessionObservation> {
   const output: RepositoryBoardSessionActivity[] = [];
   const { worktree, signal, branch } = input;
-  if (signal.aborted) return [];
+  if (signal.aborted) return emptySessionObservation('unavailable');
   let root: string;
   try {
     root = await realpath(worktree.path);
   } catch {
-    return [];
+    return emptySessionObservation('partial');
   }
   const metadataById = new Map((input.sessionMetadata ?? []).map((session) => [session.id, session]));
-  const sessionIds = input.sessionMetadata !== undefined
-    ? input.sessionMetadata.slice(0, MAX_SESSIONS).map((session) => session.id)
-    : [...new Set(worktree.sessions)].slice(0, MAX_SESSIONS);
+  const requestedIds = input.sessionMetadata !== undefined
+    ? input.sessionMetadata.map((session) => session.id)
+    : [...new Set(worktree.sessions)];
+  let transcriptCoverage: LocalSessionCoverage = requestedIds.length > 0 ? 'complete' : 'unavailable';
+  if (requestedIds.length > MAX_SESSIONS) transcriptCoverage = 'partial';
+  const sessionIds = requestedIds.slice(0, MAX_SESSIONS);
   const conductor = await readConductorSessionMetadata(sessionIds, root, branch, metadataById);
   for (const [id, enrichment] of conductor)
     metadataById.set(id, { ...(metadataById.get(id) ?? { id }), ...enrichment });
   for (const sessionId of sessionIds) {
-    if (signal.aborted) break;
-    if (!/^[a-z0-9_-]{1,128}$/i.test(sessionId)) continue;
+    if (signal.aborted) return emptySessionObservation('unavailable');
+    if (!/^[a-z0-9_-]{1,128}$/i.test(sessionId)) {
+      transcriptCoverage = 'partial';
+      continue;
+    }
     try {
       const resolved = await input.resolveSessionPath(worktree.id, sessionId);
-      if (!resolved || !path.isAbsolute(resolved) || path.basename(resolved) !== sessionId + '.jsonl') continue;
+      if (!resolved || !path.isAbsolute(resolved) || path.basename(resolved) !== sessionId + '.jsonl') {
+        transcriptCoverage = 'partial';
+        continue;
+      }
       const before = await lstat(resolved);
-      if (!before.isFile() || before.isSymbolicLink() || before.size < 1 || before.size > MAX_BYTES) continue;
+      if (!before.isFile() || before.isSymbolicLink() || before.size < 1 || before.size > MAX_BYTES) {
+        transcriptCoverage = 'partial';
+        continue;
+      }
       const handle = await open(resolved, constants.O_RDONLY | (process.platform === 'win32' ? 0 : constants.O_NOFOLLOW | constants.O_NONBLOCK));
       let data: Buffer;
       try {
         const opened = await handle.stat();
-        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size > MAX_BYTES) continue;
+        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size > MAX_BYTES) {
+          transcriptCoverage = 'partial';
+          continue;
+        }
         data = Buffer.alloc(opened.size);
         let offset = 0;
         while (offset < data.length) {
@@ -802,7 +901,10 @@ export async function observeRegisteredSessions(input: {
           offset += bytesRead;
         }
         const after = await handle.stat();
-        if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || offset !== opened.size) continue;
+        if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || offset !== opened.size) {
+          transcriptCoverage = 'partial';
+          continue;
+        }
         data = data.subarray(0, offset);
       } finally { await handle.close(); }
       signal.throwIfAborted();
@@ -824,11 +926,17 @@ export async function observeRegisteredSessions(input: {
         observedAt: new Date(now).toISOString(),
       });
     } catch {
-      // Source missing, malformed or retired is unknown; never emit private transcript errors.
+      // Source missing, malformed or retired is partial evidence, never a false empty session list.
+      transcriptCoverage = 'partial';
     }
   }
-  if (!signal.aborted) {
-    output.push(...await observeOpenCodeSessions({ worktree, branch, signal }));
-  }
-  return signal.aborted ? [] : output;
+  if (signal.aborted) return emptySessionObservation('unavailable');
+  const openCode = await observeOpenCodeSessions({ worktree, branch, signal });
+  if (openCode.coverage === 'partial') transcriptCoverage = 'partial';
+  else if (openCode.coverage === 'complete' && transcriptCoverage === 'unavailable')
+    transcriptCoverage = 'complete';
+  return {
+    sessions: [...output, ...openCode.sessions].slice(0, MAX_SESSIONS * 2),
+    coverage: transcriptCoverage,
+  };
 }
