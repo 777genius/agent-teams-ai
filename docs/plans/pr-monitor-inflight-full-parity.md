@@ -1255,3 +1255,12 @@ Before marking a feature complete, answer:
 If any answer is missing, feature remains incomplete/unverified. "Unavailable" is correct only when the positive adapter exists and the selected project genuinely lacks that optional source/permission; it cannot hide an unimplemented adapter. Distinguish implementation, sanitized fixture, actual authorized source and live evidence.
 
 Final planning counts: 132 steps S001–S132, 25 IDs F01–F25, 15 test suites T01–T15, 18 walkthroughs E01–E18, 60 source-driven review passes 01–60. These are planning checkpoints, not 132 commits or executed tests. Next useful work is P0/P1/P2 implementation with exact upstream import and actual Desktop preview; resolve remaining live source questions experimentally in parallel. Review Router remains untouched. No implementation/build/E2E/merge is claimed by this plan update.
+
+## Implementation notes — local-session boundary
+
+- Local session IDs remain sourced from the existing registered-project scanner; the adapter does not discover arbitrary files.
+- Reads are bounded to four sessions and 1 MiB per file, require a regular non-symlink file, and discard changed-during-read files.
+- Only a relative worktree folder and bounded redacted previews cross the adapter boundary; absolute paths, raw transcript lines and tool arguments do not.
+- Preview redaction covers common GitHub, GitLab, npm, provider, bearer, environment-assignment, URL-credential and private-key formats.
+- Activity covers nested folders and branch switches; per-branch intervals remain separate so the UI can distinguish current-branch evidence from another branch.
+- State is derived from transcript/tool-result evidence, not process liveness. Cost is null when pricing is incomplete; context is null when the model window is unknown.
