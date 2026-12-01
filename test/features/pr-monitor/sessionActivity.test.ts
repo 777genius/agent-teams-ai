@@ -371,7 +371,11 @@ describe('native session activity', () => {
       database.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').run(
         'workspace-one', path.basename(worktree), 'feature',
       );
-      database.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+      database.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').run(
+        'workspace-other', path.basename(worktree) + '-other', 'feature',
+      );
+      const insertSession = database.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      insertSession.run(
         'conductor-one',
         'Conductor title API_KEY=secret-value',
         'session-one',
@@ -382,10 +386,22 @@ describe('native session activity', () => {
         48,
         'workspace-one',
       );
+      insertSession.run(
+        'conductor-other',
+        'Wrong workspace session',
+        'session-one',
+        'working',
+        'claude-haiku',
+        9,
+        999,
+        90,
+        'workspace-other',
+      );
       const insertLink = database.prepare('INSERT INTO workspace_pull_requests VALUES (?, ?, ?)');
       insertLink.run('workspace-one', 7, null);
       insertLink.run('workspace-one', 8, null);
       insertLink.run('workspace-one', 9, '2026-11-29T00:00:00.000Z');
+      insertLink.run('workspace-other', 10, null);
       database.close();
       database = undefined;
 
