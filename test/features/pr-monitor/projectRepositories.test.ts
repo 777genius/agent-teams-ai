@@ -6,8 +6,18 @@ import type { ProjectContext } from '../../../src/features/pr-monitor/main/adapt
 import type { RepositoryGroup } from '@main/types';
 
 const identity = vi.hoisted(() => ({ resolve: vi.fn() }));
+const localSources = vi.hoisted(() => ({
+  observeWorktree: vi.fn(),
+  observeSessions: vi.fn(),
+}));
 vi.mock('@main/services/parsing/GitIdentityResolver', () => ({
   gitIdentityResolver: { resolveIdentity: identity.resolve },
+}));
+vi.mock('../../../src/features/pr-monitor/main/adapters/output/worktreeObservation', () => ({
+  observeRegisteredWorktree: localSources.observeWorktree,
+}));
+vi.mock('../../../src/features/pr-monitor/main/adapters/output/sessionActivity', () => ({
+  observeRegisteredSessions: localSources.observeSessions,
 }));
 const request = { contextId: 'local', projectId: 'TEST-project' };
 const groups: RepositoryGroup[] = [
@@ -63,4 +73,130 @@ describe('repository admission scope', () => {
       if (stage !== 'scan') expect(identity.resolve).toHaveBeenCalledWith('/TEST/project', { forceRefresh: true });
     }
   );
+
+  it('collects only verified worktrees in the selected repository group', async () => {
+    const second = {
+      id: 'TEST-worktree-2',
+      path: '/TEST/second',
+      name: 'second',
+      isMainWorktree: false,
+      source: 'git' as const,
+      sessions: [],
+      createdAt: 0,
+    };
+    const unrelated: RepositoryGroup = {
+      id: 'OTHER-repository',
+      name: 'OTHER',
+      identity: null,
+      totalSessions: 0,
+      worktrees: [{
+        id: 'OTHER-project',
+        path: '/OTHER/project',
+        name: 'OTHER',
+        isMainWorktree: true,
+        source: 'git',
+        sessions: [],
+        createdAt: 0,
+      }],
+    };
+    const selectedGroups: RepositoryGroup[] = [{ ...groups[0]!, worktrees: [...groups[0]!.worktrees, second] }, unrelated];
+    const scope = {};
+    const context: ProjectContext = {
+      id: 'local',
+      type: 'local',
+      getDetailReadSource: () => scope,
+      projectScanner: { scanWithWorktreeGrouping: async () => selectedGroups },
+    };
+    localSources.observeWorktree.mockReset().mockImplementation(async (worktree) => ({
+      worktreeId: worktree.id,
+      label: worktree.name,
+      branch: worktree.id === request.projectId ? 'feature' : 'second',
+      headSha: worktree.id === request.projectId ? 'a'.repeat(40) : 'b'.repeat(40),
+      upstream: {
+        ref: worktree.id === request.projectId ? 'origin/feature' : 'origin/second',
+        sha: worktree.id === request.projectId ? 'a'.repeat(40) : 'b'.repeat(40),
+        ahead: 0,
+      },
+      uncommitted: 0,
+      observedAt: '2026-11-30T12:00:00.000Z',
+    }));
+    const repositories = projectRepositories(() => context);
+    const result = await repositories.observeWorktrees!(
+      request,
+      { provider: 'github', owner: 'TEST', repo: 'fixture' },
+      new AbortController().signal,
+      'main',
+      [{ branch: 'feature', sha: 'c'.repeat(40) }],
+    );
+    expect(result.map((item) => item.worktreeId)).toEqual(['TEST-project', 'TEST-worktree-2']);
+    expect(localSources.observeWorktree).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a bounded newest-first session page for every verified worktree', async () => {
+    const second = {
+      id: 'TEST-worktree-2',
+      path: '/TEST/second',
+      name: 'second',
+      isMainWorktree: false,
+      source: 'git' as const,
+      sessions: [],
+      createdAt: 0,
+    };
+    const selectedGroups: RepositoryGroup[] = [{ ...groups[0]!, worktrees: [...groups[0]!.worktrees, second] }];
+    const scope = {};
+    const context: ProjectContext = {
+      id: 'local',
+      type: 'local',
+      getDetailReadSource: () => scope,
+      projectScanner: {
+        scanWithWorktreeGrouping: async () => selectedGroups,
+        resolveSessionPath: async (projectId, sessionId) => `/sessions/${projectId}/${sessionId}.jsonl`,
+        listSessionsPaginated: async (projectId, cursor, limit) => ({
+          sessions: [{
+            id: `session-${projectId}`,
+            isOngoing: true,
+            model: 'claude-sonnet',
+            firstMessage: 'Implement the project',
+            contextConsumption: 0.2,
+          }],
+          nextCursor: null,
+          hasMore: false,
+        }),
+      },
+    };
+    localSources.observeSessions.mockReset().mockImplementation(async ({ worktree, branch, sessionMetadata }) => [{
+      id: `session-summary-${worktree.id}`,
+      worktreeId: worktree.id,
+      tool: 'claude-code',
+      title: 'Implement the project',
+      folder: worktree.name,
+      branch,
+      state: 'running',
+      model: sessionMetadata?.[0]?.model ?? null,
+      start: '2026-11-30T10:00:00.000Z',
+      end: '2026-11-30T11:00:00.000Z',
+      activity: [['2026-11-30T10:00:00.000Z', '2026-11-30T11:00:00.000Z']],
+      branchActivity: { [branch]: [['2026-11-30T10:00:00.000Z', '2026-11-30T11:00:00.000Z']] },
+      lastWords: null,
+      recent: [],
+      activityState: 'talking',
+      costUsd: null,
+      tokens: null,
+      contextPct: 20,
+      observedAt: '2026-11-30T12:00:00.000Z',
+    }]);
+    const repositories = projectRepositories(() => context);
+    const localWorktrees = [
+      { worktreeId: 'TEST-project', branch: 'feature' },
+      { worktreeId: 'TEST-worktree-2', branch: 'second' },
+    ] as Parameters<NonNullable<typeof repositories.observeSessions>>[1];
+    const result = await repositories.observeSessions!(
+      request,
+      localWorktrees,
+      new AbortController().signal,
+    );
+    expect(result.map((item) => item.worktreeId)).toEqual(['TEST-project', 'TEST-worktree-2']);
+    expect(localSources.observeSessions).toHaveBeenCalledTimes(2);
+    expect(context.projectScanner.listSessionsPaginated).toHaveBeenCalledTimes(2);
+  });
 });
