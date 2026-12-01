@@ -305,3 +305,57 @@ it.each(['unmount', 'changed-draft', 'returned-draft', 'context', 'close'] as co
     expect(prepare).not.toHaveBeenCalled();
   }
 );
+
+
+it.each([false, true])(
+  'invalidates the rendered readiness at each future expiry, earlier proof already expired=%s',
+  async (alreadyExpired) => {
+    vi.useFakeTimers();
+    const f = mount();
+    f.input.selectedModelChecks = [
+      check,
+      { providerId: 'codex', model: 'TEST-codex', effort: 'minimal' },
+    ];
+    f.render();
+    const now = Date.now();
+    const providers = ['anthropic', 'codex'] as const;
+    const signature = f.output().draftSignature;
+    f.input.checks = providers.map((providerId, index) => ({
+      providerId,
+      status: 'ready',
+      details: [],
+      capturedTeamDraftSignature: signature,
+      capturedTeamReadiness: {
+        ...proof,
+        selectionSignature: capturedTeamSelectionSignature({
+          cwd: f.input.cwd,
+          limitContext: f.input.limitContext,
+          selectedModelChecks: f.input.selectedModelChecks.filter(
+            (row) => row.providerId === providerId
+          ),
+        }),
+        expiresAt: now + (index === 0 ? (alreadyExpired ? -1 : 1000) : 3000),
+      },
+    }));
+    f.render();
+    const initial = f.output();
+    expect(initial.permits('anthropic', now)).toBe(!alreadyExpired);
+    expect(initial.permits('codex', now)).toBe(true);
+
+    if (!alreadyExpired) {
+      await act(async () => {
+        vi.advanceTimersByTime(1001);
+      });
+      expect(f.output()).not.toBe(initial);
+      expect(f.output().permits('anthropic', Date.now())).toBe(false);
+      expect(f.output().permits('codex', Date.now())).toBe(true);
+    }
+    const beforeLastExpiry = f.output();
+    await act(async () => {
+      vi.advanceTimersByTime(alreadyExpired ? 3001 : 2000);
+    });
+    expect(f.output()).not.toBe(beforeLastExpiry);
+    expect(f.output().permits('codex', Date.now())).toBe(false);
+    expect(f.output().draftSignature).toBe(signature);
+  }
+);

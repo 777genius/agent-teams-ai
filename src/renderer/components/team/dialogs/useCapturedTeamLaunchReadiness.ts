@@ -69,18 +69,21 @@ export function useCapturedTeamLaunchReadiness(input: {
       latest.current = '';
     };
   }, [draftSignature]);
+  const observedAt = Date.now();
   const expiry = Math.min(
     ...input.checks.flatMap((check) =>
-      check.capturedTeamDraftSignature === draftSignature && check.capturedTeamReadiness
+      check.capturedTeamDraftSignature === draftSignature &&
+      check.capturedTeamReadiness &&
+      check.capturedTeamReadiness.expiresAt > observedAt
         ? [check.capturedTeamReadiness.expiresAt]
         : []
     )
   );
   useEffect(() => {
-    if (!Number.isFinite(expiry) || expiry <= Date.now()) return;
+    if (!Number.isFinite(expiry)) return;
     const timer = setTimeout(
       () => invalidateClock((value) => value + 1),
-      Math.min(2_147_483_647, expiry - Date.now() + 1)
+      Math.max(0, Math.min(2_147_483_647, expiry - Date.now() + 1))
     );
     return () => clearTimeout(timer);
   }, [expiry]);
