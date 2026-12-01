@@ -570,25 +570,22 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         invalidateAuthority({ kind: 'invalid_request', message: 'The repository changed during the read.', retryAt: null });
         return;
       }
-      if (result.ok) controller.loadedPages = page;
-      controller.error = result.ok ? null : result.error;
+      controller.loadedPages = page;
+      controller.error = null;
       setState((value) => ({
         ...value,
         loading: false,
-        error: result.ok ? null : result.error,
-        ...(result.ok
-          ? {
-              nextPage: result.value.nextPage,
-              items: [
-                ...new Map(
-                  [...value.items, ...result.value.items].map((item) => [item.number, item])
-                ).values(),
-              ],
-            }
-          : {}),
+        error: null,
+        nextPage: result.value.nextPage,
+        items: [
+          ...new Map(
+            [...value.items, ...result.value.items].map((item) => [item.number, item])
+          ).values(),
+        ],
       }));
     } catch {
-      if (control.current === controller && currentEpoch()) withhold(safeError);
+      if (control.current === controller && generation === controller.generation && currentEpoch())
+        withhold(safeError);
     }
   }
 
