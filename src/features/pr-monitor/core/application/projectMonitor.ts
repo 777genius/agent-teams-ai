@@ -363,8 +363,10 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           generatedAt: new Date().toISOString(),
           coverage: {
             ...result.value.coverage,
-            localWorktrees: localWorktreesCoverage,
-            localSessions: localSessionsResult?.coverage ?? 'unavailable',
+            ...(localWorktreesCoverage !== 'unavailable' ? { localWorktrees: localWorktreesCoverage } : {}),
+            ...(localSessionsResult && localSessionsResult.coverage !== 'unavailable'
+              ? { localSessions: localSessionsResult.coverage }
+              : {}),
           },
           ...(localWorktree ? { localWorktree } : {}),
           ...(localWorktrees.length ? { localWorktrees } : {}),
