@@ -6110,6 +6110,149 @@ describe('useRuntimeProviderManagement', () => {
     }
   });
 
+  it.each([
+    ['project', 'success'],
+    ['project', 'response-error'],
+    ['project', 'rejection'],
+    ['clear', 'success'],
+    ['clear', 'response-error'],
+    ['clear', 'rejection'],
+    ['all_projects', 'success'],
+    ['all_projects', 'response-error'],
+    ['all_projects', 'rejection'],
+  ] as const)(
+    'keeps a confirmed %s default mutation when an older view read ends with %s',
+    async (mutation, outcome) => {
+      const projectPath = '/tmp/TEST-default-view-fence';
+      const baseModel = 'openrouter/base-model';
+      const oldModel = 'openrouter/old-model';
+      const newModel = 'openrouter/new-model';
+      const isGlobal = mutation === 'all_projects';
+      const originalView: RuntimeProviderManagementViewDto = {
+        ...createRuntimeView(),
+        projectPath,
+        defaultModel: isGlobal ? baseModel : oldModel,
+        projectDefaultModel: isGlobal ? null : oldModel,
+        allProjectsDefaultModel: baseModel,
+        defaultModelSource: isGlobal ? 'all_projects' : 'project',
+      };
+      const nextView: RuntimeProviderManagementViewDto = {
+        ...originalView,
+        defaultModel: mutation === 'clear' ? baseModel : newModel,
+        projectDefaultModel: mutation === 'project' ? newModel : null,
+        allProjectsDefaultModel: isGlobal ? newModel : baseModel,
+        defaultModelSource: mutation === 'project' ? 'project' : 'all_projects',
+      };
+      const response = (
+        view: RuntimeProviderManagementViewDto
+      ): RuntimeProviderManagementViewResponse => ({
+        schemaVersion: 1,
+        runtimeId: 'opencode',
+        view,
+      });
+      let resolveRead!: (value: RuntimeProviderManagementViewResponse) => void;
+      let rejectRead!: (error: Error) => void;
+      let resolveExternal!: (value: boolean) => void;
+      let currentView = originalView;
+      const loadView = vi.fn(async () => response(currentView));
+      const setDefaultModel = vi.fn(async () => {
+        currentView = nextView;
+        return response(nextView);
+      });
+      const clearProjectDefaultModel = vi.fn(async () => {
+        currentView = nextView;
+        return response(nextView);
+      });
+      const onProviderChanged = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveExternal = resolve;
+          })
+      );
+      Object.defineProperty(window, 'electronAPI', {
+        configurable: true,
+        value: {
+          runtimeProviderManagement: {
+            loadView,
+            setDefaultModel,
+            clearProjectDefaultModel,
+            loadProviderDirectory: vi.fn(async () => createEmptyDirectoryResponse()),
+          },
+        } as unknown as ElectronAPI,
+      });
+      const root = createRoot(host);
+      await act(async () => {
+        root.render(
+          React.createElement(ConfigurableHarness, {
+            enabled: true,
+            projectPath,
+            bundledRuntimeVersion: '0.0.75',
+            loadViewOnEnable: false,
+            onProviderChanged,
+          })
+        );
+      });
+      await act(async () => {
+        expect(await actions!.refresh()).toBe(true);
+      });
+      expect(state?.view?.defaultModel).toBe(originalView.defaultModel);
+      loadView.mockImplementationOnce(
+        () =>
+          new Promise<RuntimeProviderManagementViewResponse>((resolve, reject) => {
+            resolveRead = resolve;
+            rejectRead = reject;
+          })
+      );
+      let pendingRead!: Promise<boolean>;
+      await act(async () => {
+        pendingRead = actions!.refresh();
+      });
+      expect(state?.loading).toBe(true);
+      let pendingMutation!: Promise<boolean | void>;
+      await act(async () => {
+        pendingMutation =
+          mutation === 'clear'
+            ? actions!.clearProjectDefault(projectPath)
+            : actions!.setDefaultModel('openrouter', newModel, mutation, projectPath);
+      });
+      expect(onProviderChanged).toHaveBeenCalledWith('configuration');
+      expect(state?.view?.defaultModel).toBe(nextView.defaultModel);
+      expect(state?.loading).toBe(false);
+      await act(async () => {
+        if (outcome === 'success') {
+          resolveRead(response(originalView));
+        } else if (outcome === 'response-error') {
+          resolveRead({
+            schemaVersion: 1,
+            runtimeId: 'opencode',
+            error: { code: 'runtime-misconfigured', message: 'Stale read', recoverable: true },
+          });
+        } else {
+          rejectRead(new Error('Stale read'));
+        }
+        expect(await pendingRead).toBe(false);
+      });
+      expect(state?.view?.projectDefaultModel).toBe(nextView.projectDefaultModel);
+      expect(state?.view?.allProjectsDefaultModel).toBe(nextView.allProjectsDefaultModel);
+      expect(state?.view?.defaultModel).toBe(nextView.defaultModel);
+      expect(state?.selectedModelId).toBe(nextView.defaultModel);
+      expect(state?.loading).toBe(false);
+      expect(state?.error).toBeNull();
+      await act(async () => {
+        resolveExternal(true);
+        await pendingMutation;
+      });
+      expect(setDefaultModel).toHaveBeenCalledTimes(mutation === 'clear' ? 0 : 1);
+      expect(clearProjectDefaultModel).toHaveBeenCalledTimes(mutation === 'clear' ? 1 : 0);
+      expect(onProviderChanged).toHaveBeenCalledOnce();
+      await act(async () => {
+        expect(await actions!.refresh()).toBe(true);
+      });
+      expect(state?.view?.defaultModel).toBe(nextView.defaultModel);
+      expect(state?.loading).toBe(false);
+    }
+  );
+
   it('keeps the clear-project watchdog beyond the 300-second main-process timeout', async () => {
     vi.useFakeTimers();
     const loadView = vi.fn(() =>

@@ -42,7 +42,7 @@ export function useCapturedTeamLaunchReadiness(input: {
   const [, invalidateClock] = useState(0);
   const selectionSignature = capturedTeamSelectionSignature(input);
   const capturedTeam = isHostTeamSelectionKey(input.teamName);
-  const draftSignature = capturedTeam
+  const draftScope = capturedTeam
     ? JSON.stringify([
         input.open,
         input.teamName,
@@ -52,6 +52,13 @@ export function useCapturedTeamLaunchReadiness(input: {
         selectionSignature,
         input.draft,
       ])
+    : '';
+  // Returning to the same values does not revive a previously retired observation.
+  const observation = useRef({ scope: draftScope, generation: 0 });
+  if (observation.current.scope !== draftScope)
+    observation.current = { scope: draftScope, generation: observation.current.generation + 1 };
+  const draftSignature = capturedTeam
+    ? JSON.stringify([draftScope, observation.current.generation])
     : '';
   const scope = { ...input, selectionSignature, draftSignature };
   const latest = useRef(draftSignature);
@@ -112,6 +119,7 @@ export function useCapturedTeamLaunchReadiness(input: {
     [draftSignature, fence]
   );
   const permits = (providerId: string, now: number): boolean =>
+    latest.current === draftSignature &&
     Boolean(sourceRevision) &&
     hasCapturedTeamLaunchReadiness(
       {

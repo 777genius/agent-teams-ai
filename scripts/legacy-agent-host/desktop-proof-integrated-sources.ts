@@ -50,6 +50,7 @@ export const desktopProofIntegratedSources = [
   'packages/task-change-ledger/tests/opencode-v2-native-proof.test.ts',
   'scripts/legacy-agent-host/desktop-opencode-v2-review-model.ts',
   'scripts/legacy-agent-host/desktop-opencode-v2-review-ui-smoke.ts',
+  'scripts/legacy-agent-host/desktop-review-launch-settings.ts',
   'scripts/legacy-agent-host/desktop-opencode-v2-lifecycle.test.ts',
   'scripts/legacy-agent-host/desktop-opencode-v2-fixture.test.ts',
   'test/features/agent-backend/desktopBackendFeature.test.ts',
