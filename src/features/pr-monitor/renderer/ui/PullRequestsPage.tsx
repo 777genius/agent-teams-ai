@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 import { PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
 import { InflightBoard } from '@pr-monitor/react/inflight';
+import '@pr-monitor/react/inflight.css';
 import { Button } from '@renderer/components/ui/button';
 
 import { ProductionTargetSettings } from './ProductionTargetSettings';

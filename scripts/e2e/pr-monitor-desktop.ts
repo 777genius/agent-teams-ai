@@ -354,6 +354,10 @@ async function run() {
     `document.querySelector('.inflight-board') && document.querySelector('.inflight-board').innerText.includes('TEST deterministic pull request')`,
     'original Inflight board rendered from repository-wide GraphQL evidence'
   );
+  await client().waitFor(
+    `(() => { const board = document.querySelector('.inflight-board'); if (!board) return false; const style = getComputedStyle(board); return style.display === 'flex' && style.getPropertyValue('--gutter').trim() !== '' && style.fontFamily.includes('Allo') && Array.from(document.fonts).some(font => font.family.replace(/["']/g, '') === 'Allo' && font.status === 'loaded'); })()`,
+    'packed Inflight stylesheet and original Allo font are applied in real Electron'
+  );
   const boardText = String(await evaluate(`document.querySelector('.inflight-board').innerText`));
   assert(/Pull Requests|Need you|Merge queue|Stage/.test(boardText), 'Original Inflight board controls/sections missing');
 

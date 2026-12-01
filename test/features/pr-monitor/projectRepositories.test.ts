@@ -174,7 +174,9 @@ describe('repository admission scope', () => {
       new AbortController().signal,
     );
     expect(result.sessions).toEqual([]);
-    expect(result.coverage).toBe('partial');
+    expect(result.sessionCoverage).toBe('partial');
+    expect(result.processCoverage).toBe('unavailable');
+    expect(result.processes).toEqual([]);
   });
 
   it('does not claim complete session coverage when no registered session source is available', async () => {
@@ -215,7 +217,9 @@ describe('repository admission scope', () => {
       new AbortController().signal,
     );
     expect(result.sessions).toEqual([]);
-    expect(result.coverage).toBe('unavailable');
+    expect(result.sessionCoverage).toBe('unavailable');
+    expect(result.processCoverage).toBe('unavailable');
+    expect(result.processes).toEqual([]);
   });
 
   it('marks repository session coverage partial when the global twelve-session cap truncates a worktree', async () => {
@@ -295,7 +299,9 @@ describe('repository admission scope', () => {
       new AbortController().signal,
     );
     expect(result.sessions).toHaveLength(12);
-    expect(result.coverage).toBe('partial');
+    expect(result.sessionCoverage).toBe('partial');
+    expect(result.processCoverage).toBe('unavailable');
+    expect(result.processes).toEqual([]);
   });
 
   it('marks local session coverage partial when a registered transcript cannot be read', async () => {
@@ -339,7 +345,9 @@ describe('repository admission scope', () => {
       new AbortController().signal,
     );
     expect(result.sessions).toEqual([]);
-    expect(result.coverage).toBe('partial');
+    expect(result.sessionCoverage).toBe('partial');
+    expect(result.processCoverage).toBe('unavailable');
+    expect(result.processes).toEqual([]);
   });
 
   it('bounds repository worktree discovery and marks an oversized group partial', async () => {
@@ -468,7 +476,9 @@ describe('repository admission scope', () => {
       new AbortController().signal,
     );
     expect(result.sessions.map((item) => item.worktreeId)).toEqual(['TEST-project', 'TEST-worktree-2']);
-    expect(result.coverage).toBe('complete');
+    expect(result.sessionCoverage).toBe('complete');
+    expect(result.processCoverage).toBe('unavailable');
+    expect(result.processes).toEqual([]);
     expect(localSources.observeSessions).toHaveBeenCalledTimes(2);
     expect(listSessionsPaginated).toHaveBeenCalledTimes(2);
     expect(listSessionsPaginated.mock.calls.map(([projectId, , limit]) => [projectId, limit])).toEqual([

@@ -77,7 +77,12 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
     async observeSessions(request, localWorktrees, signal) {
       const context = getContext();
       const scope = context.getDetailReadSource();
-      const unavailable = { sessions: [], coverage: 'unavailable' as const };
+      // The registered-session adapter does not enumerate OS processes. Preserve
+      // real transcript evidence while reporting that optional source unavailable.
+      const unavailable = {
+        sessions: [], processes: [],
+        sessionCoverage: 'unavailable' as const, processCoverage: 'unavailable' as const,
+      };
       const current = () => !signal.aborted && getContext().getDetailReadSource() === scope;
       const resolve = context.projectScanner.resolveSessionPath?.bind(context.projectScanner);
       if (!resolve || request.contextId !== context.id || context.type !== 'local' || !current()) return unavailable;
@@ -145,7 +150,9 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
       const coverage = partialSources > 0 || (completeSources > 0 && unavailableSources > 0)
         ? 'partial'
         : completeSources > 0 ? 'complete' : 'unavailable';
-      return current() ? { sessions: output, coverage } : unavailable;
+      return current()
+        ? { sessions: output, processes: [], sessionCoverage: coverage, processCoverage: 'unavailable' as const }
+        : unavailable;
     },
     async resolve(request) {
       const context = getContext();

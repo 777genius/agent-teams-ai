@@ -177,7 +177,9 @@ describe('project account boundary', () => {
     }));
     f.createReader.mockImplementation(() => ({ list: f.list, get: f.get, repositoryBoard: readBoard }));
     const observeWorktrees = vi.fn(async () => ({ worktrees: [worktree], coverage: 'partial' as const }));
-    const observeSessions = vi.fn(async () => ({ sessions: [session], coverage: 'complete' as const }));
+    const observeSessions = vi.fn<NonNullable<ProjectRepositorySource['observeSessions']>>(async () => ({
+      sessions: [session], processes: [], sessionCoverage: 'complete', processCoverage: 'unavailable',
+    }));
     Object.assign(f.projects, { observeWorktrees, observeSessions });
 
     await f.feature.connect(request);
@@ -193,6 +195,7 @@ describe('project account boundary', () => {
         localWorktree: { worktreeId: request.projectId },
         localWorktrees: [{ worktreeId: request.projectId }],
         localSessions: [{ id: 'session-one', worktreeId: request.projectId }],
+        localProcesses: [],
       },
     });
     expect(observeWorktrees).toHaveBeenCalledOnce();
