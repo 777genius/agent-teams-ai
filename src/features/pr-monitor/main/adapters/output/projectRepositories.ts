@@ -10,8 +10,6 @@ import type { ProjectRepositorySource } from '../../../core/application/projectM
 import type { RepositoryBoardSessionActivity } from '@pr-monitor/core';
 import type { RepositoryGroup, Session } from '@main/types';
 
-const MAX_OPEN_CODE_SESSIONS_PER_WORKTREE = 4;
-
 export interface ProjectContext {
   readonly id: string;
   readonly type: 'local' | 'ssh';
@@ -113,7 +111,10 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
           page?.sessions.map(({ id, isOngoing, model, firstMessage, contextConsumption }) => ({
             id, isOngoing, model, firstMessage, contextConsumption,
           }));
-        let result: RepositoryBoardSessionActivity[] = [];
+        let result: Awaited<ReturnType<typeof observeRegisteredSessions>> = {
+          sessions: [],
+          coverage: 'unavailable',
+        };
         try {
           result = await observeRegisteredSessions({
             worktree: matches[0]!,
@@ -126,13 +127,10 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
           coverage = 'partial';
         }
         if (!current()) return unavailable;
-        const transcriptSessions = result.filter((item) => item.tool === 'claude-code' || item.tool === 'conductor').length;
-        const openCodeSessions = result.filter((item) => item.tool === 'opencode').length;
         const remaining = 12 - output.length;
-        if ((page && transcriptSessions < page.sessions.length) ||
-            openCodeSessions >= MAX_OPEN_CODE_SESSIONS_PER_WORKTREE || result.length > remaining)
+        if (result.coverage === 'partial' || result.sessions.length > remaining)
           coverage = 'partial';
-        output.push(...result.slice(0, remaining));
+        output.push(...result.sessions.slice(0, remaining));
       }
       return current() ? { sessions: output, coverage } : unavailable;
     },
