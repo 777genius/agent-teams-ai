@@ -279,7 +279,7 @@ export async function observeRegisteredSessions(input: {
   const { worktree, signal, branch } = input;
   const root = await realpath(worktree.path);
   const metadataById = new Map((input.sessionMetadata ?? []).map((session) => [session.id, session]));
-  const sessionIds = input.sessionMetadata?.length
+  const sessionIds = input.sessionMetadata !== undefined
     ? input.sessionMetadata.slice(0, MAX_SESSIONS).map((session) => session.id)
     : [...new Set(worktree.sessions)].slice(0, MAX_SESSIONS);
   for (const sessionId of sessionIds) {
