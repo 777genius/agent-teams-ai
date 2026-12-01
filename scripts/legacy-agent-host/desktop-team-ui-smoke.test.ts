@@ -5974,7 +5974,8 @@ test('Desktop project oracle waits for a real persisted pending copy and then se
   assert.equal(published.find(value => value.commandId === originalPending.commandId)!.phase, 'published');
   const before = journalBytes();
   assert.equal(observeDesktopProjectExecution(pending, expected(projectPath), logical.teamName, connections), undefined);
-  assert.equal(observeDesktopProjectExecution(pending, expected(f.project), logical.teamName, connections), undefined,
+  assert.throws(() => observeDesktopProjectExecution(pending, expected(f.project), logical.teamName, connections),
+    { message: /^no held original project copy$/, actual: false, expected: true },
     'a related pending sibling also prevents accepting the existing published child');
   assert.throws(() => selectDesktopProjectExecution(pending, expected(projectPath), logical.teamName, connections),
     { message: /^one exact published project execution and binding/ });
@@ -6027,7 +6028,7 @@ test('Desktop project oracle immediately refuses a real held bootstrap without a
   const connections = discovery(), before = journalBytes(), marker = readFileSync(interference.marker);
   for (const selected of [projectPath, f.project]) {
     assert.throws(() => observeDesktopProjectExecution(records, expected(selected), logical.teamName, connections),
-      { message: /^no held original project copy/, actual: true, expected: false });
+      { message: /^no held original project copy$/, actual: false, expected: true });
   }
   assert.deepEqual(journalBytes(), before);
   assert.deepEqual(readFileSync(interference.marker), marker, 'the original held namespace is not repaired or deleted');
