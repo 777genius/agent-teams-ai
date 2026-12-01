@@ -84,7 +84,10 @@ test('automatic task continuation keeps later file effects in task review eviden
   const origin = continuationReceipt.goal;
   assert.ok(origin?.kind === 'continuation' && origin.continuation);
   assert.equal(continuationReceipt.command.operation, 'message.send');
-  assert.equal(origin.continuation.obligationKey, `task:${taskId}`);
+  assert.ok(origin.continuation.obligationKey.startsWith(`task:${taskId}:`),
+    'the canonical continuation key also retains work/review-cycle/member identity');
+  assert.equal(origin.continuation.obligationKey.split(':')[1], taskId,
+    'the evidence resolver extracts only the canonical task ID');
 
   await f.captureWrite('worker', 1, 'TEST implementation from automatic continuation\n');
   const projectDir = evidenceProjectDir(f.root, f.selected.teams[0]!.binding.teamName);
