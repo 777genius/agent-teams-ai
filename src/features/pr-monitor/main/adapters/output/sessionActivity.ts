@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -91,12 +93,20 @@ function folderFor(root: string, events: readonly BranchActivityEvent[]): string
     .join('/') || path.basename(root);
 }
 
-function toolForSessionPath(sessionPath: string): RepositoryBoardSessionActivity['tool'] {
+function toolForSessionPath(
+  sessionPath: string,
+  worktreeRoot: string,
+  events: readonly BranchActivityEvent[],
+  override?: RepositoryBoardSessionActivity['tool'],
+): RepositoryBoardSessionActivity['tool'] {
+  if (override) return override;
+  const contextPaths = [worktreeRoot, ...events.flatMap((event) => event.cwd ? [event.cwd] : [])];
+  if (contextPaths.some((value) => path.normalize(value).toLowerCase().split(path.sep).includes('.bb-plugins')))
+    return 'bb';
   const segments = path.normalize(sessionPath).toLowerCase().split(path.sep);
   if (segments.includes('.claude')) return 'claude-code';
   if (segments.includes('opencode')) return 'opencode';
   if (segments.includes('conductor')) return 'conductor';
-  if (segments.includes('bb')) return 'bb';
   return 'local-session';
 }
 
@@ -136,7 +146,8 @@ function activityEvents(messages: readonly ParsedMessage[]): BranchActivityEvent
 }
 
 /** Build a bounded, redacted summary from the admitted local transcript. */
-type SessionMetadata = Pick<ProjectSession, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>;
+type SessionMetadata = Pick<ProjectSession, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'> &
+  Partial<Pick<RepositoryBoardSessionActivity, 'tool' | 'title' | 'folder' | 'branch' | 'state' | 'costUsd' | 'tokens' | 'contextPct'>>;
 
 export function summarizeSessionMessages(
   messages: readonly ParsedMessage[],
@@ -185,16 +196,18 @@ export function summarizeSessionMessages(
   const lastAssistantMessage = assistantMessages.at(-1);
   // ProjectScanner owns the freshness-aware liveness decision; its isOngoing
   // expires after five minutes without a transcript write.
-  const ongoing = metadata?.isOngoing ?? checkMessagesOngoing(mainMessages);
+  const ongoing = metadata?.state
+    ? metadata.state === 'running'
+    : metadata?.isOngoing ?? checkMessagesOngoing(mainMessages);
   const pendingTools = pendingToolUseIds(mainMessages);
-  const state: RepositoryBoardSessionActivity['state'] = ongoing
+  const state: RepositoryBoardSessionActivity['state'] = metadata?.state ?? (ongoing
     ? 'running'
     : lastDisplay?.role === 'user'
       ? 'waiting'
       : lastDisplay?.role === 'agent'
         ? 'idle'
-        : 'unknown';
-  const activityState: RepositoryBoardSessionActivity['activityState'] = ongoing
+        : 'unknown');
+  const activityState: RepositoryBoardSessionActivity['activityState'] = state === 'running'
     ? pendingTools.size > 0 ? 'tool' : 'talking'
     : null;
 
@@ -233,22 +246,28 @@ export function summarizeSessionMessages(
   const observedContextPct = typeof maxInputTokens === 'number' && Number.isFinite(maxInputTokens) && maxInputTokens > 0
     ? Math.round(Math.min(100, (contextUsed / maxInputTokens) * 100) * 10) / 10
     : null;
-  const contextPct = observedContextPct ??
+
+
+  const latestBranch = [...events].reverse()
+    .map((event) => safeBranch(event.branch))
+    .find((branch): branch is string => branch !== null) ??
+    safeBranch(metadata?.branch) ?? safeBranch(fallbackBranch);
+  const observedTitle = metadata?.title ?? metadata?.firstMessage ??
+    firstUser?.text ?? displayMessages[0]?.text ?? 'Local session';
+  const computedCost = costComplete && Number.isFinite(costTotal)
+    ? Math.round(costTotal * 10_000) / 10_000
+    : null;
+  const computedTokens = usageMessages.length > 0 && Number.isSafeInteger(tokenTotal) ? tokenTotal : null;
+  const computedContextPct = observedContextPct ??
     (typeof metadata?.contextConsumption === 'number' && Number.isFinite(metadata.contextConsumption) &&
       metadata.contextConsumption > 0 && metadata.contextConsumption <= 1
       ? Math.round(metadata.contextConsumption * 1000) / 10
       : null);
 
-  const latestBranch = [...events].reverse()
-    .map((event) => safeBranch(event.branch))
-    .find((branch): branch is string => branch !== null) ?? safeBranch(fallbackBranch);
-
   return {
-    tool: toolForSessionPath(sessionPath),
-    title: (metadata?.firstMessage
-      ? redactSessionPreview(sanitizeDisplayContent(metadata.firstMessage))
-      : firstUser?.text ?? displayMessages[0]?.text ?? 'Local session').slice(0, 120),
-    folder: folderFor(root, events),
+    tool: toolForSessionPath(sessionPath, root, events, metadata?.tool),
+    title: redactSessionPreview(sanitizeDisplayContent(observedTitle)).slice(0, 120),
+    folder: metadata?.folder ?? folderFor(root, events),
     branch: latestBranch,
     state,
     model: (typeof lastAssistantMessage?.model === 'string' ? lastAssistantMessage.model : metadata?.model ?? null)?.slice(0, 120) ?? null,
@@ -259,9 +278,9 @@ export function summarizeSessionMessages(
     lastWords: lastAssistant,
     recent,
     activityState,
-    costUsd,
-    tokens,
-    contextPct,
+    costUsd: metadata?.costUsd !== undefined ? metadata.costUsd : computedCost,
+    tokens: metadata?.tokens !== undefined ? metadata.tokens : computedTokens,
+    contextPct: metadata?.contextPct !== undefined ? metadata.contextPct : computedContextPct,
   };
 }
 
