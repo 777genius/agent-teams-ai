@@ -5,8 +5,10 @@ import { RuntimeSourceAdmissionError } from '../../composition/runtimeSourceQual
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { managementValuesEqual } from '../../management/identity.js';
 import { runtimeSourceNativeIdentityMatches } from '../../composition/runtimeSourceGrantAuthority.js';
+import { captureOpenCodeConfigurationSource, OpenCodeConfigurationError } from './OpenCodeConfigurationSource.js';
+import { verifyRuntimeSourceCandidate, verifyRuntimeSourceExecutable } from '../../composition/verifyRuntimeSourceCandidate.js';
 import type { CapturedProcessPort, CapturedProcessProfile } from './CapturedProcess.js';
-import type { RuntimeSourceCandidate } from '../../composition/runtimeSourceContracts.js';
+import type { RuntimeSourceCandidate, RuntimeSourcePublication } from '../../composition/runtimeSourceContracts.js';
 import type { ProviderManagementProfile } from '../../management/profile.js';
 import type {
   RuntimeSourceNativeCheck,
@@ -24,6 +26,9 @@ export interface RuntimeSourceCustody {
   receipt: StoredRuntimeSourceCommand | undefined;
   record: RuntimeSourceRecord | undefined;
   family: RuntimeSourceRecord[];
+  /** Issued by the same Index from the original installed authority, never a requested family ID. */
+  familyId?: string;
+  projectFamily?(records: RuntimeSourceRecord[]): RuntimeSourceRecord[];
   originalLost: boolean;
   operations: Set<Promise<void>>;
   check?: RuntimeSourceNativeCheck;
@@ -46,7 +51,10 @@ export function assertRuntimeSourceOriginal(
     ports.assertLease();
     if (!ports.owns()) throw new ManagementCommandError('held');
     const records = ports.records();
-    const family = records.filter((row) => row.grant.targetId === entry.grant.targetId);
+    if (Object.hasOwn(entry.grant, 'sourceAuthority') && !entry.projectFamily)
+      throw new ManagementCommandError('held');
+    const family = entry.projectFamily ? entry.projectFamily(records)
+      : records.filter((row) => row.grant.targetId === entry.grant.targetId);
     if (
       !managementValuesEqual(ports.receipt() ?? null, entry.receipt ?? null) ||
       !managementValuesEqual(
@@ -129,6 +137,53 @@ export async function settleRuntimeSourceCleanup(
   ports.write(runtimeSourceNativeIdentityMatches(seed, candidate, entry.receipt)
     ? { ...released, phase: 'verified', resourceHeld: false }
     : { ...released, phase: 'held', resourceHeld: false, reason: 'native-outcome-unknown' });
+}
+
+/** The same original fd guards stay open through the Index-owned synchronous transition. */
+export async function qualifyRuntimeSourcePublication(
+  entry: RuntimeSourceCustody, seed: ProviderManagementProfile, candidate: RuntimeSourceCandidate,
+  ports: SourceTransitions & { assertReleased(): void },
+  finalize: () => RuntimeSourcePublication
+): Promise<RuntimeSourcePublication> {
+  let receipt = entry.receipt;
+  if (!receipt) throw new ManagementCommandError('held');
+  const assertCurrent = () => ports.assertCurrent();
+  try {
+    await verifyRuntimeSourceCandidate(seed, candidate, assertCurrent);
+  } catch (error) {
+    if (receipt.resourceHeld || !['prepared', 'verified'].includes(receipt.phase)) throw error;
+    ports.assertCurrent(true);
+    const reason = error instanceof OpenCodeConfigurationError ? error.reason : 'source-changed';
+    ports.write({ ...entry.receipt!, phase: 'held', resourceHeld: false, reason }, true);
+    throw new RuntimeSourceAdmissionError(reason);
+  }
+  if (candidate.nativeCli && receipt.phase !== 'verified') {
+    ports.assertReleased();
+    receipt = await verifyRuntimeSourceNative(entry, seed, candidate, ports);
+  }
+  if (receipt.phase === 'held')
+    return { commandId: entry.commandId, phase: 'held', ...(receipt.reason ? { reason: receipt.reason } : {}) };
+  assertCurrent();
+  const checks: Awaited<ReturnType<typeof verifyRuntimeSourceExecutable>>[] = [];
+  try {
+    checks.push(await verifyRuntimeSourceExecutable(candidate.executable, assertCurrent));
+    if (candidate.nativeCli)
+      checks.push(await verifyRuntimeSourceExecutable(candidate.nativeCli.executable, assertCurrent));
+    for (const check of checks) check.assertCurrent();
+    if (candidate.openCodeConfiguration) captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration);
+  } catch (error) {
+    for (const check of checks) check.close();
+    ports.assertCurrent(true);
+    const reason = error instanceof OpenCodeConfigurationError ? error.reason : 'source-changed';
+    ports.write({ ...entry.receipt!, phase: 'held', resourceHeld: false, reason }, true);
+    throw new RuntimeSourceAdmissionError(reason);
+  }
+  try {
+    // No await or Promise handoff separates the final physical checks from this transition.
+    return finalize();
+  } finally {
+    for (const check of checks) check.close();
+  }
 }
 
 export function parseRuntimeSourceNativeVersion(

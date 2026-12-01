@@ -1,9 +1,9 @@
 import { FileRuntimeSourceIndex } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
-import { RuntimeSourceNativeVersion, closeRuntimeSourceCheck, verifyRuntimeSourceNative,
+import { RuntimeSourceNativeVersion, closeRuntimeSourceCheck, qualifyRuntimeSourcePublication,
   settleRuntimeSourceCleanup, assertRuntimeSourceOriginal } from '../adapters/providers/RuntimeSourceNativeVersion.js';
 import type { RuntimeSourceCustody } from '../adapters/providers/RuntimeSourceNativeVersion.js';
-import { captureOpenCodeConfigurationSource, OpenCodeConfigurationError } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import {
   ManagementCommandError,
   storedRuntimeSourceCommandSchema,
@@ -21,12 +21,7 @@ import {
   runtimeSourceReadSchema,
   refreshRuntimeConfigurationSchema,
 } from './runtimeSourceContracts.js';
-import {
-  assertRuntimeSourceQualification,
-  verifyRuntimeSourceCandidate,
-  verifyRuntimeSourceExecutable,
-} from './verifyRuntimeSourceCandidate.js';
-import { RuntimeSourceAdmissionError } from './runtimeSourceQualification.js';
+import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate.js';
 import { runtimeSourceProcessOriginSchema, runtimeSourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import { RuntimeSourceUnavailable, readOriginalRuntimeSourcePublication, sameRuntimeSourceGrantAuthority,
@@ -488,7 +483,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     const record: RuntimeSourceRecord = { ...selection, revision: runtimeDigest(selection) };
     // Reject an unrepresentable selected default before reserving its publication command.
     const managementProfile = this.managementProfile(record, seed);
-    let receipt: StoredRuntimeSourceCommand = prior ?? storedRuntimeSourceCommandSchema.parse({
+    const receipt: StoredRuntimeSourceCommand = prior ?? storedRuntimeSourceCommandSchema.parse({
       schemaVersion: 1,
       kind: 'runtime.source',
       commandId: input.commandId,
@@ -510,53 +505,13 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     else {
       const saved = this.commands.read(input.commandId);
       if (!saved || saved.kind !== 'runtime.source') fail('held');
-      receipt = saved;
     }
-    const assertCurrent = () => this.assertOriginal(entry);
-    try {
-      await verifyRuntimeSourceCandidate(seed, input.candidate, assertCurrent);
-    } catch (error) {
-      if (receipt.resourceHeld || !['prepared', 'verified'].includes(receipt.phase)) throw error;
-      this.assertOriginal(entry, true);
-      const reason = error instanceof OpenCodeConfigurationError ? error.reason : 'source-changed';
-      this.writeReceipt(entry, { ...entry.receipt!, phase: 'held', resourceHeld: false, reason }, true);
-      throw new RuntimeSourceAdmissionError(reason);
-    }
-    if (input.candidate.nativeCli && receipt.phase !== 'verified') {
-      this.assertSourceReleased(input.grant.targetId, input.commandId);
-      receipt = await verifyRuntimeSourceNative(entry, seed, input.candidate, {
-        ...this.transitions(entry), create: current => this.options.createNativeCheck?.(seed, input.candidate, current) ??
-          new RuntimeSourceNativeVersion(seed, input.candidate, current, this.options.processCustody),
-      });
-    }
-    if (receipt.phase === 'held')
-      return {
-        commandId: input.commandId,
-        phase: 'held',
-        ...(receipt.reason ? { reason: receipt.reason } : {}),
-      };
-    assertCurrent();
-    const checks: Awaited<ReturnType<typeof verifyRuntimeSourceExecutable>>[] = [];
-    try {
-      checks.push(await verifyRuntimeSourceExecutable(input.candidate.executable, assertCurrent));
-      if (input.candidate.nativeCli)
-        checks.push(await verifyRuntimeSourceExecutable(input.candidate.nativeCli.executable, assertCurrent));
-      for (const check of checks) check.assertCurrent();
-      if (input.candidate.openCodeConfiguration)
-        captureOpenCodeConfigurationSource(seed, input.candidate.openCodeConfiguration);
-    } catch (error) {
-      for (const check of checks) check.close();
-      this.assertOriginal(entry, true);
-      const reason = error instanceof OpenCodeConfigurationError ? error.reason : 'source-changed';
-      this.writeReceipt(entry, {
-        ...entry.receipt!,
-        phase: 'held',
-        resourceHeld: false,
-        reason,
-      }, true);
-      throw new RuntimeSourceAdmissionError(reason);
-    }
-    try {
+    return qualifyRuntimeSourcePublication(entry, seed, input.candidate, {
+      ...this.transitions(entry),
+      assertReleased: () => this.assertSourceReleased(input.grant.targetId, input.commandId),
+      create: current => this.options.createNativeCheck?.(seed, input.candidate, current) ??
+        new RuntimeSourceNativeVersion(seed, input.candidate, current, this.options.processCustody),
+    }, () => {
       const known = this.lookupPrepared({ grant: input.grant, commandId: input.commandId }, entry);
       if (known?.phase === 'published') return known;
       // No await separates original fd/path checks from the existing atomic publication.
@@ -570,9 +525,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
         phase: 'published',
         selection: this.summary(input.grant, seed, record),
       };
-    } finally {
-      for (const check of checks) check.close();
-    }
+    });
   }
 
   private assertSourceReleased(sourceId: string, commandId: string): void {

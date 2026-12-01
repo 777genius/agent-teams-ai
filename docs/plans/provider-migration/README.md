@@ -1,6 +1,6 @@
 # Provider migration: двухэтапная программа
 
-## Актуальный стек — 1 декабря 2026
+## Актуальный стек — 2 декабря 2026
 
 Проверенная исходная база #982: `4c430941`. В это продолжение включён актуальный
 `main` (`6ba1704e`): фильтры уведомлений, Attention, HTTP 304 в PR Monitor и
@@ -306,6 +306,44 @@ Node 26.12.1, OpenCode 2.1.4, SDK `275251d2`, runtime 0.0.162 в cli-source,
 authless local provider, candidate-not-delivered. Free big-pickle step пропущен.
 Это не заменяет Linux packaged runtime 0.0.161 Alice/Bob, Windows или итоговый
 commit gate.
+
+### Проверенные source codecs, material и установщик — G2 / G3
+
+Эта порция продолжает `9810c204` поверх параллельного `e34f0ba1`: проверка Tasks
+после lock-owned census сохранена вместе с четырьмя исходными race controls.
+Goal #1315 и старое ancestry #1322 не переносятся повторно. Значимые source
+изменения прошли предварительные R1/R2 и независимое итоговое чтение.
+
+| Часть | Проверенное поведение |
+| --- | --- |
+| Установщик | Только настоящий acquired lease и тот же полный strict Host profile выдают private issuer. File Desktop/Host и явный programmatic вариант разделены; физические originals, raw Host namespace и launcher namespace проверяются независимо. Подмена, потеря и восстановление исходных файлов не возрождают выданный issuer. |
+| Candidate material | Реальная выбранная подготовка связывает полный grant/candidate, D, новый C и seed metadata с тем же Header. Сохраняется исходный порядок полей исторического D. Неверный caller не отравляет original; наблюдавшаяся потеря original остаётся sticky. Копии, proxy и заменённый static checker не дают prepared authority. |
+| Codecs и index | Строгие новые companions, F/R/N и predecessor relations проверяются независимо от скопированных hashes. Mixed index v2 сохраняет старые записи и алгоритмы, потребляет только точный legacy tail и не возвращается к v1. Незавершённая индексированная запись не означает runnable admission. |
+| Последняя проверка публикации | Четыре pure projections перенесены целиком в существующий runtimeRecipe. Native/fd helper использует те же custody и callbacks; файловые guards остаются открыты через синхронный Index finalizer. Старый порядок admission/index/ACK сохранён. |
+
+Полный finite прогон восьми Host suites завершился **195/195 без skips**:
+fingerprints, selection, native identity, process selections, probe origins,
+OpenCode configuration, bootstrap profile и TeamOwnerStore fence. Два новых
+контроля наблюдают настоящие открытые fd: между последней проверкой и commit нет
+microtask handoff, а фактическая потеря Header даёт ноль admission/index writes.
+
+Строгий bounded source/declaration graph проверяет десять изменённых production
+sources и настоящий acquired-lease prerequisite; **11 roots проходят**.
+Граф трёх изменённых test files также проходит. Остальные зависимости в этом bounded
+графе используют существующие emitted declarations: это не полный workspace
+typecheck/build. Изменённый runtime использует результаты этого успешного emit.
+Первоначальные интегрированные selection workers получили SIGKILL без assertion
+failure; после окончания параллельной компиляции полный selection прошёл 26/26,
+затем он прошёл и в общем 195-case прогоне. Старые прерванные попытки не названы PASS.
+Fast lint всех 13 изменённых TS files, diff check, source cap и architecture guard
+проходят; прежние 5638 production files, 139 exceptions и лимит 800 сохранены.
+
+Это согласованные primitives и проверка совместимости. Fresh protected writer,
+G2 carrier/producer opt-ins, actual family custody/recovery, BASE/Main/OAuth и
+оставшиеся cold/Create пути требуют совместной активации и текущих native/Desktop
+gates. Существующие RPC request codecs не принимают новые private companions.
+Дочерние PR остаются открытыми до полной приёмки; эта порция не объявляет #1322 или
+весь #982 завершённым.
 
 ## Актуальное продолжение — 12 ноября 2026
 

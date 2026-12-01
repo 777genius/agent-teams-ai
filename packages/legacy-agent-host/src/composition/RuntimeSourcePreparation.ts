@@ -1,13 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { publishRuntimeSourceSchema, runtimeSourceNativeExecutableDigest,
-  runtimeSourceRecipeSelectionSchema } from './runtimeSourceContracts.js';
-import { openCodeManagedPreferencesDigest } from './openCodeManagedPreferences.js';
-import { providerManagementProfileSchema } from '../management/profile.js';
-import { applyOpenCodeRuntimeSource } from './applyOpenCodeRuntimeSource.js';
-import { qualifiedCodexProtocolRevision } from './runtimeSourceQualification.js';
-import type { PublishRuntimeSource, RuntimeSourceSummary, publishRuntimeSourceRequestSchema } from './runtimeSourceContracts.js';
-import type { z } from 'zod';
-type PublishRuntimeSourceRequest = z.infer<typeof publishRuntimeSourceRequestSchema>;
+import { runtimeSourceRecipeSelectionSchema } from './runtimeSourceContracts.js';
+import { resolveRuntimeSourceRecipe } from './runtimeRecipe.js';
+export { resolveRuntimeSourceRecipe, assembleRuntimeSourcePublication, summarizeRuntimeSource,
+  runtimeSourceManagementProfile } from './runtimeRecipe.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeed.js';
@@ -17,7 +12,6 @@ import {
   assertRuntimeSourceScopeAvailable, runtimeSourceNativeIdentityMatches,
 } from './runtimeSourceGrantAuthority.js';
 import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate.js';
-import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import type { FileRuntimeSourceIndex, RuntimeSourceRecord } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { ManagementCommandStore, StoredRuntimeSourceCommand } from '../management/commandRecords.js';
@@ -515,101 +509,4 @@ export function selectCurrentRuntimeSourceRecord(index: Index, scope: RuntimeSou
   const selected = project.length ? project : available.filter(record => record.grant.projectPath === null);
   if (selected.length > 1) held();
   return selected[0];
-}
-
-/** Existing recipe projection after the caller has qualified this exact record and seed. */
-export function resolveRuntimeSourceRecipe(record: RuntimeSourceRecord, seed: ProviderManagementProfile,
-  recipe: RuntimeMemberProfile): RuntimeMemberProfile {
-  if (seed.provider !== recipe.provider || seed.executable.sha256 !== recipe.executable.sha256)
-    throw new RuntimeSourceUnavailable();
-  if (recipe.provider === 'opencode' && seed.provider === 'opencode' &&
-      ((recipe.nativeGeneration ?? 'v1') !== (seed.nativeGeneration ?? 'v1') ||
-        recipe.embedded?.manifestSha256 !== seed.embedded?.manifestSha256)) throw new RuntimeSourceUnavailable();
-  return runtimeMemberProfileSchema.parse({
-    ...(recipe.provider === 'opencode' ? applyOpenCodeRuntimeSource(recipe, record.candidate) : structuredClone(recipe)),
-    ...(recipe.provider === 'codex' && record.candidate.nativeCli
-      ? { protocolRevision: record.candidate.nativeCli.version } : {}),
-    executable: record.candidate.executable,
-    ...(seed.provider === 'codex' ? {
-      protocolRevision: qualifiedCodexProtocolRevision(record.candidate.nativeCli?.version ?? seed.protocolRevision),
-    } : {}),
-  });
-}
-
-/** Pure assembly after the owner has selected the exact original predecessor. */
-export function assembleRuntimeSourcePublication(input: PublishRuntimeSourceRequest,
-  seed: ProviderManagementProfile, previous?: RuntimeSourceRecord): PublishRuntimeSource {
-    if ('candidate' in input) return input;
-    const selection = input.nativeSelection;
-    const embedded = selection.embedded ?? previous?.candidate.embedded;
-    // Replay inherits only the original expected revision; current is never a repair/default source.
-    return publishRuntimeSourceSchema.parse({
-      grant: input.grant,
-      commandId: input.commandId,
-      expectedRevision: input.expectedRevision,
-      candidate: {
-        sourceKind: selection.sourceKind,
-        executable:
-          seed.provider === 'opencode' && seed.nativeGeneration === 'v2'
-            ? (previous?.candidate.executable ?? seed.executable)
-            : selection.nativeCli.executable,
-        ...(embedded ? { embedded } : {}),
-        nativeCli: selection.nativeCli,
-        ...(previous?.candidate.openCodeConfiguration
-          ? { openCodeConfiguration: previous.candidate.openCodeConfiguration } : {}),
-        ...(previous?.candidate.openCodeDefault ? { openCodeDefault: previous.candidate.openCodeDefault } : {}),
-        ...(previous?.candidate.openCodePreferences ? { openCodePreferences: previous.candidate.openCodePreferences } : {}),
-      },
-    });
-}
-
-/** Pure public projection; the caller retains seed/original qualification. */
-export function summarizeRuntimeSource(grant: RuntimeSourceGrant, seed: ProviderManagementProfile,
-  record: RuntimeSourceRecord | undefined, initialRevision: () => string): RuntimeSourceSummary {
-    return {
-      sourceId: grant.targetId,
-      revision: record?.revision ?? initialRevision(),
-      profileId: record ? `runtime-source:${record.revision}` : seed.profileId,
-      configRevision: record ? `runtime-source:${record.revision}` : seed.configRevision,
-      sourceKind: record?.candidate.sourceKind ?? 'captured',
-      ...(seed.provider === 'codex' ? {
-        nativeExecutableDigest: runtimeSourceNativeExecutableDigest(record?.candidate.executable ?? seed.executable),
-      } : {}),
-      ...(record?.candidate.openCodePreferences ? {
-        preferencesDigest: openCodeManagedPreferencesDigest(record.candidate.openCodePreferences),
-      } : {}),
-      ...(record?.candidate.nativeCli ? { cliVersion: record.candidate.nativeCli.version } : {}),
-      ...(seed.provider === 'opencode'
-        ? {
-            nativeGeneration: seed.nativeGeneration ?? 'v1',
-            ...(seed.embedded ? { engineVersion: seed.embedded.version } : {}),
-          }
-        : {}),
-    };
-}
-
-/** Pure projection after the owner has qualified this exact record and seed. */
-export function runtimeSourceManagementProfile(
-  record: RuntimeSourceRecord,
-  seed: ProviderManagementProfile,
-  selected: RuntimeSourceSummary
-): ProviderManagementProfile {
-  return providerManagementProfileSchema.parse({
-    ...(seed.provider === 'opencode'
-      ? applyOpenCodeRuntimeSource(seed, record.candidate)
-      : structuredClone(seed)),
-    ...(seed.provider === 'codex' && record.candidate.nativeCli
-      ? { protocolRevision: record.candidate.nativeCli.version }
-      : {}),
-    profileId: selected.profileId,
-    configRevision: selected.configRevision,
-    executable: record.candidate.executable,
-    ...(seed.provider === 'codex'
-      ? {
-          protocolRevision: qualifiedCodexProtocolRevision(
-            record.candidate.nativeCli?.version ?? seed.protocolRevision
-          ),
-        }
-      : {}),
-  });
 }
