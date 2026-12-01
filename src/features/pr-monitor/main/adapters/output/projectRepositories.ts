@@ -124,6 +124,10 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
           coverage = 'partial';
         }
         if (!current()) return unavailable;
+        const transcriptSessions = result.filter((item) => item.tool === 'claude-code' || item.tool === 'conductor').length;
+        const openCodeSessions = result.filter((item) => item.tool === 'opencode').length;
+        if ((page && transcriptSessions < page.sessions.length) || openCodeSessions >= limit)
+          coverage = 'partial';
         output.push(...result.slice(0, 12 - output.length));
       }
       return current() ? { sessions: output, coverage } : unavailable;
