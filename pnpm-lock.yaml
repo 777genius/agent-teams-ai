@@ -121,18 +121,6 @@ importers:
 
   .:
     dependencies:
-      '@get-modular/assembly':
-        specifier: 0.8.0
-        version: 0.8.0
-      '@pr-monitor/core':
-        specifier: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
-        version: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
-      '@pr-monitor/github':
-        specifier: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz
-        version: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz
-      '@pr-monitor/react':
-        specifier: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz
-        version: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz(react@19.2.5)
       '@claude-teams/agent-graph':
         specifier: workspace:*
         version: link:packages/agent-graph
@@ -241,6 +229,9 @@ importers:
       '@floating-ui/dom':
         specifier: ^1.7.6
         version: 1.7.6
+      '@get-modular/assembly':
+        specifier: 0.8.0
+        version: 0.8.0
       '@headless-tree/core':
         specifier: 1.7.0
         version: 1.7.0
@@ -259,6 +250,15 @@ importers:
       '@openuidev/react-ui':
         specifier: 0.17.0
         version: 0.17.0(@openuidev/react-headless@0.17.0(react@19.2.5)(zod@4.6.7)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.5)))(@openuidev/react-lang@0.3.2(@modelcontextprotocol/sdk@1.32.0(supports-color@10.2.2)(zod@4.6.7))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(zod@4.6.7))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(supports-color@10.2.2)(zod@4.6.7)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.5))
+      '@pr-monitor/core':
+        specifier: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
+        version: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
+      '@pr-monitor/github':
+        specifier: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz
+        version: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz
+      '@pr-monitor/react':
+        specifier: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz
+        version: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz(react@19.2.5)
       '@radix-ui/react-alert-dialog':
         specifier: ^1.1.15
         version: 1.1.15(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -840,31 +840,6 @@ importers:
         version: 3.0.10
 
 packages:
-
-  '@get-modular/assembly@0.8.0':
-    resolution: {integrity: sha512-UJjGxv+sXY6BzKXm+ffGAFC9gBK1CehDKQwz24LeLthUdhKT6WkZCjRPj8/Gr8XbFVx83pxdhxNtAXAdN/G5DQ==}
-    engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
-
-  '@get-modular/core@0.8.0':
-    resolution: {integrity: sha512-c2zLxvmvSAZPtHXbURkT4LNydqVY2YGRbcoF58hc2tvNe/JzH/6cVZbpO3XEQZXJ2z4W3eBPK9vpN8U9wmXMMQ==}
-    engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
-
-  '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz':
-    resolution: {integrity: sha512-FnNT2+o3Ne9mdTkn+43Gmj9IK0WqTsGncvyeXMvcmZjhdmIw5KKAmxsPshPOFj1rk9JSFOB7IM7urx/VqFcrXQ==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz}
-    version: 0.1.0
-    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
-
-  '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz':
-    resolution: {integrity: sha512-viBRGT7KqRnMOr6TPQ8qgNRne6XU62Dxd8Q2PeGsDGcsds9ugR/4Fiy3dfC5ZcEgJmuFPTRuQt2hjlSyXCibxw==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz}
-    version: 0.1.0
-    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
-
-  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz':
-    resolution: {integrity: sha512-uZQSUsz/hb8pKA4f8nyNw+Uo/kff0a1NhMg0Gd9KbOLlDUu5FLuS/TxNsCUyLQdf01cyQnrLcwPolgfZjlYjoQ==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz}
-    version: 0.1.0
-    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
-    peerDependencies:
-      react: 19.2.5
 
   '@ag-ui/core@1.0.3':
     resolution: {integrity: sha512-HdMdZPOqworKlnzLaNktnbNYgIzOPbzt5ow6J4bPhbmHCdpWpCSZQFgkifQkn1zVHgCK1V+pmKc8xtW6FsQZKA==}
@@ -1676,6 +1651,14 @@ packages:
 
   '@fontsource-variable/noto-sans-sc@5.3.0':
     resolution: {integrity: sha512-lNar1dF7Ik/lHNPo/7JWG0TolXY29LtsqYgMvEysooZ5bsO9uH4shJmRrwyJ3PjyTPljhpMJEK0jDuLSU4vJ1w==}
+
+  '@get-modular/assembly@0.8.0':
+    resolution: {integrity: sha512-UJjGxv+sXY6BzKXm+ffGAFC9gBK1CehDKQwz24LeLthUdhKT6WkZCjRPj8/Gr8XbFVx83pxdhxNtAXAdN/G5DQ==}
+    engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
+
+  '@get-modular/core@0.8.0':
+    resolution: {integrity: sha512-c2zLxvmvSAZPtHXbURkT4LNydqVY2YGRbcoF58hc2tvNe/JzH/6cVZbpO3XEQZXJ2z4W3eBPK9vpN8U9wmXMMQ==}
+    engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
 
   '@headless-tree/core@1.7.0':
     resolution: {integrity: sha512-LxcX7LNepwfOPrZcs4PNfDwCzbi326uCAX5jYBfw94jI+pZQA7ANaE/No3LW0XFgcBcQtK/G2bInbVEhLF1C/Q==}
@@ -3464,6 +3447,23 @@ packages:
   '@posthog/types@1.392.1':
     resolution: {integrity: sha512-Qg6Gl7/1vlr8+gPtBi5gwnLgAgiyFoKOVmTvTtDcvya9cpTwZfna7rQmkGQ4B63CunUYNNbOlqcwiUwUDyTK6w==}
 
+  '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz':
+    resolution: {integrity: sha512-FnNT2+o3Ne9mdTkn+43Gmj9IK0WqTsGncvyeXMvcmZjhdmIw5KKAmxsPshPOFj1rk9JSFOB7IM7urx/VqFcrXQ==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
+
+  '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz':
+    resolution: {integrity: sha512-viBRGT7KqRnMOr6TPQ8qgNRne6XU62Dxd8Q2PeGsDGcsds9ugR/4Fiy3dfC5ZcEgJmuFPTRuQt2hjlSyXCibxw==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
+
+  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz':
+    resolution: {integrity: sha512-uZQSUsz/hb8pKA4f8nyNw+Uo/kff0a1NhMg0Gd9KbOLlDUu5FLuS/TxNsCUyLQdf01cyQnrLcwPolgfZjlYjoQ==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
+    peerDependencies:
+      react: 19.2.5
+
   '@prisma/instrumentation@7.2.0':
     resolution: {integrity: sha512-Rh9Z4x5kEj1OdARd7U18AtVrnL6rmLSI0qYShaB4W7Wx5BKbgzndWF+QnuzMb7GLfVdlT5aYCXoPQVYuYtVu0g==}
     peerDependencies:
@@ -4901,6 +4901,10 @@ packages:
     peerDependencies:
       react: '>=19.0.0 <20'
 
+  '@thinwrap/notifications@1.2.0':
+    resolution: {integrity: sha512-O073RdFNQ9S+dFB3VPgyt4PHg2JMnRzxSGw3lwCH+rCrEA79dTq7rx5R2QCXEw8/oWl2DGWvYBthEr1Vq/PEoA==, tarball: https://registry.npmjs.org/@thinwrap/notifications/-/notifications-1.2.0.tgz}
+    engines: {node: '>=18'}
+
   '@tiptap/core@3.30.5':
     resolution: {integrity: sha512-3O7N0FyKIfuLV+xrdWyDM3V5eUY/q2CgLjhhMwOAbM1Pu7VPp9VP+TpEYOdH8aRyB+h1vj5hX5A747D8ZrPfHA==}
     peerDependencies:
@@ -5013,10 +5017,6 @@ packages:
     resolution: {integrity: sha512-GrNNlAImfQhYRtGE95YNAjcTclUUMPHs9JeE9vMgfcoKcOmZ6GsbWUdN0hA55xqwGaUjnroOVtf77K9z1EbkJQ==}
     peerDependencies:
       '@tiptap/core': 3.30.5
-
-  '@thinwrap/notifications@1.2.0':
-    resolution: {integrity: sha512-O073RdFNQ9S+dFB3VPgyt4PHg2JMnRzxSGw3lwCH+rCrEA79dTq7rx5R2QCXEw8/oWl2DGWvYBthEr1Vq/PEoA==, tarball: https://registry.npmjs.org/@thinwrap/notifications/-/notifications-1.2.0.tgz}
-    engines: {node: '>=18'}
 
   '@tiptap/extension-placeholder@3.30.5':
     resolution: {integrity: sha512-WgkX4ImAAeV+Qe7ATJ+Gio2MmKWON1CKpCKPHWgCObaoMEaSmdoxXPmI9wXMuM+AJydJepp4n7U/V4TVts14rg==}
@@ -11036,6 +11036,7 @@ packages:
 
   scheduler@0.27.0:
     resolution: {integrity: sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q==}
+
   scslre@0.3.0:
     resolution: {integrity: sha512-3A6sD0WYP7+QrjbfNA2FN3FsOaGGFoekCVgTyypy53gPxhbkCIjtO6YWgdrfM+n/8sI8JeXZOIxsHjMTNxQ4nQ==}
     engines: {node: ^14.0.0 || >=16.0.0}
@@ -12685,25 +12686,6 @@ packages:
 
 snapshots:
 
-  '@get-modular/assembly@0.8.0':
-    dependencies:
-      '@get-modular/core': 0.8.0
-
-  '@get-modular/core@0.8.0': {}
-
-  '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz': {}
-
-  '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz':
-    dependencies:
-      '@get-modular/assembly': 0.8.0
-      '@get-modular/core': 0.8.0
-      '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
-
-  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz(react@19.2.5)':
-    dependencies:
-      '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
-      react: 19.2.5
-
   '@ag-ui/core@1.0.3(zod@4.6.7)':
     optionalDependencies:
       zod: 4.6.7
@@ -13801,6 +13783,12 @@ snapshots:
   '@floating-ui/utils@0.2.11': {}
 
   '@fontsource-variable/noto-sans-sc@5.3.0': {}
+
+  '@get-modular/assembly@0.8.0':
+    dependencies:
+      '@get-modular/core': 0.8.0
+
+  '@get-modular/core@0.8.0': {}
 
   '@headless-tree/core@1.7.0': {}
 
@@ -15746,6 +15734,19 @@ snapshots:
       '@posthog/types': 1.392.1
 
   '@posthog/types@1.392.1': {}
+
+  '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz': {}
+
+  '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz':
+    dependencies:
+      '@get-modular/assembly': 0.8.0
+      '@get-modular/core': 0.8.0
+      '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
+
+  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz(react@19.2.5)':
+    dependencies:
+      '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
+      react: 19.2.5
 
   '@prisma/instrumentation@7.2.0(@opentelemetry/api@1.9.0)(supports-color@10.2.2)':
     dependencies:
@@ -24623,6 +24624,7 @@ snapshots:
   sax@1.6.1: {}
 
   scheduler@0.27.0: {}
+
   scslre@0.3.0:
     dependencies:
       '@eslint-community/regexpp': 4.12.2
