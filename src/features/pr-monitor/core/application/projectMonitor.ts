@@ -1,16 +1,21 @@
 import { monitorFailure, summarizeProductionTarget } from '../../contracts';
 
-import type { MonitorResult, ProductionTargetConfig, ProjectRequest, RepositoryStatus } from '../../contracts';
+import type {
+  MonitorResult,
+  ProductionTargetConfig,
+  ProjectRequest,
+  RepositoryStatus,
+} from '../../contracts';
 import type {
   PullRequestPage,
   PullRequestReaderWithBoard,
   PullRequestSnapshot,
-  RepositoryKey,
-  RepositoryBoardSnapshot,
-  RepositoryBoardWorktreeObservation,
-  RepositoryBoardSessionActivity,
   RepositoryBoardLocalProcessObservation,
   RepositoryBoardProductionObservation,
+  RepositoryBoardSessionActivity,
+  RepositoryBoardSnapshot,
+  RepositoryBoardWorktreeObservation,
+  RepositoryKey,
 } from '@pr-monitor/core';
 
 export interface ProjectRepositorySource {
@@ -21,7 +26,7 @@ export interface ProjectRepositorySource {
   observeSessions?(
     request: ProjectRequest,
     localWorktrees: readonly RepositoryBoardWorktreeObservation[],
-    signal: AbortSignal,
+    signal: AbortSignal
   ): Promise<{
     sessions: readonly RepositoryBoardSessionActivity[];
     processes: readonly RepositoryBoardLocalProcessObservation[];
@@ -33,23 +38,35 @@ export interface ProjectRepositorySource {
     repository: RepositoryKey,
     signal: AbortSignal,
     defaultBranch?: string | null,
-    expectedBases?: readonly { branch: string; sha: string }[],
+    expectedBases?: readonly { branch: string; sha: string }[]
   ): Promise<{
     worktrees: readonly RepositoryBoardWorktreeObservation[];
     coverage: 'complete' | 'partial' | 'unavailable';
   }>;
-  observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal, defaultBranch?: string | null, expectedBases?: readonly { branch: string; sha: string }[]): Promise<RepositoryBoardWorktreeObservation | null>;
+  observeWorktree?(
+    request: ProjectRequest,
+    repository: RepositoryKey,
+    signal: AbortSignal,
+    defaultBranch?: string | null,
+    expectedBases?: readonly { branch: string; sha: string }[]
+  ): Promise<RepositoryBoardWorktreeObservation | null>;
 }
 export interface MonitorAccount {
   readonly kind: 'cli' | 'device';
-  createReader(repository: RepositoryKey): PullRequestReaderWithBoard | Promise<PullRequestReaderWithBoard>;
+  createReader(
+    repository: RepositoryKey
+  ): PullRequestReaderWithBoard | Promise<PullRequestReaderWithBoard>;
   isCurrent(signal: AbortSignal): Promise<boolean>;
 }
 export interface ProjectMonitorDependencies {
   readonly projects: ProjectRepositorySource;
   readonly connectAccount: (signal: AbortSignal) => Promise<MonitorResult<MonitorAccount>>;
   readonly login?: RepositoryStatus['login'];
-  readonly observeProduction?: (config: ProductionTargetConfig, board: RepositoryBoardSnapshot, signal: AbortSignal) => Promise<RepositoryBoardProductionObservation | null>;
+  readonly observeProduction?: (
+    config: ProductionTargetConfig,
+    board: RepositoryBoardSnapshot,
+    signal: AbortSignal
+  ) => Promise<RepositoryBoardProductionObservation | null>;
 }
 
 /** Host policy only: project membership and explicit use of a native GitHub account. */
@@ -73,7 +90,8 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     grants.clear();
     grantedScope = undefined;
   };
-  const projectKey = (request: ProjectRequest) => JSON.stringify([request.contextId, request.projectId]);
+  const projectKey = (request: ProjectRequest) =>
+    JSON.stringify([request.contextId, request.projectId]);
   const key = (request: ProjectRequest, repository: RepositoryKey): string =>
     JSON.stringify([
       request.contextId,
@@ -81,7 +99,8 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       repository.owner.toLowerCase(),
       repository.repo.toLowerCase(),
     ]);
-  const activeGrant = (request: ProjectRequest) => [...grants.values()].find((lease) => lease.projectKey === projectKey(request));
+  const activeGrant = (request: ProjectRequest) =>
+    [...grants.values()].find((lease) => lease.projectKey === projectKey(request));
   const retireProject = (request: ProjectRequest, keep?: string) => {
     for (const [existingKey, lease] of grants) {
       if (lease.projectKey === projectKey(request) && existingKey !== keep) {
@@ -107,8 +126,11 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     const originalGrant = activeGrant(request);
     const result = await deps.projects.resolve(request);
     // A resolution from an obsolete grant must not retire or authorize its replacement.
-    if (deps.projects.currentScope() !== scope || activeGrant(request) !== originalGrant ||
-        (result.ok && result.value.scope !== scope))
+    if (
+      deps.projects.currentScope() !== scope ||
+      activeGrant(request) !== originalGrant ||
+      (result.ok && result.value.scope !== scope)
+    )
       return changed();
     if (result.ok) retireProject(request, key(request, result.value.repository));
     else if (result.error.kind === 'unsupported' || result.error.kind === 'invalid_request')
@@ -128,7 +150,9 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         connected: lease !== undefined,
         accountKind: lease?.account.kind,
         login: deps.login,
-        ...(lease?.production ? { productionTarget: summarizeProductionTarget(lease.production) } : {}),
+        ...(lease?.production
+          ? { productionTarget: summarizeProductionTarget(lease.production) }
+          : {}),
       },
     };
   }
@@ -169,7 +193,13 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         const verified = await repository(request);
         if (!current() || !verified.ok || key(request, verified.value.repository) !== repoKey)
           return changed();
-        grants.set(repoKey, { abort: new AbortController(), account: connected.value, projectKey: projectKey(request), production: null, sourceAbort: new AbortController() });
+        grants.set(repoKey, {
+          abort: new AbortController(),
+          account: connected.value,
+          projectKey: projectKey(request),
+          production: null,
+          sourceAbort: new AbortController(),
+        });
       }
       return status(request, result.value.repository);
     } finally {
@@ -178,10 +208,17 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     }
   }
 
-  async function configureProduction(request: ProjectRequest, configuration: ProductionTargetConfig | null): Promise<MonitorResult<RepositoryStatus>> {
+  async function configureProduction(
+    request: ProjectRequest,
+    configuration: ProductionTargetConfig | null
+  ): Promise<MonitorResult<RepositoryStatus>> {
     const scope = currentScope();
     const active = [...grants].find(([, lease]) => lease.projectKey === projectKey(request));
-    if (!active) return monitorFailure('consent_required', 'Connect GitHub before configuring production evidence.');
+    if (!active)
+      return monitorFailure(
+        'consent_required',
+        'Connect GitHub before configuring production evidence.'
+      );
     const [repoKey, lease] = active;
     const intent = {};
     lease.productionIntent = intent;
@@ -190,10 +227,16 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     lease.sourceAbort = new AbortController();
     lease.production = null;
     const result = await repository(request);
-    if (deps.projects.currentScope() !== scope || grants.get(repoKey) !== lease ||
-        lease.productionIntent !== intent || lease.abort.signal.aborted) return changed();
+    if (
+      deps.projects.currentScope() !== scope ||
+      grants.get(repoKey) !== lease ||
+      lease.productionIntent !== intent ||
+      lease.abort.signal.aborted
+    )
+      return changed();
     if (!result.ok) return result;
-    if (result.value.scope !== scope || key(request, result.value.repository) !== repoKey) return changed();
+    if (result.value.scope !== scope || key(request, result.value.repository) !== repoKey)
+      return changed();
     lease.sourceAbort.abort();
     lease.sourceAbort = new AbortController();
     lease.production = configuration;
@@ -205,8 +248,13 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       return ['unauthorized', 'forbidden', 'not_found'].includes(response.error.kind);
     const value = response.value;
     return Boolean(
-      value && typeof value === 'object' && 'issues' in value && Array.isArray(value.issues) &&
-      value.issues.some((issue: { code?: string }) => issue.code === 'unauthorized' || issue.code === 'forbidden')
+      value &&
+      typeof value === 'object' &&
+      'issues' in value &&
+      Array.isArray(value.issues) &&
+      value.issues.some(
+        (issue: { code?: string }) => issue.code === 'unauthorized' || issue.code === 'forbidden'
+      )
     );
   }
 
@@ -236,13 +284,21 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     if (lease !== originalGrant) return changed();
     if (lease.sourceAbort !== originalSource)
       return monitorFailure('aborted', 'The board source configuration changed.');
-    const combined = AbortSignal.any([lease.abort.signal, lease.sourceAbort.signal, ...(signal ? [signal] : [])]);
+    const combined = AbortSignal.any([
+      lease.abort.signal,
+      lease.sourceAbort.signal,
+      ...(signal ? [signal] : []),
+    ]);
     const scopeCurrent = () =>
       deps.projects.currentScope() === scope && grants.get(repoKey) === lease;
     const current = () => scopeCurrent() && !combined.aborted;
-    const cancelled = () => scopeCurrent()
-      ? monitorFailure('aborted', 'The pull request read was cancelled or exceeded its time budget.')
-      : changed();
+    const cancelled = () =>
+      scopeCurrent()
+        ? monitorFailure(
+            'aborted',
+            'The pull request read was cancelled or exceeded its time budget.'
+          )
+        : changed();
     if (!current()) return cancelled();
     const initialAccount = await lease.account.isCurrent(combined).catch((error: unknown) => {
       if (combined.aborted) return false;
@@ -268,10 +324,12 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       throw error;
     }
     if (!current()) return cancelled();
-    const finalAccount = accessLost(response) ? false : await lease.account.isCurrent(combined).catch((error: unknown) => {
-      if (combined.aborted) return false;
-      throw error;
-    });
+    const finalAccount = accessLost(response)
+      ? false
+      : await lease.account.isCurrent(combined).catch((error: unknown) => {
+          if (combined.aborted) return false;
+          throw error;
+        });
     if (!current()) return cancelled();
     if (!finalAccount) {
       lease.abort.abort();
@@ -308,56 +366,92 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         reader.get({ pullRequest: { repository: repo, number: request.number }, signal: combined })
       ),
     board: (
-      request: ProjectRequest & { windowStart: string; includeDeployments?: boolean; includeLocalSessions?: boolean },
+      request: ProjectRequest & {
+        windowStart: string;
+        includeDeployments?: boolean;
+        includeLocalSessions?: boolean;
+      },
       signal?: AbortSignal
     ): Promise<MonitorResult<RepositoryBoardSnapshot>> =>
       read(request, signal, async (reader, repo, combined, lease) => {
         if (!reader.repositoryBoard)
-          return monitorFailure('unsupported', 'Repository-level GitHub board reads are not available in this host.');
+          return monitorFailure(
+            'unsupported',
+            'Repository-level GitHub board reads are not available in this host.'
+          );
         const result = await reader.repositoryBoard({
           repository: repo,
           windowStart: request.windowStart,
-          ...(request.includeDeployments === true || lease.production !== null ? { includeDeployments: true } : {}),
+          ...(request.includeDeployments === true || lease.production !== null
+            ? { includeDeployments: true }
+            : {}),
           signal: combined,
         });
         if (!result.ok || accessLost(result) || combined.aborted) return result;
         const config = lease.production;
-        const production = config && deps.observeProduction
-          ? deps.observeProduction(config, result.value, combined).catch(() => null)
-          : Promise.resolve(null);
+        const production =
+          config && deps.observeProduction
+            ? deps.observeProduction(config, result.value, combined).catch(() => null)
+            : Promise.resolve(null);
         // Local evidence is admitted only under the same active grant and final account fence.
         const expectedBases = result.value.pullRequests.flatMap((pr) =>
-          pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
-          pr.baseBranch === result.value.defaultBranch && pr.baseSha
-            ? [{ branch: pr.headBranch, sha: pr.baseSha }] : []);
+          pr.state === 'open' &&
+          pr.headRepositoryId === result.value.repositoryId &&
+          pr.baseBranch === result.value.defaultBranch &&
+          pr.baseSha
+            ? [{ branch: pr.headBranch, sha: pr.baseSha }]
+            : []
+        );
         const localWorktreeResult = deps.projects.observeWorktrees
-          ? await deps.projects.observeWorktrees(request, repo, combined, result.value.defaultBranch, expectedBases)
+          ? await deps.projects
+              .observeWorktrees(request, repo, combined, result.value.defaultBranch, expectedBases)
               .catch(() => ({ worktrees: [], coverage: 'unavailable' as const }))
           : null;
-        const fallbackLocalWorktree = !localWorktreeResult && deps.projects.observeWorktree
-          ? await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null)
-          : null;
-        const localWorktrees = localWorktreeResult?.worktrees ?? (fallbackLocalWorktree ? [fallbackLocalWorktree] : []);
-        const localWorktreesCoverage = localWorktreeResult?.coverage ??
-          (fallbackLocalWorktree ? 'partial' as const : 'unavailable' as const);
-        const localWorktree = localWorktrees.find((item) => item.worktreeId === request.projectId) ?? localWorktrees[0] ?? null;
+        const fallbackLocalWorktree =
+          !localWorktreeResult && deps.projects.observeWorktree
+            ? await deps.projects
+                .observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases)
+                .catch(() => null)
+            : null;
+        const localWorktrees =
+          localWorktreeResult?.worktrees ?? (fallbackLocalWorktree ? [fallbackLocalWorktree] : []);
+        const localWorktreesCoverage =
+          localWorktreeResult?.coverage ??
+          (fallbackLocalWorktree ? ('partial' as const) : ('unavailable' as const));
+        const localWorktree =
+          localWorktrees.find((item) => item.worktreeId === request.projectId) ??
+          localWorktrees[0] ??
+          null;
         const expectedHeads = result.value.pullRequests.flatMap((pr) =>
           pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId
             ? [{ branch: pr.headBranch, sha: pr.headSha }]
-            : []);
-        const sessionWorktrees = localWorktrees.filter((local) =>
-          local.upstream !== null && expectedHeads.some((head) =>
-            head.branch === local.branch &&
-            local.upstream!.ref === `origin/${head.branch}` &&
-            local.upstream!.sha.toLowerCase() === head.sha.toLowerCase()));
-        let localSessionsResult: {
-          sessions: readonly RepositoryBoardSessionActivity[];
-          processes: readonly RepositoryBoardLocalProcessObservation[];
-          sessionCoverage: 'complete' | 'partial' | 'unavailable';
-          processCoverage: 'complete' | 'partial' | 'unavailable';
-        } | undefined;
-        if (request.includeLocalSessions === true && deps.projects.observeSessions && sessionWorktrees.length > 0) {
-          localSessionsResult = await deps.projects.observeSessions(request, sessionWorktrees, combined)
+            : []
+        );
+        const sessionWorktrees = localWorktrees.filter(
+          (local) =>
+            local.upstream !== null &&
+            expectedHeads.some(
+              (head) =>
+                head.branch === local.branch &&
+                local.upstream!.ref === `origin/${head.branch}` &&
+                local.upstream!.sha.toLowerCase() === head.sha.toLowerCase()
+            )
+        );
+        let localSessionsResult:
+          | {
+              sessions: readonly RepositoryBoardSessionActivity[];
+              processes: readonly RepositoryBoardLocalProcessObservation[];
+              sessionCoverage: 'complete' | 'partial' | 'unavailable';
+              processCoverage: 'complete' | 'partial' | 'unavailable';
+            }
+          | undefined;
+        if (
+          request.includeLocalSessions === true &&
+          deps.projects.observeSessions &&
+          sessionWorktrees.length > 0
+        ) {
+          localSessionsResult = await deps.projects
+            .observeSessions(request, sessionWorktrees, combined)
             .catch(() => ({
               sessions: [],
               processes: [],
@@ -366,29 +460,31 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
             }));
         }
         const observedProduction = await production;
-        if (combined.aborted) return monitorFailure('aborted', 'The board source configuration changed.');
-        return { ok: true, value: {
-          ...result.value,
-          githubObservedAt: result.value.githubObservedAt ?? result.value.generatedAt,
-          generatedAt: new Date().toISOString(),
-          coverage: {
-            ...result.value.coverage,
-            ...(localWorktreesCoverage !== 'unavailable' ? { localWorktrees: localWorktreesCoverage } : {}),
-            ...(localSessionsResult && localSessionsResult.sessionCoverage !== 'unavailable'
-              ? { localSessions: localSessionsResult.sessionCoverage }
+        if (combined.aborted)
+          return monitorFailure('aborted', 'The board source configuration changed.');
+        return {
+          ok: true,
+          value: {
+            ...result.value,
+            githubObservedAt: result.value.githubObservedAt ?? result.value.generatedAt,
+            generatedAt: new Date().toISOString(),
+            coverage: {
+              ...result.value.coverage,
+              localWorktrees: localWorktreesCoverage,
+              localSessions: localSessionsResult?.sessionCoverage ?? 'unavailable',
+              localProcesses: localSessionsResult?.processCoverage ?? 'unavailable',
+            },
+            ...(localWorktree ? { localWorktree } : {}),
+            ...(localWorktrees.length ? { localWorktrees } : {}),
+            ...(localSessionsResult
+              ? {
+                  localSessions: localSessionsResult.sessions,
+                  localProcesses: localSessionsResult.processes,
+                }
               : {}),
-            ...(localSessionsResult && localSessionsResult.processCoverage !== 'unavailable'
-              ? { localProcesses: localSessionsResult.processCoverage }
-              : {}),
+            ...(observedProduction ? { production: observedProduction } : {}),
           },
-          ...(localWorktree ? { localWorktree } : {}),
-          ...(localWorktrees.length ? { localWorktrees } : {}),
-          ...(localSessionsResult ? {
-            localSessions: localSessionsResult.sessions,
-            localProcesses: localSessionsResult.processes,
-          } : {}),
-          ...(observedProduction ? { production: observedProduction } : {}),
-        } };
+        };
       }),
     reset,
     dispose: reset,

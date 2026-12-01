@@ -8,16 +8,24 @@ import {
 import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import { ipcMain } from 'electron';
 
+import type { ReadOnlyMonitorRuntime } from '@features/pr-monitor/main';
 import type { ServiceContext } from '@main/services';
+import type { TeamHttpMemberDiagnosticsApi } from '@main/services/team/contracts/TeamProvisioningApis';
+
+interface PrMonitorHostOptions {
+  readonly dataPath: string;
+  readonly runtime: ReadOnlyMonitorRuntime;
+}
 
 export function startPrMonitorFeature(
   getContext: () => ServiceContext,
   senderId: () => number | undefined,
   rendererUrl: () => string | undefined,
-  dataPath: string
+  options: PrMonitorHostOptions
 ) {
   const feature = createPrMonitorFeature(getContext, {
-    vault: new ApiKeyService(join(dataPath, 'pr-monitor-credentials'), {
+    runtime: options.runtime,
+    vault: new ApiKeyService(join(options.dataPath, 'pr-monitor-credentials'), {
       requireSecureBackend: true,
     }),
   });
@@ -29,6 +37,21 @@ export function startPrMonitorFeature(
     dispose: () => {
       remove();
       feature.dispose();
+    },
+  };
+}
+
+/** Bind the existing read-only owners without passing a service into the feature. */
+export function monitorOptions(
+  dataPath: string,
+  teams: Pick<ReadOnlyMonitorRuntime, 'listTeams'>,
+  runtime: Pick<TeamHttpMemberDiagnosticsApi, 'getTeamAgentRuntimeSnapshotReadOnly'>
+): PrMonitorHostOptions {
+  return {
+    dataPath,
+    runtime: {
+      listTeams: () => teams.listTeams(),
+      snapshot: (teamName) => runtime.getTeamAgentRuntimeSnapshotReadOnly(teamName),
     },
   };
 }

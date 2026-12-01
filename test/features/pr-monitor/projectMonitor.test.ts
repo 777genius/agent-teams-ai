@@ -3,17 +3,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { isMonitorRequest } from '../../../src/features/pr-monitor/contracts';
 import { createProjectMonitor } from '../../../src/features/pr-monitor/core/application/projectMonitor';
 
-import type { ProjectMonitorDependencies, ProjectRepositorySource } from '../../../src/features/pr-monitor/core/application/projectMonitor';
+import type {
+  ProjectMonitorDependencies,
+  ProjectRepositorySource,
+} from '../../../src/features/pr-monitor/core/application/projectMonitor';
 import type {
   PullRequestPage,
   PullRequestReader,
   PullRequestReaderWithBoard,
-  RepositoryBoardSnapshot,
-  RepositoryBoardPullRequest,
-  RepositoryBoardWorktreeObservation,
-  RepositoryBoardSessionActivity,
   PullRequestSnapshot,
   ReaderResult,
+  RepositoryBoardPullRequest,
+  RepositoryBoardSessionActivity,
+  RepositoryBoardSnapshot,
+  RepositoryBoardWorktreeObservation,
   RepositoryKey,
 } from '@pr-monitor/core';
 
@@ -27,7 +30,10 @@ function fixture(observeProduction?: ProjectMonitorDependencies['observeProducti
   const get = vi.fn<PullRequestReader['get']>();
   const projects = {
     currentScope: () => scope,
-    resolve: vi.fn<ProjectRepositorySource['resolve']>(async () => ({ ok: true, value: { repository, scope } })),
+    resolve: vi.fn<ProjectRepositorySource['resolve']>(async () => ({
+      ok: true,
+      value: { repository, scope },
+    })),
   };
   const hasNativeAccount = vi.fn(() => true);
   const createReader = vi.fn<() => PullRequestReaderWithBoard>(() => ({ list, get }));
@@ -38,7 +44,11 @@ function fixture(observeProduction?: ProjectMonitorDependencies['observeProducti
       : { ok: false, error: { kind: 'sign_in_required', message: 'Sign in.', retryAt: null } }
   );
   return {
-    feature: createProjectMonitor({ projects, connectAccount, ...(observeProduction ? { observeProduction } : {}) }),
+    feature: createProjectMonitor({
+      projects,
+      connectAccount,
+      ...(observeProduction ? { observeProduction } : {}),
+    }),
     connectAccount,
     list,
     get,
@@ -54,28 +64,66 @@ function fixture(observeProduction?: ProjectMonitorDependencies['observeProducti
 
 describe('project account boundary', () => {
   it('reads configured production only under the current grant and rejects a retired source response', async () => {
-    const observation = { environment: 'production', observedAt: page.fetchedAt, health: null, registry: null };
-    const observe = vi.fn<NonNullable<ProjectMonitorDependencies['observeProduction']>>(async () => observation);
+    const observation = {
+      environment: 'production',
+      observedAt: page.fetchedAt,
+      health: null,
+      registry: null,
+    };
+    const observe = vi.fn<NonNullable<ProjectMonitorDependencies['observeProduction']>>(
+      async () => observation
+    );
     const f = fixture(observe);
     const snapshot: RepositoryBoardSnapshot = {
-      repository, repositoryId: 'TEST-repo', defaultBranch: 'main',
-      generatedAt: page.fetchedAt, windowStart: page.fetchedAt, pullRequests: [],
-      coverage: { openPullRequests: 'complete', historyPullRequests: 'complete', metadata: 'complete', reviewThreads: 'complete', timeline: 'complete' }, issues: [],
+      repository,
+      repositoryId: 'TEST-repo',
+      defaultBranch: 'main',
+      generatedAt: page.fetchedAt,
+      windowStart: page.fetchedAt,
+      pullRequests: [],
+      coverage: {
+        openPullRequests: 'complete',
+        historyPullRequests: 'complete',
+        metadata: 'complete',
+        reviewThreads: 'complete',
+        timeline: 'complete',
+      },
+      issues: [],
     };
-    const readBoard = vi.fn<NonNullable<PullRequestReaderWithBoard['repositoryBoard']>>(async () => ({ ok: true, value: snapshot }));
-    f.createReader.mockImplementation(() => ({ list: f.list, get: f.get, repositoryBoard: readBoard }));
+    const readBoard = vi.fn<NonNullable<PullRequestReaderWithBoard['repositoryBoard']>>(
+      async () => ({ ok: true, value: snapshot })
+    );
+    f.createReader.mockImplementation(() => ({
+      list: f.list,
+      get: f.get,
+      repositoryBoard: readBoard,
+    }));
     const config = { version: 1 as const, environment: 'production', health: null, registry: null };
-    expect(await f.feature.configureProduction(request, config)).toMatchObject({ ok: false, error: { kind: 'consent_required' } });
+    expect(await f.feature.configureProduction(request, config)).toMatchObject({
+      ok: false,
+      error: { kind: 'consent_required' },
+    });
     await f.feature.connect(request);
     const boardRequest = { ...request, windowStart: page.fetchedAt };
     await f.feature.board(boardRequest);
     expect(observe).not.toHaveBeenCalled();
     expect(readBoard.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeDeployments');
-    expect(await f.feature.configureProduction(request, config)).toMatchObject({ ok: true, value: { productionTarget: { environment: 'production' } } });
-    expect(await f.feature.board(boardRequest)).toMatchObject({ ok: true, value: { production: observation, githubObservedAt: page.fetchedAt } });
+    expect(await f.feature.configureProduction(request, config)).toMatchObject({
+      ok: true,
+      value: { productionTarget: { environment: 'production' } },
+    });
+    expect(await f.feature.board(boardRequest)).toMatchObject({
+      ok: true,
+      value: { production: observation, githubObservedAt: page.fetchedAt },
+    });
     expect(readBoard.mock.calls.at(-1)?.[0]).toHaveProperty('includeDeployments', true);
     let finish!: (value: typeof observation) => void;
-    observe.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    observe.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
     const pending = f.feature.board(boardRequest);
     await vi.waitFor(() => expect(observe).toHaveBeenCalledTimes(2));
     const signal = observe.mock.calls[1]![2];
@@ -171,15 +219,29 @@ describe('project account boundary', () => {
       },
       issues: [],
     };
-    const readBoard = vi.fn<NonNullable<PullRequestReaderWithBoard['repositoryBoard']>>(async () => ({
-      ok: true,
-      value: snapshot,
+    const readBoard = vi.fn<NonNullable<PullRequestReaderWithBoard['repositoryBoard']>>(
+      async () => ({
+        ok: true,
+        value: snapshot,
+      })
+    );
+    f.createReader.mockImplementation(() => ({
+      list: f.list,
+      get: f.get,
+      repositoryBoard: readBoard,
     }));
-    f.createReader.mockImplementation(() => ({ list: f.list, get: f.get, repositoryBoard: readBoard }));
-    const observeWorktrees = vi.fn(async () => ({ worktrees: [worktree], coverage: 'partial' as const }));
-    const observeSessions = vi.fn<NonNullable<ProjectRepositorySource['observeSessions']>>(async () => ({
-      sessions: [session], processes: [], sessionCoverage: 'complete', processCoverage: 'unavailable',
+    const observeWorktrees = vi.fn(async () => ({
+      worktrees: [worktree],
+      coverage: 'partial' as const,
     }));
+    const observeSessions = vi.fn<NonNullable<ProjectRepositorySource['observeSessions']>>(
+      async () => ({
+        sessions: [session],
+        processes: [],
+        sessionCoverage: 'complete',
+        processCoverage: 'unavailable',
+      })
+    );
     Object.assign(f.projects, { observeWorktrees, observeSessions });
 
     await f.feature.connect(request);
@@ -191,7 +253,11 @@ describe('project account boundary', () => {
     expect(result).toMatchObject({
       ok: true,
       value: {
-        coverage: { localWorktrees: 'partial', localSessions: 'complete' },
+        coverage: {
+          localWorktrees: 'partial',
+          localSessions: 'complete',
+          localProcesses: 'unavailable',
+        },
         localWorktree: { worktreeId: request.projectId },
         localWorktrees: [{ worktreeId: request.projectId }],
         localSessions: [{ id: 'session-one', worktreeId: request.projectId }],
@@ -202,7 +268,7 @@ describe('project account boundary', () => {
     expect(observeSessions).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: request.projectId }),
       [worktree],
-      expect.any(AbortSignal),
+      expect.any(AbortSignal)
     );
   });
 
@@ -210,12 +276,19 @@ describe('project account boundary', () => {
     const f = fixture();
     await f.feature.connect(request);
     let finish!: () => void;
-    const waiting = new Promise<void>((resolve) => { finish = resolve; });
+    const waiting = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     f.projects.resolve.mockImplementationOnce(async () => {
       await waiting;
       return { ok: true, value: { repository, scope: f.projects.currentScope() } };
     });
-    const pending = f.feature.configureProduction(request, { version: 1, environment: 'production', registry: null, health: null });
+    const pending = f.feature.configureProduction(request, {
+      version: 1,
+      environment: 'production',
+      registry: null,
+      health: null,
+    });
     await f.feature.disconnect(request);
     await f.feature.connect(request);
     finish();
@@ -251,7 +324,12 @@ describe('project account boundary', () => {
     await f.feature.connect(request);
     const controller = new AbortController();
     let finish!: (value: ReaderResult<PullRequestPage>) => void;
-    f.list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    f.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
     const pending = f.feature.list(request, controller.signal);
     await vi.waitFor(() => expect(f.list).toHaveBeenCalledOnce());
     controller.abort(new DOMException('Deadline', 'TimeoutError'));
@@ -266,10 +344,16 @@ describe('project account boundary', () => {
     await f.feature.connect(request);
     await f.feature.list(request);
     const signal = f.list.mock.calls[0]![0].signal!;
-    f.projects.resolve.mockResolvedValue({ ok: false, error: { kind: 'unsupported', message: 'Missing origin.', retryAt: null } });
+    f.projects.resolve.mockResolvedValue({
+      ok: false,
+      error: { kind: 'unsupported', message: 'Missing origin.', retryAt: null },
+    });
     await f.feature.disconnect(request);
     expect(signal.aborted).toBe(true);
-    f.projects.resolve.mockResolvedValue({ ok: true, value: { repository, scope: f.projects.currentScope() } });
+    f.projects.resolve.mockResolvedValue({
+      ok: true,
+      value: { repository, scope: f.projects.currentScope() },
+    });
     expect(await f.feature.describe(request)).toMatchObject({ value: { connected: false } });
     expect(await f.feature.list(request)).toMatchObject({ error: { kind: 'consent_required' } });
   });
@@ -294,15 +378,24 @@ describe('project account boundary', () => {
     const f = fixture();
     await f.feature.connect(request);
     let finish!: (value: ReaderResult<PullRequestPage>) => void;
-    f.list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    f.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
     const pending = f.feature.list(request);
     await vi.waitFor(() => expect(f.list).toHaveBeenCalledOnce());
     f.projects.resolve.mockResolvedValue({
-      ok: true, value: { repository: { ...repository, repo: 'different' }, scope: f.projects.currentScope() },
+      ok: true,
+      value: { repository: { ...repository, repo: 'different' }, scope: f.projects.currentScope() },
     });
     finish({ ok: true, value: page });
     expect(await pending).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
-    f.projects.resolve.mockResolvedValue({ ok: true, value: { repository, scope: f.projects.currentScope() } });
+    f.projects.resolve.mockResolvedValue({
+      ok: true,
+      value: { repository, scope: f.projects.currentScope() },
+    });
     expect(await f.feature.describe(request)).toMatchObject({ value: { connected: false } });
   });
   it('does not reuse a project grant after its repository remote changes', async () => {
@@ -339,30 +432,37 @@ describe('project account boundary', () => {
       });
     }
   );
-  it.each([false, true])('never admits a pre-existing read into a replacement grant (%s)', async (alreadyConnected) => {
-    const f = fixture();
-    if (alreadyConnected) await f.feature.connect(request);
-    let finish!: () => void;
-    const waiting = new Promise<void>((resolve) => { finish = resolve; });
-    f.projects.resolve.mockImplementationOnce(async () => {
-      const scope = f.projects.currentScope();
-      await waiting;
-      return { ok: true, value: { repository, scope } };
-    });
-    const pending = f.feature.list(request);
-    if (alreadyConnected) await f.feature.disconnect(request);
-    await f.feature.connect(request);
-    finish();
-    expect(await pending).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
-    expect(f.list).not.toHaveBeenCalled();
-    expect(await f.feature.describe(request)).toMatchObject({ value: { connected: true } });
-    expect(await f.feature.list(request)).toEqual({ ok: true, value: page });
-  });
+  it.each([false, true])(
+    'never admits a pre-existing read into a replacement grant (%s)',
+    async (alreadyConnected) => {
+      const f = fixture();
+      if (alreadyConnected) await f.feature.connect(request);
+      let finish!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      f.projects.resolve.mockImplementationOnce(async () => {
+        const scope = f.projects.currentScope();
+        await waiting;
+        return { ok: true, value: { repository, scope } };
+      });
+      const pending = f.feature.list(request);
+      if (alreadyConnected) await f.feature.disconnect(request);
+      await f.feature.connect(request);
+      finish();
+      expect(await pending).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
+      expect(f.list).not.toHaveBeenCalled();
+      expect(await f.feature.describe(request)).toMatchObject({ value: { connected: true } });
+      expect(await f.feature.list(request)).toEqual({ ok: true, value: page });
+    }
+  );
   it('does not retire a new-origin grant on a late resolution from the old origin', async () => {
     const f = fixture();
     await f.feature.connect(request);
     let finish!: () => void;
-    const waiting = new Promise<void>((resolve) => { finish = resolve; });
+    const waiting = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     f.projects.resolve.mockImplementationOnce(async () => {
       const scope = f.projects.currentScope();
       await waiting;
@@ -370,24 +470,36 @@ describe('project account boundary', () => {
     });
     const pending = f.feature.describe(request);
     const other = { ...repository, repo: 'replacement' };
-    f.projects.resolve.mockResolvedValue({ ok: true, value: { repository: other, scope: f.projects.currentScope() } });
+    f.projects.resolve.mockResolvedValue({
+      ok: true,
+      value: { repository: other, scope: f.projects.currentScope() },
+    });
     await f.feature.connect(request);
     finish();
     expect(await pending).toMatchObject({ ok: false, error: { kind: 'invalid_request' } });
-    expect(await f.feature.describe(request)).toMatchObject({ value: { connected: true, repository: other } });
+    expect(await f.feature.describe(request)).toMatchObject({
+      value: { connected: true, repository: other },
+    });
   });
   it('does not read a newly selected production source through an old pending resolution', async () => {
     const f = fixture();
     await f.feature.connect(request);
     let finish!: () => void;
-    const waiting = new Promise<void>((resolve) => { finish = resolve; });
+    const waiting = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     f.projects.resolve.mockImplementationOnce(async () => {
       const scope = f.projects.currentScope();
       await waiting;
       return { ok: true, value: { repository, scope } };
     });
     const pending = f.feature.list(request);
-    await f.feature.configureProduction(request, { version: 1, environment: 'production', registry: null, health: null });
+    await f.feature.configureProduction(request, {
+      version: 1,
+      environment: 'production',
+      registry: null,
+      health: null,
+    });
     finish();
     expect(await pending).toMatchObject({ ok: false, error: { kind: 'aborted' } });
     expect(f.list).not.toHaveBeenCalled();

@@ -15,6 +15,7 @@ import { createGitHubAccounts } from './githubAccounts';
 import { createGitHubReaders } from './githubReaders';
 
 import type { MonitorResponse, MonitorResult, RepositoryStatus } from '../../contracts';
+import type { ReadOnlyMonitorRuntime } from '../adapters/output/localProcesses';
 import type { ProjectContext } from '../adapters/output/projectRepositories';
 
 export interface PrMonitorFeature {
@@ -30,6 +31,7 @@ export function createPrMonitorFeature(
   getContext: () => ProjectContext,
   options: {
     vault: Parameters<typeof githubCredentialStore>[0];
+    runtime?: ReadOnlyMonitorRuntime;
     configuration?:
       | import('../../core/application/deviceAuthorization').GitHubLoginConfiguration
       | null;
@@ -37,7 +39,7 @@ export function createPrMonitorFeature(
   }
 ): PrMonitorFeature {
   const readers = createGitHubReaders();
-  const projects = projectRepositories(getContext);
+  const projects = projectRepositories(getContext, { runtime: options.runtime });
   const accounts = createGitHubAccounts({
     readers,
     store: githubCredentialStore(options.vault),
@@ -76,7 +78,9 @@ export function createPrMonitorFeature(
         if (request.operation === 'get') return await feature.get(request, signal);
         return await feature.board(request, signal);
       } catch {
-        return callerSignal?.aborted ? monitorFailure('aborted', 'Board refresh cancelled.') : unavailable();
+        return callerSignal?.aborted
+          ? monitorFailure('aborted', 'Board refresh cancelled.')
+          : unavailable();
       }
     },
     async login(request) {
@@ -131,11 +135,18 @@ export function createPrMonitorFeature(
       }
     },
     async configureProduction(request) {
-      if (!isProjectRequest(request)) return monitorFailure('invalid_request', 'Invalid project selection.');
-      const configuration = parseProductionTarget((request as unknown as Record<string, unknown>).configuration);
-      if (configuration === undefined) return monitorFailure('invalid_request', 'Invalid production target settings.');
-      try { return await feature.configureProduction(request, configuration); }
-      catch { return unavailable(); }
+      if (!isProjectRequest(request))
+        return monitorFailure('invalid_request', 'Invalid project selection.');
+      const configuration = parseProductionTarget(
+        (request as unknown as Record<string, unknown>).configuration
+      );
+      if (configuration === undefined)
+        return monitorFailure('invalid_request', 'Invalid production target settings.');
+      try {
+        return await feature.configureProduction(request, configuration);
+      } catch {
+        return unavailable();
+      }
     },
     async consent(request, enabled) {
       if (!isProjectRequest(request))

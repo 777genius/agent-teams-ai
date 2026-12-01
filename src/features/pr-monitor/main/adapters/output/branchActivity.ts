@@ -1,4 +1,4 @@
-import path from "node:path";
+import path from 'node:path';
 
 export interface BranchActivityEvent {
   readonly id: string;
@@ -16,15 +16,17 @@ const MAX_INTERVALS = 300;
 function belongsToWorktree(cwd: string, worktreeRoot: string): boolean {
   if (!path.isAbsolute(cwd)) return false;
   const relative = path.relative(worktreeRoot, path.resolve(cwd));
-  return relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+  return (
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
 }
 
 function collectIntervals(
   events: readonly BranchActivityEvent[],
   worktreePath: string,
   now: number,
-  branch?: string,
+  branch?: string
 ): ActivityInterval[] {
   const root = path.resolve(worktreePath);
   const lower = now - WINDOW_MS;
@@ -41,7 +43,7 @@ function collectIntervals(
       !belongsToWorktree(event.cwd, root) ||
       (branch !== undefined && event.branch !== branch)
     ) {
-      current = undefined;
+      if (branch !== undefined) current = undefined;
       continue;
     }
 
@@ -53,17 +55,16 @@ function collectIntervals(
     }
   }
 
-  return intervals.slice(-MAX_INTERVALS).map(({ start, end }) => [
-    new Date(start).toISOString(),
-    new Date(end).toISOString(),
-  ]);
+  return intervals
+    .slice(-MAX_INTERVALS)
+    .map(({ start, end }) => [new Date(start).toISOString(), new Date(end).toISOString()]);
 }
 
 export function collectBranchActivity(
   events: readonly BranchActivityEvent[],
   worktreePath: string,
   branch: string,
-  now: number,
+  now: number
 ): ActivityInterval[] {
   return collectIntervals(events, worktreePath, now, branch);
 }
@@ -72,7 +73,7 @@ export function collectBranchActivity(
 export function collectWorktreeActivity(
   events: readonly BranchActivityEvent[],
   worktreePath: string,
-  now: number,
+  now: number
 ): ActivityInterval[] {
   return collectIntervals(events, worktreePath, now);
 }

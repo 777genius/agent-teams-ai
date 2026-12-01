@@ -1,11 +1,14 @@
-import { DatabaseSync } from 'node:sqlite';
-import { mkdtemp, mkdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, it } from 'vitest';
 
-import type { ParsedMessage } from '@main/types/messages';
+import {
+  collectBranchActivity,
+  collectWorktreeActivity,
+} from '../../../src/features/pr-monitor/main/adapters/output/branchActivity';
 import {
   observeOpenCodeSessions,
   observeRegisteredSessions,
@@ -13,15 +16,13 @@ import {
   redactSessionPreview,
   summarizeSessionMessages,
 } from '../../../src/features/pr-monitor/main/adapters/output/sessionActivity';
-import {
-  collectBranchActivity,
-  collectWorktreeActivity,
-} from '../../../src/features/pr-monitor/main/adapters/output/branchActivity';
+
+import type { ParsedMessage } from '@main/types/messages';
 
 const model = 'anthropic.claude-sonnet-4-5-20250929-v1:0';
 
 function parsedMessage(
-  input: Partial<ParsedMessage> & Pick<ParsedMessage, 'uuid' | 'type' | 'timestamp'>,
+  input: Partial<ParsedMessage> & Pick<ParsedMessage, 'uuid' | 'type' | 'timestamp'>
 ): ParsedMessage {
   return {
     parentUuid: null,
@@ -40,12 +41,21 @@ describe('native session activity', () => {
     const nested = path.join(root, 'nested');
     const now = Date.parse('2026-11-30T12:00:00Z');
     const event = (minute: number, branch?: string, cwd = root) => ({
-      id: String(minute), at: now - minute * 60_000, ...(branch === undefined ? {} : { branch }), cwd,
+      id: String(minute),
+      at: now - minute * 60_000,
+      ...(branch === undefined ? {} : { branch }),
+      cwd,
     });
     const events = [
-      event(50, 'topic'), event(49, 'topic'), event(48, 'other'), event(47, 'topic'),
-      event(46, 'topic', path.resolve('other-worktree')), event(45, 'topic'), event(44),
-      event(30, 'topic'), event(29, 'topic', nested),
+      event(50, 'topic'),
+      event(49, 'topic'),
+      event(48, 'other'),
+      event(47, 'topic'),
+      event(46, 'topic', path.resolve('other-worktree')),
+      event(45, 'topic'),
+      event(44),
+      event(30, 'topic'),
+      event(29, 'topic', nested),
     ];
     expect(collectBranchActivity(events, root, 'topic', now)).toEqual([
       ['2026-11-30T11:10:00.000Z', '2026-11-30T11:11:00.000Z'],
@@ -64,16 +74,26 @@ describe('native session activity', () => {
     const openAiKey = 'sk-proj-' + 'b'.repeat(32);
     const jwt = 'eyJ' + 'c'.repeat(12) + '.' + 'd'.repeat(12) + '.' + 'e'.repeat(12);
     const bearer = 'Bearer ' + 'f'.repeat(40);
-    const privateKey = '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----';
-    const preview = redactSessionPreview([
-      'GITHUB_TOKEN=' + githubToken,
-      'OPENAI_API_KEY=' + openAiKey,
-      'Authorization: ' + bearer,
-      'session=' + jwt,
-      'https://user:password@example.invalid/private',
-      privateKey,
-    ].join(' | '));
-    for (const secret of [githubToken, openAiKey, bearer, jwt, 'user:password', 'private-key-material']) {
+    const privateKey =
+      '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----';
+    const preview = redactSessionPreview(
+      [
+        'GITHUB_TOKEN=' + githubToken,
+        'OPENAI_API_KEY=' + openAiKey,
+        'Authorization: ' + bearer,
+        'session=' + jwt,
+        'https://user:password@example.invalid/private',
+        privateKey,
+      ].join(' | ')
+    );
+    for (const secret of [
+      githubToken,
+      openAiKey,
+      bearer,
+      jwt,
+      'user:password',
+      'private-key-material',
+    ]) {
       expect(preview).not.toContain(secret);
     }
     expect(preview).toContain('[redacted private key]');
@@ -121,7 +141,7 @@ describe('native session activity', () => {
       root,
       path.join(root, '.claude', 'projects', 'session-one.jsonl'),
       'feature',
-      now,
+      now
     );
     expect(summary).not.toBeNull();
     expect(summary).toMatchObject({
@@ -136,11 +156,9 @@ describe('native session activity', () => {
       contextPct: 0.1,
     });
     expect(summary?.costUsd).toBeGreaterThan(0);
-    expect(summary?.activity).toEqual([
-      ['2026-11-30T11:55:00.000Z', '2026-11-30T11:59:00.000Z'],
-    ]);
+    expect(summary?.activity).toEqual([['2026-11-30T11:55:00.000Z', '2026-11-30T11:59:00.000Z']]);
     expect(summary?.branchActivity.feature).toEqual([
-      ['2026-11-30T11:55:00.000Z', '2026-11-30T11:59:00.000Z'],
+      ['2026-11-30T11:55:00.000Z', '2026-11-30T11:55:00.000Z'],
     ]);
     expect(summary?.branchActivity.release).toEqual([
       ['2026-11-30T11:59:00.000Z', '2026-11-30T11:59:00.000Z'],
@@ -159,12 +177,14 @@ describe('native session activity', () => {
       uuid: 'assistant-tool',
       type: 'assistant',
       timestamp: new Date(now - 30_000),
-      content: [{
-        type: 'tool_use',
-        id: 'tool-one',
-        name: 'Bash',
-        input: { command: 'pnpm test' },
-      }],
+      content: [
+        {
+          type: 'tool_use',
+          id: 'tool-one',
+          name: 'Bash',
+          input: { command: 'pnpm test' },
+        },
+      ],
       toolCalls: [{ id: 'tool-one', name: 'Bash', input: { command: 'pnpm test' }, isTask: false }],
       cwd: root,
       gitBranch: 'feature',
@@ -174,7 +194,7 @@ describe('native session activity', () => {
       root,
       path.join(root, 'sessions', 'session-one.jsonl'),
       'feature',
-      now,
+      now
     );
     expect(summary).toMatchObject({
       state: 'running',
@@ -198,7 +218,7 @@ describe('native session activity', () => {
       path.join(root, 'sessions', 'session-one.jsonl'),
       'feature',
       now,
-      staleMetadata,
+      staleMetadata
     );
     expect(stale?.state).toBe('unknown');
     expect(stale?.activityState).toBeNull();
@@ -220,7 +240,7 @@ describe('native session activity', () => {
       root,
       path.join(root, '.claude', 'projects', 'session-one.jsonl'),
       'feature',
-      now,
+      now
     );
     expect(summary?.tool).toBe('bb');
   });
@@ -228,25 +248,27 @@ describe('native session activity', () => {
   it('projects only classified git and quality-gate events and safe pending command labels', () => {
     const root = path.resolve('registered-worktree');
     const now = Date.parse('2026-11-30T12:00:00Z');
-    const call = (id: string, minute: number, command: string) => parsedMessage({
-      uuid: 'call-' + id,
-      type: 'assistant',
-      timestamp: new Date(now - minute * 60_000),
-      content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
-      toolCalls: [{ id, name: 'Bash', input: { command }, isTask: false }],
-      cwd: root,
-      gitBranch: 'feature',
-    });
-    const result = (id: string, minute: number, isError = false) => parsedMessage({
-      uuid: 'result-' + id,
-      type: 'user',
-      timestamp: new Date(now - minute * 60_000),
-      content: [{ type: 'tool_result', tool_use_id: id, content: 'private command output' }],
-      toolResults: [{ toolUseId: id, content: 'private command output', isError }],
-      isMeta: true,
-      cwd: root,
-      gitBranch: 'feature',
-    });
+    const call = (id: string, minute: number, command: string) =>
+      parsedMessage({
+        uuid: 'call-' + id,
+        type: 'assistant',
+        timestamp: new Date(now - minute * 60_000),
+        content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
+        toolCalls: [{ id, name: 'Bash', input: { command }, isTask: false }],
+        cwd: root,
+        gitBranch: 'feature',
+      });
+    const result = (id: string, minute: number, isError = false) =>
+      parsedMessage({
+        uuid: 'result-' + id,
+        type: 'user',
+        timestamp: new Date(now - minute * 60_000),
+        content: [{ type: 'tool_result', tool_use_id: id, content: 'private command output' }],
+        toolResults: [{ toolUseId: id, content: 'private command output', isError }],
+        isMeta: true,
+        cwd: root,
+        gitBranch: 'feature',
+      });
     const messages = [
       call('commit-one', 8, 'git commit -m "ship feature"'),
       result('commit-one', 7),
@@ -268,7 +290,7 @@ describe('native session activity', () => {
         model: undefined,
         firstMessage: undefined,
         contextConsumption: undefined,
-      },
+      }
     );
     expect(summary?.state).toBe('running');
     expect(summary?.activityState).toBe('tool');
@@ -287,25 +309,29 @@ describe('native session activity', () => {
   it('folds subagent branch activity and paired branch-creation commands into the parent without exposing subagent text', () => {
     const root = path.resolve('registered-worktree');
     const now = Date.parse('2026-11-30T12:00:00Z');
-    const call = (id: string, minute: number, command: string) => parsedMessage({
-      uuid: 'call-' + id,
-      type: 'assistant',
-      timestamp: new Date(now - minute * 60_000),
-      content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
-      toolCalls: [{ id, name: 'Bash', input: { command }, isTask: false }],
-      cwd: root,
-      gitBranch: 'feature',
-    });
-    const result = (id: string, minute: number, isError = false) => parsedMessage({
-      uuid: 'result-' + id,
-      type: 'user',
-      timestamp: new Date(now - minute * 60_000),
-      content: [{ type: 'tool_result', tool_use_id: id, content: 'private branch command output' }],
-      toolResults: [{ toolUseId: id, content: 'private branch command output', isError }],
-      isMeta: true,
-      cwd: root,
-      gitBranch: 'feature',
-    });
+    const call = (id: string, minute: number, command: string) =>
+      parsedMessage({
+        uuid: 'call-' + id,
+        type: 'assistant',
+        timestamp: new Date(now - minute * 60_000),
+        content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
+        toolCalls: [{ id, name: 'Bash', input: { command }, isTask: false }],
+        cwd: root,
+        gitBranch: 'feature',
+      });
+    const result = (id: string, minute: number, isError = false) =>
+      parsedMessage({
+        uuid: 'result-' + id,
+        type: 'user',
+        timestamp: new Date(now - minute * 60_000),
+        content: [
+          { type: 'tool_result', tool_use_id: id, content: 'private branch command output' },
+        ],
+        toolResults: [{ toolUseId: id, content: 'private branch command output', isError }],
+        isMeta: true,
+        cwd: root,
+        gitBranch: 'feature',
+      });
     const subagent = parsedMessage({
       uuid: 'subagent-message',
       type: 'assistant',
@@ -316,27 +342,34 @@ describe('native session activity', () => {
       isSidechain: true,
       agentId: 'agent-child',
     });
-    const summary = summarizeSessionMessages([
-      call('checkout', 9, 'git checkout -b checkout-feature'),
-      result('checkout', 8),
-      call('switch', 7, 'git switch -c switch-feature'),
-      result('switch', 6),
-      call('worktree', 5, 'git worktree add -b worktree-feature /tmp/worktree-feature'),
-      result('worktree', 4),
-      call('gh-pr', 3, 'gh pr create --head=owner:pull-request-feature'),
-      result('gh-pr', 2),
-      call('push-head', 1, 'git push origin HEAD:refs/heads/pushed-feature'),
-      result('push-head', 1),
-      call('failed', 1, 'git switch -c failed-feature'),
-      result('failed', 0, true),
-      subagent,
-    ], root, path.join(root, '.claude', 'projects', 'session-one.jsonl'), 'feature', now, {
-      id: 'session-one',
-      isOngoing: true,
-      model: undefined,
-      firstMessage: 'Implement the project',
-      contextConsumption: undefined,
-    });
+    const summary = summarizeSessionMessages(
+      [
+        call('checkout', 9, 'git checkout -b checkout-feature'),
+        result('checkout', 8),
+        call('switch', 7, 'git switch -c switch-feature'),
+        result('switch', 6),
+        call('worktree', 5, 'git worktree add -b worktree-feature /tmp/worktree-feature'),
+        result('worktree', 4),
+        call('gh-pr', 3, 'gh pr create --head=owner:pull-request-feature'),
+        result('gh-pr', 2),
+        call('push-head', 1, 'git push origin HEAD:refs/heads/pushed-feature'),
+        result('push-head', 1),
+        call('failed', 1, 'git switch -c failed-feature'),
+        result('failed', 0, true),
+        subagent,
+      ],
+      root,
+      path.join(root, '.claude', 'projects', 'session-one.jsonl'),
+      'feature',
+      now,
+      {
+        id: 'session-one',
+        isOngoing: true,
+        model: undefined,
+        firstMessage: 'Implement the project',
+        contextConsumption: undefined,
+      }
+    );
     expect(summary).not.toBeNull();
     expect(summary?.branchActivity['checkout-feature']).toHaveLength(1);
     expect(summary?.branchActivity['switch-feature']).toHaveLength(1);
@@ -353,16 +386,22 @@ describe('native session activity', () => {
   it('keeps twelve bounded redacted recent messages for the original detail panel', () => {
     const root = path.resolve('registered-worktree');
     const now = Date.parse('2026-11-30T12:00:00Z');
-    const messages = Array.from({ length: 15 }, (_, index) => parsedMessage({
-      uuid: 'message-' + index,
-      type: index % 2 === 0 ? 'user' : 'assistant',
-      timestamp: new Date(now - (15 - index) * 1_000),
-      content: 'message-' + index + ' ' + 'x'.repeat(800) + ' API_KEY=secret-value',
-      cwd: root,
-      gitBranch: 'feature',
-    }));
+    const messages = Array.from({ length: 15 }, (_, index) =>
+      parsedMessage({
+        uuid: 'message-' + index,
+        type: index % 2 === 0 ? 'user' : 'assistant',
+        timestamp: new Date(now - (15 - index) * 1_000),
+        content: 'message-' + index + ' ' + 'x'.repeat(800) + ' API_KEY=secret-value',
+        cwd: root,
+        gitBranch: 'feature',
+      })
+    );
     const summary = summarizeSessionMessages(
-      messages, root, path.join(root, '.claude', 'projects', 'session-one.jsonl'), 'feature', now,
+      messages,
+      root,
+      path.join(root, '.claude', 'projects', 'session-one.jsonl'),
+      'feature',
+      now
     );
     expect(summary?.recent).toHaveLength(12);
     expect(summary?.recent[0]?.text).toContain('message-3');
@@ -383,22 +422,41 @@ describe('native session activity', () => {
       database = new DatabaseSync(databasePath);
       database.exec(
         'CREATE TABLE session_v2 (' +
-        'id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, time_created INTEGER, ' +
-        'time_updated INTEGER, time_busy INTEGER, cost REAL, tokens_input INTEGER, tokens_output INTEGER, ' +
-        'parent_id TEXT, time_archived INTEGER);' +
-        'CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER)',
+          'id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, time_created INTEGER, ' +
+          'time_updated INTEGER, time_busy INTEGER, cost REAL, tokens_input INTEGER, tokens_output INTEGER, ' +
+          'parent_id TEXT, time_archived INTEGER);' +
+          'CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER)'
       );
       const insert = database.prepare(
-        'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
       insert.run(
-        'ses_project_one', 'OpenCode board session', worktree, JSON.stringify({ id: 'openai/gpt-4o' }),
-        now - 5 * 60_000, now - 60_000, 0, 0.42, 1_000, 500, null, null,
+        'ses_project_one',
+        'OpenCode board session',
+        worktree,
+        JSON.stringify({ id: 'openai/gpt-4o' }),
+        now - 5 * 60_000,
+        now - 60_000,
+        0,
+        0.42,
+        1_000,
+        500,
+        null,
+        null
       );
       insert.run(
-        'ses_other_project', 'Do not include', path.join(root, 'other'),
-        JSON.stringify({ id: 'openai/gpt-4o' }), now - 5 * 60_000, now - 60_000, 0,
-        0.1, 100, 100, null, null,
+        'ses_other_project',
+        'Do not include',
+        path.join(root, 'other'),
+        JSON.stringify({ id: 'openai/gpt-4o' }),
+        now - 5 * 60_000,
+        now - 60_000,
+        0,
+        0.1,
+        100,
+        100,
+        null,
+        null
       );
       const insertMessage = database.prepare('INSERT INTO message VALUES (?, ?, ?)');
       insertMessage.run('message-one', 'ses_project_one', now - 30 * 60_000);
@@ -483,18 +541,28 @@ describe('native session activity', () => {
       database = new DatabaseSync(databasePath);
       database.exec(
         'CREATE TABLE session_v2 (' +
-        'id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, time_created INTEGER, ' +
-        'time_updated INTEGER, time_busy INTEGER, cost REAL, tokens_input INTEGER, tokens_output INTEGER, ' +
-        'parent_id TEXT, time_archived INTEGER);' +
-        'CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER)',
+          'id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, time_created INTEGER, ' +
+          'time_updated INTEGER, time_busy INTEGER, cost REAL, tokens_input INTEGER, tokens_output INTEGER, ' +
+          'parent_id TEXT, time_archived INTEGER);' +
+          'CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER)'
       );
       const insert = database.prepare(
-        'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
       for (let index = 0; index < 5; index++) {
         insert.run(
-          `ses_project_${index}`, `OpenCode session ${index}`, worktree, JSON.stringify({ id: 'openai/gpt-4o' }),
-          now - 5 * 60_000, now - 60_000, 0, 0.1, 100, 50, null, null,
+          `ses_project_${index}`,
+          `OpenCode session ${index}`,
+          worktree,
+          JSON.stringify({ id: 'openai/gpt-4o' }),
+          now - 5 * 60_000,
+          now - 60_000,
+          0,
+          0.1,
+          100,
+          50,
+          null,
+          null
         );
       }
       database.close();
@@ -524,17 +592,19 @@ describe('native session activity', () => {
       database = new DatabaseSync(databasePath);
       database.exec(
         'CREATE TABLE workspaces (id TEXT PRIMARY KEY, directory_name TEXT, branch TEXT);' +
-        'CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, claude_session_id TEXT, status TEXT, ' +
-        'model TEXT, estimated_cost_usd REAL, total_tokens INTEGER, context_used_percent REAL, workspace_id TEXT);' +
-        'CREATE TABLE workspace_pull_requests (workspace_id TEXT, number INTEGER, unlinked_at TEXT);',
+          'CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, claude_session_id TEXT, status TEXT, ' +
+          'model TEXT, estimated_cost_usd REAL, total_tokens INTEGER, context_used_percent REAL, workspace_id TEXT);' +
+          'CREATE TABLE workspace_pull_requests (workspace_id TEXT, number INTEGER, unlinked_at TEXT);'
       );
-      database.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').run(
-        'workspace-one', path.basename(worktree), 'feature',
+      database
+        .prepare('INSERT INTO workspaces VALUES (?, ?, ?)')
+        .run('workspace-one', path.basename(worktree), 'feature');
+      database
+        .prepare('INSERT INTO workspaces VALUES (?, ?, ?)')
+        .run('workspace-other', path.basename(worktree) + '-other', 'feature');
+      const insertSession = database.prepare(
+        'INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       );
-      database.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').run(
-        'workspace-other', path.basename(worktree) + '-other', 'feature',
-      );
-      const insertSession = database.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
       insertSession.run(
         'conductor-one',
         'Conductor title API_KEY=secret-value',
@@ -544,7 +614,7 @@ describe('native session activity', () => {
         0.25,
         12_345,
         48,
-        'workspace-one',
+        'workspace-one'
       );
       insertSession.run(
         'conductor-other',
@@ -555,7 +625,7 @@ describe('native session activity', () => {
         9,
         999,
         90,
-        'workspace-other',
+        'workspace-other'
       );
       const insertLink = database.prepare('INSERT INTO workspace_pull_requests VALUES (?, ?, ?)');
       insertLink.run('workspace-one', 7, null);
@@ -566,20 +636,23 @@ describe('native session activity', () => {
       database = undefined;
 
       const registered = new Map([
-        ['session-one', {
-          id: 'session-one',
-          isOngoing: true,
-          model: undefined,
-          firstMessage: undefined,
-          contextConsumption: undefined,
-        }],
+        [
+          'session-one',
+          {
+            id: 'session-one',
+            isOngoing: true,
+            model: undefined,
+            firstMessage: undefined,
+            contextConsumption: undefined,
+          },
+        ],
       ]);
       const current = await readConductorSessionMetadata(
         ['session-one', 'unregistered'],
         worktree,
         'feature',
         registered,
-        { databasePath, platform: 'darwin' },
+        { databasePath, platform: 'darwin' }
       );
       expect(current.get('session-one')).toMatchObject({
         tool: 'conductor',
@@ -596,20 +669,23 @@ describe('native session activity', () => {
       expect(current.has('unregistered')).toBe(false);
 
       const staleRegistered = new Map([
-        ['session-one', {
-          id: 'session-one',
-          isOngoing: false,
-          model: undefined,
-          firstMessage: undefined,
-          contextConsumption: undefined,
-        }],
+        [
+          'session-one',
+          {
+            id: 'session-one',
+            isOngoing: false,
+            model: undefined,
+            firstMessage: undefined,
+            contextConsumption: undefined,
+          },
+        ],
       ]);
       const stale = await readConductorSessionMetadata(
         ['session-one'],
         worktree,
         'feature',
         staleRegistered,
-        { databasePath, platform: 'darwin' },
+        { databasePath, platform: 'darwin' }
       );
       expect(stale.get('session-one')?.state).toBe('unknown');
 
@@ -618,7 +694,7 @@ describe('native session activity', () => {
         worktree,
         'main',
         registered,
-        { databasePath, platform: 'darwin' },
+        { databasePath, platform: 'darwin' }
       );
       expect(wrongBranch.size).toBe(0);
     } finally {
@@ -637,7 +713,10 @@ describe('native session activity', () => {
     try {
       await mkdir(storage, { recursive: true });
       await mkdir(worktree, { recursive: true });
-      await writeFile(external, '{"type":"user","uuid":"u","timestamp":"2026-11-30T12:00:00Z","message":{"role":"user","content":"outside"}}\n');
+      await writeFile(
+        external,
+        '{"type":"user","uuid":"u","timestamp":"2026-11-30T12:00:00Z","message":{"role":"user","content":"outside"}}\n'
+      );
 
       const nonAbsolute = await observeRegisteredSessions({
         worktree: { id: 'project-one', path: worktree, sessions: [sessionId] },
