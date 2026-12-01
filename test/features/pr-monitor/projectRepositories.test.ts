@@ -281,7 +281,7 @@ describe('repository admission scope', () => {
         listSessionsPaginated,
       },
     };
-    localSources.observeSessions.mockReset().mockResolvedValue([]);
+    localSources.observeSessions.mockReset().mockResolvedValue({ sessions: [], coverage: 'partial' });
     const repositories = projectRepositories(() => context);
     const localWorktrees = [{
       worktreeId: 'TEST-project',
