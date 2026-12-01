@@ -128,7 +128,8 @@ describe('repository admission scope', () => {
       'main',
       [{ branch: 'feature', sha: 'c'.repeat(40) }],
     );
-    expect(result.map((item) => item.worktreeId)).toEqual(['TEST-project', 'TEST-worktree-2']);
+    expect(result.worktrees.map((item) => item.worktreeId)).toEqual(['TEST-project', 'TEST-worktree-2']);
+    expect(result.coverage).toBe('complete');
     expect(localSources.observeWorktree).toHaveBeenCalledTimes(2);
   });
 
