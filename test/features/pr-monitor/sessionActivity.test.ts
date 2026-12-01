@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -6,7 +7,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { ParsedMessage } from '@main/types/messages';
 import {
+  observeOpenCodeSessions,
   observeRegisteredSessions,
+  readConductorSessionMetadata,
   redactSessionPreview,
   summarizeSessionMessages,
 } from '../../../src/features/pr-monitor/main/adapters/output/sessionActivity';
@@ -202,6 +205,157 @@ describe('native session activity', () => {
     );
     expect(stale?.state).toBe('unknown');
     expect(stale?.activityState).toBeNull();
+  });
+
+  it('reads OpenCode sessions from a read-only database scoped to the exact worktree', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-opencode-'));
+    const worktree = path.join(root, 'worktree');
+    const dataHome = path.join(root, 'data');
+    const databasePath = path.join(dataHome, 'opencode', 'opencode.db');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    let database: DatabaseSync | undefined;
+    try {
+      await mkdir(worktree, { recursive: true });
+      await mkdir(path.dirname(databasePath), { recursive: true });
+      database = new DatabaseSync(databasePath);
+      database.exec(
+        'CREATE TABLE session_v2 (' +
+        'id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, time_created INTEGER, ' +
+        'time_updated INTEGER, time_busy INTEGER, cost REAL, tokens_input INTEGER, tokens_output INTEGER, ' +
+        'parent_id TEXT, time_archived INTEGER)',
+      );
+      const insert = database.prepare(
+        'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      insert.run(
+        'ses_project_one', 'OpenCode board session', worktree, JSON.stringify({ id: 'openai/gpt-4o' }),
+        now - 5 * 60_000, now - 60_000, 0, 0.42, 1_000, 500, null, null,
+      );
+      insert.run(
+        'ses_other_project', 'Do not include', path.join(root, 'other'),
+        JSON.stringify({ id: 'openai/gpt-4o' }), now - 5 * 60_000, now - 60_000, 0,
+        0.1, 100, 100, null, null,
+      );
+      database.close();
+      database = undefined;
+
+      const result = await observeOpenCodeSessions({
+        worktree: { id: 'project-one', path: worktree },
+        branch: 'feature',
+        dataHome,
+        now: () => now,
+        signal: new AbortController().signal,
+      });
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        worktreeId: 'project-one',
+        tool: 'opencode',
+        title: 'OpenCode board session',
+        folder: 'worktree',
+        branch: 'feature',
+        state: 'idle',
+        model: 'openai/gpt-4o',
+        costUsd: 0.42,
+        tokens: 1_500,
+        contextPct: null,
+      });
+      expect(JSON.stringify(result)).not.toContain(dataHome);
+      expect(JSON.stringify(result)).not.toContain(worktree);
+    } finally {
+      database?.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('enriches only matching Conductor workspace sessions and never trusts stale working status', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-conductor-'));
+    const worktree = path.join(root, 'project');
+    const databasePath = path.join(root, 'conductor.db');
+    let database: DatabaseSync | undefined;
+    try {
+      await mkdir(worktree, { recursive: true });
+      database = new DatabaseSync(databasePath);
+      database.exec(
+        'CREATE TABLE workspaces (id TEXT PRIMARY KEY, directory_name TEXT, branch TEXT);' +
+        'CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, claude_session_id TEXT, status TEXT, ' +
+        'model TEXT, estimated_cost_usd REAL, total_tokens INTEGER, context_used_percent REAL, workspace_id TEXT);',
+      );
+      database.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').run(
+        'workspace-one', path.basename(worktree), 'feature',
+      );
+      database.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        'conductor-one',
+        'Conductor title API_KEY=secret-value',
+        'session-one',
+        'working',
+        'claude-sonnet',
+        0.25,
+        12_345,
+        48,
+        'workspace-one',
+      );
+      database.close();
+      database = undefined;
+
+      const registered = new Map([
+        ['session-one', {
+          id: 'session-one',
+          isOngoing: true,
+          model: undefined,
+          firstMessage: undefined,
+          contextConsumption: undefined,
+        }],
+      ]);
+      const current = await readConductorSessionMetadata(
+        ['session-one', 'unregistered'],
+        worktree,
+        'feature',
+        registered,
+        { databasePath, platform: 'darwin' },
+      );
+      expect(current.get('session-one')).toMatchObject({
+        tool: 'conductor',
+        title: 'Conductor title API_KEY=[redacted]',
+        folder: 'project',
+        branch: 'feature',
+        state: 'running',
+        model: 'claude-sonnet',
+        costUsd: 0.25,
+        tokens: 12_345,
+        contextPct: 48,
+      });
+      expect(current.has('unregistered')).toBe(false);
+
+      const staleRegistered = new Map([
+        ['session-one', {
+          id: 'session-one',
+          isOngoing: false,
+          model: undefined,
+          firstMessage: undefined,
+          contextConsumption: undefined,
+        }],
+      ]);
+      const stale = await readConductorSessionMetadata(
+        ['session-one'],
+        worktree,
+        'feature',
+        staleRegistered,
+        { databasePath, platform: 'darwin' },
+      );
+      expect(stale.get('session-one')?.state).toBe('unknown');
+
+      const wrongBranch = await readConductorSessionMetadata(
+        ['session-one'],
+        worktree,
+        'main',
+        registered,
+        { databasePath, platform: 'darwin' },
+      );
+      expect(wrongBranch.size).toBe(0);
+    } finally {
+      database?.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('reads only registered bounded session files and emits no transcript paths', async () => {
