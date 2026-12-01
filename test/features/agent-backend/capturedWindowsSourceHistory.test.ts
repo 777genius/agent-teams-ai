@@ -194,6 +194,15 @@ it('an original template admits an eligible new Team/worktree, never relabels an
     { ...f.admit('A'), runtimeSourceOrigin: origin })).toBeDefined();
   expect(main.select(f.spec('B'), f.next.sha256, f.broker, { ...f.admit('B'), runtimeSourceOrigin:
     { ...origin, origin: { ...origin.origin, teamId: 'TEST-team-B', scope: { ...origin.origin.scope, teamId: 'TEST-team-B' } } } })).toBeUndefined();
+  for (const providerTemplates of [[], [{ ...f.template, accountBinding: 'TEST-foreign-template-account' }]]) {
+    const changed = new CapturedWindowsRuntimeSources({ ...f.context,
+      runtime: { ...f.context.runtime, providerTemplates } }, [f.input.grant], [selected], () => {});
+    expect(changed.select({ ...f.spec('A'), cwd }, f.next.sha256, f.broker,
+      { ...f.admit('A'), runtimeSourceOrigin: origin })).toBeUndefined();
+  }
+  expect(() => new CapturedWindowsRuntimeSources({ ...f.context,
+    runtime: { ...f.context.runtime, providerTemplates: [f.template, structuredClone(f.template)] } },
+    [f.input.grant], [selected], () => {})).toThrow();
 });
 
 it('cold Main validates the original history and rechecks its successful receipt before resume', () => {

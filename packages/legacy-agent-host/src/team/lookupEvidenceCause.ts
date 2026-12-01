@@ -14,13 +14,19 @@ export interface MessageInputCause {
   readonly inputId: string;
   readonly binding: Readonly<RuntimeMemberBinding>;
 }
-export type ToolInputCause = TaskStartCause | MessageInputCause;
+/** Canonical task-notification evidence, without granting a new TaskStart/DO capability. */
+export type GoalTaskInputCause = Omit<MessageInputCause, 'messageCommandId'> & {
+  readonly goalTaskCommandId: string;
+  readonly goalTaskId: string;
+};
+export type ToolInputCause = TaskStartCause | MessageInputCause | GoalTaskInputCause;
 
 /** Runs under the existing Team fence; current outbox authority is checked before provenance. */
 export function lookupEvidenceCause(options: {
   store: TeamStore;
   recovery: TaskRecovery;
   raw: ImmutableDelivery;
+  purpose?: 'evidence';
   authorize(): void;
   deliveryAuthorized(intent: DeliveryIntent): boolean;
 }): ToolInputCause | null {
@@ -31,7 +37,7 @@ export function lookupEvidenceCause(options: {
   if (!intent) return null;
   if (
     intent.phase === 'not_admitted' ||
-    recovery.retracting(raw) ||
+    recovery.retracting(raw, options.purpose ?? 'delivery') ||
     digest(deliveryIdentity(raw)) !== digest(deliveryIdentity(intent)) ||
     !options.deliveryAuthorized(intent)
   )
@@ -39,7 +45,7 @@ export function lookupEvidenceCause(options: {
   const receipt = readProductCommand(store, intent.commandId);
   if (!receipt) throw new TeamOwnerError('hold');
   if (receipt.command.operation !== 'message.send')
-    return recovery.lookupTaskStartCause(intent, receipt);
+    return recovery.lookupTaskStartCause(intent, receipt) ?? recovery.lookupGoalTaskCause(intent, receipt);
   // deliveryAuthorized has proved canonical message bytes, actor grant revision and captured recipient.
   if (
     receipt.phase !== 'completed' ||
@@ -48,11 +54,15 @@ export function lookupEvidenceCause(options: {
     receipt.principalId !== intent.principalId
   )
     throw new TeamOwnerError('hold');
-  return Object.freeze({
-    messageCommandId: receipt.commandId,
+  const input = {
     messageId: intent.messageId,
     deliveryId: intent.deliveryId,
     inputId: intent.inputId,
     binding: Object.freeze(memberBinding(intent.binding)),
-  });
+  };
+  const taskId = options.purpose === 'evidence' && receipt.goal?.kind === 'continuation' &&
+    receipt.goal.continuation?.obligationKey.startsWith('task:')
+    ? recovery.goalTaskScope(intent, receipt) : undefined;
+  return Object.freeze(taskId ? { goalTaskCommandId: receipt.commandId, goalTaskId: taskId, ...input }
+    : { messageCommandId: receipt.commandId, ...input });
 }

@@ -144,14 +144,14 @@ test('sealed closing capture retains already-issued nominal evidence without ren
   };
   const result = captureOpenCodeV2EmbeddedCheckpoint(originalCapture);
   assert.deepEqual(result, { ok: true, value: expected });
-  for (const change of [
-    { credential: undefined },
-    { scopeDigest: 'f'.repeat(64) },
-    { nativeSessionId: 'ses_TESTforeign' },
+  const { credential: _credential, ...withoutCredential } = originalCapture;
+  for (const options of [
+    withoutCredential,
+    Object.assign({ ...originalCapture }, { credential: undefined }),
+    { ...originalCapture, scopeDigest: 'f'.repeat(64) },
+    { ...originalCapture, nativeSessionId: 'ses_TESTforeign' },
   ]) {
-    const input = { ...originalCapture };
-    Object.assign(input, change);
-    assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint(input), { ok: false, code: 'unavailable' });
+    assert.deepEqual(captureOpenCodeV2EmbeddedCheckpoint(options), { ok: false, code: 'unavailable' });
   }
   const failure = { ok: false, code: 'unsupported' } as const;
   assert.equal(captureOpenCodeV2EmbeddedCheckpoint({ result: failure }), failure);

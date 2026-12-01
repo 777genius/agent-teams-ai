@@ -36,7 +36,7 @@ function fixture(t: TestContext, withTemplates = true) {
   const profile: TeamHostProfile = {
     schemaVersion: 1, owner: { ownerId: 'TEST-owner', profileId: 'TEST-profile',
       revision: 'TEST-revision', storageRoot: root, protocolVersion: 1, buildId: 'TEST-build',
-      nodeSha256: 'b'.repeat(64), hostEntrySha256: 'c'.repeat(64) },
+      nodeSha256: 'c'.repeat(64), hostEntrySha256: 'd'.repeat(64) },
     principalId: 'TEST-user', teams: [],
     runtime: { members: [], providerTemplates: withTemplates ? [template] : [] },
   };

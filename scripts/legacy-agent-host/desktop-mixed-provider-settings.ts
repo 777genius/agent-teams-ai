@@ -276,7 +276,8 @@ export async function createMixedProviderSettingsProof(options: {
       'original project context retained');
   };
   const defaultId = (ui: Controls, type: 'base' | 'project', model: string) => ui.waitRead(
-    `document.querySelector('[role="dialog"] [data-testid="opencode-default-${type}-model-id"]')?.textContent.trim()===${desktopJsLiteral(model)}`,
+    `(document.querySelector('[role="dialog"] [data-testid="opencode-default-${type}-model-id"]') ??
+      document.querySelector('[role="dialog"] [data-testid="opencode-default-inheritance"] > .divide-y > :nth-child(${type === 'base' ? 1 : 2}) .min-w-0 > .break-all'))?.textContent.trim()===${desktopJsLiteral(model)}`,
     'original ' + type + ' default model');
   const choose = async (cdp: UiCdpPort, ui: Controls, scope: 'global' | 'project') => {
     const label = scope === 'global' ? 'Change: Default model' : 'Use another model: This project: workspace';
