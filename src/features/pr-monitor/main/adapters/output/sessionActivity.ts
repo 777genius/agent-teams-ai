@@ -26,11 +26,11 @@ const MAX_BRANCHES = 20;
 type SessionSummary = Omit<RepositoryBoardSessionActivity, 'id' | 'worktreeId' | 'observedAt'>;
 
 const SECRET_PATTERNS: readonly [RegExp, string][] = [
-  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----/gi, '[redacted private key]'],
-  [/\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})\\b/g, '[redacted]'],
-  [/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/-]+=*/gi, '$1 [redacted]'],
-  [/\\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY|CLIENT_SECRET|AUTHORIZATION)\\b\\s*[:=]\\s*)(?:"[^"]*"|'[^']*'|[^\\s,;]+)/gi, '$1[redacted]'],
-  [/(https?:\\/\\/)[^/\\s:@]+:[^@\\s/]+@/gi, '$1[redacted]@'],
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gi, '[redacted private key]'],
+  [/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})\b/g, '[redacted]'],
+  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/gi, '$1 [redacted]'],
+  [/\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY|CLIENT_SECRET|AUTHORIZATION)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]'],
+  [/(https?:\/\/)[^/\s:@]+:[^@\s/]+@/gi, '$1[redacted]@'],
 ];
 
 export function redactSessionPreview(value: string): string {
@@ -39,8 +39,8 @@ export function redactSessionPreview(value: string): string {
     redacted = redacted.replace(pattern, replacement);
   }
   return redacted
-    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_PREVIEW_CHARS);
 }
@@ -56,14 +56,14 @@ function messageText(message: ParsedMessage): string {
     : message.content
       .filter((block) => block.type === 'text')
       .map((block) => block.text)
-      .join('\\n');
+      .join('\n');
   return redactSessionPreview(sanitizeDisplayContent(raw));
 }
 
 function safeBranch(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const branch = value.trim();
-  return branch.length > 0 && branch.length <= 200 && !/[\\u0000-\\u001f\\u007f]/.test(branch)
+  return branch.length > 0 && branch.length <= 200 && !/[\u0000-\u001f\u007f]/.test(branch)
     ? branch
     : null;
 }
