@@ -7,7 +7,12 @@ import { observeRegisteredWorktree } from './worktreeObservation';
 import { observeRegisteredSessions } from './sessionActivity';
 
 import type { ProjectRepositorySource } from '../../../core/application/projectMonitor';
-import type { RepositoryGroup } from '@main/types';
+import type {
+  PaginatedSessionsResult,
+  RepositoryGroup,
+  Session,
+  SessionsPaginationOptions,
+} from '@main/types';
 
 export interface ProjectContext {
   readonly id: string;
@@ -16,6 +21,12 @@ export interface ProjectContext {
   readonly projectScanner: {
     scanWithWorktreeGrouping(): Promise<RepositoryGroup[]>;
     resolveSessionPath?(projectId: string, sessionId: string): Promise<string | null>;
+    listSessionsPaginated?(
+      projectId: string,
+      cursor: string | null,
+      limit?: number,
+      options?: SessionsPaginationOptions,
+    ): Promise<PaginatedSessionsResult>;
   };
 }
 
@@ -45,7 +56,26 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
       if (!current()) return [];
       const matches = groups.flatMap((group) => group.worktrees).filter((item) => item.id === request.projectId);
       if (matches.length !== 1) return [];
-      const result = await observeRegisteredSessions({ worktree: matches[0]!, branch: local.branch, resolveSessionPath: resolve, signal });
+      // Use the scanner's bounded, newest-first page and its freshness-aware isOngoing
+      // metadata instead of treating an old unfinished transcript as a live process.
+      const page = await context.projectScanner.listSessionsPaginated?.(
+        request.projectId,
+        null,
+        4,
+        { metadataLevel: 'deep', includeTotalCount: false, prefilterAll: false },
+      );
+      if (!current()) return [];
+      const sessionMetadata: Pick<Session, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>[] | undefined =
+        page?.sessions.map(({ id, isOngoing, model, firstMessage, contextConsumption }) => ({
+          id, isOngoing, model, firstMessage, contextConsumption,
+        }));
+      const result = await observeRegisteredSessions({
+        worktree: matches[0]!,
+        branch: local.branch,
+        resolveSessionPath: resolve,
+        ...(sessionMetadata !== undefined ? { sessionMetadata } : {}),
+        signal,
+      });
       return current() ? result : [];
     },
     async resolve(request) {
