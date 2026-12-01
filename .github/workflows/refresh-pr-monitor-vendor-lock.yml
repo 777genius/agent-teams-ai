@@ -29,7 +29,6 @@ jobs:
         with:
           node-version-file: .node-version
       - run: npm install --global pnpm@11.25.0 --ignore-scripts
-      - run: pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
       - name: Rebase lock update and push
         env:
           GH_TOKEN: ${{ github.token }}
