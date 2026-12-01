@@ -26,6 +26,7 @@ import {
   registerBackendConnectionsIpc,
 } from '../../../src/features/agent-backend/main';
 import { captureHostScheduleTarget, restoreHostScheduleTarget } from '../../../src/features/agent-backend/main/application/captureHostScheduleTarget';
+import { CapturedTeamRegistry } from '../../../src/features/agent-backend/main/infrastructure/CapturedTeamRegistry';
 import { readinessOriginDigest } from '../../../src/features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
 import { JsonLocalProviderPrivateNetworkApprovalStore } from '../../../src/features/runtime-provider-management/main';
 import { setAppDataBasePath } from '../../../src/main/utils/pathDecoder';
@@ -920,6 +921,69 @@ it('connection discovery ignores renderer context claims and denies navigation/c
   vi.mocked(console.warn).mockClear();
 });
 
+
+it.each([false, true])('same-context discovery isolates an expired original guard (retired=%s)', async (retired) => {
+  const setup = await fixture();
+  const contextId = 'TEST-reload-context';
+  const originalA = setup.descriptor.handles[0]!;
+  const a = setup.descriptor.owners[0]!;
+  const descriptor: DesktopBackendDescriptor = {
+    ...setup.descriptor,
+    creation: { owner: originalA.owner, contextIds: [contextId] },
+    handles: setup.descriptor.handles.map((row) => ({ ...row, contextId })),
+  };
+  const desktop = feature({
+    descriptor: await selected(descriptor),
+    bindingDirectory: setup.bindingDirectory,
+  });
+  await desktop.initialize();
+  let entered!: () => void;
+  let release!: () => void;
+  const firstRead = new Promise<void>((resolve) => { entered = resolve; });
+  const barrier = new Promise<void>((resolve) => { release = resolve; });
+  const list = CapturedTeamRegistry.prototype.list;
+  let calls = 0;
+  const spy = vi.spyOn(CapturedTeamRegistry.prototype, 'list').mockImplementation(async function (
+    this: CapturedTeamRegistry,
+    ...args: Parameters<CapturedTeamRegistry['list']>
+  ) {
+    const first = ++calls === 1;
+    const result = await list.call(this, ...args);
+    if (first) {
+      entered();
+      await barrier;
+    }
+    return result;
+  });
+  let originalCurrent = true;
+  const original = desktop.discoverBindings(contextId, { isCurrent: () => originalCurrent });
+  const originalOutcome = original.then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error })
+  );
+  try {
+    await Promise.race([firstRead, original]);
+    const current = desktop.discoverBindings(contextId, { isCurrent: () => true });
+    // Initialization has settled; this turn enters the shared registry read.
+    await Promise.resolve();
+    if (retired) originalCurrent = false;
+    release();
+    const fresh = await current;
+    expect(fresh.state).toBe('ready');
+    expect(fresh.bindings.map((row) => row.handle.handleId)).toEqual(['opaque-A', 'opaque-B']);
+    if (retired) expect(await originalOutcome).toMatchObject({ error: { code: 'forbidden' } });
+    else expect(await originalOutcome).toEqual({ value: fresh });
+    expect(calls).toBe(retired ? 2 : 1);
+    expect(await readFile(join(a.storageRoot, 'registry-reads'), 'utf8')).toBe(
+      'read\n'.repeat(retired ? 2 : 1)
+    );
+    await expect(access(join(a.storageRoot, 'effects'))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    release();
+    await originalOutcome;
+    spy.mockRestore();
+  }
+});
 
 it('keeps healthy owner discovery available after original transport loss', async () => {
   const setup = await fixture();
