@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
+import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { managementDigest } from '../dist/management/identity.js';
 import { ManagementCommandError, storedManagementCommandSchema } from '../dist/management/commandRecords.js';
+import * as originalReads from '../dist/management/readLegacyManagementTarget.js';
 import type { ManagementCommandStore, StoredManagementCommand } from '../dist/management/commandRecords.js';
 import type { SecretFingerprintKdf } from '../dist/management/secretFingerprint.js';
+import type { ProviderManagementProfile } from '../dist/management/profile.js';
+import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 
 const owner = { ownerId: 'TEST-owner', profileId: 'TEST-profile' };
 const current = () => {};
@@ -172,6 +177,192 @@ function physicalFixture(t: TestContext) {
   const bytes = () => [f.file, path(first), path(second)].map(file => readFileSync(file));
   return { ...f, store, header, first, second, path, bytes };
 }
+
+function readProfile(root: string): ProviderManagementProfile {
+  return {
+    provider: 'opencode',
+    profileId: 'TEST-management-profile',
+    configRevision: 'TEST-revision',
+    accountBinding: 'TEST-account',
+    cwd: realpathSync(root),
+    executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
+    environment: { HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root },
+    endpoint: 'http://127.0.0.1:12345',
+    timeoutMs: 1000,
+  };
+}
+
+for (const loss of ['lease', 'header', 'root'] as const) {
+  test(
+    'shared original Header survives admission seal but retains actual ' + loss + ' loss',
+    async (t) => {
+      const f = fixture(t),
+        profile = readProfile(f.root);
+      let admitted = true,
+        lease = true;
+      const host: TeamHostProfile = {
+        schemaVersion: 1,
+        principalId: 'TEST-human',
+        teams: [],
+        management: [profile],
+        owner: {
+          ...owner,
+          revision: 'TEST-host-revision',
+          storageRoot: f.root,
+          protocolVersion: 1,
+          buildId: 'TEST-build',
+          nodeSha256: 'b'.repeat(64),
+          hostEntrySha256: 'c'.repeat(64),
+        },
+      };
+      const composition = createHostProviderManagementComposition(
+        host,
+        () => {
+          if (!admitted) throw new ManagementCommandError('held');
+        },
+        () => {},
+        undefined,
+        () => {
+          if (!lease) throw new ManagementCommandError('held');
+        }
+      );
+      t.after(async () => {
+        await Promise.allSettled([composition.management?.close(), composition.sources?.close()]);
+      });
+      const proof = composition.captureFingerprintIdentity(),
+        bytes = readFileSync(f.file);
+      admitted = false;
+      proof.assertCurrent();
+      assert.throws(() => composition.captureFingerprintIdentity(), { code: 'held' });
+      proof.assertCurrent();
+      const moved = loss === 'root' ? f.root + '-original' : f.file + '.original';
+      if (loss === 'lease') lease = false;
+      else renameSync(loss === 'root' ? f.root : f.file, moved);
+      try {
+        assert.throws(() => proof.assertCurrent());
+      } finally {
+        if (loss === 'lease') lease = true;
+        else renameSync(moved, loss === 'root' ? f.root : f.file);
+      }
+      assert.throws(
+        () => proof.assertCurrent(),
+        'restoration cannot heal the same physical Header proof'
+      );
+      admitted = true;
+      assert.throws(() => composition.captureFingerprintIdentity());
+      assert.deepEqual(readFileSync(f.file), bytes);
+    }
+  );
+}
+
+test(
+  'an external fresh identity cannot borrow a fallback original reader',
+  { timeout: 15000 },
+  async (t) => {
+    const f = fixture(t),
+      profile = readProfile(f.root),
+      store = new FileManagementCommandStore(f.root);
+    const identity = new ManagementFingerprintIdentity(f.root, owner, current, store);
+    const owners: ProviderManagementCoordinator[] = [];
+    const open = (paired: boolean) => {
+      const coordinator = new ProviderManagementCoordinator([profile], current, f.root, {
+        captureFingerprintIdentity: () => identity.capture(),
+        ...(paired ? { originalFingerprintIdentity: identity } : {}),
+      });
+      owners.push(coordinator);
+      return coordinator;
+    };
+    t.after(async () => {
+      await Promise.allSettled(owners.map((coordinator) => coordinator.close()));
+    });
+    const fresh = open(true),
+      target = await fresh.prepareProfileTarget(profile, current);
+    const row = { ...retained(target.fingerprintKdf), ...target.target };
+    store.write(row);
+    const bytes = readFileSync(f.file),
+      input = {
+        commandId: row.commandId,
+        profileId: row.profileId,
+        configRevision: row.configRevision,
+      };
+    const unpaired = open(false);
+    assert.throws(() => unpaired.credentials.lookup(input), { code: 'held' });
+    assert.equal(open(true).credentials.lookup(input)?.commandId, row.commandId);
+    assert.deepEqual(readFileSync(f.file), bytes);
+  }
+);
+
+test('original read observation keeps receipt loss local and namespace progress separate', (t) => {
+  const f = physicalFixture(t),
+    bytes = f.bytes(),
+    profile = readProfile(f.root);
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store);
+  const namespace = originalReads.observeManagementNamespace(
+    profile,
+    () => {
+      const { dev, ino } = statSync(f.root);
+      return { resourceId: f.first.resourceId, directories: { path: f.root, dev, ino } };
+    },
+    current
+  );
+  const capture = (row: StoredManagementCommand) =>
+    originalReads.captureOriginalManagementRead({
+      input: row,
+      original: row,
+      namespace,
+      store: f.store,
+      identity,
+      assertCurrent: current,
+    });
+  const first = capture(f.first),
+    second = capture(f.second);
+  unlinkSync(f.path(f.first));
+  assert.throws(() => first.assertOriginal(), { code: 'held' });
+  writeFileSync(f.path(f.first), bytes[1]!, { mode: 0o600 });
+  assert.throws(() => first.assertNamespace(), { code: 'held' });
+  second.assertOriginal();
+  assert.equal(f.second.kind, 'credential.forget');
+  if (f.second.kind !== 'credential.forget') assert.fail('TEST credential fixture changed');
+  f.store.write({ ...f.second, finishedAtMs: 2 });
+  second.assertNamespace();
+  assert.throws(() => second.assertOriginal(), { code: 'held' });
+  assert.throws(() => second.assertNamespace(), { code: 'held' });
+  const changed = f.store.read(f.second.commandId);
+  assert.ok(changed);
+  capture(changed).assertOriginal();
+});
+
+test('original namespace checks require synchronous completion and reject copied Header proofs', (t) => {
+  const f = physicalFixture(t),
+    profile = readProfile(f.root);
+  const coordinates = () => ({ resourceId: f.first.resourceId, directories: { path: f.root } });
+  for (const result of [false, Promise.reject(new Error('TEST unfinished guard'))])
+    assert.throws(
+      () => originalReads.observeManagementNamespace(profile, coordinates, () => result),
+      { code: 'held' }
+    );
+  const namespace = originalReads.observeManagementNamespace(profile, coordinates, current);
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store);
+  assert.throws(
+    () =>
+      originalReads.captureOriginalManagementRead({
+        input: f.first,
+        original: f.first,
+        namespace,
+        store: f.store,
+        assertCurrent: current,
+        identity: {
+          observeExistingHeader: (descriptor) => identity.observeExistingHeader(descriptor),
+          captureOriginal: (row) => {
+            const proof = identity.captureOriginal(row);
+            return { value: structuredClone(proof.value), assertCurrent: proof.assertCurrent };
+          },
+        },
+      }),
+    { code: 'held' }
+  );
+  identity.captureOriginal(f.second).assertCurrent();
+});
 
 test('checking-only Header and receipt observations do not census, derive, create or rewrite', t => {
   const f = physicalFixture(t), original = f.bytes();

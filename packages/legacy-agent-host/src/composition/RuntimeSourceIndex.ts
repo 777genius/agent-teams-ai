@@ -11,10 +11,9 @@ import {
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { RuntimeSourcePreparation, assembleRuntimeSourcePublication, summarizeRuntimeSource,
-  runtimeSourceManagementProfile } from './RuntimeSourcePreparation.js';
+  runtimeSourceManagementProfile, selectCurrentRuntimeSourceRecord,
+  resolveRuntimeSourceRecipe } from './RuntimeSourcePreparation.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
-import { runtimeMemberProfileSchema } from './runtimeProfile.js';
-import { applyOpenCodeRuntimeSource } from './applyOpenCodeRuntimeSource.js';
 import { readOpenCodeConfiguredModel, selectOpenCodeV2ProviderConfiguration } from './openCodeSelectedProviderConfiguration.js';
 import {
   publishRuntimeSourceRequestSchema,
@@ -27,7 +26,7 @@ import {
   verifyRuntimeSourceCandidate,
   verifyRuntimeSourceExecutable,
 } from './verifyRuntimeSourceCandidate.js';
-import { qualifiedCodexProtocolRevision, RuntimeSourceAdmissionError } from './runtimeSourceQualification.js';
+import { RuntimeSourceAdmissionError } from './runtimeSourceQualification.js';
 import { runtimeSourceProcessOriginSchema, runtimeSourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 import { RuntimeSourceUnavailable, readOriginalRuntimeSourcePublication, sameRuntimeSourceGrantAuthority,
@@ -40,7 +39,7 @@ import type {
   ManagementCommandStore,
   StoredRuntimeSourceCommand,
 } from '../management/commandRecords.js';
-import type { TeamHostProfile } from './TeamHost.js';
+import type { TeamHostProfile } from './teamHostProfile.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { RegisteredProcessRootSource } from '../process/registeredProcessContracts.js';
 import type {
@@ -55,6 +54,8 @@ import type {
   RuntimeSourceTeamScope,
   RuntimeSourceCandidate,
   PublishRuntimeSource,
+  RuntimeSourceRecipeSelection,
+  RuntimeSourceRecipeOriginal,
 } from './runtimeSourceContracts.js';
 
 function fail(code: 'invalid' | 'conflict' | 'held'): never {
@@ -81,6 +82,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     private readonly options: {
       processCustody?: RegisteredProcessRootSource;
       captureFingerprintIdentity?(): CapturedHostFingerprintIdentity;
+      captureOriginalFingerprintIdentity?(saved: StoredRuntimeSourceCommand): CapturedHostFingerprintIdentity;
       assertCleanupWriter?(): void;
       createNativeCheck?(
         seed: ProviderManagementProfile,
@@ -89,12 +91,15 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       ): RuntimeSourceNativeCheck;
     } = {}
   ) {
+    const originalProfile = structuredClone(profile);
     this.assertAdmission();
     this.store = new FileRuntimeSourceIndex(profile.owner.storageRoot, options.assertCleanupWriter ?? assertWriter);
     this.commands = new FileManagementCommandStore(profile.owner.storageRoot);
-    this.preparation = new RuntimeSourcePreparation({ profile, commands: this.commands,
+    this.preparation = new RuntimeSourcePreparation({ profile, originalProfile, commands: this.commands,
       read: () => this.read(), assertCurrent: () => { this.assertWriter(); if (this.sealed) fail('held'); },
+      readOriginal: () => this.read(true), assertOriginal: options.assertCleanupWriter ?? assertWriter,
       ...(options.captureFingerprintIdentity ? { captureFingerprintIdentity: options.captureFingerprintIdentity } : {}),
+      ...(options.captureOriginalFingerprintIdentity ? { captureOriginalFingerprintIdentity: options.captureOriginalFingerprintIdentity } : {}),
     });
     const index = this.read();
     for (const receipt of this.commands.list()) {
@@ -110,6 +115,16 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   initialize(): Promise<void> { return this.preparation.initialize(); }
+  initializeMetadata(): Readonly<{ assertCurrent(): void }> { return this.preparation.initializeMetadata(); }
+  captureRecipeSelection(selection: RuntimeSourceRecipeSelection): RuntimeSourceRecipeOriginal {
+    return this.preparation.captureRecipeSelection(selection);
+  }
+  prepareRecipeSelection(original: RuntimeSourceRecipeOriginal, assertOperation: () => void) {
+    return this.preparation.prepareRecipeSelection(original, assertOperation);
+  }
+  resolvePreparedRecipe(original: RuntimeSourceRecipeOriginal, recipe: RuntimeMemberProfile): RuntimeMemberProfile {
+    return this.preparation.resolvePreparedRecipe(original, recipe);
+  }
   assertFingerprintIdentityCreationEligible(): void { this.preparation.assertFingerprintIdentityCreationEligible(); }
 
   private assertAdmission(): void {
@@ -651,17 +666,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     recipe: RuntimeMemberProfile
   ): RuntimeSourceReference | undefined {
     this.preparation.assertInitialized();
-    const index = this.read();
-    const available = index.current
-      .map((pointer) => index.records.find((row) => row.revision === pointer.revision)!)
-      .filter(record => record.grant.runtimeId === recipe.provider &&
-        this.matchesScope(record.grant, scope, projectPath));
-    const project = available.filter((record) => record.grant.projectPath === projectPath);
-    const selected = project.length
-      ? project
-      : available.filter((record) => record.grant.projectPath === null);
-    if (selected.length > 1) fail('held');
-    const record = selected[0];
+    const record = selectCurrentRuntimeSourceRecord(this.read(), scope, projectPath, recipe.provider);
     if (record) this.assertReferenceAvailable({ sourceId: record.grant.targetId, revision: record.revision }, scope, projectPath);
     return record ? { sourceId: record.grant.targetId, revision: record.revision } : undefined;
   }
@@ -679,25 +684,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     if (!record || !this.matchesScope(record.grant, scope, projectPath)) return fail('held');
     this.assertReferenceAvailable(reference, scope, projectPath);
     const seed = this.retainedSeed(record);
-    if (seed.provider !== recipe.provider || seed.executable.sha256 !== recipe.executable.sha256)
-      throw new RuntimeSourceUnavailable();
-    if (
-      recipe.provider === 'opencode' &&
-      seed.provider === 'opencode' &&
-      ((recipe.nativeGeneration ?? 'v1') !== (seed.nativeGeneration ?? 'v1') ||
-        recipe.embedded?.manifestSha256 !== seed.embedded?.manifestSha256)
-    )
-      throw new RuntimeSourceUnavailable();
-    return runtimeMemberProfileSchema.parse({
-      ...(recipe.provider === 'opencode'
-        ? applyOpenCodeRuntimeSource(recipe, record.candidate) : structuredClone(recipe)),
-      ...(recipe.provider === 'codex' && record.candidate.nativeCli
-        ? { protocolRevision: record.candidate.nativeCli.version } : {}),
-      executable: record.candidate.executable,
-      ...(seed.provider === 'codex' ? {
-        protocolRevision: qualifiedCodexProtocolRevision(record.candidate.nativeCli?.version ?? seed.protocolRevision),
-      } : {}),
-    });
+    return resolveRuntimeSourceRecipe(record, seed, recipe);
   }
 
   /** Private process metadata only; returned recipe/profile bytes and their retained digests stay unchanged. */

@@ -1,10 +1,11 @@
 import { managementValuesEqual } from '../management/identity.js';
 import { isUtf8 } from 'node:buffer';
-import { lstatSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 
 import { captureSkillRoots } from './CapturedSkillRoots.js';
+import { captureExtensionReadRoots } from '../management/captureExtensionRoots.js';
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
 import { SkillFilesystem } from './SkillFilesystem.js';
 import {
@@ -17,7 +18,8 @@ import {
 } from './skillPolicy.js';
 import { skillCommandSchema, skillMutationSchema, skillSelection, storedSkillCommandSchema } from './skillRecords.js';
 
-import type { ManagementCommandStore, ManagementTarget } from '../management/commandRecords.js';
+import type { ManagementCommandStore, ManagementTarget, StoredManagementCommand } from '../management/commandRecords.js';
+import type { CaptureManagementCommandRead, OriginalManagementRead } from '../management/readLegacyManagementTarget.js';
 import type { ManagementResourceFence } from '../management/ManagementResourceFence.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
 import type { SkillCommand, SkillReceipt, StoredSkillCommand } from './skillRecords.js';
@@ -46,6 +48,7 @@ export class SkillCoordinator {
       store: ManagementCommandStore;
       fence: ManagementResourceFence;
       assertCurrent(): void;
+      captureRead?: CaptureManagementCommandRead;
       managementTarget(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget;
       /** Test seam at the real post-admission boundary, never a filesystem implementation substitute. */
       beforeEffect?(): Promise<void>;
@@ -260,6 +263,11 @@ export class SkillCoordinator {
       .strict()
       .parse(raw);
     const saved = this.options.store.read(input.commandId);
+    const read = this.observeRead(input, saved);
+    if (read) {
+      read.assertOriginal();
+      return saved?.kind === 'skill.mutation' ? this.receipt(saved) : null;
+    }
     const retained = this.retained(saved);
     this.profile(input.profileId, input.configRevision, retained?.saved);
     const native = this.options.managementTarget(input.profileId, input.configRevision, retained?.saved);
@@ -287,9 +295,15 @@ export class SkillCoordinator {
       (row): row is StoredSkillCommand =>
         row.kind === 'skill.mutation' && row.intentDigest === digest && row.phase !== 'completed'
     );
+    if (matches.length > 1) throw new ManagementCommandError('held');
+    const read = this.observeRead(input, matches[0]);
+    if (read) {
+      if (matches[0] && matches[0].action !== input.command.action) throw new ManagementCommandError('conflict');
+      read.assertOriginal();
+      return matches[0] ? this.receipt(matches[0]) : null;
+    }
     const original = this.resolve(input, matches[0]);
     if (!matches.length) return null;
-    if (matches.length !== 1) throw new ManagementCommandError('held');
     const saved = matches[0]!;
     assertManagementTarget(saved, original.target);
     return this.receipt(saved);
@@ -299,16 +313,18 @@ export class SkillCoordinator {
     const input = skillMutationSchema.parse(raw),
       selection = selectionOf(input);
     const previous = this.options.store.read(input.commandId);
-    const original = this.resolve(selection, previous),
-      command = input.command;
+    const command = input.command;
     skillFolder(command.folderName);
     const fingerprint = skillDigest(input);
     if (previous) {
-      if (previous.kind !== 'skill.mutation' || previous.fingerprint !== fingerprint)
+      if (previous.kind !== 'skill.mutation' || previous.fingerprint !== fingerprint || previous.action !== command.action)
         throw new ManagementCommandError('conflict');
-      assertManagementTarget(previous, original.target);
+      const read = this.observeRead(selection, previous);
+      if (read) read.assertOriginal();
+      else assertManagementTarget(previous, this.resolve(selection, previous).target);
       return { receipt: this.receipt(previous) };
     }
+    const original = this.resolve(selection);
     const pending = this.pending({ ...selection, command });
     if (pending) return { receipt: pending };
     // Review mismatch is rejected before admission or any mkdir/write.
@@ -409,8 +425,7 @@ export class SkillCoordinator {
       })
       .strict()
       .parse(raw);
-    const saved = this.options.store.read(input.commandId),
-      original = this.resolve(input, saved);
+    const saved = this.options.store.read(input.commandId);
     if (
       !saved ||
       saved.kind !== 'skill.mutation' ||
@@ -419,23 +434,84 @@ export class SkillCoordinator {
       saved.trash?.token !== input.token
     )
       throw new ManagementCommandError('conflict');
-    assertManagementTarget(saved, original.target);
+    const read = this.observeRead(input, saved);
+    const original = read ? undefined : this.resolve(input, saved);
+    if (original) assertManagementTarget(saved, original.target);
     if (saved.phase === 'completed') return this.receipt(saved);
     // Absence is necessary, never sufficient. Only the original Main native completion can settle.
     let absent = false;
-    try {
-      original.roots.assertDescendant(saved.trash.path);
-      lstatSync(saved.trash.path);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      absent = true;
+    if (read) absent = this.protectedTrashAbsent(input, saved, read);
+    else {
+      if (!original) throw new ManagementCommandError('held');
+      try {
+        original.roots.assertDescendant(saved.trash.path);
+        lstatSync(saved.trash.path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        absent = true;
+      }
     }
     this.options.assertCurrent();
+    read?.assertOriginal();
     saved.phase = input.nativeCompleted && absent ? 'completed' : 'held';
     saved.resourceHeld = saved.phase !== 'completed';
     this.options.store.write(saved);
     this.options.fence.release(saved.resourceId, saved.commandId, saved.phase === 'completed');
     return this.receipt(saved);
+  }
+
+  private observeRead(input: Selection, original?: StoredManagementCommand) {
+    const capture = this.options.captureRead;
+    if (!capture || original && original.selectionFingerprintKdf === undefined) return undefined;
+    const profile = this.readProfile(input);
+    if (original && (original.kind !== 'skill.mutation' || original.targetId !== input.targetId ||
+        original.scope !== input.scope || original.rootKind !== input.rootKind || original.providerId !== profile.provider))
+      throw new ManagementCommandError('conflict');
+    const read = capture(input, original);
+    read.assertOriginal();
+    return read;
+  }
+
+  private readProfile(input: Pick<Selection, 'profileId' | 'configRevision'>) {
+    this.options.assertCurrent();
+    const profile = this.profiles.get(input.profileId);
+    if (!profile || profile.configRevision !== input.configRevision) throw new ManagementCommandError('conflict');
+    return profile;
+  }
+
+  private protectedTrashAbsent(input: Selection, saved: StoredSkillCommand, read: OriginalManagementRead): boolean {
+    const trash = saved.trash;
+    if (!trash) throw new ManagementCommandError('conflict');
+    const profile = this.readProfile(input);
+    const roots = captureExtensionReadRoots(profile, { panel: 'skills', scope: input.scope, rootKind: input.rootKind }, () => {
+      read.assertOriginal();
+      if (this.readProfile(input) !== profile) throw new ManagementCommandError('held');
+    });
+    const path = join(roots.rootPath, '._desktop-skill-' + skillDigest(saved.commandId), 'original');
+    const token = skillDigest({ commandId: saved.commandId, path: trash.path,
+      original: { dev: trash.dev, ino: trash.ino }, parent: { dev: trash.parentDev, ino: trash.parentIno },
+      targetId: saved.targetId });
+    if (trash.path !== path || trash.token !== token) throw new ManagementCommandError('conflict');
+    const parent = dirname(path);
+    const current = () => {
+      roots.assertDescendant(path);
+      const stat = lstatSync(parent);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(parent) !== parent ||
+          stat.dev !== trash.parentDev || stat.ino !== trash.parentIno) throw new ManagementCommandError('held');
+      read.assertOriginal();
+    };
+    current();
+    let absent = false;
+    try {
+      const stat = lstatSync(path);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev !== trash.dev || stat.ino !== trash.ino)
+        throw new ManagementCommandError('held');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      absent = true;
+    }
+    current();
+    return absent;
   }
   private receipt(saved: StoredSkillCommand): SkillReceipt {
     return {

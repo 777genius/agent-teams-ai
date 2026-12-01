@@ -238,12 +238,74 @@ policy. Оба существующих audit helpers завершаются у�
 один ping/pong и normal close с фактически установленной `ws 8.23.0` проходят.
 Версии Node, TypeScript, pnpm, audit policy и age exceptions не изменены.
 
-Следующий G2 план сверен с текущими файлами: общий чистый codec и retained
-physical reader ограничены семью существующими production/package путями.
-Сохраняются точная descriptor grammar, разные Main error adapters, raw 0644 policy,
-256 KiB cap и immediate-parent identity без его изменяемых timestamps. Оба review
-раунда выполнены до реализации. Carrier/factoring и реальные producer call sites
-учтены отдельно; source issuer и фактический lease join требуют согласованного G3.
+### Проверенные originals и подготовка выбранного source — C04 / G2
+
+Следующая порция сохраняет существующих владельцев и не включает новый G3 writer,
+Main protocol или общий cold startup. Каждая часть прошла два review раунда и
+независимое чтение итогового source. Параллельный renderer-коммит `598011b3`
+с исправлением release initial attachment uploads сохранён как родитель.
+
+| Часть | Результат |
+| --- | --- |
+| Source | Metadata фиксирует полный raw Host parent, commands/index и существующий Header без KDF. Actual raw member/template slot и current/reference/absence сохраняются до await. Только реально выданный original может получить и потребить выбранный proof. |
+| Management | Credential/Skill/Extension lookup, pending и original replay читают исходную запись без подготовки текущего material. Protected trash проверяет сохранённые path/token и физический parent. Проверка секрета credential использует исходный KDF и допускает завершение той же команды во время проверки. |
+| Launch | Добавочный reopen читает настоящий Launch под исходным fence и original guard без fresh definition, worktree/readiness finalization или записи. Обычный свежий constructor сохраняет прежнее поведение. |
+| G2 physical capture | Общий SDK-free codec и retained reader используют одну descriptor grammar и тот же строгий Host owner schema. Main сохраняет реальные descriptor/raw owner associations; Host отдельно выполняет полный strict parse. |
+| Реальный writer lease | Checking API принимает только объект настоящего acquisition и точный root. Копии/callbacks не дают provenance. Потеря запрещает новый issuer; cleanup восстановленного исходного каталога сохраняет возможность освободить свой lock. |
+
+Shared seed/raw/Header lifetime, выбранный current pointer и cutoff конкретного
+вызова разделены. Продвижение current не отравляет действительный historical
+reference. Seal запрещает новую подготовку, но не отменяет уже выданную проверку
+действительных originals. Settlement дожидается callback и finalizer именно этого
+cache entry. Потеря внешнего lease, включая отказ до входа в callback, остаётся
+sticky после возвращения того же каталога.
+
+Management helper сохраняет полную request и те же physical observations через
+await до handler. Двенадцать actual read-handoff controls воспроизвели замену
+записи/namespace, ещё три — query или nested payload. После закрывающей namespace
+проверки новое storage чтение не запускается. C01 disposal control запускает тот
+же initialization через fresh catalog: absent credential lookup больше не обязан
+подготавливать material. Все deadline/lease/callback/Header/native-zero assertions
+сохранены.
+
+G2 сохраняет Main error adapters, raw 0644 policy, 256 KiB cap-plus-one и
+immediate-parent identity без изменяемых timestamps. Физическая замена не лечится
+равными байтами; обычное создание соседа допустимо. Transport-only association не
+получает фиктивный raw profile. Carrier, producer opt-ins и source issuer остаются
+следующей согласованной G2/G3 частью.
+
+На совместном дереве проходят **253/253 случая в десяти полных Host suites без
+skips**, включая неизменённые legacy source positives, полный Launch, management
+owners/RPC, actual lease и C01 disposal. Целевые Main descriptor/originals проверки
+проходят **12/12**; 18 остальных cases этого файла не выбирались. TEST parser
+проходит **16/16** без skips. Полный Main file run ранее завершился локальным 137
+на collection без результата assertions.
+
+Отдельно прошли строгие G2 Host source/test и Main production graphs, Launch
+source/test и оба графа lease; G2 Main test graph завершился 137. Финальный
+management five-test graph прошёл. Eleven-source management strict/declaration
+проверки прошли до последних guard-only поправок, но итоговый source graph
+завершился 137 без diagnostics. Итоговый selected-source strict graph, включая
+single-threaded попытку после устранения type import cycle, также завершился 137.
+Эти результаты не считаются PASS и остаются current CI gate. После оборванного
+emit runtime JS восстановлен из фактических TS sources для execution; генерация
+не выдаётся за semantic typecheck. Caps и architecture guard проходят с прежними
+5638 production files, 139 exceptions и лимитом 800 строк.
+
+TEST parser Alice/Bob распознаёт ровно один исходный retry wrapper и проверяет
+фактически завершённые tuples. First-seen reverse retry остаётся отказом; текст
+wrapper не доказывает доставку исходного запроса модели. В artifact `2430c14a`
+reverse seed остановился на existing-host health/identity проверке до model
+submission. Исправление parser не объявляет native delivery исправленной и не
+меняет исходные budgets, receipts или cleanup assertions.
+
+Свежий [native app lifecycle на `4fd306cb`](https://github.com/777genius/agent-teams-ai/actions/runs/46749394772/job/143007996529)
+прошёл 29/29 проверок: создание/доставка/Stop, отказ неизвестной модели до открытия
+lane и recovery после offline restart. Граница результата: Darwin x64,
+Node 26.12.1, OpenCode 2.1.4, SDK `275251d2`, runtime 0.0.162 в cli-source,
+authless local provider, candidate-not-delivered. Free big-pickle step пропущен.
+Это не заменяет Linux packaged runtime 0.0.161 Alice/Bob, Windows или итоговый
+commit gate.
 
 ## Актуальное продолжение — 12 ноября 2026
 

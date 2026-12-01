@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import fs, { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync,
+  symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -11,8 +14,132 @@ import { createTeamHost } from '../dist/composition/TeamHost.js';
 import { RuntimeTeamCaptures } from '../dist/composition/RuntimeTeamCaptures.js';
 import { RuntimeTeamInitialization } from '../dist/composition/RuntimeTeamInitialization.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
+import { captureProfileOriginal, captureProfileOriginalAsync, CapturedProfileOriginal,
+  readCapturedProfile } from '../dist/owned-process/readCapturedProfile.js';
+import { captureTeamHostProfile, readTeamHostProfile } from '../dist/composition/readProfile.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+
+for (const asynchronous of [false, true]) {
+  const label = asynchronous ? 'asynchronous' : 'synchronous';
+  const capture = asynchronous ? captureProfileOriginalAsync : captureProfileOriginal;
+  test(label + ' physical profile capture preserves role policy, exact cap and detached values', async t => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-profile-original-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const path = join(root, 'profile.json');
+    function write(bytes: string | Buffer, mode = 0o600) {
+      writeFileSync(path, bytes, { mode });
+      chmodSync(path, mode);
+      return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+    }
+    const originalValue = { nested: { label: 'TEST-original' } };
+    const selection = write(JSON.stringify(originalValue), 0o644);
+    const raw = await capture({ ...selection, role: 'host-profile' });
+    assert.deepEqual(readCapturedProfile(selection.path, selection.sha256), originalValue);
+    const copy = raw.value as typeof originalValue & { injected?: boolean };
+    copy.nested.label = 'TEST-caller-mutation';
+    copy.injected = true;
+    assert.deepEqual(raw.value, originalValue);
+    raw.assertCurrent();
+    writeFileSync(join(root, 'ordinary-neighbor'), 'TEST-sibling');
+    raw.assertCurrent();
+    if (process.platform !== 'win32')
+      await assert.rejects(async () => capture({ ...selection, role: 'desktop-descriptor' }));
+    linkSync(path, join(root, 'same-file-link'));
+    (await capture({ ...selection, role: 'host-profile' })).assertCurrent();
+    chmodSync(path, 0o600);
+    (await capture({ ...selection, role: 'desktop-descriptor' })).assertCurrent();
+    const badUtf8 = write(Buffer.from([123, 34, 118, 34, 58, 34, 255, 34, 125]));
+    assert.deepEqual((await capture({ ...badUtf8, role: 'host-profile' })).value, { v: '\ufffd' });
+    await assert.rejects(async () => capture({ ...badUtf8, role: 'desktop-descriptor' }));
+    for (const role of ['host-profile', 'desktop-descriptor'] as const) {
+      const boundary = write('"' + 'x'.repeat(256 * 1024 - 2) + '"');
+      assert.equal((await capture({ ...boundary, role })).value, 'x'.repeat(256 * 1024 - 2));
+      const oversized = write('"' + 'x'.repeat(256 * 1024 - 1) + '"');
+      await assert.rejects(async () => capture({ ...oversized, role }));
+    }
+  });
+
+  for (const loss of ['deleted', 'file-replaced', 'parent-replaced', 'content', 'permission'] as const) {
+    test(label + ' profile original permanently loses observed ' + loss, async t => {
+      if (loss === 'permission' && process.platform === 'win32') return t.skip('POSIX mode policy');
+      const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-profile-lifetime-')));
+      t.after(() => rmSync(root, { recursive: true, force: true }));
+      const parent = join(root, 'captured-parent');
+      mkdirSync(parent);
+      const path = join(parent, 'profile.json'), bytes = JSON.stringify({ retained: 'TEST-original' });
+      writeFileSync(path, bytes, { mode: 0o600 });
+      const selection = { path, sha256: createHash('sha256').update(bytes).digest('hex'),
+        role: 'desktop-descriptor' as const };
+      const original = await capture(selection);
+      if (loss === 'deleted') rmSync(path);
+      if (loss === 'file-replaced') {
+        renameSync(path, join(parent, 'old-profile.json'));
+        writeFileSync(path, bytes, { mode: 0o600 });
+      }
+      if (loss === 'parent-replaced') {
+        renameSync(parent, join(root, 'old-parent'));
+        mkdirSync(parent);
+        renameSync(join(root, 'old-parent', 'profile.json'), path);
+      }
+      if (loss === 'content') writeFileSync(path, JSON.stringify({ retained: 'TEST-changed' }));
+      if (loss === 'permission') chmodSync(path, 0o644);
+      assert.throws(() => original.assertCurrent());
+      writeFileSync(path, bytes, { mode: 0o600 });
+      chmodSync(path, 0o600);
+      assert.throws(() => original.assertCurrent(), 'Equal bytes never heal an observed lost original');
+      (await capture(selection)).assertCurrent();
+      assert.deepEqual(original.value, { retained: 'TEST-original' });
+    });
+  }
+}
+
+test('profile captures copy input before await and cannot be constructed from a copied DTO', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-profile-nominal-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, 'profile.json'), bytes = JSON.stringify({ value: 'TEST-original' });
+  writeFileSync(path, bytes, { mode: 0o600 });
+  const selection = { path, sha256: createHash('sha256').update(bytes).digest('hex'),
+    role: 'host-profile' as const };
+  const pending = captureProfileOriginalAsync(selection);
+  selection.path = join(root, 'missing.json');
+  selection.sha256 = '0'.repeat(64);
+  const original = await pending;
+  assert.equal(original.selection.path, path);
+  assert.deepEqual(original.value, { value: 'TEST-original' });
+  original.assertCurrent();
+  assert.throws(() => Reflect.construct(CapturedProfileOriginal, [Symbol('foreign'), original.selection, {}]));
+  const forged: CapturedProfileOriginal = Object.create(CapturedProfileOriginal.prototype);
+  assert.throws(() => forged.assertCurrent());
+  const copied = { ...original };
+  assert.throws(() => CapturedProfileOriginal.prototype.assertCurrent.call(copied as CapturedProfileOriginal));
+});
+
+test('shared raw reader retains strict Host parsing and rejects non-file, alias and mismatched pins', t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-profile-reader-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, 'profile.json'), selected = profile(root), bytes = JSON.stringify(selected);
+  writeFileSync(path, bytes, { mode: 0o644 });
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  assert.deepEqual(readTeamHostProfile(path, sha256), selected);
+  const retained = captureTeamHostProfile(path, sha256);
+  assert.deepEqual(retained.profile, selected);
+  retained.profile.owner.profileId = 'TEST-caller-only';
+  assert.deepEqual(retained.original.value, selected);
+  retained.original.assertCurrent();
+  assert.throws(() => readCapturedProfile(path, '0'.repeat(64)), /Invalid host profile/);
+  assert.throws(() => readCapturedProfile(root, sha256));
+  if (process.platform !== 'win32') {
+    const alias = join(root, 'alias.json');
+    symlinkSync(path, alias);
+    assert.throws(() => readCapturedProfile(alias, sha256));
+  }
+  const invalid = JSON.stringify({ ...selected, unexpected: 'TEST-not-a-Host-profile' });
+  writeFileSync(path, invalid);
+  const invalidSha = createHash('sha256').update(invalid).digest('hex');
+  assert.equal(record(readCapturedProfile(path, invalidSha)).unexpected, 'TEST-not-a-Host-profile');
+  assert.throws(() => readTeamHostProfile(path, invalidSha));
+});
 
 function record(value: unknown): Record<string, unknown> {
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
@@ -172,3 +299,30 @@ for (const changed of ['owner', 'model', 'launch-policy'] as const) {
       error instanceof RuntimeOwnerError && error.code === 'hold');
   });
 }
+
+test('bounded raw observation rejects a file that changes after the actual open-file read', t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-profile-observation-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, 'profile.json'), bytes = JSON.stringify({ value: 'TEST-original' });
+  writeFileSync(path, bytes, { mode: 0o600 });
+  const selection = { path, sha256: createHash('sha256').update(bytes).digest('hex'),
+    role: 'host-profile' as const };
+  const actualRead = fs.readSync;
+  let observed = false;
+  fs.readSync = ((...args: Parameters<typeof fs.readSync>) => {
+    const count = actualRead(...args);
+    if (!observed) {
+      observed = true;
+      writeFileSync(path, JSON.stringify({ value: 'TEST-replaced' }));
+    }
+    return count;
+  }) as typeof fs.readSync;
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => captureProfileOriginal(selection));
+    assert.equal(observed, true, 'The actual bounded fd read reached its post-read identity guard');
+  } finally {
+    fs.readSync = actualRead;
+    syncBuiltinESMExports();
+  }
+});

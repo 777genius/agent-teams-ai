@@ -280,6 +280,10 @@
       "types": "./dist/group-chats/publicValues.d.ts",
       "import": "./dist/group-chats/publicValues.js"
     },
+    "./owned-process/captured-profile": {
+      "types": "./dist/owned-process/readCapturedProfile.d.ts",
+      "import": "./dist/owned-process/readCapturedProfile.js"
+    },
     "./owned-process": {
       "types": "./dist/owned-process/index.d.ts",
       "import": "./dist/owned-process/index.js"

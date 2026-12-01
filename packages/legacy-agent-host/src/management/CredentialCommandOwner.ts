@@ -7,6 +7,7 @@ import { advanceOpenCodeV2Credential } from './openCodeV2CredentialRecord.js';
 import { deriveSecretFingerprint, SecretFingerprintError, secretFingerprintsEqual } from './secretFingerprint.js';
 import type { OpenCodeV2CredentialProgress } from './openCodeV2CredentialRecord.js';
 import type { SecretFingerprint, SecretFingerprintKdf } from './secretFingerprint.js';
+import type { CaptureManagementCommandRead, OriginalManagementRead } from './readLegacyManagementTarget.js';
 
 import type { ProviderCredentialReceipt } from './contracts.js';
 import type {
@@ -56,6 +57,7 @@ export class CredentialCommandOwner {
     private readonly options: {
       store: CredentialCommandStore;
       assertCurrent(): void;
+      captureRead?: CaptureManagementCommandRead;
       select(profileId: string, configRevision: string, original?: ManagementTarget): CredentialTarget;
       prepareSelection?(input: { profileId: string; configRevision: string },
         assertOriginal: () => void, original?: StoredManagementCommand): Promise<void>;
@@ -107,15 +109,19 @@ export class CredentialCommandOwner {
       .parse(raw);
     this.assertCurrent();
     const saved = this.options.store.read(input.commandId);
-    const target = this.options.select(input.profileId, input.configRevision, saved);
-    if (!saved) return null;
     if (
-      saved.kind !== 'credential.set' &&
+      saved && saved.kind !== 'credential.set' &&
       saved.kind !== 'credential.forget' &&
       saved.kind !== 'credential.refresh'
     )
       throw new ManagementCommandError('conflict');
-    assertManagementTarget(saved, target);
+    const original = this.observeRead(input, saved);
+    if (!original) {
+      const target = this.options.select(input.profileId, input.configRevision, saved);
+      if (saved) assertManagementTarget(saved, target);
+    }
+    if (!saved) return null;
+    original?.assertOriginal();
     return this.receipt(saved);
   }
 
@@ -128,11 +134,13 @@ export class CredentialCommandOwner {
       if (row.kind !== 'credential.set' || row.profileId !== input.profileId ||
           row.configRevision !== input.configRevision || row.providerId !== input.providerId ||
           row.phase === 'completed' || row.terminalRejection === true) continue;
-      assertManagementTarget(row, this.options.select(input.profileId, input.configRevision, row));
+      const original = this.observeRead(input, row);
+      if (!original) assertManagementTarget(row, this.options.select(input.profileId, input.configRevision, row));
+      original?.assertOriginal();
       matches.push(row);
     }
     if (matches.length > 1) throw new ManagementCommandError('conflict');
-    if (!matches.length) this.options.select(input.profileId, input.configRevision);
+    if (!matches.length && !this.observeRead(input)) this.options.select(input.profileId, input.configRevision);
     return matches[0] ? this.receipt(matches[0]) : null;
   }
 
@@ -146,9 +154,11 @@ export class CredentialCommandOwner {
     this.assertCurrent();
     const original = this.options.store.read(command.commandId);
     if (!original) throw new ManagementCommandError('conflict');
+    const read = this.observeRead(command, original);
+    if (read) return this.replay(command, original, { read });
     if (this.options.prepareSelection) await this.prepareSelection(command, original);
     const target = { ...this.options.select(command.profileId, command.configRevision, original) };
-    return this.replay(command, target, original);
+    return this.replay(command, original, { target });
   }
 
   execute(raw: unknown): Promise<CredentialCommandReceipt> {
@@ -159,9 +169,11 @@ export class CredentialCommandOwner {
     const command = credentialCommandSchema.parse(raw);
     this.assertCurrent();
     const previous = this.options.store.read(command.commandId);
+    const read = previous && this.observeRead(command, previous);
+    if (read) return this.replay(command, previous, { read });
     if (this.options.prepareSelection) await this.prepareSelection(command, previous);
     const target = { ...this.options.select(command.profileId, command.configRevision, previous) };
-    if (previous) return this.replay(command, target, previous);
+    if (previous) return this.replay(command, previous, { target });
     let preparationLost = false;
     const assertUnclaimed = () => {
       if (preparationLost) throw new ManagementCommandError('held');
@@ -295,24 +307,37 @@ export class CredentialCommandOwner {
 
   private async replay(
     command: CredentialCommand,
-    target: CredentialTarget,
-    original: StoredManagementCommand
+    original: StoredManagementCommand,
+    observation: { target: CredentialTarget } | { read: OriginalManagementRead }
   ): Promise<CredentialCommandReceipt> {
     if (original.kind !== command.kind || original.providerId !== command.providerId)
       throw new ManagementCommandError('conflict');
-    assertManagementTarget(original, target);
+    if ('read' in observation) observation.read.assertOriginal();
+    else assertManagementTarget(original, observation.target);
     const identity = this.commandIdentity(original);
     const fingerprint = identity.fingerprintKdf === undefined
       ? managementDigest(command)
       : (await this.fingerprint(command, identity.fingerprintKdf)).fingerprint;
     this.assertCurrent();
-    assertManagementTarget(target, this.options.select(command.profileId, command.configRevision, original));
+    if ('read' in observation) observation.read.assertNamespace();
+    else assertManagementTarget(observation.target, this.options.select(command.profileId, command.configRevision, original));
     const latest = this.options.store.read(command.commandId);
     if (!latest || latest.kind !== command.kind ||
         !managementValuesEqual(identity, this.commandIdentity(latest)) ||
         !secretFingerprintsEqual(identity.fingerprint, fingerprint))
       throw new ManagementCommandError('conflict');
+    if ('read' in observation) observation.read.assertNamespace();
     return this.receipt(latest);
+  }
+
+  private observeRead(input: { profileId: string; configRevision: string }, original?: StoredManagementCommand) {
+    const capture = this.options.captureRead;
+    if (!capture) return undefined;
+    const read = capture(input, original);
+    read.assertOriginal();
+    if (original && original.selectionFingerprintKdf === undefined)
+      assertManagementTarget(original, this.options.select(input.profileId, input.configRevision, original));
+    return read;
   }
 
   private commandIdentity(saved: StoredCredentialCommand) {

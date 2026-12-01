@@ -120,7 +120,10 @@ export class PreparedRuntimeSourceSeeds {
     const key = seedKey(seed, originalDescriptor);
     const ready = this.prepared.get(key);
     if (ready) {
+      const finalizing = this.pending.get(key);
+      if (finalizing) await finalizing.settled;
       ready.assertMatches(seed, originalDescriptor);
+      assertOriginal();
       waiter.assertCurrent();
       if (this.sealed) held();
       return ready;
@@ -157,15 +160,16 @@ export class PreparedRuntimeSourceSeeds {
         settlement.resolve();
       });
     } else pending.waiters.add(waiter);
-    try {
-      const value = await pending.result;
-      waiter.assertCurrent();
-      assertOriginal();
-      value.assertMatches(seed, originalDescriptor);
-      if (this.sealed) held();
-      return value;
-    } finally {
+    let value: PreparedRuntimeSourceSeed;
+    try { value = await pending.result; }
+    finally {
       pending.waiters.delete(waiter);
+      await pending.settled;
     }
+    waiter.assertCurrent();
+    assertOriginal();
+    value.assertMatches(seed, originalDescriptor);
+    if (this.sealed) held();
+    return value;
   }
 }

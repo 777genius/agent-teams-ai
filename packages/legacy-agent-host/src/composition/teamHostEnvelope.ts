@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { hostOwnerSchema } from '../owned-process/readCapturedProfile.js';
+export { hostOwnerSchema } from '../owned-process/readCapturedProfile.js';
 import { localModelReadinessPreparationSchema } from '../management/commandRecords.js';
 import { localModelReadinessTransferSchema } from './prepareTeamModelReadiness.js';
 import { localModelReadinessCaptureSchema } from '../team-launch/launchReadiness.js';
@@ -8,11 +10,6 @@ import { teamRegistryScopeSchema } from '../team-registry/contracts.js';
 import type { JsonValue } from '../contracts.js';
 
 const id = z.string().min(1).max(256);
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
-export const hostOwnerSchema = z.object({
-  ownerId: id, revision: id, storageRoot: id, profileId: id,
-  protocolVersion: z.literal(1), buildId: id, nodeSha256: hash, hostEntrySha256: hash,
-}).strict();
 export const envelopeSchema = z.object({
   commandId: id,
   binding: z.object({ schemaVersion: z.literal(1), handleId: id,

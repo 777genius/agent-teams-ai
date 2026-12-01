@@ -1,22 +1,18 @@
 import { isAbsolute } from 'node:path';
 
 import { hostPayloadLimit, type JsonValue } from '@agent-teams/legacy-agent-host/contracts';
+import { captureScope as captureProfileScope } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+
+import type {
+  BackendOwnerRef,
+  BackendScope,
+} from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 export type { BackendHandle } from '../../contracts';
-
-export interface BackendOwnerRef {
-  readonly ownerId: string;
-  readonly revision: string;
-}
-
-export interface BackendScope {
-  readonly projectId: string;
-  readonly workspaceId: string;
-  readonly teamId: string;
-  readonly runId: string;
-  readonly memberId: string | null;
-  readonly generation: string | number | null;
-}
+export type {
+  BackendOwnerRef,
+  BackendScope,
+} from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 export interface BackendOwnerBinding extends BackendOwnerRef {
   readonly protocolVersion: 1;
@@ -117,25 +113,11 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 export function captureScope(value: unknown): BackendScope {
-  const scope = record(value);
-  for (const key of ['projectId', 'workspaceId', 'teamId', 'runId']) assertIdentity(scope[key]);
-  if (scope.memberId !== null) assertIdentity(scope.memberId);
-  if (
-    scope.generation !== null &&
-    typeof scope.generation !== 'string' &&
-    !(Number.isSafeInteger(scope.generation) && Number(scope.generation) >= 0)
-  ) {
+  try {
+    return captureProfileScope(value);
+  } catch {
     throw new BackendRoutingError('invalid-binding');
   }
-  if (typeof scope.generation === 'string') assertIdentity(scope.generation);
-  return Object.freeze({
-    projectId: scope.projectId as string,
-    workspaceId: scope.workspaceId as string,
-    teamId: scope.teamId as string,
-    runId: scope.runId as string,
-    memberId: scope.memberId,
-    generation: scope.generation as string | number | null,
-  });
 }
 
 export function captureOwnerBinding(value: unknown): BackendOwnerBinding {

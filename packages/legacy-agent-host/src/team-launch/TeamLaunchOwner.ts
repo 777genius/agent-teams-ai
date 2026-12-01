@@ -8,7 +8,8 @@ import {
   memberActionBlocksStart,
   memberActionBlocksSelection,
 } from './memberActions.js';
-import { projectLaunchActivityLineage, projectLaunchRestorations } from './projectLaunchRestorations.js';
+import { projectLaunchActivityLineage, projectLaunchRestorations,
+  projectLaunchSummary, projectInitialLaunchAttempt } from './projectLaunchRestorations.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { canFinalizeWorktreeLaunch, finalizedWorktreeCapture } from './worktreePreparation.js';
 import { validateLaunchRecord } from './validateLaunchRecord.js';
@@ -39,6 +40,15 @@ import type {
   LaunchPreparation,
 } from './contracts.js';
 
+const originalLaunchIssuer = Symbol('original-launch');
+function checkOriginal(guard: () => void): void {
+  const result: unknown = guard();
+  if (result !== undefined) {
+    void Promise.resolve(result).catch(() => {});
+    throw new TeamLaunchError('hold', 'original-check-incomplete');
+  }
+}
+
 /** Static captured roster bootstrap; Runtime remains the only native allocation/input owner. */
 export class TeamLaunchOwner {
   private readonly path: string;
@@ -48,7 +58,30 @@ export class TeamLaunchOwner {
   private readonly deadlines = new Map<string, ReturnType<typeof setTimeout>>();
   private sealed = false;
   private liveReadinessCapture: LiveReadinessCapture | undefined;
-  constructor(private readonly options: TeamLaunchOptions) {
+  private originalGuard: (() => void) | undefined;
+  private originalLost = false;
+
+  /** Read the actual original without publishing a definition or completing a capture. */
+  static reopenOriginal(options: Omit<TeamLaunchOptions, 'definition'> & {
+    launchId: string; assertOriginal(): void;
+  }): TeamLaunchOwner | undefined {
+    const { launchId, assertOriginal, ...ports } = options;
+    if (typeof launchId !== 'string' || !launchId || launchId.length > 256)
+      throw new TeamLaunchError('invalid', 'identity');
+    checkOriginal(assertOriginal);
+    return ports.store.fenced(() => {
+      checkOriginal(assertOriginal);
+      const record = ports.store.read<TeamLaunchRecord>(`launches/${runtimeDigest(launchId)}.json`);
+      if (record === undefined) { checkOriginal(assertOriginal); return undefined; }
+      if (record?.definition?.launchId !== launchId) throw new TeamLaunchError('hold', 'original-launch');
+      return new TeamLaunchOwner({ ...ports, definition: record.definition },
+        { issuer: originalLaunchIssuer, assertCurrent: assertOriginal });
+    });
+  }
+
+  constructor(private readonly options: TeamLaunchOptions,
+    original?: { issuer: typeof originalLaunchIssuer; assertCurrent(): void }) {
+    if (original && original.issuer !== originalLaunchIssuer) throw new TeamLaunchError('hold', 'original-launch');
     options.definition = structuredClone(options.definition);
     const definition = options.definition;
     if (
@@ -71,7 +104,12 @@ export class TeamLaunchOwner {
         throw new TeamLaunchError('invalid', 'roster');
     this.fingerprint = runtimeDigest(definition);
     this.path = `launches/${runtimeDigest(definition.launchId)}.json`;
+    if (original) { this.originalGuard = original.assertCurrent; this.retainOriginal(); }
     options.store.fenced(() => {
+      if (original) {
+        this.load();
+        return;
+      }
       const prior = options.store.read<TeamLaunchRecord>(this.path);
       const finalizing = prior && canFinalizeWorktreeLaunch(prior, definition);
       const finalizingReadiness = prior && canFinalizeReadinessCapture(prior, definition, options.hostIncarnation);
@@ -99,6 +137,32 @@ export class TeamLaunchOwner {
       };
       this.write(record.readiness?.capture ? finishReadinessCapture(record) : record);
     });
+  }
+
+  private retainOriginal(): void {
+    const store = this.options.store, authorized = this.options.authorized;
+    this.options.store = {
+      read: <T>(path: string) => store.read<T>(path), write: (path, value) => store.write(path, value),
+      fenced: <T>(callback: () => T): T => {
+        let callbackThrew = false, callbackError: unknown;
+        try {
+          return store.fenced(() => {
+            this.load(true);
+            try { return callback(); }
+            catch (error) { callbackThrew = true; callbackError = error; throw error; }
+            finally { this.load(true); }
+          });
+        } catch (error) {
+          if (!callbackThrew || error !== callbackError) this.originalLost = true;
+          throw error;
+        }
+      },
+    };
+    this.options.authorized = (action, callback) => {
+      this.options.store.fenced(() => {});
+      try { return authorized(action, callback); }
+      finally { this.options.store.fenced(() => {}); }
+    };
   }
   /** Private native-add admission; actual original Team authority is supplied by its receipt owner. */
   appendExpectedNativeMember(input: Omit<NativeLaunchAddition, 'fingerprint'>, authorized: <T>(operation: () => T) => T): boolean {
@@ -677,88 +741,10 @@ export class TeamLaunchOwner {
     return record;
   }
   private summary(record: TeamLaunchRecord): TeamLaunchSummary {
-    const members = record.members.map((member) => ({
-      memberId: member.memberId,
-      binding: record.definition.members.find((item) => item.memberId === member.memberId)!.binding,
-      attempt: this.publicAttempt(this.current(member)),
-    }));
-    const ready = members.filter((member) => member.attempt.usable).length;
-    const memberStarts = record.members.flatMap((member) =>
-      member.attempts.filter((attempt) => attempt.claimed).map((attempt) => attempt.startedAtMs)
-    );
-    return {
-      launchId: record.definition.launchId,
-      rosterRevision: record.definition.rosterRevision,
-      startedAtMs: record.startedAtMs ?? (memberStarts.length ? Math.min(...memberStarts) : null),
-      observedAtMs: this.now(),
-      status:
-        ready > 0 && members.every((item) => ['ready', 'skipped'].includes(item.attempt.status))
-          ? 'ready'
-          : ready > 0
-            ? 'partial'
-            : members.some((item) => item.attempt.status === 'failed')
-              ? 'failed'
-              : 'pending',
-      ready,
-      expected: members.length,
-      retryCapability: 'same-binding-no-allocation-only',
-      ...(record.preparation
-        ? {
-            admission: {
-              commandId: record.preparation.commandId,
-              sourceRosterRevision: record.preparation.sourceRosterRevision,
-              members: record.preparation.members.map(({ memberId, configuration }) => ({
-                memberId,
-                configuration,
-              })),
-            },
-          }
-        : record.startCommandId && record.sourceRosterRevision
-          ? {
-              admission: {
-                commandId: record.startCommandId,
-                sourceRosterRevision: record.sourceRosterRevision,
-                members: [],
-              },
-            }
-          : {}),
-      members,
-    };
-  }
-  private publicAttempt(attempt: LaunchAttempt): LaunchAttempt {
-    return {
-      attemptId: attempt.attemptId,
-      hostIncarnation: attempt.hostIncarnation,
-      startedAtMs: attempt.startedAtMs,
-      deadlineMs: attempt.deadlineMs,
-      claimed: attempt.claimed,
-      status: attempt.status,
-      reason: attempt.reason,
-      nativeReady: attempt.nativeReady,
-      contextApplied: attempt.contextApplied,
-      everReady: attempt.everReady,
-      usable: attempt.usable,
-      controlAvailable: attempt.controlAvailable,
-      noAllocation: attempt.noAllocation,
-    };
+    return projectLaunchSummary(record, this.now(), member => this.current(member));
   }
   private initial(member: ExpectedLaunchMember, attemptId: string): LaunchAttempt {
-    const missing = !member.binding || !member.configurationDigest || !member.contextDigest;
-    return {
-      attemptId,
-      hostIncarnation: this.options.hostIncarnation,
-      startedAtMs: 0,
-      deadlineMs: 0,
-      claimed: false,
-      status: member.skipped ? 'skipped' : missing ? 'failed' : 'not-started',
-      reason: member.skipped ? 'launch-policy' : missing ? 'runtime-unconfigured' : 'not-started',
-      nativeReady: false,
-      contextApplied: false,
-      everReady: false,
-      usable: false,
-      controlAvailable: false,
-      noAllocation: missing,
-    };
+    return projectInitialLaunchAttempt(member, attemptId, this.options.hostIncarnation);
   }
   private current(member: TeamLaunchRecord['members'][number]): LaunchAttempt {
     const attempt = member.attempts.find((item) => item.attemptId === member.currentAttemptId);
@@ -766,8 +752,22 @@ export class TeamLaunchOwner {
     return attempt;
   }
   private load(sealing = false): TeamLaunchRecord {
-    const record = this.options.store.read<TeamLaunchRecord>(this.path);
-    if (!record) throw new TeamLaunchError('hold', 'record-missing');
+    let record: TeamLaunchRecord;
+    try {
+      if (this.originalLost) throw new TeamLaunchError('hold', 'original-lost');
+      if (this.originalGuard) checkOriginal(this.originalGuard);
+      record = this.options.store.read<TeamLaunchRecord>(this.path)!;
+      if (!record) throw new TeamLaunchError('hold', 'record-missing');
+      if (this.originalGuard) {
+        if (Buffer.byteLength(JSON.stringify(record)) > 1024 * 1024)
+          throw new TeamLaunchError('hold', 'record-budget');
+        this.validate(record, true);
+        checkOriginal(this.originalGuard);
+      }
+    } catch (error) {
+      if (this.originalGuard) this.originalLost = true;
+      throw error;
+    }
     this.validate(record, sealing);
     return record;
   }

@@ -5,7 +5,8 @@ import { managementDigest } from '../management/identity.js';
 import { ManagementResourceFence } from '../management/ManagementResourceFence.js';
 import { nativeExtensionCommandSchema } from './nativeCommands.js';
 
-import type { ManagementCommandStore, ManagementTarget } from '../management/commandRecords.js';
+import type { ManagementCommandStore, ManagementTarget, StoredManagementCommand } from '../management/commandRecords.js';
+import type { CaptureManagementCommandRead } from '../management/readLegacyManagementTarget.js';
 import type { ExtensionMutationReceipt, StoredExtensionCommand } from './extensionRecords.js';
 import type { NativeExtensionCommand } from './nativeCommands.js';
 
@@ -29,6 +30,7 @@ export const extensionMutationSchema = z
   .strict()
   .refine(matchingSelection);
 type Input = z.infer<typeof extensionMutationSchema>;
+type Selection = Pick<Input, 'profileId' | 'configRevision' | 'targetId' | 'panel' | 'scope'>;
 
 /** Finite extension commands use the original management journal/fence; lookup never dispatches. */
 export class ExtensionMutationOwner {
@@ -38,6 +40,7 @@ export class ExtensionMutationOwner {
       readonly store: ManagementCommandStore;
       readonly fence?: ManagementResourceFence;
       assertCurrent(): void;
+      captureRead?: CaptureManagementCommandRead;
       select(
         input: Pick<Input, 'profileId' | 'configRevision' | 'targetId' | 'panel' | 'scope'>,
         original?: ManagementTarget
@@ -60,6 +63,11 @@ export class ExtensionMutationOwner {
       .parse(raw);
     this.options.assertCurrent();
     const saved = this.options.store.read(input.commandId);
+    const read = this.observeRead(input, saved);
+    if (read) {
+      read.assertOriginal();
+      return saved?.kind === 'extension.mutation' ? this.receipt(saved) : null;
+    }
     const target = this.options.select(input, saved);
     if (!saved) return null;
     if (
@@ -94,9 +102,15 @@ export class ExtensionMutationOwner {
         row.intentDigest === digest &&
         (row.phase === 'claimed' || row.phase === 'held')
     );
+    if (matches.length > 1) throw new ManagementCommandError('held');
+    const read = this.observeRead(input, matches[0]);
+    if (read) {
+      if (matches[0] && matches[0].action !== input.command.action) throw new ManagementCommandError('conflict');
+      read.assertOriginal();
+      return matches[0] ? this.receipt(matches[0]) : null;
+    }
     const target = this.options.select(input, matches[0]);
     if (!matches.length) return null;
-    if (matches.length !== 1) throw new ManagementCommandError('held');
     const original = matches[0]!;
     assertManagementTarget(original, target);
     return this.receipt(original);
@@ -106,18 +120,21 @@ export class ExtensionMutationOwner {
     const input = extensionMutationSchema.parse(raw);
     this.options.assertCurrent();
     const previous = this.options.store.read(input.commandId);
-    const target = this.options.select(input, previous),
-      fingerprint = managementDigest(input);
+    const fingerprint = managementDigest(input);
     if (previous) {
       if (
         previous.kind !== 'extension.mutation' ||
         previous.targetId !== input.targetId ||
-        previous.fingerprint !== fingerprint
+        previous.fingerprint !== fingerprint ||
+        previous.action !== input.command.action
       )
         throw new ManagementCommandError('conflict');
-      assertManagementTarget(previous, target);
+      const read = this.observeRead(input, previous);
+      if (read) read.assertOriginal();
+      else assertManagementTarget(previous, this.options.select(input, previous));
       return this.receipt(previous);
     }
+    const target = this.options.select(input);
     const pending = this.pending({
       profileId: input.profileId,
       configRevision: input.configRevision,
@@ -201,6 +218,17 @@ export class ExtensionMutationOwner {
     } finally {
       this.fence.release(target.resourceId, input.commandId, settled);
     }
+  }
+
+  private observeRead(input: Selection, original?: StoredManagementCommand) {
+    const capture = this.options.captureRead;
+    if (!capture || original && original.selectionFingerprintKdf === undefined) return undefined;
+    if (original && (original.kind !== 'extension.mutation' || original.providerId !== 'anthropic' || original.targetId !== input.targetId ||
+        original.scope !== input.scope || !original.action.startsWith(input.panel === 'plugins' ? 'plugin.' : 'mcp.')))
+      throw new ManagementCommandError('conflict');
+    const read = capture(input, original);
+    read.assertOriginal();
+    return read;
   }
 
   private receipt(saved: StoredExtensionCommand): ExtensionMutationReceipt {

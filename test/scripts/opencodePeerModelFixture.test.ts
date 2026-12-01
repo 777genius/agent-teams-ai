@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+
 import { test } from 'vitest';
 
 import { createPeerModelFixture } from '../../scripts/e2e/opencode-peer-model-fixture.ts';
-import type { PeerAction, PeerCandidate } from '../../scripts/e2e/opencode-peer-model-fixture.ts';
+
 import type { Decision, Json } from '../../scripts/e2e/group-chat-model-server.ts';
+import type { PeerAction, PeerCandidate } from '../../scripts/e2e/opencode-peer-model-fixture.ts';
 
 const teamName = 'TEST-peer-team';
 const nonce = '10000000-0000-4000-8000-000000000001';
@@ -47,6 +49,210 @@ function fixture() {
   const turn = (...messages: Json[]) => decide({ messages, tools });
   return { candidates, actions, seedReports, turn };
 }
+
+// Shape and wording from the retained Linux artifact's ACK and reverse seed
+// retries. Only the model boundary is exercised here, never native delivery.
+function artifactRetry(messageId: string, text: string): string {
+  return [
+    '<opencode_delivery_retry>',
+    'Retry attempt 2/3 for inbound app messageId "' + messageId + '".',
+    'The app saw the prompt but did not observe assistant response proof.',
+    'You must not end this turn empty.',
+    'Send a concrete reply using message_send with relayOfMessageId="' + messageId + '", or provide a concrete plain-text answer only if message_send is unavailable.',
+    '</opencode_delivery_retry>',
+    '',
+    text,
+  ].join('\n');
+}
+function snapshot(f: ReturnType<typeof fixture>) {
+  return structuredClone({
+    candidates: [...f.candidates], actions: [...f.actions], seedReports: [...f.seedReports],
+  });
+}
+function completedDirection() {
+  const f = fixture(), seed = prompt(seedText), challenge = f.turn(seed)!;
+  const challengeResult = result(challenge, challengeId);
+  const report = f.turn(seed, challengeResult)!;
+  f.turn(seed, challengeResult, result(report, reportId));
+  const peerOrigin = { teamName, from: 'bob', to: 'alice', source: 'runtime_delivery', relayOfMessageId: challengeId };
+  const inbound = prompt('CHALLENGE:' + nonce, peerOrigin), ack = f.turn(inbound)!;
+  const ackResult = result(ack, ackId);
+  f.turn(inbound, ackResult);
+  return { f, peerOrigin, ackResult };
+}
+function assertRefusedWithoutMutation(f: ReturnType<typeof fixture>, ...messages: Json[]) {
+  const before = snapshot(f), decision = f.turn(...messages);
+  assert(decision, 'peer retries must explicitly refuse, not enter the generic READY fallback');
+  assert.equal(decision.text, 'Unowned or unconfirmed peer directive');
+  assert.equal(decision.name, undefined);
+  assert.deepEqual(snapshot(f), before, 'candidate fields and completed records must stay exact');
+}
+
+test('artifact-shaped wrapped ACK observes only its completed original peer action', () => {
+  const { f, peerOrigin } = completedDirection();
+  const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+  const original = f.turn(prompt('ACK:' + nonce, ackOrigin));
+  assert.deepEqual(original, { id: 'silent_' + nonce.replaceAll('-', ''), text: '' });
+  const before = snapshot(f);
+  assert.deepEqual(f.turn(prompt(artifactRetry(ackId, 'ACK:' + nonce), ackOrigin)), original);
+  assert.deepEqual(snapshot(f), before);
+});
+
+test('artifact-shaped first-seen reverse retry refuses without inventing the original seed', () => {
+  const f = fixture();
+  const reverseId = '20000000-0000-4000-8000-000000000002';
+  const reverseOrigin = { ...origin, from: 'bob', relayOfMessageId: reverseId };
+  assertRefusedWithoutMutation(f, prompt(artifactRetry(reverseId, 'PEER_SEED:bob:alice:' + reverseNonce), reverseOrigin));
+});
+
+test('wrapped human retry repairs only the original missing report and never replays a completed tool', () => {
+  const f = fixture(), seed = prompt(seedText), challenge = f.turn(seed)!;
+  const report = f.turn(seed, result(challenge, challengeId))!;
+  const wrapped = prompt(artifactRetry(seedId, seedText)), before = snapshot(f);
+  assert.deepEqual(f.turn(wrapped), report);
+  assert.deepEqual(snapshot(f), before, 'asking for the pending report does not complete it');
+  assertRefusedWithoutMutation(f, wrapped, result(report, reportId, { deliveredToInbox: false }));
+  assertRefusedWithoutMutation(f, wrapped, result(report, reportId), result(report, reportId));
+  assert.deepEqual(f.turn(result(report, reportId), wrapped), report, 'pre-frame result is stale');
+  assert.equal(f.turn(wrapped, result(report, reportId))?.text, '');
+  const completed = snapshot(f);
+  assert.equal(f.turn(wrapped)?.name, undefined);
+  assert.equal(f.turn(retry())?.name, undefined, 'existing retry-only report form is preserved');
+  assert.deepEqual(snapshot(f), completed);
+  assert.equal(f.actions.size, 1);
+  assert.equal(f.seedReports.size, 1);
+});
+
+test('unfinished or unbound human retries cannot adopt a seed or consume continuation evidence', () => {
+  const f = fixture(), seed = prompt(seedText), challenge = f.turn(seed)!;
+  const wrapped = prompt(artifactRetry(seedId, seedText)), completed = result(challenge, challengeId);
+  assertRefusedWithoutMutation(f, wrapped);
+  assertRefusedWithoutMutation(f, completed, wrapped);
+  assertRefusedWithoutMutation(f, wrapped, completed);
+  assertRefusedWithoutMutation(f, wrapped, { ...completed, is_error: true });
+  const ready = completedDirection().f;
+  delete ready.candidates.get(nonce)!.seedMessageId;
+  assertRefusedWithoutMutation(ready, wrapped);
+});
+
+test('wrapped peer challenge observes a full completed pair without any tool or map change', () => {
+  const { f, peerOrigin } = completedDirection(), before = snapshot(f);
+  const original = f.turn(prompt('CHALLENGE:' + nonce, peerOrigin));
+  assert.deepEqual(original, { id: 'done_' + nonce, text: '' });
+  const wrapped = prompt(artifactRetry(challengeId, 'CHALLENGE:' + nonce), peerOrigin);
+  assert.deepEqual(f.turn(wrapped), original);
+  assert.deepEqual(f.turn(wrapped), original);
+  assert.deepEqual(snapshot(f), before);
+});
+
+test('wrapped peers cannot invent completion from old or new tool-result blocks', () => {
+  const f = fixture(), seed = prompt(seedText), challenge = f.turn(seed)!;
+  f.turn(seed, result(challenge, challengeId));
+  const peerOrigin = { teamName, from: 'bob', to: 'alice', source: 'runtime_delivery', relayOfMessageId: challengeId };
+  const original = prompt('CHALLENGE:' + nonce, peerOrigin), ack = f.turn(original)!;
+  const ackResult = result(ack, ackId);
+  const wrappedChallenge = prompt(artifactRetry(challengeId, 'CHALLENGE:' + nonce), peerOrigin);
+  const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+  const wrappedAck = prompt(artifactRetry(ackId, 'ACK:' + nonce), ackOrigin);
+  for (const wrapped of [wrappedChallenge, wrappedAck]) {
+    assertRefusedWithoutMutation(f, wrapped);
+    assertRefusedWithoutMutation(f, ackResult, wrapped);
+    assertRefusedWithoutMutation(f, wrapped, ackResult);
+    assertRefusedWithoutMutation(f, wrapped, ackResult, ackResult);
+    assertRefusedWithoutMutation(f, wrapped, { ...ackResult, is_error: true });
+  }
+  f.turn(original, ackResult);
+  const before = snapshot(f);
+  assert.equal(f.turn(wrappedChallenge)?.text, '');
+  assert.equal(f.turn(wrappedAck)?.text, '');
+  assert.deepEqual(snapshot(f), before);
+});
+
+test('wrapped peers retain exact physical relay and unique expected team and peer envelope', () => {
+  const { f, peerOrigin } = completedDirection();
+  const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+  for (const [text, expected] of [['ACK:' + nonce, ackOrigin], ['CHALLENGE:' + nonce, peerOrigin]] as const) {
+    const wrapped = artifactRetry(expected.relayOfMessageId, text);
+    for (const patch of [{ teamName: 'TEST-foreign' }, { from: 'user' }, { to: 'user' },
+      { from: expected.to, to: expected.from }, { source: 'user' }, { relayOfMessageId: 'TEST-foreign-message' }]) {
+      assertRefusedWithoutMutation(f, prompt(wrapped, { ...expected, ...patch }));
+    }
+    assertRefusedWithoutMutation(f, prompt(artifactRetry('TEST-foreign-message', text), expected));
+    const duplicate = prompt(wrapped, expected);
+    const extraEnvelope = { teamName: expected.teamName, to: expected.to, from: expected.from,
+      source: expected.source, relayOfMessageId: expected.relayOfMessageId };
+    duplicate.content = String(duplicate.content).replace('</opencode_app_message_delivery>',
+      JSON.stringify(extraEnvelope) + '\n</opencode_app_message_delivery>');
+    assertRefusedWithoutMutation(f, duplicate);
+  }
+  const wrongNonce = artifactRetry(ackId, 'ACK:' + reverseNonce);
+  assertRefusedWithoutMutation(f, prompt(wrongNonce, ackOrigin));
+  assertRefusedWithoutMutation(f, prompt(artifactRetry(seedId, 'PEER_SEED:bob:alice:' + nonce)));
+  assertRefusedWithoutMutation(f, prompt(artifactRetry(seedId, seedText), { ...origin, relayOfMessageId: 'TEST-changed-seed' }));
+});
+
+test('wrapped retries require every stored completed action field before accepting original history', () => {
+  const corruptions: Json[] = [{ kind: 'seed-report' }, { nonce: reverseNonce }, { from: 'user' },
+    { to: 'user' }, { text: 'TEST-changed-text' }, { callId: 'TEST-foreign-call' },
+    { messageId: '' }, { completedToolResult: false }];
+  for (const kind of ['challenge', 'ack'] as const) {
+    for (const patch of corruptions) {
+      const { f, peerOrigin } = completedDirection();
+      Object.assign(f.actions.get(kind + ':' + nonce)!, patch);
+      assertRefusedWithoutMutation(f, prompt(artifactRetry(challengeId, 'CHALLENGE:' + nonce), peerOrigin));
+      if (kind === 'challenge') {
+        assertRefusedWithoutMutation(f, prompt(artifactRetry(seedId, seedText)));
+      } else {
+        const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+        assertRefusedWithoutMutation(f, prompt(artifactRetry(ackId, 'ACK:' + nonce), ackOrigin));
+      }
+    }
+  }
+  for (const kind of ['challenge', 'ack'] as const) {
+    const { f, peerOrigin } = completedDirection();
+    f.actions.get(kind + ':' + nonce)!.messageId = 'TEST-other-physical-message';
+    const expected = kind === 'challenge' ? peerOrigin : { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+    assertRefusedWithoutMutation(f, prompt(artifactRetry(expected.relayOfMessageId, kind.toUpperCase() + ':' + nonce), expected));
+  }
+  const report = completedDirection().f;
+  report.seedReports.get('seed-report:' + nonce)!.text = 'TEST-foreign-report';
+  assertRefusedWithoutMutation(report, prompt(artifactRetry(seedId, seedText)));
+});
+
+test('malformed, nested, duplicate and ambiguous peer retry wrappers explicitly refuse', () => {
+  const { f, peerOrigin } = completedDirection();
+  const ackOrigin = { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId };
+  const valid = artifactRetry(ackId, 'ACK:' + nonce);
+  const invalid = [
+    valid.replace('</opencode_delivery_retry>', ''),
+    valid.replace('<opencode_delivery_retry>', ''),
+    'quoted prefix\n' + valid,
+    artifactRetry(ackId, valid),
+    valid + '\n' + valid,
+    valid.replace('The app saw', 'for inbound app messageId "TEST-other".\nThe app saw'),
+    valid.replace('The app saw', 'for inbound app messageId "' + ackId + '".\nThe app saw'),
+    valid.replace('messageId "' + ackId + '".', 'messageId "' + ackId + '"'),
+    valid.replace('relayOfMessageId="' + ackId + '"', 'relayOfMessageId="TEST-other"'),
+    valid.replace('relayOfMessageId="' + ackId + '"', 'relayOfMessageId=missing-quotes'),
+    valid + '\nACK:' + reverseNonce,
+    valid + '\nUnrelated trailing instruction.',
+  ];
+  for (const text of invalid) assertRefusedWithoutMutation(f, prompt(text, ackOrigin));
+  const malformedOnly = String(retry().content).replace('</opencode_delivery_retry>', '');
+  assertRefusedWithoutMutation(f, { role: 'user', content: malformedOnly });
+});
+
+test('retry-only recovery requires one previously bound candidate and unrelated turns keep their fallback', () => {
+  const { f, peerOrigin } = completedDirection();
+  f.candidates.get(reverseNonce)!.seedMessageId = seedId;
+  assertRefusedWithoutMutation(f, retry());
+  const before = snapshot(f);
+  assert.equal(f.turn(prompt('An unrelated ordinary message.')), undefined);
+  assert.equal(f.turn(prompt(artifactRetry('TEST-unrelated', 'An unrelated ordinary message.'))), undefined);
+  const oldAck = prompt(artifactRetry(ackId, 'ACK:' + nonce), { ...peerOrigin, from: 'alice', to: 'bob', relayOfMessageId: ackId });
+  assert.equal(f.turn(oldAck, prompt('A new unrelated user turn.')), undefined);
+  assert.deepEqual(snapshot(f), before);
+});
 
 test('original seed needs an independent real correlated report after its challenge', () => {
   const f = fixture(), seed = prompt(seedText);

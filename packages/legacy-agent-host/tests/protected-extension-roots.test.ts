@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
+import childProcess from 'node:child_process';
+import crypto, { createHash } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { NativeExtensionCoordinator } from '../dist/extensions/NativeExtensionCoordinator.js';
 import { NativeExtensionProcess } from '../dist/extensions/NativeExtensionProcess.js';
 import { ManagementCommandError } from '../dist/management/commandRecords.js';
@@ -133,6 +137,248 @@ function fixture(t: TestContext) {
     extensionSelection, legacyTarget, effects: () => effects,
     revoke: () => { current = false; },
     replaceDuringSelection: (callback: (original: ManagementTarget) => void) => { beforeRetained = callback; } };
+}
+
+async function coldProtectedFixture(t: TestContext) {
+  const f = fixture(t),
+    owners: ProviderManagementCoordinator[] = [];
+  let material = 0,
+    native = 0;
+  const spawn = t.mock.method(childProcess, 'spawn', () => {
+    native++;
+    return assert.fail('TEST original projection cannot launch a native process');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const open = () => {
+    const identity = new ManagementFingerprintIdentity(
+      f.root,
+      { ownerId: 'TEST-owner', profileId: 'TEST-host' },
+      () => {},
+      f.store
+    );
+    const owner = new ProviderManagementCoordinator([f.profile], () => {}, f.root, {
+      captureFingerprintIdentity: () => {
+        material++;
+        return identity.capture();
+      },
+      originalFingerprintIdentity: identity,
+    });
+    owners.push(owner);
+    return owner;
+  };
+  t.after(async () => {
+    await Promise.allSettled(owners.map((owner) => owner.close()));
+  });
+  const fresh = open(),
+    prepared = await fresh.prepareProfileTarget(f.profile, () => {});
+  const forbidMaterial = () => {
+    material = 0;
+    const mock = t.mock.method(crypto, 'scrypt', () =>
+      assert.fail('TEST original cannot derive current material')
+    );
+    syncBuiltinESMExports();
+    t.after(() => {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    });
+  };
+  const upsert = async () => {
+    const {
+      rootPath,
+      projectRoot: _projectRoot,
+      ...selection
+    } = fresh.skills.capture({
+      profileId: f.profile.profileId,
+      configRevision: f.profile.configRevision,
+      scope: 'user',
+      rootKind: 'claude',
+    });
+    const command = {
+      action: 'upsert' as const,
+      folderName: 'TEST-cold-skill',
+      files: [{ relativePath: 'SKILL.md', content: 'TEST cold original skill' }],
+    };
+    const input = {
+      ...selection,
+      commandId: 'TEST-cold-upsert',
+      command,
+      reviewPlanId: fresh.skills.preview({ ...selection, command }).planId,
+    };
+    const result = await fresh.skills.mutate(input);
+    assert.equal(result.receipt.phase, 'completed');
+    return { rootPath, selection, input, result };
+  };
+  return {
+    ...f,
+    fresh,
+    prepared,
+    open,
+    forbidMaterial,
+    upsert,
+    counts: () => ({ material, native }),
+  };
+}
+
+for (const phase of ['completed', 'held'] as const) {
+  test(
+    'a truly cold protected Skill ' + phase + ' original keeps its composite opaque',
+    { timeout: 15000 },
+    async (t) => {
+      const f = await coldProtectedFixture(t),
+        { rootPath, selection, input } = await f.upsert();
+      const saved = f.store.read(input.commandId);
+      assert.ok(saved?.kind === 'skill.mutation');
+      f.store.write({ ...saved, phase, resourceHeld: phase !== 'completed' });
+      assert.notEqual(saved.selectionDigest, f.prepared.target.selectionDigest);
+      const bytes = f.bytes(),
+        path = join(rootPath, input.command.folderName, 'SKILL.md'),
+        body = readFileSync(path);
+      if (phase === 'held') await assert.rejects(f.fresh.close(), { code: 'held' });
+      else await f.fresh.close();
+      const cold = f.open();
+      f.forbidMaterial();
+      const receipt = cold.skills.lookup({ ...selection, commandId: input.commandId });
+      assert.equal(receipt?.phase, phase);
+      assert.deepEqual((await cold.skills.mutate(input)).receipt, receipt);
+      assert.deepEqual(
+        cold.skills.pending({ ...selection, command: input.command }),
+        phase === 'held' ? receipt : null
+      );
+      assert.equal(cold.skills.lookup({ ...selection, commandId: 'TEST-absent-skill' }), null);
+      await assert.rejects(
+        cold.skills.mutate({ ...input, commandId: 'TEST-no-fresh-skill-grant' })
+      );
+      assert.deepEqual(f.bytes(), bytes);
+      assert.deepEqual(readFileSync(path), body);
+      assert.deepEqual(f.counts(), { material: 0, native: 0 });
+    }
+  );
+}
+
+test(
+  'a truly cold protected Extension original projects its saved intent without a new target',
+  { timeout: 15000 },
+  async (t) => {
+    const f = await coldProtectedFixture(t);
+    const selection = f.fresh.extensions.capture({
+      profileId: f.profile.profileId,
+      configRevision: f.profile.configRevision,
+      panel: 'plugins',
+      scope: 'user',
+    });
+    const command = {
+      action: 'plugin.uninstall' as const,
+      qualifiedName: 'TEST-plugin@TEST-market',
+      scope: 'user' as const,
+    };
+    const input = { ...selection, commandId: 'TEST-cold-extension', command };
+    const saved: StoredExtensionCommand = {
+      schemaVersion: 1,
+      ...f.prepared.target,
+      commandId: input.commandId,
+      providerId: 'anthropic',
+      fingerprint: managementDigest(input),
+      kind: 'extension.mutation',
+      targetId: selection.targetId,
+      intentDigest: managementDigest({
+        targetId: selection.targetId,
+        panel: selection.panel,
+        scope: selection.scope,
+        command,
+      }),
+      action: command.action,
+      scope: selection.scope,
+      phase: 'held',
+      resourceHeld: true,
+    };
+    f.store.write(saved);
+    const bytes = f.bytes();
+    await assert.rejects(f.fresh.close(), { code: 'held' });
+    const cold = f.open();
+    f.forbidMaterial();
+    const receipt = cold.extensions.mutations.lookup({ ...selection, commandId: input.commandId });
+    assert.equal(receipt?.phase, 'held');
+    assert.deepEqual(cold.extensions.mutations.pending({ ...selection, command }), receipt);
+    assert.deepEqual(await cold.extensions.mutations.execute(input), receipt);
+    assert.equal(
+      cold.extensions.mutations.lookup({ ...selection, commandId: 'TEST-absent-extension' }),
+      null
+    );
+    await assert.rejects(
+      cold.extensions.mutations.execute({ ...input, commandId: 'TEST-no-fresh-extension-grant' })
+    );
+    assert.deepEqual(f.bytes(), bytes);
+    assert.deepEqual(f.counts(), { material: 0, native: 0 });
+  }
+);
+
+for (const relation of ['absent', 'present', 'token', 'nested-path', 'parent'] as const) {
+  test(
+    'cold protected Skill trash completion retains the actual ' + relation + ' relation',
+    { timeout: 15000 },
+    async (t) => {
+      const f = await coldProtectedFixture(t),
+        { selection, input } = await f.upsert();
+      const item = f.fresh.skills.read(selection).items[0];
+      assert.ok(item);
+      const command = {
+        action: 'trash' as const,
+        folderName: input.command.folderName,
+        expectedIdentity: item.identity,
+      };
+      const staged = await f.fresh.skills.mutate({
+        ...selection,
+        commandId: 'TEST-cold-trash',
+        command,
+        reviewPlanId: f.fresh.skills.preview({ ...selection, command }).planId,
+      });
+      assert.ok(staged.nativeTrash);
+      const saved = f.store.read('TEST-cold-trash');
+      assert.ok(saved?.kind === 'skill.mutation' && saved.trash);
+      if (relation !== 'present') rmSync(saved.trash.path, { recursive: true });
+      if (relation === 'token') saved.trash.token = 'f'.repeat(64);
+      if (relation === 'nested-path') {
+        saved.trash.path = join(saved.trash.path, 'TEST-child');
+        saved.trash.token = skillDigest({
+          commandId: saved.commandId,
+          path: saved.trash.path,
+          original: { dev: saved.trash.dev, ino: saved.trash.ino },
+          parent: { dev: saved.trash.parentDev, ino: saved.trash.parentIno },
+          targetId: saved.targetId,
+        });
+      }
+      if (relation === 'token' || relation === 'nested-path') f.store.write(saved);
+      if (relation === 'parent') {
+        renameSync(dirname(saved.trash.path), dirname(saved.trash.path) + '.original');
+        mkdirSync(dirname(saved.trash.path));
+      }
+      const bytes = f.bytes();
+      await assert.rejects(f.fresh.close(), { code: 'held' });
+      const cold = f.open();
+      f.forbidMaterial();
+      const finish = () =>
+        cold.skills.finishTrash({
+          ...selection,
+          commandId: saved.commandId,
+          token: saved.trash!.token,
+          nativeCompleted: true,
+        });
+      if (relation === 'absent' || relation === 'present') {
+        const receipt = finish();
+        assert.equal(receipt.phase, relation === 'absent' ? 'completed' : 'held');
+        assert.deepEqual(finish(), receipt);
+        assert.equal(f.store.read(saved.commandId)?.resourceHeld, relation !== 'absent');
+      } else {
+        assert.throws(finish);
+        assert.deepEqual(f.bytes(), bytes, 'self-inconsistent originals never publish completion');
+      }
+      assert.deepEqual(f.counts(), { material: 0, native: 0 });
+    }
+  );
 }
 
 test('fresh Skill and Extension locators use the same protected target without exposing the historical raw-profile identity',

@@ -1,4 +1,4 @@
-import { prepareManagementCommandRead } from './prepareManagementCommandRead.js';
+import { createManagementCommandReads } from './prepareManagementCommandRead.js';
 import { startPreparedManagementProbe } from './startPreparedManagementProbe.js';
 import { captureOpenCodeReadinessOrigin } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import type { LocalModelReadinessOrigin } from '../management/commandRecords.js';
@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
 import { PreparedManagementTargets } from '../management/PreparedManagementTargets.js';
 import { readLegacyManagementTarget } from '../management/readLegacyManagementTarget.js';
+import type { OriginalManagementIdentity } from '../management/readLegacyManagementTarget.js';
 import { ManagementFingerprintIdentity } from './ManagementFingerprintIdentity.js';
 import { OpenCodeV2CredentialHistory } from './OpenCodeV2CredentialHistory.js';
 import { prepareOpenCodeOAuthConversation } from './prepareOpenCodeOAuthConversation.js';
@@ -88,6 +89,9 @@ export class ProviderManagementCoordinator {
   readonly credentials: CredentialCommandOwner;
   readonly oauth: OAuthOperationOwner;
   readonly probes: ModelProbeOwner;
+  readonly prepareCredentialRead: ReturnType<typeof createManagementCommandReads>['prepareCredentialRead'];
+  readonly prepareCommandRead: ReturnType<typeof createManagementCommandReads>['prepareCommandRead'];
+  readonly pendingCredential: ReturnType<typeof createManagementCommandReads>['pendingCredential'];
 
   constructor(
     profiles: ProviderManagementProfile[],
@@ -100,6 +104,7 @@ export class ProviderManagementCoordinator {
       createProcess?: CapturedNativeProcessFactory;
       captureProcess?: CaptureProcess;
       captureFingerprintIdentity?: () => CapturedHostFingerprintIdentity;
+      originalFingerprintIdentity?: OriginalManagementIdentity;
       initializeProfiles?(): Promise<void>;
     } = {}
   ) {
@@ -151,8 +156,17 @@ export class ProviderManagementCoordinator {
       prepare: (profile, current, original) =>
         this.prepareSelection(profile.profileId, profile.configRevision, current, original),
     });
+    const originalIdentity = options.originalFingerprintIdentity ?? (options.captureFingerprintIdentity ? undefined : identity);
+    const reads = createManagementCommandReads({ store, profiles: this.profiles, native: [this.claude, this.codex],
+      ...(originalIdentity ? { identity: originalIdentity } : {}),
+      assertCurrent: () => this.assertCurrent(),
+      prepare: (id, revision, current) => this.prepareSelection(id, revision, current),
+      pendingCredential: raw => this.credentials.pending(raw) });
+    this.prepareCredentialRead = reads.prepareCredentialRead;
+    this.prepareCommandRead = reads.prepareCommandRead;
+    this.pendingCredential = reads.pendingCredential;
     this.skills = new SkillCoordinator(profiles, {
-      store, fence, assertCurrent: () => this.assertCurrent(),
+      store, fence, assertCurrent: () => this.assertCurrent(), captureRead: reads.captureRead,
       managementTarget: (id, revision, original) => this.target(id, revision, original),
     });
     this.extensions = new NativeExtensionCoordinator(
@@ -161,6 +175,7 @@ export class ProviderManagementCoordinator {
         store,
         fence,
         assertCurrent: () => this.assertCurrent(),
+        captureRead: reads.captureRead,
         managementTarget: (id, revision, original) => this.target(id, revision, original),
       }
     );
@@ -168,6 +183,7 @@ export class ProviderManagementCoordinator {
       store,
       fence,
       assertCurrent: () => this.assertCurrent(),
+      captureRead: reads.captureRead,
       select: (profileId, configRevision, original) => this.target(profileId, configRevision, original),
       prepareSelection: (input, current, original) =>
         this.prepareSelection(input.profileId, input.configRevision, current, original),
@@ -508,23 +524,6 @@ export class ProviderManagementCoordinator {
       const settled = host ? await this.retireHost(profile.profileId, host) : true;
       return { ok: false, settled };
     }
-  }
-
-  prepareCredentialRead(raw: unknown, pending = false): Promise<void> {
-    return this.prepareCommandRead(raw, 'credential.set', pending);
-  }
-
-  prepareCommandRead(raw: unknown, kind: 'credential.set' | 'skill.mutation' | 'extension.mutation',
-    pending = false): Promise<void> {
-    return prepareManagementCommandRead({ raw, kind, pending, store: this.store,
-      assertCurrent: () => this.assertCurrent(), prepare: (id, revision, current, original) =>
-        this.prepareSelection(id, revision, current, original) });
-  }
-
-  pendingCredential(raw: unknown) {
-    const input = z.object({ profileId: z.string(), configRevision: z.string(), providerId: z.string() }).strict().parse(raw);
-    const generation = this.select(input.profileId, input.configRevision).nativeGeneration ?? 'v1';
-    return { generation, receipt: generation === 'v2' ? this.credentials.pending(input) : null };
   }
 
   private async retireHost(profileId: string, host: OpenCodeManagementHost): Promise<boolean> {

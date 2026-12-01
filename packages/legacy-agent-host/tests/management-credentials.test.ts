@@ -20,10 +20,13 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
 import { managementDigest } from '../dist/management/identity.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
 import type { StoredManagementCommand } from '../dist/management/commandRecords.js';
+import type { ProviderManagementProfile } from '../dist/management/profile.js';
 import type {
   CredentialCommand,
   CredentialCommandStore,
@@ -113,6 +116,219 @@ function controlledFingerprints(t: TestContext) {
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   return { finish(error?: Error) { const next = callbacks.shift(); assert.ok(next); next(error); } };
+}
+
+async function protectedOriginalFixture(t: TestContext) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-original-credential-')));
+  const account = join(root, 'account');
+  mkdirSync(account);
+  const profile: ProviderManagementProfile = {
+    provider: 'opencode',
+    profileId: command.profileId,
+    configRevision: command.configRevision,
+    accountBinding: 'TEST-account',
+    cwd: root,
+    executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
+    environment: {
+      HOME: root,
+      XDG_CONFIG_HOME: account,
+      XDG_DATA_HOME: account,
+      XDG_CACHE_HOME: account,
+    },
+    endpoint: 'http://127.0.0.1:12345',
+    timeoutMs: 1000,
+  };
+  const store = new FileManagementCommandStore(root),
+    owners: ProviderManagementCoordinator[] = [];
+  let material = 0,
+    effects = 0;
+  const open = () => {
+    const identity = new ManagementFingerprintIdentity(
+      root,
+      { ownerId: 'TEST-owner', profileId: 'TEST-host' },
+      () => {},
+      store
+    );
+    const owner = new ProviderManagementCoordinator([profile], () => {}, root, {
+      captureFingerprintIdentity: () => {
+        material++;
+        return identity.capture();
+      },
+      originalFingerprintIdentity: identity,
+      createProcess: () => {
+        effects++;
+        return assert.fail('TEST original replay has no native effect');
+      },
+    });
+    owners.push(owner);
+    return owner;
+  };
+  t.after(async () => {
+    await Promise.allSettled(owners.map((owner) => owner.close()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const fresh = open(),
+    prepared = await fresh.prepareProfileTarget(profile, () => {});
+  await fresh.close();
+  const secret = await deriveSecretFingerprint(command);
+  const row: StoredManagementCommand = {
+    schemaVersion: 1,
+    ...prepared.target,
+    commandId: command.commandId,
+    kind: 'credential.set',
+    providerId: command.providerId,
+    ...secret,
+    phase: 'claimed',
+    resourceHeld: true,
+  };
+  store.write(row);
+  const cold = open();
+  material = 0;
+  return {
+    root,
+    account,
+    store,
+    row,
+    cold,
+    counts: () => ({ material, effects }),
+    rowPath: join(root, 'management-commands', managementDigest(command.commandId) + '.json'),
+    headerPath: join(root, '.host-fingerprint-identity.json'),
+  };
+}
+
+function retainRealFingerprintCallback(t: TestContext) {
+  const original = crypto.scrypt,
+    entered = Promise.withResolvers<void>();
+  let release: (() => void) | undefined,
+    calls = 0;
+  t.mock.method(
+    crypto,
+    'scrypt',
+    (...[input, salt, length, options, callback]: Parameters<typeof crypto.scrypt>) => {
+      calls++;
+      original(input, salt, length, options, (error, derived) => {
+        release = () => callback(error, derived);
+        entered.resolve();
+      });
+    }
+  );
+  syncBuiltinESMExports();
+  const finish = () => {
+    const callback = release;
+    release = undefined;
+    callback?.();
+  };
+  t.after(() => {
+    finish();
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  return { ready: entered.promise, finish, count: () => calls };
+}
+
+for (const change of [
+  'progress',
+  'wrong-secret',
+  'identity',
+  'record',
+  'header',
+  'post-read-header',
+  'account',
+] as const) {
+  test(
+    'cold credential original retains only its real secret comparison across ' + change,
+    { timeout: 15000 },
+    async (t) => {
+      const f = await protectedOriginalFixture(t),
+        originalHeader = readFileSync(f.headerPath);
+      const cryptoGate = retainRealFingerprintCallback(t);
+      const replay = f.cold.credentials.resume(
+        change === 'wrong-secret' ? { ...command, key: 'TEST-wrong-secret' } : command
+      );
+      const outcome = replay.then(
+        (value) => ({ value }),
+        (error) => ({ error })
+      );
+      await Promise.race([
+        cryptoGate.ready,
+        outcome.then(() => assert.fail('TEST saved secret verifier was not reached')),
+      ]);
+      try {
+        assert.equal(cryptoGate.count(), 1, 'only the actual saved command-secret KDF runs');
+        assert.equal(f.cold.credentials.lookup(lookup)?.phase, 'held');
+        assert.equal(
+          f.cold.credentials.pending({
+            profileId: command.profileId,
+            configRevision: command.configRevision,
+            providerId: command.providerId,
+          })?.phase,
+          'held'
+        );
+        assert.equal(
+          cryptoGate.count(),
+          1,
+          'original observations do not add profile-material work'
+        );
+        if (change === 'progress' || change === 'post-read-header')
+          f.store.write({ ...f.row, phase: 'completed', resourceHeld: false, finishedAtMs: 2 });
+        if (change === 'identity') f.store.write({ ...f.row, fingerprint: 'e'.repeat(64) });
+        if (change === 'record') renameSync(f.rowPath, f.rowPath + '.original');
+        if (change === 'header') renameSync(f.headerPath, f.headerPath + '.original');
+        if (change === 'post-read-header') {
+          const read = FileManagementCommandStore.prototype.read;
+          let pending = true;
+          t.mock.method(
+            FileManagementCommandStore.prototype,
+            'read',
+            function (this: FileManagementCommandStore, id: string) {
+              const row = read.call(this, id);
+              if (pending && id === command.commandId) {
+                pending = false;
+                renameSync(f.headerPath, f.headerPath + '.original');
+              }
+              return row;
+            }
+          );
+        }
+        if (change === 'account') {
+          renameSync(f.account, f.account + '.original');
+          mkdirSync(f.account);
+        }
+      } finally {
+        cryptoGate.finish();
+      }
+      const result = await outcome;
+      if (change === 'progress') {
+        assert.ok('value' in result);
+        assert.equal(result.value.phase, 'completed');
+        assert.deepEqual(result.value, f.cold.credentials.lookup(lookup));
+      } else assert.ok('error' in result, 'changed original facts refuse the retained replay');
+      assert.equal(cryptoGate.count(), 1);
+      assert.deepEqual(f.counts(), { material: 0, effects: 0 });
+      if (change === 'record') renameSync(f.rowPath + '.original', f.rowPath);
+      if (change === 'header' || change === 'post-read-header') {
+        renameSync(f.headerPath + '.original', f.headerPath);
+        assert.throws(
+          () => f.cold.credentials.lookup(lookup),
+          'observed Header loss remains sticky'
+        );
+      }
+      if (change === 'account') {
+        rmSync(f.account, { recursive: true });
+        renameSync(f.account + '.original', f.account);
+      }
+      assert.deepEqual(readFileSync(f.headerPath), originalHeader);
+      const saved = f.store.read(command.commandId);
+      assert.deepEqual(
+        saved,
+        change === 'progress' || change === 'post-read-header'
+          ? { ...f.row, phase: 'completed', resourceHeld: false, finishedAtMs: 2 }
+          : change === 'identity'
+            ? { ...f.row, fingerprint: 'e'.repeat(64) }
+            : f.row
+      );
+    }
+  );
 }
 
 test('new one-character credential commands retain a salted fingerprint through cold replay without a parallel command digest', async t => {
