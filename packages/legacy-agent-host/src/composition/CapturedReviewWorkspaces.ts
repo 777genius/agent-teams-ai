@@ -251,10 +251,12 @@ export function resolveCapturedReviewWorkspaces(options: {
           read(join(ownerRoot, teamCommandPath(sourceIntent.commandId))) as unknown as CommandReceipt
         );
         if (sourceIntent.phase === 'not_admitted' || sourceIntent.inputId !== sourceInputId ||
+            sourceIntent.binding.backendId !== binding.backendId || sourceIntent.binding.teamId !== binding.teamId ||
             deliveryFingerprint(sourceIntent) !== source.inputFingerprint ||
             digest(memberBinding(sourceIntent.binding)) !==
               digest(memberBinding(source.binding as unknown as RuntimeMemberBinding)) ||
-            sourceCommand.phase !== 'completed' || sourceCommand.commandId !== sourceIntent.commandId ||
+            'family' in sourceCommand || sourceCommand.phase !== 'completed' ||
+            sourceCommand.commandId !== sourceIntent.commandId ||
             sourceCommand.binding.backendId !== binding.backendId || sourceCommand.binding.teamId !== binding.teamId ||
             sourceCommand.goal?.goalId !== goal.goalId || sourceCommand.goal?.revision !== goal.revision)
           throw new Error('Captured goal continuation source mismatch');
