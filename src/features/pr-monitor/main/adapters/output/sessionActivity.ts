@@ -429,16 +429,20 @@ export async function readConductorSessionMetadata(
     ).all(...ids) as Array<Record<string, unknown>>;
     const linksByWorkspace = new Map<string, number[]>();
     const linkColumns = tableColumns(database, 'workspace_pull_requests');
-    if (hasColumns(linkColumns, ['workspace_id', 'number', 'unlinked_at'])) {
+    const workspaceIds = [...new Set(rows.flatMap((row) =>
+      typeof row.workspace_id === 'string' ? [row.workspace_id] : []))].slice(0, MAX_SESSIONS);
+    if (hasColumns(linkColumns, ['workspace_id', 'number', 'unlinked_at']) && workspaceIds.length > 0) {
+      const placeholders = workspaceIds.map(() => '?').join(',');
       const links = database.prepare(
-        'SELECT workspace_id, number FROM workspace_pull_requests WHERE unlinked_at IS NULL',
-      ).all() as Array<Record<string, unknown>>;
+        'SELECT workspace_id, number FROM workspace_pull_requests ' +
+        'WHERE unlinked_at IS NULL AND workspace_id IN (' + placeholders + ') LIMIT ?',
+      ).all(...workspaceIds, MAX_SESSIONS * 20) as Array<Record<string, unknown>>;
       for (const link of links) {
         const workspaceId = typeof link.workspace_id === 'string' ? link.workspace_id : '';
         const number = optionalNonNegativeNumber(link.number);
-        if (!workspaceId || number === null || !Number.isSafeInteger(number) || number < 1) continue;
+        if (!workspaceIds.includes(workspaceId) || number === null || !Number.isSafeInteger(number) || number < 1) continue;
         const values = linksByWorkspace.get(workspaceId) ?? [];
-        if (!values.includes(number)) values.push(number);
+        if (values.length < 20 && !values.includes(number)) values.push(number);
         linksByWorkspace.set(workspaceId, values);
       }
     }
