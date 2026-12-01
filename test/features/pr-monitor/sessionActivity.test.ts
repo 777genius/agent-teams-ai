@@ -143,7 +143,7 @@ describe('native session activity', () => {
       ['2026-11-30T11:55:00.000Z', '2026-11-30T11:59:00.000Z'],
     ]);
     expect(summary?.branchActivity.feature).toEqual([
-      ['2026-11-30T11:55:00.000Z', '2026-11-30T11:55:00.000Z'],
+      ['2026-11-30T11:55:00.000Z', '2026-11-30T11:59:00.000Z'],
     ]);
     expect(summary?.branchActivity.release).toEqual([
       ['2026-11-30T11:59:00.000Z', '2026-11-30T11:59:00.000Z'],
@@ -285,6 +285,92 @@ describe('native session activity', () => {
     ]);
     expect(JSON.stringify(summary)).not.toContain('do-not-expose');
     expect(JSON.stringify(summary)).not.toContain('private command output');
+  });
+
+  it('folds subagent branch activity and paired branch-creation commands into the parent without exposing subagent text', () => {
+    const root = path.resolve('registered-worktree');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const call = (id: string, minute: number, command: string) => parsedMessage({
+      uuid: 'call-' + id,
+      type: 'assistant',
+      timestamp: new Date(now - minute * 60_000),
+      content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
+      toolCalls: [{ id, name: 'Bash', input: { command }, isTask: false }],
+      cwd: root,
+      gitBranch: 'feature',
+    });
+    const result = (id: string, minute: number, isError = false) => parsedMessage({
+      uuid: 'result-' + id,
+      type: 'user',
+      timestamp: new Date(now - minute * 60_000),
+      content: [{ type: 'tool_result', tool_use_id: id, content: 'private branch command output' }],
+      toolResults: [{ toolUseId: id, content: 'private branch command output', isError }],
+      isMeta: true,
+      cwd: root,
+      gitBranch: 'feature',
+    });
+    const subagent = parsedMessage({
+      uuid: 'subagent-message',
+      type: 'assistant',
+      timestamp: new Date(now - 30_000),
+      content: [{ type: 'text', text: 'private subagent conversation' }],
+      cwd: root,
+      gitBranch: 'subagent-branch',
+      isSidechain: true,
+      agentId: 'agent-child',
+    });
+    const summary = summarizeSessionMessages([
+      call('checkout', 9, 'git checkout -b checkout-feature'),
+      result('checkout', 8),
+      call('switch', 7, 'git switch -c switch-feature'),
+      result('switch', 6),
+      call('worktree', 5, 'git worktree add -b worktree-feature /tmp/worktree-feature'),
+      result('worktree', 4),
+      call('gh-pr', 3, 'gh pr create --head=owner:pull-request-feature'),
+      result('gh-pr', 2),
+      call('push-head', 1, 'git push origin HEAD:refs/heads/pushed-feature'),
+      result('push-head', 1),
+      call('failed', 1, 'git switch -c failed-feature'),
+      result('failed', 0, true),
+      subagent,
+    ], root, path.join(root, '.claude', 'projects', 'session-one.jsonl'), 'feature', now, {
+      id: 'session-one',
+      isOngoing: true,
+      model: undefined,
+      firstMessage: 'Implement the project',
+      contextConsumption: undefined,
+    });
+    expect(summary).not.toBeNull();
+    expect(summary?.branchActivity['checkout-feature']).toHaveLength(1);
+    expect(summary?.branchActivity['switch-feature']).toHaveLength(1);
+    expect(summary?.branchActivity['worktree-feature']).toHaveLength(1);
+    expect(summary?.branchActivity['pull-request-feature']).toHaveLength(1);
+    expect(summary?.branchActivity['pushed-feature']).toHaveLength(1);
+    expect(summary?.branchActivity['failed-feature']).toBeUndefined();
+    expect(summary?.branchActivity['subagent-branch']).toHaveLength(1);
+    expect(summary?.recent).toEqual([]);
+    expect(JSON.stringify(summary)).not.toContain('private subagent conversation');
+    expect(JSON.stringify(summary)).not.toContain('private branch command output');
+  });
+
+  it('keeps twelve bounded redacted recent messages for the original detail panel', () => {
+    const root = path.resolve('registered-worktree');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const messages = Array.from({ length: 15 }, (_, index) => parsedMessage({
+      uuid: 'message-' + index,
+      type: index % 2 === 0 ? 'user' : 'assistant',
+      timestamp: new Date(now - (15 - index) * 1_000),
+      content: 'message-' + index + ' ' + 'x'.repeat(800) + ' API_KEY=secret-value',
+      cwd: root,
+      gitBranch: 'feature',
+    }));
+    const summary = summarizeSessionMessages(
+      messages, root, path.join(root, '.claude', 'projects', 'session-one.jsonl'), 'feature', now,
+    );
+    expect(summary?.recent).toHaveLength(12);
+    expect(summary?.recent[0]?.text).toContain('message-3');
+    expect(summary?.recent.every((message) => message.text.length <= 700)).toBe(true);
+    expect(JSON.stringify(summary)).not.toContain('secret-value');
   });
 
   it('reads OpenCode sessions from a read-only database scoped to the exact worktree', async () => {
