@@ -72,27 +72,35 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
     async observeSessions(request, localWorktrees, signal) {
       const context = getContext();
       const scope = context.getDetailReadSource();
+      const unavailable = { sessions: [], coverage: 'unavailable' as const };
       const current = () => !signal.aborted && getContext().getDetailReadSource() === scope;
       const resolve = context.projectScanner.resolveSessionPath?.bind(context.projectScanner);
-      if (!resolve || request.contextId !== context.id || context.type !== 'local' || !current()) return [];
+      if (!resolve || request.contextId !== context.id || context.type !== 'local' || !current()) return unavailable;
       const groups = await context.projectScanner.scanWithWorktreeGrouping();
-      if (!current()) return [];
+      if (!current()) return unavailable;
       const discovered = groups.flatMap((group) => group.worktrees);
       const output: RepositoryBoardSessionActivity[] = [];
+      let coverage: 'complete' | 'partial' = localWorktrees.length > 12 ? 'partial' : 'complete';
       // Keep the read bounded across the whole repository, not just per worktree.
       for (const local of localWorktrees.slice(0, 12)) {
-        if (output.length >= 12 || signal.aborted) break;
+        if (output.length >= 12 || signal.aborted) {
+          coverage = 'partial';
+          break;
+        }
         const matches = discovered.filter((item) => item.id === local.worktreeId);
-        if (matches.length !== 1) continue;
+        if (matches.length !== 1) {
+          coverage = 'partial';
+          continue;
+        }
         const limit = Math.min(4, 12 - output.length);
-        // ProjectScanner supplies newest-first, freshness-aware metadata for the same registered project.
         const page = await context.projectScanner.listSessionsPaginated?.(
           local.worktreeId,
           null,
           limit,
           { metadataLevel: 'deep', includeTotalCount: false, prefilterAll: false },
         );
-        if (!current()) return [];
+        if (!current()) return unavailable;
+        if (!page || page.hasMore || page.nextCursor) coverage = 'partial';
         const sessionMetadata: Pick<Session, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>[] | undefined =
           page?.sessions.map(({ id, isOngoing, model, firstMessage, contextConsumption }) => ({
             id, isOngoing, model, firstMessage, contextConsumption,
@@ -104,10 +112,10 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
           ...(sessionMetadata !== undefined ? { sessionMetadata } : {}),
           signal,
         });
-        if (!current()) return [];
+        if (!current()) return unavailable;
         output.push(...result.slice(0, 12 - output.length));
       }
-      return current() ? output : [];
+      return current() ? { sessions: output, coverage } : unavailable;
     },
     async resolve(request) {
       const context = getContext();
