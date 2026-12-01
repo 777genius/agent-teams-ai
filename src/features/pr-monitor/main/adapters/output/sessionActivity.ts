@@ -632,7 +632,13 @@ export async function observeRegisteredSessions(input: {
 }): Promise<RepositoryBoardSessionActivity[]> {
   const output: RepositoryBoardSessionActivity[] = [];
   const { worktree, signal, branch } = input;
-  const root = await realpath(worktree.path);
+  if (signal.aborted) return [];
+  let root: string;
+  try {
+    root = await realpath(worktree.path);
+  } catch {
+    return [];
+  }
   const metadataById = new Map((input.sessionMetadata ?? []).map((session) => [session.id, session]));
   const sessionIds = input.sessionMetadata !== undefined
     ? input.sessionMetadata.slice(0, MAX_SESSIONS).map((session) => session.id)
