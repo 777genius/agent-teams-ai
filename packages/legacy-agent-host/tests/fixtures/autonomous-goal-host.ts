@@ -236,6 +236,7 @@ export async function goalHost(t: TestContext, options: {
     runtimeStore,
     teamStore,
     goal: () => teamStore.fenced(() => teamStore.read<{ autonomousGoal?: GoalRecord }>('state.json')?.autonomousGoal),
+    close: () => host.dispose(),
     runtimeBinding,
     runtime: (name: GoalMember) => runtimeStore.fenced(runtimeBinding(name), tx => tx.get()),
     opens: () => opens,

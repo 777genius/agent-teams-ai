@@ -20,6 +20,7 @@ import { goalRuntimeDiagnostics, goalTransportEnvironment } from './fixtures/rea
 import { captureGoalStopWitness, goalStopInputsSettled } from './fixtures/real-vendor/goal-stop-oracle.ts';
 import type { GoalStopWitness } from './fixtures/real-vendor/goal-stop-oracle.ts';
 import { requireSettledGoalContinuation } from './fixtures/real-vendor/goal-continuation-oracle.ts';
+import { allocationOnlyMode, readAllocationProbeTeamState, requireEmptyAllocationProof } from './fixtures/real-vendor/goal-allocation-oracle.ts';
 import type { RealVendor } from './fixtures/real-vendor/discovery.ts';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { CommandReceipt } from '../dist/team/contracts.js';
@@ -113,12 +114,15 @@ test('REAL autonomous goal: productive lead/member completion and a separate ori
         id: frame.id, method: sanitizeRuntimeDiagnosticText(frame.method, 128), ok: frame.ok })) };
   };
   try {
+    const allocationOnly = allocationOnlyMode(process.env.REAL_GOAL_ALLOCATION_ONLY);
+    receipt.qualificationMode = allocationOnly ? 'allocation-only' : 'productive-and-stop';
     assert.equal(process.version, 'v24.21.0', 'qualify with the pinned standalone Host Node');
     const repo = resolve(import.meta.dirname, '../../..');
     receipt.source = { head: (await run('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout.trim(),
       sourceSha256: await treeHash(join(repo, 'packages/legacy-agent-host/src'), '.ts'),
       distSha256: await treeHash(join(repo, 'packages/legacy-agent-host/dist'), '.js'),
       testSha256: await fileHash(import.meta.filename), nodeSha256: await fileHash(process.execPath),
+      allocationOracleSha256: await fileHash(join(import.meta.dirname, 'fixtures/real-vendor/goal-allocation-oracle.ts')),
       dependencyLockSha256: await fileHash(join(repo, 'pnpm-lock.yaml')),
       nodeVersion: process.version, platform: process.platform + '-' + process.arch };
     await assertFreeDisk();
@@ -234,6 +238,28 @@ test('REAL autonomous goal: productive lead/member completion and a separate ori
         phase: opened.phase, custody: opened.custody,
         diagnostic: sanitizeRuntimeDiagnosticText(JSON.stringify(opened.diagnostic), 2048) });
       assert.equal(opened.nativeReady, true, 'original native allocation must be ready; unknown open is never retried blindly');
+    }
+    if (allocationOnly) {
+      phase = 'allocation-only-original-readback';
+      const originals = readOriginalRuntime();
+      const bindings = originals.map(record => record.binding);
+      const team = () => readAllocationProbeTeamState(built.owner.storageRoot,
+        profile.teams[0]!.binding, members.map(member => member.name));
+      const opened = requireEmptyAllocationProof(bindings, originals, team(), 'allocated');
+      for (const member of members) {
+        phase = 'allocation-only-stop:' + member.name;
+        await rpc('runtime.stop', { memberId: member.memberId, expectedGeneration: '1' });
+      }
+      phase = 'allocation-only-host-close';
+      await closeHost(); host = undefined;
+      phase = 'allocation-only-retained-readback';
+      const closed = requireEmptyAllocationProof(bindings, readOriginalRuntime(), team(), 'closed', originals);
+      receipt.allocationProbe = { status: 'pass', opened, closed, modelInferenceExecuted: false,
+        automaticAttemptsUsed: 0, historicalAllowanceReconciled: false };
+      Object.assign(receipt, { status: 'inconclusive', reasonCode: 'allocation-only',
+        reason: 'Original native allocations and cleanup only; productive completion and active Stop did not run.' });
+      t.skip(String(receipt.reason));
+      return;
     }
     phase = 'review-policy';
     await rpc('team.execute', { operation: 'task.board.review-flow', payload: {
