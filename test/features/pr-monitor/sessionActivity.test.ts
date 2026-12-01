@@ -473,6 +473,50 @@ describe('native session activity', () => {
     }
   });
 
+  it('caps OpenCode session reads and reports partial coverage when the fifth row is omitted', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-opencode-cap-'));
+    const worktree = path.join(root, 'worktree');
+    const dataHome = path.join(root, 'data');
+    const databasePath = path.join(dataHome, 'opencode', 'opencode.db');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    let database: DatabaseSync | undefined;
+    try {
+      await mkdir(worktree, { recursive: true });
+      await mkdir(path.dirname(databasePath), { recursive: true });
+      database = new DatabaseSync(databasePath);
+      database.exec(
+        'CREATE TABLE session_v2 (' +
+        'id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, time_created INTEGER, ' +
+        'time_updated INTEGER, time_busy INTEGER, cost REAL, tokens_input INTEGER, tokens_output INTEGER, ' +
+        'parent_id TEXT, time_archived INTEGER);' +
+        'CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER)',
+      );
+      const insert = database.prepare(
+        'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      for (let index = 0; index < 5; index++) {
+        insert.run(
+          `ses_project_${index}`, `OpenCode session ${index}`, worktree, JSON.stringify({ id: 'openai/gpt-4o' }),
+          now - 5 * 60_000, now - 60_000, 0, 0.1, 100, 50, null, null,
+        );
+      }
+      database.close();
+      database = undefined;
+      const result = await observeOpenCodeSessions({
+        worktree: { id: 'project-one', path: worktree },
+        branch: 'feature',
+        dataHome,
+        now: () => now,
+        signal: new AbortController().signal,
+      });
+      expect(result.sessions).toHaveLength(4);
+      expect(result.coverage).toBe('partial');
+    } finally {
+      database?.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('enriches only matching Conductor workspace sessions and never trusts stale working status', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-conductor-'));
     const worktree = path.join(root, 'project');
