@@ -157,7 +157,7 @@ describe('repository admission scope', () => {
         listSessionsPaginated,
       },
     };
-    localSources.observeSessions.mockReset().mockResolvedValue([]);
+    localSources.observeSessions.mockReset().mockResolvedValue({ sessions: [], coverage: 'unavailable' });
     const repositories = projectRepositories(() => context);
     const localWorktrees = [{
       worktreeId: 'TEST-project',
@@ -211,8 +211,8 @@ describe('repository admission scope', () => {
         listSessionsPaginated,
       },
     };
-    localSources.observeSessions.mockReset().mockImplementation(async ({ worktree, branch }) =>
-      Array.from({ length: 7 }, (_, index) => ({
+    localSources.observeSessions.mockReset().mockImplementation(async ({ worktree, branch }) => ({
+      sessions: Array.from({ length: 7 }, (_, index) => ({
         id: `session-summary-${worktree.id}-${index}`,
         worktreeId: worktree.id,
         tool: index < 4 ? 'claude-code' : 'opencode',
@@ -233,7 +233,8 @@ describe('repository admission scope', () => {
         contextPct: null,
         observedAt: '2026-11-30T12:00:00.000Z',
       })),
-    );
+      coverage: 'partial',
+    }));
     const repositories = projectRepositories(() => context);
     const localWorktrees = [
       {
@@ -383,27 +384,30 @@ describe('repository admission scope', () => {
         listSessionsPaginated,
       },
     };
-    localSources.observeSessions.mockReset().mockImplementation(async ({ worktree, branch, sessionMetadata }) => [{
-      id: `session-summary-${worktree.id}`,
-      worktreeId: worktree.id,
-      tool: 'claude-code',
-      title: 'Implement the project',
-      folder: worktree.name,
-      branch,
-      state: 'running',
-      model: sessionMetadata?.[0]?.model ?? null,
-      start: '2026-11-30T10:00:00.000Z',
-      end: '2026-11-30T11:00:00.000Z',
-      activity: [['2026-11-30T10:00:00.000Z', '2026-11-30T11:00:00.000Z']],
-      branchActivity: { [branch]: [['2026-11-30T10:00:00.000Z', '2026-11-30T11:00:00.000Z']] },
-      lastWords: null,
-      recent: [],
-      activityState: 'talking',
-      costUsd: null,
-      tokens: null,
-      contextPct: 20,
-      observedAt: '2026-11-30T12:00:00.000Z',
-    }]);
+    localSources.observeSessions.mockReset().mockImplementation(async ({ worktree, branch, sessionMetadata }) => ({
+      sessions: [{
+        id: `session-summary-${worktree.id}`,
+        worktreeId: worktree.id,
+        tool: 'claude-code',
+        title: 'Implement the project',
+        folder: worktree.name,
+        branch,
+        state: 'running',
+        model: sessionMetadata?.[0]?.model ?? null,
+        start: '2026-11-30T10:00:00.000Z',
+        end: '2026-11-30T11:00:00.000Z',
+        activity: [['2026-11-30T10:00:00.000Z', '2026-11-30T11:00:00.000Z']],
+        branchActivity: { [branch]: [['2026-11-30T10:00:00.000Z', '2026-11-30T11:00:00.000Z']] },
+        lastWords: null,
+        recent: [],
+        activityState: 'talking',
+        costUsd: null,
+        tokens: null,
+        contextPct: 20,
+        observedAt: '2026-11-30T12:00:00.000Z',
+      }],
+      coverage: 'complete',
+    }));
     const repositories = projectRepositories(() => context);
     const localWorktrees = [
       {
