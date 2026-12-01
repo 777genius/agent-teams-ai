@@ -66,6 +66,37 @@ describe('native board operation coordinator', () => {
     coordinator.dispose();
     expect((await Promise.all(pending)).every((result) => !result.ok && result.error.kind === 'aborted')).toBe(true);
   });
+  it('does not invoke a source after cancellation before scheduling', async () => {
+    const { coordinator, calls } = fixture();
+    const pending = coordinator.read(1, request);
+    coordinator.cancel(1, { ...request, requestId: 'one' });
+    expect(await pending).toMatchObject({ error: { kind: 'aborted' } });
+    expect(calls).toHaveLength(0);
+    coordinator.dispose();
+  });
+  it('sanitizes a rejected provider read and permits a fresh operation', async () => {
+    let fail!: (error: Error) => void;
+    let finish!: (value: MonitorResponse) => void;
+    let calls = 0;
+    const coordinator = createBoardReadCoordinator(() => {
+      calls++;
+      return new Promise((resolve, reject) => {
+        if (calls === 1) fail = reject;
+        else finish = resolve;
+      });
+    });
+    const first = coordinator.read(1, request);
+    await Promise.resolve();
+    fail(new Error('PRIVATE_PROVIDER_PAYLOAD'));
+    const result = await first;
+    expect(result).toMatchObject({ error: { kind: 'unknown' } });
+    expect(JSON.stringify(result)).not.toContain('PRIVATE_PROVIDER_PAYLOAD');
+    const next = coordinator.read(1, request);
+    await Promise.resolve();
+    finish(success);
+    expect(await next).toEqual(success);
+    coordinator.dispose();
+  });
   it('validates operation IDs and preserves legacy board compatibility', () => {
     expect(isMonitorRequest(request)).toBe(true);
     expect(isBoardReadIdentity(request)).toBe(true);

@@ -245,6 +245,27 @@ describe('project polling', () => {
     expect(latest.items).toHaveLength(2);
     expect(latest.snapshot?.pullRequest.number).toBe(1);
   });
+  it('does not clear a refreshed legacy list when its retired pagination read rejects', async () => {
+    fixture.api.list.mockResolvedValueOnce({
+      ok: true,
+      value: { items: [summary(1)], nextPage: 2, fetchedAt: '2026-11-28T16:00:00Z' },
+    });
+    await act(async () => root.render(<Probe />));
+    let fail!: (error: Error) => void;
+    fixture.api.list.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    let pending!: Promise<void>;
+    await act(async () => { pending = latest.loadMore(); });
+    expect(latest.loading).toBe(true);
+    fixture.api.list.mockResolvedValueOnce({
+      ok: true,
+      value: { items: [summary(3)], nextPage: null, fetchedAt: '2026-11-28T16:01:00Z' },
+    });
+    await act(async () => { await latest.refresh(); });
+    expect(latest.items.map((item) => item.number)).toEqual([3]);
+    await act(async () => { fail(new Error('Retired page request')); await pending; });
+    expect(latest.items.map((item) => item.number)).toEqual([3]);
+    expect(latest.error).toBeNull();
+  });
   it('rejects a foreign repository returned by the legacy list', async () => {
     fixture.api.list.mockResolvedValueOnce({
       ok: true, value: { items: [{ ...summary(1), repository: { ...repo, repo: 'other' } }], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' },
