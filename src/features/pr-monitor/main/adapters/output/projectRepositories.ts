@@ -81,16 +81,18 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
       if (!current()) return unavailable;
       const discovered = groups.flatMap((group) => group.worktrees);
       const output: RepositoryBoardSessionActivity[] = [];
-      let coverage: 'complete' | 'partial' = localWorktrees.length > 12 ? 'partial' : 'complete';
+      let completeSources = 0;
+      let unavailableSources = 0;
+      let partialSources = localWorktrees.length > 12 ? 1 : 0;
       // Keep the read bounded across the whole repository, not just per worktree.
       for (const local of localWorktrees.slice(0, 12)) {
         if (output.length >= 12 || signal.aborted) {
-          coverage = 'partial';
+          partialSources++;
           break;
         }
         const matches = discovered.filter((item) => item.id === local.worktreeId);
         if (matches.length !== 1) {
-          coverage = 'partial';
+          partialSources++;
           continue;
         }
         const limit = Math.min(4, 12 - output.length);
@@ -106,7 +108,7 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
           coverage = 'partial';
         }
         if (!current()) return unavailable;
-        if (!page || page.hasMore || page.nextCursor) coverage = 'partial';
+        if (!page || page.hasMore || page.nextCursor) partialSources++;
         const sessionMetadata: Pick<Session, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>[] | undefined =
           page?.sessions.map(({ id, isOngoing, model, firstMessage, contextConsumption }) => ({
             id, isOngoing, model, firstMessage, contextConsumption,
@@ -129,9 +131,16 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
         if (!current()) return unavailable;
         const remaining = 12 - output.length;
         if (result.coverage === 'partial' || result.sessions.length > remaining)
-          coverage = 'partial';
+          partialSources++;
+        else if (result.coverage === 'complete')
+          completeSources++;
+        else
+          unavailableSources++;
         output.push(...result.sessions.slice(0, remaining));
       }
+      const coverage = partialSources > 0 || (completeSources > 0 && unavailableSources > 0)
+        ? 'partial'
+        : completeSources > 0 ? 'complete' : 'unavailable';
       return current() ? { sessions: output, coverage } : unavailable;
     },
     async resolve(request) {
