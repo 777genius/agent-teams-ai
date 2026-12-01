@@ -207,40 +207,7 @@ export class TaskRecovery {
       binding: Object.freeze(memberBinding(intent.binding)) });
   }
 
-  /** Evidence-only task attribution for a trusted Work Sync continuation; never a TaskStartCause. */
-  lookupGoalContinuationCause(intent: DeliveryIntent, receipt: CommandReceipt): GoalTaskInputCause | null {
-    const origin = receipt.goal;
-    const continuation = origin?.continuation;
-    if (receipt.command.operation !== 'message.send' || origin?.kind !== 'continuation' ||
-        !continuation?.obligationKey.startsWith('task:')) return null;
-    const taskId = continuation.obligationKey.slice('task:'.length);
-    const source = origin.source;
-    if (!taskId || receipt.phase !== 'completed' || receipt.commandId !== intent.commandId ||
-        receipt.effects.messageId !== intent.messageId || receipt.effects.deliveryId !== intent.deliveryId ||
-        receipt.principalId !== intent.principalId || !source || source.inputId === intent.inputId ||
-        digest(continuation.source) !== digest(source) ||
-        digest(memberBinding(continuation.target)) !== digest(memberBinding(intent.binding)))
-      throw new TeamOwnerError('hold');
-    safeSegment(taskId);
-    const original = this.store.read<DeliveryIntent>(`outbox/${safeSegment(source.inputId)}.json`);
-    const sourceReceipt = original && readProductCommand(this.store, original.commandId);
-    if (!original || !sourceReceipt || sourceReceipt.phase !== 'completed' ||
-        deliveryFingerprint(original) !== source.inputFingerprint ||
-        digest(memberBinding(original.binding)) !== digest(memberBinding(source.binding)) ||
-        sourceReceipt.goal?.goalId !== origin.goalId ||
-        sourceReceipt.goal?.revision !== origin.revision)
-      throw new TeamOwnerError('hold');
-    return Object.freeze({
-      goalTaskCommandId: receipt.commandId,
-      goalTaskId: taskId,
-      messageId: intent.messageId,
-      deliveryId: intent.deliveryId,
-      inputId: intent.inputId,
-      binding: Object.freeze(memberBinding(intent.binding)),
-    });
-  }
-
-  private goalTaskScope(intent: DeliveryIntent, receipt: CommandReceipt, seen = new Set<string>()): string | undefined {
+  goalTaskScope(intent: DeliveryIntent, receipt: CommandReceipt, seen = new Set<string>()): string | undefined {
     if (!receipt.goal) return undefined;
     if (seen.has(intent.inputId) || seen.size >= 1000) throw new TeamOwnerError('hold');
     seen.add(intent.inputId);
