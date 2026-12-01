@@ -207,6 +207,64 @@ describe('native session activity', () => {
     expect(stale?.activityState).toBeNull();
   });
 
+  it('projects only classified git and quality-gate events and safe pending command labels', () => {
+    const root = path.resolve('registered-worktree');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const call = (id: string, minute: number, command: string) => parsedMessage({
+      uuid: 'call-' + id,
+      type: 'assistant',
+      timestamp: new Date(now - minute * 60_000),
+      content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
+      toolCalls: [{ id, name: 'Bash', input: { command }, isTask: false }],
+      cwd: root,
+      gitBranch: 'feature',
+    });
+    const result = (id: string, minute: number, isError = false) => parsedMessage({
+      uuid: 'result-' + id,
+      type: 'user',
+      timestamp: new Date(now - minute * 60_000),
+      content: [{ type: 'tool_result', tool_use_id: id, content: 'private command output' }],
+      toolResults: [{ toolUseId: id, content: 'private command output', isError }],
+      cwd: root,
+      gitBranch: 'feature',
+    });
+    const messages = [
+      call('commit-one', 8, 'git commit -m "ship feature"'),
+      result('commit-one', 7),
+      call('push-one', 6, 'git push origin feature'),
+      result('push-one', 5, true),
+      call('gate-one', 4, 'pnpm --filter app test:e2e'),
+      result('gate-one', 3),
+      call('pending-one', 1, 'pnpm lint -- --secret=do-not-expose'),
+    ];
+    const summary = summarizeSessionMessages(
+      messages,
+      root,
+      path.join(root, '.claude', 'projects', 'session-one.jsonl'),
+      'feature',
+      now,
+      {
+        id: 'session-one',
+        isOngoing: true,
+        model: undefined,
+        firstMessage: undefined,
+        contextConsumption: undefined,
+      },
+    );
+    expect(summary?.state).toBe('running');
+    expect(summary?.activityState).toBe('tool');
+    expect(summary?.events).toEqual([
+      expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
+      expect.objectContaining({ kind: 'push', label: 'git push', ok: false }),
+      expect.objectContaining({ kind: 'gate', label: 'tests', ok: true }),
+    ]);
+    expect(summary?.commands).toEqual([
+      expect.objectContaining({ command: 'quality check', branch: 'feature' }),
+    ]);
+    expect(JSON.stringify(summary)).not.toContain('do-not-expose');
+    expect(JSON.stringify(summary)).not.toContain('private command output');
+  });
+
   it('reads OpenCode sessions from a read-only database scoped to the exact worktree', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-opencode-'));
     const worktree = path.join(root, 'worktree');
