@@ -229,7 +229,13 @@ function branchFromCommand(value: unknown): string | null {
     if (tokens[index] === 'gh' && tokens[index + 1] === 'pr' && tokens[index + 2] === 'create') {
       const args = tokens.slice(index + 3);
       const flag = args.findIndex((token) => token === '--head' || token.startsWith('--head='));
-      if (flag >= 0) return branchAt(index + 3 + flag + (args[flag] === '--head' ? 1 : 0));
+      if (flag >= 0) {
+        const value = args[flag] === '--head' ? args[flag + 1] : args[flag]?.slice('--head='.length);
+        const branch = typeof value === 'string' && value.includes(':')
+          ? value.slice(value.lastIndexOf(':') + 1)
+          : value;
+        return safeBranch(branch);
+      }
     }
     if (tokens[index] === 'git' && tokens[index + 1] === 'push') {
       const target = tokens.slice(index + 2).find((token) => /^HEAD:(?:refs\/heads\/)?[^\s]+$/.test(token));
@@ -282,7 +288,7 @@ function localCommandEvidence(
         if (!/^(?:bash|shell|terminal|run_command)$/i.test(call.name) || !call.id) continue;
         const rawCommand = call.input.command ?? call.input.cmd;
         const createdBranch = branchFromCommand(rawCommand);
-        if (createdBranch && typeof message.cwd === 'string' && isWithinWorktree(path.resolve(message.cwd), message.cwd)) {
+        if (createdBranch && typeof message.cwd === 'string' && path.isAbsolute(message.cwd)) {
           pendingBranches.set(call.id, { branch: createdBranch, at, cwd: message.cwd });
         }
         const classified = classifyLocalCommand(rawCommand);
