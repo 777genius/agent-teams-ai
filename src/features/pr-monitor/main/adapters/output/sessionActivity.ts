@@ -24,8 +24,8 @@ import type { RepositoryBoardSessionActivity } from '@pr-monitor/core';
 
 const MAX_BYTES = 1024 * 1024;
 const MAX_SESSIONS = 4;
-const MAX_PREVIEW_CHARS = 280;
-const MAX_RECENT_MESSAGES = 4;
+const MAX_PREVIEW_CHARS = 700;
+const MAX_RECENT_MESSAGES = 12;
 const MAX_BRANCHES = 20;
 
 type SessionSummary = Omit<RepositoryBoardSessionActivity, 'id' | 'worktreeId' | 'observedAt'>;
@@ -53,9 +53,12 @@ export function redactSessionPreview(value: string): string {
 function safeBranch(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const branch = value.trim();
-  if (!branch || branch.length > 200 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(branch)) {
+  if (!branch || branch.length > 200 ||
+      /[\s~^:?*\[\]\\\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(branch) ||
+      branch.startsWith("/") || branch.endsWith("/") || branch.includes("//") ||
+      branch.includes("..") || branch.includes("@{") || branch.endsWith(".") ||
+      branch.split("/").some((part) => !part || part.startsWith(".") || part.endsWith(".lock")))
     return null;
-  }
   return branch;
 }
 
@@ -126,14 +129,17 @@ function pendingToolUseIds(messages: readonly ParsedMessage[]): Set<string> {
 
 function activityEvents(messages: readonly ParsedMessage[]): BranchActivityEvent[] {
   return messages.flatMap((message) => {
-    if (!isMainThreadMessage(message)) return [];
-    if (message.type === 'user' ? !isParsedRealUserMessage(message)
-      : message.type !== 'assistant' || (!message.toolCalls.length && !message.content.length)) return [];
+    const assistantActivity = message.type === 'assistant' &&
+      (message.toolCalls.length > 0 || message.content.length > 0);
+    const userActivity = message.type === 'user' &&
+      (isParsedRealUserMessage(message) || message.toolResults.length > 0);
+    if (!assistantActivity && !userActivity) return [];
+    const branch = safeBranch(message.gitBranch);
     return [{
       id: message.uuid,
       at: message.timestamp.getTime(),
       ...(typeof message.cwd === 'string' ? { cwd: message.cwd } : {}),
-      ...(typeof message.gitBranch === 'string' ? { branch: message.gitBranch } : {}),
+      ...(branch ? { branch } : {}),
     }];
   });
 }
@@ -148,6 +154,7 @@ type SessionMetadata = Pick<ProjectSession, 'id' | 'isOngoing' | 'model' | 'firs
 const MAX_LOCAL_EVENTS = 100;
 const MAX_PENDING_COMMANDS = 10;
 const SESSION_LOOKBACK_MS = 30.5 * 60 * 60 * 1_000;
+const PENDING_COMMAND_TTL_MS = 10 * 60 * 1_000;
 
 interface ClassifiedCommand {
   readonly kind: 'commit' | 'push' | 'gate';
@@ -157,6 +164,79 @@ interface ClassifiedCommand {
 interface PendingCommand extends ClassifiedCommand {
   readonly at: number;
   readonly branch: string | null;
+}
+
+interface PendingBranch {
+  readonly branch: string;
+  readonly at: number;
+  readonly cwd: string;
+}
+
+/** Tokenize only enough shell syntax to identify known branch-changing commands. */
+function shellTokens(value: string): string[] {
+  const tokens: string[] = [];
+  let token = '';
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+  for (const character of value) {
+    if (escaped) {
+      token += character;
+      escaped = false;
+    } else if (character === '\\' && quote !== "'") {
+      escaped = true;
+    } else if (quote) {
+      if (character === quote) quote = null;
+      else token += character;
+    } else if (character === "'" || character === '"') {
+      quote = character;
+    } else if (/\s/.test(character)) {
+      if (token) tokens.push(token);
+      token = '';
+    } else {
+      token += character;
+    }
+  }
+  if (escaped) token += '\\';
+  if (token) tokens.push(token);
+  return tokens;
+}
+
+function branchFromCommand(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const tokens = shellTokens(value.slice(0, 2_048));
+  const branchAt = (index: number): string | null => {
+    const value = tokens[index];
+    if (!value) return null;
+    const branch = value.startsWith('refs/heads/') ? value.slice('refs/heads/'.length) : value;
+    return safeBranch(branch.includes(':') ? branch.slice(branch.lastIndexOf(':') + 1) : branch);
+  };
+  for (let index = 0; index < tokens.length; index++) {
+    if (tokens[index] === 'git' && tokens[index + 1] === 'checkout') {
+      const flag = tokens.slice(index + 2, index + 7).findIndex((token) => token === '-b' || token === '-B');
+      if (flag >= 0) return branchAt(index + 2 + flag + 1);
+    }
+    if (tokens[index] === 'git' && tokens[index + 1] === 'switch') {
+      const flag = tokens.slice(index + 2, index + 7).findIndex((token) => token === '-c' || token === '-C');
+      if (flag >= 0) return branchAt(index + 2 + flag + 1);
+    }
+    if (tokens[index] === 'git' && tokens[index + 1] === 'worktree' && tokens[index + 2] === 'add') {
+      const args = tokens.slice(index + 3);
+      const flag = args.findIndex((token) => token === '-b' || token === '-B');
+      if (flag >= 0) return branchAt(index + 4 + flag);
+      const positional = args.filter((token) => !token.startsWith('-'));
+      if (positional.length >= 2) return branchAt(index + 3 + args.lastIndexOf(positional.at(-1)!));
+    }
+    if (tokens[index] === 'gh' && tokens[index + 1] === 'pr' && tokens[index + 2] === 'create') {
+      const args = tokens.slice(index + 3);
+      const flag = args.findIndex((token) => token === '--head' || token.startsWith('--head='));
+      if (flag >= 0) return branchAt(index + 3 + flag + (args[flag] === '--head' ? 1 : 0));
+    }
+    if (tokens[index] === 'git' && tokens[index + 1] === 'push') {
+      const target = tokens.slice(index + 2).find((token) => /^HEAD:(?:refs\/heads\/)?[^\s]+$/.test(token));
+      if (target) return branchAt(tokens.indexOf(target, index + 2));
+    }
+  }
+  return null;
 }
 
 function classifyLocalCommand(value: unknown): ClassifiedCommand | null {
@@ -179,7 +259,7 @@ function classifyLocalCommand(value: unknown): ClassifiedCommand | null {
   return null;
 }
 
-/** Extract only safe event labels from paired tool calls/results; raw commands and output never cross IPC. */
+/** Extract safe labels and branch identities from paired tool calls/results; raw commands and output never cross IPC. */
 function localCommandEvidence(
   messages: readonly ParsedMessage[],
   now: number,
@@ -187,27 +267,39 @@ function localCommandEvidence(
 ): {
   events: NonNullable<RepositoryBoardSessionActivity['events']>;
   commands: NonNullable<RepositoryBoardSessionActivity['commands']>;
+  branchEvents: BranchActivityEvent[];
 } {
   const lower = now - SESSION_LOOKBACK_MS;
   const pending = new Map<string, PendingCommand>();
+  const pendingBranches = new Map<string, PendingBranch>();
   const events: NonNullable<RepositoryBoardSessionActivity['events']>[number][] = [];
+  const branchEvents: BranchActivityEvent[] = [];
   for (const message of messages) {
-    if (!isMainThreadMessage(message)) continue;
     const at = message.timestamp.getTime();
     if (!Number.isFinite(at) || at < lower || at > now) continue;
     if (message.type === 'assistant') {
       for (const call of message.toolCalls) {
         if (!/^(?:bash|shell|terminal|run_command)$/i.test(call.name) || !call.id) continue;
-        const classified = classifyLocalCommand(call.input.command ?? call.input.cmd);
-        if (!classified) continue;
-        pending.set(call.id, {
-          ...classified,
-          at,
-          branch: safeBranch(message.gitBranch),
-        });
+        const rawCommand = call.input.command ?? call.input.cmd;
+        const createdBranch = branchFromCommand(rawCommand);
+        if (createdBranch && typeof message.cwd === 'string' && isWithinWorktree(path.resolve(message.cwd), message.cwd)) {
+          pendingBranches.set(call.id, { branch: createdBranch, at, cwd: message.cwd });
+        }
+        const classified = classifyLocalCommand(rawCommand);
+        if (classified) pending.set(call.id, { ...classified, at, branch: safeBranch(message.gitBranch) });
       }
     } else if (message.type === 'user') {
       for (const result of message.toolResults) {
+        const branch = pendingBranches.get(result.toolUseId);
+        if (branch) {
+          pendingBranches.delete(result.toolUseId);
+          if (!result.isError) branchEvents.push({
+            id: 'branch:' + result.toolUseId,
+            at: branch.at,
+            branch: branch.branch,
+            cwd: branch.cwd,
+          });
+        }
         const call = pending.get(result.toolUseId);
         if (!call) continue;
         pending.delete(result.toolUseId);
@@ -226,7 +318,7 @@ function localCommandEvidence(
   }
   const commands = ongoing
     ? [...pending.values()]
-        .filter((command) => command.branch !== null)
+        .filter((command) => command.branch !== null && now - command.at <= PENDING_COMMAND_TTL_MS)
         .slice(-MAX_PENDING_COMMANDS)
         .map((command) => ({
           command: command.label,
@@ -237,6 +329,7 @@ function localCommandEvidence(
   return {
     events: events.sort((a, b) => a.at.localeCompare(b.at)).slice(-MAX_LOCAL_EVENTS),
     commands,
+    branchEvents,
   };
 }
 
@@ -249,23 +342,14 @@ export function summarizeSessionMessages(
   metadata?: SessionMetadata,
 ): SessionSummary | null {
   const root = path.resolve(worktreeRoot);
-  const mainMessages = messages
-    .filter(isMainThreadMessage)
+  const scopedMessages = messages
     .filter((message) => typeof message.cwd === 'string' && isWithinWorktree(root, message.cwd))
     .slice()
     .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
-  const events = activityEvents(mainMessages);
-  const activity = collectWorktreeActivity(events, root, now);
-  if (!activity.length) return null;
-
-  const branches = [...new Set(events.map((event) => safeBranch(event.branch)).filter(
-    (branch): branch is string => branch !== null,
-  ))].slice(-MAX_BRANCHES);
-  const branchActivity = Object.fromEntries(
-    branches
-      .map((branch) => [branch, collectBranchActivity(events, root, branch, now)] as const)
-      .filter(([, intervals]) => intervals.length > 0),
-  );
+  const mainMessages = scopedMessages.filter(isMainThreadMessage);
+  const transcriptEvents = activityEvents(scopedMessages);
+  const initialActivity = collectWorktreeActivity(transcriptEvents, root, now);
+  if (!initialActivity.length) return null;
 
   const displayMessages = mainMessages.flatMap((message) => {
     if (message.type === 'user' && !isParsedRealUserMessage(message)) return [];
@@ -283,14 +367,15 @@ export function summarizeSessionMessages(
   const lastAssistant = [...displayMessages].reverse().find((message) => message.role === 'agent') ?? null;
   const firstUser = displayMessages.find((message) => message.role === 'user');
   const lastDisplay = displayMessages.at(-1);
-  const assistantMessages = mainMessages.filter((message) => message.type === 'assistant');
-  const lastAssistantMessage = assistantMessages.at(-1);
+  const assistantMessages = scopedMessages.filter((message) => message.type === 'assistant');
+  const mainAssistantMessages = mainMessages.filter((message) => message.type === 'assistant');
+  const lastAssistantMessage = mainAssistantMessages.at(-1);
   // ProjectScanner owns the freshness-aware liveness decision; its isOngoing
   // expires after five minutes without a transcript write.
   const ongoing = metadata?.state
     ? metadata.state === 'running'
-    : metadata?.isOngoing ?? checkMessagesOngoing(mainMessages);
-  const pendingTools = pendingToolUseIds(mainMessages);
+    : metadata?.isOngoing ?? checkMessagesOngoing(scopedMessages);
+  const pendingTools = pendingToolUseIds(scopedMessages);
   const state: RepositoryBoardSessionActivity['state'] = metadata?.state ?? (ongoing
     ? 'running'
     : lastDisplay?.role === 'user'
@@ -301,7 +386,19 @@ export function summarizeSessionMessages(
   const activityState: RepositoryBoardSessionActivity['activityState'] = state === 'running'
     ? pendingTools.size > 0 ? 'tool' : 'talking'
     : null;
-  const localEvidence = localCommandEvidence(mainMessages, now, state === 'running');
+  const localEvidence = localCommandEvidence(scopedMessages, now, state === 'running');
+  const events = [...transcriptEvents, ...localEvidence.branchEvents]
+    .sort((a, b) => a.at - b.at);
+  const activity = collectWorktreeActivity(events, root, now);
+  if (!activity.length) return null;
+  const branches = [...new Set(events.map((event) => safeBranch(event.branch)).filter(
+    (branch): branch is string => branch !== null,
+  ))].slice(-MAX_BRANCHES);
+  const branchActivity = Object.fromEntries(
+    branches
+      .map((branch) => [branch, collectBranchActivity(events, root, branch, now)] as const)
+      .filter(([, intervals]) => intervals.length > 0),
+  );
 
   const usageMessages = assistantMessages.filter((message) => message.usage);
   let tokenTotal = 0;
