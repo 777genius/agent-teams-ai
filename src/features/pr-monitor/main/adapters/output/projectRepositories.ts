@@ -22,7 +22,11 @@ export interface ProjectContext {
       cursor: string | null,
       limit?: number,
       options?: { metadataLevel?: 'light' | 'deep'; includeTotalCount?: boolean; prefilterAll?: boolean },
-    ): Promise<{ sessions: Session[]; hasMore?: boolean; nextCursor?: string | null }>;
+    ): Promise<{
+      sessions: Pick<Session, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>[];
+      hasMore?: boolean;
+      nextCursor?: string | null;
+    }>;
   };
 }
 
@@ -105,7 +109,7 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
             { metadataLevel: 'deep', includeTotalCount: false, prefilterAll: false },
           );
         } catch {
-          coverage = 'partial';
+          page = undefined;
         }
         if (!current()) return unavailable;
         if (!page || page.hasMore || page.nextCursor) partialSources++;
@@ -126,7 +130,7 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
             signal,
           });
         } catch {
-          coverage = 'partial';
+          partialSources++;
         }
         if (!current()) return unavailable;
         const remaining = 12 - output.length;
