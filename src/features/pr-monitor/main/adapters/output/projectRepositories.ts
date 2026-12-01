@@ -7,12 +7,7 @@ import { observeRegisteredWorktree } from './worktreeObservation';
 import { observeRegisteredSessions } from './sessionActivity';
 
 import type { ProjectRepositorySource } from '../../../core/application/projectMonitor';
-import type {
-  PaginatedSessionsResult,
-  RepositoryGroup,
-  Session,
-  SessionsPaginationOptions,
-} from '@main/types';
+import type { RepositoryGroup, Session } from '@main/types';
 
 export interface ProjectContext {
   readonly id: string;
@@ -25,8 +20,8 @@ export interface ProjectContext {
       projectId: string,
       cursor: string | null,
       limit?: number,
-      options?: SessionsPaginationOptions,
-    ): Promise<PaginatedSessionsResult>;
+      options?: { metadataLevel?: 'light' | 'deep'; includeTotalCount?: boolean; prefilterAll?: boolean },
+    ): Promise<{ sessions: Session[] }>;
   };
 }
 
