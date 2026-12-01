@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
@@ -284,6 +284,34 @@ test('a valid namespace change after preflight triggers a full recheck before ad
   assert.equal(created, true);
   assert.equal(entered, true);
   assert.equal(readFileSync(join(tasks, 'TEST-original.json'), 'utf8'), '{}');
+});
+
+
+test('a replaced lock-owned root is refused even when the replacement is a real directory', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-owner-root-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const retired = store.directory + '.retired';
+  const seam = store as unknown as {
+    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+  };
+  const validate = seam.validateNamespace.bind(store);
+  let replaced = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot as never, lockHeld);
+    if (!snapshot && !replaced) {
+      replaced = true;
+      renameSync(store.directory, retired);
+      mkdirSync(store.directory);
+    }
+    return result;
+  };
+  let entered = false;
+  assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+  assert.equal(replaced, true);
+  assert.equal(entered, false);
+  assert.equal(existsSync(retired), true);
+  assert.equal(existsSync(join(store.directory, 'authority.lock')), false);
 });
 
 test('a pre-existing foreign Team or tasks subtree is refused before publishing the authority lock', (t) => {
