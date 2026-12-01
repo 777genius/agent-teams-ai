@@ -15,14 +15,10 @@ export interface MessageInputCause {
   readonly binding: Readonly<RuntimeMemberBinding>;
 }
 /** Canonical task-notification evidence, without granting a new TaskStart/DO capability. */
-export interface GoalTaskInputCause {
+export type GoalTaskInputCause = Omit<MessageInputCause, 'messageCommandId'> & {
   readonly goalTaskCommandId: string;
   readonly goalTaskId: string;
-  readonly messageId: string;
-  readonly deliveryId: string;
-  readonly inputId: string;
-  readonly binding: Readonly<RuntimeMemberBinding>;
-}
+};
 export type ToolInputCause = TaskStartCause | MessageInputCause | GoalTaskInputCause;
 
 /** Runs under the existing Team fence; current outbox authority is checked before provenance. */
