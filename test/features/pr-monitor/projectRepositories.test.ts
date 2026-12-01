@@ -144,7 +144,12 @@ describe('repository admission scope', () => {
     };
     const selectedGroups: RepositoryGroup[] = [{ ...groups[0]!, worktrees: [...groups[0]!.worktrees, second] }];
     const scope = {};
-    const listSessionsPaginated = vi.fn(async (projectId: string) => ({
+    const listSessionsPaginated = vi.fn(async (
+      projectId: string,
+      _cursor: string | null,
+      _limit?: number,
+      _options?: { metadataLevel?: 'light' | 'deep'; includeTotalCount?: boolean; prefilterAll?: boolean },
+    ) => ({
       sessions: [{
         id: `session-${projectId}`,
         isOngoing: true,
