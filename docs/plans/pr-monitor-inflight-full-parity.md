@@ -1258,7 +1258,7 @@ Final planning counts: 132 steps S001–S132, 25 IDs F01–F25, 15 test suites T
 
 ## Implementation notes — local-session boundary
 
-- Local session IDs remain sourced from the existing registered-project scanner; the adapter does not discover arbitrary files.
+- Local session IDs are read only after explicit local-session consent and remain sourced from the existing registered-project scanner; the adapter does not discover arbitrary files.
 - Reads are bounded to four sessions and 1 MiB per file, require a regular non-symlink file, and discard changed-during-read files.
 - Only a relative worktree folder and bounded redacted previews cross the adapter boundary; absolute paths, raw transcript lines and tool arguments do not.
 - Preview redaction covers common GitHub, GitLab, npm, provider, bearer, environment-assignment, URL-credential and private-key formats.
