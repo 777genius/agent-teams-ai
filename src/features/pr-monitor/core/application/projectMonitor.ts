@@ -9,6 +9,7 @@ import type {
   RepositoryBoardSnapshot,
   RepositoryBoardWorktreeObservation,
   RepositoryBoardSessionActivity,
+  RepositoryBoardLocalProcessObservation,
   RepositoryBoardProductionObservation,
 } from '@pr-monitor/core';
 
@@ -23,7 +24,9 @@ export interface ProjectRepositorySource {
     signal: AbortSignal,
   ): Promise<{
     sessions: readonly RepositoryBoardSessionActivity[];
-    coverage: 'complete' | 'partial' | 'unavailable';
+    processes: readonly RepositoryBoardLocalProcessObservation[];
+    sessionCoverage: 'complete' | 'partial' | 'unavailable';
+    processCoverage: 'complete' | 'partial' | 'unavailable';
   }>;
   observeWorktrees?(
     request: ProjectRequest,
@@ -349,11 +352,18 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
             local.upstream!.sha.toLowerCase() === head.sha.toLowerCase()));
         let localSessionsResult: {
           sessions: readonly RepositoryBoardSessionActivity[];
-          coverage: 'complete' | 'partial' | 'unavailable';
+          processes: readonly RepositoryBoardLocalProcessObservation[];
+          sessionCoverage: 'complete' | 'partial' | 'unavailable';
+          processCoverage: 'complete' | 'partial' | 'unavailable';
         } | undefined;
         if (request.includeLocalSessions === true && deps.projects.observeSessions && sessionWorktrees.length > 0) {
           localSessionsResult = await deps.projects.observeSessions(request, sessionWorktrees, combined)
-            .catch(() => ({ sessions: [], coverage: 'unavailable' as const }));
+            .catch(() => ({
+              sessions: [],
+              processes: [],
+              sessionCoverage: 'unavailable' as const,
+              processCoverage: 'unavailable' as const,
+            }));
         }
         const observedProduction = await production;
         if (combined.aborted) return monitorFailure('aborted', 'The board source configuration changed.');
@@ -364,13 +374,19 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           coverage: {
             ...result.value.coverage,
             ...(localWorktreesCoverage !== 'unavailable' ? { localWorktrees: localWorktreesCoverage } : {}),
-            ...(localSessionsResult && localSessionsResult.coverage !== 'unavailable'
-              ? { localSessions: localSessionsResult.coverage }
+            ...(localSessionsResult && localSessionsResult.sessionCoverage !== 'unavailable'
+              ? { localSessions: localSessionsResult.sessionCoverage }
+              : {}),
+            ...(localSessionsResult && localSessionsResult.processCoverage !== 'unavailable'
+              ? { localProcesses: localSessionsResult.processCoverage }
               : {}),
           },
           ...(localWorktree ? { localWorktree } : {}),
           ...(localWorktrees.length ? { localWorktrees } : {}),
-          ...(localSessionsResult ? { localSessions: localSessionsResult.sessions } : {}),
+          ...(localSessionsResult ? {
+            localSessions: localSessionsResult.sessions,
+            localProcesses: localSessionsResult.processes,
+          } : {}),
           ...(observedProduction ? { production: observedProduction } : {}),
         } };
       }),
