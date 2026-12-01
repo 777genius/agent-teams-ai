@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -447,6 +447,61 @@ describe('native session activity', () => {
       expect(wrongBranch.size).toBe(0);
     } finally {
       database?.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects non-absolute, symlinked and oversized transcripts and tolerates retired worktrees', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-session-boundaries-'));
+    const storage = path.join(root, 'registered');
+    const worktree = path.join(root, 'worktree');
+    const external = path.join(root, 'outside.jsonl');
+    const sessionId = 'session-one';
+    const sessionPath = path.join(storage, sessionId + '.jsonl');
+    try {
+      await mkdir(storage, { recursive: true });
+      await mkdir(worktree, { recursive: true });
+      await writeFile(external, '{"type":"user","uuid":"u","timestamp":"2026-11-30T12:00:00Z","message":{"role":"user","content":"outside"}}\n');
+
+      const nonAbsolute = await observeRegisteredSessions({
+        worktree: { id: 'project-one', path: worktree, sessions: [sessionId] },
+        branch: 'feature',
+        resolveSessionPath: async () => path.relative(root, sessionPath),
+        signal: new AbortController().signal,
+      });
+      expect(nonAbsolute).toEqual([]);
+
+      if (process.platform !== 'win32') {
+        await symlink(external, sessionPath);
+        const symlinked = await observeRegisteredSessions({
+          worktree: { id: 'project-one', path: worktree, sessions: [sessionId] },
+          branch: 'feature',
+          resolveSessionPath: async () => sessionPath,
+          signal: new AbortController().signal,
+        });
+        expect(symlinked).toEqual([]);
+        await rm(sessionPath);
+      }
+
+      await writeFile(sessionPath, 'x');
+      await truncate(sessionPath, 1024 * 1024 + 1);
+      const oversized = await observeRegisteredSessions({
+        worktree: { id: 'project-one', path: worktree, sessions: [sessionId] },
+        branch: 'feature',
+        resolveSessionPath: async () => sessionPath,
+        signal: new AbortController().signal,
+      });
+      expect(oversized).toEqual([]);
+
+      await rm(worktree, { recursive: true, force: true });
+      const retired = await observeRegisteredSessions({
+        worktree: { id: 'project-one', path: worktree, sessions: [sessionId] },
+        branch: 'feature',
+        resolveSessionPath: async () => sessionPath,
+        signal: new AbortController().signal,
+      });
+      expect(retired).toEqual([]);
+    } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
