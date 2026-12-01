@@ -174,6 +174,62 @@ test('captured controller fences refuse missing parents; ordinary legacy fences 
 });
 
 
+
+test('a stable namespace census is revalidated without repeating recursive enumeration', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-snapshot-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const team = join(root, 'teams', 'test-fence');
+  mkdirSync(join(team, 'nested', 'deeper'), { recursive: true });
+  mkdirSync(join(root, 'tasks', 'test-fence', 'nested'), { recursive: true });
+  const readdir = fs.readdirSync;
+  let reads = 0;
+  const mock = t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+    reads++;
+    return readdir(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    store.fenced(() => {
+      const completeCensus = reads;
+      assert.ok(completeCensus > 0, 'the preflight performs the original complete recursive census');
+      store.fenced(() => true);
+      assert.equal(reads, completeCensus, 'the locked and nested rechecks use exact directory identities');
+    });
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('a foreign symlink inserted after preflight is caught by the locked snapshot recheck', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-snapshot-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const team = join(root, 'teams', 'test-fence');
+  const ambient = join(root, 'TEST-ambient');
+  mkdirSync(ambient);
+  const alias = join(team, 'TEST-foreign');
+  const seam = store as unknown as { validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown };
+  const validate = seam.validateNamespace.bind(store);
+  let inserted = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot as never, lockHeld);
+    if (!snapshot && !inserted) {
+      inserted = true;
+      symlinkSync(ambient, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    return result;
+  };
+  let entered = false;
+  assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+  assert.equal(inserted, true);
+  assert.equal(entered, false);
+  assert.equal(existsSync(alias), true, 'the external symlink is refused, never traversed for a mutation');
+  assert.equal(existsSync(join(store.directory, 'authority.lock')), false, 'the original lock is released');
+  assert.deepEqual(fs.readdirSync(ambient), []);
+});
+
 test('a pre-existing foreign Team or tasks subtree is refused before publishing the authority lock', (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-preflight-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
