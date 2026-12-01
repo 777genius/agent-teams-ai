@@ -16,8 +16,8 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
   root: string, teamName: string, principalId: string, fault?: DefaultFreshAuthorityFault): void {
   const directory = join(root, 'teams', teamName), store = join(directory, '.host-owner');
   const lock = join(store, 'authority.lock');
-  type Row = { namespaceReads: number; tokens: string[]; checks: string[] };
-  let rows: Row[] = [], pendingNamespaces = 0, pendingChecks: string[] = [];
+  type Row = { namespaceReads: number; fullCensuses: number; tokens: string[]; checks: string[] };
+  let rows: Row[] = [], pendingNamespaces = 0, pendingCensuses = 0, pendingChecks: string[] = [];
   let runtimeReads = 0, observing = false, measuring = false;
   let providerDepth = 0, changeState: ((state: OwnerState) => void) | undefined;
   let afterExecution: (() => void) | undefined;
@@ -26,6 +26,10 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
   const restore = () => stateStore.fenced(() => stateStore.write('state.json', saved));
   const row = () => rows.at(-1)!;
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const namespaceStore = TeamOwnerStore.prototype as unknown as {
+    validateNamespace(...args: unknown[]): unknown;
+  };
+  const validateNamespace = namespaceStore.validateNamespace;
   const runtime = RuntimeOwner.prototype.readCapturedSession;
   const provider = TeamOwner.prototype.capturedProviderAuthority;
   const execution = TeamOwner.prototype.assertExecutionAllowed;
@@ -33,15 +37,24 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       if (observing && args[1] === lock) {
-        rows.push({ namespaceReads: pendingNamespaces, tokens: [], checks: pendingChecks });
-        pendingNamespaces = 0; pendingChecks = [];
+        rows.push({ namespaceReads: pendingNamespaces, fullCensuses: pendingCensuses, tokens: [], checks: pendingChecks });
+        pendingNamespaces = 0; pendingCensuses = 0; pendingChecks = [];
       }
       return link(...args);
     }),
-    t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-      if (observing && args[0] === directory) {
+    // A snapshot revalidation is still an original namespace observation, but
+    // does not necessarily re-enumerate the complete Team tree.
+    t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
+      if (observing && this.directory === store) {
         if (fs.existsSync(lock)) row().namespaceReads++;
         else pendingNamespaces++;
+      }
+      return validateNamespace.apply(this, args);
+    }),
+    t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+      if (observing && args[0] === directory) {
+        if (fs.existsSync(lock)) row().fullCensuses++;
+        else pendingCensuses++;
       }
       return directories(...args);
     }),
@@ -94,7 +107,7 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
   ];
   syncBuiltinESMExports();
   const measure = (expected = true) => {
-    rows = []; pendingNamespaces = 0; pendingChecks = []; runtimeReads = 0; measuring = true;
+    rows = []; pendingNamespaces = 0; pendingCensuses = 0; pendingChecks = []; runtimeReads = 0; measuring = true;
     try {
       assert.equal(context.canAllocate(), expected, 'the actual original factory guard observes current authority');
       assert.equal(runtimeReads, 2, 'both original Runtime custody observations execute');
@@ -113,6 +126,7 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
         : following?.checks[0]?.startsWith('execution:') ? [value, following] : [];
       assert.ok(scopes.length, 'each original readiness provider check is followed by allocation');
       return [{ publications: scopes.length, namespaceReads: scopes.reduce((sum, item) => sum + item.namespaceReads, 0),
+        fullCensuses: scopes.reduce((sum, item) => sum + item.fullCensuses, 0),
         tokens: scopes.flatMap(item => item.tokens), checks: scopes.flatMap(item => item.checks) }];
     });
     assert.ok(pairs.length > 0, 'actual NDJSON default launch reaches its provider/allocation readiness pair');
@@ -121,6 +135,8 @@ export function checkDefaultFreshAuthority(t: TestContext, context: MemberProvid
     t.diagnostic(JSON.stringify({ defaultFreshPairs: pairs.map(value => ({ ...value, tokens: value.tokens.length })) }));
     for (const value of pairs) {
       assert.equal(value.namespaceReads, 8, 'all eight original namespace observations remain');
+      assert.ok(value.fullCensuses >= 1 && value.fullCensuses <= value.namespaceReads,
+        'a fresh pair performs a complete preflight; further observations may revalidate its snapshot');
       assert.equal(value.tokens.length, 7, 'all seven original state reads remain fresh');
       assert.deepEqual(value.checks, ['provider:' + context.profile.principalId,
         'execution:' + principalId, 'control:' + principalId + ':control']);
