@@ -31,22 +31,31 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
     async observeWorktrees(request, repository, signal, defaultBranch, expectedBases) {
       const context = getContext();
       const scope = context.getDetailReadSource();
+      const unavailable = { worktrees: [], coverage: 'unavailable' as const };
       const current = () => !signal.aborted && getContext().getDetailReadSource() === scope;
-      if (request.contextId !== context.id || context.type !== 'local' || !current()) return [];
+      if (request.contextId !== context.id || context.type !== 'local' || !current()) return unavailable;
       const groups = await context.projectScanner.scanWithWorktreeGrouping();
-      if (!current()) return [];
+      if (!current()) return unavailable;
       const groupMatches = groups.filter((group) => group.worktrees.some((item) => item.id === request.projectId));
-      if (groupMatches.length !== 1) return [];
-      const observations = await Promise.all(groupMatches[0]!.worktrees.map(async (item) => {
+      if (groupMatches.length !== 1) return unavailable;
+      const group = groupMatches[0]!;
+      const candidates = [...group.worktrees]
+        .sort((left, right) => left.id === request.projectId ? -1 : right.id === request.projectId ? 1 : 0)
+        .slice(0, 20);
+      const observations = await Promise.all(candidates.map(async (item) => {
         try {
           return await observeRegisteredWorktree(item, repository, signal, defaultBranch, expectedBases);
         } catch {
           return null;
         }
       }));
-      return current()
-        ? observations.filter((item): item is NonNullable<typeof item> => item !== null)
-        : [];
+      if (!current()) return unavailable;
+      return {
+        worktrees: observations.filter((item): item is NonNullable<typeof item> => item !== null),
+        coverage: group.worktrees.length > candidates.length || observations.some((item) => item === null)
+          ? 'partial' as const
+          : 'complete' as const,
+      };
     },
     async observeWorktree(request, repository, signal, defaultBranch, expectedBases) {
       const context = getContext();
