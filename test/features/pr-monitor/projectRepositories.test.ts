@@ -161,6 +161,7 @@ describe('repository admission scope', () => {
           }],
           nextCursor: null,
           hasMore: false,
+          totalCount: 1,
         }),
       },
     };
@@ -187,8 +188,16 @@ describe('repository admission scope', () => {
     }]);
     const repositories = projectRepositories(() => context);
     const localWorktrees = [
-      { worktreeId: 'TEST-project', branch: 'feature' },
-      { worktreeId: 'TEST-worktree-2', branch: 'second' },
+      {
+        worktreeId: 'TEST-project', label: 'TEST', branch: 'feature', headSha: 'a'.repeat(40),
+        upstream: { ref: 'origin/feature', sha: 'a'.repeat(40), ahead: 0 },
+        uncommitted: 0, observedAt: '2026-11-30T12:00:00.000Z',
+      },
+      {
+        worktreeId: 'TEST-worktree-2', label: 'second', branch: 'second', headSha: 'b'.repeat(40),
+        upstream: { ref: 'origin/second', sha: 'b'.repeat(40), ahead: 0 },
+        uncommitted: 0, observedAt: '2026-11-30T12:00:00.000Z',
+      },
     ] as Parameters<NonNullable<typeof repositories.observeSessions>>[1];
     const result = await repositories.observeSessions!(
       request,
