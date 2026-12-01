@@ -101,7 +101,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
         <label className="flex items-center gap-2 text-sm text-text-secondary">
           <input type="checkbox" checked={props.includeLocalSessions === true}
             onChange={(event) => props.onIncludeLocalSessionsChange?.(event.target.checked)} />
-          Show local agent sessions for this project (this session only; redacted recent messages may appear)
+          Show local agent sessions for this project (this session only; redacted previews; OpenCode and Conductor where installed)
         </label>
       )}
       {props.native && props.repository?.connected && props.onConfigureProduction && (
