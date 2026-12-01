@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
@@ -7,6 +7,7 @@ import { useStore } from '@renderer/store';
 import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
+  subscribeContextScopedRequestEpoch,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
 
 import { isHostSavedRequest } from './launchDialogPrefill';
@@ -31,7 +32,11 @@ export function useLaunchDialogSavedRequest(
   const retained = useRetainedLegacyLaunch();
   const contextId = useStore((state) => state.activeContextId);
   const switching = useStore((state) => state.isContextSwitching);
-  const epoch = captureContextScopedRequestEpoch();
+  const epoch = useSyncExternalStore(
+    subscribeContextScopedRequestEpoch,
+    captureContextScopedRequestEpoch,
+    captureContextScopedRequestEpoch
+  );
   const scope =
     open && launch
       ? JSON.stringify([

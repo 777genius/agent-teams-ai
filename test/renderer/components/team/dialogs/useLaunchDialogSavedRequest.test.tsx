@@ -91,20 +91,82 @@ describe('original Launch saved source read admission', () => {
     });
   });
 
-  it.each(['close', 'unmount', 'epoch'] as const)(
+  it.each(['close', 'unmount'] as const)(
     'does not dispatch either saved read after %s before the deferred read',
     async (transition) => {
       const view = mount();
       view.render(teamA);
       expect(getSavedRequest).not.toHaveBeenCalled();
       if (transition === 'close') view.render(teamA, false);
-      else if (transition === 'unmount') view.unmount();
-      else invalidateContextScopedRequestEpoch();
+      else view.unmount();
       await settle();
       expect(getSavedRequest).not.toHaveBeenCalled();
       if (transition !== 'unmount') expect(view.output().ready).toBe(false);
     }
   );
+
+  it('retires a settled saved source when only the workspace epoch changes', async () => {
+    getSavedRequest.mockImplementationOnce(async (teamName) => ({
+      teamName,
+      savedSettingsFingerprint: 'a'.repeat(64),
+      skipPermissions: false,
+    }));
+    const view = mount();
+    view.render(teamA);
+    await settle();
+    const original = view.output();
+    expect(original).toMatchObject({ ready: true, request: { skipPermissions: false } });
+    act(() => invalidateContextScopedRequestEpoch());
+    expect(view.output()).toMatchObject({ ready: false, request: null });
+    expect(view.output().key).not.toBe(original.key);
+    await settle();
+    expect(getSavedRequest.mock.calls).toEqual([
+      [teamA],
+      [permissionTeam],
+      [teamA],
+      [permissionTeam],
+    ]);
+    expect(view.output()).toMatchObject({
+      ready: true,
+      request: { teamName: teamA, skipPermissions: true },
+      projectSkipPermissions: true,
+    });
+  });
+
+  it('discards an already dispatched saved read after epoch replacement', async () => {
+    let finish!: (value: Awaited<ReturnType<typeof getSavedRequest>>) => void;
+    const original = new Promise<Awaited<ReturnType<typeof getSavedRequest>>>((resolve) => {
+      finish = resolve;
+    });
+    getSavedRequest.mockImplementationOnce(() => original);
+    const view = mount();
+    view.render(teamA);
+    await settle();
+    expect(view.output().ready).toBe(false);
+    expect(getSavedRequest.mock.calls).toEqual([[teamA], [permissionTeam]]);
+    act(() => invalidateContextScopedRequestEpoch());
+    await settle();
+    expect(view.output()).toMatchObject({ ready: true, request: { skipPermissions: true } });
+    await act(async () => {
+      finish({ teamName: teamA, savedSettingsFingerprint: 'a'.repeat(64), skipPermissions: false });
+    });
+    expect(view.output()).toMatchObject({ ready: true, request: { skipPermissions: true } });
+    expect(getSavedRequest).toHaveBeenCalledTimes(4);
+  });
+
+  it('dispatches only the new epoch after retirement before deferred admission', async () => {
+    const view = mount();
+    view.render(teamA);
+    expect(getSavedRequest).not.toHaveBeenCalled();
+    const key = view.output().key;
+    act(() => invalidateContextScopedRequestEpoch());
+    expect(view.output().key).not.toBe(key);
+    expect(view.output().ready).toBe(false);
+    expect(getSavedRequest).not.toHaveBeenCalled();
+    await settle();
+    expect(getSavedRequest.mock.calls).toEqual([[teamA], [permissionTeam]]);
+    expect(view.output()).toMatchObject({ ready: true, request: { teamName: teamA } });
+  });
 
   it('only dispatches the current saved read after a synchronous A-B-A selection', async () => {
     const view = mount();
