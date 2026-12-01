@@ -2214,21 +2214,21 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   );
 
   useEffect(() => {
-    if (!open || !isLaunchMode || !effectiveTeamName || !launchInFlight) {
-      return;
-    }
+    if (!open || !effectiveTeamName || !launchInFlight) return;
+    if (continuationMode === 'resume' || !resumeSource.canFreshPreflight) return;
 
     openTeamTab(effectiveTeamName, effectiveCwd || defaultProjectPath);
     closeDialog();
   }, [
     closeDialog,
+    continuationMode,
     defaultProjectPath,
     effectiveCwd,
     effectiveTeamName,
-    isLaunchMode,
     launchInFlight,
     open,
     openTeamTab,
+    resumeSource.canFreshPreflight,
   ]);
 
   const launchSubmission = buildLaunchDialogSubmission({
@@ -3183,7 +3183,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
                   ? LAUNCH_AUTHORITY_BLOCKER_ID
                   : undefined
               }
-              busy={isSubmitting || launchInFlight || (resume.selected && resume.controls.loading)}
+              busy={isSubmitting || (resume.selected ? resume.controls.loading : launchInFlight)}
               submittingLabel={submittingLabel}
               submitLabel={
                 resume.selected

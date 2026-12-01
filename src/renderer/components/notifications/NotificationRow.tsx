@@ -6,6 +6,7 @@
 import { useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { MemberBadge } from '@renderer/components/team/MemberBadge';
 import { getTriggerColorDef } from '@shared/constants/triggerColors';
 import { formatDistanceToNow } from 'date-fns';
 import { ArrowRight, Bot, Check, Trash2, Users } from 'lucide-react';
@@ -17,14 +18,6 @@ interface NotificationRowProps {
   onRowClick: () => void;
   onArchive: () => void;
   onDelete: () => void;
-}
-
-/**
- * Truncates a string to a maximum length, adding ellipsis if truncated.
- */
-function truncateMessage(message: string, maxLength: number = 100): string {
-  if (message.length <= maxLength) return message;
-  return message.slice(0, maxLength).trim() + '...';
 }
 
 export const NotificationRow = ({
@@ -40,10 +33,17 @@ export const NotificationRow = ({
   const relativeTime = formatDistanceToNow(new Date(error.timestamp), {
     addSuffix: true,
   });
-  const truncatedMessage = truncateMessage(error.message);
   const colorDef = getTriggerColorDef(error.triggerColor);
   const displayName = error.triggerName ?? error.source;
   const isTeamNotification = error.category === 'team' || error.sessionId?.startsWith('team:');
+  const teamName = error.sessionId?.startsWith('team:') ? error.sessionId.slice(5) : '';
+  const senderMatch = isTeamNotification ? /^\[([^\]\r\n]{1,128})\]\s*/.exec(error.message) : null;
+  const sender = senderMatch?.[1]?.trim();
+  const showSender = Boolean(
+    sender && !['system', 'user', 'unknown'].includes(sender.toLowerCase())
+  );
+  const message =
+    showSender && senderMatch ? error.message.slice(senderMatch[0].length) : error.message;
 
   const handleArchiveClick = (e: React.MouseEvent): void => {
     e.stopPropagation();
@@ -133,9 +133,21 @@ export const NotificationRow = ({
           )}
         </div>
         {/* Description */}
-        <p className="mt-0.5 truncate text-xs" style={{ color: 'var(--color-text-muted)' }}>
-          {truncatedMessage}
-        </p>
+        <div
+          className="mt-0.5 flex min-w-0 items-center gap-1 text-xs"
+          style={{ color: 'var(--color-text-muted)' }}
+        >
+          {showSender && sender && (
+            <MemberBadge
+              name={sender}
+              teamName={teamName}
+              size="xs"
+              variant="text"
+              disableHoverCard
+            />
+          )}
+          <p className="min-w-0 flex-1 truncate">{message}</p>
+        </div>
       </div>
 
       {/* Right Side: Time or Hover Actions */}

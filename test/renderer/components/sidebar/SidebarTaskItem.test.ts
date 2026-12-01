@@ -226,6 +226,8 @@ describe('SidebarTaskItem unread styling', () => {
     });
 
     expect(host.querySelector('[data-testid="sidebar-task-drag-handle"]')).toBeNull();
+    const status = host.querySelector('[data-task-card-field="status"]');
+    expect(status?.nextElementSibling?.getAttribute('data-task-card-field')).toBe('subject');
 
     await act(async () => {
       root.unmount();
@@ -264,6 +266,8 @@ describe('SidebarTaskItem unread styling', () => {
     expect(move.type).toBe('button');
     expect(move.disabled).toBe(false);
     expect(move.getAttribute('draggable')).toBe('true');
+    const status = row.querySelector('[data-task-card-field="status"]');
+    expect(status?.nextElementSibling?.getAttribute('aria-hidden')).toBe('true');
     expect(detail.contains(move)).toBe(false);
     expect(move.closest('button')).toBe(move);
 

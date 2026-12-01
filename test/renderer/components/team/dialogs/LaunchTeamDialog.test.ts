@@ -21,6 +21,7 @@ const createSchedule = vi.fn();
 const updateSchedule = vi.fn();
 const teamRosterEditorSectionMock = vi.hoisted(() => ({ lastProps: null as any }));
 const retainedAccountControls = vi.hoisted(() => ({ fast: false, models: false }));
+const provisioningActivity = vi.hoisted(() => ({ active: false }));
 const projectPathSelectorMock = vi.hoisted(() => ({
   onSelect: (_path: string) => {},
   lastProps: null as any,
@@ -239,7 +240,7 @@ vi.mock('@renderer/store', () => ({
 }));
 
 vi.mock('@renderer/store/slices/teamSlice', () => ({
-  isTeamProvisioningActive: () => false,
+  isTeamProvisioningActive: () => provisioningActivity.active,
   selectResolvedMembersForTeamName: () => [],
 }));
 
@@ -1264,8 +1265,8 @@ describe('LaunchTeamDialog', () => {
       }
     }
   );
-  it.each(['unknown', 'edited', 'ready'] as const)(
-    'uses explicit Resume in the existing dialog without fresh fallback (%s)',
+  it.each(['fresh', 'unknown', 'edited', 'ready', 'pending'] as const)(
+    'preserves Fresh Launch and explicit Resume in the existing dialog (%s)',
     async (outcome) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       vi.stubGlobal('crypto', webcrypto);
@@ -1338,7 +1339,7 @@ describe('LaunchTeamDialog', () => {
             ok: true,
             value: {
               memberId: 'TEST-lead',
-              sourceGeneration: 'TEST-source-generation',
+              sourceGeneration: launch.members[0].generation,
               status: 'owner-eligible',
               reason: 'native-backing-unverified',
               nativeBacking: 'unverified',
@@ -1365,15 +1366,16 @@ describe('LaunchTeamDialog', () => {
         }
         if (request.operation === 'runtime.restore') {
           ledger.preparations[0].members[0].requested = true;
-          if (outcome !== 'ready')
+          if (outcome !== 'ready' && outcome !== 'pending')
             throw new Error('TEST original restore ACK unknown before selection');
+          provisioningActivity.active = outcome === 'pending';
           launch.rosterRevision = 'TEST-live-restored-roster';
           ledger.rosterRevision = launch.rosterRevision;
           Object.assign(launch.members[0], {
             generation: 'TEST-restored-generation',
-            status: 'ready',
-            nativeReady: true,
-            usable: true,
+            status: outcome === 'pending' ? 'pending-bootstrap' : 'ready',
+            nativeReady: outcome !== 'pending',
+            usable: outcome !== 'pending',
           });
           ledger.restorations.push({
             ...ledger.preparations[0].members[0],
@@ -1391,7 +1393,7 @@ describe('LaunchTeamDialog', () => {
               phase: 'allocated',
               sealed: false,
               custody: 'owned',
-              nativeReady: true,
+              nativeReady: outcome !== 'pending',
               attached: true,
               inputs: [],
               interactions: [],
@@ -1418,6 +1420,7 @@ describe('LaunchTeamDialog', () => {
             onLaunch,
           })
         );
+      onClose.mockImplementation(() => render(false));
       const settle = async () => {
         for (let i = 0; i < 5; i++)
           await act(async () => {
@@ -1443,6 +1446,19 @@ describe('LaunchTeamDialog', () => {
         expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
           'fresh'
         );
+        if (outcome === 'fresh') {
+          provisioningActivity.active = true;
+          await act(async () => {
+            render();
+            await flush();
+          });
+          expect(onClose).toHaveBeenCalledTimes(1);
+          expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+          expect(onLaunch).not.toHaveBeenCalled();
+          expect(ledger.preparations).toHaveLength(0);
+          expect(ledger.restorations).toHaveLength(0);
+          return;
+        }
         await choose('launch-continuation-mode', 'resume');
         await settle();
         expect(button('Resume selected checkpoints').disabled).toBe(true);
@@ -1463,7 +1479,45 @@ describe('LaunchTeamDialog', () => {
             await flush();
           });
           await settle();
-          if (outcome === 'ready') {
+          if (outcome === 'pending') {
+            expect(onClose).not.toHaveBeenCalled();
+            expect(openTeamTab).not.toHaveBeenCalled();
+            expect(button('Check Resume status').disabled).toBe(false);
+            expect(host.textContent).toContain('Original Resume remains pending or unknown');
+            await act(async () => {
+              render(false);
+              await flush();
+            });
+            await act(async () => {
+              render();
+              await flush();
+            });
+            await settle();
+            expect(onClose).not.toHaveBeenCalled();
+            expect(button('Check Resume status').disabled).toBe(false);
+            Object.assign(launch.members[0], {
+              status: 'ready',
+              nativeReady: true,
+              usable: true,
+            });
+            await act(async () => {
+              button('Check Resume status').click();
+              await flush();
+            });
+            await settle();
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
+            expect(
+              vi.mocked(api.agentBackend.invoke).mock.calls.filter(
+                ([request]) => request.operation === 'runtime.restore'
+              )
+            ).toHaveLength(1);
+            expect(
+              vi.mocked(api.agentBackend.invoke).mock.calls.filter(
+                ([request]) => request.operation === 'team.launch.resume.prepare'
+              )
+            ).toHaveLength(1);
+          } else if (outcome === 'ready') {
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(ledger.preparations[0].rosterRevision).toBe('TEST-original-roster');
@@ -1507,7 +1561,7 @@ describe('LaunchTeamDialog', () => {
         }
         expect(api.teams.replaceMembers).not.toHaveBeenCalled();
         expect(onLaunch).not.toHaveBeenCalled();
-        if (outcome !== 'ready') expect(onClose).not.toHaveBeenCalled();
+        if (outcome !== 'ready' && outcome !== 'pending') expect(onClose).not.toHaveBeenCalled();
         expect(
           vi
             .mocked(api.agentBackend.invoke)
@@ -3098,6 +3152,7 @@ describe('LaunchTeamDialog', () => {
   );
 
   beforeEach(() => {
+    provisioningActivity.active = false;
     retainedAccountControls.fast = false;
     retainedAccountControls.models = false;
     // Each case creates a fresh mock application; actual dialog unmounts within a case retain intent.

@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { readOpenCodeInputModalities } from './readOpenCodeInputModalities.js';
 import { OpenCodeManagementError } from './OpenCodeManagementHost.js';
 import { isConfiguredAuthless } from './openCodeConfiguredAuthless.js';
@@ -6,15 +5,6 @@ import { readProviderAuthMethods } from './readProviderAuthMethods.js';
 
 import type { OpenCodeManagementClient } from './OpenCodeManagementHost.js';
 import type { ProviderManagementCatalog } from '../../management/contracts.js';
-
-export const openCodeCatalogInputSchema = z
-  .object({
-    profileId: z.string().min(1).max(256),
-    configRevision: z.string().min(1).max(256),
-    providerId: z.string().min(1).max(256).optional(),
-    includeModels: z.boolean().optional(),
-  })
-  .strict();
 
 const row = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))

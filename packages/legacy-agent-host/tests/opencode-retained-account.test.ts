@@ -394,6 +394,49 @@ test('a protected original reuses its exact descriptor and compares the retained
     }
   });
 
+test('markerless metadata without account evidence keeps its original zero-preparation path',
+  testOptions, async t => {
+    const f = fixture(t), original = f.seed({ omitAccount: true }), before = f.bytes();
+    assert.equal(original.original.selectionFingerprintKdf, undefined);
+    assert.equal(original.original.readiness, undefined);
+    assert.equal(original.original.readinessScope?.accountDigest, undefined);
+    assert.equal(original.original.nativeFileKeyWitness, undefined);
+    forbidCrypto(t);
+    assert.deepEqual(await original.prepare(), { account: undefined });
+    assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+    assert.deepEqual(f.bytes(), before);
+  });
+
+for (const mode of ['ordinary', 'manual'] as const) {
+  test('protected ' + mode + ' original without account evidence is held before source preparation',
+    testOptions, async t => {
+      const f = fixture(t, mode), target = await f.prepareTarget();
+      const original = f.seed({ target, omitAccount: true }), before = f.bytes();
+      assert.ok(original.original.selectionFingerprintKdf);
+      assert.equal(original.original.readiness, undefined);
+      assert.equal(original.original.readinessScope?.accountDigest, undefined);
+      assert.equal(original.original.nativeFileKeyWitness, undefined);
+      const header = readFileSync(join(f.root, '.host-fingerprint-identity.json'));
+      let sourceReads = 0, derivations = 0;
+      const open = fs.openSync;
+      t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
+        if ([f.authPath, f.configPath, f.manualPath].includes(String(args[0]))) sourceReads++;
+        return Reflect.apply(open, fs, args) as ReturnType<typeof fs.openSync>;
+      });
+      t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+        derivations++;
+        args[4](new Error('TEST missing original evidence must refuse before crypto'), Buffer.alloc(32));
+      });
+      syncBuiltinESMExports();
+      t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+      await assert.rejects(original.prepare(), held);
+      assert.equal(sourceReads, 0);
+      assert.equal(derivations, 0);
+      assert.deepEqual(f.bytes(), before);
+      assert.deepEqual(readFileSync(join(f.root, '.host-fingerprint-identity.json')), header);
+    });
+}
+
 test('full original replacement remains sticky for the readonly account even after old journal bytes return',
   testOptions, async t => {
     const f = fixture(t), original = f.seed(), value = await original.prepare();

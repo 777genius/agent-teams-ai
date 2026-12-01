@@ -517,7 +517,21 @@ export default interface Resources {
         "tryDifferentFilter": "Try a different filter"
       },
       "filters": {
-        "other": "Other"
+        "allProjects": "All teams and projects",
+        "allTypes": "All types",
+        "anyTime": "Any time",
+        "description": "Choose which notifications to show.",
+        "lastDay": "Last 24 hours",
+        "lastMonth": "Last 30 days",
+        "lastWeek": "Last 7 days",
+        "other": "Other",
+        "period": "Time",
+        "project": "Team or project",
+        "removeFilter": "Remove filter: {{name}}",
+        "search": "Search notifications",
+        "title": "Filters",
+        "type": "Type",
+        "unreadOnly": "Unread"
       },
       "loading": "Loading notifications...",
       "row": {

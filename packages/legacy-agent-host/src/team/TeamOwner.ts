@@ -21,7 +21,6 @@ import { withNativeMemberActionAuthority } from './NativeMemberActionAuthority.j
 import type { NativeMemberActionRequest } from './NativeMemberActionAuthority.js';
 import { captureNativeMcpAuthority } from './NativeMcpAuthority.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
-import { deliveryFingerprint } from '../runtime/identity.js';
 import { runtimeInputFits } from '../runtime/runtimeDelivery.js';
 import { initializeTeamOwner } from './initializeTeamOwner.js';
 import { assertTeamExecutionAllowed } from './teamLifecycleAdmission.js';
@@ -34,7 +33,7 @@ import { readCrossTeamReplyHints } from './readCrossTeamReplyHints.js';
 import { authorizeTeamGrant, createTeamDeliveryAuthority } from './TeamDeliveryAuthority.js';
 import { crossTeamTargetCommand } from '../cross-team/crossTeamInbound.js';
 import type { CapturedCrossTeamIntent } from '../cross-team/contracts.js';
-import { lookupEvidenceCause } from './lookupEvidenceCause.js';
+import { lookupEvidenceCause, lookupHistoricalGoalInputTaskScope } from './lookupEvidenceCause.js';
 import { json } from './TeamReviewCommands.js';
 import { createTeamCommandAccess } from './createTeamCommandAccess.js';
 import type { TeamProcessRuntimeAccess } from './createTeamCommandAccess.js';
@@ -50,7 +49,6 @@ import type { RegisterTeamRuntime } from './runtimeRegistrationContracts.js';
 import { TeamRosterTransitions } from './TeamRosterTransitions.js';
 import { teamRosterRevision } from './rosterSchema.js';
 import { validateTeamText } from './validateTeamCommand.js';
-import { formatTeamMessage } from './formatTeamMessage.js';
 
 import type {
   TaskMutationPort, TeamInputPreflight,
@@ -348,44 +346,8 @@ export class TeamOwner {
   lookupGoalInputTaskScope(
     principalId: string, intent: DeliveryIntent, goalId: string, revision: number, source?: GoalInputSource
   ): string | undefined {
-    return this.store.fenced(() => {
-      this.authorize(principalId, 'read');
-      const receipt = readProductCommand(this.store, intent.commandId);
-      if (!receipt || receipt.phase !== 'completed' || receipt.commandId !== intent.commandId ||
-          receipt.principalId !== intent.principalId || receipt.effects.messageId !== intent.messageId ||
-          receipt.effects.deliveryId !== intent.deliveryId || receipt.binding.backendId !== intent.binding.backendId ||
-          receipt.binding.teamId !== intent.binding.teamId || receipt.goal?.goalId !== goalId ||
-          receipt.goal.revision !== revision || intent.phase === 'not_admitted' ||
-          (source && (intent.inputId !== source.inputId ||
-            digest(memberBinding(intent.binding)) !== digest(memberBinding(source.binding)) ||
-            deliveryFingerprint(intent) !== source.inputFingerprint)))
-        throw new TeamOwnerError('hold');
-      if (receipt.command.operation === 'message.send') {
-        if (!receipt.deliveryBinding ||
-            digest(memberBinding(receipt.deliveryBinding)) !== digest(memberBinding(intent.binding)) ||
-            receipt.authorityRevision !== intent.authorityRevision ||
-            digest(receipt.command.payload.attachments ?? []) !== digest(intent.attachments ?? []))
-          throw new TeamOwnerError('hold');
-        const message = receipt.group || receipt.crossTeam ? undefined :
-          this.policy.readInbox(receipt.command.payload.to).find(value =>
-            value !== null && typeof value === 'object' && !Array.isArray(value) &&
-            value.messageId === intent.messageId);
-        const actor = message && typeof message === 'object' && !Array.isArray(message) &&
-          typeof message.from === 'string' ? message.from : receipt.principalId;
-        if ((!receipt.group && !receipt.crossTeam &&
-            (!message || typeof message !== 'object' || Array.isArray(message) ||
-              typeof message.from !== 'string' || message.to !== receipt.command.payload.to ||
-              message.text !== receipt.command.payload.text || message.timestamp !== receipt.createdAt)) ||
-            formatTeamMessage(receipt.command.payload, actor, intent.messageId, receipt.messageRecipientRole,
-              receipt.crossTeam, receipt.group) !== intent.content)
-          throw new TeamOwnerError('hold');
-      } else if (!receipt.command.operation.startsWith('task.')) {
-        throw new TeamOwnerError('hold');
-      }
-      const taskId = this.taskRecovery.goalTaskScope(intent, receipt);
-      if (receipt.command.operation.startsWith('task.') && !taskId) throw new TeamOwnerError('hold');
-      return taskId;
-    });
+    return this.withLaunchAuthority(principalId, 'read', () =>
+      lookupHistoricalGoalInputTaskScope(this.store, this.taskRecovery, this.policy, intent, goalId, revision, source));
   }
 
   /** Exact input policy for ordinary child delegation; no model field is authority. */

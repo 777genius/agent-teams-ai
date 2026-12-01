@@ -20,15 +20,19 @@ import { createRuntimeMemberProviderFactory } from '../dist/composition/createRu
 import { ToolEvidenceWindows } from '../dist/evidence/ToolEvidenceWindows.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 
-test('closed provider authority reads one fresh state with three namespace traversals and keeps original refusals', async (t) => {
+test('closed provider authority reads one fresh state with three namespace observations and keeps original refusals', async (t) => {
   const f = await fixture(t);
   const entry = [...f.entries.values()].find(value => value.binding.memberId === 'A')!;
   const team = entry.team;
   const writer = acquireProfileWriterLease(f.root);
   const authorityLock = join(f.store.directory, 'authority.lock');
   let lockPublications = 0, currentChecks = 0, closedChecks = 0, preludeChecks = 0, runtimeReads = 0;
-  let stateReads = 0, namespaceTraversals = 0;
+  let stateReads = 0, namespaceObservations = 0, fullCensuses = 0;
   const link = fs.linkSync, read = fs.readFileSync, directories = fs.readdirSync;
+  const namespaceStore = TeamOwnerStore.prototype as unknown as {
+    validateNamespace(...args: unknown[]): unknown;
+  };
+  const validateNamespace = namespaceStore.validateNamespace;
   const statePath = join(f.store.directory, 'state.json'), teamPath = join(f.root, 'teams', team.definition.binding.teamName);
   t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
     if (args[1] === authorityLock) lockPublications++;
@@ -38,8 +42,12 @@ test('closed provider authority reads one fresh state with three namespace trave
     if (args[0] === statePath) stateReads++;
     return read(...args);
   });
+  t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
+    if (this.directory === f.store.directory) namespaceObservations++;
+    return validateNamespace.apply(this, args);
+  });
   t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-    if (args[0] === teamPath) namespaceTraversals++;
+    if (args[0] === teamPath) fullCensuses++;
     return directories(...args);
   });
   syncBuiltinESMExports();
@@ -70,13 +78,16 @@ test('closed provider authority reads one fresh state with three namespace trave
   });
   try {
     assert.equal(legacy.isCurrent(), true);
-    const baseline = { lockPublications, namespaceTraversals, stateReads };
-    assert.deepEqual(baseline, { lockPublications: 1, namespaceTraversals: 6, stateReads: 7 });
-    lockPublications = currentChecks = stateReads = namespaceTraversals = 0;
+    const baseline = { lockPublications, namespaceObservations, stateReads };
+    assert.deepEqual(baseline, { lockPublications: 1, namespaceObservations: 6, stateReads: 7 });
+    assert.ok(fullCensuses >= 1 && fullCensuses <= namespaceObservations);
+    lockPublications = currentChecks = stateReads = namespaceObservations = fullCensuses = 0;
     assert.equal(authority.isCurrent(), true);
-    const closed = { lockPublications, namespaceTraversals, stateReads };
-    assert.deepEqual(closed, { lockPublications: 1, namespaceTraversals: 3, stateReads: 1 });
-    t.diagnostic(JSON.stringify({ baseline, closed }));
+    const closed = { lockPublications, namespaceObservations, stateReads };
+    assert.deepEqual(closed, { lockPublications: 1, namespaceObservations: 3, stateReads: 1 });
+    assert.ok(fullCensuses >= 1 && fullCensuses <= namespaceObservations);
+    const firstCensuses = fullCensuses;
+    t.diagnostic(JSON.stringify({ baseline, closed, fullCensuses }));
     assert.equal(currentChecks, 0, 'qualified native lineage does not enter the legacy fallback');
     assert.equal(closedChecks, 1);
     assert.equal(preludeChecks, 1, 'the closed native path retains the production availability prelude');
@@ -85,7 +96,9 @@ test('closed provider authority reads one fresh state with three namespace trave
     assert.equal(authority.isCurrent(), true);
     assert.equal(lockPublications, 2, 'a later check obtains fresh authority');
     assert.equal(stateReads, 2);
-    assert.equal(namespaceTraversals, 6);
+    assert.equal(namespaceObservations, 6);
+    assert.ok(fullCensuses > firstCensuses && fullCensuses <= namespaceObservations,
+      'a later top-level check still performs its complete preflight');
 
     const beforeReplacement = lockPublications, beforeCallbacks = closedChecks;
     entry.team = { ...team };

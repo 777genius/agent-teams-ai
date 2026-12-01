@@ -69,7 +69,3 @@ export interface GatewayProviderApi {
   bindGatewayMember(request: GatewayBindMemberRequest): Promise<GatewayMemberBindingDto>;
   unbindGatewayMember(request: GatewayUnbindMemberRequest): Promise<void>;
 }
-
-export function gatewayUnavailable(): never {
-  throw new Error('Gateway providers are available in the desktop app.');
-}

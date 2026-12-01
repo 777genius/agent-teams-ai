@@ -188,19 +188,32 @@ export class TaskRecovery {
     );
   }
 
+  /** One original notification proof shared by TaskStart authority and evidence-only goal attribution. */
+  private originalTaskNotification(intent: DeliveryIntent, receipt: CommandReceipt) {
+    const plan = this.mutations.load(receipt);
+    const deliveries = this.obligations(receipt)?.deliveries.filter(entry =>
+      digest(deliveryIdentity(entry)) === digest(deliveryIdentity(intent)) &&
+      entry.commandId === receipt.commandId && entry.principalId === receipt.principalId &&
+      entry.authorityRevision === receipt.authorityRevision);
+    const member = receipt.taskRecipients?.find(row => row.delivery &&
+      digest(memberBinding(row.delivery)) === digest(memberBinding(intent.binding)));
+    const notifications = Array.isArray(plan?.notifications) ? plan.notifications.filter(row =>
+      row.member === member?.name && row.messageId === intent.messageId && row.content === intent.content) : [];
+    if (receipt.phase !== 'completed' || !plan || deliveries?.length !== 1 || notifications.length !== 1 ||
+        receipt.taskHash !== plan.taskHash || digest(receipt.result) !== digest(plan.result) ||
+        intent.commandId !== receipt.commandId || intent.principalId !== receipt.principalId ||
+        intent.authorityRevision !== receipt.authorityRevision || intent.inputId !== intent.deliveryId ||
+        intent.deliveryId !== effectId('task-notification', receipt.binding.backendId, receipt.binding.teamId,
+          receipt.commandId, intent.messageId))
+      throw new TeamOwnerError('hold');
+    return { plan, notification: notifications[0]! };
+  }
+
   /** Evidence-only cause: exact original canonical notification, including dependency/review fan-out. */
   lookupGoalTaskCause(intent: DeliveryIntent, receipt: CommandReceipt): GoalTaskInputCause | null {
     if (!receipt.goal || !receipt.command.operation.startsWith('task.')) return null;
-    const plan = this.mutations.load(receipt);
-    if (receipt.phase !== 'completed' || !this.owns(intent, receipt) || !plan ||
-        receipt.taskHash !== plan.taskHash || digest(receipt.result) !== digest(plan.result))
-      throw new TeamOwnerError('hold');
-    const member = receipt.taskRecipients?.find(row => row.delivery &&
-      digest(memberBinding(row.delivery)) === digest(memberBinding(intent.binding)));
-    const matching = plan.notifications.filter(row => row.member === member?.name &&
-      row.messageId === intent.messageId && row.content === intent.content);
-    const notification = matching[0];
-    if (matching.length !== 1 || !notification?.taskId) throw new TeamOwnerError('hold');
+    const { notification } = this.originalTaskNotification(intent, receipt);
+    if (!notification.taskId) throw new TeamOwnerError('hold');
     safeSegment(notification.taskId);
     return Object.freeze({ goalTaskCommandId: receipt.commandId, goalTaskId: notification.taskId,
       messageId: intent.messageId, deliveryId: intent.deliveryId, inputId: intent.inputId,
@@ -244,30 +257,8 @@ export class TaskRecovery {
   lookupTaskStartCause(intent: DeliveryIntent, receipt: CommandReceipt, mode: 'current' | 'historical' = 'current'): TaskStartCause | null {
     if (!isUserTaskStartIntent(receipt.command)) return null;
     const created = receipt.command.operation === 'task.create';
-    if (receipt.phase !== 'completed' || (mode === 'current' && !this.current(receipt))) throw new TeamOwnerError('hold');
-    const obligations = this.obligations(receipt);
-    const plan = this.mutations.load(receipt);
-    const matching = obligations?.deliveries.filter(
-      (entry) =>
-        digest(deliveryIdentity(entry)) === digest(deliveryIdentity(intent)) &&
-        entry.commandId === receipt.commandId &&
-        entry.principalId === receipt.principalId &&
-        entry.authorityRevision === receipt.authorityRevision
-    );
-    if (!plan || !matching || matching.length !== 1 || !Array.isArray(plan.notifications))
-      throw new TeamOwnerError('hold');
-    const recipient = receipt.taskRecipients?.find(
-      (entry) =>
-        entry.delivery &&
-        digest(deliveryIdentity({ ...intent, binding: entry.delivery })) ===
-          digest(deliveryIdentity(intent))
-    );
-    const notifications = plan.notifications.filter(
-      (entry) =>
-        entry.member === recipient?.name &&
-        entry.messageId === intent.messageId &&
-        entry.content === intent.content
-    );
+    if (mode === 'current' && !this.current(receipt)) throw new TeamOwnerError('hold');
+    const { plan } = this.originalTaskNotification(intent, receipt);
     const result = plan.result;
     if (!result || typeof result !== 'object' || Array.isArray(result))
       throw new TeamOwnerError('hold');
@@ -279,19 +270,7 @@ export class TaskRecovery {
       typeof task.id !== 'string' ||
       (!created && result.notifiedOwner !== true) ||
       (created && (task.id !== receipt.effects.taskId || task.status !== 'in_progress')) ||
-      notifications.length !== 1 ||
-      digest(receipt.result) !== digest(plan.result) ||
-      receipt.taskHash !== plan.taskHash ||
-      intent.messageId !== receipt.effects.messageId ||
-      intent.inputId !== intent.deliveryId ||
-      intent.deliveryId !==
-        effectId(
-          'task-notification',
-          receipt.binding.backendId,
-          receipt.binding.teamId,
-          receipt.commandId,
-          intent.messageId
-        )
+      intent.messageId !== receipt.effects.messageId
     )
       throw new TeamOwnerError('hold');
     safeSegment(task.id);

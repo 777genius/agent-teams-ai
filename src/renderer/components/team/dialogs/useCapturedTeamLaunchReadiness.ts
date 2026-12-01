@@ -39,7 +39,8 @@ export function useCapturedTeamLaunchReadiness(input: {
     ])
   );
   const sourceRevision = input.sourceRevision;
-  const [, invalidateClock] = useState(0);
+  // The render snapshot only schedules refreshes; submission still reads the actual clock.
+  const [observedAt, setObservedAt] = useState(() => Date.now());
   const selectionSignature = capturedTeamSelectionSignature(input);
   const capturedTeam = isHostTeamSelectionKey(input.teamName);
   const draftScope = capturedTeam
@@ -69,7 +70,6 @@ export function useCapturedTeamLaunchReadiness(input: {
       latest.current = '';
     };
   }, [draftSignature]);
-  const observedAt = Date.now();
   const expiry = Math.min(
     ...input.checks.flatMap((check) =>
       check.capturedTeamDraftSignature === draftSignature &&
@@ -82,11 +82,11 @@ export function useCapturedTeamLaunchReadiness(input: {
   useEffect(() => {
     if (!Number.isFinite(expiry)) return;
     const timer = setTimeout(
-      () => invalidateClock((value) => value + 1),
+      () => setObservedAt(Date.now()),
       Math.max(0, Math.min(2_147_483_647, expiry - Date.now() + 1))
     );
     return () => clearTimeout(timer);
-  }, [expiry]);
+  }, [expiry, observedAt]);
   const qualifyPlan = useCallback(
     (plan: ProviderPreparePlan): ProviderPreparePlan =>
       draftSignature

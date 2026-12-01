@@ -30,7 +30,8 @@ export async function captureDesktopOwnerRoutingProduct(source: string, destinat
     const relativeDirectory = directory.slice(source.length + 1);
     const authority = /^teams\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\/\.host-owner$/.test(relativeDirectory);
     const board = /^teams\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(relativeDirectory);
-    const lockBase = authority ? 'authority.lock' : board ? 'board-state.lock' : null;
+    const runtimeMember = /^runtime-sessions\/[a-f0-9]{64}$/.test(relativeDirectory);
+    const lockBase = authority ? 'authority.lock' : board ? 'board-state.lock' : runtimeMember ? 'member.lock' : null;
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       assert.ok(++entries <= 2048, 'bounded offline owner product census');
       assert.ok(!entry.isSymbolicLink());

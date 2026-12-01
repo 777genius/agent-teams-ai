@@ -38,13 +38,13 @@ export function createGhTransport(
       return parseGhResponse(stdout);
     } catch (error) {
       if (request.signal?.aborted) throw new Error('Request cancelled.');
-      // gh returns nonzero for HTTP errors while retaining the included response.
+      // gh also exits nonzero for 304 while retaining the included response.
       const output =
         error && typeof error === 'object' && 'stdout' in error ? error.stdout : undefined;
       if (typeof output === 'string' && output.startsWith('HTTP/')) {
         try {
           const response = parseGhResponse(output);
-          if (response.status >= 400) return response;
+          if (response.status === 304 || response.status >= 400) return response;
         } catch {
           // Malformed partial output cannot become an authenticated response.
         }

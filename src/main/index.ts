@@ -32,9 +32,7 @@ import {
 import { projectTeamLaunchFactory } from './teamProjectContextLaunchPort';
 import {
   assertStartupActive,
-  clearStartupTimers,
   createStartupStage,
-  runStartupJobsBounded,
   StartupCancelledError,
 } from './utils/startupCancellation';
 import type { AppCloseReason } from '@features/app-close-coordination/contracts';
@@ -1335,6 +1333,30 @@ function publishStartupStatus(update: Partial<AppStartupStatus>): void {
   safeSendToRenderer(mainWindow, APP_STARTUP_PROGRESS, appStartupStatus);
 }
 
+async function runStartupJobsBounded<T>(
+  items: readonly T[],
+  concurrency: number,
+  run: (item: T) => Promise<void>
+): Promise<void> {
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  const workers = Array.from({ length: workerCount }, async (_, workerIndex) => {
+    for (let index = workerIndex; index < items.length; index += workerCount) {
+      if (isShutdownStarted()) {
+        return;
+      }
+      await run(items[index]);
+    }
+  });
+  await Promise.allSettled(workers);
+}
+
+function clearStartupTimers(): void {
+  for (const timer of startupTimers) {
+    clearTimeout(timer);
+  }
+  startupTimers.clear();
+}
+
 function clearInboxNotifyTimers(): void {
   for (const timer of inboxNotifyTimers.values()) {
     clearTimeout(timer);
@@ -2499,7 +2521,6 @@ async function initializeServices(): Promise<void> {
         teamIpcHandlerApis.provisioningRun.hasProvisioningRun(teamName),
       runBounded: (teamNames, run) =>
         runStartupJobsBounded(
-          isShutdownStarted,
           teamNames,
           MEMBER_WORK_SYNC_LIFECYCLE_ACTIVE_TEAM_CHECK_CONCURRENCY,
           run
@@ -2971,7 +2992,7 @@ async function shutdownServices(): Promise<void> {
     // One bridge instance captures, lends and releases it.
     const shutdownStopBridge = openCodeLifecycleBridge;
     shutdownStopBridge?.prepareShutdownStop();
-    clearStartupTimers(startupTimers);
+    clearStartupTimers();
     clearInboxNotifyTimers();
     // Ahead of the first awaited step: runShutdownStep stops waiting on a step
     // that hangs, it does not cancel it, so no awaited step may decide whether
@@ -3232,7 +3253,6 @@ function runPostRendererStartupTasks(): void {
           .filter((team) => !team.deletedAt)
           .map((team) => team.teamName);
         await runStartupJobsBounded(
-          isShutdownStarted,
           activeTeamNames,
           STARTUP_RECOVERY_CONCURRENCY,
           async (teamName) => {

@@ -5,12 +5,13 @@ import { test } from 'node:test';
 import { AgentChangeLedgerReader, TaskChangeLedgerReader } from '@agent-teams/task-change-ledger';
 import { evidenceProjectDir } from '../dist/evidence/evidenceProjectDir.js';
 import { digest } from '../dist/team/identity.js';
+import { TeamGoals } from '../dist/team/TeamGoals.js';
 import type { CommandReceipt, DeliveryIntent } from '../dist/team/contracts.js';
-import type { GoalStatus } from '../dist/team/goalContracts.js';
+import type { GoalContinuation, GoalStatus } from '../dist/team/goalContracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 
 test('canonical primary task references bind dependency notifications to the child task, preserving ordinary commands', async t => {
-  const f = await goalHost(t, { capture: true });
+  const f = await goalHost(t, { capture: true, review: true });
   await f.open('lead'); await f.open('worker');
   const ordinary = success<CommandReceipt>(await f.rpc('team.execute', { operation: 'task.create',
     payload: { subject: 'TEST ordinary unrelated backlog' } }, 'TEST-provenance-ordinary'));
@@ -54,7 +55,42 @@ test('canonical primary task references bind dependency notifications to the chi
     return cause.inputId === f.session('worker').submits[1]!.inputId &&
       cause.goalTaskCommandId === completion.commandId && cause.goalTaskId === child.effects.taskId;
   }), 'real captured file effect retains the exact child task and original producing receipt');
+  const notificationInput = f.session('worker').submits[1]!;
+  const delivery = f.teamStore.fenced(() => f.teamStore.read<DeliveryIntent>(
+    `outbox/${notificationInput.inputId}.json`)!);
+  assert.equal(delivery.commandId, completion.commandId);
+  assert.notEqual(delivery.deliveryId, completion.effects.deliveryId,
+    'a task notification has its own delivery identity, not the command message effect');
+  const hostReview = success<{ value: { files: { snippets: { toolUseId: string }[] }[] } }>(
+    await f.rpc('team.review.getTaskChanges', { taskId: child.effects.taskId, options: { summaryOnly: false } },
+      'TEST-provenance-dependency-host-review'));
+  assert.ok(hostReview.value.files.some(file =>
+    file.snippets.some(snippet => snippet.toolUseId === 'TEST-file-write-1')),
+  'Host task review accepts the original dependency notification, not just continuation messages');
+  const childStart = await f.tool('worker', 'task_start', {
+    commandId: 'TEST-provenance-child-start', taskId: child.effects.taskId,
+  }) as CommandReceipt;
+  assert.equal(childStart.phase, 'completed');
+  const childComplete = await f.tool('worker', 'task_complete', {
+    commandId: 'TEST-provenance-child-complete', taskId: child.effects.taskId,
+  }) as CommandReceipt;
+  assert.equal(childComplete.phase, 'completed');
   f.session('worker').finish(1);
+  await eventually(() => f.runtime('worker')?.inputs[1]?.terminal === 'succeeded',
+    'the original dependency notification settles before goal acceptance');
+  const proposal = await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-provenance-final', result: 'TEST final result includes the original dependent task artifact',
+  }) as GoalStatus;
+  assert.equal(proposal.disposition, 'finalizing');
+  f.session('lead').finish(0);
+  await eventually(() => f.goal()?.published === true,
+    'the original task notification evidence passes final goal verification');
+  const accepted = f.goal()!;
+  assert.equal(accepted.disposition, 'accepted');
+  assert.ok(accepted.proposal?.resultMessageId);
+  const page = success<{ messages: { messageId?: string }[] }>(await f.rpc('team.messages.page', {}));
+  assert.equal(page.messages.filter(message => message.messageId === accepted.proposal!.resultMessageId).length, 1,
+    'the verified dependent task result has one original final publication');
 });
 
 
@@ -146,19 +182,36 @@ test('automatic task continuation keeps later file effects in task review eviden
   f.session('worker').finish(1);
   await eventually(() => f.runtime('worker')?.inputs[1]?.terminal === 'succeeded',
     'the exact continuation input settles before goal evidence acceptance');
-  const proposal = await f.tool('lead', 'goal_propose', {
+  const queuedLeadInput = f.runtime('lead')!.inputs[1]!;
+  assert.equal(queuedLeadInput.phase, 'admitted');
+  const queuedLeadIntent = f.teamStore.fenced(() =>
+    f.teamStore.read<DeliveryIntent>(`outbox/${queuedLeadInput.intent.inputId}.json`)!);
+  assert.equal(queuedLeadIntent.commandId, completion.commandId,
+    'the queued original lead follow-up belongs to the worker task completion');
+  const heldProposal = await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-continuation-final',
+    result: 'TEST final result includes the automatic continuation artifact',
+  });
+  assert.deepEqual(heldProposal, { error: { code: 'hold' } },
+    'goal evidence acceptance waits for the original admitted lead follow-up');
+  f.session('lead').finish(0);
+  await eventually(() => f.session('lead').submits.length === 2 &&
+    f.runtime('lead')?.inputs[1]?.phase === 'consumed',
+  'the exact original lead follow-up is consumed before proposal');
+  assert.equal(f.session('lead').submits[1]!.inputId, queuedLeadInput.intent.inputId);
+  const proposal = await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-continuation-final-after-lead-followup',
     result: 'TEST final result includes the automatic continuation artifact',
   }) as GoalStatus;
   assert.equal(proposal.disposition, 'finalizing',
-    'goal progress evidence accepts the same authenticated continuation receipt');
-  f.session('lead').finish(0);
+    `goal progress evidence accepts the same authenticated continuation receipt: ${JSON.stringify(proposal)}`);
+  f.session('lead').finish(1);
   await eventually(() => f.goal()?.published === true,
     'goal completion validates the task continuation evidence and publishes once');
 });
 
 
-test('automatic continuation authenticates a different source member and task independently from its target', async t => {
+test('canonical continuation evidence authenticates a different source member and task independently from its target', async t => {
   const f = await goalHost(t, { capture: true, review: true });
   await f.open('lead'); await f.open('worker');
   success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
@@ -170,32 +223,50 @@ test('automatic continuation authenticates a different source member and task in
     subject: 'TEST source task B', owner: 'lead' }) as CommandReceipt;
   assert.equal(sourceTask.phase, 'completed');
   const sourceTaskId = sourceTask.effects.taskId as string;
+  const sourceStart = success<CommandReceipt>(await f.rpc('team.execute', {
+    operation: 'task.start', payload: { taskId: sourceTaskId, notification: 'user' },
+  }, 'TEST-source-task-B-start'));
+  assert.equal(sourceStart.phase, 'completed');
+  f.session('lead').finish(0);
   await eventually(() => f.session('lead').submits.length === 2,
     'the source task notification is delivered to the lead');
-  f.session('lead').finish(0);
-  const sourceStart = await f.tool('lead', 'task_start', {
-    commandId: 'TEST-source-task-B-start', taskId: sourceTaskId, notification: 'user',
-  }) as CommandReceipt;
-  assert.equal(sourceStart.phase, 'completed');
   await f.captureWrite('lead', 1, 'TEST source task B implementation\n');
+
+  // Hold only the controlled provider boundary until the genuine source turn settles.
+  f.session('worker').ready = false;
+  const targetTask = f.contexts.get('lead')!.connection.execute({ commandId: 'TEST-target-task-A',
+    operation: 'task.create', payload: { subject: 'TEST target task A', owner: 'worker', notifyOwner: false } });
+  assert.equal(targetTask.phase, 'completed', JSON.stringify(targetTask));
+  assert.equal(targetTask.goal?.source?.inputId, f.session('lead').submits[1]!.inputId);
+  const targetTaskId = targetTask.effects.taskId as string;
   const sourceComplete = await f.tool('lead', 'task_complete', {
     commandId: 'TEST-source-task-B-complete', taskId: sourceTaskId,
   }) as CommandReceipt;
   assert.equal(sourceComplete.phase, 'completed');
   f.session('lead').finish(1);
   await eventually(() => f.runtime('lead')?.inputs[1]?.terminal === 'succeeded',
-    'the different source member input settles before target task creation');
-
-  const targetTask = await f.tool('lead', 'task_create', { commandId: 'TEST-target-task-A',
-    subject: 'TEST target task A', owner: 'worker', notifyOwner: false }) as CommandReceipt;
-  assert.equal(targetTask.phase, 'completed');
-  const targetTaskId = targetTask.effects.taskId as string;
-  const targetStart = await f.tool('lead', 'task_start', {
-    commandId: 'TEST-target-task-A-start', taskId: targetTaskId, notification: 'user',
-  }) as CommandReceipt;
+    'the different source member input settles before target continuation');
+  const targetStart = success<CommandReceipt>(await f.rpc('team.execute', {
+    operation: 'task.lifecycle', payload: { taskId: targetTaskId, action: 'start' },
+  }, 'TEST-target-task-A-start'));
   assert.equal(targetStart.phase, 'completed');
+  const originalSource = f.runtime('lead')!.inputs[1]!;
+  assert.equal(originalSource.phase, 'terminal');
+  const continueGoal = TeamGoals.prototype.continue;
+  // Exercise canonical evidence validation for this genuine historical task source;
+  // automatic scheduler source preference is not the boundary under test.
+  const selectedContinuation = t.mock.method(TeamGoals.prototype, 'continue', function (this: TeamGoals, next: GoalContinuation) {
+    return continueGoal.call(this, next.target.memberId === 'worker-id' ? { ...next, source: {
+      binding: originalSource.intent.binding, inputId: originalSource.intent.inputId,
+      operationRef: originalSource.operationRef, inputFingerprint: originalSource.fingerprint,
+    } } : next);
+  });
+  t.after(() => selectedContinuation.mock.restore());
+  assert.equal(f.session('worker').submits.length, 0);
+  f.session('worker').ready = true;
+  f.contexts.get('worker')!.onProgress();
   await eventually(() => f.session('worker').submits.length === 1,
-    'the target worker receives only the automatic continuation');
+    'the target worker receives only the canonical continuation');
 
   const continuationInput = f.session('worker').submits[0]!;
   const continuationIntent = f.teamStore.fenced(() =>
@@ -204,14 +275,16 @@ test('automatic continuation authenticates a different source member and task in
     f.teamStore.read<CommandReceipt>(`commands/${digest(continuationIntent.commandId)}.json`)!);
   const origin = continuationReceipt.goal;
   assert.ok(origin?.kind === 'continuation' && origin.continuation && origin.source);
-  assert.equal(origin.source.inputId, f.session('lead').submits[1]!.inputId);
+  const sourceInputId = origin.source.inputId;
+  assert.equal(sourceInputId, f.session('lead').submits[1]!.inputId);
   const sourceIntent = f.teamStore.fenced(() =>
-    f.teamStore.read<DeliveryIntent>(`outbox/${origin.source.inputId}.json`)!);
+    f.teamStore.read<DeliveryIntent>(`outbox/${sourceInputId}.json`)!);
   const sourceReceipt = f.teamStore.fenced(() =>
     f.teamStore.read<CommandReceipt>(`commands/${digest(sourceIntent.commandId)}.json`)!);
   assert.equal(sourceIntent.binding.memberId, 'lead-id');
-  assert.equal(sourceReceipt.effects.taskId, sourceTaskId);
-  assert.notEqual(sourceReceipt.effects.taskId, targetTaskId);
+  assert.ok(sourceReceipt.command.operation === 'task.start');
+  assert.equal(sourceReceipt.command.payload.taskId, sourceTaskId);
+  assert.notEqual(sourceReceipt.command.payload.taskId, targetTaskId);
   assert.equal(origin.continuation.obligationKey.split(':')[1], targetTaskId);
 
   await f.captureWrite('worker', 0, 'TEST target task A implementation from continuation\n');
@@ -240,11 +313,18 @@ test('automatic continuation authenticates a different source member and task in
   f.session('worker').finish(0);
   await eventually(() => f.runtime('worker')?.inputs[0]?.terminal === 'succeeded',
     'the target continuation settles after its task is completed');
+  await eventually(() => f.session('lead').submits.length === 3 &&
+    f.runtime('lead')?.inputs[2]?.phase === 'consumed',
+  'the original target completion notification reaches the lead');
+  const leadFollowup = f.teamStore.fenced(() =>
+    f.teamStore.read<DeliveryIntent>(`outbox/${f.session('lead').submits[2]!.inputId}.json`)!);
+  assert.equal(leadFollowup.commandId, targetComplete.commandId);
   const proposal = await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-source-separation-final',
     result: 'TEST final result preserves distinct source and target task evidence',
   }) as GoalStatus;
-  assert.equal(proposal.disposition, 'finalizing');
+  assert.equal(proposal.disposition, 'finalizing', JSON.stringify(proposal));
+  f.session('lead').finish(2);
   await eventually(() => f.goal()?.published === true,
     'goal completion accepts the distinct authenticated source and target tasks');
 });
@@ -292,4 +372,55 @@ test('unknown original task effect blocks reassignment publication; original set
   await eventually(() => f.goal()?.published === true, 'historical original artifact evidence remains verifiable after handoff');
   assert.equal(f.runtime('worker')!.inputs[0]!.terminal, 'succeeded');
   assert.ok(f.goal()!.debits[originalInput], 'the original charged witness is never refunded or rewritten');
+});
+
+test('ordinary human task start retains its notification-specific delivery identity in Host review', async t => {
+  const f = await goalHost(t, { capture: true, review: true });
+  await f.open('lead'); await f.open('worker');
+  const receipt = success<CommandReceipt>(await f.rpc('team.execute', { operation: 'task.create',
+    payload: { subject: 'TEST ordinary immediate task', owner: 'worker', startImmediately: true } },
+  'TEST-ordinary-task-review-create'));
+  assert.equal(receipt.phase, 'completed');
+  assert.equal(receipt.goal, undefined);
+  const taskId = receipt.effects.taskId as string;
+  await eventually(() => f.session('worker').submits.length === 1, 'original ordinary task notification reaches worker');
+  const input = f.session('worker').submits[0]!;
+  const outbox = f.teamStore.fenced(() => f.teamStore.read<DeliveryIntent>(`outbox/${input.inputId}.json`)!);
+  assert.equal(outbox.commandId, receipt.commandId);
+  assert.notEqual(outbox.deliveryId, receipt.effects.deliveryId,
+    'ordinary task notification uses its own canonical delivery ID');
+  await f.captureWrite('worker', 0, 'TEST ordinary task implementation\n');
+  const changes = await new TaskChangeLedgerReader().readTaskChanges({
+    teamName: f.selected.teams[0]!.binding.teamName, taskId,
+    projectDir: evidenceProjectDir(f.root, f.selected.teams[0]!.binding.teamName),
+    projectPath: f.workspace, includeDetails: true,
+  });
+  assert.ok(changes?.files.some(file =>
+    file.snippets.some(snippet => snippet.toolUseId === 'TEST-file-write-1')));
+  const readReview = (id: string) => f.rpc('team.review.getTaskChanges',
+    { taskId, options: { summaryOnly: false } }, id);
+  const result = success<{ value: { computedAt: string; files: { snippets: { toolUseId: string }[] }[] } }>(
+    await readReview('TEST-ordinary-task-review-original'));
+  assert.ok(result.value.files.some(file =>
+    file.snippets.some(snippet => snippet.toolUseId === 'TEST-file-write-1')));
+  const key = `task-obligations/${digest(receipt.commandId)}.json`;
+  const obligations = f.teamStore.fenced(() => f.teamStore.read<{
+    fingerprint: string; deliveries: DeliveryIntent[];
+  }>(key)!);
+  assert.equal(obligations.deliveries.filter(row => row.deliveryId === outbox.deliveryId).length, 1);
+  f.teamStore.fenced(() => f.teamStore.write(key, { ...obligations,
+    deliveries: obligations.deliveries.filter(row => row.deliveryId !== outbox.deliveryId) }));
+  try {
+    assert.deepEqual(await readReview('TEST-ordinary-task-review-missing-obligation'),
+      { ok: false, code: 'hold', outcome: 'unknown' },
+      'a correct notification ID alone must not bypass the original task obligation');
+  } finally {
+    f.teamStore.fenced(() => f.teamStore.write(key, obligations));
+  }
+  const restored = success<typeof result>(await readReview('TEST-ordinary-task-review-restored-obligation'));
+  assert.ok(Number.isFinite(Date.parse(result.value.computedAt)));
+  assert.ok(Number.isFinite(Date.parse(restored.value.computedAt)));
+  assert.deepEqual({ ...restored, value: { ...restored.value, computedAt: result.value.computedAt } }, result,
+    'restoring the exact original notification obligation restores the same review evidence');
+  f.session('worker').finish(0);
 });

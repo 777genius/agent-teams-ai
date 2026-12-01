@@ -77,12 +77,12 @@ describe('Attention Inbox pure domain', () => {
     expect(projectAttentionMessage(visible)?.text).toBe('Please choose @user');
   });
 
-  it('retains unread group mentions beyond the 240-character preview', () => {
-    const original = message('late-mention', 'alice', 'user', `${'a'.repeat(290)} @user choose one`, {
+  it('retains unread group mentions beyond the bounded preview', () => {
+    const original = message('late-mention', 'alice', 'user', `${'a'.repeat(1100)} @user choose one`, {
       groupChatId: 'design', groupMessageId: 'late-mention',
     });
     const candidate = projectAttentionMessage(original);
-    expect(candidate?.text.length).toBe(240);
+    expect(candidate?.text.length).toBe(1024);
     const snapshot: AttentionSnapshot = {
       contextId: 'local', complete: true,
       teams: [{ teamName: 'team', teamDisplayName: 'Team',
@@ -98,6 +98,13 @@ describe('Attention Inbox pure domain', () => {
   it('preserves the opaque Messenger read key before truncating the preview', () => {
     const candidate = projectAttentionMessage(message(' opaque-id ', 'alice', 'user', 'Read me'));
     expect(candidate?.messageId).toBe(' opaque-id ');
+  });
+
+  it('keeps a longer bounded preview without splitting emoji', () => {
+    const original = message('long', 'alice', 'user', '🙂'.repeat(1100));
+    const candidate = projectAttentionMessage(original);
+    expect(Array.from(candidate?.text ?? '')).toHaveLength(1024);
+    expect(candidate?.text).toBe('🙂'.repeat(1024));
   });
 
   it('keeps direct attachment-only messages without exposing attachment paths', () => {

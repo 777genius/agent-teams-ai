@@ -142,7 +142,7 @@ export async function prepareOpenCodeProbeAccount(options: {
   const capturedOriginal = original && structuredClone(original);
   const suppliedOrigin = capturedOrigin ?? original?.localModelReadinessOrigin;
   const origin = suppliedOrigin === undefined ? undefined : structuredClone(suppliedOrigin);
-  let preparationOrigin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined;
+  let preparationOrigin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined = undefined;
   const check = () => {
     assertOperationOriginal();
     target.assertMatches(profile);

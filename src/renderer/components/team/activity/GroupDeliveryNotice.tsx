@@ -4,6 +4,8 @@ import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 
+import { withHostDeliveryReadSlot } from './hostDeliveryReadSlot';
+
 import type { InboxMessage } from '@shared/types';
 
 export const GroupDeliveryNotice = ({
@@ -23,18 +25,26 @@ export const GroupDeliveryNotice = ({
     if (!recipients || !recordedAt) return;
     const pending = recipients.filter(({ status }) => status === 'queued' || status === 'unknown');
     if (!pending.length) return;
+    const remaining = new Map(
+      pending.map((recipient) => [recipient.physicalMessageId, recipient] as const)
+    );
+    const unconfirmedByMessage = new Map<string, string>();
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = Date.parse(recordedAt) + 120_000;
     const host = isHostTeamSelectionKey(teamName);
 
     async function refresh(): Promise<void> {
+      const batch = [...remaining.values()];
       const statuses = await Promise.allSettled(
-        pending.map(async (recipient) => {
+        batch.map(async (recipient) => {
           if (host) {
             const read = api.teams.getHostMessageDeliveryStatus;
             if (!read) throw new Error('Host delivery observation unavailable');
-            const status = await read(teamName, recipient.physicalMessageId);
+            const status = await withHostDeliveryReadSlot(
+              () => read(teamName, recipient.physicalMessageId),
+              () => active
+            );
             if (
               status.source !== 'captured-host' ||
               status.messageId !== recipient.physicalMessageId
@@ -61,24 +71,21 @@ export const GroupDeliveryNotice = ({
       );
       if (!active) return;
       const expired = Date.now() >= deadline;
-      setUnconfirmed(
-        statuses.flatMap((result, index) => {
-          if (result.status === 'rejected')
-            return host && expired ? [pending[index].memberName] : [];
-          return result.value.unconfirmed ||
-            (host && expired && result.value.responsePending !== false)
-            ? [result.value.recipient.memberName]
-            : [];
-        })
-      );
-      if (
-        Date.now() < deadline &&
-        statuses.some(
-          (result) => result.status === 'rejected' || result.value.responsePending !== false
-        )
-      ) {
+      statuses.forEach((result, index) => {
+        const recipient = batch[index];
+        if (result.status === 'rejected') {
+          if (host && expired)
+            unconfirmedByMessage.set(recipient.physicalMessageId, recipient.memberName);
+          return;
+        }
+        if (result.value.unconfirmed || (host && expired && result.value.responsePending !== false))
+          unconfirmedByMessage.set(recipient.physicalMessageId, recipient.memberName);
+        else unconfirmedByMessage.delete(recipient.physicalMessageId);
+        if (result.value.responsePending === false) remaining.delete(recipient.physicalMessageId);
+      });
+      setUnconfirmed([...unconfirmedByMessage.values()]);
+      if (Date.now() < deadline && remaining.size > 0)
         timer = setTimeout(() => void refresh(), 15_000);
-      }
     }
 
     void refresh();

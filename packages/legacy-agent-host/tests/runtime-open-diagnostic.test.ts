@@ -46,10 +46,12 @@ function factoryAccountGuard(context: Record<string, unknown>): () => void {
 
 function originalNamespaceValidator(context: Record<string, unknown>): () => void {
   const source = readFileSync(new URL('../src/adapters/team/TeamOwnerStore.ts', import.meta.url), 'utf8');
-  const begin = '  private validateNamespace(): void {', end = '\n  read<T>';
-  assert.equal(source.split(begin).length, 2); assert.equal(source.split(end).length, 2);
-  const program = source.slice(source.indexOf(begin), source.indexOf(end)).replace(begin,
-    'function validateNamespace(this: { root: string; directory: string; teamName: string }): void {');
+  const helpers = 'type DirectoryIdentity =', classStart = 'export class TeamOwnerStore';
+  const begin = '  private validateNamespace(previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {', end = '\n  read<T>';
+  for (const marker of [helpers, classStart, begin, end]) assert.equal(source.split(marker).length, 2);
+  const program = source.slice(source.indexOf(helpers), source.indexOf(classStart)) +
+    source.slice(source.indexOf(begin), source.indexOf(end)).replace(begin,
+      'function validateNamespace(this: { root: string; directory: string; teamName: string }, previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {');
   return runInNewContext(stripTypeScriptTypes(program) + '\n() => validateNamespace.call(store);', {
     beginModelReadinessNamespaceTiming, TeamOwnerError, join: posix.join, parse: posix.parse, sep: posix.sep,
     store: { root: '/TEST', directory: '/TEST/teams/team/.host-owner', teamName: 'team' }, ...context,
@@ -61,15 +63,20 @@ test('original namespace validation preserves every filesystem call and exact th
   t.mock.method(performance, 'now', () => { clocks++; if (broken) throw Error('TEST diagnostic clock'); return now; });
   const expected = ['lstat:/TEST', 'lstat:/TEST/teams', 'lstat:/TEST/teams/team', 'lstat:/TEST/teams/team/.host-owner',
     'lstat:/TEST', 'lstat:/TEST/tasks', 'lstat:/TEST/tasks/team',
-    'readdir:/TEST/teams/team', 'readdir:/TEST/teams/team/child', 'readdir:/TEST/tasks/team'];
+    'lstat:/TEST/teams/team', 'readdir:/TEST/teams/team',
+    'lstat:/TEST/teams/team/child', 'readdir:/TEST/teams/team/child', 'lstat:/TEST/teams/team/child',
+    'lstat:/TEST/teams/team', 'lstat:/TEST/tasks/team', 'readdir:/TEST/tasks/team', 'lstat:/TEST/tasks/team'];
   for (const mode of ['enabled', 'disabled', 'broken']) for (const refusal of ['none', 'directory', 'tree']) {
     now = 0;
     const calls: string[] = [], original = Error('TEST exact filesystem failure');
     const validate = originalNamespaceValidator({
-      lstatSync(target: string) {
+      lstatSync(target: string, options: unknown) {
+        assert.equal((options as { bigint: boolean }).bigint, true);
         calls.push('lstat:' + target); now++;
         if (refusal === 'directory' && calls.length === 2) throw original;
-        return { isDirectory: () => true, isSymbolicLink: () => false };
+        return { isDirectory: () => true, isSymbolicLink: () => false,
+          dev: 1n, ino: 2n, mode: 0o40700n, nlink: 2n, size: 4096n, uid: 1n, gid: 1n,
+          mtimeNs: 3n, ctimeNs: 4n, birthtimeNs: 5n };
       },
       readdirSync(target: string, options: unknown) {
         assert.equal((options as { withFileTypes: boolean }).withFileTypes, true);
@@ -85,14 +92,14 @@ test('original namespace validation preserves every filesystem call and exact th
       if (refusal === 'none') assert.doesNotThrow(validate);
       else assert.throws(validate, error => error === original);
     } finally { broken = false; sample.finish(); }
-    assert.deepEqual(calls, expected.slice(0, refusal === 'directory' ? 2 : refusal === 'tree' ? 9 : 10));
+    assert.deepEqual(calls, expected.slice(0, refusal === 'directory' ? 2 : refusal === 'tree' ? 11 : 16));
     const result = timing.snapshot();
     // The original sample finish uses one clock; only the validator's added clocks are counted here.
     assert.equal(clocks - before - (mode === 'disabled' ? 0 : 1), mode === 'disabled' ? 0 : mode === 'broken' ? 1 : refusal === 'directory' ? 2 : 3);
     if (mode === 'disabled') assert.equal(result.namespace, undefined);
     else if (mode === 'broken') { assert.equal(result.namespace!.referenceSamples, 0); assert.equal(result.truncated, true); }
     else assert.deepEqual(result.namespace, { referenceSamples: 1, referenceDirectoryPathMs: refusal === 'directory' ? 2 : 7,
-      referenceTreeMs: refusal === 'directory' ? 0 : refusal === 'tree' ? 4 : 6,
+      referenceTreeMs: refusal === 'directory' ? 0 : refusal === 'tree' ? 6 : 12,
       accountSamples: 0, accountDirectoryPathMs: 0, accountTreeMs: 0 });
   }
 });

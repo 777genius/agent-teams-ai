@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { digest, safeSegment } from '../team/identity.js';
 import { teamCommandPath, validateCommandEntry } from '../team/commandEntries.js';
 import { deliveryIdentity } from '../team/DeliveryRecovery.js';
-import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
+import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import type { FileChangeSummary } from '@agent-teams/task-change-ledger/contracts';
 import type { ReviewOriginScope } from '@agent-teams/task-change-ledger/review-transport';
 import type { CapturedReviewEvidence as PrivateEvidence } from '@agent-teams/task-change-ledger';
@@ -199,32 +199,37 @@ export function resolveCapturedReviewWorkspaces(options: {
     const commandPath = teamCommandPath(outbox.commandId);
     const command = validateCommandEntry(read(join(ownerRoot, commandPath)) as unknown as CommandReceipt);
     if ('family' in command || command.phase !== 'completed' || command.commandId !== outbox.commandId ||
-      command.effects.messageId !== outbox.messageId || command.effects.deliveryId !== outbox.deliveryId ||
       command.principalId !== outbox.principalId || command.binding.backendId !== binding.backendId ||
-      command.binding.teamId !== binding.teamId)
+      command.binding.teamId !== binding.teamId ||
+      command.command.operation === 'message.send' &&
+        (command.effects.messageId !== outbox.messageId || command.effects.deliveryId !== outbox.deliveryId))
       throw new Error('Captured owner command mismatch');
+    if (command.command.operation !== 'message.send') {
+      const obligations = read(join(ownerRoot, commandPath.replace('commands/', 'task-obligations/')));
+      if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== command.fingerprint ||
+        obligations.deliveries.filter(value => digest(deliveryIdentity(value as DeliveryIntent)) === digest(deliveryIdentity(outbox))).length !== 1)
+        throw new Error('Captured Task notification mismatch');
+    }
     if (cause.taskId !== undefined) {
       if (cause.taskStartCommandId !== command.commandId ||
         !(command.command.operation === 'task.start' && command.command.payload.taskId === cause.taskId ||
           command.command.operation === 'task.create' && command.command.payload.startImmediately === true && command.effects.taskId === cause.taskId))
         throw new Error('Captured Task cause mismatch');
-      const obligations = read(join(ownerRoot, commandPath.replace('commands/', 'task-obligations/')));
-      if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== command.fingerprint ||
-        obligations.deliveries.filter(value => digest(deliveryIdentity(value as DeliveryIntent)) === digest(deliveryIdentity(outbox))).length !== 1)
-        throw new Error('Captured Task notification mismatch');
     } else if (cause.goalTaskId !== undefined) {
       const goalTaskId = text(cause.goalTaskId);
       const goal = command.goal;
-      if (!goal || goal.kind !== 'continuation' || !goal.continuation ||
-          cause.goalTaskCommandId !== command.commandId || command.command.operation !== 'message.send' ||
-          command.command.payload.to !== label || !goal.continuation.obligationKey.startsWith('task:') ||
+      if (!goal || cause.goalTaskCommandId !== command.commandId ||
           team.owner.lookupGoalInputTaskScope(options.principalId, outbox, goal.goalId, goal.revision) !== goalTaskId)
-        throw new Error('Captured goal continuation mismatch');
-      const source = goal.source;
-      if (!source || source.inputId === outbox.inputId)
-        throw new Error('Captured goal continuation source mismatch');
-      const sourceIntent = read(join(ownerRoot, 'outbox', `${safeSegment(source.inputId)}.json`)) as unknown as DeliveryIntent;
-      team.owner.lookupGoalInputTaskScope(options.principalId, sourceIntent, goal.goalId, goal.revision, source);
+        throw new Error('Captured goal Task cause mismatch');
+      if (command.command.operation === 'message.send') {
+        if (goal.kind !== 'continuation' || !goal.continuation || command.command.payload.to !== label ||
+            !goal.continuation.obligationKey.startsWith('task:')) throw new Error('Captured goal continuation mismatch');
+        const source = goal.source;
+        if (!source || source.inputId === outbox.inputId)
+          throw new Error('Captured goal continuation source mismatch');
+        const sourceIntent = read(join(ownerRoot, 'outbox', `${safeSegment(source.inputId)}.json`)) as unknown as DeliveryIntent;
+        team.owner.lookupGoalInputTaskScope(options.principalId, sourceIntent, goal.goalId, goal.revision, source);
+      }
     } else if (command.command.operation !== 'message.send' || command.commandId !== cause.messageCommandId)
       throw new Error('Captured message cause mismatch');
     add(path, identity);

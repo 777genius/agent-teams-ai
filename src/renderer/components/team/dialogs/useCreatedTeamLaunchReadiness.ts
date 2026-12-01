@@ -30,7 +30,7 @@ export function useCreatedTeamLaunchReadiness(input: {
       state.appConfig?.general?.claudeRootPath,
     ])
   );
-  const [, invalidateClock] = useState(0);
+  const [observedAt, setObservedAt] = useState(Date.now);
   const selectionSignature = createdTeamSelectionSignature(input.request);
   const preparationScope = JSON.stringify([
     input.open,
@@ -74,7 +74,6 @@ export function useCreatedTeamLaunchReadiness(input: {
     )
   )
     observedHost.current.required = true;
-  const observedAt = Date.now();
   const expiry = Math.min(
     ...input.checks.map(
       (check) => currentCreatedTeamReadiness(scope, [check], observedAt)?.expiresAt ?? Infinity
@@ -83,11 +82,11 @@ export function useCreatedTeamLaunchReadiness(input: {
   useEffect(() => {
     if (!Number.isFinite(expiry)) return;
     const timer = setTimeout(
-      () => invalidateClock((value) => value + 1),
+      () => setObservedAt(Date.now()),
       Math.min(2_147_483_647, Math.max(0, expiry - Date.now() + 1))
     );
     return () => clearTimeout(timer);
-  }, [expiry]);
+  }, [expiry, observedAt]);
   const qualifyPlan = useCallback(
     (plan: ProviderPreparePlan): ProviderPreparePlan => ({
       ...plan,

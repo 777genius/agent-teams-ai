@@ -171,13 +171,16 @@ export async function runDesktopCreateUiSmoke(
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0]!.owner, 'team-lead');
   assert.equal(tasks[0]!.status, 'completed');
-  // Create returns to the logical Teams list. Open its original project-scoped card first.
+  // Create opens the new Team. Return through the ordinary menu before proving its exact card.
+  await ui.click('button[aria-label="More actions"]', 'original menu after Create');
+  await ui.click('button', 'original Teams list after Create', 'Teams');
   await ui.click(desktopProjectTeamCardSelector(selection.logical.binding.handleId), 'open original created Team card', undefined, 'test-created-native');
   await ui.click('button[aria-label^="lead,"]', 'open original created lead thread');
   await ui.waitRead(
     `document.body.innerText.includes('REPLY_NATIVE_ONE')`,
     'created native reply visible'
   );
+  await projectOracle.assertSelected(selection.logical.binding.handleId);
   await selection.assertRun(capture.launchId);
   const shot = record(
     await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })

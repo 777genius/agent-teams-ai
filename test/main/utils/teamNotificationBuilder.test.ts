@@ -40,9 +40,7 @@ describe('buildDetectedErrorFromTeam', () => {
   });
 
   it('includes dedupeKey', () => {
-    const result = buildDetectedErrorFromTeam(
-      makePayload({ dedupeKey: 'clarification:team1:42' })
-    );
+    const result = buildDetectedErrorFromTeam(makePayload({ dedupeKey: 'clarification:team1:42' }));
     expect(result.dedupeKey).toBe('clarification:team1:42');
   });
 
@@ -58,11 +56,11 @@ describe('buildDetectedErrorFromTeam', () => {
     expect(result.message).toBe('[bob] Hello from Alice: Something happened');
   });
 
-  it('truncates body to 300 chars in message', () => {
-    const longBody = 'x'.repeat(500);
+  it('keeps a wider bounded message preview without splitting emoji', () => {
+    const longBody = '🙂'.repeat(1100);
     const result = buildDetectedErrorFromTeam(makePayload({ body: longBody }));
-    // "[alice] " = 8 chars + 300 chars body = 308 total
-    expect(result.message.length).toBe(8 + 300);
+    expect(Array.from(result.message.slice(8))).toHaveLength(1024);
+    expect(result.message.endsWith('🙂')).toBe(true);
   });
 
   it('sets context.projectName to teamDisplayName', () => {

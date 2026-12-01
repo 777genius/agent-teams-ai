@@ -22,6 +22,8 @@ import type { AttentionTaskCandidate } from '../../contracts';
 import type { AttentionChat, AttentionModel } from '../../core/domain/buildAttention';
 import type { ConversationScope } from '@features/team-direct-chats/renderer';
 
+const COMPACT_CHAT_BATCH_SIZE = 4;
+
 export interface AttentionInboxPanelProps {
   variant: 'compact' | 'full';
   model: AttentionModel | null;
@@ -46,7 +48,7 @@ export const AttentionInboxPanel = ({
   const { t, resolvedLanguage } = useAppTranslation('common');
   const [now, setNow] = useState(() => Date.now());
   const [taskLimit, setTaskLimit] = useState(variant === 'compact' ? 8 : 50);
-  const [chatLimit, setChatLimit] = useState(variant === 'compact' ? 8 : 50);
+  const [chatLimit, setChatLimit] = useState(variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50);
   const [searchQuery, setSearchQuery] = useState('');
   const [filters, setFilters] = useState<AttentionFilters>({ ...DEFAULT_ATTENTION_FILTERS });
 
@@ -309,11 +311,19 @@ export const AttentionInboxPanel = ({
               <button
                 type="button"
                 data-testid="attention-chats-more"
-                onClick={() => setChatLimit((limit) => limit + (variant === 'compact' ? 8 : 50))}
+                onClick={() =>
+                  setChatLimit(
+                    (limit) => limit + (variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50)
+                  )
+                }
                 className="mt-2 w-full rounded-md py-2 text-center text-sm text-text-secondary hover:bg-surface-overlay hover:text-text"
               >
                 {t('actions.showMore')} (+
-                {Math.min(variant === 'compact' ? 8 : 50, chats.length - shownChats.length)})
+                {Math.min(
+                  variant === 'compact' ? COMPACT_CHAT_BATCH_SIZE : 50,
+                  chats.length - shownChats.length
+                )}
+                )
               </button>
             )}
           </div>

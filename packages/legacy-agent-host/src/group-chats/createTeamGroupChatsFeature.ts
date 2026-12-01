@@ -5,6 +5,7 @@ import { DEFAULT_TEAM_GROUP_CHAT_ID, DEFAULT_TEAM_GROUP_CHAT_NAME } from './cont
 import {
   effectiveGroupMembers,
   GroupChatError,
+  GroupSendRefusal,
   groupSendRecipients,
   isGroupPhysicalId,
   isGroupUuid,
@@ -118,7 +119,7 @@ function resolveSendGroup(groups: GroupChat[], groupChatId: string, from: string
       existing.membership.kind !== 'auto' ||
       existing.membership.excludedMemberNames.length)
   )
-    throw new GroupChatError('reserved-group', 'Invalid standard group destination');
+    throw new GroupSendRefusal('reserved-group', 'Invalid standard group destination');
   const group =
     !existing && isDefault && from === 'user'
       ? {
@@ -128,7 +129,11 @@ function resolveSendGroup(groups: GroupChat[], groupChatId: string, from: string
           archivedAt: null,
           membership: { kind: 'auto' as const, excludedMemberNames: [] },
         }
-      : findGroup(groups, groupChatId);
+      : (() => {
+          const group = groups.find((item) => item.id === groupChatId);
+          if (!group) throw new GroupSendRefusal('not-found', 'Group chat does not exist');
+          return group;
+        })();
   return { existing, group };
 }
 
@@ -286,11 +291,11 @@ export function createTeamGroupChatsFeature(
             preparedGroup,
             await ports.roster(request.teamName)
           );
-          if (preparedGroup.archivedAt) throw new GroupChatError('archived', 'Chat is archived');
+          if (preparedGroup.archivedAt) throw new GroupSendRefusal('archived', 'Chat is archived');
           if (preparedMembers.length < 2)
-            throw new GroupChatError('minimum-members', 'Chat requires two current agents');
+            throw new GroupSendRefusal('minimum-members', 'Chat requires two current agents');
           if (from !== 'user' && !preparedMembers.includes(from))
-            throw new GroupChatError('not-member', 'Sender is not a chat member');
+            throw new GroupSendRefusal('not-member', 'Sender is not a chat member');
           const preparedRecipients = groupSendRecipients(
             preparedMembers,
             from,
@@ -309,7 +314,7 @@ export function createTeamGroupChatsFeature(
                 try {
                   const run = await ports.getRun(request.teamName, memberName);
                   if (!run || run.protocolVersion !== 1)
-                    throw new GroupChatError(
+                    throw new GroupSendRefusal(
                       'recipient-unavailable',
                       `Start a compatible runtime for ${memberName}`
                     );
@@ -329,7 +334,7 @@ export function createTeamGroupChatsFeature(
               const { existing, group } = resolveSendGroup(groups, request.groupChatId, from);
               const roster = await ports.roster(request.teamName);
               const members = effectiveGroupMembers(group, roster);
-              if (group.archivedAt) throw new GroupChatError('archived', 'Chat is archived');
+              if (group.archivedAt) throw new GroupSendRefusal('archived', 'Chat is archived');
               if (members.length < 2)
                 throw new GroupChatError('minimum-members', 'Chat requires two current agents');
               if (from !== 'user' && !members.includes(from))
@@ -340,7 +345,7 @@ export function createTeamGroupChatsFeature(
                 !isDeepStrictEqual(recipients, preparedRecipients) ||
                 !isDeepStrictEqual(group.membership, preparedGroup.membership)
               )
-                throw new GroupChatError(
+                throw new GroupSendRefusal(
                   'recipient-unavailable',
                   'Group membership changed during admission; retry the same message'
                 );
@@ -352,14 +357,14 @@ export function createTeamGroupChatsFeature(
                     ? false
                     : (await ports.getRun(request.teamName, memberName))?.runKey === run.runKey;
                 if (!current)
-                  throw new GroupChatError(
+                  throw new GroupSendRefusal(
                     'recipient-unavailable',
                     `Runtime changed for ${memberName}`
                   );
               }
               if (request.relayOfMessageId) {
                 if (from === 'user')
-                  throw new GroupChatError(
+                  throw new GroupSendRefusal(
                     'invalid-relay',
                     'Human posts cannot claim agent relay identity'
                   );
@@ -373,7 +378,7 @@ export function createTeamGroupChatsFeature(
                   )
                 );
                 if (!valid)
-                  throw new GroupChatError(
+                  throw new GroupSendRefusal(
                     'invalid-relay',
                     'Reply does not reference a physical inbound for this sender'
                   );
@@ -406,9 +411,9 @@ export function createTeamGroupChatsFeature(
                   const limit = run.inputBytes;
                   if (typeof limit !== 'number' || !Number.isSafeInteger(limit) ||
                       limit <= 0 || limit > MAX_RUNTIME_INPUT_BYTES)
-                    throw new GroupChatError('recipient-unavailable', `Input limit unavailable for ${memberName}`);
+                    throw new GroupSendRefusal('recipient-unavailable', `Input limit unavailable for ${memberName}`);
                   if (Buffer.byteLength(groupInboundText({ message: physical }), 'utf8') > limit)
-                    throw new GroupChatError('invalid-input', `Message exceeds the input limit for ${memberName}`);
+                    throw new GroupSendRefusal('invalid-input', `Message exceeds the input limit for ${memberName}`);
                 }
                 physicalMessages.set(memberName, physical);
               }

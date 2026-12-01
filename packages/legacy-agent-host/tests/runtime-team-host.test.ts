@@ -1628,10 +1628,14 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
   const lock = join(store.directory, 'authority.lock'), directory = join(live.root, 'teams', team.definition.binding.teamName);
   const state = store.fenced(() => store.read<OwnerState>('state.json')!);
   const write = (next: OwnerState) => store.fenced(() => store.write('state.json', next));
-  const empty = () => ({ publications: 0, namespaceReads: 0, tokens: [] as string[], checks: [] as string[] });
+  const empty = () => ({ publications: 0, namespaceReads: 0, fullCensuses: 0, tokens: [] as string[], checks: [] as string[] });
   let segment = empty(), observing = false, afterOriginal: (() => void) | undefined;
   let segments: ReturnType<typeof empty>[] = [], originalCutoff = 0;
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const namespaceStore = TeamOwnerStore.prototype as unknown as {
+    validateNamespace(...args: unknown[]): unknown;
+  };
+  const validateNamespace = namespaceStore.validateNamespace;
   const original = TeamLiveRosterMembership.prototype.withOriginal;
   const execution = TeamOwner.prototype.assertExecutionAllowed, launchRead = TeamOwner.prototype.withLaunchAuthority;
   const runtimeRead = RuntimeOwner.prototype.readCapturedSession;
@@ -1640,8 +1644,12 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
       if (observing && args[1] === lock) segment.publications++;
       return link(...args);
     }),
+    t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
+      if (observing && this.directory === store.directory) segment.namespaceReads++;
+      return validateNamespace.apply(this, args);
+    }),
     t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-      if (observing && args[0] === directory) segment.namespaceReads++;
+      if (observing && args[0] === directory) segment.fullCensuses++;
       return directories(...args);
     }),
     t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore, name: string,
@@ -1698,10 +1706,12 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
     const first = measure();
     assert.equal(first.current, true); assert.equal(first.segments.length, 2);
     t.diagnostic(JSON.stringify({ liveRosterAuthority: first.segments.map(row => ({
-      publications: row.publications, namespaceReads: row.namespaceReads, stateReads: row.tokens.length })) }));
+      publications: row.publications, namespaceReads: row.namespaceReads, fullCensuses: row.fullCensuses, stateReads: row.tokens.length })) }));
     for (const row of first.segments) {
       assert.equal(row.publications, 1, 'each actual original-plus-execution check shares one physical Team publication');
       assert.equal(row.namespaceReads, 4, 'all four original namespace observations remain');
+      assert.ok(row.fullCensuses >= 1 && row.fullCensuses <= row.namespaceReads,
+        'the original fresh fence retains a full preflight');
       assert.equal(row.tokens.length, 6, 'all five original state reads plus the outer read grant remain fresh');
       assert.equal(new Set(row.tokens).size, 1);
       assert.deepEqual(row.checks, ['read:' + principal, 'original:' + principal, 'execution:' + principal]);
@@ -1711,7 +1721,8 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
       'captured-source recursion begins after the preceding Team lock is released');
     const later = measure(); assert.equal(later.current, true);
     assert.equal(later.segments.length, 2);
-    assert.ok(later.segments.every(row => row.publications === 1 && row.namespaceReads === 4 && row.tokens.length === 6));
+    assert.ok(later.segments.every(row => row.publications === 1 && row.namespaceReads === 4 && row.tokens.length === 6 &&
+      row.fullCensuses >= 1 && row.fullCensuses <= row.namespaceReads));
     assert.notEqual(first.segments[0]!.tokens[0], later.segments[0]!.tokens[0], 'no token is reused by a later check');
     lead.team = { ...leadTeam };
     const replacedTeam = measure(); assert.equal(replacedTeam.current, false);

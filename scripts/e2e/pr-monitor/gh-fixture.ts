@@ -1,5 +1,6 @@
 // External GitHub CLI fixture. The production transport still executes a process.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 
 import { parseFixtureState } from './fixture-state.ts';
@@ -53,15 +54,16 @@ assert(url.pathname.toLowerCase().startsWith('/repos/test/fixture/'), 'Escaped s
 if (state.cliAuthenticated)
   assert.equal(process.env.GH_TOKEN, token, 'Unbound CLI repository read');
 const respond = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+  appendFileSync(auditPath, JSON.stringify({ responseStatus: status, path: url.pathname }) + '\n');
   process.stdout.write(
     `HTTP/2.0 ${status} Fixture\r\nContent-Type: application/json\r\n` +
       Object.entries(headers)
         .map(([key, value]) => `${key}: ${value}\r\n`)
         .join('') +
       '\r\n' +
-      JSON.stringify(body)
+      (status === 304 ? '' : JSON.stringify(body))
   );
-  process.exitCode = status >= 400 ? 1 : 0;
+  process.exitCode = status === 304 || status >= 400 ? 1 : 0;
 };
 if (state.phase === 'offline') {
   process.stderr.write('TEST provider detail that must never reach the renderer');
@@ -159,5 +161,9 @@ if (state.phase === 'unauthorized') {
       ],
     };
   } else throw new Error('Unexpected fixture endpoint: ' + request);
-  respond(200, body);
+  const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`;
+  const conditional = args.some(
+    (arg, index) => args[index - 1] === '--header' && arg.toLowerCase() === `if-none-match: ${etag}`
+  );
+  respond(conditional ? 304 : 200, conditional ? null : body, { ETag: etag });
 }
