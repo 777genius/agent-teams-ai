@@ -369,6 +369,11 @@ async function run() {
     'Detailed inspector did not retain selected PR state',
   );
 
+  const localSessionsToggle = `Array.from(document.querySelectorAll('label')).find(e=>e.textContent?.includes('Show local agent sessions'))?.querySelector('input[type="checkbox"]')`;
+  await client().waitFor(`${localSessionsToggle} && !${localSessionsToggle}.checked`, 'local session evidence is opt-in by default');
+  await click(localSessionsToggle);
+  await client().waitFor(`${localSessionsToggle}?.checked`, 'explicit local session evidence opt-in');
+
   const boardAudit = await audit();
   for (const operation of ['RepositoryBoardInventory', 'RepositoryBoardPullRequestDetails']) {
     assert(
@@ -408,7 +413,7 @@ async function run() {
     'Unavailable stage history must not be presented as a zero-second production ETA'
   );
   await client().screenshot(path.join(output, '02-inflight-board.png'));
-  receipt.checks.push('Original Inflight React board plus existing PR inspector/list/timeline selection, scoped styles, repository inventory, queue/review evidence and no fabricated ETA');
+  receipt.checks.push('Original Inflight React board, existing PR inspector/list/timeline selection, explicit local-session opt-in, scoped styles, repository inventory, queue/review evidence and no fabricated ETA');
   if (deviceFlow) {
     const file = path.join(userData, 'data', 'pr-monitor-credentials', 'api-keys.json');
     const contents = await readFile(file, 'utf8');
