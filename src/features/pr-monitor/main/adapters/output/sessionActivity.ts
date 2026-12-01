@@ -213,30 +213,55 @@ function shellTokens(value: string): string[] {
   return tokens;
 }
 
+function gitSubcommandIndex(tokens: readonly string[], gitIndex: number): number {
+  let cursor = gitIndex + 1;
+  while (cursor < tokens.length) {
+    const token = tokens[cursor]!;
+    if (token === '-C' || token === '-c' || token === '--git-dir' || token === '--work-tree') {
+      cursor += 2;
+      continue;
+    }
+    if (token.startsWith('-')) {
+      cursor++;
+      continue;
+    }
+    return cursor;
+  }
+  return -1;
+}
+
 function branchFromCommand(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const tokens = shellTokens(value.slice(0, 2_048));
   const branchAt = (index: number): string | null => {
     const value = tokens[index];
     if (!value) return null;
-    const branch = value.startsWith('refs/heads/') ? value.slice('refs/heads/'.length) : value;
-    return safeBranch(branch.includes(':') ? branch.slice(branch.lastIndexOf(':') + 1) : branch);
+    const ref = value.startsWith('refs/heads/') ? value.slice('refs/heads/'.length) : value;
+    return safeBranch(ref.includes(':') ? ref.slice(ref.lastIndexOf(':') + 1) : ref);
   };
   for (let index = 0; index < tokens.length; index++) {
-    if (tokens[index] === 'git' && tokens[index + 1] === 'checkout') {
-      const flag = tokens.slice(index + 2, index + 7).findIndex((token) => token === '-b' || token === '-B');
-      if (flag >= 0) return branchAt(index + 2 + flag + 1);
-    }
-    if (tokens[index] === 'git' && tokens[index + 1] === 'switch') {
-      const flag = tokens.slice(index + 2, index + 7).findIndex((token) => token === '-c' || token === '-C');
-      if (flag >= 0) return branchAt(index + 2 + flag + 1);
-    }
-    if (tokens[index] === 'git' && tokens[index + 1] === 'worktree' && tokens[index + 2] === 'add') {
-      const args = tokens.slice(index + 3);
-      const flag = args.findIndex((token) => token === '-b' || token === '-B');
-      if (flag >= 0) return branchAt(index + 4 + flag);
-      const positional = args.filter((token) => !token.startsWith('-'));
-      if (positional.length >= 2) return branchAt(index + 3 + args.lastIndexOf(positional.at(-1)!));
+    if (tokens[index] === 'git') {
+      const commandIndex = gitSubcommandIndex(tokens, index);
+      const command = tokens[commandIndex];
+      if (command === 'checkout' || command === 'switch') {
+        const flags = command === 'checkout' ? ['-b', '-B'] : ['-c', '-C'];
+        const flag = tokens.slice(commandIndex + 1, commandIndex + 7)
+          .findIndex((token) => flags.includes(token!));
+        if (flag >= 0) return branchAt(commandIndex + 2 + flag);
+      }
+      if (command === 'worktree' && tokens[commandIndex + 1] === 'add') {
+        const args = tokens.slice(commandIndex + 2);
+        const flag = args.findIndex((token) => token === '-b' || token === '-B');
+        if (flag >= 0) return branchAt(commandIndex + 3 + flag);
+        const positional = args.filter((token) => !token.startsWith('-'));
+        if (positional.length >= 2)
+          return branchAt(commandIndex + 2 + args.lastIndexOf(positional.at(-1)!));
+      }
+      if (command === 'push') {
+        const target = tokens.slice(commandIndex + 1)
+          .find((token) => /^HEAD:(?:refs\/heads\/)?[^\s]+$/.test(token));
+        if (target) return branchAt(tokens.indexOf(target, commandIndex + 1));
+      }
     }
     if (tokens[index] === 'gh' && tokens[index + 1] === 'pr' && tokens[index + 2] === 'create') {
       const args = tokens.slice(index + 3);
@@ -249,14 +274,9 @@ function branchFromCommand(value: unknown): string | null {
         return safeBranch(branch);
       }
     }
-    if (tokens[index] === 'git' && tokens[index + 1] === 'push') {
-      const target = tokens.slice(index + 2).find((token) => /^HEAD:(?:refs\/heads\/)?[^\s]+$/.test(token));
-      if (target) return branchAt(tokens.indexOf(target, index + 2));
-    }
   }
   return null;
 }
-
 function classifyLocalCommand(value: unknown): ClassifiedCommand | null {
   if (typeof value !== 'string') return null;
   const command = value.trim().slice(0, 2_048);
