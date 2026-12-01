@@ -5,7 +5,8 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 
 import { isParsedRealUserMessage, type ParsedMessage } from '@main/types/messages';
-import { checkMessagesOngoing, parseJsonlStream } from '@main/utils/jsonl';
+import { parseJsonlStream } from '@main/utils/jsonl';
+import { checkMessagesOngoing } from '@main/utils/sessionStateDetection';
 import { sanitizeDisplayContent } from '@shared/utils/contentSanitizer';
 import { calculateMessageCost, getPricing } from '@shared/utils/pricing';
 
