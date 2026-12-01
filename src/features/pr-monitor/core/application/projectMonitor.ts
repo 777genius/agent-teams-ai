@@ -321,16 +321,12 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
           pr.baseBranch === result.value.defaultBranch && pr.baseSha
             ? [{ branch: pr.headBranch, sha: pr.baseSha }] : []);
+        const fallbackLocalWorktree = !deps.projects.observeWorktrees && deps.projects.observeWorktree
+          ? await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null)
+          : null;
         const localWorktrees = deps.projects.observeWorktrees
           ? await deps.projects.observeWorktrees(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => [])
-          : deps.projects.observeWorktree
-            ? (await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null))
-              ?.worktreeId
-              ? [await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null)].filter(
-                  (item): item is RepositoryBoardWorktreeObservation => item !== null,
-                )
-              : []
-            : [];
+          : fallbackLocalWorktree ? [fallbackLocalWorktree] : [];
         const localWorktree = localWorktrees.find((item) => item.worktreeId === request.projectId) ?? localWorktrees[0] ?? null;
         const expectedHeads = result.value.pullRequests.flatMap((pr) =>
           pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId
