@@ -24,10 +24,7 @@ function parsedMessage(
   input: Partial<ParsedMessage> & Pick<ParsedMessage, 'uuid' | 'type' | 'timestamp'>,
 ): ParsedMessage {
   return {
-    uuid: input.uuid,
     parentUuid: null,
-    type: input.type,
-    timestamp: input.timestamp,
     content: '',
     isSidechain: false,
     isMeta: false,
