@@ -21,14 +21,20 @@ export interface ProjectRepositorySource {
     request: ProjectRequest,
     localWorktrees: readonly RepositoryBoardWorktreeObservation[],
     signal: AbortSignal,
-  ): Promise<readonly RepositoryBoardSessionActivity[]>;
+  ): Promise<{
+    sessions: readonly RepositoryBoardSessionActivity[];
+    coverage: 'complete' | 'partial' | 'unavailable';
+  }>;
   observeWorktrees?(
     request: ProjectRequest,
     repository: RepositoryKey,
     signal: AbortSignal,
     defaultBranch?: string | null,
     expectedBases?: readonly { branch: string; sha: string }[],
-  ): Promise<readonly RepositoryBoardWorktreeObservation[]>;
+  ): Promise<{
+    worktrees: readonly RepositoryBoardWorktreeObservation[];
+    coverage: 'complete' | 'partial' | 'unavailable';
+  }>;
   observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal, defaultBranch?: string | null, expectedBases?: readonly { branch: string; sha: string }[]): Promise<RepositoryBoardWorktreeObservation | null>;
 }
 export interface MonitorAccount {
@@ -321,12 +327,16 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
           pr.baseBranch === result.value.defaultBranch && pr.baseSha
             ? [{ branch: pr.headBranch, sha: pr.baseSha }] : []);
-        const fallbackLocalWorktree = !deps.projects.observeWorktrees && deps.projects.observeWorktree
+        const localWorktreeResult = deps.projects.observeWorktrees
+          ? await deps.projects.observeWorktrees(request, repo, combined, result.value.defaultBranch, expectedBases)
+              .catch(() => ({ worktrees: [], coverage: 'unavailable' as const }))
+          : null;
+        const fallbackLocalWorktree = !localWorktreeResult && deps.projects.observeWorktree
           ? await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null)
           : null;
-        const localWorktrees = deps.projects.observeWorktrees
-          ? await deps.projects.observeWorktrees(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => [])
-          : fallbackLocalWorktree ? [fallbackLocalWorktree] : [];
+        const localWorktrees = localWorktreeResult?.worktrees ?? (fallbackLocalWorktree ? [fallbackLocalWorktree] : []);
+        const localWorktreesCoverage = localWorktreeResult?.coverage ??
+          (fallbackLocalWorktree ? 'complete' as const : 'unavailable' as const);
         const localWorktree = localWorktrees.find((item) => item.worktreeId === request.projectId) ?? localWorktrees[0] ?? null;
         const expectedHeads = result.value.pullRequests.flatMap((pr) =>
           pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId
@@ -337,9 +347,13 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
             head.branch === local.branch &&
             local.upstream!.ref === `origin/${head.branch}` &&
             local.upstream!.sha.toLowerCase() === head.sha.toLowerCase()));
-        let localSessions: readonly RepositoryBoardSessionActivity[] | undefined;
+        let localSessionsResult: {
+          sessions: readonly RepositoryBoardSessionActivity[];
+          coverage: 'complete' | 'partial' | 'unavailable';
+        } | undefined;
         if (request.includeLocalSessions === true && deps.projects.observeSessions && sessionWorktrees.length > 0) {
-          localSessions = await deps.projects.observeSessions(request, sessionWorktrees, combined).catch(() => []);
+          localSessionsResult = await deps.projects.observeSessions(request, sessionWorktrees, combined)
+            .catch(() => ({ sessions: [], coverage: 'unavailable' as const }));
         }
         const observedProduction = await production;
         if (combined.aborted) return monitorFailure('aborted', 'The board source configuration changed.');
@@ -347,9 +361,14 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           ...result.value,
           githubObservedAt: result.value.githubObservedAt ?? result.value.generatedAt,
           generatedAt: new Date().toISOString(),
+          coverage: {
+            ...result.value.coverage,
+            localWorktrees: localWorktreesCoverage,
+            localSessions: localSessionsResult?.coverage ?? 'unavailable',
+          },
           ...(localWorktree ? { localWorktree } : {}),
           ...(localWorktrees.length ? { localWorktrees } : {}),
-          ...(localSessions ? { localSessions } : {}),
+          ...(localSessionsResult ? { localSessions: localSessionsResult.sessions } : {}),
           ...(observedProduction ? { production: observedProduction } : {}),
         } };
       }),
