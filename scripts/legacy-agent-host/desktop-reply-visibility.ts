@@ -35,13 +35,16 @@ export async function revealDesktopReply(
           const clipTop=rect.top+e.clientTop*scaleY,clipBottom=clipTop+e.clientHeight*scaleY;
           const clipLeft=rect.left+e.clientLeft*scaleX,clipRight=clipLeft+e.clientWidth*scaleX;
           if(style.visibility!=='visible'||Number(style.opacity)===0)rendered=false;
-          if(/auto|scroll|hidden|clip/.test(style.overflowY)){top=Math.max(top,clipTop);bottom=Math.min(bottom,clipBottom);}
+          if(/auto|scroll|hidden|clip/.test(style.overflowY)){
+            top=Math.max(top,clipTop);bottom=Math.min(bottom,clipBottom);
+            if(scroll){scroll.top=Math.max(scroll.top,clipTop);scroll.bottom=Math.min(scroll.bottom,clipBottom);}
+          }
           if(/auto|scroll|hidden|clip/.test(style.overflowX)){left=Math.max(left,clipLeft);right=Math.min(right,clipRight);}
-          if(!scroll&&/auto|scroll/.test(style.overflowY)&&e.scrollHeight>e.clientHeight+2)
+          if((!scroll||Math.min(innerHeight,scroll.bottom)<=Math.max(0,scroll.top))&&/auto|scroll/.test(style.overflowY)&&e.scrollHeight>e.clientHeight+2)
             scroll={x:rect.x+rect.width/2,y:clipTop+Math.min(40,(clipBottom-clipTop)/2),top:clipTop,bottom:clipBottom};
         }
         const x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
-        const verticalClipped=r.top<top||r.bottom>bottom,horizontalClipped=r.left<left||r.right>right;
+        const verticalClipped=!(r.top>=top&&r.bottom<=bottom),horizontalClipped=!(r.left>=left&&r.right<=right);
         const hitWithinTarget=Boolean(hit&&(element===hit||element.contains(hit)));
         const visible=rendered&&!verticalClipped&&!horizontalClipped&&hitWithinTarget;
         fragments.push({visible,rendered,verticalClipped,horizontalClipped,hitWithinTarget,rect:{x:r.x,y:r.y,width:r.width,height:r.height},clip:{top,bottom,left,right},scroll});
@@ -56,6 +59,7 @@ export async function revealDesktopReply(
     // because an inner fragment is clipped or its hit test is not yet ready.
     const scroll=firstHidden.scroll;
     const scrollTop=scroll?Math.max(0,scroll.top):0,scrollBottom=scroll?Math.min(innerHeight,scroll.bottom):innerHeight;
+    if(scroll&&scrollBottom>scrollTop)scroll.y=scrollTop+Math.min(40,(scrollBottom-scrollTop)/2);
     const padding=Math.max(0,Math.min(24,(scrollBottom-scrollTop-(bottom-top))/2));
     const distance=scroll&&scrollBottom>scrollTop?(bottom>scrollBottom?bottom-scrollBottom+padding:top<scrollTop?top-scrollTop-padding:0):0;
     // Round the actual wheel input, never the strict visibility comparison.
@@ -99,8 +103,8 @@ export async function revealDesktopReply(
       });
       return observation;
     }
-    if (attempt === 12) break;
     if (!value.scroll || typeof value.scroll !== 'object') {
+      if (attempt === 12) break;
       await new Promise<void>((resolve) => setTimeout(resolve, 150));
       continue;
     }
@@ -128,6 +132,7 @@ export async function revealDesktopReply(
         deltaY,
       });
     }
+    if (attempt === 12) break;
     if (scoped !== null && deltaY === 0) {
       // Geometry alone is not proof: retain the passive hit/visibility recheck.
       await new Promise<void>((resolve) => setTimeout(resolve, 150));
@@ -143,7 +148,7 @@ export async function revealDesktopReply(
       deltaX: 0,
       deltaY,
     });
-    lastWasWheel = true;
+    lastWasWheel = scoped !== null;
     await new Promise<void>((resolve) => setTimeout(resolve, 150));
   }
   throw new Error('Reply viewport visibility unconfirmed; no business mutation replay');

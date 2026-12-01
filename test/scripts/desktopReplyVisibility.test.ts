@@ -202,3 +202,47 @@ it('observes the outcome of the twelfth wheel without sending a thirteenth', asy
   expect(cdp.send).toHaveBeenCalledTimes(12);
   expect(options.assertOwnedRenderer).toHaveBeenCalledTimes(25);
 });
+
+it('targets the outer visible scrollport when the inner scrollport is entirely offscreen', async () => {
+  const inner = mountScrollableReport();
+  const outer = document.createElement('div');
+  document.body.appendChild(outer);
+  outer.appendChild(inner);
+  Object.defineProperties(outer, {
+    clientHeight: { configurable: true, value: 300 },
+    clientWidth: { configurable: true, value: 800 },
+    scrollHeight: { configurable: true, value: 1_200 },
+  });
+  Object.defineProperty(inner, 'clientHeight', { configurable: true, value: 150 });
+  let offset = 350;
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+    this: HTMLElement
+  ) {
+    if (this === outer) return new DOMRect(0, 0, 800, 300);
+    if (this === inner) return new DOMRect(0, offset, 800, 150);
+    return new DOMRect(0, 0, 800, 600);
+  });
+  vi.mocked(Range.prototype.getClientRects).mockImplementation(() =>
+    rectList(fragments.map((rect) => new DOMRect(rect.x, rect.y + offset, rect.width, rect.height)))
+  );
+  vi.stubGlobal('getComputedStyle', (element: HTMLElement) => ({
+    visibility: 'visible',
+    opacity: '1',
+    overflowY: element === outer || element === inner ? 'auto' : 'visible',
+    overflowX: 'visible',
+  }));
+  const { cdp, options } = reader();
+  cdp.send.mockImplementation(async (_method: string, parameters: { y: number; deltaY: number }) => {
+    expect(parameters.y).toBe(40);
+    offset -= parameters.deltaY;
+  });
+  const assertion = expect(revealDesktopReply(cdp, report, options)).resolves.toMatchObject({
+    visible: true,
+  });
+  await Promise.all([assertion, vi.runAllTimersAsync()]);
+  expect(cdp.send).toHaveBeenCalledTimes(1);
+  expect(cdp.send).toHaveBeenCalledWith(
+    'Input.dispatchMouseEvent',
+    expect.objectContaining({ type: 'mouseWheel', deltaY: 212 })
+  );
+});
