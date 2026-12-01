@@ -365,7 +365,8 @@ describe('native session activity', () => {
       database.exec(
         'CREATE TABLE workspaces (id TEXT PRIMARY KEY, directory_name TEXT, branch TEXT);' +
         'CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, claude_session_id TEXT, status TEXT, ' +
-        'model TEXT, estimated_cost_usd REAL, total_tokens INTEGER, context_used_percent REAL, workspace_id TEXT);',
+        'model TEXT, estimated_cost_usd REAL, total_tokens INTEGER, context_used_percent REAL, workspace_id TEXT);' +
+        'CREATE TABLE workspace_pull_requests (workspace_id TEXT, number INTEGER, unlinked_at TEXT);',
       );
       database.prepare('INSERT INTO workspaces VALUES (?, ?, ?)').run(
         'workspace-one', path.basename(worktree), 'feature',
@@ -381,6 +382,10 @@ describe('native session activity', () => {
         48,
         'workspace-one',
       );
+      const insertLink = database.prepare('INSERT INTO workspace_pull_requests VALUES (?, ?, ?)');
+      insertLink.run('workspace-one', 7, null);
+      insertLink.run('workspace-one', 8, null);
+      insertLink.run('workspace-one', 9, '2026-11-29T00:00:00.000Z');
       database.close();
       database = undefined;
 
@@ -410,6 +415,7 @@ describe('native session activity', () => {
         costUsd: 0.25,
         tokens: 12_345,
         contextPct: 48,
+        linkedPullRequestNumbers: [7, 8],
       });
       expect(current.has('unregistered')).toBe(false);
 
