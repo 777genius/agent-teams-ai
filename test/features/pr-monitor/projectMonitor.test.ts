@@ -9,6 +9,9 @@ import type {
   PullRequestReader,
   PullRequestReaderWithBoard,
   RepositoryBoardSnapshot,
+  RepositoryBoardPullRequest,
+  RepositoryBoardWorktreeObservation,
+  RepositoryBoardSessionActivity,
   PullRequestSnapshot,
   ReaderResult,
   RepositoryKey,
@@ -85,6 +88,119 @@ describe('project account boundary', () => {
     await f.feature.disconnect(request);
     await f.feature.connect(request);
     expect(await f.feature.describe(request)).not.toHaveProperty('value.productionTarget');
+  });
+
+  it('propagates bounded local worktree and opt-in session coverage into the repository board', async () => {
+    const f = fixture();
+    const headSha = 'a'.repeat(40);
+    const worktree: RepositoryBoardWorktreeObservation = {
+      worktreeId: request.projectId,
+      label: 'fixture',
+      branch: 'feature',
+      headSha,
+      upstream: { ref: 'origin/feature', sha: headSha, ahead: 0 },
+      uncommitted: 0,
+      observedAt: page.fetchedAt,
+    };
+    const session: RepositoryBoardSessionActivity = {
+      id: 'session-one',
+      worktreeId: request.projectId,
+      tool: 'claude-code',
+      title: 'Implement the board',
+      folder: 'fixture',
+      branch: 'feature',
+      state: 'unknown',
+      model: null,
+      start: page.fetchedAt,
+      end: page.fetchedAt,
+      activity: [[page.fetchedAt, page.fetchedAt]],
+      branchActivity: { feature: [[page.fetchedAt, page.fetchedAt]] },
+      lastWords: null,
+      recent: [],
+      activityState: null,
+      costUsd: null,
+      tokens: null,
+      contextPct: null,
+      observedAt: page.fetchedAt,
+    };
+    const pullRequest: RepositoryBoardPullRequest = {
+      repository,
+      number: 3,
+      nodeId: 'TEST-node',
+      title: 'TEST local evidence',
+      url: 'https://github.com/TEST/fixture/pull/3',
+      author: 'TEST',
+      headSha,
+      headBranch: 'feature',
+      headRepositoryId: 'TEST-repo',
+      headRepositoryFullName: 'TEST/fixture',
+      baseBranch: 'main',
+      baseSha: 'b'.repeat(40),
+      state: 'open',
+      draft: false,
+      createdAt: page.fetchedAt,
+      updatedAt: page.fetchedAt,
+      closedAt: null,
+      mergedAt: null,
+      mergeCommitSha: null,
+      additions: 0,
+      deletions: 0,
+      changedFiles: 0,
+      mergeable: true,
+      mergeState: 'CLEAN',
+      queue: null,
+      reviewThreads: [],
+      reviewThreadCount: 0,
+      reviewThreadsComplete: true,
+      timeline: [],
+      timelineComplete: true,
+    };
+    const snapshot: RepositoryBoardSnapshot = {
+      repository,
+      repositoryId: 'TEST-repo',
+      defaultBranch: 'main',
+      generatedAt: page.fetchedAt,
+      windowStart: page.fetchedAt,
+      pullRequests: [pullRequest],
+      coverage: {
+        openPullRequests: 'complete',
+        historyPullRequests: 'complete',
+        metadata: 'complete',
+        reviewThreads: 'complete',
+        timeline: 'complete',
+      },
+      issues: [],
+    };
+    const readBoard = vi.fn<NonNullable<PullRequestReaderWithBoard['repositoryBoard']>>(async () => ({
+      ok: true,
+      value: snapshot,
+    }));
+    f.createReader.mockImplementation(() => ({ list: f.list, get: f.get, repositoryBoard: readBoard }));
+    const observeWorktrees = vi.fn(async () => ({ worktrees: [worktree], coverage: 'partial' as const }));
+    const observeSessions = vi.fn(async () => ({ sessions: [session], coverage: 'complete' as const }));
+    Object.assign(f.projects, { observeWorktrees, observeSessions });
+
+    await f.feature.connect(request);
+    const result = await f.feature.board({
+      ...request,
+      windowStart: page.fetchedAt,
+      includeLocalSessions: true,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        coverage: { localWorktrees: 'partial', localSessions: 'complete' },
+        localWorktree: { worktreeId: request.projectId },
+        localWorktrees: [{ worktreeId: request.projectId }],
+        localSessions: [{ id: 'session-one', worktreeId: request.projectId }],
+      },
+    });
+    expect(observeWorktrees).toHaveBeenCalledOnce();
+    expect(observeSessions).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: request.projectId }),
+      [worktree],
+      expect.any(AbortSignal),
+    );
   });
 
   it('does not apply late production settings to a replacement grant', async () => {
