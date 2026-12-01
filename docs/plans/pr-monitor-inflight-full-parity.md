@@ -1263,4 +1263,4 @@ Final planning counts: 132 steps S001–S132, 25 IDs F01–F25, 15 test suites T
 - Only a relative worktree folder and bounded redacted previews cross the adapter boundary; absolute paths, raw transcript lines and tool arguments do not.
 - Preview redaction covers common GitHub, GitLab, npm, provider, bearer, environment-assignment, URL-credential and private-key formats.
 - Activity covers nested folders and branch switches; per-branch intervals remain separate so the UI can distinguish current-branch evidence from another branch.
-- State is derived from transcript/tool-result evidence, not process liveness. Cost and token totals remain null when usage/pricing is incomplete; context is null when the model window or latest usage is unknown.
+- State is derived from transcript/tool-result evidence, not process liveness. Cost and token totals describe the bounded session transcript, not PR-attributable spend, and remain null when usage/pricing is incomplete; context is null when the model window or latest usage is unknown.
