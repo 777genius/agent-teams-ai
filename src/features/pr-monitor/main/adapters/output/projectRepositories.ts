@@ -93,7 +93,7 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
           continue;
         }
         const limit = Math.min(4, 12 - output.length);
-        let page: Awaited<NonNullable<ProjectContext['projectScanner']['listSessionsPaginated']>> | undefined;
+        let page: Awaited<ReturnType<NonNullable<ProjectContext['projectScanner']['listSessionsPaginated']>>> | undefined;
         try {
           page = await context.projectScanner.listSessionsPaginated?.(
             local.worktreeId,
