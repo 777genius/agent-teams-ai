@@ -124,7 +124,7 @@ jobs:
           const workspace = fs.readFileSync(workspacePath, 'utf8');
           const core = packages.find((item) => item.name === '@pr-monitor/core');
           const prefix = "  '@pr-monitor/core': 'file:vendor/pr-monitor/";
-          const overrideLines = workspace.split('\\n').filter((line) => line.startsWith(prefix) && line.endsWith("'"));
+          const overrideLines = workspace.split('\n').filter((line) => line.startsWith(prefix) && line.endsWith("'"));
           if (!core || overrideLines.length !== 1) throw new Error('Missing unique pinned core workspace override.');
           fs.writeFileSync(workspacePath, workspace.replace(
             overrideLines[0],
