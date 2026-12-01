@@ -176,6 +176,23 @@ export class TeamOwnerStore implements TeamStore {
   private validateNamespace(previous?: NamespaceSnapshot, lockHeld = false): NamespaceSnapshot {
     const timing = beginModelReadinessNamespaceTiming();
     try {
+      // A changed ancestor must not let a full census adopt a replacement lock root.
+      const originalOwner = lockHeld && previous
+        ? previous.directories.find(row => row.path === this.directory)
+        : undefined;
+      if (lockHeld && previous && !originalOwner) throw new TeamOwnerError('hold');
+      const assertOriginalOwner = (scanned?: DirectoryIdentity): void => {
+        if (!originalOwner) return;
+        let stat: BigIntStats;
+        try {
+          stat = lstatSync(this.directory, { bigint: true });
+        } catch {
+          throw new TeamOwnerError('hold');
+        }
+        if (!sameDirectoryRoot(stat, originalOwner) || (scanned && !sameDirectory(stat, scanned)))
+          throw new TeamOwnerError('hold');
+      };
+      assertOriginalOwner();
       if (previous && previous.reliable &&
           (previous.lockHeld === lockHeld || (!previous.lockHeld && lockHeld))) {
         const ownerPrefix = this.directory + sep;
@@ -224,9 +241,13 @@ export class TeamOwnerStore implements TeamStore {
           }
         }
         if (!fullCensusRequired) {
-          if (!ownerCensusRequired) return { ...previous, lockHeld };
+          if (!ownerCensusRequired) {
+            assertOriginalOwner();
+            return { ...previous, lockHeld };
+          }
           timing?.tree();
           const ownerDirectories = scanDirectoryTree(this.directory, true);
+          assertOriginalOwner(ownerDirectories.find(row => row.path === this.directory));
           const directories = [
             ...previous.directories.filter(row => !isOwnerPath(row.path)),
             ...ownerDirectories,
@@ -272,6 +293,7 @@ export class TeamOwnerStore implements TeamStore {
       timing?.tree();
       for (const row of scanDirectoryTree(team, true)) directories.set(row.path, row);
       for (const row of scanDirectoryTree(tasks, directories.has(tasks))) directories.set(row.path, row);
+      assertOriginalOwner(directories.get(this.directory));
       const rows = [...directories.values()];
       return {
         directories: rows,

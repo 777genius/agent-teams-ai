@@ -314,6 +314,31 @@ test('a replaced lock-owned root is refused even when the replacement is a real 
   assert.equal(existsSync(join(store.directory, 'authority.lock')), false);
 });
 
+test('a nested fallback cannot adopt a replacement of the held authority root', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-nested-root-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const retired = store.directory + '.retired';
+  const lock = join(store.directory, 'authority.lock');
+  let entered = false;
+  store.fenced(() => {
+    assert.equal(existsSync(lock), true);
+    renameSync(store.directory, retired);
+    mkdirSync(store.directory);
+    try {
+      assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+      assert.equal(entered, false);
+      assert.equal(existsSync(join(retired, 'authority.lock')), true);
+      assert.deepEqual(fs.readdirSync(store.directory), []);
+    } finally {
+      rmSync(store.directory, { recursive: true });
+      renameSync(retired, store.directory);
+    }
+  });
+  assert.equal(existsSync(lock), false);
+  assert.equal(store.fenced(() => true), true);
+});
+
 test('a pre-existing foreign Team or tasks subtree is refused before publishing the authority lock', (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-preflight-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
