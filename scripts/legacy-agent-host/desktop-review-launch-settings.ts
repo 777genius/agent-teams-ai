@@ -35,7 +35,7 @@ export async function expandOriginalReviewLaunchSettings(cdp: UiCdpPort, options
     current();
     if (code === 'Space') {
       assert.equal(await cdp.evaluate(expression), 'focused', 'Original optional settings focus changed before input');
-      assert.ok(Date.now() < deadline, 'Original optional settings input deadline expired');
+      current();
     }
     if (code === 'Space') options.step({ action: 'keyboardActivate', label: 'expand original optional launch settings', state: 'attempted' });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode });

@@ -199,6 +199,11 @@ it.each(['draft', 'source', 'context', 'open', 'team', 'selection', 'preparation
     f.render();
     expect(original.permits('anthropic', Date.now())).toBe(false);
     expect(f.output().permits('anthropic', Date.now())).toBe(false);
+    const calls = f.run.mock.calls.length;
+    await expect(
+      original.runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never)
+    ).rejects.toThrow('Captured Team draft changed.');
+    expect(f.run).toHaveBeenCalledTimes(calls);
     Object.assign(f.input, initialInput);
     context.activeContextId = 'local';
     f.render();
@@ -208,6 +213,10 @@ it.each(['draft', 'source', 'context', 'open', 'team', 'selection', 'preparation
     expect(original.permits('anthropic', Date.now())).toBe(false);
     f.render();
     expect(f.output().draftSignature).toBe(returned.draftSignature);
+    await expect(
+      original.runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never)
+    ).rejects.toThrow('Captured Team draft changed.');
+    expect(f.run).toHaveBeenCalledTimes(calls);
 
     f.resolve({
       status: 'ready',
@@ -242,7 +251,8 @@ it.each(['unmount', 'changed-draft', 'returned-draft'])(
       await request.prepareProvisioning('/TEST');
       return { status: 'ready', details: [], warnings: [], modelResultsById: {} };
     });
-    const pending = f.output().runPreflight(
+    const original = f.output();
+    const pending = original.runPreflight(
       { cacheKey: 'TEST', requestSignature: 'TEST' },
       {
         cwd: '/TEST',
@@ -268,6 +278,11 @@ it.each(['unmount', 'changed-draft', 'returned-draft'])(
     release();
     await refusal;
     expect(prepare).toHaveBeenCalledTimes(1);
+    const calls = f.run.mock.calls.length;
+    await expect(
+      original.runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never)
+    ).rejects.toThrow('Captured Team draft changed.');
+    expect(f.run).toHaveBeenCalledTimes(calls);
   }
 );
 

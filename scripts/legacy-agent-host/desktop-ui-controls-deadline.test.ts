@@ -1268,13 +1268,17 @@ test('scoped reply still refuses covered, foreign, duplicate and physically over
 });
 
 test('original Review disclosure uses one keyboard activation and refuses stale focus', async () => {
-  for (const scenario of ['normal', 'already-open', 'focus-lost', 'invalid', 'owner-lost', 'transport-rejected', 'no-open'] as const) {
+  for (const scenario of ['normal', 'already-open', 'focus-lost', 'invalid', 'owner-lost', 'owner-lost-during-focus-read', 'transport-rejected', 'no-open'] as const) {
     const reads = scenario === 'already-open' ? ['open'] : scenario === 'invalid' ? ['invalid'] :
       ['closed', 'focused', scenario === 'focus-lost' ? 'closed' : 'focused', scenario === 'no-open' ? 'focused' : 'open'];
     const sends: string[] = [], steps: Record<string, unknown>[] = [];
-    let ownerReads = 0;
+    let ownerReads = 0, focusReads = 0;
+    let ownerCurrent = true;
     const work = expandOriginalReviewLaunchSettings({
-      async evaluate() { return reads.shift(); },
+      async evaluate() {
+        if (++focusReads === 3 && scenario === 'owner-lost-during-focus-read') ownerCurrent = false;
+        return reads.shift();
+      },
       async send(method, params) {
         sends.push(String(params?.code ?? method) + ':' + String(params?.type ?? ''));
         if (scenario === 'transport-rejected' && params?.code === 'Space') throw Error('original transport failed');
@@ -1282,7 +1286,9 @@ test('original Review disclosure uses one keyboard activation and refuses stale 
       },
     }, {
       controlId: 'TEST-original-disclosure',
-      assertOwnedRenderer() { if (++ownerReads === 4 && scenario === 'owner-lost') throw Error('owner lost'); },
+      assertOwnedRenderer() {
+        if ((++ownerReads === 4 && scenario === 'owner-lost') || !ownerCurrent) throw Error('owner lost');
+      },
       step(value) { steps.push(value); },
     });
     if (scenario === 'normal' || scenario === 'already-open') await work;
