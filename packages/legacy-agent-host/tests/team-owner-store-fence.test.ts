@@ -230,6 +230,34 @@ test('a foreign symlink inserted after preflight is caught by the locked snapsho
   assert.deepEqual(fs.readdirSync(ambient), []);
 });
 
+
+test('a foreign symlink inserted into the lock-owned namespace is caught by its scoped rescan', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-owner-snapshot-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const ambient = join(root, 'TEST-ambient');
+  mkdirSync(ambient);
+  const alias = join(store.directory, 'TEST-foreign');
+  const seam = store as unknown as { validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown };
+  const validate = seam.validateNamespace.bind(store);
+  let inserted = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot as never, lockHeld);
+    if (!snapshot && !inserted) {
+      inserted = true;
+      symlinkSync(ambient, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    return result;
+  };
+  let entered = false;
+  assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+  assert.equal(inserted, true);
+  assert.equal(entered, false);
+  assert.equal(existsSync(alias), true);
+  assert.equal(existsSync(join(store.directory, 'authority.lock')), false);
+  assert.deepEqual(fs.readdirSync(ambient), []);
+});
+
 test('a pre-existing foreign Team or tasks subtree is refused before publishing the authority lock', (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-preflight-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
