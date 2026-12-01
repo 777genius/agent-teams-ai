@@ -111,8 +111,104 @@ function activityEvents(messages: readonly ParsedMessage[]): BranchActivityEvent
 }
 
 /** Build a bounded, redacted summary from the admitted local transcript. */
+
 type SessionMetadata = Pick<ProjectSession, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'> &
   Partial<Pick<RepositoryBoardSessionActivity, 'tool' | 'title' | 'folder' | 'branch' | 'state' | 'costUsd' | 'tokens' | 'contextPct'>>;
+
+const MAX_LOCAL_EVENTS = 100;
+const MAX_PENDING_COMMANDS = 10;
+const SESSION_LOOKBACK_MS = 30.5 * 60 * 60 * 1_000;
+
+interface ClassifiedCommand {
+  readonly kind: 'commit' | 'push' | 'gate';
+  readonly label: string;
+}
+
+interface PendingCommand extends ClassifiedCommand {
+  readonly at: number;
+  readonly branch: string | null;
+}
+
+function classifyLocalCommand(value: unknown): ClassifiedCommand | null {
+  if (typeof value !== 'string') return null;
+  const command = value.trim().slice(0, 2_048);
+  if (!command) return null;
+  if (/\bgit\s+(?:-[^\s]+\s+)*commit\b/i.test(command)) return { kind: 'commit', label: 'git commit' };
+  if (/\bgit\s+(?:-[^\s]+\s+)*push\b/i.test(command)) return { kind: 'push', label: 'git push' };
+  if (
+    /^\s*(?:env\s+)?(?:pnpm|npm|yarn|bun|mise|just|cargo|go|pytest|vitest|jest|npx|corepack)\b/i.test(command) &&
+    /\b(?:test|tests|lint|typecheck|type-check|check|build|ci|pre-commit|mutation)\b/i.test(command)
+  ) {
+    return {
+      kind: 'gate',
+      label: /\b(?:test|tests|pytest|vitest|jest|cargo\s+test|go\s+test|mutation)\b/i.test(command)
+        ? 'tests'
+        : 'quality check',
+    };
+  }
+  return null;
+}
+
+/** Extract only safe event labels from paired tool calls/results; raw commands and output never cross IPC. */
+function localCommandEvidence(
+  messages: readonly ParsedMessage[],
+  now: number,
+  ongoing: boolean,
+): {
+  events: NonNullable<RepositoryBoardSessionActivity['events']>;
+  commands: NonNullable<RepositoryBoardSessionActivity['commands']>;
+} {
+  const lower = now - SESSION_LOOKBACK_MS;
+  const pending = new Map<string, PendingCommand>();
+  const events: NonNullable<RepositoryBoardSessionActivity['events']>[number][] = [];
+  for (const message of messages) {
+    if (!isMainThreadMessage(message)) continue;
+    const at = message.timestamp.getTime();
+    if (!Number.isFinite(at) || at < lower || at > now) continue;
+    if (message.type === 'assistant') {
+      for (const call of message.toolCalls) {
+        if (!/^(?:bash|shell|terminal|run_command)$/i.test(call.name) || !call.id) continue;
+        const classified = classifyLocalCommand(call.input.command ?? call.input.cmd);
+        if (!classified) continue;
+        pending.set(call.id, {
+          ...classified,
+          at,
+          branch: safeBranch(message.gitBranch),
+        });
+      }
+    } else if (message.type === 'user') {
+      for (const result of message.toolResults) {
+        const call = pending.get(result.toolUseId);
+        if (!call) continue;
+        pending.delete(result.toolUseId);
+        const duration = at - call.at;
+        if (duration < 0 || duration > SESSION_LOOKBACK_MS || !call.branch) continue;
+        events.push({
+          kind: call.kind,
+          branch: call.branch,
+          at: new Date(call.at).toISOString(),
+          label: call.label,
+          ok: !result.isError,
+          durationMs: Math.min(duration, SESSION_LOOKBACK_MS),
+        });
+      }
+    }
+  }
+  const commands = ongoing
+    ? [...pending.values()]
+        .filter((command) => command.branch !== null)
+        .slice(-MAX_PENDING_COMMANDS)
+        .map((command) => ({
+          command: command.label,
+          branch: command.branch,
+          startedAt: new Date(command.at).toISOString(),
+        }))
+    : [];
+  return {
+    events: events.sort((a, b) => a.at.localeCompare(b.at)).slice(-MAX_LOCAL_EVENTS),
+    commands,
+  };
+}
 
 export function summarizeSessionMessages(
   messages: readonly ParsedMessage[],
@@ -175,6 +271,7 @@ export function summarizeSessionMessages(
   const activityState: RepositoryBoardSessionActivity['activityState'] = state === 'running'
     ? pendingTools.size > 0 ? 'tool' : 'talking'
     : null;
+  const localEvidence = localCommandEvidence(mainMessages, now, state === 'running');
 
   const usageMessages = assistantMessages.filter((message) => message.usage);
   let tokenTotal = 0;
@@ -238,6 +335,8 @@ export function summarizeSessionMessages(
     lastWords: lastAssistant,
     recent,
     activityState,
+    events: localEvidence.events,
+    commands: localEvidence.commands,
     costUsd: metadata?.costUsd !== undefined ? metadata.costUsd : computedCost,
     tokens: metadata?.tokens !== undefined ? metadata.tokens : computedTokens,
     contextPct: metadata?.contextPct !== undefined ? metadata.contextPct : computedContextPct,
@@ -430,6 +529,8 @@ export async function observeOpenCodeSessions(input: {
         end,
         activity,
         branchActivity: branch ? { [branch]: activity } : {},
+        events: [],
+        commands: [],
         lastWords: null,
         recent: [],
         activityState: null,
