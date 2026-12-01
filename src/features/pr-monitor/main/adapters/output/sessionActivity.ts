@@ -113,7 +113,9 @@ function activityEvents(messages: readonly ParsedMessage[]): BranchActivityEvent
 /** Build a bounded, redacted summary from the admitted local transcript. */
 
 type SessionMetadata = Pick<ProjectSession, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'> &
-  Partial<Pick<RepositoryBoardSessionActivity, 'tool' | 'title' | 'folder' | 'branch' | 'state' | 'costUsd' | 'tokens' | 'contextPct'>>;
+  Partial<Pick<RepositoryBoardSessionActivity,
+    'tool' | 'title' | 'folder' | 'branch' | 'state' | 'costUsd' | 'tokens' | 'contextPct' | 'linkedPullRequestNumbers'
+  >>;
 
 const MAX_LOCAL_EVENTS = 100;
 const MAX_PENDING_COMMANDS = 10;
@@ -351,7 +353,10 @@ const SQLITE_MAX_BYTES = 64 * 1024 * 1024;
 const OPEN_CODE_LOOKBACK_MS = 30.5 * 60 * 60 * 1_000;
 const OPEN_CODE_RUNNING_MS = 2 * 60 * 1_000;
 
-function tableColumns(database: DatabaseSync, table: 'sessions' | 'workspaces' | 'session_v2' | 'message'): Set<string> {
+function tableColumns(
+  database: DatabaseSync,
+  table: 'sessions' | 'workspaces' | 'session_v2' | 'message' | 'workspace_pull_requests',
+): Set<string> {
   return new Set(
     (database.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name?: unknown }>)
       .map((row) => typeof row.name === 'string' ? row.name : ''),
@@ -412,10 +417,26 @@ export async function readConductorSessionMetadata(
     const rows = database.prepare(
       'SELECT s.claude_session_id AS claude_session_id, s.title AS title, s.status AS status, ' +
       's.model AS model, s.estimated_cost_usd AS cost_usd, s.total_tokens AS total_tokens, ' +
-      's.context_used_percent AS context_pct, w.directory_name AS directory_name, w.branch AS branch ' +
+      's.context_used_percent AS context_pct, w.id AS workspace_id, ' +
+      'w.directory_name AS directory_name, w.branch AS branch ' +
       'FROM sessions s JOIN workspaces w ON w.id = s.workspace_id ' +
       'WHERE s.claude_session_id IN (' + placeholders + ')',
     ).all(...ids) as Array<Record<string, unknown>>;
+    const linksByWorkspace = new Map<string, number[]>();
+    const linkColumns = tableColumns(database, 'workspace_pull_requests');
+    if (hasColumns(linkColumns, ['workspace_id', 'number', 'unlinked_at'])) {
+      const links = database.prepare(
+        'SELECT workspace_id, number FROM workspace_pull_requests WHERE unlinked_at IS NULL',
+      ).all() as Array<Record<string, unknown>>;
+      for (const link of links) {
+        const workspaceId = typeof link.workspace_id === 'string' ? link.workspace_id : '';
+        const number = optionalNonNegativeNumber(link.number);
+        if (!workspaceId || number === null || !Number.isSafeInteger(number) || number < 1) continue;
+        const values = linksByWorkspace.get(workspaceId) ?? [];
+        if (!values.includes(number)) values.push(number);
+        linksByWorkspace.set(workspaceId, values);
+      }
+    }
     const grouped = new Map<string, Array<Record<string, unknown>>>();
     for (const row of rows) {
       const id = typeof row.claude_session_id === 'string' ? row.claude_session_id : '';
@@ -452,6 +473,9 @@ export async function readConductorSessionMetadata(
         costUsd,
         tokens: tokens !== null && Number.isSafeInteger(tokens) ? tokens : null,
         contextPct: contextPct !== null && contextPct <= 100 ? contextPct : null,
+        linkedPullRequestNumbers: linksByWorkspace.get(
+          typeof row.workspace_id === 'string' ? row.workspace_id : '',
+        ) ?? [],
       });
     }
   } catch {
