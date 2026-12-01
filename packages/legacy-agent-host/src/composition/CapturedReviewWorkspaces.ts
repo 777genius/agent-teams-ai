@@ -258,9 +258,40 @@ export function resolveCapturedReviewWorkspaces(options: {
               digest(memberBinding(source.binding as unknown as RuntimeMemberBinding)) ||
             'family' in sourceCommand || sourceCommand.phase !== 'completed' ||
             sourceCommand.commandId !== sourceIntent.commandId ||
+            sourceCommand.principalId !== sourceIntent.principalId ||
             sourceCommand.binding.backendId !== binding.backendId || sourceCommand.binding.teamId !== binding.teamId ||
             sourceCommand.goal?.goalId !== goal.goalId || sourceCommand.goal?.revision !== goal.revision)
           throw new Error('Captured goal continuation source mismatch');
+        if (sourceCommand.command.operation === 'message.send') {
+          if (sourceCommand.effects.messageId !== sourceIntent.messageId ||
+              sourceCommand.effects.deliveryId !== sourceIntent.deliveryId ||
+              sourceCommand.command.payload.to !== label ||
+              sourceCommand.command.payload.text !== sourceIntent.content)
+            throw new Error('Captured goal continuation message source mismatch');
+        } else if (sourceCommand.command.operation.startsWith('task.')) {
+          const sourceMember = sourceCommand.taskRecipients?.find(member => member.delivery &&
+            digest(memberBinding(member.delivery)) === digest(memberBinding(sourceIntent.binding)));
+          const plan = read(join(ownerRoot, 'task-plans', `${digest(sourceCommand.commandId)}.json`));
+          if (!sourceMember || sourceMember.name !== label ||
+              plan.schemaVersion !== 1 || plan.commandId !== sourceCommand.commandId ||
+              plan.fingerprint !== sourceCommand.fingerprint || plan.taskHash !== sourceCommand.taskHash ||
+              digest(plan.result) !== digest(sourceCommand.result) || !Array.isArray(plan.notifications))
+            throw new Error('Captured goal continuation task source mismatch');
+          const notifications = plan.notifications.map(row).filter(notification =>
+            notification.member === label && notification.messageId === sourceIntent.messageId &&
+            notification.content === sourceIntent.content && notification.taskId === goalTaskId);
+          if (notifications.length !== 1) throw new Error('Captured goal continuation task notification mismatch');
+          const obligations = read(join(ownerRoot,
+            teamCommandPath(sourceCommand.commandId).replace('commands/', 'task-obligations/')));
+          if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== sourceCommand.fingerprint ||
+              obligations.deliveries.filter(value => {
+                const delivery = value as DeliveryIntent;
+                return digest(deliveryIdentity(delivery)) === digest(deliveryIdentity(sourceIntent)) &&
+                  delivery.principalId === sourceIntent.principalId &&
+                  delivery.authorityRevision === sourceIntent.authorityRevision;
+              }).length !== 1)
+            throw new Error('Captured goal continuation task obligation mismatch');
+        } else throw new Error('Captured goal continuation source operation mismatch');
       } else throw new Error('Captured goal Task cause mismatch');
     } else if (command.command.operation !== 'message.send' || command.commandId !== cause.messageCommandId ||
       command.effects.deliveryId !== outbox.deliveryId || command.effects.messageId !== outbox.messageId)
