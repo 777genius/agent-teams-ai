@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 
 import { isParsedRealUserMessage, type ParsedMessage } from '@main/types/messages';
+import type { Session as ProjectSession } from '@main/types/domain';
 import { parseJsonlStream } from '@main/utils/jsonl';
 import { checkMessagesOngoing } from '@main/utils/sessionStateDetection';
 import { sanitizeDisplayContent } from '@shared/utils/contentSanitizer';
@@ -135,12 +136,15 @@ function activityEvents(messages: readonly ParsedMessage[]): BranchActivityEvent
 }
 
 /** Build a bounded, redacted summary from the admitted local transcript. */
+type SessionMetadata = Pick<ProjectSession, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>;
+
 export function summarizeSessionMessages(
   messages: readonly ParsedMessage[],
   worktreeRoot: string,
   sessionPath: string,
   fallbackBranch: string,
   now: number,
+  metadata?: SessionMetadata,
 ): SessionSummary | null {
   const root = path.resolve(worktreeRoot);
   const mainMessages = messages
@@ -179,7 +183,9 @@ export function summarizeSessionMessages(
   const lastDisplay = displayMessages.at(-1);
   const assistantMessages = mainMessages.filter((message) => message.type === 'assistant');
   const lastAssistantMessage = assistantMessages.at(-1);
-  const ongoing = checkMessagesOngoing(mainMessages);
+  // ProjectScanner owns the freshness-aware liveness decision; its isOngoing
+  // expires after five minutes without a transcript write.
+  const ongoing = metadata?.isOngoing ?? checkMessagesOngoing(mainMessages);
   const pendingTools = pendingToolUseIds(mainMessages);
   const state: RepositoryBoardSessionActivity['state'] = ongoing
     ? 'running'
@@ -190,7 +196,7 @@ export function summarizeSessionMessages(
         : 'unknown';
   const activityState: RepositoryBoardSessionActivity['activityState'] = ongoing
     ? pendingTools.size > 0 ? 'tool' : 'talking'
-    : 'waiting';
+    : null;
 
   const usageMessages = assistantMessages.filter((message) => message.usage);
   let tokenTotal = 0;
@@ -224,9 +230,14 @@ export function summarizeSessionMessages(
       safeTokenCount(contextUsage.cache_read_input_tokens) +
       safeTokenCount(contextUsage.cache_creation_input_tokens)
     : 0;
-  const contextPct = typeof maxInputTokens === 'number' && Number.isFinite(maxInputTokens) && maxInputTokens > 0
+  const observedContextPct = typeof maxInputTokens === 'number' && Number.isFinite(maxInputTokens) && maxInputTokens > 0
     ? Math.round(Math.min(100, (contextUsed / maxInputTokens) * 100) * 10) / 10
     : null;
+  const contextPct = observedContextPct ??
+    (typeof metadata?.contextConsumption === 'number' && Number.isFinite(metadata.contextConsumption) &&
+      metadata.contextConsumption > 0 && metadata.contextConsumption <= 1
+      ? Math.round(metadata.contextConsumption * 1000) / 10
+      : null);
 
   const latestBranch = [...events].reverse()
     .map((event) => safeBranch(event.branch))
@@ -234,11 +245,13 @@ export function summarizeSessionMessages(
 
   return {
     tool: toolForSessionPath(sessionPath),
-    title: firstUser?.text.slice(0, 120) ?? displayMessages[0]?.text.slice(0, 120) ?? 'Local session',
+    title: (metadata?.firstMessage
+      ? redactSessionPreview(sanitizeDisplayContent(metadata.firstMessage))
+      : firstUser?.text ?? displayMessages[0]?.text ?? 'Local session').slice(0, 120),
     folder: folderFor(root, events),
     branch: latestBranch,
     state,
-    model: typeof lastAssistantMessage?.model === 'string' ? lastAssistantMessage.model.slice(0, 120) : null,
+    model: (typeof lastAssistantMessage?.model === 'string' ? lastAssistantMessage.model : metadata?.model ?? null)?.slice(0, 120) ?? null,
     start: activity[0]![0],
     end: activity[activity.length - 1]![1],
     activity,
@@ -259,12 +272,17 @@ export async function observeRegisteredSessions(input: {
   worktree: { id: string; path: string; sessions: readonly string[] };
   branch: string;
   resolveSessionPath: (projectId: string, sessionId: string) => Promise<string | null>;
+  sessionMetadata?: readonly SessionMetadata[];
   signal: AbortSignal;
 }): Promise<RepositoryBoardSessionActivity[]> {
   const output: RepositoryBoardSessionActivity[] = [];
   const { worktree, signal, branch } = input;
   const root = await realpath(worktree.path);
-  for (const sessionId of [...new Set(worktree.sessions)].slice(0, MAX_SESSIONS)) {
+  const metadataById = new Map((input.sessionMetadata ?? []).map((session) => [session.id, session]));
+  const sessionIds = input.sessionMetadata?.length
+    ? input.sessionMetadata.slice(0, MAX_SESSIONS).map((session) => session.id)
+    : [...new Set(worktree.sessions)].slice(0, MAX_SESSIONS);
+  for (const sessionId of sessionIds) {
     if (signal.aborted) break;
     if (!/^[a-z0-9_-]{1,128}$/i.test(sessionId)) continue;
     try {
@@ -293,7 +311,7 @@ export async function observeRegisteredSessions(input: {
       const { messages } = await parseJsonlStream(Readable.from([data]));
       signal.throwIfAborted();
       const now = Date.now();
-      const summary = summarizeSessionMessages(messages, root, resolved, branch, now);
+      const summary = summarizeSessionMessages(messages, root, resolved, branch, now, metadataById.get(sessionId));
       if (summary) output.push({
         id: createHash('sha256').update(JSON.stringify([worktree.id, sessionId])).digest('hex'),
         worktreeId: worktree.id,
