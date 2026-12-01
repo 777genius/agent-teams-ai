@@ -159,7 +159,71 @@ it('original mixed-provider launch guard requires each provider plan proof for i
 });
 
 
-it.each(['unmount', 'changed-draft'])(
+it.each(['draft', 'source', 'context', 'open', 'team', 'selection', 'preparation'] as const)(
+  'retires settled and in-flight captured readiness across %s A-B-A',
+  async (transition) => {
+    const f = mount();
+    await f.settle();
+    const original = f.output();
+    const initialInput = { ...f.input };
+    expect(original.permits('anthropic', Date.now())).toBe(true);
+    f.run.mockReturnValueOnce(f.pending);
+    const pending = original.runPreflight(
+      { cacheKey: 'TEST', requestSignature: 'TEST' },
+      {} as never
+    );
+
+    switch (transition) {
+      case 'draft':
+        f.input.draft = { prompt: 'TWO' };
+        break;
+      case 'source':
+        f.input.sourceRevision = 'TEST-other-configuration';
+        break;
+      case 'context':
+        context.activeContextId = 'other';
+        break;
+      case 'open':
+        f.input.open = false;
+        break;
+      case 'team':
+        f.input.teamName = 'host-team:other';
+        break;
+      case 'selection':
+        f.input.selectedModelChecks = [{ ...check, model: 'TEST-other' }];
+        break;
+      case 'preparation':
+        f.input.preparationId = 'TEST-other-preparation';
+        break;
+    }
+    f.render();
+    expect(original.permits('anthropic', Date.now())).toBe(false);
+    expect(f.output().permits('anthropic', Date.now())).toBe(false);
+    Object.assign(f.input, initialInput);
+    context.activeContextId = 'local';
+    f.render();
+    const returned = f.output();
+    expect(returned.draftSignature).not.toBe(original.draftSignature);
+    expect(returned.permits('anthropic', Date.now())).toBe(false);
+    expect(original.permits('anthropic', Date.now())).toBe(false);
+    f.render();
+    expect(f.output().draftSignature).toBe(returned.draftSignature);
+
+    f.resolve({
+      status: 'ready',
+      details: [],
+      warnings: [],
+      modelResultsById: {},
+      capturedTeamReadiness: proof,
+    });
+    expect((await pending).capturedTeamReadiness).toBeUndefined();
+    await f.settle();
+    expect(f.output().permits('anthropic', Date.now())).toBe(true);
+    expect(original.permits('anthropic', Date.now())).toBe(false);
+  }
+);
+
+it.each(['unmount', 'changed-draft', 'returned-draft'])(
   'does not issue a later active preflight stage after %s',
   async (reason) => {
     const f = mount();
@@ -196,6 +260,10 @@ it.each(['unmount', 'changed-draft'])(
     } else {
       f.input.draft = { prompt: 'NEW' };
       f.render();
+      if (reason === 'returned-draft') {
+        f.input.draft = { prompt: 'ONE' };
+        f.render();
+      }
     }
     release();
     await refusal;
