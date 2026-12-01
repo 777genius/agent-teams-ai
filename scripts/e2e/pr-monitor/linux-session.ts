@@ -104,6 +104,8 @@ try {
   const harness = start(process.execPath, [
     fileURLToPath(new URL('../pr-monitor-desktop.ts', import.meta.url)),
     ...(deviceFlow ? ['--device-flow'] : []),
+    ...(process.argv.includes('--packaged') ? ['--packaged'] : []),
+    ...(process.argv.includes('--visual') ? ['--visual'] : []),
   ]);
   assert(harness.stdout, 'Owned harness must pipe its output.');
   harness.stdout.pipe(process.stdout);

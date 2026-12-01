@@ -175,8 +175,9 @@ export async function githubFixtureFetch(
   const conditional = new Headers(init?.headers).get('if-none-match');
   try {
     ({ stdout } = await run(
-      files.gh,
+      process.platform === 'win32' ? (process.env.NODE_BINARY ?? 'node') : files.gh,
       [
+        ...(process.platform === 'win32' ? [`${files.gh}.mjs`] : []),
         'api',
         '--hostname',
         'github.com',
