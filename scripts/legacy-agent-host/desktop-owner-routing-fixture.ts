@@ -80,9 +80,14 @@ export async function waitForDesktopOwnerBackupStartup(options: {
 
 /** Original single-owner epoch only: save-only admission adds no Runtime or provider. */
 export async function prepareDesktopOwnerRoutingSource(fixture: Fixture): Promise<Fixture> {
-  const { profile, descriptor } = await readDesktopTaskBoardFixture(fixture.root, {
-    pins: fixture.pins, paths: { node: fixture.node },
-  }, true);
+  const { profile, descriptor } = await readDesktopTaskBoardFixture(
+    fixture.root,
+    {
+      pins: fixture.pins,
+      paths: { node: fixture.node },
+    },
+    true
+  );
   assert.equal(descriptor.creation, undefined);
   const owners = descriptor.owners as unknown[];
   assert.equal(owners.length, 1);
@@ -104,15 +109,25 @@ export async function prepareDesktopOwnerRoutingSource(fixture: Fixture): Promis
 
 /** A second physical TEST root; never a directory inside the first owner's storage. */
 export async function prepareDesktopOwnerRoutingContinuation(fixture: Fixture) {
-  assert.equal(await realpath(fixture.root), fixture.root);
-  assert.match(basename(fixture.root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
-  assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
-  assert.equal(await fileDigest(fixture.descriptorPath), fixture.pins.descriptorSha256);
-  const observed = await readDesktopTaskBoardFixture(fixture.root, {
-    pins: fixture.pins, paths: { node: fixture.node },
-  }, true);
-  const originalDescriptorBytes = await readFile(fixture.descriptorPath);
-  const originalProfileBytes = await readFile(fixture.profilePath);
+  const { root, node, profilePath, descriptorPath } = fixture;
+  const { profileSha256, descriptorSha256 } = fixture.pins;
+  const appEnvironment = { ...fixture.appEnvironment };
+  assert.equal(await realpath(root), root);
+  assert.match(basename(root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
+  assert.equal(await fileDigest(profilePath), profileSha256);
+  assert.equal(await fileDigest(descriptorPath), descriptorSha256);
+  const observed = await readDesktopTaskBoardFixture(
+    root,
+    {
+      pins: { profileSha256, descriptorSha256 },
+      paths: { node },
+    },
+    true
+  );
+  const originalDescriptorBytes = await readFile(descriptorPath);
+  const originalProfileBytes = await readFile(profilePath);
+  assert.equal(digest(originalDescriptorBytes), descriptorSha256);
+  assert.equal(digest(originalProfileBytes), profileSha256);
   const descriptor = ownerRoutingRow(JSON.parse(originalDescriptorBytes.toString('utf8')));
   const a = ownerRoutingRow(JSON.parse(originalProfileBytes.toString('utf8')));
   assert.deepEqual(a, observed.profile);
@@ -120,12 +135,12 @@ export async function prepareDesktopOwnerRoutingContinuation(fixture: Fixture) {
   assert.deepEqual(a.creation, { contextIds: ['local'] });
   assert.equal((descriptor.owners as unknown[]).length, 1);
   const originalOwner = ownerRoutingRow((descriptor.owners as unknown[])[0]);
-  const bRoot = await realpath(await mkdtemp(join(dirname(fixture.root), 'TEST-desktop-backend-')));
-  assert.notEqual(bRoot, fixture.root);
-  assert.equal(dirname(bRoot), dirname(fixture.root));
+  const bRoot = await realpath(await mkdtemp(join(dirname(root), 'TEST-desktop-backend-')));
+  assert.notEqual(bRoot, root);
+  assert.equal(dirname(bRoot), dirname(root));
   for (const name of ['home', 'tmp', 'workspace', 'hoststore'])
     await mkdir(join(bRoot, name), { mode: 0o700 });
-  const proofRoot = join(fixture.root, 'owner-routing');
+  const proofRoot = join(root, 'owner-routing');
   await mkdir(proofRoot, { mode: 0o700 });
   const owner = {
     ...ownerRoutingRow(a.owner),
@@ -179,7 +194,7 @@ export async function prepareDesktopOwnerRoutingContinuation(fixture: Fixture) {
   return {
     unopenedRuntimeBeforeContinuation: observed.unopenedRuntime,
     observeUnopenedRuntime() {
-      const original = readTeamHostProfile(fixture.profilePath, digest(originalProfileBytes));
+      const original = readTeamHostProfile(profilePath, profileSha256);
       assert.deepEqual(original, observed.profile);
       return observeDesktopUnopenedCrossTeam(original);
     },
@@ -212,12 +227,12 @@ export async function prepareDesktopOwnerRoutingContinuation(fixture: Fixture) {
       const bytes = JSON.stringify(value);
       const path = join(proofRoot, name + '-descriptor.json');
       await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
-      await writeFile(fixture.descriptorPath, bytes, { mode: 0o600 });
+      await writeFile(descriptorPath, bytes, { mode: 0o600 });
       return {
         path,
         sha256: digest(bytes),
         environment: {
-          ...fixture.appEnvironment,
+          ...appEnvironment,
           AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: digest(bytes),
         },
       };

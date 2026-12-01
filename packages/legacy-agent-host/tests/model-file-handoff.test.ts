@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ZodError } from 'zod';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +21,8 @@ import { createRuntimeMemberProviderFactory } from '../dist/composition/createRu
 import { createRuntimeTeamLaunch } from '../dist/composition/createRuntimeTeamLaunch.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
+import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
+import { prepareTeamModelReadiness } from '../dist/composition/prepareOwnedTeamModelReadiness.js';
 import { assertMemberModelReadinessFileHandoffsAvailable, attachMemberModelReadiness,
   captureActionModelReadiness, captureNativeRestartReadiness, capturePreparedModelReference,
   installMemberModelReadinessFileKey, readMemberModelReadinessFileKey,
@@ -38,7 +41,7 @@ import type { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { Driver } from './native-member-actions-fixture.ts';
 
 /** Actual Launch/Runtime/journal owners; only the native Session is a controlled TEST driver. */
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-model-file-handoff-')));
   const binding = { backendId: 'TEST-backend', teamId: 'TEST-team', teamName: 'test-file-handoff' };
   const members = ['A', 'B'].map(memberId => ({ memberId, name: memberId === 'A' ? 'alice' : 'bob',
@@ -128,13 +131,44 @@ async function fixture(t: TestContext) {
     const profile = memberProfiles.get(entry.profile.memberId)!, commandId = `TEST-probe-${entry.profile.memberId}`;
     const account = await accounts.get(entry.profile.memberId)!.withFileKey(profile, nativeProof, () => {});
     const context = digest(commandId), cutoff = Date.now() + 30000;
-    probes.startPrepared({ commandId, context, profileId: profile.profileId, configRevision: profile.configRevision,
-      providerId: 'test-local', modelId: 'TEST-model' }, () => true, undefined,
-    { schemaVersion: 1, kind: 'native', teamBindingDigest: digest(binding), actionDigest: digest(commandId),
-      selectionDigest: digest({ providerId: 'test-local', modelId: 'TEST-model' }), sourceRevision: 'TEST-source',
-      rosterRevision: 'TEST-roster', mechanismDigest: parent.readinessMechanismDigest(profile.profileId, profile.configRevision),
-      accountDigest: account.digest, workspace: root,
-      cutoff, destinationKeys: [digest({ launchId: 'TEST-run', memberId: entry.profile.memberId })] });
+    probes.startPrepared(
+      {
+        commandId,
+        context,
+        profileId: profile.profileId,
+        configRevision: profile.configRevision,
+        providerId: 'test-local',
+        modelId: 'TEST-model',
+      },
+      () => true,
+      setup.anchorOnlyPreparation
+        ? {
+            anchor: {
+              originDigest: digest({ commandId, context }),
+              ownerDigest: digest(binding),
+              contextId: context,
+              commandId,
+              selectionDigest: digest({ providerId: 'test-local', modelId: 'TEST-model' }),
+              anchorCommandId: commandId,
+              expiresAt: cutoff,
+            },
+          }
+        : undefined,
+      {
+        schemaVersion: 1,
+        kind: 'native',
+        teamBindingDigest: digest(binding),
+        actionDigest: digest(commandId),
+        selectionDigest: digest({ providerId: 'test-local', modelId: 'TEST-model' }),
+        sourceRevision: 'TEST-source',
+        rosterRevision: 'TEST-roster',
+        mechanismDigest: parent.readinessMechanismDigest(profile.profileId, profile.configRevision),
+        accountDigest: account.digest,
+        workspace: root,
+        cutoff,
+        destinationKeys: [digest({ launchId: 'TEST-run', memberId: entry.profile.memberId })],
+      }
+    );
     await probes.awaitPrepared(commandId, context);
     const pair = await capturePreparedModelReference({ management, profile: entry.profile,
       commandId, context, kind: 'native', isCurrent: () => true });
@@ -327,3 +361,287 @@ test('a worktree read failure after the factory takes the proof cannot reach nat
   assert.equal(f.runtime.readCapturedSession(entry.binding).record?.phase, 'held');
   assert.equal(f.progress, 1);
 });
+
+async function actionPreparationFixture(t: TestContext) {
+  const f = await fixture(t),
+    entry = f.entries.get('A')!;
+  // Retain an already retired consumer so the new action leaves its original source unchanged.
+  f.launch.retireModelReadiness(entry.profile.memberId);
+  const nativeSource = await captureNativeRestartReadiness({
+    management: f.management,
+    launch: f.launch,
+    entry,
+    isCurrent: () => true,
+    cutoff: Date.now() + 30000,
+  });
+  const action = captureActionModelReadiness({
+    management: f.management,
+    launch: f.launch,
+    targets: [{ entry, profile: entry.profile, binding: entry.binding }],
+    commandId: 'TEST-action-context',
+    payload: { memberId: entry.profile.memberId },
+    actorDigest: digest('TEST-native-action'),
+    nativeSource,
+    assertCurrent() {},
+  });
+  return { f, entry, action, originalRows: JSON.stringify([...f.records.list()]) };
+}
+
+test(
+  'the actual action producer reaches owned admission with its protected 64-hex context',
+  { concurrency: false, timeout: 30000 },
+  async (t) => {
+    const { f, entry, action, originalRows } = await actionPreparationFixture(t);
+    const originalPrepare = PreparedTeamModelIdentity.prepare;
+    const identities: PreparedTeamModelIdentity[] = [];
+    t.mock.method(
+      PreparedTeamModelIdentity,
+      'prepare',
+      async (...args: Parameters<typeof originalPrepare>) => {
+        const identity = await originalPrepare(...args);
+        if (args[0].purpose === 'team-model-context-v2') identities.push(identity);
+        return identity;
+      }
+    );
+    const owned = t.mock.method(f.management.probes, 'prepareContextual');
+    const boundary = new Error('TEST-action-account-admission');
+    const inputs: Parameters<typeof f.management.prepareTeamProbeAdmission>[1][] = [];
+    const admission = t.mock.method(
+      f.management,
+      'prepareTeamProbeAdmission',
+      async (...args: Parameters<typeof f.management.prepareTeamProbeAdmission>) => {
+        inputs.push(structuredClone(args[1]));
+        throw boundary;
+      }
+    );
+    await assert.rejects(action.prepare(), (error) => error === boundary);
+    assert.equal(identities.length, 1, 'the real action context derivation completed');
+    assert.equal(owned.mock.callCount(), 1, 'the real owner accepted the original context shape');
+    const context = owned.mock.calls[0]!.arguments[1];
+    assert.equal(context, identities[0]!.fingerprint);
+    assert.ok(typeof context === 'string');
+    assert.match(context, /^[a-f0-9]{64}$/u);
+    assert.equal(admission.mock.callCount(), 1);
+    assert.equal(inputs[0]!.context, context);
+    assert.equal(
+      JSON.stringify([...f.records.list()]),
+      originalRows,
+      'the boundary precedes a new probe receipt'
+    );
+    assert.equal(f.contexts.length, 0, 'no Runtime provider was opened');
+    assert.equal(f.runtime.readCapturedSession(entry.binding).record, undefined);
+  }
+);
+
+test(
+  'the actual action producer rechecks its completed identity before entering the readiness owner',
+  { concurrency: false, timeout: 30000 },
+  async (t) => {
+    const { f, entry, action, originalRows } = await actionPreparationFixture(t);
+    const originalHeader = f.management.captureFingerprintIdentity();
+    const unavailable = new Error('TEST-completed-action-identity-unavailable');
+    let current = true,
+      completed = 0;
+    const header = {
+      value: originalHeader.value,
+      assertCurrent() {
+        originalHeader.assertCurrent();
+        if (!current) throw unavailable;
+      },
+    };
+    t.mock.method(f.management, 'captureFingerprintIdentity', () => header);
+    const originalPrepare = PreparedTeamModelIdentity.prepare;
+    t.mock.method(
+      PreparedTeamModelIdentity,
+      'prepare',
+      async (...args: Parameters<typeof originalPrepare>) => {
+        const identity = await originalPrepare(...args);
+        if (args[0].purpose === 'team-model-context-v2') {
+          assert.equal(args[0].identity, header);
+          completed++;
+          current = false; // The actual nominal exists; its original read fails only at the handoff.
+        }
+        return identity;
+      }
+    );
+    const owned = t.mock.method(f.management.probes, 'prepareContextual');
+    const admission = t.mock.method(f.management, 'prepareTeamProbeAdmission', async () => {
+      assert.fail('lost action identity cannot reach account admission');
+    });
+    await assert.rejects(action.prepare(), (error) => error === unavailable);
+    assert.equal(completed, 1);
+    assert.equal(
+      owned.mock.callCount(),
+      0,
+      'a property-only fingerprint substitution drops this guard'
+    );
+    assert.equal(admission.mock.callCount(), 0);
+    assert.equal(JSON.stringify([...f.records.list()]), originalRows);
+    assert.equal(f.contexts.length, 0);
+    assert.equal(f.runtime.readCapturedSession(entry.binding).record, undefined);
+  }
+);
+
+for (const variant of ['high', 'TEST-unsupported-variant'] as const)
+  test(
+    'owned readiness validates effort ' + variant + ' before account admission',
+    { concurrency: false, timeout: 30000 },
+    async (t) => {
+      const f = await fixture(t),
+        entry = f.entries.get('A')!;
+      const profile = structuredClone(entry.profile);
+      assert.equal(profile.provider, 'opencode');
+      if (profile.provider !== 'opencode') assert.fail();
+      profile.nativeOptions.variant = variant;
+      const originalProfile = JSON.stringify(profile),
+        originalRows = JSON.stringify([...f.records.list()]);
+      const commandId = 'TEST-owned-effort-' + variant,
+        cutoff = Date.now() + 30000;
+      const target = t.mock.method(f.management, 'prepareProfileTarget');
+      const boundary = new Error('TEST-effort-account-admission');
+      const inputs: Parameters<typeof f.management.prepareTeamProbeAdmission>[1][] = [];
+      const admission = t.mock.method(
+        f.management,
+        'prepareTeamProbeAdmission',
+        async (...args: Parameters<typeof f.management.prepareTeamProbeAdmission>) => {
+          inputs.push(structuredClone(args[1]));
+          throw boundary;
+        }
+      );
+      const pending = prepareTeamModelReadiness({
+        management: f.management,
+        profile,
+        commandId,
+        context: digest(commandId),
+        cutoff,
+        isCurrent: () => true,
+        scope: {
+          schemaVersion: 1,
+          kind: 'native',
+          teamBindingDigest: digest(f.team.definition.binding),
+          actionDigest: digest(commandId),
+          selectionDigest: digest({ variant }),
+          sourceRevision: 'TEST-effort-source',
+          rosterRevision: 'TEST-effort-roster',
+          workspace: profile.cwd,
+          cutoff,
+          destinationKeys: [entry.profile.memberId],
+        },
+      });
+      if (variant === 'high') {
+        await assert.rejects(pending, (error) => error === boundary);
+        assert.equal(admission.mock.callCount(), 1);
+        assert.equal(
+          inputs[0]!.effort,
+          variant,
+          'the permitted effort reaches the original admission unchanged'
+        );
+      } else {
+        await assert.rejects(pending, (error) => {
+          assert.ok(error instanceof ZodError);
+          assert.deepEqual(
+            error.issues.map((issue) => issue.path),
+            [['effort']]
+          );
+          return true;
+        });
+        assert.equal(
+          admission.mock.callCount(),
+          0,
+          'an arbitrary variant cannot reach account preparation'
+        );
+      }
+      assert.equal(
+        target.mock.callCount(),
+        1,
+        'the real profile/target selectors accepted the original variant'
+      );
+      const selected = target.mock.calls[0]!.arguments[0];
+      assert.equal(selected.provider, 'opencode');
+      if (selected.provider !== 'opencode') assert.fail();
+      assert.equal(selected.variant, variant);
+      const preparedTarget = await target.mock.calls[0]!.result;
+      assert.ok(preparedTarget);
+      preparedTarget.assertCurrent();
+      assert.equal(JSON.stringify(profile), originalProfile);
+      assert.equal(JSON.stringify([...f.records.list()]), originalRows);
+      assert.equal(f.contexts.length, 0);
+      assert.equal(f.runtime.readCapturedSession(entry.binding).record, undefined);
+    }
+  );
+
+for (const anchorOnlyPreparation of [true, false])
+  test(
+    anchorOnlyPreparation
+      ? 'owned readiness replays the actual completed anchor-only original without adding an origin'
+      : 'owned readiness refuses a supplied anchor when the actual completed original has none',
+    { concurrency: false, timeout: 30000 },
+    async (t) => {
+      const f = await fixture(t, { anchorOnlyPreparation }),
+        entry = f.entries.get('A')!;
+      const reference = f.prepared.get('A')!.reference;
+      const original = f.management.probes.readPreparationContextual(
+        reference.commandId,
+        reference.context
+      );
+      assert.ok(original?.readinessScope);
+      assert.equal(original.phase, 'completed');
+      assert.equal(original.ok, true);
+      assert.equal(original.resourceHeld, false);
+      assert.equal(original.localModelReadinessOrigin, undefined);
+      assert.equal(original.localModelReadinessPreparation !== undefined, anchorOnlyPreparation);
+      const {
+        mechanismDigest: _mechanism,
+        accountDigest: _account,
+        ...scope
+      } = original.readinessScope;
+      assert.equal(scope.kind, 'native');
+      const ownerDigest = scope.teamBindingDigest;
+      assert.ok(ownerDigest);
+      const anchor = original.localModelReadinessPreparation ?? {
+        originDigest: digest({ commandId: reference.commandId, context: reference.context }),
+        ownerDigest,
+        contextId: reference.context,
+        commandId: reference.commandId,
+        selectionDigest: scope.selectionDigest,
+        anchorCommandId: reference.commandId,
+        expiresAt: scope.cutoff,
+      };
+      const originalRows = JSON.stringify([...f.records.list()]);
+      const writes = t.mock.method(f.records, 'write');
+      const starts = t.mock.method(f.management.probes, 'startPrepared');
+      const preparations = t.mock.method(f.management.probes, 'prepareContextual');
+      const admission = t.mock.method(f.management, 'prepareTeamProbeAdmission');
+      const awaited = t.mock.method(f.management.probes, 'awaitPrepared');
+      const pending = prepareTeamModelReadiness({
+        management: f.management,
+        profile: entry.profile,
+        commandId: reference.commandId,
+        context: reference.context,
+        cutoff: scope.cutoff,
+        scope,
+        prepared: { anchor },
+        isCurrent: () => true,
+      });
+      if (anchorOnlyPreparation) {
+        const replayed = await pending;
+        assert.deepEqual(replayed.reference, reference);
+        assert.ok(replayed.fileKey, 'the real retained account/file proof is preserved');
+        assert.equal(awaited.mock.callCount(), 1, 'only the already admitted original is awaited');
+      } else {
+        await assert.rejects(pending, { code: 'conflict' });
+        assert.equal(
+          awaited.mock.callCount(),
+          0,
+          'the missing original anchor refuses before replay'
+        );
+      }
+      assert.equal(writes.mock.callCount(), 0);
+      assert.equal(starts.mock.callCount(), 0);
+      assert.equal(preparations.mock.callCount(), 0);
+      assert.equal(admission.mock.callCount(), 0);
+      assert.equal(JSON.stringify([...f.records.list()]), originalRows);
+      assert.equal(f.contexts.length, 0);
+      assert.equal(f.runtime.readCapturedSession(entry.binding).record, undefined);
+    }
+  );

@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile, readdir, realpath, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { acquireProfileWriterLease } from '../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
 import { createFilesystemTeamOwner } from '../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js';
 import { teamCommandPath } from '../../packages/legacy-agent-host/dist/team/commandEntries.js';
-import { readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
+import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
+import { observeDesktopUnopenedCrossTeam, readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 
 import type { UiCdpPort } from './desktop-ui-controls.ts';
+import type { DesktopTaskBoardPins } from './desktop-claude-native-selection.ts';
 
 const teamName = 'test-desktop-backend';
 const commandId = 'TEST-large-accepted-task-comment';
@@ -27,22 +30,33 @@ function record(value: unknown): Record<string, unknown> {
  * the captured Owner may be larger. The 1 MiB RPC response is not used to seed.
  */
 export async function prepareDesktopOversizedCommentUiFixture(
-  root: string, seed: { taskId: string; subject: string }, evidence: Record<string, unknown>
+  fixture: { root: string; node: string; hostBuildId?: string; pins: DesktopTaskBoardPins },
+  seed: { taskId: string; subject: string }
 ): Promise<{ commandId: string; commentId: string; textBytes: number; textSha256: string }> {
-  assert.equal(await realpath(root), root);
-  assert.match(basename(root), /^TEST-desktop-backend-/);
+  const { root, node, hostBuildId } = fixture;
+  const { profileSha256, descriptorSha256 } = fixture.pins;
+  const { taskId, subject } = seed;
+  const requireCrossTeam = hostBuildId !== 'TEST-desktop-diagnostic-host';
   assert.ok(Buffer.byteLength(largeText) > 512 * 1024);
-  const lease = acquireProfileWriterLease(join(root, 'hoststore'));
-  try {
-    lease.assertCurrent();
-    const { profile, unopenedRuntime } = await readDesktopTaskBoardFixture(root, evidence, true);
-    assert.equal(profile.owner.storageRoot, join(root, 'hoststore'));
-    assert.equal(profile.principalId, 'TEST-human');
-    const selected = profile.teams.find(team => team.binding.teamName === teamName);
-    assert.ok(selected, 'exact captured TEST team must exist');
+  const { profile, unopenedRuntime } = await readDesktopTaskBoardFixture(root, {
+    hostBuildId, pins: { profileSha256, descriptorSha256 }, paths: { node },
+  }, requireCrossTeam);
+  const selected = profile.teams.find(team => team.binding.teamName === teamName);
+  assert.ok(selected, 'exact captured TEST team must exist');
+  if (requireCrossTeam)
     assert.ok(profile.runtime && profile.runtime.members.every(member => member.teamId !== selected.binding.teamId),
       'the original board remains unbound; only the two validated Cross-Team target policies exist');
-    lease.assertCurrent();
+  const lease = acquireProfileWriterLease(profile.owner.storageRoot);
+  try {
+    const assertFixture = () => {
+      lease.assertCurrent();
+      const original = readTeamHostProfile(join(root, 'host-profile.json'), profileSha256);
+      assert.deepEqual(original, profile);
+      const descriptorBytes = readFileSync(join(root, 'desktop-descriptor.json'));
+      assert.equal(createHash('sha256').update(descriptorBytes).digest('hex'), descriptorSha256);
+      assert.deepEqual(observeDesktopUnopenedCrossTeam(original), unopenedRuntime);
+    };
+    assertFixture();
     const owner = createFilesystemTeamOwner({
       root: profile.owner.storageRoot,
       binding: selected.binding,
@@ -51,16 +65,17 @@ export async function prepareDesktopOversizedCommentUiFixture(
       ...(selected.savedSettings ? { savedSettings: selected.savedSettings } : {}),
     });
     const connection = owner.connect(profile.principalId);
-    const original = connection.listTasks().find(task => task.id === seed.taskId);
-    assert.equal(original?.subject, seed.subject);
+    const original = connection.listTasks().find(task => task.id === taskId);
+    assert.equal(original?.subject, subject);
+    assertFixture();
     const receipt = connection.execute({
       commandId,
       operation: 'task.comment',
-      payload: { taskId: seed.taskId, text: largeText },
+      payload: { taskId, text: largeText },
     });
     assert.equal(receipt.phase, 'completed', 'one authorized original Owner comment');
     const task = record(JSON.parse(await readFile(
-      join(root, 'hoststore/tasks', teamName, seed.taskId + '.json'), 'utf8'
+      join(root, 'hoststore/tasks', teamName, taskId + '.json'), 'utf8'
     )));
     const comments = task.comments;
     assert.ok(Array.isArray(comments));
@@ -74,9 +89,7 @@ export async function prepareDesktopOversizedCommentUiFixture(
     await writeFile(join(root, 'large-comment-seed-proof.json'), JSON.stringify(proof, null, 2), {
       mode: 0o600, flag: 'wx',
     });
-    const after = await readDesktopTaskBoardFixture(root, evidence, true);
-    assert.deepEqual(after.unopenedRuntime, unopenedRuntime, 'seeding the original comment cannot open or alter a Runtime');
-    lease.assertCurrent();
+    assertFixture();
     return proof;
   } finally {
     lease.release();

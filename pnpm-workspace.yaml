@@ -68,6 +68,8 @@ overrides:
   'brace-expansion@1': '5.0.12'
   'brace-expansion@2': '5.0.12'
   'brace-expansion@5': '5.0.12'
+  # GHSA-ghv9-86vm-4v8m: preserve the major while fixing Windows argument handling.
+  'cross-spawn@7': '7.1.0'
   'defu': '6.1.5'
   'devalue': '5.9.4'
   'dompurify': '3.4.17'
