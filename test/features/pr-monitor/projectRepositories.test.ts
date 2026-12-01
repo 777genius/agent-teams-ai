@@ -211,7 +211,8 @@ describe('repository admission scope', () => {
       localWorktrees,
       new AbortController().signal,
     );
-    expect(result.map((item) => item.worktreeId)).toEqual(['TEST-project', 'TEST-worktree-2']);
+    expect(result.sessions.map((item) => item.worktreeId)).toEqual(['TEST-project', 'TEST-worktree-2']);
+    expect(result.coverage).toBe('complete');
     expect(localSources.observeSessions).toHaveBeenCalledTimes(2);
     expect(listSessionsPaginated).toHaveBeenCalledTimes(2);
     expect(listSessionsPaginated.mock.calls.map(([projectId, , limit]) => [projectId, limit])).toEqual([
