@@ -133,6 +133,50 @@ describe('repository admission scope', () => {
     expect(localSources.observeWorktree).toHaveBeenCalledTimes(2);
   });
 
+  it('reports partial session coverage when a registered session page has a continuation', async () => {
+    const scope = {};
+    const listSessionsPaginated = vi.fn(async () => ({
+      sessions: [{
+        id: 'session-one',
+        isOngoing: true,
+        model: 'claude-sonnet',
+        firstMessage: 'Implement the project',
+        contextConsumption: 0.2,
+      }],
+      nextCursor: 'next-page',
+      hasMore: true,
+      totalCount: 9,
+    }));
+    const context: ProjectContext = {
+      id: 'local',
+      type: 'local',
+      getDetailReadSource: () => scope,
+      projectScanner: {
+        scanWithWorktreeGrouping: async () => groups,
+        resolveSessionPath: async (projectId, sessionId) => `/sessions/${projectId}/${sessionId}.jsonl`,
+        listSessionsPaginated,
+      },
+    };
+    localSources.observeSessions.mockReset().mockResolvedValue([]);
+    const repositories = projectRepositories(() => context);
+    const localWorktrees = [{
+      worktreeId: 'TEST-project',
+      label: 'TEST',
+      branch: 'feature',
+      headSha: 'a'.repeat(40),
+      upstream: { ref: 'origin/feature', sha: 'a'.repeat(40), ahead: 0 },
+      uncommitted: 0,
+      observedAt: '2026-11-30T12:00:00.000Z',
+    }] as Parameters<NonNullable<typeof repositories.observeSessions>>[1];
+    const result = await repositories.observeSessions!(
+      request,
+      localWorktrees,
+      new AbortController().signal,
+    );
+    expect(result.sessions).toEqual([]);
+    expect(result.coverage).toBe('partial');
+  });
+
   it('reads a bounded newest-first session page for every verified worktree', async () => {
     const second = {
       id: 'TEST-worktree-2',
