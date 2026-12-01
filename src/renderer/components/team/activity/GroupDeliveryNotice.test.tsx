@@ -6,6 +6,7 @@ import { hostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { expect, it, vi } from 'vitest';
 
 import { GroupDeliveryNotice } from './GroupDeliveryNotice';
+import { withHostDeliveryReadSlot } from './hostDeliveryReadSlot';
 
 import type { InboxMessage } from '@shared/types';
 
@@ -187,5 +188,55 @@ it.each(['confirmed', 'unconfirmed', 'pending', 'unavailable'] as const)(
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }
+  }
+);
+
+it.each([false, true])(
+  'reserves a released Host read slot for the oldest waiter (disposed=%s)',
+  async (disposed) => {
+    const order: number[] = [];
+    const releases = new Map<number, () => void>();
+    let activeReads = 0;
+    let peakReads = 0;
+    let observerActive = true;
+    const read = (id: number) => () =>
+      new Promise<number>((resolve) => {
+        order.push(id);
+        activeReads += 1;
+        peakReads = Math.max(peakReads, activeReads);
+        releases.set(id, () => {
+          releases.delete(id);
+          activeReads -= 1;
+          resolve(id);
+        });
+      });
+    const alwaysActive = () => true;
+    const jobs: Promise<number | string>[] = Array.from({ length: 8 }, (_, id) =>
+      withHostDeliveryReadSlot(read(id), alwaysActive)
+    );
+    jobs.push(
+      withHostDeliveryReadSlot(read(8), () => observerActive).catch((error: unknown) =>
+        error instanceof Error ? error.message : String(error)
+      )
+    );
+    jobs.push(withHostDeliveryReadSlot(read(9), alwaysActive));
+    observerActive = !disposed;
+    releases.get(0)!();
+    // The releasing read resumes before this microtask, but its waiting observer
+    // resumes after it. A newcomer must not steal that already reserved slot.
+    await Promise.resolve().then(() => {
+      jobs.push(withHostDeliveryReadSlot(read(10), alwaysActive));
+    });
+    for (let turn = 0; turn < 11; turn += 1) {
+      await Promise.resolve();
+      for (const release of [...releases.values()]) release();
+    }
+    const results = await Promise.all(jobs);
+    expect(peakReads).toBe(8);
+    expect(activeReads).toBe(0);
+    expect(order).toEqual(
+      disposed ? [0, 1, 2, 3, 4, 5, 6, 7, 9, 10] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    );
+    expect(results[8]).toBe(disposed ? 'Host delivery observer disposed' : 8);
   }
 );

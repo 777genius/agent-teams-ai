@@ -4,30 +4,9 @@ import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
 
-import type { InboxMessage } from '@shared/types';
+import { withHostDeliveryReadSlot } from './hostDeliveryReadSlot';
 
-const HOST_DELIVERY_READ_CONCURRENCY = 8;
-let activeHostDeliveryReads = 0;
-const queuedHostDeliveryReads: (() => void)[] = [];
-async function withHostDeliveryReadSlot<T>(
-  read: () => Promise<T>,
-  active: () => boolean
-): Promise<T> {
-  if (!active()) throw new Error('Host delivery observer disposed');
-  if (activeHostDeliveryReads >= HOST_DELIVERY_READ_CONCURRENCY)
-    await new Promise<void>((resolve) => queuedHostDeliveryReads.push(resolve));
-  if (!active()) {
-    queuedHostDeliveryReads.shift()?.();
-    throw new Error('Host delivery observer disposed');
-  }
-  activeHostDeliveryReads += 1;
-  try {
-    return await read();
-  } finally {
-    activeHostDeliveryReads -= 1;
-    queuedHostDeliveryReads.shift()?.();
-  }
-}
+import type { InboxMessage } from '@shared/types';
 
 export const GroupDeliveryNotice = ({
   teamName,
