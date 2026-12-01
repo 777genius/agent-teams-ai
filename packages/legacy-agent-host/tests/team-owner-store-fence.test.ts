@@ -261,6 +261,31 @@ test('a foreign symlink inserted into the lock-owned namespace is caught by its 
   assert.deepEqual(fs.readdirSync(ambient), []);
 });
 
+
+test('a valid namespace change after preflight triggers a full recheck before admission', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-valid-snapshot-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const tasks = join(root, 'tasks', 'test-fence');
+  const seam = store as unknown as { validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown };
+  const validate = seam.validateNamespace.bind(store);
+  let created = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot as never, lockHeld);
+    if (!snapshot && !created) {
+      created = true;
+      mkdirSync(tasks, { recursive: true });
+      writeFileSync(join(tasks, 'TEST-original.json'), '{}', { flag: 'wx' });
+    }
+    return result;
+  };
+  let entered = false;
+  store.fenced(() => { entered = true; });
+  assert.equal(created, true);
+  assert.equal(entered, true);
+  assert.equal(readFileSync(join(tasks, 'TEST-original.json'), 'utf8'), '{}');
+});
+
 test('a pre-existing foreign Team or tasks subtree is refused before publishing the authority lock', (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-preflight-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
