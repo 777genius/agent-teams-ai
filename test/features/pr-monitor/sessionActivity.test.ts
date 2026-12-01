@@ -280,7 +280,8 @@ describe('native session activity', () => {
         'CREATE TABLE session_v2 (' +
         'id TEXT PRIMARY KEY, title TEXT, directory TEXT, model TEXT, time_created INTEGER, ' +
         'time_updated INTEGER, time_busy INTEGER, cost REAL, tokens_input INTEGER, tokens_output INTEGER, ' +
-        'parent_id TEXT, time_archived INTEGER)',
+        'parent_id TEXT, time_archived INTEGER);' +
+        'CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER)',
       );
       const insert = database.prepare(
         'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -294,6 +295,10 @@ describe('native session activity', () => {
         JSON.stringify({ id: 'openai/gpt-4o' }), now - 5 * 60_000, now - 60_000, 0,
         0.1, 100, 100, null, null,
       );
+      const insertMessage = database.prepare('INSERT INTO message VALUES (?, ?, ?)');
+      insertMessage.run('message-one', 'ses_project_one', now - 30 * 60_000);
+      insertMessage.run('message-two', 'ses_project_one', now - 29 * 60_000);
+      insertMessage.run('message-three', 'ses_project_one', now - 5 * 60_000);
       database.close();
       database = undefined;
 
@@ -317,6 +322,8 @@ describe('native session activity', () => {
         tokens: 1_500,
         contextPct: null,
       });
+      expect(result[0]?.activity).toHaveLength(2);
+      expect(result[0]?.start).toBe(new Date(now - 30 * 60_000).toISOString());
       expect(JSON.stringify(result)).not.toContain(dataHome);
       expect(JSON.stringify(result)).not.toContain(worktree);
     } finally {
