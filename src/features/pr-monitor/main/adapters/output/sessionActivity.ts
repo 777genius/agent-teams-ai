@@ -347,7 +347,7 @@ function localCommandEvidence(
   return {
     events: events.sort((a, b) => a.at.localeCompare(b.at)).slice(-MAX_LOCAL_EVENTS),
     commands,
-    branchEvents,
+    branchEvents: branchEvents.sort((a, b) => a.at - b.at).slice(-MAX_LOCAL_EVENTS),
   };
 }
 
