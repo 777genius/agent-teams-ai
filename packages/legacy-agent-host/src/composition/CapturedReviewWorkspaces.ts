@@ -210,7 +210,8 @@ export function resolveCapturedReviewWorkspaces(options: {
       if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== command.fingerprint ||
         obligations.deliveries.filter(value => digest(deliveryIdentity(value as DeliveryIntent)) === digest(deliveryIdentity(outbox))).length !== 1)
         throw new Error('Captured Task notification mismatch');
-    } else if (cause.goalTaskId !== undefined) {
+    } else if (goalTaskId !== undefined) {
+      const goalTaskId = text(cause.goalTaskId);
       if (!command.goal || cause.goalTaskCommandId !== command.commandId)
         throw new Error('Captured goal Task cause mismatch');
       if (command.command.operation.startsWith('task.')) {
@@ -220,7 +221,7 @@ export function resolveCapturedReviewWorkspaces(options: {
           throw new Error('Captured goal Task plan mismatch');
         const notifications = plan.notifications.map(row).filter(notification => notification.member === label &&
           notification.messageId === outbox.messageId && notification.content === outbox.content &&
-          notification.taskId === cause.goalTaskId);
+          notification.taskId === goalTaskId);
         if (notifications.length !== 1) throw new Error('Captured goal Task notification mismatch');
         const obligations = read(join(ownerRoot, commandPath.replace('commands/', 'task-obligations/')));
         if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== command.fingerprint ||
@@ -235,7 +236,7 @@ export function resolveCapturedReviewWorkspaces(options: {
         const source = row(goal.source);
         const obligationKey = text(continuation.obligationKey);
         if (goal.kind !== 'continuation' || !obligationKey.startsWith('task:') ||
-            obligationKey.split(':')[1] !== cause.goalTaskId ||
+            obligationKey.split(':')[1] !== goalTaskId ||
             digest(memberBinding(row(continuation.target) as unknown as RuntimeMemberBinding)) !==
               digest(memberBinding(binding as unknown as RuntimeMemberBinding)) ||
             digest(continuation.source) !== digest(source) ||
@@ -243,7 +244,7 @@ export function resolveCapturedReviewWorkspaces(options: {
             command.effects.messageId !== outbox.messageId || command.effects.deliveryId !== outbox.deliveryId ||
             command.principalId !== outbox.principalId)
           throw new Error('Captured goal continuation mismatch');
-        safeSegment(cause.goalTaskId);
+        safeSegment(goalTaskId);
         const sourceInputId = text(source.inputId);
         if (sourceInputId === outbox.inputId) throw new Error('Captured goal continuation source cycle');
         const sourceIntent = read(join(ownerRoot, 'outbox', `${safeSegment(sourceInputId)}.json`)) as unknown as DeliveryIntent;
