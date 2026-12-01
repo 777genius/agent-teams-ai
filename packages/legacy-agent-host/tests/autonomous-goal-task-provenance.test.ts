@@ -83,6 +83,7 @@ test('automatic task continuation keeps later file effects in task review eviden
     f.teamStore.read<CommandReceipt>(`commands/${digest(continuationIntent.commandId)}.json`)!);
   const origin = continuationReceipt.goal;
   assert.ok(origin?.kind === 'continuation' && origin.continuation);
+  assert.ok(origin.source, 'the authenticated continuation retains its original input source');
   assert.equal(continuationReceipt.command.operation, 'message.send');
   assert.ok(origin.continuation.obligationKey.startsWith(`task:${taskId}:`),
     'the canonical continuation key also retains work/review-cycle/member identity');
