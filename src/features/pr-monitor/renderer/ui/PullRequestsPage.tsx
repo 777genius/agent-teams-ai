@@ -186,7 +186,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
           <p role="status" className="px-1 text-xs text-text-secondary">
             The original Inflight board is active. Repository PR, merge-queue and review evidence is connected;
             CI and local worktree evidence are included when available. Deployment reports do not establish current production health.
-            {Object.values(props.board?.coverage ?? {}).some((coverage) => coverage !== 'complete')
+            {Object.values(props.board?.coverage ?? {}).some((coverage) => coverage === 'partial')
               ? ' Some repository evidence is partial.'
               : ''}
           </p>
