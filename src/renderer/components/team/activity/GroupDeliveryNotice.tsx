@@ -78,14 +78,10 @@ export const GroupDeliveryNotice = ({
             unconfirmedByMessage.set(recipient.physicalMessageId, recipient.memberName);
           return;
         }
-        if (
-          result.value.unconfirmed ||
-          (host && expired && result.value.responsePending !== false)
-        )
+        if (result.value.unconfirmed || (host && expired && result.value.responsePending !== false))
           unconfirmedByMessage.set(recipient.physicalMessageId, recipient.memberName);
         else unconfirmedByMessage.delete(recipient.physicalMessageId);
-        if (result.value.responsePending === false)
-          remaining.delete(recipient.physicalMessageId);
+        if (result.value.responsePending === false) remaining.delete(recipient.physicalMessageId);
       });
       setUnconfirmed([...unconfirmedByMessage.values()]);
       if (Date.now() < deadline && remaining.size > 0)

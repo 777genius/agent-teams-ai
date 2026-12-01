@@ -275,7 +275,7 @@ test('a valid namespace change after preflight triggers a full recheck before ad
     if (!snapshot && !created) {
       created = true;
       mkdirSync(tasks, { recursive: true });
-      writeFileSync(join(tasks, 'TEST-original.json'), '{}', { flag: 'wx' });
+      fs.writeFileSync(join(tasks, 'TEST-original.json'), '{}', { flag: 'wx' });
     }
     return result;
   };
@@ -283,7 +283,7 @@ test('a valid namespace change after preflight triggers a full recheck before ad
   store.fenced(() => { entered = true; });
   assert.equal(created, true);
   assert.equal(entered, true);
-  assert.equal(readFileSync(join(tasks, 'TEST-original.json'), 'utf8'), '{}');
+  assert.equal(fs.readFileSync(join(tasks, 'TEST-original.json'), 'utf8'), '{}');
 });
 
 
