@@ -39,7 +39,8 @@ export function useCapturedTeamLaunchReadiness(input: {
     ])
   );
   const sourceRevision = input.sourceRevision;
-  const [observedAt, setObservedAt] = useState(Date.now);
+  // The render snapshot only schedules refreshes; submission still reads the actual clock.
+  const [observedAt, setObservedAt] = useState(() => Date.now());
   const selectionSignature = capturedTeamSelectionSignature(input);
   const capturedTeam = isHostTeamSelectionKey(input.teamName);
   const draftScope = capturedTeam
