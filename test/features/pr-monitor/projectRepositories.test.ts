@@ -177,6 +177,85 @@ describe('repository admission scope', () => {
     expect(result.coverage).toBe('partial');
   });
 
+  it('marks repository session coverage partial when the global twelve-session cap truncates a worktree', async () => {
+    const second = {
+      id: 'TEST-worktree-2',
+      path: '/TEST/second',
+      name: 'second',
+      isMainWorktree: false,
+      source: 'git' as const,
+      sessions: [],
+      createdAt: 0,
+    };
+    const selectedGroups: RepositoryGroup[] = [{ ...groups[0]!, worktrees: [...groups[0]!.worktrees, second] }];
+    const scope = {};
+    const listSessionsPaginated = vi.fn(async (projectId: string) => ({
+      sessions: Array.from({ length: 4 }, (_, index) => ({
+        id: `session-${projectId}-${index}`,
+        isOngoing: true,
+        model: 'claude-sonnet',
+        firstMessage: 'Implement the project',
+        contextConsumption: 0.2,
+      })),
+      nextCursor: null,
+      hasMore: false,
+      totalCount: 4,
+    }));
+    const context: ProjectContext = {
+      id: 'local',
+      type: 'local',
+      getDetailReadSource: () => scope,
+      projectScanner: {
+        scanWithWorktreeGrouping: async () => selectedGroups,
+        resolveSessionPath: async (projectId, sessionId) => `/sessions/${projectId}/${sessionId}.jsonl`,
+        listSessionsPaginated,
+      },
+    };
+    localSources.observeSessions.mockReset().mockImplementation(async ({ worktree, branch }) =>
+      Array.from({ length: 7 }, (_, index) => ({
+        id: `session-summary-${worktree.id}-${index}`,
+        worktreeId: worktree.id,
+        tool: index < 4 ? 'claude-code' : 'opencode',
+        title: 'Local session',
+        folder: worktree.name,
+        branch,
+        state: 'unknown',
+        model: null,
+        start: '2026-11-30T10:00:00.000Z',
+        end: '2026-11-30T11:00:00.000Z',
+        activity: [['2026-11-30T10:00:00.000Z', '2026-11-30T11:00:00.000Z']],
+        branchActivity: { [branch]: [['2026-11-30T10:00:00.000Z', '2026-11-30T11:00:00.000Z']] },
+        lastWords: null,
+        recent: [],
+        activityState: null,
+        costUsd: null,
+        tokens: null,
+        contextPct: null,
+        observedAt: '2026-11-30T12:00:00.000Z',
+      })),
+    );
+    const repositories = projectRepositories(() => context);
+    const localWorktrees = [
+      {
+        worktreeId: 'TEST-project', label: 'TEST', branch: 'feature', headSha: 'a'.repeat(40),
+        upstream: { ref: 'origin/feature', sha: 'a'.repeat(40), ahead: 0 },
+        uncommitted: 0, observedAt: '2026-11-30T12:00:00.000Z',
+      },
+      {
+        worktreeId: 'TEST-worktree-2', label: 'second', branch: 'second', headSha: 'b'.repeat(40),
+        upstream: { ref: 'origin/second', sha: 'b'.repeat(40), ahead: 0 },
+        uncommitted: 0, observedAt: '2026-11-30T12:00:00.000Z',
+      },
+    ] as Parameters<NonNullable<typeof repositories.observeSessions>>[1];
+    const result = await repositories.observeSessions!(
+      request,
+      localWorktrees,
+      new AbortController().signal,
+    );
+    expect(result.sessions).toHaveLength(12);
+    expect(result.coverage).toBe('partial');
+  });
+
   it('marks local session coverage partial when a registered transcript cannot be read', async () => {
     const scope = {};
     const listSessionsPaginated = vi.fn(async () => ({
