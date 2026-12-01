@@ -453,8 +453,8 @@ export async function readConductorSessionMetadata(
       's.context_used_percent AS context_pct, w.id AS workspace_id, ' +
       'w.directory_name AS directory_name, w.branch AS branch ' +
       'FROM sessions s JOIN workspaces w ON w.id = s.workspace_id ' +
-      'WHERE s.claude_session_id IN (' + placeholders + ')',
-    ).all(...ids) as Array<Record<string, unknown>>;
+      'WHERE s.claude_session_id IN (' + placeholders + ') LIMIT ?',
+    ).all(...ids, MAX_SESSIONS * 20) as Array<Record<string, unknown>>;
     const linksByWorkspace = new Map<string, number[]>();
     const linkColumns = tableColumns(database, 'workspace_pull_requests');
     const workspaceIds = [...new Set(rows.flatMap((row) =>
@@ -477,7 +477,10 @@ export async function readConductorSessionMetadata(
     const grouped = new Map<string, Array<Record<string, unknown>>>();
     for (const row of rows) {
       const id = typeof row.claude_session_id === 'string' ? row.claude_session_id : '';
-      if (!ids.includes(id) || row.branch !== branch) continue;
+      const directoryName = typeof row.directory_name === 'string'
+        ? path.basename(row.directory_name.replaceAll('\\', '/'))
+        : '';
+      if (!ids.includes(id) || row.branch !== branch || directoryName !== path.basename(worktreeRoot)) continue;
       const values = grouped.get(id) ?? [];
       values.push(row);
       grouped.set(id, values);
