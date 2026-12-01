@@ -351,7 +351,7 @@ const SQLITE_MAX_BYTES = 64 * 1024 * 1024;
 const OPEN_CODE_LOOKBACK_MS = 30.5 * 60 * 60 * 1_000;
 const OPEN_CODE_RUNNING_MS = 2 * 60 * 1_000;
 
-function tableColumns(database: DatabaseSync, table: 'sessions' | 'workspaces' | 'session_v2'): Set<string> {
+function tableColumns(database: DatabaseSync, table: 'sessions' | 'workspaces' | 'session_v2' | 'message'): Set<string> {
   return new Set(
     (database.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name?: unknown }>)
       .map((row) => typeof row.name === 'string' ? row.name : ''),
@@ -496,19 +496,52 @@ export async function observeOpenCodeSessions(input: {
       'FROM session_v2 WHERE directory = ? AND time_updated >= ? AND parent_id IS NULL ' +
       'AND time_archived IS NULL ORDER BY time_updated DESC LIMIT ?',
     ).all(root, now - OPEN_CODE_LOOKBACK_MS, MAX_SESSIONS) as Array<Record<string, unknown>>;
+    const branch = safeBranch(input.branch);
+    const messageEvents = new Map<string, BranchActivityEvent[]>();
+    const messageColumns = tableColumns(database, 'message');
+    if (hasColumns(messageColumns, ['id', 'session_id', 'time_created'])) {
+      const readMessages = database.prepare(
+        'SELECT id, time_created FROM message WHERE session_id = ? AND time_created >= ? ' +
+        'ORDER BY time_created DESC LIMIT ?',
+      );
+      for (const row of rows) {
+        const sessionId = typeof row.id === 'string' ? row.id : '';
+        if (!sessionId) continue;
+        const messages = readMessages.all(sessionId, now - OPEN_CODE_LOOKBACK_MS, 3_000) as Array<Record<string, unknown>>;
+        const events = messages.flatMap((message): BranchActivityEvent[] => {
+          const at = typeof message.time_created === 'number' ? message.time_created : NaN;
+          if (!Number.isFinite(at) || at > now || at < now - OPEN_CODE_LOOKBACK_MS) return [];
+          return [{
+            id: typeof message.id === 'string' ? message.id : String(at),
+            at,
+            cwd: root,
+            ...(branch ? { branch } : {}),
+          }];
+        }).reverse();
+        messageEvents.set(sessionId, events);
+      }
+    }
     database.close();
     database = undefined;
     if (input.signal.aborted) return [];
-    const branch = safeBranch(input.branch);
     return rows.flatMap((row) => {
       const sessionId = typeof row.id === 'string' ? row.id : '';
       if (!/^ses_[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return [];
       const created = typeof row.time_created === 'number' ? row.time_created : NaN;
       const updated = typeof row.time_updated === 'number' ? row.time_updated : NaN;
       if (!Number.isFinite(created) || !Number.isFinite(updated) || updated < created || updated > now) return [];
-      const start = new Date(created).toISOString();
-      const end = new Date(updated).toISOString();
-      const activity: Array<[string, string]> = [[start, end]];
+      const fallbackStart = new Date(created).toISOString();
+      const fallbackEnd = new Date(updated).toISOString();
+      const events = messageEvents.get(sessionId) ?? [];
+      const observedActivity = collectWorktreeActivity(events, root, now);
+      const activity: Array<[string, string]> = observedActivity.length
+        ? observedActivity
+        : [[fallbackStart, fallbackEnd]];
+      const branchActivity = branch
+        ? collectBranchActivity(events, root, branch, now)
+        : [];
+      const start = activity[0]![0];
+      const end = activity[activity.length - 1]![1];
       const busy = Boolean(row.time_busy);
       const state: RepositoryBoardSessionActivity['state'] = busy
         ? now - updated <= OPEN_CODE_RUNNING_MS ? 'running' : 'unknown'
@@ -530,7 +563,7 @@ export async function observeOpenCodeSessions(input: {
         start,
         end,
         activity,
-        branchActivity: branch ? { [branch]: activity } : {},
+        branchActivity: branch ? { [branch]: branchActivity.length ? branchActivity : activity } : {},
         events: [],
         commands: [],
         lastWords: null,
