@@ -74,7 +74,8 @@ export async function githubFixtureFetch(
       files.auditPath,
       JSON.stringify({ provider: 'oauth', path: target.pathname, method, operation }) + '\n'
     );
-    const headSha = state.phase === 'pushed' ? 'c'.repeat(40) : 'a'.repeat(40);
+    const headSha = state.phase === 'pushed' ? 'c'.repeat(40) : state.headSha ?? 'a'.repeat(40);
+    const baseSha = state.baseSha ?? 'b'.repeat(40);
     const pull = {
       id: 'PR_node_3',
       number: 3,
@@ -89,7 +90,7 @@ export async function githubFixtureFetch(
       headRefName: 'TEST-topic',
       baseRefName: 'main',
       headRefOid: headSha,
-      baseRefOid: 'b'.repeat(40),
+      baseRefOid: baseSha,
       headRepository: { id: 'TEST-repository-node', nameWithOwner: 'TEST/fixture' },
       author: { login: 'TEST-contributor' },
       additions: 5,
