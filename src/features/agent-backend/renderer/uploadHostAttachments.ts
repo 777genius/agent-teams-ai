@@ -4,6 +4,7 @@ import {
 } from '@agent-teams/legacy-agent-host/attachments/portable';
 
 import { BACKEND_ATTACHMENT_CHUNK_BYTES } from '../contracts/attachments';
+import { HostTaskSubmissionRefusal } from '../contracts/taskSubmission';
 
 import type { BackendHandle } from '../contracts';
 import type { AgentBackendApi } from '../contracts/operations';
@@ -50,6 +51,7 @@ export async function uploadHostAttachments(options: {
   source: readonly NormalizedAttachmentPayload[];
 }): Promise<AttachmentReference[]> {
   const refs: AttachmentReference[] = [];
+  let admitted = false;
   for (const item of options.source) {
     const bytes = Uint8Array.from(atob(item.data), (char) => char.charCodeAt(0));
     const hash = await crypto.subtle.digest('SHA-256', bytes);
@@ -62,27 +64,36 @@ export async function uploadHostAttachments(options: {
       const segments: string[] = [];
       for (let position = 0; position < chunk.length; position += 8192)
         segments.push(String.fromCharCode(...chunk.subarray(position, position + 8192)));
-      const result = await options.backend.invoke({
-        handle: options.handle,
-        commandId: options.commandId,
-        operation: 'attachment.upload',
-        payload: {
-          uploadId: options.commandId,
-          purpose: options.purpose,
-          attachment: {
-            id: item.id,
-            filename: item.filename,
-            mimeType: item.mimeType,
-            size: bytes.length,
+      let result;
+      try {
+        result = await options.backend.invoke({
+          handle: options.handle,
+          commandId: options.commandId,
+          operation: 'attachment.upload',
+          payload: {
+            uploadId: options.commandId,
+            purpose: options.purpose,
+            attachment: {
+              id: item.id,
+              filename: item.filename,
+              mimeType: item.mimeType,
+              size: bytes.length,
+            },
+            digest,
+            offset,
+            base64: btoa(segments.join('')),
           },
-          digest,
-          offset,
-          base64: btoa(segments.join('')),
-        },
-      });
+        });
+      } catch {
+        // Transport failure is never evidence of non-admission.
+        throw new Error('Attachment upload failed');
+      }
       if (!options.current()) throw new Error('Team context changed');
+      if (!admitted && result.ok === false && result.outcome === 'not-dispatched')
+        throw new HostTaskSubmissionRefusal(result.code, result.outcome, options.commandId);
       if (!result.ok || !result.value || !('nextOffset' in result.value))
         throw new Error('Attachment upload failed');
+      admitted = true;
       const end = offset + chunk.length;
       if (end < bytes.length) {
         if (result.value.nextOffset !== end) throw new Error('Invalid upload offset');
