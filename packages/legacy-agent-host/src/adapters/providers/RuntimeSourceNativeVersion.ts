@@ -2,6 +2,9 @@ import { performance } from 'node:perf_hooks';
 import { CapturedProcess } from './CapturedProcess.js';
 import { runtimeSourceVersionProfile } from './runtimeSourceVersionProfile.js';
 import { RuntimeSourceAdmissionError } from '../../composition/runtimeSourceQualification.js';
+import { ManagementCommandError } from '../../management/commandRecords.js';
+import { managementValuesEqual } from '../../management/identity.js';
+import { runtimeSourceNativeIdentityMatches } from '../../composition/runtimeSourceGrantAuthority.js';
 import type { CapturedProcessPort, CapturedProcessProfile } from './CapturedProcess.js';
 import type { RuntimeSourceCandidate } from '../../composition/runtimeSourceContracts.js';
 import type { ProviderManagementProfile } from '../../management/profile.js';
@@ -10,6 +13,123 @@ import type {
   RuntimeSourceNativeIdentity,
 } from '../../management/runtimeSourceVerification.js';
 import type { RegisteredProcessRootSource } from '../../process/registeredProcessContracts.js';
+import type { RuntimeSourceGrant } from '../../composition/runtimeSourceContracts.js';
+import type { RuntimeSourceRecord } from '../profile/FileRuntimeSourceIndex.js';
+import type { StoredManagementCommand, StoredRuntimeSourceCommand } from '../../management/commandRecords.js';
+
+/** State belongs to RuntimeSourceIndex's existing checks map, never to this stateless helper. */
+export interface RuntimeSourceCustody {
+  commandId: string;
+  grant: RuntimeSourceGrant;
+  receipt: StoredRuntimeSourceCommand | undefined;
+  record: RuntimeSourceRecord | undefined;
+  family: RuntimeSourceRecord[];
+  originalLost: boolean;
+  operations: Set<Promise<void>>;
+  check?: RuntimeSourceNativeCheck;
+  clean?: boolean;
+  closing?: Promise<boolean>;
+}
+
+/** Validate the owning Index's originals without adopting any newly observed state. */
+export function assertRuntimeSourceOriginal(
+  entry: RuntimeSourceCustody,
+  ports: {
+    assertLease(): void;
+    owns(): boolean;
+    records(): RuntimeSourceRecord[];
+    receipt(): StoredManagementCommand | undefined;
+  }
+): void {
+  if (entry.originalLost) throw new ManagementCommandError('held');
+  try {
+    ports.assertLease();
+    if (!ports.owns()) throw new ManagementCommandError('held');
+    const records = ports.records();
+    const family = records.filter((row) => row.grant.targetId === entry.grant.targetId);
+    if (
+      !managementValuesEqual(ports.receipt() ?? null, entry.receipt ?? null) ||
+      !managementValuesEqual(
+        records.find((row) => row.commandId === entry.commandId) ?? null,
+        entry.record ?? null
+      ) ||
+      !managementValuesEqual(
+        entry.record ? family.slice(0, entry.family.length) : family,
+        entry.family
+      )
+    )
+      throw new ManagementCommandError('held');
+  } catch (error) {
+    entry.originalLost = true;
+    throw error;
+  }
+}
+
+/** A clean physical observation is final; an explicit later attempt may retry only this check. */
+export function closeRuntimeSourceCheck(entry: RuntimeSourceCustody): Promise<boolean> {
+  if (!entry.check || entry.clean === true) return Promise.resolve(true);
+  if (entry.closing) return entry.closing;
+  const done = Promise.withResolvers<boolean>();
+  entry.closing = done.promise;
+  let result: Promise<boolean>;
+  try { result = entry.check.close(); } catch { result = Promise.resolve(false); }
+  void result.catch(() => false).then(clean => {
+    entry.clean = clean;
+    if (!clean && entry.closing === done.promise) delete entry.closing;
+    done.resolve(clean);
+  });
+  return done.promise;
+}
+
+type SourceTransitions = {
+  assertCurrent(cleanup?: boolean): void;
+  write(next: StoredRuntimeSourceCommand, cleanup?: boolean): void;
+  create(isCurrent: () => boolean): RuntimeSourceNativeCheck;
+};
+
+export async function verifyRuntimeSourceNative(
+  entry: RuntimeSourceCustody, seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate, ports: SourceTransitions
+): Promise<StoredRuntimeSourceCommand> {
+  ports.assertCurrent();
+  if (!entry.receipt) throw new ManagementCommandError('held');
+  ports.write({ ...entry.receipt, phase: 'verifying', resourceHeld: true });
+  let identity: RuntimeSourceNativeIdentity | undefined, failure: unknown;
+  const current = () => { try { ports.assertCurrent(); return true; } catch { return false; } };
+  try {
+    if (entry.check) throw new ManagementCommandError('held');
+    entry.check = ports.create(current);
+    entry.clean = false;
+    ports.assertCurrent();
+    identity = await entry.check.run();
+    ports.assertCurrent();
+  } catch (error) { failure = error; }
+  const clean = await closeRuntimeSourceCheck(entry);
+  ports.assertCurrent(true);
+  const accepted = current() && clean && runtimeSourceNativeIdentityMatches(seed, candidate, identity);
+  ports.assertCurrent(true);
+  const receipt = entry.receipt;
+  const next: StoredRuntimeSourceCommand = accepted
+    ? { ...receipt, ...identity, phase: 'verified', resourceHeld: false }
+    : { ...receipt, ...identity, phase: 'held', resourceHeld: !clean,
+      reason: !clean ? 'cleanup-unconfirmed' : failure instanceof RuntimeSourceAdmissionError
+        ? failure.reason : 'native-outcome-unknown' };
+  ports.write(next, true);
+  return next;
+}
+
+export async function settleRuntimeSourceCleanup(
+  entry: RuntimeSourceCustody, seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate, ports: Pick<SourceTransitions, 'assertCurrent' | 'write'>
+): Promise<void> {
+  if (!entry.check || !(await closeRuntimeSourceCheck(entry))) return;
+  ports.assertCurrent();
+  if (!entry.receipt) throw new ManagementCommandError('held');
+  const { reason: _reason, ...released } = entry.receipt;
+  ports.write(runtimeSourceNativeIdentityMatches(seed, candidate, entry.receipt)
+    ? { ...released, phase: 'verified', resourceHeld: false }
+    : { ...released, phase: 'held', resourceHeld: false, reason: 'native-outcome-unknown' });
+}
 
 export function parseRuntimeSourceNativeVersion(
   provider: ProviderManagementProfile['provider'],

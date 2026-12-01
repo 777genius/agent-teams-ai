@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { AgentChangeLedgerReader, TaskChangeLedgerReader } from '@agent-teams/task-change-ledger';
 import { evidenceProjectDir } from '../dist/evidence/evidenceProjectDir.js';
+import { validateCommandEntry } from '../dist/team/commandEntries.js';
 import { digest } from '../dist/team/identity.js';
+import { teamCommandFingerprint } from '../dist/team/teamCommandFingerprint.js';
 import { TeamGoals } from '../dist/team/TeamGoals.js';
 import type { CommandReceipt, DeliveryIntent } from '../dist/team/contracts.js';
 import type { GoalContinuation, GoalStatus } from '../dist/team/goalContracts.js';
@@ -173,6 +175,35 @@ test('automatic task continuation keeps later file effects in task review eviden
   }
   assert.deepEqual(tamperedReview, { ok: false, code: 'hold', outcome: 'unknown' },
     'a changed original source binding cannot be reused to attribute continuation evidence');
+
+  const sourceCommandPath = `commands/${digest(sourceIntent.commandId)}.json`;
+  const sourceCommand = f.teamStore.fenced(() => f.teamStore.read<CommandReceipt>(sourceCommandPath)!);
+  assert.equal(sourceCommand.goal?.goalId, origin.goalId);
+  assert.equal(sourceCommand.goal?.revision, origin.revision);
+  const differentGoalSource: CommandReceipt = { ...sourceCommand,
+    goal: { ...sourceCommand.goal!, goalId: 'TEST-unrelated-goal' } };
+  differentGoalSource.fingerprint = teamCommandFingerprint(differentGoalSource);
+  assert.doesNotThrow(() => validateCommandEntry(differentGoalSource),
+    'the cross-goal source has a valid receipt fingerprint, so checksum refusal cannot satisfy this case');
+  const mutations: { name: string; path: string;
+    original: DeliveryIntent | CommandReceipt; changed: DeliveryIntent | CommandReceipt }[] = [
+    { name: 'content', path: sourcePath, original: sourceIntent,
+      changed: { ...sourceIntent, content: sourceIntent.content + '\nTEST changed original content' } },
+    { name: 'goal', path: sourceCommandPath, original: sourceCommand,
+      changed: differentGoalSource },
+  ];
+  for (const mutation of mutations) {
+    f.teamStore.fenced(() => f.teamStore.write(mutation.path, mutation.changed));
+    let refusedReview: unknown;
+    try {
+      refusedReview = await f.rpc('team.review.getTaskChanges', { taskId, options: { summaryOnly: false } },
+        `TEST-continuation-host-review-changed-source-${mutation.name}`);
+    } finally {
+      f.teamStore.fenced(() => f.teamStore.write(mutation.path, mutation.original));
+    }
+    assert.deepEqual(refusedReview, { ok: false, code: 'hold', outcome: 'unknown' },
+      `a changed original source ${mutation.name} cannot be reused to attribute continuation evidence`);
+  }
 
   const completion = await f.tool('worker', 'task_complete', {
     commandId: 'TEST-continuation-complete', taskId,

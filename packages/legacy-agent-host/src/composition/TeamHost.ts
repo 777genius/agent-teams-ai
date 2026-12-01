@@ -698,6 +698,7 @@ export function createTeamHost(
             scheduledRuns?.close(),
             management?.close(),
             sources?.close(),
+            providerManagement.settlePreparations(),
             workSync.close(),
           ]);
           const backups = await Promise.allSettled([lifecycle.shutdown()]);

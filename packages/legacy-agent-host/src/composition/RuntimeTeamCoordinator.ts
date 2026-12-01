@@ -526,6 +526,7 @@ export class RuntimeTeamCoordinator {
   /** Seal before awaiting provider/control cleanup, including factories still opening. */
   seal(): void {
     this.sealed = true;
+    this.runtime.sealPreparations();
     this.interactionControls.seal();
     this.dirty = false;
     for (const { launch } of this.retainedLaunches.values()) launch.seal();
@@ -545,7 +546,7 @@ export class RuntimeTeamCoordinator {
     if (this.sealed) return;
     if (!this.initialization.ready) {
       this.initializationWake ??= this.initialize().then(() => this.kick(), () => {});
-      return; // The original rejected initialization remains observable; cleanup never waits on its KDF.
+      return; // The original rejected initialization remains observable to its callers and cleanup.
     }
     this.dirty = true;
     if (this.pumping) return;
@@ -684,11 +685,15 @@ export class RuntimeTeamCoordinator {
   async close(): Promise<void> {
     this.seal();
     await closeRuntimeEntries({
-      runtime: this.runtime, entries: this.entries, opening: this.opening,
+      runtime: this.runtime, entries: this.entries,
+      opening: new Set([...this.opening, this.runtime.settlePreparations(), this.initialization.settlePreparations()]),
       pumping: Promise.allSettled([...(this.pumping ? [this.pumping] : []), ...this.memberPasses.values()]).then(() => undefined),
       disposeWake: () => this.workSyncWake.dispose(),
       closeEndpoint: entry => this.closeEndpoint(entry),
-      assertUnavailableReleased: () => { this.initialization.assertReady(); this.captures.assertUnavailableReleased(); },
+      assertUnavailableReleased: () => {
+        if (!this.initialization.ready) throw new RuntimeOwnerError('hold');
+        this.captures.assertUnavailableReleased();
+      },
     });
   }
 

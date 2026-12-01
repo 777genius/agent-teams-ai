@@ -310,6 +310,33 @@ test('foreign Stop cannot retire a permitted original preparation', { timeout: 1
   assert.equal(f.count().opens, 1);
 });
 
+test('Stop retains its running preparation slot until the actual callback settles', { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm();
+  const pending = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const refused = assert.rejects(pending, held);
+  await f.entered();
+  const stopped = await f.owner.stopSession(binding());
+  await refused;
+  assert.equal(stopped.custody, 'released');
+  const replacement = f.track(f.owner.openSession({ binding: binding(2), config: config(2) }));
+  const replacementOutcome = Promise.allSettled([replacement]);
+  try {
+    await tick();
+    assert.deepEqual(f.count(), { prepares: 1, opens: 0 }, 'no replacement callback before original settlement');
+    await assert.rejects(replacement, held);
+  } finally {
+    f.release();
+    await replacementOutcome;
+    await tick();
+  }
+  assert.deepEqual(f.owner.readCapturedSession(binding()).record, stopped);
+  f.arm();
+  const next = f.track(f.owner.openSession({ binding: binding(2), config: config(2) }));
+  await f.entered(); f.release();
+  assert.equal((await next).phase, 'allocated');
+  assert.deepEqual(f.count(), { prepares: 2, opens: 1 });
+});
+
 test('a failed preparation creates no durable uncertainty and releases its in-memory reservation', { timeout: 10000 }, async t => {
   const f = fixture(t); f.arm(); f.failPreparation();
   const pending = f.track(f.owner.openSession({ binding: binding(), config: config() }));

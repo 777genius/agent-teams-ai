@@ -1,6 +1,6 @@
 import { ManagementCommandError } from '../management/commandRecords.js';
 import type { LocalModelReadinessOrigin } from '../management/commandRecords.js';
-import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
+import { nativeLocalReadinessPurpose } from '../management/commandRecords.js';
 import type { ModelProbeInput, ModelProbePreparation, NativeModelProbe, NativeModelProbePurpose } from '../management/ModelProbeOwner.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
 import type { RegisteredProcessRootSource } from '../process/registeredProcessContracts.js';
@@ -19,6 +19,68 @@ import { PreparedManagementTarget } from '../management/PreparedManagementTarget
 import { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { prepareOpenCodeProbeAccount } from './openCodeProbeAccount.js';
+import { providerManagementProfileSchema } from '../management/profile.js';
+import type { ProviderManagementProfile } from '../management/profile.js';
+import { runtimeSourceProcessOriginSchema } from './runtimeSourceProcessOrigin.js';
+import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
+import { assertOpenCodeV2NativeModel } from './openCodeV2ModelSelection.js';
+
+export type ProviderProbeProcessSelection = {
+  createProcess: CapturedNativeProcessFactory | undefined; identity: string;
+};
+type PreparedProbeAdmission = Readonly<{
+  account: PreparedOpenCodeAccount | undefined; prepare: ModelProbePreparation;
+}>;
+
+/** Capture the complete operation before delegating to the coordinator's existing owners. */
+export async function prepareTeamModelProbeAdmission(
+  raw: ProviderManagementProfile, input: ModelProbeInput, assertOperation: () => void,
+  ports: {
+    selectProcess(profile: ProviderManagementProfile, source?: RuntimeSourceProcessOrigin): ProviderProbeProcessSelection;
+    prepareTarget(profile: ProviderManagementProfile, current: () => void): Promise<PreparedManagementTarget>;
+    prepareAdmission(input: ModelProbeInput, current: () => void, purpose?: NativeModelProbePurpose,
+      origin?: LocalModelReadinessOrigin, selection?: ProviderProbeProcessSelection): Promise<PreparedProbeAdmission>;
+  }, source?: RuntimeSourceProcessOrigin, purpose?: NativeModelProbePurpose, origin?: LocalModelReadinessOrigin
+): Promise<PreparedProbeAdmission> {
+  const profile = providerManagementProfileSchema.parse(structuredClone(raw));
+  const capturedSource = source === undefined ? undefined : runtimeSourceProcessOriginSchema.parse(structuredClone(source));
+  const original = structuredClone({ input, purpose, origin });
+  if (original.input.profileId !== profile.profileId || original.input.configRevision !== profile.configRevision)
+    throw new ManagementCommandError('conflict');
+  if (profile.provider === 'opencode' && profile.nativeGeneration === 'v2') assertOpenCodeV2NativeModel(profile, original.input);
+  const process = ports.selectProcess(profile, capturedSource);
+  await ports.prepareTarget(profile, assertOperation);
+  const selected = profile.provider === 'opencode' ? { ...original.input, modelId: `${original.input.providerId}/${original.input.modelId}` } : original.input;
+  const admitted = await ports.prepareAdmission(selected, assertOperation, original.purpose, original.origin, process);
+  assertOperation();
+  const prepare: ModelProbePreparation = (next, current, nextPurpose, nextOrigin) => {
+    if (!managementValuesEqual({ input: next, purpose: nextPurpose, origin: nextOrigin }, original))
+      throw new ManagementCommandError('conflict');
+    return admitted.prepare(selected, current, nextPurpose, nextOrigin);
+  };
+  return { ...admitted, prepare };
+}
+
+export function createProviderModelProbePorts(profile: OpenCodeManagementProfile, input: ModelProbeInput,
+  captureTarget: () => PreparedManagementTarget,
+  ports: Omit<ProviderModelProbePreparationPorts, 'assertCurrent' | 'captureTargetCurrent'>
+): ProviderModelProbePreparationPorts {
+  if (input.modelContext !== undefined ||
+      (profile.nativeGeneration !== 'v2' && input.effort !== undefined && input.effort !== profile.variant))
+    throw new ManagementCommandError('invalid');
+  const target = captureTarget();
+  return {
+    ...ports,
+    assertCurrent: () => target.assertMatches(profile),
+    captureTargetCurrent: current => () => {
+      try {
+        if (input.profileId !== target.target.profileId || input.configRevision !== target.target.configRevision) return false;
+        return target.observeCurrent(profile, current);
+      } catch { return false; }
+    },
+  };
+}
 
 export interface ProviderModelProbePreparationPorts {
   processCustody: RegisteredProcessRootSource | undefined;

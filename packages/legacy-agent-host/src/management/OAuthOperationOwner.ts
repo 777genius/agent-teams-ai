@@ -51,6 +51,7 @@ export interface OAuthNativeConversation {
 interface PendingOAuthStart {
   input: OAuthStart;
   result: Promise<ProviderOAuthSnapshot>;
+  settled: Promise<void>;
   abort: AbortController;
   target?: ManagementTarget;
   native?: OAuthNativeConversation;
@@ -111,12 +112,14 @@ export class OAuthOperationOwner {
         return original.result;
       }
       const result = Promise.withResolvers<ProviderOAuthSnapshot>();
-      const pending: PendingOAuthStart = { input, result: result.promise, abort: new AbortController(),
+      const settlement = Promise.withResolvers<void>();
+      const pending: PendingOAuthStart = { input, result: result.promise, settled: settlement.promise, abort: new AbortController(),
         expiresAt: Date.now(), retired: false, transferred: false,
         claimWriteAttempted: false, resourceHeld: false };
       this.pendingStarts.set(input.operationId, pending);
       const clear = () => {
         if (this.pendingStarts.get(input.operationId) === pending) this.pendingStarts.delete(input.operationId);
+        settlement.resolve();
       };
       void this.prepareStart(pending).then(
         snapshot => { clear(); result.resolve(snapshot); },
@@ -495,10 +498,19 @@ export class OAuthOperationOwner {
     return this.snapshot(entry.saved);
   }
 
-  seal(): void {
+  sealPreparations(): void {
     this.sealed = true;
     for (const pending of this.pendingStarts.values())
       if (!pending.transferred) void this.stopPendingStart(pending, 'owner-changed');
+  }
+
+  async settlePreparations(): Promise<void> {
+    while (this.pendingStarts.size)
+      await Promise.allSettled([...this.pendingStarts.values()].map(pending => pending.settled));
+  }
+
+  seal(): void {
+    this.sealPreparations();
     for (const entry of this.active.values()) {
       entry.retired = true;
       entry.abort.abort();
@@ -511,9 +523,11 @@ export class OAuthOperationOwner {
     const entries = [...this.active.values()];
     const pending = [...this.pendingStarts.values()].filter(entry => !entry.transferred);
     await Promise.allSettled([...entries.map(entry => this.stop(entry, 'cancelled')),
-      ...pending.map(entry => this.stopPendingStart(entry, 'cancelled'))]);
+      ...pending.map(entry => this.stopPendingStart(entry, 'cancelled')), this.settlePreparations()]);
+    const remaining = [...this.active.values()];
+    await Promise.allSettled(remaining.map(entry => this.stop(entry, 'cancelled')));
     if (this.cleanupDebt.size || entries.some(entry => entry.saved.resourceHeld) ||
-        pending.some(entry => entry.resourceHeld))
+        remaining.some(entry => entry.saved.resourceHeld) || pending.some(entry => entry.resourceHeld))
       throw new ManagementCommandError('held');
   }
 

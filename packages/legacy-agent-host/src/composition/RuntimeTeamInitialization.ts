@@ -28,6 +28,10 @@ export class RuntimeTeamInitialization {
 
   get ready(): boolean { return this.complete; }
 
+  async settlePreparations(): Promise<void> {
+    if (this.pending) await Promise.allSettled([this.pending]);
+  }
+
   assertReady(): void {
     if (!this.complete) {
       void this.initialize().catch(() => {});

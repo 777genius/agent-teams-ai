@@ -1,21 +1,27 @@
 import { channel } from 'node:diagnostics_channel';
 import { z } from 'zod';
-import { modelSelectionSchema } from '../modelSelection.js';
 
 import {
   assertManagementTarget,
   createProbeReader,
   ManagementCommandError,
   ModelReadinessPreparationRequired,
+  modelProbeIdentitySchema as identity,
+  modelProbeCoordinationIdentitySchema as coordinationIdentity,
+  modelProbeInputSchema as startSchema,
+  projectModelProbeSnapshot,
+  nativeCoordinationPurpose,
+  nativeLocalReadinessPurpose,
   nativeLocalReadinessEvidenceSchema,
   modelReadinessProbeScopeSchema,
   modelReadinessReferenceSchema,
   selectTeamProbeCleanup,
   validateOriginalModelProbe,
 } from './commandRecords.js';
-export { ModelReadinessPreparationRequired } from './commandRecords.js';
+export { ModelReadinessPreparationRequired, modelProbeInputSchema,
+  nativeCoordinationPurpose, nativeLocalReadinessPurpose } from './commandRecords.js';
+export type { ModelProbeInput, NativeModelProbePurpose } from './commandRecords.js';
 import { managementDigest, managementValuesEqual } from './identity.js';
-import { modelProbeLimitsSchema } from './modelLimits.js';
 import { AcceptedOpenCodeV2FileKey, openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 
 import type {
@@ -28,35 +34,13 @@ import type {
   StoredManagementCommand,
   ModelReadinessProbeScope,
   ModelReadinessReference,
+  ModelProbeInput,
+  NativeModelProbePurpose,
 } from './commandRecords.js';
 import type { ProviderModelProbeSnapshot } from './contracts.js';
 import type { ManagementResourceFence } from './ManagementResourceFence.js';
 const refusalChannel = channel('agent-teams.legacy-host.first-refusal');
-const id = z.string().min(1).max(256);
-const identity = z.object({ commandId: id, profileId: id, configRevision: id }).strict();
-const startSchema = identity
-  .extend({
-    providerId: id,
-    modelId: modelSelectionSchema,
-    limits: modelProbeLimitsSchema.optional(),
-    effort: z
-      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-      .optional(),
-    modelContext: z.enum(['model-default', 'one-million']).optional(),
-    context: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-  })
-  .strict();
-export type ModelProbeInput = z.infer<typeof startSchema>;
-export const modelProbeInputSchema = startSchema;
-export const nativeCoordinationPurpose = 'native-local-coordination-v1' as const;
-export const nativeLocalReadinessPurpose = 'native-local-readiness-v1' as const;
-export type NativeModelProbePurpose = typeof nativeCoordinationPurpose | typeof nativeLocalReadinessPurpose;
-const coordinationIdentity = identity.extend({
-  context: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
+const id = identity.shape.commandId;
 export interface NativeModelProbe {
   timeoutMs: number;
   run(signal: AbortSignal, originalDeadline?: number): Promise<boolean>;
@@ -91,6 +75,7 @@ interface PendingProbePreparation {
   originalOwner: unknown;
   original: StoredManagementCommand | undefined;
   result: Promise<unknown>;
+  settled: Promise<void>;
   retired: boolean;
   claimed: boolean;
 }
@@ -140,10 +125,11 @@ export class ModelProbeOwner {
         return previous.result as Promise<T>;
       }
       const completion = Promise.withResolvers<T>();
+      const settlement = Promise.withResolvers<void>();
       const pending: PendingProbePreparation = {
         context, identity: capturedIdentity, originalOwner,
         original: structuredClone(original),
-        result: completion.promise, retired: false, claimed: false,
+        result: completion.promise, settled: settlement.promise, retired: false, claimed: false,
       };
       this.preparing.set(commandId, pending);
       const isCurrent = () => {
@@ -175,6 +161,7 @@ export class ModelProbeOwner {
         completion.resolve(value);
       }).catch(error => { completion.reject(error); }).finally(() => {
         if (this.preparing.get(commandId) === pending) this.preparing.delete(commandId);
+        settlement.resolve();
       });
       return completion.promise;
     } catch (error) { return Promise.reject(error); }
@@ -653,20 +640,7 @@ export class ModelProbeOwner {
   }
   private snapshot(current: StoredModelProbe): ProviderModelProbeSnapshot {
     const held = this.probeUncertain(current) || current.phase === 'running' && !this.active.has(current.commandId);
-    return {
-      commandId: current.commandId,
-      profileId: current.profileId,
-      configRevision: current.configRevision,
-      providerId: current.providerId,
-      modelId: current.modelId,
-      ...(current.effort === undefined ? {} : { effort: current.effort }),
-      ...(current.modelContext === undefined ? {} : { modelContext: current.modelContext }),
-      ...(current.context === undefined ? {} : { context: current.context }),
-      ...(current.limits ? { limits: current.limits } : {}),
-      phase: held ? 'held' : current.phase,
-      ok: !held && current.phase === 'completed' && current.ok && !current.readinessRetired,
-      expiresAt: current.expiresAt,
-    };
+    return projectModelProbeSnapshot(current, held);
   }
   private originCurrent(saved: StoredModelProbe): boolean {
     if (!saved.localModelReadinessOrigin) return true;
@@ -785,16 +759,24 @@ export class ModelProbeOwner {
     return entry.closing;
   }
 
-  seal(): void {
+  sealPreparations(): void {
     this.sealed = true;
     for (const pending of this.preparing.values()) pending.retired = true;
+  }
+  async settlePreparations(): Promise<void> {
+    while (this.preparing.size)
+      await Promise.allSettled([...this.preparing.values()].map(pending => pending.settled));
+  }
+  seal(): void {
+    this.sealPreparations();
     for (const entry of this.active.values()) void this.finish(entry, 'cancelled', false);
   }
   async close(): Promise<void> {
     this.seal();
     await Promise.allSettled(
-      [...this.active.values()].map((entry) => this.finish(entry, 'cancelled', false))
+      [...this.active.values()].map((entry) => this.finish(entry, 'cancelled', false)).concat(this.settlePreparations())
     );
+    await Promise.allSettled([...this.active.values()].map(entry => this.finish(entry, 'cancelled', false)));
     if (this.debt.size) throw new ManagementCommandError('held');
   }
 }

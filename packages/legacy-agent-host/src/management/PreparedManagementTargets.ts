@@ -9,6 +9,7 @@ type Waiter = { check(): void };
 type Pending = {
   profile: ProviderManagementProfile;
   result: Promise<PreparedManagementTarget>;
+  settled: Promise<void>;
   waiters: Set<Waiter>;
 };
 
@@ -16,8 +17,20 @@ type Pending = {
 export class PreparedManagementTargets {
   private readonly prepared = new Map<string, PreparedManagementTarget>();
   private readonly pending = new Map<string, Pending>();
+  private sealed = false;
 
   constructor(private readonly captureIdentity: () => CapturedHostFingerprintIdentity) {}
+
+  sealPreparations(): void { this.sealed = true; }
+
+  async settlePreparations(): Promise<void> {
+    while (this.pending.size)
+      await Promise.allSettled([...this.pending.values()].map(row => row.settled));
+  }
+
+  private assertCurrent(): void {
+    if (this.sealed) throw new ManagementCommandError('held');
+  }
 
   current(profile: ProviderManagementProfile): PreparedManagementTarget {
     const original = this.prepared.get(profile.profileId);
@@ -43,7 +56,7 @@ export class PreparedManagementTargets {
     let lost = false;
     const waiter: Waiter = { check: () => {
       if (lost) throw new ManagementCommandError('held');
-      try { assertOperationCurrent(); } catch (error) { lost = true; throw error; }
+      try { assertOperationCurrent(); this.assertCurrent(); } catch (error) { lost = true; throw error; }
     } };
     waiter.check();
     const ready = this.prepared.get(profile.profileId);
@@ -57,8 +70,11 @@ export class PreparedManagementTargets {
       throw new ManagementCommandError('conflict');
     if (!pending) {
       assertProfileCurrent();
+      this.assertCurrent();
       const identity = this.captureIdentity();
+      this.assertCurrent();
       const originalCoordinates = structuredClone(captureCoordinates());
+      this.assertCurrent();
       const capturedProfile = structuredClone(profile);
       const lifetimeCurrent = () => {
         assertProfileCurrent();
@@ -70,14 +86,17 @@ export class PreparedManagementTargets {
       lifetimeCurrent();
       const waiters = new Set([waiter]);
       const preparationCurrent = () => {
+        this.assertCurrent();
         let live = false;
         for (const original of waiters) {
           try { original.check(); live = true; } catch { waiters.delete(original); }
         }
+        this.assertCurrent();
         if (!live) throw new ManagementCommandError('held');
       };
       const completion = Promise.withResolvers<PreparedManagementTarget>();
-      pending = { profile: capturedProfile, result: completion.promise, waiters };
+      const settlement = Promise.withResolvers<void>();
+      pending = { profile: capturedProfile, result: completion.promise, settled: settlement.promise, waiters };
       this.pending.set(profile.profileId, pending);
       const originalPending = pending;
       void PreparedManagementTarget.create(capturedProfile, originalCoordinates,
@@ -90,12 +109,14 @@ export class PreparedManagementTargets {
       }).catch(error => { completion.reject(error); }).finally(() => {
         if (this.pending.get(profile.profileId) === originalPending)
           this.pending.delete(profile.profileId);
+        settlement.resolve();
       });
     } else pending.waiters.add(waiter);
     try {
       const value = await pending.result;
       waiter.check();
       value.assertMatches(profile);
+      this.assertCurrent();
       return value;
     } finally {
       pending.waiters.delete(waiter);

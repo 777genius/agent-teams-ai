@@ -390,3 +390,157 @@ it('refuses ambiguous original cost cards without an expansion or screenshot', a
   expect(fixture.screenshot).not.toHaveBeenCalled();
   expect(fixture.cdp.send).not.toHaveBeenCalled();
 });
+
+type FooterFixtureMode =
+  | 'fade'
+  | 'footer-only'
+  | 'foreign-footer'
+  | 'nested-footer'
+  | 'duplicate-footer'
+  | 'duplicate-fade'
+  | 'hidden-footer'
+  | 'hidden-ancestor'
+  | 'zero-size-footer'
+  | 'horizontal-neighbor'
+  | 'below-viewport'
+  | 'unknown-cover';
+
+// Report and scrollport coordinates are retained from the original 09ff Codex
+// receipt. Footer780/fade752 are explicit modeled geometry: that receipt did not
+// record their bounds. This exercises the real expression, not an accepted reply.
+function capturedCostFooter(mode: FooterFixtureMode) {
+  vi.stubGlobal('innerWidth', 1_400);
+  vi.stubGlobal('innerHeight', 900);
+  const layout = document.createElement('div');
+  layout.dataset.messagesThreadLayout = 'wide';
+  const wrapper = document.createElement('div');
+  const scroll = document.createElement('div');
+  scroll.dataset.messagesThreadScroll = 'true';
+  wrapper.append(scroll);
+  layout.append(wrapper);
+  document.body.append(layout);
+  target = appendReport(messageId);
+  scroll.append(target);
+  const footerParent = document.createElement('div');
+  const footer = document.createElement('div');
+  footer.dataset.messagesThreadFooter = 'true';
+  footerParent.append(footer);
+  layout.append(footerParent);
+  const fade = document.createElement('div');
+  fade.dataset.messagesThreadFooterFade = 'true';
+  if (mode !== 'footer-only') wrapper.append(fade);
+  const cover = document.createElement('div');
+  document.body.append(cover);
+  if (mode === 'foreign-footer' || mode === 'nested-footer') {
+    const foreign = document.createElement('div');
+    foreign.dataset.messagesThreadLayout = 'wide';
+    (mode === 'foreign-footer' ? document.body : layout).append(foreign);
+    foreign.append(footerParent, fade);
+  }
+  if (mode === 'duplicate-footer') footerParent.append(footer.cloneNode(true));
+  if (mode === 'duplicate-fade') wrapper.append(fade.cloneNode(true));
+  Object.defineProperties(scroll, {
+    offsetHeight: { configurable: true, value: 779 },
+    clientHeight: { configurable: true, value: 779 },
+    offsetWidth: { configurable: true, value: 780 },
+    clientWidth: { configurable: true, value: 780 },
+    scrollHeight: { configurable: true, value: 1_600 },
+  });
+  const positive = mode === 'fade' || mode === 'footer-only';
+  const alreadyAboveFooter = ['unknown-cover', 'duplicate-footer', 'duplicate-fade'].includes(mode);
+  let firstLine = positive ? 1_027.125 : alreadyAboveFooter ? 680 : 818.125;
+  const lineRects = () =>
+    [555.71875, 550, 562.953125].map(
+      (width, index) => new DOMRect(372, firstLine + index * 21.125, width, 15)
+    );
+  const rect = (element: HTMLElement): DOMRect => {
+    if (element === scroll || element === wrapper)
+      return new DOMRect(340, 121.5, 780, 778.5);
+    if (element.matches('[data-messages-thread-footer]')) {
+      if (mode === 'zero-size-footer') return new DOMRect(340, 780, 0, 0);
+      if (mode === 'horizontal-neighbor') return new DOMRect(1_200, 780, 100, 120);
+      if (mode === 'below-viewport') return new DOMRect(340, 900, 780, 120);
+      return new DOMRect(340, 780, 780, 120);
+    }
+    if (element.matches('[data-messages-thread-footer-fade]'))
+      return new DOMRect(340, 752, 780, 28);
+    return new DOMRect(0, 0, 1_400, 900);
+  };
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+    this: HTMLElement
+  ) {
+    return rect(this);
+  });
+  vi.mocked(HTMLElement.prototype.getClientRects).mockImplementation(function (
+    this: HTMLElement
+  ) {
+    return rectList([rect(this)]);
+  });
+  vi.mocked(Range.prototype.getClientRects).mockImplementation(() => rectList(lineRects()));
+  vi.mocked(document.elementFromPoint).mockImplementation((_x, y) =>
+    mode === 'unknown-cover' || y >= 780 ? cover : target!.querySelector('p')
+  );
+  vi.stubGlobal('getComputedStyle', (element: HTMLElement) => ({
+    display: 'block',
+    visibility: mode === 'hidden-footer' && element === footer ? 'hidden' : 'visible',
+    opacity: mode === 'hidden-ancestor' && element === footerParent ? '0' : '1',
+    overflowY: element === scroll ? 'auto' : 'visible',
+    overflowX: 'visible',
+  }));
+  const { cdp, options } = reader();
+  cdp.send.mockImplementation(async (method: string, parameters: Record<string, unknown>) => {
+    expect(method).toBe('Input.dispatchMouseEvent');
+    expect(parameters).toMatchObject({ type: 'mouseWheel', x: 730, y: 161.5, deltaX: 0 });
+    const distance = Number(parameters.deltaY);
+    expect(Number.isInteger(distance)).toBe(true);
+    firstLine -= distance;
+  });
+  return { cdp, options, lineRects };
+}
+
+it.each([
+  { mode: 'fade', bottom: 752, wheel: 357 },
+  { mode: 'footer-only', bottom: 780, wheel: 329 },
+] as const)('reveals the original report above its owned $mode with fresh fragment proof', async (row) => {
+  const f = capturedCostFooter(row.mode);
+  const assertion = expect(revealDesktopReply(f.cdp, report, f.options)).resolves.toMatchObject({
+    visible: true,
+    messageId,
+    fragments: [0, 1, 2].map(() => ({
+      visible: true,
+      hitWithinTarget: true,
+      clip: { bottom: row.bottom },
+    })),
+  });
+  await Promise.all([assertion, vi.runAllTimersAsync()]);
+  expect(f.cdp.evaluate).toHaveBeenCalledTimes(2);
+  expect(f.cdp.send).toHaveBeenCalledTimes(1);
+  expect(f.cdp.send).toHaveBeenCalledWith(
+    'Input.dispatchMouseEvent',
+    expect.objectContaining({ deltaY: row.wheel })
+  );
+  expect(f.lineRects().every((line) => line.bottom < row.bottom)).toBe(true);
+  expect(f.options.assertOwnedRenderer).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  'foreign-footer',
+  'nested-footer',
+  'duplicate-footer',
+  'duplicate-fade',
+  'hidden-footer',
+  'hidden-ancestor',
+  'zero-size-footer',
+  'horizontal-neighbor',
+  'below-viewport',
+  'unknown-cover',
+] as const)('does not grant visibility or wheel authority from %s', async (mode) => {
+  const f = capturedCostFooter(mode);
+  const assertion = expect(revealDesktopReply(f.cdp, report, f.options)).rejects.toThrow(
+    'Reply viewport visibility unconfirmed; no business mutation replay'
+  );
+  await Promise.all([assertion, vi.runAllTimersAsync()]);
+  expect(f.cdp.evaluate).toHaveBeenCalledTimes(12);
+  expect(f.cdp.send).not.toHaveBeenCalled();
+  expect(f.options.step.mock.calls.some(([value]) => value.assertion)).toBe(false);
+});

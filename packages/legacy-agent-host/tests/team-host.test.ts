@@ -15,8 +15,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
+import { createTeamHost } from '../dist/composition/TeamHost.js';
+import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { acquireProfileWriterLease, ProfileWriterUnavailable } from '../dist/adapters/profile/ProfileWriterLease.js';
+import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { AttachmentReference } from '../dist/attachments/uploadContracts.js';
 
@@ -515,3 +520,76 @@ test(
     }
   }
 );
+
+
+test('Host disposal retains the real writer lease through management initialization before target or Runtime admission',
+  { concurrency: false, timeout: 15_000 }, async t => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-preparation-drain-')));
+    const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+    const original = RuntimeSourceIndex.prototype.initialize;
+    let preparations = 0, callbacks = 0, native = 0;
+    t.mock.method(RuntimeSourceIndex.prototype, 'initialize', async function(this: RuntimeSourceIndex) {
+      preparations++;
+      await original.call(this);
+      entered.resolve();
+      try { await release.promise; } finally { callbacks++; }
+    });
+    const profile: TeamHostProfile = {
+      schemaVersion: 1, owner: { ownerId: 'TEST-owner', profileId: 'TEST-host', revision: 'TEST-revision',
+        storageRoot: root, protocolVersion: 1, buildId: 'TEST-build',
+        nodeSha256: 'b'.repeat(64), hostEntrySha256: 'c'.repeat(64) },
+      principalId: 'TEST-user', teams: [], management: [{
+        provider: 'opencode', profileId: 'TEST-management', configRevision: 'TEST-config',
+        accountBinding: 'TEST-account', cwd: root,
+        executable: { path: nodeExecutable, sha256: 'a'.repeat(64) },
+        environment: { HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root },
+        endpoint: 'http://127.0.0.1:12345', timeoutMs: 1000,
+      }],
+    };
+    const input = new PassThrough(), output = new PassThrough();
+    const returned = Promise.withResolvers<unknown>();
+    let frames = '';
+    output.on('data', chunk => {
+      frames += String(chunk);
+      let newline: number;
+      while ((newline = frames.indexOf('\n')) !== -1) {
+        const frame = JSON.parse(frames.slice(0, newline));
+        frames = frames.slice(newline + 1);
+        if (frame.id === 2) returned.resolve(frame);
+      }
+    });
+    const host = createTeamHost(profile, { input, output }, {
+      createProvider() { native++; return assert.fail('TEST read and disposal cannot allocate a provider'); },
+    });
+    t.after(async () => {
+      release.resolve();
+      await host.dispose();
+      rmSync(root, { recursive: true, force: true });
+    });
+    input.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'host.handshake', params: { protocolVersion: 1 } }) + '\n');
+    input.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'management.credential.lookup',
+      params: { commandId: 'TEST-absent-command', profileId: 'TEST-management', configRevision: 'TEST-config' } }) + '\n');
+    await Promise.race([entered.promise, returned.promise.then(value =>
+      assert.fail('TEST original initialization must reach its barrier: ' + JSON.stringify(value)))]);
+    const headerPath = join(root, '.host-fingerprint-identity.json'), header = readFileSync(headerPath);
+    let disposed = false;
+    const closing = host.dispose().then(result => { disposed = true; return result; });
+    try {
+      await new Promise<void>(done => setImmediate(done));
+      assert.equal(disposed, false);
+      assert.equal(callbacks, 0);
+      assert.throws(() => acquireProfileWriterLease(root), ProfileWriterUnavailable,
+        'another writer cannot enter while the original preparation callback still runs');
+      assert.deepEqual([...new FileManagementCommandStore(root).list()], []);
+    } finally {
+      release.resolve();
+      await closing;
+    }
+    assert.equal(preparations, 1);
+    assert.equal(callbacks, 1);
+    assert.equal(native, 0);
+    assert.deepEqual(readFileSync(headerPath), header);
+    const replacement = acquireProfileWriterLease(root);
+    replacement.assertCurrent();
+    replacement.release();
+  });
