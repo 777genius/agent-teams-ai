@@ -65,8 +65,8 @@ jobs:
           const names = new Set();
           for (const item of manifest.packages) {
             if (!expected.includes(item.name) || names.has(item.name) ||
-                typeof item.version !== 'string' || !/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(item.version) ||
-                typeof item.file !== 'string' || !/^[A-Za-z0-9._-]+\\.tgz$/.test(item.file) ||
+                typeof item.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(item.version) ||
+                typeof item.file !== 'string' || !/^[A-Za-z0-9._-]+\.tgz$/.test(item.file) ||
                 typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)) {
               throw new Error('Producer artifact manifest contains an invalid package entry.');
             }
@@ -81,7 +81,7 @@ jobs:
               -H "Accept: application/vnd.github.raw+json" \
               "$api/$file?ref=$ref" -o "$temporary/$file"
             printf '%s  %s\n' "$hash" "$temporary/$file" | sha256sum --check --status
-          done < <(node -e "for (const p of JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).packages) console.log(p.file + '\\t' + p.sha256)" "$temporary/manifest.json")
+          done < <(node -e "for (const p of JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).packages) console.log(p.file + '\t' + p.sha256)" "$temporary/manifest.json")
           mkdir -p vendor/pr-monitor
           node - "$temporary/manifest.json" "$temporary" <<'NODE'
           const fs = require('node:fs');
@@ -111,7 +111,7 @@ jobs:
             version: [...versions][0],
             packages: packages.map(({ name, file, sha256 }) => ({ name, file, sha256 })),
           };
-          fs.writeFileSync('vendor/pr-monitor/manifest.json', JSON.stringify(localManifest, null, 2) + '\\n');
+          fs.writeFileSync('vendor/pr-monitor/manifest.json', JSON.stringify(localManifest, null, 2) + '\n');
           const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
           for (const item of packages) {
             if (!packageJson.dependencies || !Object.hasOwn(packageJson.dependencies, item.name)) {
@@ -119,14 +119,15 @@ jobs:
             }
             packageJson.dependencies[item.name] = 'file:vendor/pr-monitor/' + item.file;
           }
-          fs.writeFileSync('package.json', JSON.stringify(packageJson, null, 2) + '\\n');
+          fs.writeFileSync('package.json', JSON.stringify(packageJson, null, 2) + '\n');
           const workspacePath = 'pnpm-workspace.yaml';
           const workspace = fs.readFileSync(workspacePath, 'utf8');
           const core = packages.find((item) => item.name === '@pr-monitor/core');
-          const override = /^  '@pr-monitor\\/core': 'file:vendor\\/pr-monitor\\/[^']+'$/m;
-          if (!core || !override.test(workspace)) throw new Error('Missing pinned core workspace override.');
+          const prefix = "  '@pr-monitor/core': 'file:vendor/pr-monitor/";
+          const overrideLines = workspace.split('\\n').filter((line) => line.startsWith(prefix) && line.endsWith("'"));
+          if (!core || overrideLines.length !== 1) throw new Error('Missing unique pinned core workspace override.');
           fs.writeFileSync(workspacePath, workspace.replace(
-            override,
+            overrideLines[0],
             "  '@pr-monitor/core': 'file:vendor/pr-monitor/" + core.file + "'",
           ));
           NODE
