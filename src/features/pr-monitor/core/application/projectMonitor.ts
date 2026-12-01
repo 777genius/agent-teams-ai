@@ -17,7 +17,18 @@ export interface ProjectRepositorySource {
     request: ProjectRequest
   ): Promise<MonitorResult<{ repository: RepositoryKey; scope: object }>>;
   currentScope(): object;
-  observeSessions?(request: ProjectRequest, local: RepositoryBoardWorktreeObservation, signal: AbortSignal): Promise<readonly RepositoryBoardSessionActivity[]>;
+  observeSessions?(
+    request: ProjectRequest,
+    localWorktrees: readonly RepositoryBoardWorktreeObservation[],
+    signal: AbortSignal,
+  ): Promise<readonly RepositoryBoardSessionActivity[]>;
+  observeWorktrees?(
+    request: ProjectRequest,
+    repository: RepositoryKey,
+    signal: AbortSignal,
+    defaultBranch?: string | null,
+    expectedBases?: readonly { branch: string; sha: string }[],
+  ): Promise<readonly RepositoryBoardWorktreeObservation[]>;
   observeWorktree?(request: ProjectRequest, repository: RepositoryKey, signal: AbortSignal, defaultBranch?: string | null, expectedBases?: readonly { branch: string; sha: string }[]): Promise<RepositoryBoardWorktreeObservation | null>;
 }
 export interface MonitorAccount {
@@ -310,14 +321,29 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
           pr.baseBranch === result.value.defaultBranch && pr.baseSha
             ? [{ branch: pr.headBranch, sha: pr.baseSha }] : []);
-        const localWorktree = deps.projects.observeWorktree
-          ? await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null)
-          : null;
+        const localWorktrees = deps.projects.observeWorktrees
+          ? await deps.projects.observeWorktrees(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => [])
+          : deps.projects.observeWorktree
+            ? (await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null))
+              ?.worktreeId
+              ? [await deps.projects.observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases).catch(() => null)].filter(
+                  (item): item is RepositoryBoardWorktreeObservation => item !== null,
+                )
+              : []
+            : [];
+        const localWorktree = localWorktrees.find((item) => item.worktreeId === request.projectId) ?? localWorktrees[0] ?? null;
+        const expectedHeads = result.value.pullRequests.flatMap((pr) =>
+          pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId
+            ? [{ branch: pr.headBranch, sha: pr.headSha }]
+            : []);
+        const sessionWorktrees = localWorktrees.filter((local) =>
+          local.upstream !== null && expectedHeads.some((head) =>
+            head.branch === local.branch &&
+            local.upstream!.ref === `origin/${head.branch}` &&
+            local.upstream!.sha.toLowerCase() === head.sha.toLowerCase()));
         let localSessions: readonly RepositoryBoardSessionActivity[] | undefined;
-        if (request.includeLocalSessions === true && deps.projects.observeSessions && localWorktree?.upstream &&
-            result.value.pullRequests.filter((pr) => pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId &&
-              pr.headBranch === localWorktree.branch && localWorktree.upstream!.sha.toLowerCase() === pr.headSha.toLowerCase()).length === 1) {
-          localSessions = await deps.projects.observeSessions(request, localWorktree, combined).catch(() => []);
+        if (request.includeLocalSessions === true && deps.projects.observeSessions && sessionWorktrees.length > 0) {
+          localSessions = await deps.projects.observeSessions(request, sessionWorktrees, combined).catch(() => []);
         }
         const observedProduction = await production;
         if (combined.aborted) return monitorFailure('aborted', 'The board source configuration changed.');
@@ -326,6 +352,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           githubObservedAt: result.value.githubObservedAt ?? result.value.generatedAt,
           generatedAt: new Date().toISOString(),
           ...(localWorktree ? { localWorktree } : {}),
+          ...(localWorktrees.length ? { localWorktrees } : {}),
           ...(localSessions ? { localSessions } : {}),
           ...(observedProduction ? { production: observedProduction } : {}),
         } };
