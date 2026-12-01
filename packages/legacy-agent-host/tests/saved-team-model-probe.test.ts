@@ -445,7 +445,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
   const lock = join(ownerDirectory, 'authority.lock'), statePath = join(ownerDirectory, 'state.json');
   const originalState = readFileSync(statePath), before = files(f.root), expected = (await f.view());
   const order = ['NS1', 'NS2', 'stateA', 'NS3', 'NS4', 'stateB', 'stateC'];
-  let observing = false, namespaces = 0, states = 0, publications = 0;
+  let observing = false, namespaces = 0, fullCensuses = 0, states = 0, publications = 0;
   let trace: string[] = [], tokens: string[] = [], boundaries: string[] = [];
   let failAt: string | undefined, afterA: (() => void) | undefined;
   const fault = new Error('TEST original saved-source failure');
@@ -455,14 +455,20 @@ test('saved source shares only adjacent Team reads while retaining every origina
     boundaries.push(name); if (failAt === name) throw fault;
   };
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const namespaceStore = TeamOwnerStore.prototype as unknown as { validateNamespace(...args: unknown[]): unknown };
+  const validateNamespace = namespaceStore.validateNamespace;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       const result = link(...args); if (observing && args[1] === lock) publications++; return result;
     }),
+    t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
+      if (observing && this.directory === ownerDirectory) point('NS' + ++namespaces);
+      return validateNamespace.apply(this, args);
+    }),
     t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-      if (observing && args[0] === directory) point('NS' + ++namespaces);
+      if (observing && args[0] === directory) fullCensuses++;
       return directories(...args);
     }),
     t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore,
@@ -496,10 +502,10 @@ test('saved source shares only adjacent Team reads while retaining every origina
     return { authority, hasCaptures: f.owner.runtimeCaptures(principal).length > 0 };
   };
   const measure = async (action: () => unknown, failure?: string, mutate?: () => void) => {
-    trace = []; tokens = []; boundaries = []; namespaces = states = publications = 0;
+    trace = []; tokens = []; boundaries = []; namespaces = fullCensuses = states = publications = 0;
     failAt = failure; afterA = mutate; observing = true;
-    try { return { value: await action(), error: undefined, trace, tokens, boundaries, publications }; }
-    catch (error) { return { value: undefined, error, trace, tokens, boundaries, publications }; }
+    try { return { value: await action(), error: undefined, trace, tokens, boundaries, publications, fullCensuses }; }
+    catch (error) { return { value: undefined, error, trace, tokens, boundaries, publications, fullCensuses }; }
     finally { observing = false; failAt = undefined; afterA = undefined;
       assert.equal(fs.existsSync(lock), false, 'original synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
@@ -508,6 +514,8 @@ test('saved source shares only adjacent Team reads while retaining every origina
     assert.equal(old.error, undefined); assert.equal(joined.error, undefined); assert.deepEqual(joined.value, expected);
     assert.deepEqual(old.trace, order); assert.deepEqual(joined.trace, order);
     assert.equal(old.publications, 2); assert.equal(joined.publications, 1);
+    assert.equal(old.fullCensuses, 2); assert.equal(joined.fullCensuses, 1,
+      'each original physical fence retains a complete namespace preflight');
     assert.notEqual(old.tokens[0], old.tokens[1]); assert.equal(old.tokens[1], old.tokens[2]);
     assert.equal(new Set(joined.tokens).size, 1); assert.equal(joined.tokens.length, 3);
     assert.deepEqual(joined.boundaries.slice(0, 3), ['current', 'history', 'roster']);
@@ -562,7 +570,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   const lock = join(ownerDirectory, 'authority.lock'), statePath = join(ownerDirectory, 'state.json');
   const originalState = readFileSync(statePath), before = files(f.root);
   const order = ['NS1', 'NS2', 'stateA', 'current', 'NS3', 'NS4', 'stateB', 'NS5', 'NS6', 'stateC', 'stateD'];
-  let observing = false, namespaces = 0, states = 0, publications = 0, ownerCurrent = true;
+  let observing = false, namespaces = 0, fullCensuses = 0, states = 0, publications = 0, ownerCurrent = true;
   let trace: string[] = [], tokens: string[] = [], outsideCalls: string[] = [];
   let failAt: string | undefined, afterA: (() => void) | undefined;
   const fault = new Error('TEST original currentness failure');
@@ -580,14 +588,20 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   for (const action of ['start', 'read'] as const)
     captures.push({ action, captured: await captureSavedTeamModelProbe({ ...options, input, action }) });
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const namespaceStore = TeamOwnerStore.prototype as unknown as { validateNamespace(...args: unknown[]): unknown };
+  const validateNamespace = namespaceStore.validateNamespace;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       const result = link(...args); if (observing && args[1] === lock) publications++; return result;
     }),
+    t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
+      if (observing && this.directory === ownerDirectory) point('NS' + ++namespaces);
+      return validateNamespace.apply(this, args);
+    }),
     t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-      if (observing && args[0] === directory) point('NS' + ++namespaces);
+      if (observing && args[0] === directory) fullCensuses++;
       return directories(...args);
     }),
     t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore,
@@ -614,10 +628,10 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   ];
   syncBuiltinESMExports();
   const measure = (action: () => unknown, failure?: string, mutate?: () => void) => {
-    trace = []; tokens = []; outsideCalls = []; namespaces = states = publications = 0;
+    trace = []; tokens = []; outsideCalls = []; namespaces = fullCensuses = states = publications = 0;
     failAt = failure; afterA = mutate; observing = true;
-    try { return { value: action(), trace, tokens, outsideCalls, publications }; }
-    catch { return { value: false, trace, tokens, outsideCalls, publications }; }
+    try { return { value: action(), trace, tokens, outsideCalls, publications, fullCensuses }; }
+    catch { return { value: false, trace, tokens, outsideCalls, publications, fullCensuses }; }
     finally { observing = false; failAt = undefined; afterA = undefined; ownerCurrent = true;
       assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
@@ -672,6 +686,8 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
       assert.equal(old.value, true); assert.equal(joined.value, true);
       assert.deepEqual(old.trace, order); assert.deepEqual(joined.trace, order);
       assert.equal(old.publications, 2); assert.equal(joined.publications, 1);
+      assert.equal(old.fullCensuses, 2); assert.equal(joined.fullCensuses, 1,
+        'joining authority preserves the original complete namespace census');
       assert.notEqual(old.tokens[0], old.tokens[1]);
       assert.equal(new Set(joined.tokens).size, 1); assert.equal(joined.tokens.length, 4);
       for (const boundary of ['history', 'roster', 'source', 'recipe']) assert.ok(joined.outsideCalls.includes(boundary));

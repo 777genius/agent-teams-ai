@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { FileHostFingerprintIdentity, HostFingerprintIdentityUnavailable } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
@@ -217,7 +217,9 @@ test(`native-member V2 preflight ${preparation === 'available'
           role: 'lead', source: binding, original, mode: 'do', fingerprint: runtimeDigest('TEST-team-authority'),
           cause: { ...original, binding, messageCommandId: 'TEST-message-command' } } },
     }), available ? error => error === stop
-      : preparation === 'header-unavailable' ? HostFingerprintIdentityUnavailable : { code: 'held' });
+      : preparation === 'header-unavailable'
+        ? (error: unknown) => error instanceof ManagementCommandError && error.code === 'held'
+        : { code: 'held' });
     assert.equal(admission.mock.callCount(), preparation === 'header-unavailable' ? 0 : 1,
       'only an intact Header and target may reach the private admission boundary');
     assert.equal(start.mock.callCount(), available ? 1 : 0);

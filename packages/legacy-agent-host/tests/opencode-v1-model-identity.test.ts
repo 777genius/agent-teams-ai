@@ -10,7 +10,7 @@ import { runOpenCodeModelProbe } from '../dist/adapters/providers/runOpenCodeMod
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { hasV1NativeModelProbeIdentity } from '../dist/composition/captureTeamProbePreparation.js';
-import { FileHostFingerprintIdentity, HostFingerprintIdentityUnavailable } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import { captureNativeRestartReadiness, capturePreparedModelReference } from '../dist/composition/prepareTeamModelReadiness.js';
@@ -284,7 +284,9 @@ test(`native-member V1 nested preflight ${preparation === 'available'
           role: 'lead', source: binding, original, mode: 'do', fingerprint: runtimeDigest('TEST-team-authority'),
           cause: { ...original, binding, messageCommandId: 'TEST-message-command' } } },
     }), available ? error => error === stop
-      : preparation === 'header-unavailable' ? HostFingerprintIdentityUnavailable : { code: 'held' });
+      : preparation === 'header-unavailable'
+        ? (error: unknown) => error instanceof ManagementCommandError && error.code === 'held'
+        : { code: 'held' });
     assert.equal(admission.mock.callCount(), preparation === 'header-unavailable' ? 0 : 1,
       'only an intact Header and target may reach the private admission boundary');
     assert.equal(start.mock.callCount(), available ? 1 : 0);

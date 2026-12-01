@@ -860,7 +860,8 @@ test('preparation reuses original scoped probe, binds the full draft and require
     altered.draft.savedSettings.prompt = 'TEST changed prompt';
     await assert.rejects(
       f.coordinator.prepare('start', altered),
-      (error: unknown) => error instanceof ManagementCommandError && error.code === 'conflict'
+      (error: unknown) => error instanceof TeamLaunchError && error.code === 'conflict' &&
+        error.reason === 'creation-probe-selection'
     );
     assert.equal(f.spends(), 1);
     await f.green();
