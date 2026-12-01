@@ -99,6 +99,7 @@ export function useCapturedTeamLaunchReadiness(input: {
         if (captured && latest.current !== captured)
           throw new Error('Captured Team draft changed.');
       };
+      current();
       const [identity, request] = args;
       const result = await fence.runPreflight(identity, {
         ...request,
