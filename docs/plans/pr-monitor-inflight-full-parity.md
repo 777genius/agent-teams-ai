@@ -1264,3 +1264,16 @@ Final planning counts: 132 steps S001–S132, 25 IDs F01–F25, 15 test suites T
 - Preview redaction covers common GitHub, GitLab, npm, provider, bearer, environment-assignment, URL-credential and private-key formats.
 - Activity covers nested folders and branch switches; per-branch intervals remain separate so the UI can distinguish current-branch evidence from another branch.
 - State is derived from transcript/tool-result evidence, not process liveness. Cost and token totals describe the bounded session transcript, not PR-attributable spend, and remain null when usage/pricing is incomplete; context is null when the model window or latest usage is unknown.
+
+## Native local-evidence implementation boundaries
+
+The native host enriches the board only after explicit local-session opt-in. The implementation is intentionally read-only and bounded:
+
+- Worktree discovery is limited to 20 registered worktrees in the selected repository group, with the selected project first. Failed observations or a larger group produce `coverage.localWorktrees = partial`, never a silently complete scan.
+- Session discovery is limited to 12 summaries across the repository and at most 4 registered transcript sessions per worktree. A further session page produces `coverage.localSessions = partial`.
+- OpenCode reads only its local SQLite session and message-timestamp tables in read-only mode, for the exact canonical worktree directory and a 30.5-hour window. It does not export message bodies.
+- Conductor enrichment is optional, macOS-only, read-only, and joined to a Claude session already registered by the project scanner. Workspace branch and transcript identity must match; Conductor status alone never proves a live process.
+- BB sessions are classified from the registered worktree's `.bb-plugins` context; the provider is not guessed from message content.
+- Local commit, push, and quality-gate markers come only from paired transcript tool-use/result records. Pending command labels are emitted only while the registered session is fresh and still has an outstanding tool call. Raw shell commands, arguments, and tool output never cross IPC.
+- Message previews and titles are sanitized and secret-redacted before projection. Local paths are reduced to worktree-relative folder labels.
+- The board preserves separate local worktree/session coverage; optional-source failures remain explicit and never invalidate the independent GitHub PR inventory.
