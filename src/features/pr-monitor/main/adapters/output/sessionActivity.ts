@@ -98,9 +98,9 @@ function folderFor(root: string, events: readonly BranchActivityEvent[]): string
   const relative = cwd ? path.relative(root, path.resolve(cwd)) : '';
   const parts = relative.split(path.sep).filter((part) => part && part !== '.' && part !== '..').slice(-3);
   const folder = parts.join('/')
-    .replace(/[\\u0000-\\u001f\\u007f\\u202a-\\u202e\\u2066-\\u2069]/g, '')
+    .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '')
     .slice(0, 120);
-  return folder || path.basename(root).replace(/[\\u0000-\\u001f\\u007f]/g, '').slice(0, 120) || 'Worktree';
+  return folder || path.basename(root).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120) || 'Worktree';
 }
 
 function safeTokenCount(value: unknown): number {
