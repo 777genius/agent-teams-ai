@@ -246,6 +246,7 @@ describe('native session activity', () => {
       timestamp: new Date(now - minute * 60_000),
       content: [{ type: 'tool_result', tool_use_id: id, content: 'private command output' }],
       toolResults: [{ toolUseId: id, content: 'private command output', isError }],
+      isMeta: true,
       cwd: root,
       gitBranch: 'feature',
     });
