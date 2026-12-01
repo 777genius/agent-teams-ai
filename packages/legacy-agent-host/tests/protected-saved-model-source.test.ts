@@ -236,7 +236,7 @@ test('a prepared saved profile keeps live authority and observed source loss can
   assert.equal(captured.profile.environment.TEST_PRIVATE, 'TEST-private-key');
   assert.equal(captured.isCurrent(), true);
   const original = [...f.template.extraArgs!];
-  f.template.extraArgs = ['TEST-replaced-original'];
+  f.template.extraArgs = ['--debug', 'TEST-replaced-original'];
   assert.equal(captured.isCurrent(), false);
   f.template.extraArgs = original;
   assert.equal(captured.isCurrent(), false);

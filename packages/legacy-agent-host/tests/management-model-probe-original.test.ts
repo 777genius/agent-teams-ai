@@ -785,6 +785,26 @@ test('a native coordination completion with known lost acknowledgement cannot qu
   assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 0 });
 });
 
+test('a completed row with lost write acknowledgement cannot qualify the captured read', async (t) => {
+  const f = fixture(t);
+  f.owner.startNativeReadiness(input, () => true);
+  const current = captureRead(f.owner);
+  f.result.resolve(true);
+  await f.closeStarted.promise;
+  f.setWriteFailure(true);
+  f.closed.resolve(true);
+  await f.owner.awaitPrepared(input.commandId, input.context);
+  assert.equal(f.read().phase, 'completed', 'publication preceded the injected acknowledgement failure');
+  const retained = f.bytes();
+  assert.equal(current(), false, 'the captured writer never acknowledged this completed row');
+  f.setWriteFailure(false);
+  assert.equal(current(), false, 'restored storage availability cannot revive uncertainty');
+  assert.deepEqual(f.bytes(), retained);
+  assert.throws(() => f.fence.reserve(target.resourceId, 'TEST-next-probe'), { code: 'held' });
+  await assert.rejects(f.owner.close(), { code: 'held' });
+  assert.deepEqual(f.counts(), { ownWrites: 2, runs: 1, closes: 1, evidenceReads: 1 });
+});
+
 test('a held row with lost write acknowledgement cannot qualify the captured read', async (t) => {
   const f = fixture(t);
   f.owner.startNativeReadiness(input, () => true);

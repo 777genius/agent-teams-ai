@@ -515,6 +515,7 @@ test(
     };
     try {
       await start();
+      await rpc('runtime.read', 'TEST-m10-initial-read', { memberId: initialBinding.memberId });
       const launch = record((await rpc('team.launch.read', 'TEST-m10-launch-read', {})).value);
       await rpc('team.launch.start', 'TEST-m10-launch-start', {
         launchId: launch.launchId,
@@ -675,6 +676,7 @@ test(
       await start();
       assert.equal(state().contextEpochs?.[0]?.epochId, epoch.epochId);
       assert.equal(state().contextEpochs?.[0]?.represented, undefined);
+      await rpc('runtime.read', 'TEST-m10-cold-read', { memberId: initialBinding.memberId });
       const before = record((await rpc('team.roster.read', 'TEST-m10-roster-before', {})).value);
       const rosterCommandId = 'TEST-m10-current-roster';
       const roster = await rpc('team.roster.replace', rosterCommandId, {

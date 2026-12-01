@@ -42,3 +42,28 @@ export async function runStartupStage<T>(
   }
   return result;
 }
+
+export async function runStartupJobsBounded<T>(
+  isShutdownStarted: () => boolean,
+  items: readonly T[],
+  concurrency: number,
+  run: (item: T) => Promise<void>
+): Promise<void> {
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  const workers = Array.from({ length: workerCount }, async (_, workerIndex) => {
+    for (let index = workerIndex; index < items.length; index += workerCount) {
+      if (isShutdownStarted()) {
+        return;
+      }
+      await run(items[index]);
+    }
+  });
+  await Promise.allSettled(workers);
+}
+
+export function clearStartupTimers(startupTimers: Set<ReturnType<typeof setTimeout>>): void {
+  for (const timer of startupTimers) {
+    clearTimeout(timer);
+  }
+  startupTimers.clear();
+}

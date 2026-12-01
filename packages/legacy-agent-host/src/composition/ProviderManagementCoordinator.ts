@@ -24,7 +24,7 @@ import {
   OpenCodeManagementError,
   OpenCodeManagementHost,
 } from '../adapters/providers/OpenCodeManagementHost.js';
-import { readOpenCodeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
+import { openCodeCatalogInputSchema, readOpenCodeCatalog } from '../adapters/providers/readOpenCodeCatalog.js';
 import { FileManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
 import { CredentialCommandOwner } from '../management/CredentialCommandOwner.js';
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
@@ -657,15 +657,7 @@ export class ProviderManagementCoordinator {
   }
 
   async catalog(raw: unknown, requestId?: string | number): Promise<ProviderManagementCatalog> {
-    const input = z
-      .object({
-        profileId: z.string().min(1).max(256),
-        configRevision: z.string().min(1).max(256),
-        providerId: z.string().min(1).max(256).optional(),
-        includeModels: z.boolean().optional(),
-      })
-      .strict()
-      .parse(raw);
+    const input = openCodeCatalogInputSchema.parse(raw);
     const admittedAt = Date.now();
     this.assertCurrent();
     if (this.initializeProfiles) await this.initializeProfiles();
@@ -716,7 +708,7 @@ export class ProviderManagementCoordinator {
 
   private async readV2Catalog(
     profile: OpenCodeManagementProfile,
-    input: { profileId: string; configRevision: string; providerId?: string | undefined; includeModels?: boolean | undefined },
+    input: z.infer<typeof openCodeCatalogInputSchema>,
     deadline: number
   ): Promise<ProviderManagementCatalog> {
     if (this.replacing.has(profile.profileId)) throw new OpenCodeManagementError('held');

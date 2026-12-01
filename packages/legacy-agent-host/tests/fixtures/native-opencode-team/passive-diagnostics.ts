@@ -190,16 +190,23 @@ function projectReadSnapshotSettlement(value: unknown) {
       failedAt = own('failedAtMs'), failedAtMs = integer(failedAt, Number.MAX_SAFE_INTEGER),
       deadline = integer(own('deadline'), Number.MAX_SAFE_INTEGER),
       parentDeadline = integer(own('parentDeadline'), Number.MAX_SAFE_INTEGER),
+      finalCustodyAt = own('finalCustodyStartedAtMs'),
+      finalCustodyStartedAtMs = integer(finalCustodyAt, Number.MAX_SAFE_INTEGER),
+      finalCustodyLeft = own('finalCustodyRemainingMs'), finalCustodyRemainingMs = integer(finalCustodyLeft, 30_000),
       requests = integer(own('requests'), 4096), pendingReads = integer(own('pendingReads'), 4096),
       deadlineExpired = own('deadlineExpired'), localAborted = own('localAborted'), parentAborted = own('parentAborted');
     if (!outcome || !stage || startedAtMs === null || endedAtMs === null || endedAtMs < startedAtMs ||
         !(failedAt === null || failedAtMs !== null && failedAtMs >= startedAtMs && failedAtMs <= endedAtMs) ||
         deadline === null || parentDeadline === null || deadline <= 0 || deadline > parentDeadline ||
+        !(finalCustodyAt === null && finalCustodyLeft === null || finalCustodyStartedAtMs !== null &&
+          finalCustodyRemainingMs !== null && finalCustodyStartedAtMs >= startedAtMs &&
+          finalCustodyStartedAtMs <= (failedAtMs ?? endedAtMs) &&
+          ['final-custody', 'result-current', 'complete'].includes(stage)) ||
         requests === null || pendingReads === null || typeof deadlineExpired !== 'boolean' ||
         typeof localAborted !== 'boolean' || typeof parentAborted !== 'boolean' ||
         (outcome === 'succeeded' ? stage !== 'complete' || failedAt !== null : stage === 'complete')) return undefined;
     return { outcome, stage, startedAtMs, endedAtMs, failedAtMs, deadline, parentDeadline,
-      deadlineExpired, localAborted, parentAborted, requests, pendingReads };
+      finalCustodyStartedAtMs, finalCustodyRemainingMs, deadlineExpired, localAborted, parentAborted, requests, pendingReads };
   } catch { return undefined; }
 }
 
