@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import { BrowserWindow } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -6,6 +7,7 @@ import {
   PR_MONITOR_CANCEL_BOARD_CHANNEL,
   PR_MONITOR_CONSENT_CHANNEL,
   PR_MONITOR_PRODUCTION_CHANNEL,
+  PR_MONITOR_OBSERVE_PROJECTION_CHANNEL,
   PR_MONITOR_ROUTE,
 } from '../../../src/features/pr-monitor/contracts';
 import { registerPrMonitorHttp } from '../../../src/features/pr-monitor/main/adapters/input/http';
@@ -15,6 +17,8 @@ import { createPrMonitorHttpClient } from '../../../src/features/pr-monitor/rend
 import type { PrMonitorFeature } from '../../../src/features/pr-monitor/main';
 import type { IpcMain } from 'electron';
 
+vi.mock('electron', () => ({ BrowserWindow: { fromWebContents: vi.fn() } }));
+
 const feature = (): PrMonitorFeature => ({
   read: vi.fn<PrMonitorFeature['read']>(async () => ({
     ok: false,
@@ -22,12 +26,49 @@ const feature = (): PrMonitorFeature => ({
   })),
   consent: vi.fn(),
   configureProduction: vi.fn(),
+  observeProjection: vi.fn(),
   login: vi.fn(),
   reset: vi.fn(),
   dispose: vi.fn(),
 });
 
 describe('private repository transport boundary', () => {
+  it('accepts display acknowledgements only from the visible owning native window', async () => {
+    const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    const ipc = {
+      handle: (name: string, handler: (...args: unknown[]) => unknown) =>
+        handlers.set(name, handler),
+      removeHandler: (name: string) => handlers.delete(name),
+    };
+    const instance = feature();
+    const dispose = registerPrMonitorIpc(
+      ipc as unknown as IpcMain,
+      instance,
+      () => 7,
+      (url) => url === 'app://TEST/'
+    );
+    const frame = { url: 'app://TEST/' };
+    const event = { sender: { id: 7, mainFrame: frame }, senderFrame: frame };
+    const handler = handlers.get(PR_MONITOR_OBSERVE_PROJECTION_CHANNEL)!;
+    const view = { isVisible: vi.fn(() => false), isMinimized: vi.fn(() => false) };
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(view as unknown as BrowserWindow);
+    try {
+      expect(await handler({ ...event, senderFrame: {} }, {})).toMatchObject({
+        error: { kind: 'forbidden' },
+      });
+      expect(await handler(event, {})).toEqual({ ok: true, value: null });
+      view.isVisible.mockReturnValue(true);
+      view.isMinimized.mockReturnValue(true);
+      expect(await handler(event, {})).toEqual({ ok: true, value: null });
+      expect(instance.observeProjection).not.toHaveBeenCalled();
+      view.isMinimized.mockReturnValue(false);
+      const witness = { contextId: 'local', projectId: 'TEST', generation: 'TEST-generation' };
+      await handler(event, witness);
+      expect(instance.observeProjection).toHaveBeenCalledExactlyOnceWith(witness);
+    } finally {
+      dispose();
+    }
+  });
   it('shares the read facade on HTTP while refusing foreign origins and remote clients', async () => {
     const app = Fastify();
     const instance = feature();
@@ -77,12 +118,16 @@ describe('private repository transport boundary', () => {
       const scope = { contextId: 'local', projectId: 'TEST' };
       const headers = { host: 'localhost:3456', origin: 'http://localhost:3456' };
       const invalid = await app.inject({
-        method: 'POST', url: PR_MONITOR_ROUTE, headers,
+        method: 'POST',
+        url: PR_MONITOR_ROUTE,
+        headers,
         payload: { ...scope, operation: 'list', page: 0 },
       });
       expect(invalid.json().error.kind).toBe('invalid_request');
       const board = await app.inject({
-        method: 'POST', url: PR_MONITOR_ROUTE, headers,
+        method: 'POST',
+        url: PR_MONITOR_ROUTE,
+        headers,
         payload: { ...scope, operation: 'board', windowStart: '2026-11-28T00:00:00Z' },
       });
       expect(board.statusCode).toBe(403);
@@ -97,17 +142,30 @@ describe('private repository transport boundary', () => {
       throw new Error('Unexpected HTTP request');
     });
     const api = createPrMonitorHttpClient(post);
-    expect(await api.board({
-      contextId: 'local', projectId: 'TEST', windowStart: '2026-11-28T00:00:00Z',
-    })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
-    expect(await api.configureProduction({ contextId: 'local', projectId: 'TEST', configuration: null })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
-    expect(await api.cancelBoardRead({ contextId: 'local', projectId: 'TEST', requestId: 'TEST-operation' })).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
+    expect(
+      await api.board({
+        contextId: 'local',
+        projectId: 'TEST',
+        windowStart: '2026-11-28T00:00:00Z',
+      })
+    ).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
+    expect(
+      await api.configureProduction({ contextId: 'local', projectId: 'TEST', configuration: null })
+    ).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
+    expect(
+      await api.cancelBoardRead({
+        contextId: 'local',
+        projectId: 'TEST',
+        requestId: 'TEST-operation',
+      })
+    ).toMatchObject({ ok: false, error: { kind: 'unsupported' } });
     expect(post).not.toHaveBeenCalled();
   });
   it('accepts only the intended Electron top-level frame, and disposes all handlers', async () => {
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
     const ipc = {
-      handle: (name: string, handler: (...args: unknown[]) => unknown) => handlers.set(name, handler),
+      handle: (name: string, handler: (...args: unknown[]) => unknown) =>
+        handlers.set(name, handler),
       removeHandler: vi.fn((name: string) => handlers.delete(name)),
     };
     const instance = feature();
@@ -140,11 +198,23 @@ describe('private repository transport boundary', () => {
       )
     ).toMatchObject({ error: { kind: 'forbidden' } });
     expect(instance.consent).not.toHaveBeenCalled();
-    expect(await handlers.get(PR_MONITOR_PRODUCTION_CHANNEL)!({ ...accepted, senderFrame: {} }, {})).toMatchObject({ error: { kind: 'forbidden' } });
+    expect(
+      await handlers.get(PR_MONITOR_PRODUCTION_CHANNEL)!({ ...accepted, senderFrame: {} }, {})
+    ).toMatchObject({ error: { kind: 'forbidden' } });
     expect(instance.configureProduction).not.toHaveBeenCalled();
-    await handlers.get(PR_MONITOR_PRODUCTION_CHANNEL)!(accepted, { contextId: 'local', projectId: 'TEST', configuration: null });
+    await handlers.get(PR_MONITOR_PRODUCTION_CHANNEL)!(accepted, {
+      contextId: 'local',
+      projectId: 'TEST',
+      configuration: null,
+    });
     expect(instance.configureProduction).toHaveBeenCalledTimes(1);
-    const operation = { operation: 'board', contextId: 'local', projectId: 'TEST', requestId: 'TEST-board', windowStart: '2026-11-28T00:00:00Z' };
+    const operation = {
+      operation: 'board',
+      contextId: 'local',
+      projectId: 'TEST',
+      requestId: 'TEST-board',
+      windowStart: '2026-11-28T00:00:00Z',
+    };
     let sourceSignal: AbortSignal | undefined;
     vi.mocked(instance.read).mockImplementationOnce(async (_request, signal) => {
       sourceSignal = signal;
@@ -154,8 +224,12 @@ describe('private repository transport boundary', () => {
     await Promise.resolve();
     expect(sourceSignal?.aborted).toBe(false);
     const cancel = handlers.get(PR_MONITOR_CANCEL_BOARD_CHANNEL)!;
-    expect(await cancel({ ...accepted, senderFrame: {} }, operation)).toMatchObject({ error: { kind: 'forbidden' } });
-    expect(await cancel(accepted, { ...operation, projectId: 'other' })).toMatchObject({ ok: true });
+    expect(await cancel({ ...accepted, senderFrame: {} }, operation)).toMatchObject({
+      error: { kind: 'forbidden' },
+    });
+    expect(await cancel(accepted, { ...operation, projectId: 'other' })).toMatchObject({
+      ok: true,
+    });
     expect(await cancel(accepted, { ...operation, requestId: 'old' })).toMatchObject({ ok: true });
     expect(sourceSignal?.aborted).toBe(false);
     expect(await cancel(accepted, operation)).toMatchObject({ ok: true });

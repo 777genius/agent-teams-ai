@@ -12,58 +12,30 @@ import {
   invalidatePrMonitorAuthority,
   subscribePrMonitorAuthorityEpoch,
 } from './authorityEpoch';
+import {
+  initial,
+  newBoardRequestId,
+  nextPollDelay,
+  repoKey,
+  safeError,
+} from './projectPullRequestState';
 
-import type { MonitorError, ProductionTargetConfig, RepositoryStatus } from '../../contracts';
-import type { InflightRefreshState, InflightRefreshTrigger, PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot, RepositoryKey } from '@pr-monitor/core';
+import type { ViewState } from './projectPullRequestState';
+export { nextPollDelay } from './projectPullRequestState';
 
-interface ViewState {
-  scope: string;
-  repository: RepositoryStatus | null;
-  items: readonly PullRequestSummary[];
-  board: RepositoryBoardSnapshot | null;
-  nextPage: number | null;
-  snapshot: PullRequestSnapshot | null;
-  error: MonitorError | null;
-  loading: boolean;
-  loadingDetail: boolean;
-  includeDeployments: boolean;
-  includeLocalSessions: boolean;
-  refreshProgress: InflightRefreshState | null;
-}
-const initial = (scope: string): ViewState => ({
-  scope,
-  repository: null,
-  items: [],
-  board: null,
-  nextPage: null,
-  snapshot: null,
-  error: null,
-  loading: false,
-  loadingDetail: false,
-  includeDeployments: false,
-  includeLocalSessions: false,
-  refreshProgress: null,
-});
-const safeError: MonitorError = {
-  kind: 'offline',
-  message: 'Could not load pull requests. Check your connection and try again.',
-  retryAt: null,
-};
+import type { MonitorError, ProductionTargetConfig } from '../../contracts';
+import type {
+  InflightDisplayedProjection,
+  InflightRefreshState,
+  InflightRefreshTrigger,
+  PullRequestSummary,
+} from '@pr-monitor/core';
 
-let boardSequence = 0;
-const newBoardRequestId = () => globalThis.crypto?.randomUUID?.() ?? `board-${Date.now()}-${++boardSequence}`;
-
-const repoKey = (repo: RepositoryKey) => JSON.stringify([repo.owner.toLowerCase(), repo.repo.toLowerCase()]);
-
-export function nextPollDelay(error: MonitorError | null, failures: number, now: number): number {
-  const retryAt = error?.retryAt ? Date.parse(error.retryAt) : 0;
-  return Math.min(
-    2_147_483_647,
-    Math.max(30_000 * 2 ** Math.min(failures, 4), Number.isFinite(retryAt) ? retryAt - now : 0)
-  );
-}
-
-export function useProjectPullRequests(projectId: string, active: boolean, contextIdOverride?: string) {
+export function useProjectPullRequests(
+  projectId: string,
+  active: boolean,
+  contextIdOverride?: string
+) {
   const activeContextId = useStore((state) => state.activeContextId);
   const contextId = contextIdOverride ?? activeContextId;
   const epoch = useSyncExternalStore(
@@ -98,12 +70,24 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     error: null as MonitorError | null,
   });
   const cancelBoardRef = useRef<() => void>(() => undefined);
-  const refreshRef = useRef<(trigger?: InflightRefreshTrigger) => Promise<void>>(() => Promise.resolve());
+  const refreshRef = useRef<(trigger?: InflightRefreshTrigger) => Promise<void>>(() =>
+    Promise.resolve()
+  );
   const current = state.scope === scope ? state : initial(scope);
   const request = { contextId, projectId };
   const invalidateAuthority = useCallback(
     (error: MonitorError): boolean => {
-      if (!['sign_in_required', 'consent_required', 'invalid_request', 'unauthorized', 'forbidden'].includes(error.kind)) return false;
+      if (
+        ![
+          'sign_in_required',
+          'consent_required',
+          'invalid_request',
+          'unsupported',
+          'unauthorized',
+          'forbidden',
+        ].includes(error.kind)
+      )
+        return false;
       const controller = control.current;
       if (controller.scope !== scope) return true;
       controller.generation++;
@@ -119,7 +103,10 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       setState((value) => ({
         ...initial(scope),
         repository:
-          error.kind !== 'invalid_request' && value.scope === scope && value.repository
+          error.kind !== 'invalid_request' &&
+          error.kind !== 'unsupported' &&
+          value.scope === scope &&
+          value.repository
             ? { ...value.repository, connected: false, accountKind: undefined }
             : null,
         error: controller.error,
@@ -129,19 +116,61 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     [scope]
   );
 
+  // A late acknowledgement cannot invalidate a successor view or authority epoch.
+  const observeProjection = useCallback(
+    (observation: InflightDisplayedProjection): void => {
+      if (
+        !active ||
+        document.hidden ||
+        !currentEpoch() ||
+        current.board?.projection?.generation !== observation.generation
+      )
+        return;
+      const owned = control.current;
+      const generation = owned.generation;
+      void api.prMonitor
+        .observeProjection?.({ contextId, projectId, ...observation })
+        .then((result) => {
+          if (
+            control.current !== owned ||
+            owned.scope !== scope ||
+            owned.generation !== generation ||
+            !currentEpoch()
+          )
+            return;
+          if (!result.ok) invalidateAuthority(result.error);
+        })
+        .catch(() => undefined);
+    },
+    [active, current.board, currentEpoch, contextId, projectId, scope, invalidateAuthority]
+  );
+
   // An unsuccessful read does not prove that old private data is still authorized.
   // Keep the connection intent for transient failures, not the payload.
-  const withhold = useCallback((error: MonitorError) => {
-    const controller = control.current;
-    if (controller.scope !== scope || !currentEpoch()) return;
-    if (invalidateAuthority(error)) return;
-    controller.detail++;
-    controller.error = error;
-    setState((value) => value.scope === scope ? {
-      ...value, board: null, items: [], snapshot: null, nextPage: null,
-      loading: false, loadingDetail: false, error,
-    } : value);
-  }, [currentEpoch, invalidateAuthority, scope]);
+  const withhold = useCallback(
+    (error: MonitorError) => {
+      const controller = control.current;
+      if (controller.scope !== scope || !currentEpoch()) return;
+      if (invalidateAuthority(error)) return;
+      controller.detail++;
+      controller.error = error;
+      setState((value) =>
+        value.scope === scope
+          ? {
+              ...value,
+              board: null,
+              items: [],
+              snapshot: null,
+              nextPage: null,
+              loading: false,
+              loadingDetail: false,
+              error,
+            }
+          : value
+      );
+    },
+    [currentEpoch, invalidateAuthority, scope]
+  );
 
   useEffect(() => {
     const controller =
@@ -165,7 +194,9 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       setSelectedNumber(undefined);
     }
     if (!active) {
-      setState((value) => value.scope === scope ? { ...value, loading: false, refreshProgress: null } : value);
+      setState((value) =>
+        value.scope === scope ? { ...value, loading: false, refreshProgress: null } : value
+      );
       return;
     }
     let stopped = false;
@@ -174,7 +205,10 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     const cancelBoard = () => {
       const requestId = pendingBoard;
       pendingBoard = null;
-      if (requestId) void api.prMonitor.cancelBoardRead?.({ contextId, projectId, requestId }).catch(() => undefined);
+      if (requestId)
+        void api.prMonitor
+          .cancelBoardRead?.({ contextId, projectId, requestId })
+          .catch(() => undefined);
     };
     cancelBoardRef.current = cancelBoard;
     let refreshGeneration = -1;
@@ -217,16 +251,41 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         if (currentRefresh()) update(value);
       };
       const startedAt = new Date().toISOString();
-      let progress: InflightRefreshState = { trigger, startedAt, endedAt: null, error: null, steps: [] };
+      let progress: InflightRefreshState = {
+        trigger,
+        startedAt,
+        endedAt: null,
+        error: null,
+        steps: [],
+      };
       const publish = () => patch({ refreshProgress: { ...progress, steps: [...progress.steps] } });
       const beginStep = (name: string) => {
-        progress = { ...progress, steps: [...progress.steps, { name, detail: null, start: new Date().toISOString(), end: null, cached: false, failed: false }] };
+        progress = {
+          ...progress,
+          steps: [
+            ...progress.steps,
+            {
+              name,
+              detail: null,
+              start: new Date().toISOString(),
+              end: null,
+              cached: false,
+              failed: false,
+            },
+          ],
+        };
         publish();
       };
       const finishStep = (detail: string | null, failed = false) => {
         const last = progress.steps.at(-1);
         if (!last || last.end !== null) return;
-        progress = { ...progress, steps: [...progress.steps.slice(0, -1), { ...last, end: new Date().toISOString(), detail, failed }] };
+        progress = {
+          ...progress,
+          steps: [
+            ...progress.steps.slice(0, -1),
+            { ...last, end: new Date().toISOString(), detail, failed },
+          ],
+        };
         publish();
       };
       patch({ loading: true });
@@ -238,24 +297,14 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         if (!description.ok) {
           error = description.error;
           finishStep(null, true);
-          if (!invalidateAuthority(error) && (error.kind === 'invalid_request' || error.kind === 'unsupported')) {
-            controller.repositoryKey = null;
-            controller.includeDeployments = false;
-            controller.includeLocalSessions = false;
-            controller.selected = undefined;
-            controller.detail++;
-            ownedDetail = controller.detail;
-            setSelectedNumber(undefined);
-            patch({ repository: null, items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false, includeDeployments: false, includeLocalSessions: false });
-          } else if (currentRefresh()) {
-            withhold(error);
-            ownedDetail = controller.detail;
-          }
+          withhold(error);
+          ownedDetail = controller.detail;
           return;
         }
         // Retire old detail requests as well as visible data when the origin changes.
         const nextRepositoryKey = repoKey(description.value.repository);
-        const repositoryChanged = controller.repositoryKey !== null && controller.repositoryKey !== nextRepositoryKey;
+        const repositoryChanged =
+          controller.repositoryKey !== null && controller.repositoryKey !== nextRepositoryKey;
         controller.repositoryKey = nextRepositoryKey;
         if (repositoryChanged || !description.value.connected) {
           controller.includeDeployments = false;
@@ -265,7 +314,15 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
           controller.detail++;
           ownedDetail = controller.detail;
           setSelectedNumber(undefined);
-          patch({ items: [], board: null, nextPage: null, snapshot: null, loadingDetail: false, includeDeployments: false, includeLocalSessions: false });
+          patch({
+            items: [],
+            board: null,
+            nextPage: null,
+            snapshot: null,
+            loadingDetail: false,
+            includeDeployments: false,
+            includeLocalSessions: false,
+          });
         }
         patch({ repository: description.value });
         finishStep(description.value.connected ? 'Connected' : 'Connection required');
@@ -274,27 +331,50 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         const requestId = newBoardRequestId();
         pendingBoard = requestId;
         const boardResult = api.prMonitor.board
-          ? await api.prMonitor.board({
-              contextId,
-              projectId,
-              requestId,
-              windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(),
-              ...(controller.includeDeployments ? { includeDeployments: true } : {}),
-              ...(controller.includeLocalSessions ? { includeLocalSessions: true } : {}),
-            }).finally(() => { if (pendingBoard === requestId) pendingBoard = null; })
-          : { ok: false as const, error: { kind: 'unsupported' as const, message: 'Repository board reads are unavailable.', retryAt: null } };
+          ? await api.prMonitor
+              .board({
+                contextId,
+                projectId,
+                requestId,
+                windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(),
+                ...(controller.includeDeployments ? { includeDeployments: true } : {}),
+                ...(controller.includeLocalSessions ? { includeLocalSessions: true } : {}),
+              })
+              .finally(() => {
+                if (pendingBoard === requestId) pendingBoard = null;
+              })
+          : {
+              ok: false as const,
+              error: {
+                kind: 'unsupported' as const,
+                message: 'Repository board reads are unavailable.',
+                retryAt: null,
+              },
+            };
         if (pendingBoard === requestId) pendingBoard = null;
         if (!currentRefresh()) return;
         if (boardResult.ok) {
-          if (repoKey(boardResult.value.repository) !== nextRepositoryKey ||
-              boardResult.value.pullRequests.some((item) => repoKey(item.repository) !== nextRepositoryKey)) {
-            error = { kind: 'invalid_request', message: 'The repository changed during the read.', retryAt: null };
+          if (
+            repoKey(boardResult.value.repository) !== nextRepositoryKey ||
+            boardResult.value.pullRequests.some(
+              (item) => repoKey(item.repository) !== nextRepositoryKey
+            )
+          ) {
+            error = {
+              kind: 'invalid_request',
+              message: 'The repository changed during the read.',
+              retryAt: null,
+            };
             invalidateAuthority(error);
             return;
           }
           finishStep(`${boardResult.value.pullRequests.length} PRs observed`);
           controller.loadedPages = 0;
-          patch({ board: boardResult.value, items: boardResult.value.pullRequests, nextPage: null });
+          patch({
+            board: boardResult.value,
+            items: boardResult.value.pullRequests,
+            nextPage: null,
+          });
         } else if (boardResult.error.kind !== 'unsupported') {
           error = boardResult.error;
           finishStep(null, true);
@@ -324,7 +404,11 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
               return;
             }
             if (result.value.items.some((item) => repoKey(item.repository) !== nextRepositoryKey)) {
-              invalidateAuthority({ kind: 'invalid_request', message: 'The repository changed during the read.', retryAt: null });
+              invalidateAuthority({
+                kind: 'invalid_request',
+                message: 'The repository changed during the read.',
+                retryAt: null,
+              });
               return;
             }
             items.push(...result.value.items);
@@ -333,7 +417,11 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
           }
           finishStep(`${items.length} PRs observed`);
           controller.loadedPages = refreshedPages;
-          patch({ board: null, items: [...new Map(items.map((item) => [item.number, item])).values()], nextPage });
+          patch({
+            board: null,
+            items: [...new Map(items.map((item) => [item.number, item])).values()],
+            nextPage,
+          });
         }
         if (controller.selected !== undefined) {
           beginStep('Read selected PR details');
@@ -344,7 +432,11 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
             projectId,
             number: controller.selected,
           });
-          if (currentRefresh()) finishStep(detail !== controller.detail ? 'Selection changed' : null, detail === controller.detail && !snapshot.ok);
+          if (currentRefresh())
+            finishStep(
+              detail !== controller.detail ? 'Selection changed' : null,
+              detail === controller.detail && !snapshot.ok
+            );
           if (currentRefresh() && detail === controller.detail) {
             if (!snapshot.ok) {
               error = snapshot.error;
@@ -352,9 +444,15 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
               ownedDetail = controller.detail;
               return;
             }
-            if (repoKey(snapshot.value.pullRequest.repository) !== nextRepositoryKey ||
-                snapshot.value.pullRequest.number !== controller.selected) {
-              invalidateAuthority({ kind: 'invalid_request', message: 'The repository or selected pull request changed during the read.', retryAt: null });
+            if (
+              repoKey(snapshot.value.pullRequest.repository) !== nextRepositoryKey ||
+              snapshot.value.pullRequest.number !== controller.selected
+            ) {
+              invalidateAuthority({
+                kind: 'invalid_request',
+                message: 'The repository or selected pull request changed during the read.',
+                retryAt: null,
+              });
               return;
             }
             patch({ loadingDetail: false, snapshot: snapshot.value });
@@ -362,12 +460,19 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         }
       } catch {
         error = safeError;
-        if (currentRefresh()) { withhold(error); ownedDetail = controller.detail; }
+        if (currentRefresh()) {
+          withhold(error);
+          ownedDetail = controller.detail;
+        }
       } finally {
         if (valid() && !document.hidden) {
           if (currentRefresh()) {
             finishStep(null, error !== null);
-            progress = { ...progress, endedAt: new Date().toISOString(), error: error?.message ?? null };
+            progress = {
+              ...progress,
+              endedAt: new Date().toISOString(),
+              error: error?.message ?? null,
+            };
             publish();
             failures = error ? failures + 1 : 0;
             if (ownedDetail === controller.detail) controller.error = error;
@@ -431,15 +536,31 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
         });
         if (control.current !== controller || detail !== controller.detail || !currentEpoch())
           return;
-        if (!result.ok) { withhold(result.error); return; }
-        if (repoKey(result.value.pullRequest.repository) !== controller.repositoryKey || result.value.pullRequest.number !== pullRequest.number) {
-          invalidateAuthority({ kind: 'invalid_request', message: 'The repository changed during the read.', retryAt: null });
+        if (!result.ok) {
+          withhold(result.error);
+          return;
+        }
+        if (
+          repoKey(result.value.pullRequest.repository) !== controller.repositoryKey ||
+          result.value.pullRequest.number !== pullRequest.number
+        ) {
+          invalidateAuthority({
+            kind: 'invalid_request',
+            message: 'The repository changed during the read.',
+            retryAt: null,
+          });
           return;
         }
         controller.error = null;
-        setState((value) => ({ ...value, loadingDetail: false, snapshot: result.value, error: null }));
+        setState((value) => ({
+          ...value,
+          loadingDetail: false,
+          snapshot: result.value,
+          error: null,
+        }));
       } catch {
-        if (control.current === controller && detail === controller.detail && currentEpoch()) withhold(safeError);
+        if (control.current === controller && detail === controller.detail && currentEpoch())
+          withhold(safeError);
       }
     },
     [active, contextId, currentEpoch, invalidateAuthority, projectId, scope, withhold]
@@ -471,7 +592,8 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       const result = await api.prMonitor[enabled ? 'connect' : 'disconnect'](request);
       if (control.current !== controller || !currentEpoch()) return;
       controller.consentBusy = false;
-      controller.repositoryKey = result.ok && result.value.connected ? repoKey(result.value.repository) : null;
+      controller.repositoryKey =
+        result.ok && result.value.connected ? repoKey(result.value.repository) : null;
       setState((value) => ({
         ...value,
         loading: false,
@@ -496,50 +618,88 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
 
   function setIncludeDeployments(enabled: boolean) {
     const controller = control.current;
-    if (!active || !currentEpoch() || controller.scope !== scope || controller.consentBusy ||
-        !current.repository?.connected || controller.repositoryKey !== repoKey(current.repository.repository) ||
-        controller.includeDeployments === enabled) return;
+    if (
+      !active ||
+      !currentEpoch() ||
+      controller.scope !== scope ||
+      controller.consentBusy ||
+      !current.repository?.connected ||
+      controller.repositoryKey !== repoKey(current.repository.repository) ||
+      controller.includeDeployments === enabled
+    )
+      return;
     controller.includeDeployments = enabled;
     // Invalidate an in-flight board response before changing the admitted source set.
     controller.generation++;
     cancelBoardRef.current();
-    setState((value) => ({ ...value, includeDeployments: enabled, board: null, loading: false, refreshProgress: null }));
+    setState((value) => ({
+      ...value,
+      includeDeployments: enabled,
+      board: null,
+      loading: false,
+      refreshProgress: null,
+    }));
     void refreshRef.current();
   }
 
   function setIncludeLocalSessions(enabled: boolean) {
     const controller = control.current;
-    if (!active || !currentEpoch() || controller.scope !== scope || controller.consentBusy ||
-        !current.repository?.connected || controller.repositoryKey !== repoKey(current.repository.repository) ||
-        controller.includeLocalSessions === enabled) return;
+    if (
+      !active ||
+      !currentEpoch() ||
+      controller.scope !== scope ||
+      controller.consentBusy ||
+      !current.repository?.connected ||
+      controller.repositoryKey !== repoKey(current.repository.repository) ||
+      controller.includeLocalSessions === enabled
+    )
+      return;
     controller.includeLocalSessions = enabled;
     controller.generation++;
     cancelBoardRef.current();
-    setState((value) => ({ ...value, includeLocalSessions: enabled, board: null, loading: false, refreshProgress: null }));
+    setState((value) => ({
+      ...value,
+      includeLocalSessions: enabled,
+      board: null,
+      loading: false,
+      refreshProgress: null,
+    }));
     void refreshRef.current();
   }
 
   async function configureProduction(configuration: ProductionTargetConfig | null) {
     const controller = control.current;
-    if (!active || !currentEpoch() || controller.scope !== scope || controller.consentBusy ||
-        !current.repository?.connected || controller.repositoryKey !== repoKey(current.repository.repository)) return;
+    if (
+      !active ||
+      !currentEpoch() ||
+      controller.scope !== scope ||
+      controller.consentBusy ||
+      !current.repository?.connected ||
+      controller.repositoryKey !== repoKey(current.repository.repository)
+    )
+      return;
     controller.consentBusy = true;
     controller.generation++;
     cancelBoardRef.current();
     controller.detail++;
-    setState((value) => ({ ...value, board: null, loading: true, loadingDetail: false, refreshProgress: null }));
+    setState((value) => ({
+      ...value,
+      board: null,
+      loading: true,
+      loadingDetail: false,
+      refreshProgress: null,
+    }));
     try {
       const result = await api.prMonitor.configureProduction({ ...request, configuration });
       if (control.current !== controller || !currentEpoch()) return;
       if (result.ok) {
         setState((value) => ({ ...value, repository: result.value, error: null }));
-      } else if (result.error.kind === 'consent_required' || result.error.kind === 'sign_in_required') {
-        invalidateAuthority(result.error);
-      } else {
+      } else if (!invalidateAuthority(result.error)) {
         setState((value) => ({ ...value, error: result.error }));
       }
     } catch {
-      if (control.current === controller && currentEpoch()) setState((value) => ({ ...value, error: safeError }));
+      if (control.current === controller && currentEpoch())
+        setState((value) => ({ ...value, error: safeError }));
     } finally {
       controller.consentBusy = false;
       if (control.current === controller && currentEpoch()) {
@@ -565,9 +725,18 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
       const result = await api.prMonitor.list({ ...request, page });
       if (control.current !== controller || generation !== controller.generation || !currentEpoch())
         return;
-      if (!result.ok) { withhold(result.error); return; }
-      if (result.value.items.some((item) => repoKey(item.repository) !== controller.repositoryKey)) {
-        invalidateAuthority({ kind: 'invalid_request', message: 'The repository changed during the read.', retryAt: null });
+      if (!result.ok) {
+        withhold(result.error);
+        return;
+      }
+      if (
+        result.value.items.some((item) => repoKey(item.repository) !== controller.repositoryKey)
+      ) {
+        invalidateAuthority({
+          kind: 'invalid_request',
+          message: 'The repository changed during the read.',
+          retryAt: null,
+        });
         return;
       }
       controller.loadedPages = page;
@@ -596,6 +765,7 @@ export function useProjectPullRequests(projectId: string, active: boolean, conte
     setIncludeDeployments,
     setIncludeLocalSessions,
     configureProduction,
+    observeProjection,
     loadMore,
     connect: () => consent(true),
     disconnect: () => consent(false),

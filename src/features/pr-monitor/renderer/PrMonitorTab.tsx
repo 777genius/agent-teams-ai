@@ -3,6 +3,7 @@ import { useStore } from '@renderer/store';
 
 import { useGitHubLogin } from './hooks/useGitHubLogin';
 import { useProjectPullRequests } from './hooks/useProjectPullRequests';
+import { useSessionNavigation } from './hooks/useSessionNavigation';
 import { PullRequestsPage } from './ui/PullRequestsPage';
 
 export function PrMonitorTab({
@@ -18,6 +19,12 @@ export function PrMonitorTab({
   const scopedContextId = contextId ?? activeContextId;
   const state = useProjectPullRequests(projectId, isActive, scopedContextId);
   const login = useGitHubLogin(projectId, isActive, state.connectionChanged, scopedContextId);
+  const sessions = useSessionNavigation(
+    state.board,
+    scopedContextId,
+    projectId,
+    isActive && state.repository?.connected === true && state.includeLocalSessions
+  );
   const open = (value: string): void => {
     try {
       const url = new URL(value);
@@ -65,11 +72,14 @@ export function PrMonitorTab({
       onIncludeDeploymentsChange={state.setIncludeDeployments}
       onIncludeLocalSessionsChange={state.setIncludeLocalSessions}
       onConfigureProduction={state.configureProduction}
+      onProjectionDisplayed={state.observeProjection}
       onRefresh={state.refresh}
       onLoadMore={() => {
         void state.loadMore();
       }}
       onOpenUrl={open}
+      sessionActions={sessions.actions}
+      sessionNavigationError={sessions.error}
     />
   );
 }

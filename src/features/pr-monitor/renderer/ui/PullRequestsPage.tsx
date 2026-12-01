@@ -1,16 +1,29 @@
-import { useMemo } from 'react';
+import '@pr-monitor/react/inflight.css';
+
+import { useId, useMemo } from 'react';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 import { PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
 import { InflightBoard } from '@pr-monitor/react/inflight';
-import '@pr-monitor/react/inflight.css';
 import { Button } from '@renderer/components/ui/button';
+import { Checkbox } from '@renderer/components/ui/checkbox';
 
-import { ProductionTargetSettings } from './ProductionTargetSettings';
 import { GitHubLoginPanel } from './GitHubLoginPanel';
+import { ProductionTargetSettings } from './ProductionTargetSettings';
 
-import type { DeviceLogin, MonitorError, ProductionTargetConfig, RepositoryStatus } from '../../contracts';
-import type { InflightRefreshState, PullRequestSnapshot, PullRequestSummary, RepositoryBoardSnapshot } from '@pr-monitor/core';
+import type {
+  DeviceLogin,
+  MonitorError,
+  ObservedBoardSnapshot,
+  ProductionTargetConfig,
+  RepositoryStatus,
+} from '../../contracts';
+import type {
+  InflightDisplayedProjection,
+  InflightRefreshState,
+  PullRequestSnapshot,
+  PullRequestSummary,
+} from '@pr-monitor/core';
 
 interface PullRequestsPageProps {
   contextId: string;
@@ -18,7 +31,7 @@ interface PullRequestsPageProps {
   isActive: boolean;
   repository: RepositoryStatus | null;
   items: readonly PullRequestSummary[];
-  board?: RepositoryBoardSnapshot | null;
+  board?: ObservedBoardSnapshot | null;
   refreshProgress?: InflightRefreshState | null;
   snapshot: PullRequestSnapshot | null;
   selectedNumber?: number;
@@ -44,13 +57,23 @@ interface PullRequestsPageProps {
   onRefresh(): Promise<void>;
   onLoadMore(): void;
   onOpenUrl(url: string): void;
+  sessionActions?:
+    | { canOpen(sessionId: string): boolean; open(sessionId: string): void }
+    | undefined;
+  sessionNavigationError?: string | null;
+  onProjectionDisplayed?(observation: InflightDisplayedProjection): void;
 }
 
 export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.JSX.Element {
-  const inflightSnapshot = useMemo(
-    () => (props.board ? projectRepositoryBoardToInflight(props.board) : null),
-    [props.board]
-  );
+  const deploymentsId = useId();
+  const sessionsId = useId();
+  const inflightSnapshot = useMemo(() => {
+    if (!props.board) return null;
+    const snapshot = projectRepositoryBoardToInflight(props.board);
+    return props.board.projection
+      ? { ...snapshot, accuracy: props.board.projection.accuracy }
+      : snapshot;
+  }, [props.board]);
   const installationUrl = props.repository?.login?.installationUrl;
   return (
     <section
@@ -68,7 +91,13 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
         </div>
         {props.repository?.connected && (
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => { void props.onRefresh(); }} disabled={props.loading}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                void props.onRefresh();
+              }}
+              disabled={props.loading}
+            >
               Refresh
             </Button>
             {props.native && props.repository.accountKind === 'device' && (
@@ -89,30 +118,60 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
         )}
       </header>
       {props.native && props.repository?.connected && props.onIncludeDeploymentsChange && (
-        <label className="flex items-center gap-2 text-sm text-text-secondary">
-          <input
-            type="checkbox"
+        <label
+          htmlFor={deploymentsId}
+          className="flex items-center gap-2 text-sm text-text-secondary"
+        >
+          <Checkbox
+            id={deploymentsId}
+            aria-label="Read GitHub deployment reports for this project"
             checked={props.includeDeployments === true}
-            onChange={(event) => props.onIncludeDeploymentsChange?.(event.target.checked)}
+            onCheckedChange={(checked) => props.onIncludeDeploymentsChange?.(checked === true)}
           />
           Read GitHub deployment reports for this project (this session only)
         </label>
       )}
       {props.native && props.repository?.connected && props.onIncludeLocalSessionsChange && (
-        <label className="flex items-center gap-2 text-sm text-text-secondary">
-          <input type="checkbox" checked={props.includeLocalSessions === true}
-            onChange={(event) => props.onIncludeLocalSessionsChange?.(event.target.checked)} />
-          Show local agent sessions for this project (this session only; redacted previews; OpenCode and Conductor where installed)
+        <label htmlFor={sessionsId} className="flex items-center gap-2 text-sm text-text-secondary">
+          <Checkbox
+            id={sessionsId}
+            aria-label="Show local agent sessions for this project"
+            checked={props.includeLocalSessions === true}
+            onCheckedChange={(checked) => props.onIncludeLocalSessionsChange?.(checked === true)}
+          />
+          Show local agent sessions for this project (this session only; redacted previews; OpenCode
+          and Conductor where installed)
         </label>
       )}
+      {props.sessionNavigationError && (
+        <p role="status" className="text-sm text-text-secondary">
+          {props.sessionNavigationError}
+        </p>
+      )}
       {props.native && props.repository?.connected && props.onConfigureProduction && (
-        <ProductionTargetSettings key={JSON.stringify([props.contextId, props.projectId, props.repository.repository, props.repository.productionTarget ?? null])}
-          {...(props.repository.productionTarget ? { target: props.repository.productionTarget } : {})}
-          busy={props.loading} onApply={props.onConfigureProduction} />
+        <ProductionTargetSettings
+          key={JSON.stringify([
+            props.contextId,
+            props.projectId,
+            props.repository.repository,
+            props.repository.productionTarget ?? null,
+          ])}
+          {...(props.repository.productionTarget
+            ? { target: props.repository.productionTarget }
+            : {})}
+          busy={props.loading}
+          onApply={props.onConfigureProduction}
+        />
       )}
-      {props.includeDeployments && props.board?.issues.some((issue) => issue.section === 'deployments' && issue.code === 'source_permission_missing') && (
-        <p role="status" className="text-sm text-text-secondary">Deployment reports require additional GitHub repository permission. PR and CI reads remain available.</p>
-      )}
+      {props.includeDeployments &&
+        props.board?.issues.some(
+          (issue) => issue.section === 'deployments' && issue.code === 'source_permission_missing'
+        ) && (
+          <p role="status" className="text-sm text-text-secondary">
+            Deployment reports require additional GitHub repository permission. PR and CI reads
+            remain available.
+          </p>
+        )}
       {props.error && (
         <p role="alert" className="rounded border border-border p-3 text-sm">
           {props.error.message}
@@ -184,14 +243,14 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
       )}
       {props.repository?.connected && inflightSnapshot && (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-          <p role="status" className="px-1 text-xs text-text-secondary">
-            The original Inflight board is active. Repository PR, merge-queue and review evidence is connected;
-            CI and local worktree evidence are included when available. Deployment reports do not establish current production health.
-            {Object.values(props.board?.coverage ?? {}).some((coverage) => coverage === 'partial')
-              ? ' Some repository evidence is partial.'
-              : ''}
-          </p>
-          <div className="min-h-[520px] min-w-0 h-[60vh] overflow-hidden rounded-lg border border-border">
+          {Object.values(props.board?.coverage ?? {}).some(
+            (coverage) => coverage === 'partial'
+          ) && (
+            <p role="status" className="px-1 text-xs text-text-secondary">
+              Some source data is incomplete. The board shows the evidence currently available.
+            </p>
+          )}
+          <div className="min-h-[520px] min-w-0 flex-1 overflow-hidden rounded-lg border border-border">
             <InflightBoard
               key={JSON.stringify([props.contextId, props.projectId])}
               snapshot={inflightSnapshot}
@@ -201,13 +260,20 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
               projectKey={JSON.stringify([props.contextId, props.projectId])}
               isActive={props.isActive}
               onOpenUrl={props.onOpenUrl}
+              {...(props.sessionActions ? { sessionActions: props.sessionActions } : {})}
+              {...(props.board?.projection ? { projectionGeneration: props.board.projection } : {})}
+              {...(props.onProjectionDisplayed
+                ? { onProjectionDisplayed: props.onProjectionDisplayed }
+                : {})}
             />
           </div>
         </div>
       )}
       {props.repository?.connected && inflightSnapshot && (
-        <details open className="rounded-lg border border-border bg-surface-elevated p-3">
-          <summary className="cursor-pointer text-sm font-medium">Detailed PR inspector · checks, attempts and reviews</summary>
+        <details className="bg-surface-elevated rounded-lg border border-border p-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            Detailed PR inspector · checks, attempts and reviews
+          </summary>
           <div className="mt-3 grid min-h-0 gap-5 xl:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]">
             <div>
               <PullRequestList

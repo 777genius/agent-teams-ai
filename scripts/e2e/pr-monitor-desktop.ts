@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Real dev:mcp Electron UI → preload → main → Get Modular reader → gh process.
- * Only GitHub CLI discovery is bound to an external fixture executable. Uses a
- * disposable project/config; denies every agent-runtime launch. Requires DISPLAY.
+ * External provider fixtures and a test-only real isolated context registration.
+ * Uses disposable projects/config; denies every agent-runtime launch. Requires DISPLAY.
  */
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
@@ -13,17 +13,56 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
-import { DefaultProcessLedger, stopUnregisteredApp } from './anthropic-compatible-status/packaged-default-processes.ts';
+import { contextFixturePlugin } from './pr-monitor/context-fixture.ts';
+import { qualifyObservedAccuracy } from './pr-monitor/accuracy-scenario.ts';
+import {
+  qualifyDeviceLogin,
+  qualifyHealthFailures,
+  qualifyOfflineRecovery,
+} from './pr-monitor/failure-scenarios.ts';
+import {
+  qualifyHeadTransition,
+  qualifyInventory,
+  qualifyQueueAndHistory,
+  qualifyWorkflowDefinition,
+} from './pr-monitor/provider-scenarios.ts';
+import { qualifyProjectScope } from './pr-monitor/scope-scenario.ts';
+import { boardRoot, hostButton } from './pr-monitor/scenario.ts';
+import {
+  DefaultProcessLedger,
+  stopUnregisteredApp,
+} from './anthropic-compatible-status/packaged-default-processes.ts';
 import { buildPackagedFixture } from './pr-monitor/packaged-launch.ts';
 import { freezeVisualEnvironment, VisualBoard } from './pr-monitor/visual-driver.ts';
-import { originalWindowBanner, prepareOriginalFixture, serveOriginalFixture, visualRendererPlugin, type OriginalFixture, type OriginalServer } from './pr-monitor/visual-original.ts';
+import {
+  originalWindowBanner,
+  prepareOriginalFixture,
+  serveOriginalFixture,
+  visualRendererPlugin,
+  type OriginalFixture,
+  type OriginalServer,
+} from './pr-monitor/visual-original.ts';
 import { qualifyVisualParity } from './pr-monitor/visual-parity.ts';
 import { writeExecutableFixture } from './pr-monitor/executable-fixture.ts';
-import { type FixturePhase, parseFixtureState } from './pr-monitor/fixture-state.ts';
-import { assertNoAgentRuntimeLaunch } from './pr-monitor/runtime-audit.ts';
-import { ENVIRONMENT, HEALTH_HOST, IMAGE, productionMetadataBanner } from './pr-monitor/production-fixture.ts';
 import {
-  createLocalEvidenceFixture, detachOtherWorktreeAndRemoveUpstream, snapshotGitFixture, startOwnedCommand, stopOwnedCommand, writeIdleSession,
+  type FixturePhase,
+  type FixtureState,
+  parseFixtureState,
+} from './pr-monitor/fixture-state.ts';
+import { assertNoAgentRuntimeLaunch } from './pr-monitor/runtime-audit.ts';
+import {
+  ENVIRONMENT,
+  HEALTH_HOST,
+  IMAGE,
+  productionMetadataBanner,
+} from './pr-monitor/production-fixture.ts';
+import {
+  createLocalEvidenceFixture,
+  detachOtherWorktreeAndRemoveUpstream,
+  snapshotGitFixture,
+  startOwnedCommand,
+  stopOwnedCommand,
+  writeIdleSession,
   type LocalEvidenceFixture,
 } from './pr-monitor/local-evidence-fixture.ts';
 
@@ -39,7 +78,10 @@ interface Receipt {
 const deviceFlow = process.argv.includes('--device-flow');
 const packaged = process.argv.includes('--packaged');
 const visual = process.argv.includes('--visual');
-assert(!(visual && (packaged || deviceFlow)), 'Visual baseline uses its separate dev:mcp scenario; packaged/device scenarios retain native fixtures.');
+assert(
+  !(visual && (packaged || deviceFlow)),
+  'Visual baseline uses its separate dev:mcp scenario; packaged/device scenarios retain native fixtures.'
+);
 const launchMode = packaged ? 'packaged file:// renderer' : 'dev:mcp';
 const noSandbox = process.env.PR_MONITOR_E2E_NO_SANDBOX === '1';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -66,9 +108,16 @@ let cdp: FixtureCdp | undefined;
 let log = '';
 let stopping = false;
 let localFixture: LocalEvidenceFixture;
+let secondaryFixture: LocalEvidenceFixture;
+let launchSpec: {
+  executable: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  rendererPort: number;
+};
 let gitWitness: Record<string, string>;
 const observedCommands: ChildProcess[] = [];
-const appOwnership = new DefaultProcessLedger();
+let appOwnership = new DefaultProcessLedger();
 let registeredApp = false;
 let cdpPort: string | undefined;
 let originalFixture: OriginalFixture | undefined;
@@ -140,11 +189,11 @@ async function audit() {
     .filter(Boolean)
     .map((line): unknown => JSON.parse(line));
 }
-async function setPhase(phase: FixturePhase) {
+async function setPhase(phase: FixturePhase, change: Partial<FixtureState> = {}) {
   const previous = await readFile(statePath, 'utf8')
     .then(parseFixtureState)
     .catch(() => ({ cliAuthenticated: !deviceFlow, oauthApproved: false }));
-  await writeFile(statePath, JSON.stringify({ ...previous, phase, productionAt }));
+  await writeFile(statePath, JSON.stringify({ ...previous, ...change, phase, productionAt }));
 }
 async function text(): Promise<string> {
   const value = await evaluate(`${page}.innerText`);
@@ -154,19 +203,42 @@ async function text(): Promise<string> {
 
 async function setup() {
   await Promise.all(
-    [output, claude, userData, path.join(claude, 'projects')].map(
-      (dir) => mkdir(dir, { recursive: true })
-    )
+    [
+      output,
+      claude,
+      userData,
+      path.join(claude, 'projects'),
+      path.join(root, 'context-fixture', 'projects'),
+      path.join(root, 'context-fixture', 'todos'),
+    ].map((dir) => mkdir(dir, { recursive: true }))
   );
   await Promise.all([writeFile(auditPath, ''), writeFile(runtimeAudit, ''), setPhase('queued')]);
   if (visual) {
-    originalFixture = await prepareOriginalFixture(root, (chunk) => { log += chunk; });
+    originalFixture = await prepareOriginalFixture(root, (chunk) => {
+      log += chunk;
+    });
     originalServer = await serveOriginalFixture(originalFixture);
   }
   localFixture = await createLocalEvidenceFixture({ root, project, claude, userData });
+  secondaryFixture = await createLocalEvidenceFixture({
+    root: path.join(root, 'secondary'),
+    project: path.join(root, 'TEST-secondary-project'),
+    claude,
+    userData,
+    repository: 'other-fixture',
+  });
   gitWitness = await snapshotGitFixture(localFixture);
   const state = parseFixtureState(await readFile(statePath, 'utf8'));
-  await writeFile(statePath, JSON.stringify({ ...state, headSha: localFixture.headSha, baseSha: localFixture.baseSha }));
+  await writeFile(
+    statePath,
+    JSON.stringify({
+      ...state,
+      headSha: localFixture.headSha,
+      baseSha: localFixture.baseSha,
+      secondaryHeadSha: secondaryFixture.headSha,
+      secondaryBaseSha: secondaryFixture.baseSha,
+    })
+  );
   await writeFile(
     path.join(claude, 'agent-teams-config.json'),
     JSON.stringify({
@@ -174,11 +246,19 @@ async function setup() {
         appLocale: 'en',
         theme: 'dark',
         defaultTab: 'dashboard',
-        customProjectPaths: [project, localFixture.otherWorktree],
+        customProjectPaths: [
+          project,
+          localFixture.otherWorktree,
+          secondaryFixture.project,
+          secondaryFixture.otherWorktree,
+        ],
       },
     })
   );
-  const runtime = path.join(root, process.platform === 'win32' ? 'deny-runtime.cmd' : 'deny-runtime');
+  const runtime = path.join(
+    root,
+    process.platform === 'win32' ? 'deny-runtime.cmd' : 'deny-runtime'
+  );
   const lock: unknown = JSON.parse(await readFile(path.join(repo, 'runtime.lock.json'), 'utf8'));
   assert(isRecord(lock));
   const runtimeVersion = lock.cliVersion ?? lock.version;
@@ -223,7 +303,7 @@ if(!id.replaceAll('\\\\','/').endsWith('/renderer/store/index.ts'))return;
 const marker="if (import.meta.env.DEV && typeof window !== 'undefined')";
 if(!source.includes(marker))throw new Error('Owned fixture navigation bridge changed');
 return source.replace(marker,"if (typeof window !== 'undefined')");}};
-export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture ? visualRendererPlugin(originalFixture.demoPath) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
+export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture ? visualRendererPlugin(originalFixture.demoPath) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
   );
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -265,19 +345,48 @@ export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugin
     env.AGENT_TEAMS_GITHUB_CLIENT_ID = 'TEST_PUBLIC_CLIENT_ID';
     env.AGENT_TEAMS_GITHUB_APP_KIND = 'oauth-app';
   }
-  const executable = packaged ? await buildPackagedFixture({ repo, root, config, env, log: (chunk) => { log += chunk; } }) : process.execPath;
-  const child = spawn(
+  const executable = packaged
+    ? await buildPackagedFixture({
+        repo,
+        root,
+        config,
+        env,
+        log: (chunk) => {
+          log += chunk;
+        },
+      })
+    : process.execPath;
+  launchSpec = {
     executable,
-    packaged
-      ? ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', ...(noSandbox ? ['--no-sandbox'] : [])]
-      : [path.join(repo, 'scripts/dev-with-runtime.mjs'), '--remoteDebuggingPort', '9222', ...(noSandbox ? ['--noSandbox'] : []), '--config', config],
-    {
-      cwd: repo,
-      env,
-      detached: process.platform !== 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }
-  );
+    rendererPort,
+    env,
+    args: packaged
+      ? [
+          '--remote-debugging-address=127.0.0.1',
+          '--remote-debugging-port=0',
+          ...(noSandbox ? ['--no-sandbox'] : []),
+        ]
+      : [
+          path.join(repo, 'scripts/dev-with-runtime.mjs'),
+          '--remoteDebuggingPort',
+          '9222',
+          ...(noSandbox ? ['--noSandbox'] : []),
+          '--config',
+          config,
+        ],
+  };
+  await launchApp();
+}
+
+async function launchApp() {
+  const { executable, args, env, rendererPort } = launchSpec;
+  const logOffset = log.length;
+  const child = spawn(executable, args, {
+    cwd: repo,
+    env,
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   app = child;
   child.on('error', (error) => {
     log += '\n' + error.message;
@@ -296,7 +405,9 @@ export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugin
   }
   await until(
     () => {
-      cdpPort = log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//)?.[1];
+      cdpPort = log
+        .slice(logOffset)
+        .match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//)?.[1];
       return Boolean(cdpPort);
     },
     'owned Electron CDP',
@@ -314,7 +425,9 @@ export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugin
             isRecord(entry) &&
             entry.type === 'page' &&
             typeof entry.url === 'string' &&
-            (packaged ? new URL(entry.url).protocol === 'file:' : new URL(entry.url).port === String(rendererPort)) &&
+            (packaged
+              ? new URL(entry.url).protocol === 'file:'
+              : new URL(entry.url).port === String(rendererPort)) &&
             typeof entry.webSocketDebuggerUrl === 'string'
         );
         return Boolean(target);
@@ -340,6 +453,24 @@ export default {...base,main:{...base.main,plugins:[fixture,...(base.main.plugin
     'real preload and dev store',
     90_000
   );
+  return child.pid;
+}
+
+async function restartApp() {
+  const previousPid = app?.pid;
+  await client().close();
+  cdp = undefined;
+  await appOwnership.stop();
+  app = undefined;
+  registeredApp = false;
+  appOwnership = new DefaultProcessLedger();
+  const readsBeforeLaunch = (await audit()).length;
+  const nextPid = await launchApp();
+  assert(
+    previousPid && nextPid && nextPid !== previousPid,
+    'Accuracy restart reused the previous app process'
+  );
+  return { previousPid, nextPid, readsBeforeLaunch };
 }
 
 async function run() {
@@ -355,31 +486,49 @@ async function run() {
     `(async()=>{const groups=await window.electronAPI.getRepositoryGroups();const worktree=groups.flatMap(g=>g.worktrees).find(w=>w.path===${JSON.stringify(project)});if(!worktree)throw new Error('Sandbox project missing');window.__agentTeamsDevStore.getState().selectProject(worktree.id);return worktree.id;})()`
   );
   assert(typeof projectId === 'string');
-  await evaluate(`window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`);
-  const teamAction = `document.querySelector('[data-team-name="${localFixture.teamName}"] [aria-label="Open project pull requests"]')`;
-  await client().waitFor(
-    teamAction,
-    'registered sandbox team header action'
+  await evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`
   );
-  assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Open project pull requests"]').length`), 1, 'Duplicate global Pull Requests action');
+  const teamAction = `document.querySelector('[data-team-name="${localFixture.teamName}"] [aria-label="Open project pull requests"]')`;
+  await client().waitFor(teamAction, 'registered sandbox team header action');
+  assert.equal(
+    await evaluate(`document.querySelectorAll('[aria-label="Open project pull requests"]').length`),
+    1,
+    'Duplicate global Pull Requests action'
+  );
   const hostStyleProbe = `(() => {const e=${teamAction};if(!e)return null;const style=getComputedStyle(e);return {font:style.fontFamily,color:style.color,background:style.backgroundColor,borderRadius:style.borderRadius};})()`;
   const hostStyleBefore = await evaluate(hostStyleProbe);
   await client().screenshot(path.join(output, '00-team-entry.png'));
   await click(teamAction);
   await client().waitFor(page, 'dedicated Pull Requests tab');
-  const firstTab = await evaluate(`window.__agentTeamsDevStore.getState().getAllPaneTabs().find(t=>t.type==='pr-monitor' && t.projectId===${JSON.stringify(projectId)})?.id`);
+  const firstTab = await evaluate(
+    `window.__agentTeamsDevStore.getState().getAllPaneTabs().find(t=>t.type==='pr-monitor' && t.projectId===${JSON.stringify(projectId)})?.id`
+  );
   assert(typeof firstTab === 'string');
-  await evaluate(`window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.secondTeamName)}, ${JSON.stringify(project)})`);
+  await evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.secondTeamName)}, ${JSON.stringify(project)})`
+  );
   const secondTeamAction = `document.querySelector('[data-team-name="${localFixture.secondTeamName}"] [aria-label="Open project pull requests"]')`;
   await client().waitFor(secondTeamAction, 'second sandbox team with the same verified project');
   await click(secondTeamAction);
   await client().waitFor(page, 'same project board focused from another team');
-  assert.equal(await evaluate(`window.__agentTeamsDevStore.getState().getAllPaneTabs().filter(t=>t.type==='pr-monitor').length`), 1, 'Same project teams created duplicate boards');
-  assert.equal(await evaluate('window.__agentTeamsDevStore.getState().activeTabId'), firstTab, 'Existing board was not focused');
+  assert.equal(
+    await evaluate(
+      `window.__agentTeamsDevStore.getState().getAllPaneTabs().filter(t=>t.type==='pr-monitor').length`
+    ),
+    1,
+    'Same project teams created duplicate boards'
+  );
+  assert.equal(
+    await evaluate('window.__agentTeamsDevStore.getState().activeTabId'),
+    firstTab,
+    'Existing board was not focused'
+  );
   receipt.checks.push('E04: two sandbox teams in one project focus the same fixed project board');
   await client().waitFor(button('Connect GitHub'), 'explicit consent');
   assert.equal((await audit()).length, 0, 'Account access before explicit consent');
   const request = { contextId: 'local', projectId };
+  const scenario = { client, click, phase: setPhase, audit, request, output };
   const denied = await evaluate(`window.electronAPI.prMonitor.list(${JSON.stringify(request)})`);
   assert(isRecord(denied) && isRecord(denied.error));
   assert.equal(denied.error.kind, 'consent_required');
@@ -394,27 +543,41 @@ async function run() {
       async () => /No signed-in GitHub CLI account/.test(await text()),
       'CLI auth fallback'
     );
-    await click(button('Sign in to GitHub'));
-    await client().waitFor(
-      "document.querySelector('[aria-label=\"GitHub verification code\"]')?.textContent === 'TEST-CODE'",
-      'real device user code'
-    );
-    const pending = parseFixtureState(await readFile(statePath, 'utf8'));
-    pending.oauthApproved = true;
-    await writeFile(statePath, JSON.stringify(pending));
+    receipt.checks.push(...(await qualifyDeviceLogin(scenario)));
     receipt.checks.push(
       'Unauthenticated CLI falls back to explicit backendless GitHub device authorization'
     );
   }
   if (visual) {
     assert(originalFixture && originalServer && cdpPort);
-    await client().waitFor(`document.querySelector('.inflight-board [data-pr]')`, 'exact pinned demo in the actual Desktop board');
-    receipt.checks.push(...await qualifyVisualParity({ embedded: client(), cdpPort, fixture: originalFixture, server: originalServer, output }));
-    const invocations = (await readFile(runtimeAudit, 'utf8')).trim().split('\n').filter(Boolean).map((line): unknown => JSON.parse(line));
+    await client().waitFor(
+      `document.querySelector('.inflight-board [data-pr]')`,
+      'exact pinned demo in the actual Desktop board'
+    );
+    receipt.checks.push(
+      ...(await qualifyVisualParity({
+        embedded: client(),
+        cdpPort,
+        fixture: originalFixture,
+        server: originalServer,
+        output,
+      }))
+    );
+    const invocations = (await readFile(runtimeAudit, 'utf8'))
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line): unknown => JSON.parse(line));
     assertNoAgentRuntimeLaunch(invocations);
-    await evaluate(`window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`);
+    await evaluate(
+      `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`
+    );
     await client().waitFor(teamAction, 'host team after original/embed comparison');
-    assert.deepEqual(await evaluate(hostStyleProbe), hostStyleBefore, 'Original styles leaked into the host team action');
+    assert.deepEqual(
+      await evaluate(hostStyleProbe),
+      hostStyleBefore,
+      'Original styles leaked into the host team action'
+    );
     await client().screenshot(path.join(output, '05-host-after-board.png'));
     assert.equal(rendererErrors.length, 0, JSON.stringify(rendererErrors));
     receipt.passed = true;
@@ -433,35 +596,66 @@ async function run() {
     'packed Inflight stylesheet and original Allo font are applied in real Electron'
   );
   if (packaged) {
-    assert.equal(await evaluate('location.protocol'), 'file:', 'Packaged scenario used a dev server');
-    assert.equal(await evaluate(`performance.getEntriesByType('resource').filter(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name)).some(r=>r.name.startsWith('file:'))`), true, 'Allo was not read from the actual offline bundle');
+    assert.equal(
+      await evaluate('location.protocol'),
+      'file:',
+      'Packaged scenario used a dev server'
+    );
+    assert.equal(
+      await evaluate(
+        `performance.getEntriesByType('resource').filter(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name)).some(r=>r.name.startsWith('file:'))`
+      ),
+      true,
+      'Allo was not read from the actual offline bundle'
+    );
     const boardProbe = new VisualBoard(client(), "document.querySelector('.inflight-board')");
     await boardProbe.point(boardProbe.element('.tb-needs'), 'hover');
-    await client().waitFor("document.querySelector('.inflight-board [role=tooltip]')", 'packaged original tooltip stays inside the board root');
+    await client().waitFor(
+      "document.querySelector('.inflight-board [role=tooltip]')",
+      'packaged original tooltip stays inside the board root'
+    );
     await client().screenshot(path.join(output, '02-packaged-portal.png'));
     await boardProbe.neutralPointer();
-    receipt.checks.push('E17: original board, CSS and Allo loaded from packaged file:// with renderer HTTP(S) blocked; original tooltip remains inside the scoped root');
+    receipt.checks.push(
+      'E17: original board, CSS and Allo loaded from packaged file:// with renderer HTTP(S) blocked; original tooltip remains inside the scoped root'
+    );
   }
   const boardText = String(await evaluate(`document.querySelector('.inflight-board').innerText`));
-  assert(/Pull Requests|Need you|Merge queue|Stage/.test(boardText), 'Original Inflight board controls/sections missing');
+  assert(
+    /Pull Requests|Need you|Merge queue|Stage/.test(boardText),
+    'Original Inflight board controls/sections missing'
+  );
 
   // The original board supplements the existing detailed inspector; it must not
   // strand the established PR list or the per-PR checks/reviews timeline.
   const inspector = `Array.from(document.querySelectorAll('details')).find(e=>e.querySelector('summary')?.textContent?.includes('Detailed PR inspector'))`;
   await client().waitFor(inspector, 'existing detailed PR inspector disclosure');
-  if (!await evaluate(`${inspector}.open`)) await click(`${inspector}.querySelector('summary')`);
-  await client().waitFor(`${inspector}?.open && Boolean(document.querySelector('section[aria-label="Pull requests"]'))`, 'detailed PR inspector remains reachable beside the board');
-  await click(`document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]`);
-  await client().waitFor(`document.querySelector('section[aria-label="Timeline for pull request #3"]')`, 'existing per-PR checks and reviews timeline after inspector selection');
+  if (!(await evaluate(`${inspector}.open`))) await click(`${inspector}.querySelector('summary')`);
+  await client().waitFor(
+    `${inspector}?.open && Boolean(document.querySelector('section[aria-label="Pull requests"]'))`,
+    'detailed PR inspector remains reachable beside the board'
+  );
+  await click(
+    `document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]`
+  );
+  await client().waitFor(
+    `document.querySelector('section[aria-label="Timeline for pull request #3"]')`,
+    'existing per-PR checks and reviews timeline after inspector selection'
+  );
   assert.equal(
-    await evaluate(`Boolean(document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"][aria-current="true"]'))`),
+    await evaluate(
+      `Boolean(document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"][aria-current="true"]'))`
+    ),
     true,
-    'Detailed inspector did not retain selected PR state',
+    'Detailed inspector did not retain selected PR state'
   );
 
   const localSessionsToggle = `Array.from(document.querySelectorAll('label')).find(e=>e.textContent?.includes('Show local agent sessions'))?.querySelector('input[type="checkbox"], [role="checkbox"]') ?? document.querySelector('[role="checkbox"][aria-label^="Show local agent sessions"]')`;
   const toggleChecked = `(() => {const e=(${localSessionsToggle});return e?.getAttribute('aria-checked') === 'true' || e?.checked === true;})()`;
-  await client().waitFor(`Boolean(${localSessionsToggle}) && !${toggleChecked}`, 'local session evidence is opt-in by default');
+  await client().waitFor(
+    `Boolean(${localSessionsToggle}) && !${toggleChecked}`,
+    'local session evidence is opt-in by default'
+  );
   await writeIdleSession(localFixture);
   observedCommands.push(await startOwnedCommand(root, localFixture.project));
   observedCommands.push(await startOwnedCommand(root, localFixture.otherWorktree));
@@ -482,7 +676,9 @@ async function run() {
     );
   }
   assert.equal(
-    await evaluate(`Array.from(document.querySelectorAll('.inflight-board [data-pr="3"] .chip .num')).some(e=>e.textContent?.trim()==='1')`),
+    await evaluate(
+      `Array.from(document.querySelectorAll('.inflight-board [data-pr="3"] .chip .num')).some(e=>e.textContent?.trim()==='1')`
+    ),
     true,
     'Fixture unresolved review thread was not rendered'
   );
@@ -492,46 +688,129 @@ async function run() {
     'fixture merge queue position in the original detail panel'
   );
   const localPanel = `document.querySelector('.inflight-board [aria-label="PR 3"]')`;
-  await client().waitFor(`${localPanel}?.innerText.includes('TEST local conversation for this pull request') && ${localPanel}.innerText.includes('TEST idle transcript')`, 'sanitized real local transcript in original agent card');
-  await client().waitFor(`${localPanel}?.innerText.includes('1 commit not pushed') && ${localPanel}.innerText.includes('2 files changed, not committed') && ${localPanel}.innerText.includes('Committed-tree conflicts with default branch in 1 file')`, 'real dirty/untracked/unpushed/divergent worktree and isolated conflict preview');
-  await client().waitFor(`Array.from(${localPanel}.querySelectorAll('.local-fact-main')).some(e=>e.textContent?.includes('claude-code') && e.textContent.includes('running'))`, 'native owned process observed while transcript remains idle');
-  const localRead = await evaluate(`window.electronAPI.prMonitor.board(${JSON.stringify({ ...request, includeLocalSessions: true, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(), requestId: 'TEST-local-witness' })})`);
+  await client().waitFor(
+    `${localPanel}?.innerText.includes('TEST local conversation for this pull request') && ${localPanel}.innerText.includes('TEST idle transcript')`,
+    'sanitized real local transcript in original agent card'
+  );
+  await client().waitFor(
+    `${localPanel}?.innerText.includes('1 commit not pushed') && ${localPanel}.innerText.includes('2 files changed, not committed') && ${localPanel}.innerText.includes('Committed-tree conflicts with default branch in 1 file')`,
+    'real dirty/untracked/unpushed/divergent worktree and isolated conflict preview'
+  );
+  await client().waitFor(
+    `Array.from(${localPanel}.querySelectorAll('.local-fact-main')).some(e=>e.textContent?.includes('claude-code') && e.textContent.includes('running'))`,
+    'native owned process observed while transcript remains idle'
+  );
+  const localRead = await evaluate(
+    `window.electronAPI.prMonitor.board(${JSON.stringify({ ...request, includeLocalSessions: true, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(), requestId: 'TEST-local-witness' })})`
+  );
   assert(isRecord(localRead) && localRead.ok === true && isRecord(localRead.value));
   const evidence = localRead.value;
-  assert(Array.isArray(evidence.localWorktrees) && evidence.localWorktrees.length === 2, 'Both registered Git worktrees must be observed');
-  assert(Array.isArray(evidence.localSessions) && evidence.localSessions.some((session: unknown) => isRecord(session) && session.state === 'idle'), 'Idle transcript must not acquire native process liveness');
-  assert(Array.isArray(evidence.localProcesses) && evidence.localProcesses.some((process: unknown) => isRecord(process) && process.pid === observedCommands[0]!.pid), 'Same-worktree native process missing');
-  assert(!evidence.localProcesses.some((process: unknown) => isRecord(process) && process.pid === observedCommands[1]!.pid), 'Other-branch worktree process crossed PR evidence scope');
-  assert(!JSON.stringify(evidence).includes('ghp_' + 'a'.repeat(32)), 'Raw session secret crossed the native projection');
-  const localWorktree = evidence.localWorktrees.find((worktree: unknown) => isRecord(worktree) && worktree.branch === 'TEST-topic');
-  assert(isRecord(localWorktree) && isRecord(localWorktree.defaultBase) && localWorktree.defaultBase.behind === 1, 'Wrong default-branch distance');
-  assert.deepEqual(await snapshotGitFixture(localFixture), gitWitness, 'Read-only board changed Git files/index/HEAD/refs/object database');
+  assert(
+    Array.isArray(evidence.localWorktrees) && evidence.localWorktrees.length === 2,
+    'Both registered Git worktrees must be observed'
+  );
+  assert(
+    Array.isArray(evidence.localSessions) &&
+      evidence.localSessions.some(
+        (session: unknown) => isRecord(session) && session.state === 'idle'
+      ),
+    'Idle transcript must not acquire native process liveness'
+  );
+  assert(
+    Array.isArray(evidence.localProcesses) &&
+      evidence.localProcesses.some(
+        (process: unknown) => isRecord(process) && process.pid === observedCommands[0]!.pid
+      ),
+    'Same-worktree native process missing'
+  );
+  assert(
+    !evidence.localProcesses.some(
+      (process: unknown) => isRecord(process) && process.pid === observedCommands[1]!.pid
+    ),
+    'Other-branch worktree process crossed PR evidence scope'
+  );
+  assert(
+    !JSON.stringify(evidence).includes('ghp_' + 'a'.repeat(32)),
+    'Raw session secret crossed the native projection'
+  );
+  const localWorktree = evidence.localWorktrees.find(
+    (worktree: unknown) => isRecord(worktree) && worktree.branch === 'TEST-topic'
+  );
+  assert(
+    isRecord(localWorktree) &&
+      isRecord(localWorktree.defaultBase) &&
+      localWorktree.defaultBase.behind === 1,
+    'Wrong default-branch distance'
+  );
+  assert.deepEqual(
+    await snapshotGitFixture(localFixture),
+    gitWitness,
+    'Read-only board changed Git files/index/HEAD/refs/object database'
+  );
   await client().screenshot(path.join(output, '02-local-evidence.png'));
-  await click(`Array.from(${localPanel}.querySelectorAll('button')).find(e=>e.textContent?.trim()==='Open session')`);
-  await client().waitFor(`(()=>{const s=window.__agentTeamsDevStore.getState(),tab=s.getAllPaneTabs().find(t=>t.id===s.activeTabId);return tab?.type==='session'&&tab.sessionId===${JSON.stringify(localFixture.sessionId)}&&tab.projectId===${JSON.stringify(projectId)};})()`, 'allowed local session opens the existing registered session tab');
-  await click(`Array.from(document.querySelectorAll('[role="tab"]')).find(e=>e.textContent?.includes('Pull Requests'))`);
-  await client().waitFor(`${localPanel}?.innerText.includes('TEST idle transcript')`, 'return to the same project and local detail');
+  await click(
+    `Array.from(${localPanel}.querySelectorAll('button')).find(e=>e.textContent?.trim()==='Open session')`
+  );
+  await client().waitFor(
+    `(()=>{const s=window.__agentTeamsDevStore.getState(),tab=s.getAllPaneTabs().find(t=>t.id===s.activeTabId);return tab?.type==='session'&&tab.sessionId===${JSON.stringify(localFixture.sessionId)}&&tab.projectId===${JSON.stringify(projectId)};})()`,
+    'allowed local session opens the existing registered session tab'
+  );
+  await click(
+    `Array.from(document.querySelectorAll('[role="tab"]')).find(e=>e.textContent?.includes('Pull Requests'))`
+  );
+  await client().waitFor(
+    `${localPanel}?.innerText.includes('TEST idle transcript')`,
+    'return to the same project and local detail'
+  );
   await stopOwnedCommand(observedCommands[0]!);
   await click(button('Refresh'));
-  await client().waitFor(`${localPanel}?.innerText.includes('TEST idle transcript') && !Array.from(${localPanel}.querySelectorAll('.local-fact-main')).some(e=>e.textContent?.includes('claude-code') && e.textContent.includes('running'))`, 'loaded detail retains the idle transcript after the owned process exits');
+  await client().waitFor(
+    `${localPanel}?.innerText.includes('TEST idle transcript') && !Array.from(${localPanel}.querySelectorAll('.local-fact-main')).some(e=>e.textContent?.includes('claude-code') && e.textContent.includes('running'))`,
+    'loaded detail retains the idle transcript after the owned process exits'
+  );
   await stopOwnedCommand(observedCommands[1]!);
   await detachOtherWorktreeAndRemoveUpstream(localFixture);
   const detachedWitness = await snapshotGitFixture(localFixture);
-  const detachedRead = await evaluate(`window.electronAPI.prMonitor.board(${JSON.stringify({ ...request, includeLocalSessions: true, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(), requestId: 'TEST-detached-witness' })})`);
-  assert(isRecord(detachedRead) && detachedRead.ok === true && isRecord(detachedRead.value) && Array.isArray(detachedRead.value.localWorktrees));
-  assert.equal(detachedRead.value.localWorktrees.length, 1, 'Detached worktree was presented as an established branch');
-  assert(isRecord(detachedRead.value.localWorktrees[0]) && detachedRead.value.localWorktrees[0].branch === 'TEST-topic' && detachedRead.value.localWorktrees[0].upstream === null, 'Missing upstream was reported as zero unpushed commits');
-  assert.deepEqual(await snapshotGitFixture(localFixture), detachedWitness, 'Detached/no-upstream read modified repository evidence');
-  receipt.checks.push('E11/E12: real registered Git worktrees, dirty/untracked/ahead/behind/conflict and detached/no-upstream witnesses; redacted idle session plus independent scoped native process start/stop; allowed session navigation; no repository mutation by reads');
+  const detachedRead = await evaluate(
+    `window.electronAPI.prMonitor.board(${JSON.stringify({ ...request, includeLocalSessions: true, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(), requestId: 'TEST-detached-witness' })})`
+  );
+  assert(
+    isRecord(detachedRead) &&
+      detachedRead.ok === true &&
+      isRecord(detachedRead.value) &&
+      Array.isArray(detachedRead.value.localWorktrees)
+  );
+  assert.equal(
+    detachedRead.value.localWorktrees.length,
+    1,
+    'Detached worktree was presented as an established branch'
+  );
+  assert(
+    isRecord(detachedRead.value.localWorktrees[0]) &&
+      detachedRead.value.localWorktrees[0].branch === 'TEST-topic' &&
+      detachedRead.value.localWorktrees[0].upstream === null,
+    'Missing upstream was reported as zero unpushed commits'
+  );
+  assert.deepEqual(
+    await snapshotGitFixture(localFixture),
+    detachedWitness,
+    'Detached/no-upstream read modified repository evidence'
+  );
+  receipt.checks.push(
+    'E11/E12: real registered Git worktrees, dirty/untracked/ahead/behind/conflict and detached/no-upstream witnesses; redacted idle session plus independent scoped native process start/stop; allowed session navigation; no repository mutation by reads'
+  );
   await client().waitFor(
     `Array.from(document.querySelectorAll('.inflight-board [aria-label="PR 3"] .path-item')).some(e=>e.textContent?.includes('TEST Build'))`,
     'fixture-specific workflow attempts in the original detail panel'
   );
-  await click(`Array.from(document.querySelectorAll('.inflight-board [aria-label="PR 3"] button.path-item')).find(e=>e.textContent?.includes('TEST Build'))`);
+  await click(
+    `Array.from(document.querySelectorAll('.inflight-board [aria-label="PR 3"] button.path-item')).find(e=>e.textContent?.includes('TEST Build'))`
+  );
   await client().waitFor(
     `document.querySelector('.inflight-board [aria-label="Run graph"]')?.innerText.includes('TEST matrix')`,
     'original run graph with actual attempt jobs from the provider fixture'
   );
+  receipt.checks.push(...(await qualifyWorkflowDefinition(scenario)));
   await click(`document.querySelector('.inflight-board [aria-label="Close run graph"]')`);
   await click(`document.querySelector('.inflight-board [aria-label="PR 3"] [aria-label="Close"]')`);
   assert(
@@ -539,7 +818,9 @@ async function run() {
     'Unavailable stage history must not be presented as a zero-second production ETA'
   );
   await client().screenshot(path.join(output, '02-inflight-board.png'));
-  receipt.checks.push('Original Inflight React board, existing PR inspector/list/timeline selection, explicit local-session opt-in, scoped styles, repository inventory, queue/review evidence and no fabricated ETA');
+  receipt.checks.push(
+    'Original Inflight React board, existing PR inspector/list/timeline selection, explicit local-session opt-in, scoped styles, repository inventory, queue/review evidence and no fabricated ETA'
+  );
   if (deviceFlow) {
     const file = path.join(userData, 'data', 'pr-monitor-credentials', 'api-keys.json');
     const contents = await readFile(file, 'utf8');
@@ -602,44 +883,142 @@ async function run() {
     'Green CI preserves pending stale-SHA review, merge not ready, retry attempts and jobs'
   );
 
+  receipt.checks.push(
+    ...(await qualifyProjectScope(scenario, {
+      primary: localFixture,
+      secondary: secondaryFixture,
+      firstTab,
+    }))
+  );
+  receipt.checks.push(...(await qualifyInventory(scenario)));
+  receipt.checks.push(...(await qualifyQueueAndHistory(scenario)));
+  const openProject = async () => {
+    await evaluate(
+      `(()=>{const s=window.__agentTeamsDevStore.getState();const old=s.getAllPaneTabs().find(t=>t.type==='pr-monitor'&&t.contextId==='local'&&t.projectId===${JSON.stringify(projectId)});if(old)s.closeTab(old.id);s.openTeamTab(${JSON.stringify(localFixture.teamName)},${JSON.stringify(project)});})()`
+    );
+    await client().waitFor(teamAction, 'team header before fresh view/restart revalidation');
+    await click(teamAction);
+    await client().waitFor(
+      `Boolean(${boardRoot()}) || Boolean(${hostButton('Connect GitHub')})`,
+      'reopened fixed project tab'
+    );
+    if (await evaluate(`Boolean(${hostButton('Connect GitHub')})`)) {
+      assert.equal(
+        await evaluate(`Boolean(${boardRoot()})`),
+        false,
+        'Restart exposed private board before consent'
+      );
+      await click(hostButton('Connect GitHub'));
+    }
+    await client().waitFor(`Boolean(${boardRoot()})`, 'revalidated native board');
+  };
+  receipt.checks.push(
+    ...(await qualifyObservedAccuracy(scenario, {
+      userData,
+      headSha: localFixture.headSha,
+      openProject,
+      restart: restartApp,
+    }))
+  );
+  if (!(await evaluate(`${inspector}.open`))) await click(`${inspector}.querySelector('summary')`);
+  await click(
+    `document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]')`
+  );
+  await client().waitFor(
+    `document.querySelector('[aria-label="Timeline for pull request #3"]')`,
+    'legacy inspector still works after native process restart'
+  );
+
   // Exercise the original board with a real native project target configuration.
   await setPhase('production');
-  const productionEvents = async () => (await audit()).filter((event) => isRecord(event) && event.provider === 'production-metadata');
-  assert.equal((await productionEvents()).length, 0, 'No metadata reads before explicit configuration');
+  const productionEvents = async () =>
+    (await audit()).filter((event) => isRecord(event) && event.provider === 'production-metadata');
+  assert.equal(
+    (await productionEvents()).length,
+    0,
+    'No metadata reads before explicit configuration'
+  );
   const targetSummary = `Array.from(${page}.querySelectorAll('summary')).find(e=>e.textContent?.startsWith('Production target'))`;
   await click(targetSummary);
-  for (const [name, value] of [['production-environment', ENVIRONMENT], ['production-image', IMAGE], ['production-health', 'https://' + HEALTH_HOST + '/status']]) {
-    await evaluate(`(() => {const input=document.querySelector('input[name="'+${JSON.stringify(name)}+'"]');if(!input)throw new Error('Missing production setting');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
+  for (const [name, value] of [
+    ['production-environment', ENVIRONMENT],
+    ['production-image', IMAGE],
+    ['production-health', 'https://' + HEALTH_HOST + '/status'],
+  ]) {
+    await evaluate(
+      `(() => {const input=document.querySelector('input[name="'+${JSON.stringify(name)}+'"]');if(!input)throw new Error('Missing production setting');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`
+    );
   }
   await click(button('Apply production target'));
   const shippedSection = `Array.from(document.querySelectorAll('.inflight-board .section-head')).find(e=>e.querySelector('.section-name')?.textContent?.trim()==='Shipped')`;
   await client().waitFor(`Boolean(${shippedSection})`, 'recent merged production group');
-  if (await evaluate(`Boolean((${shippedSection})?.closest('.section')?.classList.contains('collapsed'))`))
+  if (
+    await evaluate(
+      `Boolean((${shippedSection})?.closest('.section')?.classList.contains('collapsed'))`
+    )
+  )
     await click(shippedSection);
-  await client().waitFor(`document.querySelector('.inflight-board [data-pr="4"]')?.innerText.includes('TEST merged production change')`, 'recent merged production PR');
+  await client().waitFor(
+    `document.querySelector('.inflight-board [data-pr="4"]')?.innerText.includes('TEST merged production change')`,
+    'recent merged production PR'
+  );
   await click(`document.querySelector('.inflight-board [data-pr="4"] .gutter .title')`);
   const productionPanel = `document.querySelector('.inflight-board [aria-label="PR 4"]')`;
-  await client().waitFor(`${productionPanel}?.innerText.includes('observed live') && ${productionPanel}.innerText.includes('test/fixture') && ${productionPanel}.innerText.includes('Reported GitHub deployments')`, 'configured health and GHCR evidence in original PR panel');
-  assert((await productionEvents()).some((event) => isRecord(event) && event.host === HEALTH_HOST && event.hasBearer === false));
-  assert((await productionEvents()).some((event) => isRecord(event) && event.host === 'ghcr.io' && event.path === '/token' && event.hasBearer === false));
-  assert((await productionEvents()).some((event) => isRecord(event) && event.host === 'ghcr.io' && event.hasBearer === true));
+  await client().waitFor(
+    `${productionPanel}?.innerText.includes('observed live') && ${productionPanel}.innerText.includes('test/fixture') && ${productionPanel}.innerText.includes('Reported GitHub deployments')`,
+    'configured health and GHCR evidence in original PR panel'
+  );
+  assert(
+    (await productionEvents()).some(
+      (event) => isRecord(event) && event.host === HEALTH_HOST && event.hasBearer === false
+    )
+  );
+  assert(
+    (await productionEvents()).some(
+      (event) =>
+        isRecord(event) &&
+        event.host === 'ghcr.io' &&
+        event.path === '/token' &&
+        event.hasBearer === false
+    )
+  );
+  assert(
+    (await productionEvents()).some(
+      (event) => isRecord(event) && event.host === 'ghcr.io' && event.hasBearer === true
+    )
+  );
   await client().screenshot(path.join(output, '03-production-observed.png'));
+  receipt.checks.push(...(await qualifyHealthFailures(scenario, productionPanel)));
   await setPhase('rollback');
   await click(button('Refresh'));
-  await client().waitFor(`${productionPanel}?.innerText.includes('different commit') && !${productionPanel}.innerText.includes('observed live')`, 'rollback supersedes previous live evidence');
+  await client().waitFor(
+    `${productionPanel}?.innerText.includes('different commit') && !${productionPanel}.innerText.includes('observed live')`,
+    'rollback supersedes previous live evidence'
+  );
   await click(`${productionPanel}.querySelector('[aria-label="Close"]')`);
   const openSettings = await evaluate(`Boolean((${targetSummary})?.parentElement?.open)`);
   if (!openSettings) await click(targetSummary);
   await click(button('Clear production target'));
-  await client().waitFor(`${page}.innerText.includes('Production target · Not configured') && Boolean(document.querySelector('.inflight-board'))`, 'production target revoked');
+  await client().waitFor(
+    `${page}.innerText.includes('Production target · Not configured') && Boolean(document.querySelector('.inflight-board'))`,
+    'production target revoked'
+  );
   const retired = (await productionEvents()).length;
   await setPhase('passed');
   await click(button('Refresh'));
-  await client().waitFor(`!document.querySelector('.inflight-board [data-pr="4"]')`, 'production fixture history removed');
-  assert.equal((await productionEvents()).length, retired, 'No production reads after target revocation');
-  receipt.checks.push('Configured native production: pinned DNS, health commit, anonymous GHCR manifest, deployment status, rollback and revocation');
-  await setPhase('pushed');
-  await click(button('Refresh'));
+  await client().waitFor(
+    `!document.querySelector('.inflight-board [data-pr="4"]')`,
+    'production fixture history removed'
+  );
+  assert.equal(
+    (await productionEvents()).length,
+    retired,
+    'No production reads after target revocation'
+  );
+  receipt.checks.push(
+    'Configured native production: pinned DNS, health commit, anonymous GHCR manifest, deployment status, rollback and revocation'
+  );
+  receipt.checks.push(...(await qualifyHeadTransition(scenario)));
   await until(
     async () => /Queued/.test(await text()) && (await text()).includes('ccccccc'),
     'new head SHA'
@@ -686,11 +1065,22 @@ async function run() {
     `document.querySelector('[aria-label="Timeline for pull request #3"]')`,
     'reconnected timeline'
   );
+  receipt.checks.push(...(await qualifyOfflineRecovery(scenario)));
   await setPhase('limited');
   await click(button('Refresh'));
   await until(async () => /Retry after/.test(await text()), 'rate limit deadline');
-  assert.equal(await evaluate("Boolean(document.querySelector('[aria-label=\"Timeline for pull request #3\"]'))"), false, 'Unverified cached PR detail remains visible');
-  assert.equal(await evaluate("Boolean(document.querySelector('.inflight-board'))"), false, 'Unverified cached board remains visible');
+  assert.equal(
+    await evaluate(
+      'Boolean(document.querySelector(\'[aria-label="Timeline for pull request #3"]\'))'
+    ),
+    false,
+    'Unverified cached PR detail remains visible'
+  );
+  assert.equal(
+    await evaluate("Boolean(document.querySelector('.inflight-board'))"),
+    false,
+    'Unverified cached board remains visible'
+  );
   const before = (await audit()).length;
   await click(button('Refresh'));
   await pause(500);
@@ -721,9 +1111,15 @@ async function run() {
     .filter(Boolean)
     .map((line): unknown => JSON.parse(line));
   assertNoAgentRuntimeLaunch(invocations);
-  await evaluate(`window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`);
+  await evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`
+  );
   await client().waitFor(teamAction, 'return to unchanged sandbox team view');
-  assert.deepEqual(await evaluate(hostStyleProbe), hostStyleBefore, 'Inflight CSS changed host team action styles');
+  assert.deepEqual(
+    await evaluate(hostStyleProbe),
+    hostStyleBefore,
+    'Inflight CSS changed host team action styles'
+  );
   await client().screenshot(path.join(output, '05-host-after-board.png'));
   assert.equal(rendererErrors.length, 0, JSON.stringify(rendererErrors));
   receipt.checks.push('Disconnect revokes access, no runtime launch, no renderer exception');
@@ -736,20 +1132,33 @@ try {
   receipt.error = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.exitCode = 1;
 } finally {
-  for (const command of observedCommands) await stopOwnedCommand(command).catch((error: unknown) => {
-    receipt.passed = false;
-    receipt.error = String(error);
-    process.exitCode = 1;
-  });
+  for (const command of observedCommands)
+    await stopOwnedCommand(command).catch((error: unknown) => {
+      receipt.passed = false;
+      receipt.error = String(error);
+      process.exitCode = 1;
+    });
   if (cdp) {
     await cdp.screenshot(path.join(output, 'last-renderer.png')).catch(() => {});
     await cdp.close().catch(() => {});
   }
-  if (registeredApp) await appOwnership.stop().catch((error: unknown) => {
-    receipt.passed = false; receipt.error = String(error); process.exitCode = 1;
-  });
-  else if (app) await stopUnregisteredApp(app).catch(() => { receipt.passed = false; process.exitCode = 1; });
-  if (originalServer) await originalServer.close().catch((error: unknown) => { receipt.passed = false; receipt.error = String(error); process.exitCode = 1; });
+  if (registeredApp)
+    await appOwnership.stop().catch((error: unknown) => {
+      receipt.passed = false;
+      receipt.error = String(error);
+      process.exitCode = 1;
+    });
+  else if (app)
+    await stopUnregisteredApp(app).catch(() => {
+      receipt.passed = false;
+      process.exitCode = 1;
+    });
+  if (originalServer)
+    await originalServer.close().catch((error: unknown) => {
+      receipt.passed = false;
+      receipt.error = String(error);
+      process.exitCode = 1;
+    });
   await Promise.all([
     writeFile(path.join(output, 'receipt.json'), JSON.stringify(receipt, null, 2)),
     writeFile(path.join(output, 'app.log'), log),

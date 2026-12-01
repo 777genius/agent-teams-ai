@@ -10,10 +10,14 @@ const fixture = vi.hoisted(() => ({
     describe: vi.fn(),
     board: vi.fn(),
     cancelBoardRead: vi.fn(async () => ({ ok: true, value: null })),
+    observeProjection: vi.fn(
+      async (_request: unknown): Promise<MonitorResult<null>> => ({ ok: true, value: null })
+    ),
     list: vi.fn(),
     get: vi.fn(),
     connect: vi.fn(),
     disconnect: vi.fn(),
+    configureProduction: vi.fn(),
     signOut: vi.fn(),
     beginLogin: vi.fn(),
     cancelLogin: vi.fn(),
@@ -35,8 +39,14 @@ import {
   useProjectPullRequests,
 } from '../../../src/features/pr-monitor/renderer/hooks/useProjectPullRequests';
 
-import type { DeviceLogin, MonitorResult } from '../../../src/features/pr-monitor/contracts';
+import type {
+  DeviceLogin,
+  MonitorResult,
+  RepositoryStatus,
+} from '../../../src/features/pr-monitor/contracts';
 import type { PullRequestSnapshot, PullRequestSummary } from '@pr-monitor/core';
+
+import { accuracyBoard, accuracyTime } from './observedAccuracyFixtures';
 
 const repo = { provider: 'github' as const, owner: 'TEST', repo: 'fixture' };
 const summary = (number: number): PullRequestSummary => ({
@@ -86,6 +96,7 @@ beforeEach(() => {
     ok: false,
     error: { kind: 'unsupported', message: 'Legacy reader.', retryAt: null },
   });
+  fixture.api.observeProjection.mockResolvedValue({ ok: true, value: null });
   fixture.api.list.mockResolvedValue({
     ok: true,
     value: { items: [summary(1), summary(2)], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' },
@@ -104,6 +115,82 @@ afterEach(async () => {
 });
 
 describe('project polling', () => {
+  it('acknowledges only its currently visible active board generation', async () => {
+    const projection = {
+      generation: 'TEST-visible',
+      effectiveAt: accuracyTime,
+      algorithm: 'TEST-algorithm',
+      accuracy: { checks: null, live: null },
+    };
+    const board = { ...accuracyBoard(), repository: repo, pullRequests: [], projection };
+    fixture.api.board.mockResolvedValue({ ok: true, value: board });
+    await act(async () => root.render(<Probe />));
+    const witness = {
+      generation: projection.generation,
+      effectiveAt: accuracyTime,
+      algorithm: projection.algorithm,
+      displayedAt: accuracyTime,
+      prs: [7],
+    };
+    await act(async () => latest.observeProjection({ ...witness, generation: 'old' }));
+    expect(fixture.api.observeProjection).not.toHaveBeenCalled();
+    await act(async () => latest.observeProjection(witness));
+    expect(fixture.api.observeProjection).toHaveBeenCalledExactlyOnceWith({
+      contextId: 'local',
+      projectId: 'TEST-A',
+      ...witness,
+    });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    await act(async () => latest.observeProjection(witness));
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => root.render(<Probe active={false} />));
+    await act(async () => latest.observeProjection(witness));
+    expect(fixture.api.observeProjection).toHaveBeenCalledOnce();
+  });
+
+  it('does not let a late acknowledgement revoke a refreshed successor generation', async () => {
+    const board = (generation: string) => ({
+      ...accuracyBoard(),
+      repository: repo,
+      pullRequests: [],
+      projection: {
+        generation,
+        effectiveAt: accuracyTime,
+        algorithm: 'TEST-algorithm',
+        accuracy: { checks: null, live: null },
+      },
+    });
+    fixture.api.board.mockResolvedValue({ ok: true, value: board('TEST-first') });
+    await act(async () => root.render(<Probe />));
+    let finish!: (value: MonitorResult<null>) => void;
+    fixture.api.observeProjection.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    await act(async () =>
+      latest.observeProjection({
+        generation: 'TEST-first',
+        effectiveAt: accuracyTime,
+        algorithm: 'TEST-algorithm',
+        displayedAt: accuracyTime,
+        prs: [7],
+      })
+    );
+    fixture.api.board.mockResolvedValue({ ok: true, value: board('TEST-next') });
+    await act(async () => latest.refresh());
+    await act(async () =>
+      finish({
+        ok: false,
+        error: { kind: 'sign_in_required', message: 'TEST old request', retryAt: null },
+      })
+    );
+    expect(latest.board?.projection?.generation).toBe('TEST-next');
+    expect(latest.repository?.connected).toBe(true);
+    expect(latest.error).toBeNull();
+  });
+
   it('clears board observations immediately on disconnect and keeps them cleared after consent changes', async () => {
     const board = {
       repository: repo,
@@ -126,10 +213,15 @@ describe('project polling', () => {
     expect(latest.board).toEqual(board);
     let finish!: (value: unknown) => void;
     fixture.api.disconnect.mockImplementationOnce(
-      () => new Promise((resolve) => { finish = resolve; })
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
     );
     let pending!: Promise<void>;
-    await act(async () => { pending = latest.disconnect(); });
+    await act(async () => {
+      pending = latest.disconnect();
+    });
     expect(latest.board).toBeNull();
     await act(async () => {
       finish({ ok: true, value: { repository: repo, connected: false } });
@@ -138,23 +230,99 @@ describe('project polling', () => {
     expect(latest.board).toBeNull();
     expect(latest.repository?.connected).toBe(false);
   });
+  it.each([
+    'invalid_request',
+    'unsupported',
+    'unauthorized',
+    'forbidden',
+    'consent_required',
+    'sign_in_required',
+  ] as const)(
+    'clears old observations immediately on production %s while repository refresh is pending',
+    async (kind) => {
+      await act(async () => root.render(<Probe />));
+      await act(async () => latest.select(summary(1)));
+      expect(latest.items).toHaveLength(2);
+      expect(latest.snapshot?.pullRequest.number).toBe(1);
+      let finishDescribe!: (result: MonitorResult<RepositoryStatus>) => void;
+      fixture.api.describe.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDescribe = resolve;
+          })
+      );
+      fixture.api.configureProduction.mockResolvedValueOnce({
+        ok: false,
+        error: { kind, message: 'TEST production authority changed.', retryAt: null },
+      });
+      const descriptions = fixture.api.describe.mock.calls.length;
+      const reads = fixture.api.list.mock.calls.length;
+      await act(async () =>
+        latest.configureProduction({
+          version: 1,
+          environment: 'production',
+          health: null,
+          registry: null,
+        })
+      );
+      expect(fixture.api.describe).toHaveBeenCalledTimes(descriptions + 1);
+      expect(fixture.api.list).toHaveBeenCalledTimes(reads);
+      expect(latest.error?.kind).toBe(kind);
+      expect(latest.repository?.connected).not.toBe(true);
+      if (kind === 'invalid_request' || kind === 'unsupported')
+        expect(latest.repository).toBeNull();
+      expect(latest.items).toEqual([]);
+      expect(latest.board).toBeNull();
+      expect(latest.snapshot).toBeNull();
+      expect(latest.selectedNumber).toBeUndefined();
+      await act(async () =>
+        finishDescribe({
+          ok: true,
+          value: {
+            repository: kind === 'invalid_request' ? { ...repo, repo: 'replacement' } : repo,
+            connected: false,
+          },
+        })
+      );
+      expect(latest.items).toEqual([]);
+      expect(latest.snapshot).toBeNull();
+      expect(latest.selectedNumber).toBeUndefined();
+    }
+  );
   it('reports actual refresh steps and clears them when the board becomes inactive', async () => {
     await act(async () => root.render(<Probe />));
     expect(latest.refreshProgress?.trigger).toBe('startup');
     expect(latest.refreshProgress?.endedAt).not.toBeNull();
     let finish!: (value: unknown) => void;
-    fixture.api.list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    fixture.api.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
     let pending!: Promise<void>;
-    await act(async () => { pending = latest.refresh(); });
+    await act(async () => {
+      pending = latest.refresh();
+    });
     expect(latest.refreshProgress?.trigger).toBe('button');
     expect(latest.refreshProgress?.endedAt).toBeNull();
-    expect(latest.refreshProgress?.steps.at(-1)).toMatchObject({ name: 'Read pull request list', end: null, cached: false });
+    expect(latest.refreshProgress?.steps.at(-1)).toMatchObject({
+      name: 'Read pull request list',
+      end: null,
+      cached: false,
+    });
     await act(async () => {
-      finish({ ok: true, value: { items: [summary(1)], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' } });
+      finish({
+        ok: true,
+        value: { items: [summary(1)], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' },
+      });
       await pending;
     });
     expect(latest.refreshProgress?.endedAt).not.toBeNull();
-    expect(latest.refreshProgress?.steps.at(-1)).toMatchObject({ detail: '1 PRs observed', failed: false });
+    expect(latest.refreshProgress?.steps.at(-1)).toMatchObject({
+      detail: '1 PRs observed',
+      failed: false,
+    });
     await act(async () => root.render(<Probe active={false} />));
     expect(latest.refreshProgress).toBeNull();
   });
@@ -162,14 +330,19 @@ describe('project polling', () => {
     await act(async () => root.render(<Probe />));
     let finish!: (value: unknown) => void;
     fixture.api.list.mockImplementationOnce(
-      () => new Promise((resolve) => { finish = resolve; })
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
     );
     const count = fixture.api.list.mock.calls.length;
     let pending!: Promise<void>;
     let settled = false;
     await act(async () => {
       pending = latest.refresh();
-      void pending.then(() => { settled = true; });
+      void pending.then(() => {
+        settled = true;
+      });
     });
     expect(latest.loading).toBe(true);
     expect(settled).toBe(false);
@@ -189,13 +362,28 @@ describe('project polling', () => {
   it('clears the old selection and rejects a late detail when the origin changes', async () => {
     await act(async () => root.render(<Probe />));
     let finish!: (value: unknown) => void;
-    fixture.api.get.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    fixture.api.get.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
     let pending!: Promise<void>;
-    await act(async () => { pending = latest.select(summary(1)); });
+    await act(async () => {
+      pending = latest.select(summary(1));
+    });
     const other = { ...repo, repo: 'different' };
-    fixture.api.describe.mockResolvedValue({ ok: true, value: { repository: other, connected: false } });
-    await act(async () => { await latest.refresh(); });
-    await act(async () => { finish({ ok: true, value: snapshot(1) }); await pending; });
+    fixture.api.describe.mockResolvedValue({
+      ok: true,
+      value: { repository: other, connected: false },
+    });
+    await act(async () => {
+      await latest.refresh();
+    });
+    await act(async () => {
+      finish({ ok: true, value: snapshot(1) });
+      await pending;
+    });
     expect(latest.repository?.repository).toEqual(other);
     expect(latest.selectedNumber).toBeUndefined();
     expect(latest.snapshot).toBeNull();
@@ -207,25 +395,40 @@ describe('project polling', () => {
   it('reads local session history only with explicit project opt-in', async () => {
     await act(async () => root.render(<Probe />));
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeLocalSessions');
-    await act(async () => { latest.setIncludeLocalSessions(true); });
+    await act(async () => {
+      latest.setIncludeLocalSessions(true);
+    });
     expect(latest.includeLocalSessions).toBe(true);
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).toMatchObject({ includeLocalSessions: true });
-    await act(async () => { latest.setIncludeLocalSessions(false); });
+    await act(async () => {
+      latest.setIncludeLocalSessions(false);
+    });
     expect(latest.includeLocalSessions).toBe(false);
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeLocalSessions');
   });
   it('requires explicit deployment opt-in and clears it on repository change', async () => {
     await act(async () => root.render(<Probe />));
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeDeployments');
-    await act(async () => { latest.setIncludeDeployments(true); });
+    await act(async () => {
+      latest.setIncludeDeployments(true);
+    });
     expect(latest.includeDeployments).toBe(true);
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).toMatchObject({ includeDeployments: true });
-    await act(async () => { latest.setIncludeDeployments(false); });
+    await act(async () => {
+      latest.setIncludeDeployments(false);
+    });
     expect(latest.includeDeployments).toBe(false);
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeDeployments');
-    await act(async () => { latest.setIncludeDeployments(true); });
-    fixture.api.describe.mockResolvedValue({ ok: true, value: { repository: { ...repo, repo: 'different' }, connected: false } });
-    await act(async () => { await latest.refresh(); });
+    await act(async () => {
+      latest.setIncludeDeployments(true);
+    });
+    fixture.api.describe.mockResolvedValue({
+      ok: true,
+      value: { repository: { ...repo, repo: 'different' }, connected: false },
+    });
+    await act(async () => {
+      await latest.refresh();
+    });
     expect(latest.includeDeployments).toBe(false);
     expect(latest.board).toBeNull();
   });
@@ -252,23 +455,40 @@ describe('project polling', () => {
     });
     await act(async () => root.render(<Probe />));
     let fail!: (error: Error) => void;
-    fixture.api.list.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    fixture.api.list.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        })
+    );
     let pending!: Promise<void>;
-    await act(async () => { pending = latest.loadMore(); });
+    await act(async () => {
+      pending = latest.loadMore();
+    });
     expect(latest.loading).toBe(true);
     fixture.api.list.mockResolvedValueOnce({
       ok: true,
       value: { items: [summary(3)], nextPage: null, fetchedAt: '2026-11-28T16:01:00Z' },
     });
-    await act(async () => { await latest.refresh(); });
+    await act(async () => {
+      await latest.refresh();
+    });
     expect(latest.items.map((item) => item.number)).toEqual([3]);
-    await act(async () => { fail(new Error('Retired page request')); await pending; });
+    await act(async () => {
+      fail(new Error('Retired page request'));
+      await pending;
+    });
     expect(latest.items.map((item) => item.number)).toEqual([3]);
     expect(latest.error).toBeNull();
   });
   it('rejects a foreign repository returned by the legacy list', async () => {
     fixture.api.list.mockResolvedValueOnce({
-      ok: true, value: { items: [{ ...summary(1), repository: { ...repo, repo: 'other' } }], nextPage: null, fetchedAt: '2026-11-28T16:00:00Z' },
+      ok: true,
+      value: {
+        items: [{ ...summary(1), repository: { ...repo, repo: 'other' } }],
+        nextPage: null,
+        fetchedAt: '2026-11-28T16:00:00Z',
+      },
     });
     await act(async () => root.render(<Probe />));
     expect(latest.repository).toBeNull();
@@ -286,7 +506,12 @@ describe('project polling', () => {
   });
   it('cancels a pending native board operation on hidden or inactive view', async () => {
     let finish!: (value: unknown) => void;
-    fixture.api.board.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    fixture.api.board.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
     await act(async () => root.render(<Probe />));
     const request = fixture.api.board.mock.calls.at(-1)?.[0];
     expect(request?.requestId).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
@@ -295,9 +520,13 @@ describe('project polling', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(fixture.api.cancelBoardRead).toHaveBeenCalledWith({
-      contextId: 'local', projectId: 'TEST-A', requestId: request.requestId,
+      contextId: 'local',
+      projectId: 'TEST-A',
+      requestId: request.requestId,
     });
-    await act(async () => { finish({ ok: false, error: { kind: 'aborted', message: 'Cancelled.', retryAt: null } }); });
+    await act(async () => {
+      finish({ ok: false, error: { kind: 'aborted', message: 'Cancelled.', retryAt: null } });
+    });
     expect(latest.error).toBeNull();
     expect(latest.loading).toBe(false);
     await act(async () => {

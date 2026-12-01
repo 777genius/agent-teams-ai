@@ -1,11 +1,14 @@
+import { BrowserWindow } from 'electron';
+
 import {
-  monitorFailure,
-  isMonitorRequest,
   isBoardReadIdentity,
+  isMonitorRequest,
+  monitorFailure,
   PR_MONITOR_CANCEL_BOARD_CHANNEL,
   PR_MONITOR_CHANNEL,
   PR_MONITOR_CONSENT_CHANNEL,
   PR_MONITOR_LOGIN_CHANNEL,
+  PR_MONITOR_OBSERVE_PROJECTION_CHANNEL,
   PR_MONITOR_PRODUCTION_CHANNEL,
 } from '../../../contracts';
 
@@ -29,7 +32,8 @@ export function registerPrMonitorIpc(
     )
       return monitorFailure('forbidden', 'Open Pull Requests in the desktop window.');
     return isMonitorRequest(request) && request.operation === 'board'
-      ? boards.read(event.sender.id, request) : feature.read(request);
+      ? boards.read(event.sender.id, request)
+      : feature.read(request);
   });
   ipcMain.handle(PR_MONITOR_CONSENT_CHANNEL, (event, request: unknown, enabled: unknown) => {
     if (
@@ -51,16 +55,34 @@ export function registerPrMonitorIpc(
     return feature.login(request);
   });
   ipcMain.handle(PR_MONITOR_PRODUCTION_CHANNEL, (event, request: unknown) => {
-    if (event.sender.id !== senderId() || event.senderFrame !== event.sender.mainFrame ||
-        !trustedUrl(event.senderFrame?.url ?? ''))
+    if (
+      event.sender.id !== senderId() ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !trustedUrl(event.senderFrame?.url ?? '')
+    )
       return monitorFailure('forbidden', 'Open Pull Requests in the desktop window.');
     return feature.configureProduction(request);
   });
-  ipcMain.handle(PR_MONITOR_CANCEL_BOARD_CHANNEL, (event, request: unknown) => {
-    if (event.sender.id !== senderId() || event.senderFrame !== event.sender.mainFrame ||
-        !trustedUrl(event.senderFrame?.url ?? ''))
+  ipcMain.handle(PR_MONITOR_OBSERVE_PROJECTION_CHANNEL, (event, request: unknown) => {
+    if (
+      event.sender.id !== senderId() ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !trustedUrl(event.senderFrame?.url ?? '')
+    )
       return monitorFailure('forbidden', 'Open Pull Requests in the desktop window.');
-    if (!isBoardReadIdentity(request)) return monitorFailure('invalid_request', 'Invalid board operation.');
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window || !window.isVisible() || window.isMinimized()) return { ok: true, value: null };
+    return feature.observeProjection(request);
+  });
+  ipcMain.handle(PR_MONITOR_CANCEL_BOARD_CHANNEL, (event, request: unknown) => {
+    if (
+      event.sender.id !== senderId() ||
+      event.senderFrame !== event.sender.mainFrame ||
+      !trustedUrl(event.senderFrame?.url ?? '')
+    )
+      return monitorFailure('forbidden', 'Open Pull Requests in the desktop window.');
+    if (!isBoardReadIdentity(request))
+      return monitorFailure('invalid_request', 'Invalid board operation.');
     boards.cancel(event.sender.id, request);
     return { ok: true, value: null };
   });
@@ -68,6 +90,7 @@ export function registerPrMonitorIpc(
     boards.dispose();
     ipcMain.removeHandler(PR_MONITOR_CANCEL_BOARD_CHANNEL);
     ipcMain.removeHandler(PR_MONITOR_PRODUCTION_CHANNEL);
+    ipcMain.removeHandler(PR_MONITOR_OBSERVE_PROJECTION_CHANNEL);
     ipcMain.removeHandler(PR_MONITOR_CHANNEL);
     ipcMain.removeHandler(PR_MONITOR_CONSENT_CHANNEL);
     ipcMain.removeHandler(PR_MONITOR_LOGIN_CHANNEL);

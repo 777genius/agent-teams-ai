@@ -240,6 +240,8 @@ jobs:
           path: |
             ${{ runner.temp }}/pr-monitor-packaged-evidence/*.png
             ${{ runner.temp }}/pr-monitor-packaged-evidence/receipt.json
+            ${{ runner.temp }}/pr-monitor-packaged-evidence/e0*.json
+            ${{ runner.temp }}/pr-monitor-packaged-evidence/e1*.json
 
   packaged-full-gate:
     needs: [packaged-scope, packaged-smoke]

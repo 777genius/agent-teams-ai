@@ -1,12 +1,19 @@
+import type { ObservedBoardSnapshot, ProjectionObservation } from './observedAccuracy';
 import type { ProductionTargetConfig, ProductionTargetSummary } from './productionTarget';
-
+export type {
+  BoardProjection,
+  ObservedBoardSnapshot,
+  ProjectionObservation,
+} from './observedAccuracy';
+export { isProjectionObservation } from './observedAccuracy';
 export type { ProductionTargetConfig, ProductionTargetSummary } from './productionTarget';
 export { parseProductionTarget, summarizeProductionTarget } from './productionTarget';
 import type {
+  InflightAccuracy,
   PullRequestPage,
   PullRequestSnapshot,
-  RepositoryBoardSnapshot,
   ReaderError,
+  RepositoryBoardSnapshot,
   RepositoryKey,
 } from '@pr-monitor/core';
 
@@ -15,6 +22,7 @@ export const PR_MONITOR_CONSENT_CHANNEL = 'pr-monitor:consent';
 export const PR_MONITOR_LOGIN_CHANNEL = 'pr-monitor:login';
 export const PR_MONITOR_CANCEL_BOARD_CHANNEL = 'pr-monitor:cancel-board';
 export const PR_MONITOR_PRODUCTION_CHANNEL = 'pr-monitor:production-target';
+export const PR_MONITOR_OBSERVE_PROJECTION_CHANNEL = 'pr-monitor:observe-projection';
 export const PR_MONITOR_ROUTE = '/api/pr-monitor/read';
 
 export interface ProjectRequest {
@@ -91,7 +99,9 @@ export interface PrMonitorApi {
   ): Promise<MonitorResult<null>>;
   signOut(request: ProjectRequest): Promise<MonitorResult<null>>;
   describe(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
-  configureProduction(request: ProjectRequest & { readonly configuration: ProductionTargetConfig | null }): Promise<MonitorResult<RepositoryStatus>>;
+  configureProduction(
+    request: ProjectRequest & { readonly configuration: ProductionTargetConfig | null }
+  ): Promise<MonitorResult<RepositoryStatus>>;
   connect(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
   disconnect(request: ProjectRequest): Promise<MonitorResult<RepositoryStatus>>;
   list(
@@ -100,7 +110,10 @@ export interface PrMonitorApi {
   get(
     request: ProjectRequest & { readonly number: number }
   ): Promise<MonitorResult<PullRequestSnapshot>>;
-  board(request: BoardReadRequest): Promise<MonitorResult<RepositoryBoardSnapshot>>;
+  board(request: BoardReadRequest): Promise<MonitorResult<ObservedBoardSnapshot>>;
+  observeProjection?(
+    request: ProjectionObservation
+  ): Promise<MonitorResult<InflightAccuracy | null>>;
   cancelBoardRead(request: BoardReadIdentity): Promise<MonitorResult<null>>;
 }
 
@@ -128,7 +141,10 @@ function validBoardRequestId(value: unknown): value is string {
 }
 
 export function isBoardReadIdentity(value: unknown): value is BoardReadIdentity {
-  return isProjectRequest(value) && validBoardRequestId((value as ProjectRequest & Record<string, unknown>).requestId);
+  return (
+    isProjectRequest(value) &&
+    validBoardRequestId((value as ProjectRequest & Record<string, unknown>).requestId)
+  );
 }
 
 export function isMonitorRequest(value: unknown): value is MonitorRequest {
@@ -148,8 +164,10 @@ export function isMonitorRequest(value: unknown): value is MonitorRequest {
       request.windowStart.length <= 64 &&
       Number.isFinite(Date.parse(request.windowStart)) &&
       (request.requestId === undefined || validBoardRequestId(request.requestId)) &&
-      (request.includeDeployments === undefined || typeof request.includeDeployments === 'boolean') &&
-      (request.includeLocalSessions === undefined || typeof request.includeLocalSessions === 'boolean')
+      (request.includeDeployments === undefined ||
+        typeof request.includeDeployments === 'boolean') &&
+      (request.includeLocalSessions === undefined ||
+        typeof request.includeLocalSessions === 'boolean')
     );
   return (
     request.operation === 'get' &&

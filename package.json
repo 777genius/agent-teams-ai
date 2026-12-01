@@ -272,9 +272,9 @@
     "@openuidev/react-lang": "0.3.2",
     "@openuidev/react-ui": "0.17.0",
     "zod": "4.6.7",
-    "@pr-monitor/core": "file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz",
-    "@pr-monitor/github": "file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz",
-    "@pr-monitor/react": "file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz",
+    "@pr-monitor/core": "file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz",
+    "@pr-monitor/github": "file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz",
+    "@pr-monitor/react": "file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz",
     "@get-modular/assembly": "0.8.0"
   },
   "devDependencies": {

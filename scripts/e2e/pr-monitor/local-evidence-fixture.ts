@@ -8,7 +8,9 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const environment = {
-  ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_'))),
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_'))
+  ),
   GIT_CONFIG_GLOBAL: devNull,
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_TERMINAL_PROMPT: '0',
@@ -19,6 +21,7 @@ export interface LocalEvidenceFixture {
   otherWorktree: string;
   teamName: string;
   secondTeamName: string;
+  worktreeTeamName: string;
   sessionId: string;
   sessionPath: string;
   headSha: string;
@@ -27,7 +30,11 @@ export interface LocalEvidenceFixture {
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   const { stdout } = await exec('git', ['-c', 'core.hooksPath=' + devNull, ...args], {
-    cwd, env: environment, timeout: 10_000, maxBuffer: 1024 * 1024, windowsHide: true,
+    cwd,
+    env: environment,
+    timeout: 10_000,
+    maxBuffer: 1024 * 1024,
+    windowsHide: true,
   });
   return stdout.trim();
 }
@@ -41,37 +48,83 @@ async function json(file: string, value: unknown): Promise<void> {
 function projectStorageKey(project: string): string {
   const encoded = project.replace(/[/\\]/g, '-');
   const windows = /^([a-zA-Z]):-(.*)$/.exec(encoded);
-  return windows ? `${windows[1]!.toUpperCase()}--${windows[2]}` : encoded.startsWith('-') ? encoded : `-${encoded}`;
+  return windows
+    ? `${windows[1]!.toUpperCase()}--${windows[2]}`
+    : encoded.startsWith('-')
+      ? encoded
+      : `-${encoded}`;
 }
 
 export async function writeIdleSession(fixture: LocalEvidenceFixture): Promise<void> {
   const now = Date.now();
-  const common = { cwd: fixture.project, gitBranch: 'TEST-topic', sessionId: fixture.sessionId, isSidechain: false };
+  const common = {
+    cwd: fixture.project,
+    gitBranch: 'TEST-topic',
+    sessionId: fixture.sessionId,
+    isSidechain: false,
+  };
   const userId = randomUUID();
   const messages = [
-    { ...common, uuid: userId, parentUuid: null, type: 'user', timestamp: new Date(now - 120_000).toISOString(),
-      message: { role: 'user', content: 'TEST local conversation for this pull request' } },
-    { ...common, uuid: randomUUID(), parentUuid: userId, type: 'assistant', timestamp: new Date(now - 60_000).toISOString(),
-      message: { id: 'TEST-assistant-response', role: 'assistant', model: 'claude-sonnet-4-5-20250929',
-        content: [{ type: 'text', text: 'TEST idle transcript; native command observation is independent. GITHUB_TOKEN=ghp_' + 'a'.repeat(32) }],
-        usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, stop_reason: 'end_turn' } },
+    {
+      ...common,
+      uuid: userId,
+      parentUuid: null,
+      type: 'user',
+      timestamp: new Date(now - 120_000).toISOString(),
+      message: { role: 'user', content: 'TEST local conversation for this pull request' },
+    },
+    {
+      ...common,
+      uuid: randomUUID(),
+      parentUuid: userId,
+      type: 'assistant',
+      timestamp: new Date(now - 60_000).toISOString(),
+      message: {
+        id: 'TEST-assistant-response',
+        role: 'assistant',
+        model: 'claude-sonnet-4-5-20250929',
+        content: [
+          {
+            type: 'text',
+            text:
+              'TEST idle transcript; native command observation is independent. GITHUB_TOKEN=ghp_' +
+              'a'.repeat(32),
+          },
+        ],
+        usage: {
+          input_tokens: 100,
+          output_tokens: 20,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+        },
+        stop_reason: 'end_turn',
+      },
+    },
   ];
   await mkdir(path.dirname(fixture.sessionPath), { recursive: true });
-  await writeFile(fixture.sessionPath, messages.map((message) => JSON.stringify(message)).join('\n') + '\n');
+  await writeFile(
+    fixture.sessionPath,
+    messages.map((message) => JSON.stringify(message)).join('\n') + '\n'
+  );
 }
 
 /** Only creates new test-owned Git data. No fetch, real remote access or runtime launch. */
 export async function createLocalEvidenceFixture(input: {
-  root: string; project: string; claude: string; userData: string;
+  root: string;
+  project: string;
+  claude: string;
+  userData: string;
+  repository?: 'fixture' | 'other-fixture';
 }): Promise<LocalEvidenceFixture> {
   const { root, project, claude, userData } = input;
+  const repository = input.repository ?? 'fixture';
   await mkdir(project, { recursive: true });
   await git(project, 'init', '--initial-branch=main');
   await git(project, 'config', 'user.name', 'PR Monitor TEST');
   await git(project, 'config', 'user.email', 'pr-monitor-test@example.invalid');
   await git(project, 'config', 'commit.gpgsign', 'false');
   await git(project, 'config', 'core.autocrlf', 'false');
-  await git(project, 'remote', 'add', 'origin', 'https://github.com/TEST/fixture.git');
+  await git(project, 'remote', 'add', 'origin', `https://github.com/TEST/${repository}.git`);
   await writeFile(path.join(project, 'conflict.txt'), 'baseline\n');
   await writeFile(path.join(project, 'tracked.txt'), 'tracked baseline\n');
   await git(project, 'add', '.');
@@ -82,7 +135,10 @@ export async function createLocalEvidenceFixture(input: {
   const headSha = await git(project, 'rev-parse', 'HEAD');
   await git(project, 'update-ref', 'refs/remotes/origin/TEST-topic', headSha);
   await git(project, 'branch', '--set-upstream-to=origin/TEST-topic');
-  await writeFile(path.join(project, 'unpushed.txt'), 'local commit not present in provider head\n');
+  await writeFile(
+    path.join(project, 'unpushed.txt'),
+    'local commit not present in provider head\n'
+  );
   await git(project, 'add', 'unpushed.txt');
   await git(project, 'commit', '-m', 'TEST one unpushed commit');
   const otherWorktree = path.join(root, 'TEST-main-worktree');
@@ -95,40 +151,89 @@ export async function createLocalEvidenceFixture(input: {
   await writeFile(path.join(project, 'tracked.txt'), 'dirty tracked change\n');
   await writeFile(path.join(project, 'untracked.txt'), 'untracked change\n');
 
-  const teamName = 'TEST-pr-monitor-team';
-  const secondTeamName = 'TEST-pr-monitor-same-project';
+  const teamName = repository === 'fixture' ? 'TEST-pr-monitor-team' : 'TEST-pr-monitor-secondary';
+  const secondTeamName =
+    repository === 'fixture' ? 'TEST-pr-monitor-same-project' : 'TEST-pr-monitor-secondary-reuse';
+  const worktreeTeamName =
+    repository === 'fixture' ? 'TEST-pr-monitor-worktree' : 'TEST-pr-monitor-secondary-worktree';
   const createdAt = Date.now() - 180_000;
-  const profileScope = createHash('sha256').update(JSON.stringify([userData, claude])).digest('hex');
-  for (const name of [teamName, secondTeamName]) {
+  const profileScope = createHash('sha256')
+    .update(JSON.stringify([userData, claude]))
+    .digest('hex');
+  for (const [name, teamProject] of [
+    [teamName, project],
+    [secondTeamName, project],
+    [worktreeTeamName, otherWorktree],
+  ] as const) {
     const dir = path.join(claude, 'teams', name);
-    const members = [{ name: 'lead', agentId: `lead@${name}`, agentType: 'team-lead', role: 'Lead',
-      model: 'TEST-no-runtime', joinedAt: createdAt, cwd: project }];
-    await json(path.join(dir, 'config.json'), { name, description: 'Stopped sandbox PR Monitor E2E team',
-      createdAt, leadAgentId: `lead@${name}`, members, projectPath: project, projectPathHistory: [project] });
-    await json(path.join(dir, 'team.meta.json'), { version: 1, cwd: project, createdAt, projectContextMode: 'shared' });
+    const members = [
+      {
+        name: 'lead',
+        agentId: `lead@${name}`,
+        agentType: 'team-lead',
+        role: 'Lead',
+        model: 'TEST-no-runtime',
+        joinedAt: createdAt,
+        cwd: teamProject,
+      },
+    ];
+    await json(path.join(dir, 'config.json'), {
+      name,
+      description: 'Stopped sandbox PR Monitor E2E team',
+      createdAt,
+      leadAgentId: `lead@${name}`,
+      members,
+      projectPath: teamProject,
+      projectPathHistory: [teamProject],
+    });
+    await json(path.join(dir, 'team.meta.json'), {
+      version: 1,
+      cwd: teamProject,
+      createdAt,
+      projectContextMode: 'shared',
+    });
     await json(path.join(dir, 'members.meta.json'), { version: 1, members });
-    await json(path.join(dir, '.agent-teams-owner.json'), { schemaVersion: 1, profileScope,
-      claimedAt: new Date().toISOString(), reason: 'create' });
+    await json(path.join(dir, '.agent-teams-owner.json'), {
+      schemaVersion: 1,
+      profileScope,
+      claimedAt: new Date().toISOString(),
+      reason: 'create',
+    });
     await mkdir(path.join(dir, 'inboxes'), { recursive: true });
     await mkdir(path.join(claude, 'tasks', name), { recursive: true });
   }
   const sessionId = randomUUID();
-  const fixture = { project, otherWorktree, teamName, secondTeamName, sessionId,
-    sessionPath: path.join(claude, 'projects', projectStorageKey(project), `${sessionId}.jsonl`), headSha, baseSha };
+  const fixture = {
+    project,
+    otherWorktree,
+    teamName,
+    secondTeamName,
+    worktreeTeamName,
+    sessionId,
+    sessionPath: path.join(claude, 'projects', projectStorageKey(project), `${sessionId}.jsonl`),
+    headSha,
+    baseSha,
+  };
   await writeIdleSession(fixture);
   return fixture;
 }
 
 /** Witness includes all worktree bytes, HEAD/index/refs and every Git object. */
-export async function snapshotGitFixture(fixture: LocalEvidenceFixture): Promise<Record<string, string>> {
+export async function snapshotGitFixture(
+  fixture: LocalEvidenceFixture
+): Promise<Record<string, string>> {
   const snapshot: Record<string, string> = {};
   async function walk(root: string, directory: string, label: string): Promise<void> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const file = path.join(directory, entry.name);
       assert(!entry.isSymbolicLink(), 'Unexpected symlink in test-owned Git witness');
       if (entry.isDirectory()) await walk(root, file, label);
-      else if (entry.isFile()) snapshot[`${label}/${path.relative(root, file).replaceAll('\\', '/')}`] =
-        createHash('sha256').update(await readFile(file)).digest('hex');
+      else if (entry.isFile())
+        snapshot[`${label}/${path.relative(root, file).replaceAll('\\', '/')}`] = createHash(
+          'sha256'
+        )
+          .update(await readFile(file))
+          .digest('hex');
     }
   }
   await walk(fixture.project, fixture.project, 'topic');
@@ -137,7 +242,9 @@ export async function snapshotGitFixture(fixture: LocalEvidenceFixture): Promise
 }
 
 /** Controlled fixture transition, completed before taking the next read-only witness. */
-export async function detachOtherWorktreeAndRemoveUpstream(fixture: LocalEvidenceFixture): Promise<void> {
+export async function detachOtherWorktreeAndRemoveUpstream(
+  fixture: LocalEvidenceFixture
+): Promise<void> {
   await git(fixture.otherWorktree, 'switch', '--detach');
   await git(fixture.project, 'branch', '--unset-upstream');
 }
@@ -148,14 +255,32 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
   await mkdir(path.dirname(script), { recursive: true });
   await writeFile(script, "process.stdout.write('TEST ready\\n'); setInterval(() => {}, 1000);\n");
   const child = spawn(process.execPath, [script, 'TEST-pr-monitor-owned-command'], {
-    cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(?:PATH|SYSTEMROOT|WINDIR|TEMP|TMP)$/i.test(key))),
+    cwd,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: Object.fromEntries(
+      Object.entries(process.env).filter(([key]) =>
+        /^(?:PATH|SYSTEMROOT|WINDIR|TEMP|TMP)$/i.test(key)
+      )
+    ),
   });
   await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => { child.kill(); reject(new Error('Owned command did not become ready')); }, 5000);
-    child.once('error', (error) => { clearTimeout(timeout); reject(error); });
-    child.once('exit', () => { clearTimeout(timeout); reject(new Error('Owned command exited before observation')); });
-    child.stdout.once('data', () => { clearTimeout(timeout); resolve(); });
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(new Error('Owned command did not become ready'));
+    }, 5000);
+    child.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.once('exit', () => {
+      clearTimeout(timeout);
+      reject(new Error('Owned command exited before observation'));
+    });
+    child.stdout.once('data', () => {
+      clearTimeout(timeout);
+      resolve();
+    });
   });
   return child;
 }
@@ -163,8 +288,14 @@ export async function startOwnedCommand(root: string, cwd: string): Promise<Chil
 export async function stopOwnedCommand(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('Owned command failed to stop')); }, 5000);
-    child.once('exit', () => { clearTimeout(timeout); resolve(); });
+    const timeout = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error('Owned command failed to stop'));
+    }, 5000);
+    child.once('exit', () => {
+      clearTimeout(timeout);
+      resolve();
+    });
     child.kill('SIGTERM');
   });
 }

@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
+
+import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
+import { PR_DEFINITION_BLOB, workflowDefinitionCommit } from './provider-actions-fixture.ts';
+import { ETA_PR } from './provider-board-fixture.ts';
+import { isRecord, pause, VisualBoard } from './visual-driver.ts';
+
+import type { InflightEstimateLog } from '@pr-monitor/core';
+import type { NativeScenario } from './scenario.ts';
+
+async function ledgers(directory: string): Promise<{ file: string; value: InflightEstimateLog }[]> {
+  const files = await readdir(directory).catch((error: unknown) => {
+    if (isRecord(error) && error.code === 'ENOENT') return [];
+    throw error;
+  });
+  return Promise.all(
+    files
+      .filter((file) => /^[a-f0-9]{64}\.json$/.test(file))
+      .map(async (file) => {
+        const value: unknown = JSON.parse(await readFile(path.join(directory, file), 'utf8'));
+        assert(
+          isRecord(value) &&
+            value.version === 1 &&
+            Array.isArray(value.open) &&
+            Array.isArray(value.scored) &&
+            Array.isArray(value.sampled)
+        );
+        return { file, value: value as unknown as InflightEstimateLog };
+      })
+  );
+}
+
+async function waitLedger(directory: string, predicate: (log: InflightEstimateLog) => boolean) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const match = (await ledgers(directory)).find((ledger) => predicate(ledger.value));
+    if (match) return match;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error('Actual mounted board did not record/score its displayed forecast');
+}
+
+function outerScrollGeometry(): string {
+  return `(()=>{const outer=${projectSection()},root=${boardRoot()},row=root?.querySelector('[data-pr="${ETA_PR}"]'),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
+}
+
+async function withholdOffscreenForecast(
+  s: NativeScenario,
+  directory: string,
+  matches: (estimate: InflightEstimateLog['open'][number]) => boolean
+) {
+  assert(
+    !(await ledgers(directory)).some(
+      ({ value }) => value.open.some(matches) || value.scored.some(matches)
+    ),
+    'ETA execution already has a displayed observation before its visibility test'
+  );
+  const inspector = `Array.from((${projectSection()})?.querySelectorAll('details')??[]).find(e=>e.querySelector('summary')?.textContent?.includes('Detailed PR inspector'))`;
+  if (!(await s.client().evaluate(`(${inspector})?.open`)))
+    await s.click(`(${inspector})?.querySelector('summary')`);
+  await s.click(
+    `(${projectSection()})?.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #${ETA_PR}:"]')`
+  );
+  await s
+    .client()
+    .waitFor(
+      `(${projectSection()})?.querySelector('section[aria-label="Timeline for pull request #${ETA_PR}"]')`,
+      'real selected inspector supplies native outer-scroll content'
+    );
+  await s
+    .client()
+    .evaluate(`(()=>{const outer=${projectSection()};outer.scrollTop=outer.scrollHeight;})()`);
+  await s
+    .client()
+    .waitFor(
+      `(${outerScrollGeometry()})?.offscreen===true && (${outerScrollGeometry()})?.insideOwnScroller===true`,
+      'forecast row is clipped by the actual host outer scroller while still inside its own board scroller'
+    );
+  const before = await s.client().evaluate(outerScrollGeometry());
+  const auditStart = (await s.audit()).length;
+  const startedAt = new Date(Date.now() - 30_000).toISOString();
+  await s.phase('eta-running', { etaStartedAt: startedAt });
+  // Let the real 30-second host poll publish the new generation without bringing Refresh into view.
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end') && (${hostButton('Refresh')})?.disabled===false`,
+      'a new running forecast is rendered by the native poll while its outer pane remains scrolled away',
+      90_000
+    );
+  await pause(5500); // Include one real five-second board clock tick and the asynchronous ledger write path.
+  const hidden = await s.client().evaluate(outerScrollGeometry());
+  assert(
+    isRecord(hidden) &&
+      hidden.offscreen === true &&
+      hidden.insideOwnScroller === true &&
+      hidden.documentVisible === true,
+    'The forecast became visible before the negative acknowledgement check'
+  );
+  assert(
+    (await s.audit())
+      .slice(auditStart)
+      .some(
+        (event) =>
+          isRecord(event) &&
+          event.operation === 'RepositoryBoardInventory' &&
+          event.phase === 'eta-running'
+      ),
+    'No real source read produced the offscreen forecast generation'
+  );
+  assert(
+    !(await ledgers(directory)).some(
+      ({ value }) => value.open.some(matches) || value.scored.some(matches)
+    ),
+    'An offscreen native board acknowledged its new forecast as displayed'
+  );
+  await s.client().screenshot(path.join(s.output, 'e09-offscreen-forecast.png'));
+  const revealedAt = Date.now();
+  await s.client().evaluate(`(${boardRoot()}).scrollIntoView({block:'start',inline:'nearest'})`);
+  await s
+    .client()
+    .waitFor(
+      `(${outerScrollGeometry()})?.offscreen===false && (${outerScrollGeometry()})?.insideOwnScroller===true`,
+      'same mounted forecast returns inside the native outer viewport'
+    );
+  return {
+    startedAt,
+    revealedAt,
+    before,
+    hidden,
+    visible: await s.client().evaluate(outerScrollGeometry()),
+  };
+}
+
+/** The positive path never calls observeProjection directly: only the mounted original board may acknowledge it. */
+export async function qualifyObservedAccuracy(
+  s: NativeScenario,
+  input: {
+    userData: string;
+    headSha: string;
+    openProject(): Promise<void>;
+    restart(): Promise<{ previousPid: number; nextPid: number; readsBeforeLaunch: number }>;
+  }
+): Promise<string[]> {
+  const directory = path.join(input.userData, 'data', 'pr-monitor-accuracy');
+  const runKey = JSON.stringify(['TEST-repository-node', 8, 90, 1, input.headSha, 'checks']);
+  const matches = (estimate: InflightEstimateLog['open'][number]) =>
+    estimate.kind === 'checks' &&
+    estimate.pr === ETA_PR &&
+    estimate.repositoryId === 'TEST-repository-node' &&
+    estimate.headSha === input.headSha &&
+    estimate.runKey === runKey;
+  await s.phase('eta-ready', { etaStartedAt: new Date(Date.now() - 30_000).toISOString() });
+  // A fresh mounted view starts with a completed run and no forecast, so the two-minute sampler cannot mask a false offscreen acknowledgement.
+  await input.openProject();
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"]') && !${boardRoot()}?.querySelector('.proj-end')`,
+      'completed source run has no pending forecast before the visibility test'
+    );
+  const visibility = await withholdOffscreenForecast(s, directory, matches);
+  const { startedAt } = visibility;
+  // Read the ledger before any independent board witness can retire the generation mounted by the renderer.
+  const open = await waitLedger(directory, (log) => log.open.some(matches));
+  const estimate = open.value.open.find(matches)!;
+  assert(
+    estimate.displayedAt >= visibility.revealedAt,
+    'The forecast was recorded before it returned onscreen'
+  );
+  const running = await readBoard(s, 'calibrated-pr-forecast');
+  const run = running.pullRequests
+    .find((pull) => pull.number === ETA_PR)
+    ?.ci?.runs.find((item) => item.id === 90);
+  assert(run?.definition);
+  assert.equal(run.definition.blobSha, PR_DEFINITION_BLOB);
+  assert.equal(run.definition.commitSha, workflowDefinitionCommit('fixture', 90));
+  assert.equal(run.definition.runBinding?.headSha, input.headSha);
+  const span = projectRepositoryBoardToInflight(running)
+    .prs.find((pull) => pull.number === ETA_PR)
+    ?.spans.find((item) => item.kind === 'checks' && item.current === true);
+  assert(span);
+  assert.equal(span.stageHistory?.sampleCount, 2);
+  assert(
+    span.calibration &&
+      span.calibration.sampleCount > 0 &&
+      span.calibration.errorBandSeconds !== null
+  );
+  assert.equal(open.value.open.filter(matches).length, 1);
+  assert.equal(open.value.scored.filter(matches).length, 0);
+  assert(estimate.generation.length > 0 && estimate.algorithm.length > 0);
+  assert(estimate.effectiveAt <= estimate.displayedAt && estimate.displayedAt <= Date.now());
+  assert(
+    estimate.predicted > estimate.displayedAt,
+    'Displayed running forecast did not predict a future finish'
+  );
+  let board = new VisualBoard(s.client(), boardRoot());
+  await board.point(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end')`, 'hover');
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('replay samples') && !${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('No comparable')`,
+      'proven PR workflow exposes comparable replay calibration in the actual tooltip'
+    );
+  await board.neutralPointer();
+  await s.click(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .gutter .title')`);
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] .forecast')?.innerText.includes('Checks finish')`,
+      'actual forecast step in the detail path'
+    );
+  assert.equal(
+    await s
+      .client()
+      .evaluate(
+        `(()=>{const e=${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] .forecast .hollow');return e&&getComputedStyle(e).borderTopStyle==='dashed';})()`
+      ),
+    true,
+    'Forecast is not visually distinct from an observed stage'
+  );
+  assert.equal(
+    await s
+      .client()
+      .evaluate(
+        `(()=>{const row=${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"]');return ['.pill-done','.pill-rest'].every(selector=>(row?.querySelector(selector)?.getBoundingClientRect().width??0)>0);})()`
+      ),
+    true,
+    'Actual elapsed and remaining progress are missing'
+  );
+  await s.client().screenshot(path.join(s.output, 'e09-displayed-forecast.png'));
+  await s.click(
+    `${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"] [aria-label="Close"]')`
+  );
+
+  const completedAt = new Date(Date.now()).toISOString();
+  assert(Date.parse(completedAt) >= estimate.displayedAt);
+  await s.phase('eta-completed', { etaCompletedAt: completedAt });
+  await refresh(s, `${boardRoot()}?.querySelector('.tb-accuracy')?.innerText.includes('±')`);
+  const scored = await waitLedger(directory, (log) => log.scored.some(matches));
+  const result = scored.value.scored.find(matches)!;
+  assert.equal(scored.file, open.file);
+  assert.equal(scored.value.open.filter(matches).length, 0);
+  assert.equal(scored.value.scored.filter(matches).length, 1);
+  assert.equal(result.actual, Date.parse(completedAt));
+  assert(result.actual >= result.displayedAt && result.actual <= Date.now());
+  assert.equal(
+    result.predicted,
+    estimate.predicted,
+    'Scoring replaced the displayed prediction with a hindsight prediction'
+  );
+  const response = await readBoard(s, 'scored-accuracy');
+  const score = response.projection?.accuracy.checks;
+  assert(score && score.estimates === 1 && score.prs === 1);
+  assert.equal(score.medianAbsSec, Math.abs(result.actual - result.predicted) / 1000);
+  assert.equal(score.p90AbsSec, score.medianAbsSec);
+  assert.equal(score.biasSec, (result.actual - result.predicted) / 1000);
+  await board.point(`${boardRoot()}?.querySelector('.tb-accuracy')`, 'hover');
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('1 estimates on 1 PR')`,
+      'actual scored accuracy tooltip'
+    );
+  await s.client().screenshot(path.join(s.output, 'e09-scored-accuracy.png'));
+  await board.neutralPointer();
+
+  const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
+  const previousPrefs = await s.client().evaluate(prefs);
+  assert(typeof previousPrefs === 'string');
+  const saved: unknown = JSON.parse(previousPrefs);
+  assert(isRecord(saved) && saved.group === 'stage' && saved.order === 'number');
+  const restarted = await input.restart();
+  assert.equal(
+    (await s.audit()).length,
+    restarted.readsBeforeLaunch,
+    'New app process used GitHub before consent'
+  );
+  const persisted = (await ledgers(directory)).find((ledger) => ledger.file === scored.file);
+  assert(persisted);
+  assert.deepEqual(
+    persisted.value.scored.filter(matches),
+    scored.value.scored.filter(matches),
+    'Normal app disposal lost completed accuracy observations'
+  );
+  const restoredPrefs = await s.client().evaluate(prefs);
+  assert.equal(
+    restoredPrefs,
+    previousPrefs,
+    'Scoped view preferences did not survive a real app process restart'
+  );
+  await input.openProject();
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.querySelector('.tb-accuracy')?.innerText.includes('±')`,
+      'same account/project/repository revalidation restores its accuracy'
+    );
+  await refresh(s);
+  const restored = await readBoard(s, 'accuracy-after-restart');
+  assert.deepEqual(
+    restored.projection?.accuracy.checks,
+    score,
+    'Restart or repeated completion double-counted the same run outcome'
+  );
+  const final = (await ledgers(directory)).find((ledger) => ledger.file === scored.file);
+  assert(final && final.value.scored.filter(matches).length === 1);
+  board = new VisualBoard(s.client(), boardRoot());
+  await board.point(`${boardRoot()}?.querySelector('.tb-accuracy')`, 'hover');
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('1 estimates on 1 PR')`,
+      'restored native accuracy remains single'
+    );
+  await s.client().screenshot(path.join(s.output, 'e09-after-process-restart.png'));
+  await board.neutralPointer();
+  assert.equal(await s.client().evaluate(`(${hostButton('Disconnect')})?.disabled`), false);
+  await writeFile(
+    path.join(s.output, 'e09-accuracy.json'),
+    JSON.stringify(
+      {
+        startedAt,
+        completedAt,
+        displayedEstimate: estimate,
+        scoredEstimate: result,
+        score,
+        restoredScore: restored.projection?.accuracy.checks,
+        ledger: scored.file,
+        workflowDefinition: run.definition,
+        stageHistory: span.stageHistory,
+        calibration: span.calibration,
+        outerScrollVisibility: {
+          ...visibility,
+          generation: estimate.generation,
+          acknowledgedAt: estimate.displayedAt,
+        },
+        nativeProcessRestart: restarted,
+        displayAcknowledgement: 'mounted visible InflightBoard',
+        preferencesRestored: true,
+      },
+      null,
+      2
+    )
+  );
+  await s.phase('passed');
+  await refresh(s);
+  return [
+    'E09: a new forecast generation clipped by the native outer scroller is not acknowledged; returning the same mounted board onscreen records its real generation/run/head forecast automatically; authoritative completion scores that unchanged estimate, native tooltip agrees, and a new app process restores one deduplicated score plus project preferences',
+  ];
+}

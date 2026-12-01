@@ -25,6 +25,7 @@ export function startPrMonitorFeature(
 ) {
   const feature = createPrMonitorFeature(getContext, {
     runtime: options.runtime,
+    accuracyPath: join(options.dataPath, 'pr-monitor-accuracy'),
     vault: new ApiKeyService(join(options.dataPath, 'pr-monitor-credentials'), {
       requireSecureBackend: true,
     }),

@@ -2,11 +2,15 @@ import { monitorFailure, summarizeProductionTarget } from '../../contracts';
 
 import type {
   MonitorResult,
+  ObservedBoardSnapshot,
   ProductionTargetConfig,
+  ProjectionObservation,
   ProjectRequest,
   RepositoryStatus,
 } from '../../contracts';
+import type { AccuracySession } from './observedAccuracy';
 import type {
+  InflightAccuracy,
   PullRequestPage,
   PullRequestReaderWithBoard,
   PullRequestSnapshot,
@@ -53,6 +57,7 @@ export interface ProjectRepositorySource {
 }
 export interface MonitorAccount {
   readonly kind: 'cli' | 'device';
+  readonly accountId?: string;
   createReader(
     repository: RepositoryKey
   ): PullRequestReaderWithBoard | Promise<PullRequestReaderWithBoard>;
@@ -62,6 +67,7 @@ export interface ProjectMonitorDependencies {
   readonly projects: ProjectRepositorySource;
   readonly connectAccount: (signal: AbortSignal) => Promise<MonitorResult<MonitorAccount>>;
   readonly login?: RepositoryStatus['login'];
+  readonly createAccuracy?: (request: ProjectRequest, account: MonitorAccount) => AccuracySession;
   readonly observeProduction?: (
     config: ProductionTargetConfig,
     board: RepositoryBoardSnapshot,
@@ -79,14 +85,19 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     production: ProductionTargetConfig | null;
     sourceAbort: AbortController;
     productionIntent?: object;
+    accuracy?: AccuracySession;
   }
   const grants = new Map<string, Lease>();
   const pendingConnections = new Map<string, AbortController>();
   let grantedScope: object | undefined;
-  const reset = () => {
+  const reset = (forgetAccuracy = false) => {
     for (const connection of pendingConnections.values()) connection.abort();
     pendingConnections.clear();
-    for (const lease of grants.values()) lease.abort.abort();
+    for (const lease of grants.values()) {
+      lease.abort.abort();
+      lease.accuracy?.invalidate();
+      if (forgetAccuracy) void lease.accuracy?.forget().catch(() => undefined);
+    }
     grants.clear();
     grantedScope = undefined;
   };
@@ -101,10 +112,12 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     ]);
   const activeGrant = (request: ProjectRequest) =>
     [...grants.values()].find((lease) => lease.projectKey === projectKey(request));
-  const retireProject = (request: ProjectRequest, keep?: string) => {
+  const retireProject = (request: ProjectRequest, keep?: string, forgetAccuracy = false) => {
     for (const [existingKey, lease] of grants) {
       if (lease.projectKey === projectKey(request) && existingKey !== keep) {
         lease.abort.abort();
+        lease.accuracy?.invalidate();
+        if (forgetAccuracy) void lease.accuracy?.forget().catch(() => undefined);
         grants.delete(existingKey);
       }
     }
@@ -172,7 +185,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     pendingConnections.get(intentKey)?.abort();
     pendingConnections.set(intentKey, connection);
     // Revocation must not depend on a working filesystem or a still-resolvable origin.
-    if (!enabled) retireProject(request);
+    if (!enabled) retireProject(request, undefined, true);
     const connectSignal = AbortSignal.any([connection.signal, AbortSignal.timeout(30_000)]);
     const current = () =>
       deps.projects.currentScope() === scope &&
@@ -199,6 +212,9 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           projectKey: projectKey(request),
           production: null,
           sourceAbort: new AbortController(),
+          ...(deps.createAccuracy && connected.value.accountId
+            ? { accuracy: deps.createAccuracy(request, connected.value) }
+            : {}),
         });
       }
       return status(request, result.value.repository);
@@ -224,6 +240,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     lease.productionIntent = intent;
     // Retire previous sources before filesystem revalidation.
     lease.sourceAbort.abort();
+    lease.accuracy?.invalidate();
     lease.sourceAbort = new AbortController();
     lease.production = null;
     const result = await repository(request);
@@ -266,7 +283,8 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       repo: RepositoryKey,
       signal: AbortSignal,
       lease: Lease
-    ) => Promise<MonitorResult<T>>
+    ) => Promise<MonitorResult<T>>,
+    finalize?: (value: T, lease: Lease, current: () => boolean, signal: AbortSignal) => Promise<T>
   ): Promise<MonitorResult<T>> {
     currentScope();
     const originalGrant = activeGrant(request);
@@ -343,12 +361,28 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     const verified = await repository(request);
     if (!current()) return cancelled();
     if (!verified.ok || key(request, verified.value.repository) !== repoKey) return changed();
+    if (response.ok && finalize) {
+      const value = await finalize(response.value, lease, current, combined);
+      if (!current()) return cancelled();
+      return { ok: true, value };
+    }
     return response;
   }
 
   return {
     describe,
     configureProduction,
+    observeProjection: (
+      request: ProjectionObservation,
+      signal?: AbortSignal
+    ): Promise<MonitorResult<InflightAccuracy | null>> =>
+      read<InflightAccuracy | null>(
+        request,
+        signal,
+        async () => ({ ok: true, value: null }),
+        async (_value, lease, current, signal) =>
+          lease.accuracy?.observe(request, { current, signal }) ?? null
+      ),
     connect: (request: ProjectRequest) => consent(request, true),
     disconnect: (request: ProjectRequest) => consent(request, false),
     list: (
@@ -372,120 +406,142 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         includeLocalSessions?: boolean;
       },
       signal?: AbortSignal
-    ): Promise<MonitorResult<RepositoryBoardSnapshot>> =>
-      read(request, signal, async (reader, repo, combined, lease) => {
-        if (!reader.repositoryBoard)
-          return monitorFailure(
-            'unsupported',
-            'Repository-level GitHub board reads are not available in this host.'
-          );
-        const result = await reader.repositoryBoard({
-          repository: repo,
-          windowStart: request.windowStart,
-          ...(request.includeDeployments === true || lease.production !== null
-            ? { includeDeployments: true }
-            : {}),
-          signal: combined,
-        });
-        if (!result.ok || accessLost(result) || combined.aborted) return result;
-        const config = lease.production;
-        const production =
-          config && deps.observeProduction
-            ? deps.observeProduction(config, result.value, combined).catch(() => null)
-            : Promise.resolve(null);
-        // Local evidence is admitted only under the same active grant and final account fence.
-        const expectedBases = result.value.pullRequests.flatMap((pr) =>
-          pr.state === 'open' &&
-          pr.headRepositoryId === result.value.repositoryId &&
-          pr.baseBranch === result.value.defaultBranch &&
-          pr.baseSha
-            ? [{ branch: pr.headBranch, sha: pr.baseSha }]
-            : []
-        );
-        const localWorktreeResult = deps.projects.observeWorktrees
-          ? await deps.projects
-              .observeWorktrees(request, repo, combined, result.value.defaultBranch, expectedBases)
-              .catch(() => ({ worktrees: [], coverage: 'unavailable' as const }))
-          : null;
-        const fallbackLocalWorktree =
-          !localWorktreeResult && deps.projects.observeWorktree
-            ? await deps.projects
-                .observeWorktree(request, repo, combined, result.value.defaultBranch, expectedBases)
-                .catch(() => null)
-            : null;
-        const localWorktrees =
-          localWorktreeResult?.worktrees ?? (fallbackLocalWorktree ? [fallbackLocalWorktree] : []);
-        const localWorktreesCoverage =
-          localWorktreeResult?.coverage ??
-          (fallbackLocalWorktree ? ('partial' as const) : ('unavailable' as const));
-        const localWorktree =
-          localWorktrees.find((item) => item.worktreeId === request.projectId) ??
-          localWorktrees[0] ??
-          null;
-        const expectedHeads = result.value.pullRequests.flatMap((pr) =>
-          pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId
-            ? [{ branch: pr.headBranch, sha: pr.headSha }]
-            : []
-        );
-        const sessionWorktrees = localWorktrees.filter(
-          (local) =>
-            local.upstream !== null &&
-            expectedHeads.some(
-              (head) =>
-                head.branch === local.branch &&
-                local.upstream!.ref === `origin/${head.branch}` &&
-                local.upstream!.sha.toLowerCase() === head.sha.toLowerCase()
-            )
-        );
-        let localSessionsResult:
-          | {
-              sessions: readonly RepositoryBoardSessionActivity[];
-              processes: readonly RepositoryBoardLocalProcessObservation[];
-              sessionCoverage: 'complete' | 'partial' | 'unavailable';
-              processCoverage: 'complete' | 'partial' | 'unavailable';
-            }
-          | undefined;
-        if (
-          request.includeLocalSessions === true &&
-          deps.projects.observeSessions &&
-          sessionWorktrees.length > 0
-        ) {
-          localSessionsResult = await deps.projects
-            .observeSessions(request, sessionWorktrees, combined)
-            .catch(() => ({
-              sessions: [],
-              processes: [],
-              sessionCoverage: 'unavailable' as const,
-              processCoverage: 'unavailable' as const,
-            }));
-        }
-        const observedProduction = await production;
-        if (combined.aborted)
-          return monitorFailure('aborted', 'The board source configuration changed.');
-        return {
-          ok: true,
-          value: {
-            ...result.value,
-            githubObservedAt: result.value.githubObservedAt ?? result.value.generatedAt,
-            generatedAt: new Date().toISOString(),
-            coverage: {
-              ...result.value.coverage,
-              localWorktrees: localWorktreesCoverage,
-              localSessions: localSessionsResult?.sessionCoverage ?? 'unavailable',
-              localProcesses: localSessionsResult?.processCoverage ?? 'unavailable',
-            },
-            ...(localWorktree ? { localWorktree } : {}),
-            ...(localWorktrees.length ? { localWorktrees } : {}),
-            ...(localSessionsResult
-              ? {
-                  localSessions: localSessionsResult.sessions,
-                  localProcesses: localSessionsResult.processes,
-                }
+    ): Promise<MonitorResult<ObservedBoardSnapshot>> =>
+      read<ObservedBoardSnapshot>(
+        request,
+        signal,
+        async (reader, repo, combined, lease) => {
+          if (!reader.repositoryBoard)
+            return monitorFailure(
+              'unsupported',
+              'Repository-level GitHub board reads are not available in this host.'
+            );
+          const result = await reader.repositoryBoard({
+            repository: repo,
+            windowStart: request.windowStart,
+            stageHistory: lease.production?.deployment
+              ? { deployment: lease.production.deployment }
+              : {},
+            ...(request.includeDeployments === true || lease.production !== null
+              ? { includeDeployments: true }
               : {}),
-            ...(observedProduction ? { production: observedProduction } : {}),
-          },
-        };
-      }),
+            signal: combined,
+          });
+          if (!result.ok || accessLost(result) || combined.aborted) return result;
+          const config = lease.production;
+          const production =
+            config && deps.observeProduction
+              ? deps.observeProduction(config, result.value, combined).catch(() => null)
+              : Promise.resolve(null);
+          // Local evidence is admitted only under the same active grant and final account fence.
+          const expectedBases = result.value.pullRequests.flatMap((pr) =>
+            pr.state === 'open' &&
+            pr.headRepositoryId === result.value.repositoryId &&
+            pr.baseBranch === result.value.defaultBranch &&
+            pr.baseSha
+              ? [{ branch: pr.headBranch, sha: pr.baseSha }]
+              : []
+          );
+          const localWorktreeResult = deps.projects.observeWorktrees
+            ? await deps.projects
+                .observeWorktrees(
+                  request,
+                  repo,
+                  combined,
+                  result.value.defaultBranch,
+                  expectedBases
+                )
+                .catch(() => ({ worktrees: [], coverage: 'unavailable' as const }))
+            : null;
+          const fallbackLocalWorktree =
+            !localWorktreeResult && deps.projects.observeWorktree
+              ? await deps.projects
+                  .observeWorktree(
+                    request,
+                    repo,
+                    combined,
+                    result.value.defaultBranch,
+                    expectedBases
+                  )
+                  .catch(() => null)
+              : null;
+          const localWorktrees =
+            localWorktreeResult?.worktrees ??
+            (fallbackLocalWorktree ? [fallbackLocalWorktree] : []);
+          const localWorktreesCoverage =
+            localWorktreeResult?.coverage ??
+            (fallbackLocalWorktree ? ('partial' as const) : ('unavailable' as const));
+          const localWorktree =
+            localWorktrees.find((item) => item.worktreeId === request.projectId) ??
+            localWorktrees[0] ??
+            null;
+          const expectedHeads = result.value.pullRequests.flatMap((pr) =>
+            pr.state === 'open' && pr.headRepositoryId === result.value.repositoryId
+              ? [{ branch: pr.headBranch, sha: pr.headSha }]
+              : []
+          );
+          const sessionWorktrees = localWorktrees.filter(
+            (local) =>
+              local.upstream !== null &&
+              expectedHeads.some(
+                (head) =>
+                  head.branch === local.branch &&
+                  local.upstream!.ref === `origin/${head.branch}` &&
+                  local.upstream!.sha.toLowerCase() === head.sha.toLowerCase()
+              )
+          );
+          let localSessionsResult:
+            | {
+                sessions: readonly RepositoryBoardSessionActivity[];
+                processes: readonly RepositoryBoardLocalProcessObservation[];
+                sessionCoverage: 'complete' | 'partial' | 'unavailable';
+                processCoverage: 'complete' | 'partial' | 'unavailable';
+              }
+            | undefined;
+          if (
+            request.includeLocalSessions === true &&
+            deps.projects.observeSessions &&
+            sessionWorktrees.length > 0
+          ) {
+            localSessionsResult = await deps.projects
+              .observeSessions(request, sessionWorktrees, combined)
+              .catch(() => ({
+                sessions: [],
+                processes: [],
+                sessionCoverage: 'unavailable' as const,
+                processCoverage: 'unavailable' as const,
+              }));
+          }
+          const observedProduction = await production;
+          if (combined.aborted)
+            return monitorFailure('aborted', 'The board source configuration changed.');
+          return {
+            ok: true,
+            value: {
+              ...result.value,
+              githubObservedAt: result.value.githubObservedAt ?? result.value.generatedAt,
+              generatedAt: new Date().toISOString(),
+              coverage: {
+                ...result.value.coverage,
+                localWorktrees: localWorktreesCoverage,
+                localSessions: localSessionsResult?.sessionCoverage ?? 'unavailable',
+                localProcesses: localSessionsResult?.processCoverage ?? 'unavailable',
+              },
+              ...(localWorktree ? { localWorktree } : {}),
+              ...(localWorktrees.length ? { localWorktrees } : {}),
+              ...(localSessionsResult
+                ? {
+                    localSessions: localSessionsResult.sessions,
+                    localProcesses: localSessionsResult.processes,
+                  }
+                : {}),
+              ...(observedProduction ? { production: observedProduction } : {}),
+            },
+          };
+        },
+        async (board, lease, current, signal) =>
+          lease.accuracy?.publish(board, lease.production, { current, signal }) ?? board
+      ),
     reset,
     dispose: reset,
   };

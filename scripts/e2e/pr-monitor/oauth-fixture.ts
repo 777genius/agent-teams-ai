@@ -5,7 +5,8 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
 import { parseFixtureState } from './fixture-state.ts';
-import { PRODUCTION_HEAD, PRODUCTION_SHA, productionTime } from './production-fixture.ts';
+import { workflowFilesFixture } from './provider-actions-fixture.ts';
+import { graphqlFixture } from './provider-board-fixture.ts';
 
 interface FixtureFiles {
   statePath: string;
@@ -24,10 +25,13 @@ export async function githubFixtureFetch(
   const method = init?.method ?? 'GET';
   await appendFile(
     files.auditPath,
-    JSON.stringify({ provider: 'oauth', path: target.pathname, method }) + '\n'
+    JSON.stringify({ provider: 'oauth', path: target.pathname, method, phase: state.phase }) + '\n'
   );
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json', ...headers },
+    });
   if (target.hostname === 'github.com') {
     assert.equal(method, 'POST');
     assert(typeof init?.body === 'string' || init?.body instanceof URLSearchParams);
@@ -43,7 +47,25 @@ export async function githubFixtureFetch(
         interval: 5,
       });
     assert.equal(target.pathname, '/login/oauth/access_token');
-    if (!state.oauthApproved) return json({ error: 'authorization_pending' });
+    const oauthResult =
+      state.oauthSlowDown === true
+        ? 'slow_down'
+        : state.oauthApproved
+          ? 'connected'
+          : 'authorization_pending';
+    await appendFile(
+      files.auditPath,
+      JSON.stringify({
+        provider: 'oauth',
+        path: target.pathname,
+        method,
+        oauthResult,
+        at: Date.now(),
+      }) + '\n'
+    );
+    if (oauthResult === 'slow_down') return json({ error: 'slow_down', interval: 10 }, 400);
+    if (oauthResult === 'authorization_pending')
+      return json({ error: 'authorization_pending' }, 400);
     return json({
       access_token: 'TEST_PRIVATE_OAUTH_ACCESS',
       refresh_token: 'TEST_PRIVATE_OAUTH_REFRESH',
@@ -56,112 +78,49 @@ export async function githubFixtureFetch(
   const authorization = new Headers(init?.headers).get('authorization');
   if (target.pathname === '/graphql') {
     assert.equal(method, 'POST');
-    if (state.phase === 'unauthorized') return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 401);
-    if (state.phase === 'limited') return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 429, { 'Retry-After': '120' });
-    if (state.phase === 'offline') return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 503);
+    if (state.phase === 'unauthorized')
+      return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 401);
+    if (state.phase === 'limited')
+      return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 429, {
+        'Retry-After': '120',
+      });
+    if (state.phase === 'offline')
+      return json({ errors: [{ message: 'TEST_PRIVATE_PROVIDER_ERROR' }] }, 503);
     assert(
       authorization === 'Bearer TEST_PRIVATE_OAUTH_ACCESS' ||
-      (state.cliAuthenticated && authorization === 'Bearer TEST_PRIVATE_CLI_ACCESS'),
+        (state.cliAuthenticated && authorization === 'Bearer TEST_PRIVATE_CLI_ACCESS'),
       'GraphQL request must use the scoped GitHub account credential'
     );
     assert(typeof init?.body === 'string');
-    const request = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> };
-    const operation = request.query.includes('RepositoryBoardInventory')
-      ? 'RepositoryBoardInventory'
-      : 'RepositoryBoardPullRequestDetails';
-    assert(request.query.includes(operation), 'Unexpected repository board operation');
+    const request = JSON.parse(String(init.body)) as {
+      query: string;
+      variables: Record<string, unknown>;
+    };
+    const operation = [
+      'RepositoryBoardInventory',
+      'RepositoryBoardPullRequestDetails',
+      'RepositoryBoardWorkflowFiles',
+    ].find((name) => request.query.includes(name));
+    assert(operation, 'Unexpected repository board operation');
     await appendFile(
       files.auditPath,
-      JSON.stringify({ provider: 'oauth', path: target.pathname, method, operation }) + '\n'
+      JSON.stringify({
+        provider: 'oauth',
+        path: target.pathname,
+        method,
+        operation,
+        phase: state.phase,
+        states: request.variables.states,
+        after: request.variables.after,
+        repository: request.variables.name,
+        nodes: Array.isArray(request.variables.ids) ? request.variables.ids.length : undefined,
+      }) + '\n'
     );
-    const headSha = state.phase === 'pushed' ? 'c'.repeat(40) : state.headSha ?? 'a'.repeat(40);
-    const baseSha = state.baseSha ?? 'b'.repeat(40);
-    const pull = {
-      id: 'PR_node_3',
-      number: 3,
-      title: 'TEST deterministic pull request',
-      url: 'https://github.com/TEST/fixture/pull/3',
-      state: 'OPEN',
-      isDraft: false,
-      createdAt: '2026-11-28T12:00:00Z',
-      updatedAt: '2026-11-28T12:05:00Z',
-      closedAt: null,
-      mergedAt: null,
-      headRefName: 'TEST-topic',
-      baseRefName: 'main',
-      headRefOid: headSha,
-      baseRefOid: baseSha,
-      headRepository: { id: 'TEST-repository-node', nameWithOwner: 'TEST/fixture' },
-      author: { login: 'TEST-contributor' },
-      additions: 5,
-      deletions: 2,
-      changedFiles: 1,
-      mergeCommit: null,
-      mergeable: 'MERGEABLE',
-      mergeStateStatus: 'CLEAN',
-    };
-    const mergedAt = productionTime(state);
-    const merged = mergedAt ? { ...pull, id: 'PR_node_4', number: 4, title: 'TEST merged production change', url: 'https://github.com/TEST/fixture/pull/4', state: 'MERGED', createdAt: mergedAt, updatedAt: mergedAt, closedAt: mergedAt, mergedAt, headRefName: 'TEST-production-topic', headRefOid: PRODUCTION_HEAD, mergeCommit: { oid: PRODUCTION_SHA } } : null;
-    if (request.query.includes('RepositoryBoardInventory')) {
-      const states = request.variables.states as string[];
-      return json({
-        data: {
-          repository: {
-            id: 'TEST-repository-node',
-            defaultBranchRef: { name: 'main' },
-            pullRequests: {
-              nodes: states.includes('OPEN') ? [pull] : merged ? [merged] : [],
-              pageInfo: { hasNextPage: false, endCursor: null },
-            },
-          },
-        },
-      });
-    }
-    assert(request.query.includes('RepositoryBoardPullRequestDetails'));
-    const ids = request.variables.ids as string[];
-    return json({
-      data: {
-        nodes: ids.map((id) => id === 'PR_node_4' ? ({ id, mergeQueueEntry: null, reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false }, nodes: [] }, timelineItems: { pageInfo: { hasPreviousPage: false }, nodes: [{ __typename: 'MergedEvent', id: 'TEST-merged', createdAt: mergedAt, actor: { login: 'TEST-maintainer' } }] } }) : ({
-          id,
-          mergeQueueEntry: {
-            id: 'TEST-queue-entry',
-            position: 2,
-            state: 'MERGEABLE',
-            estimatedTimeToMerge: 180,
-          },
-          reviewThreads: {
-            totalCount: 1,
-            pageInfo: { hasNextPage: false },
-            nodes: [{
-              id: 'TEST-review-thread',
-              isResolved: false,
-              isOutdated: false,
-              path: 'src/index.ts',
-              line: 8,
-              comments: {
-                pageInfo: { hasNextPage: false },
-                nodes: [{
-                  id: 'TEST-review-comment',
-                  author: { login: 'TEST-reviewer' },
-                  body: 'Please handle this edge case.',
-                  createdAt: '2026-11-28T12:04:00Z',
-                  url: 'https://github.com/TEST/fixture/pull/3#discussion_r1',
-                }],
-              },
-            }],
-          },
-          timelineItems: {
-            pageInfo: { hasPreviousPage: false },
-            nodes: [{
-              __typename: 'AddedToMergeQueueEvent',
-              id: 'TEST-enqueue-event',
-              createdAt: '2026-11-28T12:03:00Z',
-              actor: { login: 'TEST-maintainer' },
-            }],
-          },
-        })),
-      },
-    });
+    return json(
+      operation === 'RepositoryBoardWorkflowFiles'
+        ? workflowFilesFixture(state, request)
+        : graphqlFixture(state, request)
+    );
   }
   assert.equal(method, 'GET');
   assert.equal(authorization, 'Bearer TEST_PRIVATE_OAUTH_ACCESS');

@@ -133,6 +133,7 @@ export function createGitHubAccounts(options: {
           ok: true,
           value: {
             kind: 'cli',
+            accountId: identity,
             createReader: (repository) =>
               options.readers.get(createGhTransport(repository, identity)),
             isCurrent: async (checkSignal) =>
@@ -154,6 +155,7 @@ export function createGitHubAccounts(options: {
           ok: true,
           value: {
             kind: 'device',
+            accountId: credential.accountId,
             createReader: () =>
               options.readers.get(
                 createFetchTransport({
