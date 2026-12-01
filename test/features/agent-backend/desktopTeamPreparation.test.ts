@@ -8,10 +8,12 @@ import {
 } from '../../../src/features/agent-backend/main';
 import {
   prepareDesktopCapturedTeam,
+  prepareDesktopCreatedTeam,
   registerDesktopAgentBackend,
   removeDesktopAgentBackendHandlers,
   shutdownDesktopAgentBackend,
 } from '../../../src/main/ipc/agentBackend';
+import * as logger from '../../../src/shared/utils/logger';
 
 import type {
   BackendLaunchConfigurationView,
@@ -19,6 +21,7 @@ import type {
 } from '../../../src/features/agent-backend/contracts/launch';
 import type { BackendOperationRequest } from '../../../src/features/agent-backend/contracts/operations';
 import type { CapturedTeamModelRequest } from '../../../src/features/agent-backend/main';
+import type { TeamCreateDraft, TeamProvisioningPrepareResult } from '../../../src/shared/types/team';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
 
 afterEach(async () => {
@@ -261,5 +264,102 @@ describe('existing preparation captured shell port', () => {
       handle: { handleId: 'TEST-original' },
       commandId: (start[0] as BackendOperationRequest).commandId,
     });
+  });
+});
+
+describe('captured Create preparation exception diagnostics', () => {
+  const draft: TeamCreateDraft = {
+    teamName: 'TEST-create',
+    cwd: '/TEST/private-workspace',
+    providerId: 'anthropic',
+    model: 'TEST-private-model',
+    prompt: 'TEST-private-prompt',
+    members: [],
+  };
+  const context = { kind: 'create' as const, preparationId: 'TEST-preparation', draft };
+  const refusal = {
+    ready: false,
+    message:
+      'Captured Host creation check unavailable. Refresh the unchanged form; no legacy checks were run.',
+  };
+  const observe = (entries: logger.LogSinkEntry[]): (() => void) =>
+    logger.addLogSink((entry) => {
+      if (entry.namespace === 'IPC:AgentBackend' && entry.args[0] === 'Create check')
+        entries.push(entry);
+    });
+
+  it.each(['capture', 'draft', 'prepare'] as const)(
+    'retains the original %s refusal and records only its finite exception stage',
+    async (stage) => {
+      const f = fixture();
+      const propertyRead = vi.fn(() => {
+        throw new Error('TEST exception properties must remain unread');
+      });
+      const originalFailure = new Error('/TEST/private-account TOKEN=TEST-private-token');
+      for (const key of ['stack', 'message', 'name', 'code', 'cause'])
+        Object.defineProperty(originalFailure, key, { get: propertyRead });
+      const capture = vi
+        .spyOn(DesktopBackendFeature.prototype, 'captureTeamCreation')
+        .mockRejectedValue(originalFailure);
+      const entries: logger.LogSinkEntry[] = [];
+      const remove = observe(entries);
+      try {
+        const event =
+          stage === 'capture'
+            ? ({ ...f.event, senderFrame: { url: f.frame.url } } as IpcMainInvokeEvent)
+            : f.event;
+        const cwd = stage === 'draft' ? '/TEST/other-workspace' : draft.cwd;
+        expect(await prepareDesktopCreatedTeam(event, context, cwd)).toEqual(refusal);
+        expect(entries.map((entry) => entry.args)).toEqual([
+          ['Create check', { stage, reason: 'exception' }],
+        ]);
+        expect(entries[0]?.level).toBe('diagnostic');
+        expect(propertyRead).not.toHaveBeenCalled();
+        expect(capture).toHaveBeenCalledTimes(stage === 'prepare' ? 1 : 0);
+        expect(f.invoke).not.toHaveBeenCalled();
+      } finally {
+        remove();
+      }
+    }
+  );
+
+  it.each([true, false])(
+    'preserves an ordinary ready:%s result without a diagnostic',
+    async (ready) => {
+      const f = fixture();
+      const result: TeamProvisioningPrepareResult = { ready, message: 'TEST original result' };
+      const prepare = vi
+        .spyOn(DesktopBackendFeature.prototype, 'prepareCreatedTeam')
+        .mockResolvedValue(result);
+      const entries: logger.LogSinkEntry[] = [];
+      const remove = observe(entries);
+      try {
+        expect(await prepareDesktopCreatedTeam(f.event, context, draft.cwd)).toBe(result);
+        expect(prepare).toHaveBeenCalledExactlyOnceWith(
+          'TEST-original-context',
+          context.preparationId,
+          draft,
+          { isCurrent: expect.any(Function) }
+        );
+        expect(entries).toEqual([]);
+        expect(f.invoke).not.toHaveBeenCalled();
+      } finally {
+        remove();
+      }
+    }
+  );
+
+  it('keeps the original refusal when the diagnostic logger itself throws', async () => {
+    const f = fixture();
+    const capture = vi
+      .spyOn(DesktopBackendFeature.prototype, 'captureTeamCreation')
+      .mockRejectedValue(new Error('TEST original preparation failed'));
+    const diagnostic = vi.spyOn(logger, 'createLogger').mockImplementation(() => {
+      throw new Error('TEST diagnostic failed');
+    });
+    expect(await prepareDesktopCreatedTeam(f.event, context, draft.cwd)).toEqual(refusal);
+    expect(diagnostic).toHaveBeenCalledExactlyOnceWith('IPC:AgentBackend');
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(f.invoke).not.toHaveBeenCalled();
   });
 });

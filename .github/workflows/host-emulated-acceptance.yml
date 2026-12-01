@@ -162,6 +162,7 @@ jobs:
             scripts/legacy-agent-host/desktop-emulated-lifecycle-ui.ts \
             scripts/legacy-agent-host/desktop-emulated-runtime-fixture.ts \
             scripts/legacy-agent-host/desktop-emulated-runtime-ui.ts \
+            scripts/legacy-agent-host/desktop-autonomous-goal-ui.ts \
             scripts/legacy-agent-host/desktop-emulated-selection-ui.ts \
             scripts/legacy-agent-host/desktop-emulated-boot-chat.ts \
             scripts/legacy-agent-host/desktop-native-process-ui.test.ts \
@@ -687,6 +688,56 @@ jobs:
             assert.equal(dirname(root), realpathSync(process.env.RUNNER_TEMP));
             assert.match(basename(root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
             const receipt = JSON.parse(readFileSync(path, 'utf8'));
+            if (lane === 'opencode-v2-quit-active' &&
+                filename === 'desktop-backend-receipt.json' && receipt.status === 'INCOMPLETE') {
+              try {
+                assert.equal(receipt.root, root); assert.equal(receipt.mode, mode);
+                assert.deepEqual(receipt.selectedSourceHashesBeforeApp, currentSources);
+                const choice = (value, values) => values.includes(value) ? value : null;
+                const flag = value => typeof value === 'boolean' ? value : null;
+                const count = value => Number.isSafeInteger(value) && value >= 0 && value <= 256 ? value : null;
+                const reasons = ['not-started', 'opening', 'runtime-unconfigured', 'observation-unavailable',
+                  'stopped', 'binding-mismatch', 'context-applied', 'bootstrap-timeout', 'dependency-unavailable',
+                  'context-unconfirmed', 'custody-unresolved', 'retained-interaction-unavailable',
+                  'human-decision', 'interaction-expired', 'launch-policy'];
+                const project = reply => {
+                  const value = reply?.value;
+                  const rows = Array.isArray(value?.members) ? value.members : [];
+                  return {
+                    recorded: reply !== undefined, ok: flag(reply?.ok),
+                    status: choice(value?.status, ['pending', 'partial', 'ready', 'failed']),
+                    ready: count(value?.ready), expected: count(value?.expected),
+                    memberCount: Array.isArray(value?.members) ? count(rows.length) : null,
+                    membersOmitted: rows.length > 8,
+                    members: rows.slice(0, 8).map(row => ({
+                      status: choice(row?.attempt?.status,
+                        ['not-started', 'pending-bootstrap', 'pending-human', 'ready', 'failed', 'unknown', 'skipped']),
+                      reason: choice(row?.attempt?.reason, reasons),
+                      nativeReady: flag(row?.attempt?.nativeReady),
+                      contextApplied: flag(row?.attempt?.contextApplied),
+                      noAllocation: flag(row?.attempt?.noAllocation),
+                    })),
+                  };
+                };
+                const failure = typeof receipt.failure === 'string' && receipt.failure.length <= 4000
+                  ? receipt.failure : '';
+                const message = 'Original OpenCode setup observation deadline expired';
+                const preparation = receipt.nativeConfiguredPreparation;
+                const line = JSON.stringify({
+                  event: 'TEST_DESKTOP_NATIVE_SETUP_FAILURE', schemaVersion: 1, atomicWithFailure: false,
+                  failureRecorded: typeof receipt.failure === 'string',
+                  reason: failure === message || failure.startsWith(message + '\n') ? 'setup-deadline' : null,
+                  launch: project(receipt.nativeLaunchResponse),
+                  lastProgress: project(receipt.nativeLaunchProgressResponse),
+                  preparationConsumed: count(preparation?.consumed),
+                  preparationProbeRecorded: preparation?.probe !== undefined,
+                  preparationModelMatches: typeof preparation?.probe?.requestedModel === 'string'
+                    ? preparation.probe.requestedModel === 'TEST-model' : null,
+                  setupStatus: choice(receipt.nativeSetup?.status, ['opening', 'ready']),
+                });
+                if (Buffer.byteLength(line, 'utf8') <= 4096) console.log(line);
+              } catch {}
+            }
             assert.equal(receipt.root, root); assert.equal(receipt.mode, mode); assert.equal(receipt.status, 'PASS');
             return { path, root, receipt, sha256: sha(path) };
           }
@@ -967,6 +1018,37 @@ jobs:
             const rows = readFileSync(join(process.env.RUNNER_TEMP, `host-emulated-${mode}.log`), 'utf8')
               .split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
             const last = rows.findLast(row => row.receipt && row.status);
+            if (lane === 'cross-team' && last?.status === 'INCOMPLETE') {
+              try {
+                const prepared = rows.filter(row => row.phase === 'prepared');
+                assert.equal(prepared.length, 1);
+                assert.equal(prepared[0].receipt, last.receipt);
+                const path = realpathSync(last.receipt), root = dirname(path);
+                assert.equal(path, last.receipt); assert.equal(basename(path), 'desktop-backend-receipt.json');
+                assert.equal(dirname(root), realpathSync(process.env.RUNNER_TEMP));
+                assert.match(basename(root), /^TEST-desktop-backend-[A-Za-z0-9]+$/);
+                const receipt = JSON.parse(readFileSync(path, 'utf8'));
+                assert.equal(receipt.root, root); assert.equal(receipt.mode, mode);
+                assert.equal(receipt.status, 'INCOMPLETE');
+                assert.equal(receipt.source.head, inputs.sourceHead); assert.equal(receipt.source.dirty, false);
+                const failure = typeof receipt.failure === 'string' && receipt.failure.length <= 4000
+                  ? receipt.failure : '';
+                const known = [
+                  ['task-review-runtime-policy', 'offline Task review proof must not allocate native providers'],
+                  ['review-flow-runtime-policy', 'this proof never allocates a native provider'],
+                ];
+                const reason = known.find(([, message]) => failure === message || failure.startsWith(message + '\n'))?.[0] ?? null;
+                const status = proof => ['PASS', 'INCOMPLETE'].includes(proof?.status) ? proof.status : null;
+                const line = JSON.stringify({
+                  event: 'TEST_DESKTOP_CROSS_TEAM_FAILURE', schemaVersion: 1, atomicWithFailure: false,
+                  failureRecorded: typeof receipt.failure === 'string', reason,
+                  taskBoardStatus: status(receipt.taskBoardUiProof),
+                  taskReviewCycleStatus: status(receipt.taskReviewCycleUiProof),
+                  reviewFlowStatus: status(receipt.reviewFlowUiProof),
+                });
+                if (Buffer.byteLength(line, 'utf8') <= 4096) console.log(line);
+              } catch {}
+            }
             assert.ok(last && last.status === 'PASS', 'original UI flow and cleanup must pass');
             const receipt = JSON.parse(readFileSync(last.receipt, 'utf8'));
             const root = realpathSync(dirname(last.receipt));
@@ -1318,11 +1400,108 @@ jobs:
               // Validate the original durable probe bodies independently of the process effects.
               // The producer does not persist a PID-to-command join, so no such join is inferred.
               const { FileManagementCommandStore } = await import('./packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js');
-              const probes = [...new FileManagementCommandStore(join(root, 'hoststore'), true).list()]
-                .filter(row => row.kind === 'model.probe');
+              const probeStore = new FileManagementCommandStore(join(root, 'hoststore'), true);
+              const commandRows = () => [...probeStore.list()].sort((a, b) => a.commandId.localeCompare(b.commandId));
+              const originalCommands = commandRows();
+              const probes = originalCommands.filter(row => row.kind === 'model.probe');
               assert.equal(probes.length, 4); assert.equal(new Set(probes.map(row => row.commandId)).size, 4);
+              const { isDeepStrictEqual } = await import('node:util');
+              const { lstatSync } = await import('node:fs');
+              const { readTeamHostProfile } = await import('./packages/legacy-agent-host/dist/composition/readProfile.js');
+              const { TeamOwnerStore } = await import('./packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js');
+              const { FileHostFingerprintIdentity } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js');
+              const { PreparedRuntimeRecipeTemplates } = await import('./packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
+              const { compileLiveRosterMember, liveRuntimeCaptureSchema } = await import('./packages/legacy-agent-host/dist/composition/captureLiveRosterMember.js');
+              const { runtimeCaptureSourceSchema, runtimeCaptureRegistration } = await import('./packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js');
+              const { teamModelProbeProfile } = await import('./packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js');
+              const { runtimeDigest } = await import('./packages/legacy-agent-host/dist/runtime/identity.js');
+              const { readCapturedMcpBytes } = await import('./packages/legacy-agent-host/dist/mcp-catalog/capturedFile.js');
+              assert.equal(receipt.root, root);
+              const profilePath = join(root, 'host-profile.json');
+              assert.equal(receipt.paths.profile, profilePath);
+              const profile = readTeamHostProfile(profilePath, receipt.pins.profileSha256);
+              assert.equal(profile.owner.storageRoot, join(root, 'hoststore'));
+              const definitions = profile.teams.filter(row => row.binding.teamName === 'test-desktop-backend');
+              assert.equal(definitions.length, 1);
+              const definition = definitions[0];
+              assert.equal(definition.binding.backendId, profile.owner.ownerId);
+              assert.equal(definition.binding.teamId, definition.scope.teamId);
+              const namespace = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, { createNamespace: false });
+              const namespaceIdentity = lstatSync(namespace.directory, { bigint: true });
+              const requiredBytes = (path, limit) => {
+                const bytes = readCapturedMcpBytes(path, limit);
+                assert.ok(bytes);
+                return bytes;
+              };
+              const launchId = proof.initial.capture.launchId;
+              const launchPath = join(namespace.directory, 'launches', runtimeDigest(launchId) + '.json');
+              const launchBytes = requiredBytes(launchPath, 1024 * 1024);
+              const launch = JSON.parse(launchBytes.toString('utf8'));
+              assert.equal(launch.definition.launchId, launchId);
+              assert.equal(launch.fingerprint, runtimeDigest(launch.definition));
+              runtimeCaptureSourceSchema.parse(launch.definition.capture);
+              const originalTeam = { definition, launchId, capture: launch.definition.capture };
+              const registration = runtimeCaptureRegistration(originalTeam, originalTeam.capture);
+              assert.equal(registration.launchId, launchId);
+              assert.equal(registration.commandId, proof.initial.capture.commandId);
+              assert.equal(registration.expectedRevision, proof.initial.capture.configurationRevision);
+              assert.deepEqual(registration.members, proof.initial.capture.members);
+              const originals = [proof.added, proof.restored].map(value => {
+                liveRuntimeCaptureSchema.parse(value.captured);
+                const retained = launch.liveMembership.filter(row => row.intent.commandId === value.receipt.commandId);
+                assert.equal(retained.length, 1);
+                assert.ok(isDeepStrictEqual(retained[0].capture, value.captured));
+                liveRuntimeCaptureSchema.parse(retained[0].capture);
+                // The proof projection is schema-ordered; Runtime commits the original persisted JSON order.
+                assert.equal(retained[0].captureDigest, runtimeDigest(retained[0].capture));
+                assert.equal(retained[0].captureDigest, value.receipt.liveMembership.capture.captureDigest);
+                const path = join(namespace.directory, 'launches/mcp-recipes',
+                  runtimeDigest([value.captured.commandId, value.captured.member.memberId]) + '.json');
+                return { path, bytes: requiredBytes(path, 2 * 1024 * 1024), capture: retained[0].capture };
+              });
+              const assertBaseOriginal = () => {
+                assert.equal(realpathSync(root), root);
+                assert.ok(isDeepStrictEqual(readTeamHostProfile(profilePath, receipt.pins.profileSha256), profile));
+                const current = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, { createNamespace: false });
+                const named = lstatSync(current.directory, { bigint: true });
+                assert.ok(named.dev === namespaceIdentity.dev && named.ino === namespaceIdentity.ino);
+                assert.ok(requiredBytes(launchPath, 1024 * 1024).equals(launchBytes));
+                for (const original of originals)
+                  assert.ok(requiredBytes(original.path, 2 * 1024 * 1024).equals(original.bytes));
+                for (const pin of [...proof.fixturePins.sources, ...proof.fixturePins.executables]) {
+                  assert.equal(realpathSync(pin.path), pin.path);
+                  assert.equal(sha(pin.path), pin.sha256);
+                }
+              };
+              let sourceStore, sourceSnapshot, sources;
+              const assertOriginal = () => {
+                assertBaseOriginal();
+                assert.ok(isDeepStrictEqual(commandRows(), originalCommands));
+                if (sourceStore) assert.ok(isDeepStrictEqual(sourceStore.read(), sourceSnapshot));
+              };
+              const identity = new FileHostFingerprintIdentity(profile.owner.storageRoot, {
+                ownerId: profile.owner.ownerId, profileId: profile.owner.profileId,
+              }, assertOriginal).readExisting();
+              assert.ok(identity);
+              if ([proof.added, proof.restored].some(value => value.captured.sourceReference !== undefined)) {
+                const { FileRuntimeSourceIndex } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js');
+                const { RuntimeSourceIndex } = await import('./packages/legacy-agent-host/dist/composition/RuntimeSourceIndex.js');
+                sourceStore = new FileRuntimeSourceIndex(profile.owner.storageRoot, assertBaseOriginal, true);
+                sourceSnapshot = sourceStore.read();
+                assertOriginal();
+                sources = new RuntimeSourceIndex(profile, assertOriginal, { captureFingerprintIdentity: () => identity });
+                await sources.initialize();
+                assertOriginal();
+              }
+              const templates = await PreparedRuntimeRecipeTemplates.prepare({
+                templates: profile.runtime.providerTemplates, identity,
+                assertCurrent: assertOriginal, assertPreparationCurrent: assertOriginal,
+              });
+              assertOriginal();
               for (const probe of probes) {
-                assert.match(probe.profileId, /^team-probe-[a-f0-9]{64}$/u);
+                assert.match(probe.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
+                assert.ok(probe.profileId.startsWith('team-probe-v2-' + identity.value.fingerprintKdf.salt + '-'));
+                assert.deepEqual(probe.selectionFingerprintKdf, identity.value.fingerprintKdf);
                 assert.equal(probe.configRevision, probe.profileId);
                 assert.equal(probe.phase, 'completed'); assert.equal(probe.ok, true); assert.equal(probe.resourceHeld, false);
               }
@@ -1330,7 +1509,7 @@ jobs:
                 ['anthropic', 'TEST-claude-sonnet'], ['codex', 'TEST-model'], ['test-provider', 'TEST-model'], ['test-provider', 'TEST-model'],
               ]);
               assert.notEqual(proof.added.readiness.probe.commandId, proof.restored.readiness.probe.commandId);
-              for (const value of [proof.added, proof.restored]) {
+              for (const [index, value] of [proof.added, proof.restored].entries()) {
                 const { reference, consumer, probe } = value.readiness;
                 const selected = probes.filter(row => row.commandId === probe.commandId);
                 assert.equal(selected.length, 1);
@@ -1350,7 +1529,14 @@ jobs:
                 assert.equal(scope.kind, 'team'); assert.equal(scope.rosterRevision, capture.expectedRevision);
                 assert.equal(scope.sourceRevision, capture.captureDigest); assert.equal(scope.cutoff, probe.expiresAt);
                 assert.equal(reference.mechanismDigest, scope.mechanismDigest);
-                assert.equal(probe.profileId, 'team-probe-' + value.captured.configurationDigest);
+                assertOriginal();
+                const compiled = compileLiveRosterMember(profile, originalTeam, originals[index].capture, sources, false, templates);
+                assert.equal(compiled.selection.configurationDigest, value.captured.configurationDigest);
+                assert.equal(compiled.selection.principalId, value.selection.principalId);
+                assert.deepEqual(compiled.selection.delivery, value.selection.delivery);
+                const expectedProfile = await teamModelProbeProfile(compiled.profile, identity, assertOriginal);
+                assertOriginal();
+                assert.equal(probe.profileId, expectedProfile.profileId);
                 assert.equal(probe.configRevision, probe.profileId);
                 assert.equal(consumer.actionId, value.receipt.commandId); assert.equal(consumer.groupCommandId, probe.commandId);
                 assert.equal(consumer.memberId, value.member.memberId); assert.deepEqual(consumer.binding, value.binding);
@@ -1490,6 +1676,9 @@ jobs:
             }
             if (runtimeProvider !== undefined) {
               assert.equal(proof.provider, runtimeProvider); assert.equal(proof.reloadWithoutReplay, true);
+              assert.equal(proof.autonomousGoal.status, 'PASS'); assert.equal(proof.autonomousGoal.attemptsUsed, 0);
+              assert.equal(proof.autonomousGoal.controlReceipts, 1);
+              assert.ok(proof.autonomousGoal.goalId && proof.autonomousGoal.rootCommandId && proof.autonomousGoal.inputId);
               assert.equal(proof.stopReleased, true); assert.equal(proof.stoppedInput.phase, 'unknown'); assert.equal(proof.stoppedInput.terminalConfirmed, false);
               const catalog = { codex: ['/cost'], claude: ['/compact', '/cost', '/review', '/test-desktop-skill'], opencode: [] }[runtimeProvider];
               assert.deepEqual([...proof.catalog].sort(), [...catalog].sort());
@@ -1691,7 +1880,7 @@ jobs:
             if (lifecycle) screenshots.push(proof.resume.screenshot, proof.beforeQuit.screenshot);
             if (installer) screenshots.push(proof.installer.beforeScreenshot, proof.installer.readyScreenshot,
               proof.installer.settings.pageScreenshot, proof.installer.settings.dialogScreenshot);
-            if (runtimeProvider !== undefined) screenshots.push(proof.automaticSchedule.screenshot);
+            if (runtimeProvider !== undefined) screenshots.push(proof.automaticSchedule.screenshot, proof.autonomousGoal.screenshot);
             for (const screenshot of screenshots) {
               assert.equal(dirname(realpathSync(screenshot.path)), root);
               const bytes = readFileSync(screenshot.path);

@@ -311,11 +311,14 @@ export async function prepareDesktopCreatedTeam(
   context: Extract<TeamProvisioningPrepareContext, { kind: 'create' }>,
   cwd?: string
 ): Promise<TeamProvisioningPrepareResult> {
+  let stage: 'capture' | 'draft' | 'prepare' = 'capture';
   try {
     const scope = captureCreationScope(event);
+    stage = 'draft';
     if (!context.draft || !cwd || context.draft.cwd !== cwd)
       throw new Error('Create draft workspace unavailable.');
     if (!context.preparationId) throw new Error('Create preparation unavailable.');
+    stage = 'prepare';
     return await scope.feature.prepareCreatedTeam(
       scope.contextId,
       context.preparationId,
@@ -323,6 +326,11 @@ export async function prepareDesktopCreatedTeam(
       scope.guard
     );
   } catch {
+    try {
+      createLogger('IPC:AgentBackend').diagnostic('Create check', { stage, reason: 'exception' });
+    } catch {
+      /* Diagnostics cannot replace the original refusal. */
+    }
     return {
       ready: false,
       message:

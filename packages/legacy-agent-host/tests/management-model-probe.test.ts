@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
@@ -324,8 +325,10 @@ test('model probe claims before native work and returns original result without 
     'native-builtin-alias', 'native-remote-alias', 'native-model-drift',
     'tools-false', 'context-small', 'ollama-loaded', 'model-missing', 'inventory-unavailable',
     'native-rejected', 'native-unavailable', 'native-missing', 'ordinary-failed',
-    'key-drift', 'source-drift', 'unclean', 'private-unapproved'] as const)
-    await syntheticLocalReadiness(mode);
+    'key-drift', 'source-drift', 'unclean', 'private-unapproved'] as const) {
+    t.diagnostic('local-readiness mode=' + mode);
+    await syntheticLocalReadiness(mode, message => t.diagnostic(message));
+  }
 });
 
 test('typed Thinking cannot replace the original coordination answer or bypass provenance and budgets', async () => {
@@ -793,7 +796,7 @@ type LocalReadinessMode = 'compatible' | 'configured-key' | 'stored-key' | 'effe
   'key-drift' | 'source-drift' | 'unclean' | 'private-unapproved';
 
 /** Real captured config/auth files and the production policy; native phases are explicitly synthetic. */
-async function syntheticLocalReadiness(mode: LocalReadinessMode) {
+async function syntheticLocalReadiness(mode: LocalReadinessMode, diagnostic: (message: string) => void) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-local-readiness-')));
   const directory = (name: string) => { const path = join(root, name); mkdirSync(path, { mode: 0o700 }); return path; };
   const cwd = directory('project'), home = directory('home'), configHome = directory('config'), data = directory('data');
@@ -822,6 +825,17 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode) {
   let ordinaryRuns = 0, ordinaryCloses = 0, coordinationRuns = 0, coordinationCloses = 0;
   const requests: string[] = [], sequence: string[] = [], nativeRequests: string[] = [];
   const deadline = Date.now() + 5000;
+  const phases: { phase: string; at: number }[] = [];
+  const mark = (phase: string) => { phases.push({ phase, at: Date.now() }); };
+  let bodyFailed = false;
+  const report = (phase: string, error?: unknown, clean?: boolean) => {
+    try {
+      mark(phase);
+      diagnostic(JSON.stringify({ mode, deadline, phases, clean, ordinaryRuns, ordinaryCloses,
+        coordinationRuns, coordinationCloses, requests, sequence, nativeRequests,
+        error: error === undefined ? undefined : inspect(error, { depth: 4 }) }));
+    } catch { /* An observation cannot replace the original failure. */ }
+  };
   const adapters: Parameters<typeof createOpenCodeLocalModelReadiness>[3] = {
     ordinary(observe, current) {
       assert.notEqual(mode, 'private-unapproved', 'original private approval refuses before native preparation');
@@ -925,30 +939,36 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode) {
   let probe: ReturnType<typeof createOpenCodeLocalModelReadiness> | undefined;
   const management = new ProviderManagementCoordinator([profile], () => {}, root);
   try {
+    mark('target-preparation');
     const target = await management.prepareProfileTarget(profile, () => {});
+    mark('target-ready');
     const account = await prepareOpenCodeProbeAccount({ profile, input, target,
       isCurrent: () => true, assertOperationOriginal: () => {} });
+    mark('account-ready');
     const prepared = { target, account };
     if (mode === 'private-unapproved') {
       assert.throws(() => createOpenCodeLocalModelReadiness(profile, input, () => true, adapters, undefined, prepared), { code: 'held' });
       assert.equal(ordinaryRuns, 0); return;
     }
     probe = createOpenCodeLocalModelReadiness(profile, input, () => true, adapters, undefined, prepared);
+    mark('probe-created');
     assert.equal(ordinaryRuns, 0); assert.equal(requests.length, 0);
+    mark('run-entered');
     const run = probe.run(new AbortController().signal, deadline);
     assert.equal(probe.run(new AbortController().signal, deadline), run, 'one admitted purpose cannot repeat either phase');
     if (mode === 'native-route-drift' || mode === 'native-model-drift') {
-      await assert.rejects(run, { code: 'unavailable' }); assert.equal(probe.readiness?.(), undefined);
+      await assert.rejects(run, { code: 'unavailable' }); mark('run-settled'); assert.equal(probe.readiness?.(), undefined);
       assert.deepEqual(nativeRequests, ['GET /config', 'GET /config', 'GET /config', 'GET /provider']);
       assert.equal(requests.length, 0); assert.equal(coordinationRuns, 0); return;
     }
     if (['key-drift', 'source-drift', 'unclean', 'native-missing'].includes(mode)) {
-      await assert.rejects(run, { code: 'held' }); assert.equal(probe.readiness?.(), undefined);
+      await assert.rejects(run, { code: 'held' }); mark('run-settled'); assert.equal(probe.readiness?.(), undefined);
       assert.equal(requests.length, mode === 'native-missing' ? 1 : 0); return;
     }
     const blocked = ['tools-false', 'context-small', 'ollama-loaded', 'model-missing',
       'inventory-unavailable', 'native-rejected', 'ordinary-failed'].includes(mode);
     assert.equal(await run, !blocked);
+    mark('run-settled');
     const evidence = probe.readiness?.(); assert.ok(evidence);
     assert.equal(evidence.decision, blocked ? 'block' : 'allow');
     assert.equal(ordinaryRuns, 1); assert.equal(ordinaryCloses, 1);
@@ -978,9 +998,24 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode) {
     assert.equal(JSON.stringify(evidence).includes('TEST-stored-key'), false);
     assert.equal(JSON.stringify(evidence).includes('TEST-effective-key'), false);
     assert.equal(JSON.stringify(evidence).includes('TEST-native-key'), false);
+  } catch (error) {
+    bodyFailed = true;
+    report('body-error', error);
+    throw error;
   } finally {
-    if (probe) assert.equal(await probe.close(deadline), mode !== 'unclean');
-    await management.close();
-    rmSync(root, { recursive: true, force: true });
+    try {
+      if (probe) {
+        mark('close-entered');
+        let clean: boolean;
+        try { clean = await probe.close(deadline); }
+        catch (error) { report('close-error', error); throw error; }
+        mark('close-returned');
+        if (bodyFailed || clean !== (mode !== 'unclean')) report('close-result', undefined, clean);
+        assert.equal(clean, mode !== 'unclean');
+      }
+    } finally {
+      try { await management.close(); }
+      finally { rmSync(root, { recursive: true, force: true }); }
+    }
   }
 }

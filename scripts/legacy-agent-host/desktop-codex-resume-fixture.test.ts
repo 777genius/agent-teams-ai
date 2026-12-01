@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { runInThisContext } from 'node:vm';
 import { checkpoint, digest, jsonDigest, originalHistoryMarker } from './desktop-resume-records.ts';
 import { CONTEXT_MARKER, REQUIRED_TOOLS, startCodexModel } from '../../packages/legacy-agent-host/tests/fixtures/native-codex-team/model.ts';
 import { parseDesktopCodexSourceInputs, seedDesktopCodexResumeOwner } from './desktop-codex-resume-fixture.ts';
@@ -472,4 +474,149 @@ test('Codex UI oracle refuses a copied message id before any business continuati
       'CODEX_TEAM_TWO {"messageId":"TEST-copied-id"} message_send tool to="user", including commandId and text. Do not reuse the incoming messageId as a reply commandId' }] }) });
   assert.equal(response.status, 400); await response.text(); assert.deepEqual(model.observations, []);
   assert.equal(model.failures.length, 1);
+});
+
+type CodexPreAppStage = 'census-observe' | 'same-child' | 'birth-ancestry' | 'process-group';
+type CodexObservedRead = (purpose: 'metadata' | 'catalog',
+  action: (factory: (selected: { executable: { path: string; sha256: string } },
+    current: () => boolean) => { launch(request: unknown): { pid?: number } }) => Promise<string>) => Promise<string>;
+
+async function observeCodexPreApp(stage?: CodexPreAppStage,
+  controls: { recorded?: boolean; confirmed?: boolean; reportThrows?: boolean; privateFailure?: boolean } = {}) {
+  const source = await readFile(new URL('./desktop-codex-resume-fixture.ts', import.meta.url), 'utf8');
+  const begin = '  const readOwned = async <T>', end = '  const isCurrent = () =>';
+  assert.equal(source.split(begin).length, 2); assert.equal(source.split(end).length, 2);
+  const start = source.indexOf(begin), finish = source.indexOf(end, start);
+  assert.ok(start >= 0 && finish > start);
+  const create = runInThisContext(stripTypeScriptTypes(
+    '({ assert, CapturedProcess, captureDesktopNativeExecutable, selectedDesktopRuntime, ' +
+    'options, runner, CODEX_SHA256, preApp, process }) => {\n' +
+    source.slice(start, finish) + '\nreturn readOwned;\n}'
+  )) as (scope: Record<string, unknown>) => CodexObservedRead;
+  const pin = source.match(/const CODEX_SHA256 = '([a-f0-9]{64})';/);
+  assert.ok(pin);
+  const executable = { path: '/TEST/private-codex-never-executed', sha256: pin[1]! };
+  const child = { pid: stage === 'same-child' ? undefined : 43123 };
+  const row = { pid: 43123, pgid: stage === 'process-group' ? 43124 : 43123,
+    birth: stage === 'birth-ancestry' ? null : 'TEST-original-birth',
+    ancestry: stage === 'birth-ancestry' ? [] : [{ pid: 7 }] };
+  const rows = stage === 'census-observe' && !controls.recorded ? [] : [row];
+  const events: string[] = [], lines: string[] = [], preApp: Record<string, unknown>[] = [];
+  const counts = { launches: 0, closes: 0, seals: 0, observations: 0 };
+  let propertyReads = 0;
+  const originalFailure = controls.privateFailure ? {} : new Error('TEST_PRIVATE_observer_failure');
+  if (controls.privateFailure)
+    for (const key of ['name', 'message', 'stack', 'code', 'path', 'toJSON'])
+      Object.defineProperty(originalFailure, key, { get() {
+        propertyReads++; throw new Error('TEST private error property was read');
+      } });
+  const census = {
+    observe: () => {
+      counts.observations++; events.push('observe');
+      if (stage === 'census-observe') throw originalFailure;
+    },
+    captured: () => rows,
+    remaining: () => [],
+  };
+  const readOwned = create({ assert, CODEX_SHA256: executable.sha256, options: { executable: executable.path },
+    runner: [{ pgid: 7 }], preApp,
+    captureDesktopNativeExecutable: (path: string, group: number) => {
+      assert.equal(path, executable.path); assert.equal(group, 7); return census;
+    },
+    selectedDesktopRuntime: () => [],
+    CapturedProcess: class {
+      launch() { counts.launches++; events.push('launch'); return child; }
+      seal() { counts.seals++; events.push('seal'); }
+      isRunning() { return false; }
+      confirmStopped() { counts.closes++; events.push('close'); return Promise.resolve(controls.confirmed !== false); }
+    },
+    process: { stderr: { write: (line: string) => {
+      lines.push(line); events.push('diagnostic');
+      if (controls.reportThrows) throw new Error('TEST stderr unavailable');
+      return true;
+    } } },
+  });
+  let value: string | undefined, failure: unknown, actionFailure: unknown;
+  const purpose = stage === 'same-child' ? 'catalog' : 'metadata';
+  try {
+    value = await readOwned(purpose, async factory => {
+      try {
+        assert.equal(factory({ executable }, () => true).launch({ args: ['TEST_PRIVATE_argument'] }), child);
+        return 'TEST original action result';
+      } catch (error) { actionFailure = error; throw error; }
+    });
+  } catch (error) { failure = error; }
+  return { value, failure, actionFailure, originalFailure, propertyReads, purpose, child, rows,
+    events, lines, preApp, counts };
+}
+
+function codexPreAppDiagnostic(lines: string[]) {
+  assert.equal(lines.length, 1);
+  const prefix = 'TEST_CODEX_PREAPP_OBSERVATION_FAILURE ';
+  assert.ok(lines[0]!.startsWith(prefix) && lines[0]!.endsWith('\n'));
+  const value: unknown = JSON.parse(lines[0]!.slice(prefix.length));
+  assert.ok(value && typeof value === 'object' && !Array.isArray(value));
+  assert.deepEqual(Object.keys(value).sort(), ['launchCount', 'originalPid', 'purpose', 'stage']);
+  assert.equal(lines[0]!.includes('TEST_PRIVATE'), false);
+  assert.equal(lines[0]!.includes('/TEST/'), false);
+  return value;
+}
+
+for (const stage of ['census-observe', 'same-child', 'birth-ancestry', 'process-group'] as const) {
+  test('Codex pre-app diagnostics retain the original ' + stage + ' refusal before cleanup', async () => {
+    const observed = await observeCodexPreApp(stage);
+    assert.deepEqual(codexPreAppDiagnostic(observed.lines), {
+      purpose: observed.purpose, stage, originalPid: observed.child.pid ?? null, launchCount: 1,
+    });
+    assert.deepEqual(observed.events.slice(0, 5), ['launch', 'observe', 'seal', 'close', 'diagnostic']);
+    assert.deepEqual(observed.counts, { launches: 1, closes: 1, seals: 2, observations: 1 });
+    assert.equal(observed.value, undefined);
+    if (stage === 'census-observe') {
+      assert.equal(observed.actionFailure, observed.originalFailure);
+      assert.notEqual(observed.failure, observed.actionFailure, 'original empty-census finally assertion still wins');
+      assert.ok(observed.failure instanceof assert.AssertionError);
+      assert.equal(observed.failure.actual, 0); assert.equal(observed.failure.expected, 1);
+      assert.deepEqual(observed.preApp, []);
+    } else {
+      assert.equal(observed.failure, observed.actionFailure, 'the original assertion object is rethrown');
+      assert.ok(observed.failure instanceof assert.AssertionError);
+      assert.equal(observed.preApp.length, 1);
+    }
+  });
+}
+
+test('Codex diagnostic failure neither inspects private error properties nor replaces the original throw', async () => {
+  const observed = await observeCodexPreApp('census-observe', {
+    recorded: true, reportThrows: true, privateFailure: true,
+  });
+  assert.equal(observed.failure, observed.originalFailure);
+  assert.equal(observed.actionFailure, observed.originalFailure);
+  assert.equal(observed.propertyReads, 0);
+  assert.deepEqual(codexPreAppDiagnostic(observed.lines), {
+    purpose: 'metadata', stage: 'census-observe', originalPid: 43123, launchCount: 1,
+  });
+  assert.deepEqual(observed.counts, { launches: 1, closes: 1, seals: 2, observations: 1 });
+  assert.equal(observed.preApp.length, 1, 'the same original cached close still confirms cleanup');
+});
+
+test('Codex observation diagnostics cannot promote an unconfirmed original cleanup', async () => {
+  const observed = await observeCodexPreApp('census-observe', { recorded: true, confirmed: false });
+  assert.ok(observed.failure instanceof assert.AssertionError);
+  assert.match(observed.failure.message, /same original disposal must establish cleanup/);
+  assert.notEqual(observed.failure, observed.originalFailure);
+  assert.equal(observed.actionFailure, observed.originalFailure);
+  assert.deepEqual(codexPreAppDiagnostic(observed.lines), {
+    purpose: 'metadata', stage: 'census-observe', originalPid: 43123, launchCount: 1,
+  });
+  assert.deepEqual(observed.counts, { launches: 1, closes: 1, seals: 2, observations: 1 });
+  assert.deepEqual(observed.preApp, []);
+});
+
+test('Codex successful original observation emits no diagnostic and retains its cleanup evidence', async () => {
+  const observed = await observeCodexPreApp();
+  assert.equal(observed.value, 'TEST original action result');
+  assert.equal(observed.failure, undefined); assert.equal(observed.actionFailure, undefined);
+  assert.deepEqual(observed.lines, []);
+  assert.deepEqual(observed.counts, { launches: 1, closes: 1, seals: 1, observations: 1 });
+  assert.deepEqual(observed.preApp, [{ purpose: 'metadata', children: observed.rows, cleanup: true }]);
 });

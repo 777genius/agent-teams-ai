@@ -125,13 +125,27 @@ stream_max_retries = 0
         return {
           launch(request) {
             const child = custody.launch(request); port.launches++;
+            let observationStage: 'census-observe' | 'same-child' | 'birth-ancestry' | 'process-group' = 'census-observe';
             try {
               census.observe();
+              observationStage = 'same-child';
               const found = census.captured().filter(row => row.pid === child.pid);
               assert.equal(found.length, 1, 'same returned native child, observed before caller input');
+              observationStage = 'birth-ancestry';
               assert.ok(found[0]!.birth && found[0]!.ancestry.length > 0);
+              observationStage = 'process-group';
               assert.equal(found[0]!.pgid, child.pid);
-            } catch (error) { custody.seal(); void port.close().catch(() => {}); throw error; }
+            } catch (error) {
+              custody.seal(); void port.close().catch(() => {});
+              try {
+                process.stderr.write('TEST_CODEX_PREAPP_OBSERVATION_FAILURE ' + JSON.stringify({
+                  purpose, stage: observationStage,
+                  originalPid: Number.isSafeInteger(child.pid) && child.pid! > 0 ? child.pid : null,
+                  launchCount: port.launches,
+                }) + '\n');
+              } catch {}
+              throw error;
+            }
             return child;
           },
           seal: () => custody.seal(), isRunning: () => custody.isRunning(), confirmStopped: port.close,

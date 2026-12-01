@@ -514,7 +514,27 @@ test('actual pinned SDK standalone run completes, cancels and survives cold repl
   writeFileSync(profilePath, JSON.stringify(profile), { mode: 0o600, flag: 'wx' });
   const profileHash = await fileHash(profilePath);
   const binding = { schemaVersion: 1, handleId: 'TEST-sdk-handle', owner: profile.owner, scope: profile.teams[0]!.scope };
-  const open = () => startHost({ node, entry, root, profile: profilePath, profileHash });
+  const open = () => {
+    let stderrTail: Buffer = Buffer.alloc(0);
+    const opened = startHost({ node, entry, root, profile: profilePath, profileHash,
+      onDiagnostic(chunk) {
+        stderrTail = Buffer.concat([stderrTail, chunk.subarray(-8192)]).subarray(-8192);
+      },
+    });
+    const observe = (event: 'exit' | 'error', error?: Error) => {
+      try {
+        const errorCode = error && 'code' in error && typeof error.code === 'string'
+          ? error.code.slice(0, 128) : undefined;
+        t.diagnostic(JSON.stringify({ source: 'TEST-sdk-original-host', event,
+          pid: opened.child.pid ?? null, exitCode: opened.child.exitCode,
+          signalCode: opened.child.signalCode, ...(errorCode ? { errorCode } : {}),
+          stderrTail: stderrTail.toString('utf8') }));
+      } catch { /* A diagnostic sink cannot change the original Host outcome. */ }
+    };
+    opened.child.once('exit', () => observe('exit'));
+    opened.child.once('error', error => observe('error', error));
+    return opened;
+  };
   let host = open();
   const journal = (): Record<string, unknown>[] => existsSync(effects)
     ? readFileSync(effects, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>) : [];

@@ -159,7 +159,7 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   try {
   await ui.click('[role="dialog"] button', 'original Resume submit exactly once', 'Resume selected checkpoints');
   await ui.waitRead(`!document.querySelector('[role="dialog"] #launch-continuation-mode')`, 'Resume dialog closes after ready', 60000);
-  const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned'), 'one new technical Runtime generation');
+  const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation');
   const old = restored.find(row => record(row.binding).generation === sourceBinding.generation)!;
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;
   assert.ok(old && active); assert.deepEqual(old, source, 'original source including checkpoint remains immutable');
