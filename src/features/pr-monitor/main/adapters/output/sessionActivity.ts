@@ -471,10 +471,17 @@ export async function observeOpenCodeSessions(input: {
   now?: () => number;
 }): Promise<RepositoryBoardSessionActivity[]> {
   if (input.signal.aborted) return [];
+  const xdgHome = process.env.XDG_DATA_HOME?.trim();
+  const appDataHome = process.env.APPDATA?.trim();
+  const defaultDataHome = process.platform === 'darwin'
+    ? path.join(os.homedir(), 'Library', 'Application Support')
+    : process.platform === 'win32'
+      ? appDataHome && path.isAbsolute(appDataHome)
+        ? appDataHome
+        : path.join(os.homedir(), 'AppData', 'Roaming')
+      : path.join(os.homedir(), '.local', 'share');
   const configuredHome = input.dataHome ??
-    (process.env.XDG_DATA_HOME?.trim() && path.isAbsolute(process.env.XDG_DATA_HOME.trim())
-      ? process.env.XDG_DATA_HOME.trim()
-      : path.join(os.homedir(), '.local', 'share'));
+    (xdgHome && path.isAbsolute(xdgHome) ? xdgHome : defaultDataHome);
   if (!path.isAbsolute(configuredHome)) return [];
   const databasePath = path.join(configuredHome, 'opencode', 'opencode.db');
   let database: DatabaseSync | undefined;
