@@ -50,6 +50,9 @@ export class RuntimeOwner {
   private readonly controls = new Map<string, Set<Promise<unknown>>>();
   private readonly checkpoints: CheckpointCoordinator;
   private readonly opening: RuntimeOpenPreparation;
+
+  sealPreparations(): void { this.opening.sealPreparations(); }
+  settlePreparations(): Promise<void> { return this.opening.settlePreparations(); }
   private readonly activity: RuntimeActivityCoordinator;
   private readonly maxQueued: number;
   private readonly maxBytes: number;

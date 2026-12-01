@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -77,6 +77,52 @@ function fixture(kind: Kind) {
       finally { rmSync(root, { recursive: true, force: true }); }
     },
   };
+}
+
+for (const loss of ['profile', 'account', 'header'] as const) {
+  test('preparation sealing preserves completed target originals until actual ' + loss + ' loss', async (t) => {
+    const f = fixture('codex');
+    t.after(() => f.close());
+    const selected = structuredClone(f.selection);
+    let captures = 0;
+    const targets = new PreparedManagementTargets(() => { captures++; return f.header; });
+    const coordinates = () => {
+      const stat = statSync(f.accountPath);
+      const account = { path: f.accountPath, dev: stat.dev, ino: stat.ino };
+      return { resourceId: managementDigest({ provider: 'codex', root: account }), directories: { account } };
+    };
+    const prepared = await targets.prepare(selected, coordinates, current, current);
+    const headerPath = join(f.root, '.host-fingerprint-identity.json');
+    const headerBytes = readFileSync(headerPath);
+    targets.sealPreparations();
+    await targets.settlePreparations();
+    prepared.assertCurrent();
+    assert.equal(targets.current(selected), prepared);
+    assert.equal(targets.forSelection(selected.profileId, selected.configRevision), prepared);
+    await assert.rejects(targets.prepare(selected, coordinates, current, current), { code: 'held' });
+    assert.equal(captures, 1);
+    assert.deepEqual(readFileSync(headerPath), headerBytes);
+
+    const originalPath = join(f.root, 'TEST-original-' + loss);
+    const originalSecret = selected.environment.TEST_SECRET!;
+    if (loss === 'profile') selected.environment.TEST_SECRET = 'TEST-changed-original';
+    else if (loss === 'account') {
+      renameSync(f.accountPath, originalPath);
+      mkdirSync(f.accountPath);
+    } else renameSync(headerPath, originalPath);
+    try { assert.throws(() => prepared.assertCurrent()); }
+    finally {
+      if (loss === 'profile') selected.environment.TEST_SECRET = originalSecret;
+      else if (loss === 'account') {
+        rmSync(f.accountPath, { recursive: true });
+        renameSync(originalPath, f.accountPath);
+      } else renameSync(originalPath, headerPath);
+    }
+    assert.throws(() => prepared.assertCurrent(), { code: 'held' });
+    assert.throws(() => targets.current(selected), { code: 'held' });
+    assert.throws(() => targets.forSelection(selected.profileId, selected.configRevision), { code: 'held' });
+    assert.deepEqual(readFileSync(headerPath), headerBytes);
+  });
 }
 
 for (const kind of ['codex', 'claude-custom', 'claude-default'] as const) {

@@ -77,6 +77,7 @@ function captureWaiter(check: () => void): Waiter {
 type Pending = {
   seed: ProviderManagementProfile;
   result: Promise<PreparedRuntimeSourceSeed>;
+  settled: Promise<void>;
   waiters: Set<Waiter>;
 };
 
@@ -89,6 +90,14 @@ function seedKey(seed: ProviderManagementProfile, descriptor: SecretFingerprintK
 export class PreparedRuntimeSourceSeeds {
   private readonly prepared = new Map<string, PreparedRuntimeSourceSeed>();
   private readonly pending = new Map<string, Pending>();
+  private sealed = false;
+
+  sealPreparations(): void { this.sealed = true; }
+
+  async settlePreparations(): Promise<void> {
+    while (this.pending.size > 0)
+      await Promise.all([...this.pending.values()].map(value => value.settled));
+  }
 
   current(seed: ProviderManagementProfile, descriptor: SecretFingerprintKdf): PreparedRuntimeSourceSeed {
     const original = this.prepared.get(seedKey(seed, descriptor)) ?? held();
@@ -102,15 +111,18 @@ export class PreparedRuntimeSourceSeeds {
     assertOriginal: () => void,
     assertOperationCurrent: () => void
   ): Promise<PreparedRuntimeSourceSeed> {
+    if (this.sealed) held();
     const waiter = captureWaiter(assertOperationCurrent);
     waiter.assertCurrent();
     assertOriginal();
+    if (this.sealed) held();
     const originalDescriptor = secretFingerprintKdfSchema.parse(descriptor);
     const key = seedKey(seed, originalDescriptor);
     const ready = this.prepared.get(key);
     if (ready) {
       ready.assertMatches(seed, originalDescriptor);
       waiter.assertCurrent();
+      if (this.sealed) held();
       return ready;
     }
     let pending = this.pending.get(key);
@@ -119,14 +131,17 @@ export class PreparedRuntimeSourceSeeds {
       const originalSeed = structuredClone(seed);
       const waiters = new Set([waiter]);
       const preparationCurrent = () => {
+        if (this.sealed) held();
         let live = false;
         for (const candidate of waiters) {
           try { candidate.assertCurrent(); live = true; } catch { waiters.delete(candidate); }
         }
-        if (!live) held();
+        if (!live || this.sealed) held();
       };
       const completion = Promise.withResolvers<PreparedRuntimeSourceSeed>();
-      pending = { seed: originalSeed, result: completion.promise, waiters };
+      const settlement = Promise.withResolvers<void>();
+      pending = { seed: originalSeed, result: completion.promise, settled: settlement.promise, waiters };
+      void completion.promise.catch(() => {});
       this.pending.set(key, pending);
       const originalPending = pending;
       // Publish the pending slot before a caller guard can reenter preparation.
@@ -134,10 +149,12 @@ export class PreparedRuntimeSourceSeeds {
         preparationCurrent).then(value => {
         value.assertMatches(seed, originalDescriptor);
         preparationCurrent();
-        if (this.pending.get(key) === originalPending) this.prepared.set(key, value);
+        if (this.pending.get(key) !== originalPending) held();
+        this.prepared.set(key, value);
         completion.resolve(value);
       }).catch(error => { completion.reject(error); }).finally(() => {
         if (this.pending.get(key) === originalPending) this.pending.delete(key);
+        settlement.resolve();
       });
     } else pending.waiters.add(waiter);
     try {
@@ -145,6 +162,7 @@ export class PreparedRuntimeSourceSeeds {
       waiter.assertCurrent();
       assertOriginal();
       value.assertMatches(seed, originalDescriptor);
+      if (this.sealed) held();
       return value;
     } finally {
       pending.waiters.delete(waiter);

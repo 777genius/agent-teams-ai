@@ -21,6 +21,44 @@ export async function revealDesktopReply(
     const smallest=matches.filter(e=>!matches.some(n=>n!==e&&e.contains(n)));
     if(smallest.length!==1)return null;
     const element=smallest[0],walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT),fragments=[];let node,textNodes=0;
+    // The actual thread reserves space for a floating footer, but its scrollport
+    // still extends behind that footer and its fade. Use only this thread's
+    // rendered markers, as conversationVisibleArea does; hit tests remain proof.
+    const renderedOverlay=e=>{
+      if(!e.getClientRects().length)return false;
+      let depth=0;
+      for(let p=e;p;p=p.parentElement){
+        if(++depth>256)return false;
+        const style=getComputedStyle(p);
+        if(style.display==='none'||style.visibility!=='visible'||Number(style.opacity)===0)return false;
+      }
+      const r=e.getBoundingClientRect();
+      return [r.top,r.bottom,r.left,r.right,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0;
+    };
+    const threadBottom=(scroll,top,bottom,left,right)=>{
+      if(!scroll.matches?.('[data-messages-thread-scroll="true"]'))return bottom;
+      const layout=scroll.closest('[data-messages-thread-layout]');
+      if(!layout)return bottom;
+      const owned=(scope,selector,parent)=>{
+        const rows=scope?.querySelectorAll(selector)??[];
+        if(rows.length>16)return null;
+        return [...rows].filter(e=>(!parent||e.parentElement===parent)&&e.closest('[data-messages-thread-layout]')===layout&&renderedOverlay(e));
+      };
+      const footers=owned(layout,'[data-messages-thread-footer]');
+      const fades=owned(scroll.parentElement,'[data-messages-thread-footer-fade]',scroll.parentElement);
+      if(!footers||!fades||footers.length>1||fades.length>1)return null;
+      if(!footers.length)return bottom;
+      const footer=footers[0].getBoundingClientRect();
+      if(footer.bottom<=top||footer.top>=bottom||footer.right<=left||footer.left>=right)return bottom;
+      let boundary=footer.top;
+      if(fades.length){
+        const fade=fades[0].getBoundingClientRect();
+        // The product fade normally abuts the footer: fade.bottom===footer.top.
+        if(fade.bottom>=footer.top&&fade.top<=footer.top&&fade.right>left&&fade.left<right)
+          boundary=Math.min(boundary,fade.top);
+      }
+      return Math.max(top,Math.min(bottom,boundary));
+    };
     while(node=walker.nextNode()){
       if(++textNodes>256)return null;
       if(!node.textContent.trim())continue;
@@ -32,10 +70,13 @@ export async function revealDesktopReply(
         for(let e=node.parentElement;e;e=e.parentElement){
           const style=getComputedStyle(e),rect=e.getBoundingClientRect();
           const scaleX=e.offsetWidth?rect.width/e.offsetWidth:1,scaleY=e.offsetHeight?rect.height/e.offsetHeight:1;
-          const clipTop=rect.top+e.clientTop*scaleY,clipBottom=clipTop+e.clientHeight*scaleY;
+          const clipTop=rect.top+e.clientTop*scaleY;
+          let clipBottom=clipTop+e.clientHeight*scaleY;
           const clipLeft=rect.left+e.clientLeft*scaleX,clipRight=clipLeft+e.clientWidth*scaleX;
           if(style.visibility!=='visible'||Number(style.opacity)===0)rendered=false;
           if(/auto|scroll|hidden|clip/.test(style.overflowY)){
+            clipBottom=threadBottom(e,clipTop,clipBottom,clipLeft,clipRight);
+            if(clipBottom===null)return null;
             top=Math.max(top,clipTop);bottom=Math.min(bottom,clipBottom);
             if(scroll){scroll.top=Math.max(scroll.top,clipTop);scroll.bottom=Math.min(scroll.bottom,clipBottom);}
           }

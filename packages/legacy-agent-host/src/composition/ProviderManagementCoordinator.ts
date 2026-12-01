@@ -31,9 +31,8 @@ import { assertManagementTarget, ManagementCommandError } from '../management/co
 import { ManagementResourceFence } from '../management/ManagementResourceFence.js';
 import { OAuthOperationOwner } from '../management/OAuthOperationOwner.js';
 import { ModelProbeOwner, modelProbeInputSchema, nativeCoordinationPurpose, nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
-import { prepareOpenCodeModelProbeAdmission } from './ProviderModelProbePreparation.js';
-import type { ProviderModelProbePreparationPorts } from './ProviderModelProbePreparation.js';
-import { assertOpenCodeV2NativeModel } from './openCodeV2ModelSelection.js';
+import { prepareOpenCodeModelProbeAdmission, prepareTeamModelProbeAdmission, createProviderModelProbePorts } from './ProviderModelProbePreparation.js';
+import type { ProviderModelProbePreparationPorts, ProviderProbeProcessSelection as ProcessSelection } from './ProviderModelProbePreparation.js';
 import type { OpenCodeV1Coordination } from '../adapters/providers/OpenCodeCoordinationProbe.js';
 import { OpenCodeV2ManagementHost } from '../adapters/providers/OpenCodeV2ManagementHost.js';
 import { createOpenCodeV2CredentialOperation } from '../adapters/providers/OpenCodeV2CredentialOperation.js';
@@ -52,10 +51,8 @@ import type { RegisteredProcessRootSource } from '../process/registeredProcessCo
 import type { ManagementTarget, ModelReadinessProbeScope } from '../management/commandRecords.js';
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 import type { ModelProbeInput, ModelProbePreparation, NativeModelProbe, NativeModelProbePurpose } from '../management/ModelProbeOwner.js';
-import { runtimeSourceProcessOriginSchema } from './runtimeSourceProcessOrigin.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 
-type ProcessSelection = { createProcess: CapturedNativeProcessFactory | undefined; identity: string };
 type CaptureProcess = (profile: ProviderManagementProfile, origin?: RuntimeSourceProcessOrigin) => CapturedNativeProcessFactory;
 
 /** The captured Host owns management process custody; Team policy and Session SPI stay separate. */
@@ -80,6 +77,7 @@ export class ProviderManagementCoordinator {
     target: PreparedManagementTarget; account: PreparedOpenCodeAccount; replaceAuth?: CapturedOpenCodeV2Key;
   }>();
   private sealed = false;
+  private readonly preparations = new Set<Promise<void>>();
   private readonly unavailableTargets = new Set<string>();
   readonly codex: CodexManagementCoordinator;
   readonly claude: ClaudeManagementCoordinator;
@@ -224,20 +222,8 @@ export class ProviderManagementCoordinator {
 
   private probePorts(profile: OpenCodeManagementProfile, input: ModelProbeInput,
     processSelection?: ProcessSelection): ProviderModelProbePreparationPorts {
-    if (input.modelContext !== undefined ||
-        (profile.nativeGeneration !== 'v2' && input.effort !== undefined && input.effort !== profile.variant))
-      throw new ManagementCommandError('invalid');
-    const target = this.targets.current(profile);
-    return {
+    return createProviderModelProbePorts(profile, input, () => this.targets.current(profile), {
       processCustody: this.processCustody,
-      assertCurrent: () => target.assertMatches(profile),
-      captureTargetCurrent: current => () => {
-        try {
-          if (input.profileId !== target.target.profileId || input.configRevision !== target.target.configRevision)
-            return false;
-          return target.observeCurrent(profile, current);
-        } catch { return false; }
-      },
       withHost: (operation, action) => {
         if (!processSelection) throw new ManagementCommandError('invalid');
         return this.withV1Host(profile, { ...operation, processSelection }, action);
@@ -250,7 +236,7 @@ export class ProviderManagementCoordinator {
       beginReplacement: () => { this.replacing.add(profile.profileId); },
       publishHost: host => { this.hosts.set(profile.profileId, host); },
       endReplacement: () => { this.replacing.delete(profile.profileId); },
-    };
+    });
   }
 
   startProbe(raw: unknown, current: () => boolean = () => true,
@@ -278,26 +264,15 @@ export class ProviderManagementCoordinator {
   }
 
   /** One operation retains its raw source and native input before any await or owner claim. */
-  async prepareTeamProbeAdmission(raw: ProviderManagementProfile, input: ModelProbeInput,
+  prepareTeamProbeAdmission(raw: ProviderManagementProfile, input: ModelProbeInput,
     assertOperation: () => void, source?: RuntimeSourceProcessOrigin,
     purpose?: NativeModelProbePurpose, origin?: LocalModelReadinessOrigin) {
-    const profile = providerManagementProfileSchema.parse(structuredClone(raw));
-    const capturedSource = source === undefined ? undefined : runtimeSourceProcessOriginSchema.parse(structuredClone(source));
-    const original = structuredClone({ input, purpose, origin });
-    if (original.input.profileId !== profile.profileId || original.input.configRevision !== profile.configRevision)
-      throw new ManagementCommandError('conflict');
-    if (profile.provider === 'opencode' && profile.nativeGeneration === 'v2') assertOpenCodeV2NativeModel(profile, original.input);
-    const process = this.selectProcess(profile, capturedSource);
-    await this.prepareProfileTarget(profile, assertOperation);
-    const selected = profile.provider === 'opencode' ? { ...original.input, modelId: `${original.input.providerId}/${original.input.modelId}` } : original.input;
-    const admitted = await this.prepareProbeAdmission(selected, assertOperation, original.purpose, original.origin, process);
-    assertOperation();
-    const prepare: ModelProbePreparation = (next, current, nextPurpose, nextOrigin) => {
-      if (!managementValuesEqual({ input: next, purpose: nextPurpose, origin: nextOrigin }, original))
-        throw new ManagementCommandError('conflict');
-      return admitted.prepare(selected, current, nextPurpose, nextOrigin);
-    };
-    return { ...admitted, prepare };
+    return this.retainPreparation(() => prepareTeamModelProbeAdmission(raw, input, assertOperation, {
+      selectProcess: (profile, origin) => this.selectProcess(profile, origin),
+      prepareTarget: (profile, current) => this.prepareProfileTarget(profile, current),
+      prepareAdmission: (selected, current, kind, origin, process) =>
+        this.prepareProbeAdmission(selected, current, kind, origin, process),
+    }, source, purpose, origin));
   }
 
   private async prepareProbeAdmission(input: ModelProbeInput, assertOperation: () => void,
@@ -656,7 +631,11 @@ export class ProviderManagementCoordinator {
     return host;
   }
 
-  async catalog(raw: unknown, requestId?: string | number): Promise<ProviderManagementCatalog> {
+  catalog(raw: unknown, requestId?: string | number): Promise<ProviderManagementCatalog> {
+    return this.retainPreparation(() => this.readCatalog(raw, requestId));
+  }
+
+  private async readCatalog(raw: unknown, requestId?: string | number): Promise<ProviderManagementCatalog> {
     const input = z
       .object({
         profileId: z.string().min(1).max(256),
@@ -767,8 +746,22 @@ export class ProviderManagementCoordinator {
     }
   }
 
+  private retainPreparation<T>(action: () => Promise<T>): Promise<T> {
+    const settlement = Promise.withResolvers<void>();
+    this.preparations.add(settlement.promise);
+    const finish = () => { this.preparations.delete(settlement.promise); settlement.resolve(); };
+    try { this.assertCurrent(); return action().finally(finish); }
+    catch (error) { finish(); return Promise.reject(error); }
+  }
+
+  async settlePreparations(): Promise<void> {
+    while (this.preparations.size) await Promise.allSettled([...this.preparations]);
+  }
+
   seal(): void {
     this.sealed = true;
+    this.targets.sealPreparations();
+    this.credentials.sealPreparations();
     this.oauth.seal();
     this.codex.seal();
     this.claude.seal();
@@ -784,15 +777,21 @@ export class ProviderManagementCoordinator {
     this.seal();
     const results = await Promise.allSettled([
       this.oauth.close().then(() => true),
+      this.credentials.close().then(() => true),
+      this.targets.settlePreparations().then(() => true),
+      this.settlePreparations().then(() => true),
+      ...[...this.v1EndpointOperations.values()].map(row => row.tail.catch(() => {}).then(() => true)),
+      ...[...this.v2CatalogReads.values()].map(row => row.catch(() => {}).then(() => true)),
       this.codex.close().then(() => true),
       this.claude.close().then(() => true),
       this.claudeAuth.close().then(() => true),
       this.extensions.close().then(() => true),
       this.probes.close().then(() => true),
-      ...[...this.hosts.values()].map((host) => host.close()),
-      ...[...this.v2Hosts.values()].map((host) => host.close()),
-      ...[...this.v2Keys.values()].map((operation) => operation.close()),
+      ...[...this.hosts.values(), ...this.v2Hosts.values(), ...this.v2Keys.values()].map(owner => owner.close()),
     ]);
+    results.push(...await Promise.allSettled([
+      ...[...this.hosts.values(), ...this.v2Hosts.values(), ...this.v2Keys.values()].map(owner => owner.close()),
+    ]));
     if (results.some((result) => result.status === 'rejected' || result.value !== true) ||
         [...this.store.list()].some(row => row.resourceHeld))
       throw new OpenCodeManagementError('held');

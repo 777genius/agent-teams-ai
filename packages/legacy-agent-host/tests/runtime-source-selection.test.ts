@@ -9,6 +9,7 @@ import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWrite
 import { FileRuntimeSourceIndex } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { createTestRuntimeSourceIndex } from './fixtures/protected-runtime-source-index.ts';
+import { PreparedRuntimeSourceSeed } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { publishRuntimeSourceSchema, runtimeSourceNativeExecutableDigest, runtimeSourceSummarySchema } from '../dist/composition/runtimeSourceContracts.js';
 import * as sourceAuthority from '../dist/composition/runtimeSourceGrantAuthority.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -199,6 +200,48 @@ async function published(t: TestContext) {
   assert(saved?.kind === 'runtime.source' && saved.publicationJson);
   return { ...f, index: f.index, store, saved };
 }
+
+test('source preparation joins equivalent canonical requests without poisoning the original on conflict', async (t) => {
+  const f = leased(t, 'codex');
+  const initial = await f.index.current({ grant: f.grant });
+  await f.restart();
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const create = PreparedRuntimeSourceSeed.create;
+  t.mock.method(PreparedRuntimeSourceSeed, 'create', async (...args: Parameters<typeof create>) => {
+    entered.resolve();
+    await release.promise;
+    return create(...args);
+  });
+  const candidate = { ...f.candidate, nativeCli: { executable: f.candidate.executable, version: '0.162.0' } };
+  const input = { grant: f.grant, commandId: 'TEST-shared-source-preparation',
+    expectedRevision: initial.revision, candidate };
+  let admissions = 0;
+  const first = f.index.publish(input, () => { admissions++; });
+  const firstObserved = first.then(value => ({ value }), error => ({ error }));
+  let duplicate: Promise<RuntimeSourcePublication> | undefined;
+  let conflicting: Promise<RuntimeSourcePublication> | undefined;
+  try {
+    await Promise.race([entered.promise, first.then(() => assert.fail('preparation barrier was bypassed'))]);
+    const equivalent = structuredClone(f.grant);
+    equivalent.teamScopes.push({ ...equivalent.teamScopes[0]! });
+    const { candidate: _candidate, ...request } = input;
+    duplicate = f.index.publish({ ...request, grant: equivalent,
+      nativeSelection: { sourceKind: candidate.sourceKind, nativeCli: candidate.nativeCli } },
+    () => assert.fail('duplicate cannot admit twice'));
+    conflicting = f.index.publish({ ...input, expectedRevision: '0'.repeat(64) },
+      () => assert.fail('conflicting request cannot admit'));
+    void duplicate.catch(() => {});
+    void conflicting.catch(() => {});
+  } finally { release.resolve(); }
+  const original = await first;
+  await firstObserved;
+  assert.equal(original.phase, 'published');
+  assert.deepEqual(await duplicate, original);
+  await assert.rejects(conflicting!, { code: 'conflict' });
+  assert.equal(admissions, 1);
+  assert.equal(f.nativeChecks, 1);
+  await f.index.close();
+});
 
 function observePublicationDecodes(t: TestContext) {
   let count = 0;

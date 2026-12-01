@@ -111,6 +111,54 @@ validation после существующей оптимизации directory 
 сохранены; production поведение не менялось. Исходный 0/2 и исправленный 2/2
 подтверждены локально, свежий platform workflow остаётся обязательным.
 
+### Завершение подготовки и исходных записей — C01
+
+Согласованная порция меняет 17 существующих production owners. ModelProbe, OAuth,
+Runtime, target/source caches и полные credential/catalog/Team-probe операции
+сохраняют фактическое завершение callback/finalizer отдельно от публичного отказа.
+Host начинает очистку созданных native owners сразу и удерживает writer lease до
+завершения уже начатой подготовки. Drain сам не запускает initialization.
+
+В существующем source custody map исходная запись и выбранная история фиксируются
+до первого await. Expected state меняется после собственного успешного write и
+точного readback; неопределённая запись и наблюдавшаяся потеря остаются held.
+Восстановление прежних байтов не даёт этому экземпляру право на публикацию.
+Проверенный новый cold owner сохраняет прежний допустимый recovery protocol.
+Эквивалентные canonical requests используют одну операцию; конфликтующий запрос
+не отравляет её. Допустимое изменение другого семейства и поздно захваченная
+очистка проверены отдельно. Новый G3 index-before-admission protocol этой порцией
+не включается.
+
+Ревью потребовало двух дополнительных regression controls перед интеграцией:
+normal admission проверяется до создания обоих физических source namespaces;
+обычный seal target preparation не инвалидирует уже выданный proof, если его
+настоящие Header/profile/coordinate originals остаются действительными.
+Проверки добавлены в существующие tests, включая явно учтённый
+`management-coordinator-targets.test.ts`. Исходные проверки потери originals и
+отказа новой подготовки после seal сохранены.
+
+На совместно интегрированном дереве проходят Host/ledger build, Host test types,
+**181/181** случаев в 11 исходных suites без skipped cases, source-size ratchet
+(5638 production files, прежние 139 exceptions) и provisioning architecture guard.
+До изменения воспроизведены четыре run/close receipt-loss случая, шесть случаев
+неопределённой command/index записи и преждевременное завершение source drain.
+Это bounded owner/protocol qualification; исходные platform/Desktop jobs остаются
+отдельной обязательной приёмкой опубликованного кода.
+
+### Точная видимость исходного Codex cost reply
+
+В исходном run `46705993028`, job `142852361921`, ответ присутствовал, но floating
+Composer перекрывал рассчитанную область просмотра после первого wheel. TEST
+observer теперь учитывает существующие footer/fade markers именно этого thread,
+как текущая product geometry. Сохранены точная идентичность строки, независимый
+hit test, integer wheel, исходные 12 попыток и контрольное чтение после последнего
+wheel. Чужие, скрытые и неоднозначные markers не дают право на прокрутку.
+
+Оба source review раунда завершены. Совместная visibility suite проходит **25/25**;
+неизменённые deadline/control cases отдельно прошли **93/93**. Координаты footer
+в finite fixture явно моделируются; они не выдаются за измерение исходного artifact.
+Свежий исходный Codex E2E нужен для подтверждения всей пользовательской цепочки.
+
 ## Актуальное продолжение — 12 ноября 2026
 
 [Полное соответствие текущему frontend: десять отдельных планов](frontend-parity-2026-11-12/README.md)

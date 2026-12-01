@@ -5,6 +5,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
+import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
+import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
+import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
@@ -257,3 +262,169 @@ test('an ordinary runtime projects its full Host owner into the exact persistent
     await composition.management?.close();
   }
 });
+
+
+function managementProfile(root: string) {
+  return openCodeManagementProfileSchema.parse({
+    provider: 'opencode', profileId: 'TEST-management', configRevision: 'TEST-revision',
+    accountBinding: 'TEST-account', cwd: root,
+    executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
+    environment: { HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root },
+    endpoint: 'http://127.0.0.1:12345', timeoutMs: 1000,
+  });
+}
+
+test('composition settlement never initializes fresh work and joins its actual started template callback', options, async t => {
+  const f = fixture(t), composition = f.create();
+  const original = PreparedRuntimeRecipeTemplates.prepare;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let calls = 0;
+  t.mock.method(PreparedRuntimeRecipeTemplates, 'prepare', async (...args: Parameters<typeof original>) => {
+    calls++;
+    const proof = await original(...args);
+    entered.resolve();
+    await release.promise;
+    return proof;
+  });
+  await composition.settlePreparations();
+  assert.equal(calls, 0, 'draining alone cannot start template preparation');
+  const preparing = composition.initialize(), refused = assert.rejects(preparing, held);
+  await entered.promise;
+  const bytes = readFileSync(f.header);
+  f.revoke();
+  let settled = false;
+  const draining = composition.settlePreparations().then(() => { settled = true; });
+  try {
+    await new Promise<void>(done => setImmediate(done));
+    assert.equal(settled, false);
+  } finally {
+    release.resolve();
+    await Promise.all([refused, draining]);
+  }
+  assert.equal(calls, 1);
+  assert.equal(composition.initialize(), preparing);
+  assert.deepEqual(readFileSync(f.header), bytes);
+});
+
+for (const started of [false, true]) {
+  test('Runtime close joins only its ' + (started ? 'already started' : 'absent') + ' initialization', options, async t => {
+    const f = fixture(t), composition = f.create();
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let preparations = 0, native = 0;
+    const runtime = new RuntimeTeamCoordinator({
+      profile: f.profile, teams: new Map(),
+      captureFingerprintIdentity: composition.captureFingerprintIdentity,
+      captureTemplates: composition.captureTemplates, assertWriter() {},
+      async initializeSources() { preparations++; entered.resolve(); await release.promise; },
+      createProvider() { native++; return assert.fail('TEST cleanup cannot allocate a provider'); },
+    });
+    const preparing = started ? runtime.initialize() : undefined;
+    const observed = preparing ? assert.rejects(preparing, { code: 'hold' }) : Promise.resolve();
+    if (started) await entered.promise;
+    let closed = false;
+    const closing = runtime.close().finally(() => { closed = true; });
+    const heldClose = assert.rejects(closing, { code: 'hold' });
+    try {
+      await new Promise<void>(done => setImmediate(done));
+      assert.equal(preparations, started ? 1 : 0, 'close never invokes initialize');
+      assert.equal(closed, !started, 'only an actual existing callback delays cleanup');
+    } finally {
+      release.resolve();
+      await Promise.all([observed, heldClose]);
+    }
+    assert.equal(native, 0);
+    assert.equal(preparations, started ? 1 : 0);
+  });
+}
+
+test('sealed target cache retains actual proof work and refuses late publication or new preparation', options, async t => {
+  const f = fixture(t), composition = f.create(), profile = managementProfile(f.root);
+  const cache = new PreparedManagementTargets(composition.captureFingerprintIdentity);
+  const original = PreparedManagementTarget.create;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let calls = 0;
+  t.mock.method(PreparedManagementTarget, 'create', async (...args: Parameters<typeof original>) => {
+    calls++;
+    const value = await original(...args);
+    entered.resolve();
+    await release.promise;
+    return value;
+  });
+  const coordinates = () => ({ resourceId: 'b'.repeat(64), directories: { HOME: f.root } });
+  const preparing = cache.prepare(profile, coordinates, () => {}, () => {});
+  const refused = assert.rejects(preparing, held);
+  await entered.promise;
+  cache.sealPreparations();
+  let settled = false;
+  const draining = cache.settlePreparations().then(() => { settled = true; });
+  try {
+    await new Promise<void>(done => setImmediate(done));
+    assert.equal(settled, false);
+    await assert.rejects(cache.prepare(profile, coordinates, () => {}, () => {}), held);
+    assert.equal(calls, 1);
+  } finally {
+    release.resolve();
+    await Promise.all([refused, draining]);
+  }
+  assert.throws(() => cache.current(profile), held);
+  assert.throws(() => cache.forSelection(profile.profileId, profile.configRevision), held);
+  assert.deepEqual([...new FileManagementCommandStore(f.root).list()], []);
+});
+
+for (const callback of ['identity', 'coordinates'] as const) {
+  test('target cache refuses reentrant seal from ' + callback + ' before starting a derivation', options, async t => {
+    const f = fixture(t), composition = f.create(), profile = managementProfile(f.root);
+    let calls = 0;
+    const cache = new PreparedManagementTargets(() => {
+      if (callback === 'identity') cache.sealPreparations();
+      return composition.captureFingerprintIdentity();
+    });
+    t.mock.method(PreparedManagementTarget, 'create', async () => { calls++; return assert.fail('TEST no post-seal derivation'); });
+    await assert.rejects(cache.prepare(profile, () => {
+      if (callback === 'coordinates') cache.sealPreparations();
+      return { resourceId: 'b'.repeat(64), directories: { HOME: f.root } };
+    }, () => {}, () => {}), held);
+    await cache.settlePreparations();
+    assert.equal(calls, 0);
+  });
+}
+
+for (const action of ['catalog', 'team-probe'] as const) {
+  test('management close joins complete ' + action + ' preparation before any native owner exists', options, async t => {
+    const f = fixture(t), composition = f.create(), profile = managementProfile(f.root);
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let native = 0;
+    const coordinator = new ProviderManagementCoordinator([profile], () => {}, f.root, {
+      captureFingerprintIdentity: composition.captureFingerprintIdentity,
+      ...(action === 'catalog' ? { initializeProfiles: async () => { entered.resolve(); await release.promise; } } : {}),
+      createProcess() { native++; return assert.fail('TEST cleanup cannot allocate a native process'); },
+    });
+    if (action === 'team-probe') {
+      const original = coordinator.prepareProfileTarget.bind(coordinator);
+      t.mock.method(coordinator, 'prepareProfileTarget', async (...args: Parameters<typeof original>) => {
+        const target = await original(...args);
+        entered.resolve();
+        await release.promise;
+        return target;
+      });
+    }
+    const selected = { profileId: profile.profileId, configRevision: profile.configRevision };
+    const preparing = action === 'catalog' ? coordinator.catalog(selected)
+      : coordinator.prepareTeamProbeAdmission(profile, { ...selected,
+        commandId: 'TEST-team-probe', providerId: 'TEST-provider', modelId: 'TEST-model' }, () => {});
+    const refused = assert.rejects(preparing, { code: 'unavailable' });
+    await entered.promise;
+    let closed = false;
+    const closing = coordinator.close().then(() => { closed = true; });
+    try {
+      await new Promise<void>(done => setImmediate(done));
+      assert.equal(closed, false, 'the complete original call is retained outside the target/native maps');
+      assert.equal(native, 0);
+    } finally {
+      release.resolve();
+      await Promise.all([refused, closing]);
+    }
+    assert.equal(native, 0);
+    assert.deepEqual([...new FileManagementCommandStore(f.root).list()], []);
+  });
+}

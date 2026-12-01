@@ -74,9 +74,24 @@ function fixture(t: TestContext) {
     new FileRuntimeSourceIndex(root, assertWriter).publish(record, selectionDigest);
     return { record, receipt, selectionDigest };
   };
-  return { root, headerPath, profile, grant, candidate, open, publish, legacy,
+  return { root, headerPath, profile, grant, candidate, open, publish, legacy, assertWriter,
     commands: () => new FileManagementCommandStore(root), nativeChecks: () => nativeChecks };
 }
+
+test('source construction checks normal admission before creating either physical namespace', (t) => {
+  const f = fixture(t), before = readdirSync(f.root).sort();
+  let normal = 0, cleanup = 0;
+  assert.throws(() => new RuntimeSourceIndex(f.profile, () => {
+    normal++;
+    f.assertWriter();
+    throw new Error('TEST admission sealed');
+  }, {
+    assertCleanupWriter: () => { cleanup++; f.assertWriter(); },
+  }), /TEST admission sealed/);
+  assert.equal(normal, 1);
+  assert.deepEqual(readdirSync(f.root).sort(), before, 'a live cleanup lease is not new-admission authority');
+  assert.equal(cleanup, 0);
+});
 
 test('initial public source revision uses the full private seed and one retained descriptor across cold owners', async t => {
   const f = fixture(t), owner = f.open(), first = await owner.current({ grant: f.grant });
@@ -201,7 +216,7 @@ test('independent Main cold verification pins the original Header and cannot cre
   assert.equal(f.nativeChecks(), 0);
 });
 
-test('source seal during original fingerprint preparation settles cleanup without waiting and forbids late publication', { timeout: 15000 }, async t => {
+test('source seal joins the actual original fingerprint preparation before cleanup settles', { timeout: 15000 }, async t => {
   const f = fixture(t), owner = f.open();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const create = PreparedRuntimeSourceSeed.create;
@@ -210,14 +225,100 @@ test('source seal during original fingerprint preparation settles cleanup withou
   });
   const pending = owner.current({ grant: f.grant });
   const rejected = assert.rejects(pending);
+  let closed = false;
+  let closing: Promise<void> | undefined;
   try {
     await Promise.race([entered.promise, pending.then(() => { throw new Error('TEST preparation completed before its barrier'); })]);
-    await owner.close();
+    closing = owner.close().then(() => { closed = true; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(closed, false, 'public refusal does not settle the actual preparation dependency');
     assert.equal([...f.commands().list()].length, 0);
     assert.equal(f.nativeChecks(), 0);
-  } finally { release.resolve(); }
+  } finally { release.resolve(); await Promise.allSettled([closing, rejected]); }
   await rejected;
+  assert.equal(closed, true);
   assert.equal([...f.commands().list()].length, 0);
+});
+
+for (const surface of ['prepared', 'published', 'index'] as const)
+  for (const boundary of ['before', 'after'] as const)
+    test(`source ${surface} ${boundary}-write uncertainty retains its original owner`, async (t) => {
+      const f = fixture(t), owner = f.open();
+      const commandId = `TEST-uncertain-${surface}-${boundary}`;
+      const input = { grant: f.grant, commandId,
+        expectedRevision: (await owner.current({ grant: f.grant })).revision, candidate: f.candidate };
+      const write = FileManagementCommandStore.prototype.write;
+      const publish = FileRuntimeSourceIndex.prototype.publish;
+      let failures = 0, admissions = 0;
+      const fail = () => { failures++; throw new Error('TEST own write uncertain'); };
+      const fault = surface === 'index'
+        ? t.mock.method(FileRuntimeSourceIndex.prototype, 'publish',
+          function (this: FileRuntimeSourceIndex, ...args: Parameters<typeof publish>) {
+            if (boundary === 'before') fail();
+            publish.apply(this, args);
+            fail();
+          })
+        : t.mock.method(FileManagementCommandStore.prototype, 'write',
+          function (this: FileManagementCommandStore, row: Parameters<typeof write>[0]) {
+            const selected = row.commandId === commandId && row.phase === surface;
+            if (selected && boundary === 'before') fail();
+            write.call(this, row);
+            if (selected) fail();
+          });
+      try {
+        await assert.rejects(owner.publish(input, () => { admissions++; }), /TEST own write uncertain/);
+      } finally { fault.mock.restore(); }
+      assert.equal(failures, 1);
+      assert.equal(admissions, surface === 'prepared' ? 0 : 1, 'existing admission ordering is unchanged');
+      const receipt = f.commands().read(commandId);
+      const path = join(f.root, 'runtime-sources', 'index.json');
+      const indexBytes = existsSync(path) ? readFileSync(path) : undefined;
+      await assert.rejects(owner.lookup({ grant: f.grant, commandId }), { code: 'held' });
+      await assert.rejects(owner.close(), { code: 'held' });
+      assert.deepEqual(f.commands().read(commandId), receipt, 'uncertain owner cannot adopt or repair a row');
+      assert.deepEqual(existsSync(path) ? readFileSync(path) : undefined, indexBytes);
+      const cold = f.open();
+      const recovered = await cold.lookup({ grant: f.grant, commandId });
+      if (surface === 'prepared' && boundary === 'before') assert.equal(recovered, null);
+      else assert.equal(recovered?.phase,
+        surface === 'published' || (surface === 'index' && boundary === 'after') ? 'published' : 'prepared');
+      await cold.close();
+      assert.equal(f.nativeChecks(), 0);
+    });
+
+test('source lookup retains physical index loss across exact byte restoration', async (t) => {
+  const f = fixture(t), owner = f.open();
+  const published = await f.publish(owner, 'TEST-lookup-index-original');
+  await owner.close();
+  const path = join(f.root, 'runtime-sources', 'index.json');
+  const bytes = readFileSync(path), header = readFileSync(f.headerPath);
+  const receipt = f.commands().read(published.commandId);
+  const cold = f.open();
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const create = PreparedRuntimeSourceSeed.create;
+  t.mock.method(PreparedRuntimeSourceSeed, 'create', async (...args: Parameters<typeof create>) => {
+    entered.resolve();
+    await release.promise;
+    return create(...args);
+  });
+  const lookup = { grant: f.grant, commandId: published.commandId };
+  const pending = cold.lookup(lookup);
+  const refused = assert.rejects(pending, { code: 'held' });
+  try {
+    await Promise.race([entered.promise, pending.then(() => assert.fail('original preparation was bypassed'))]);
+    rmSync(path);
+    await assert.rejects(cold.lookup(lookup), { code: 'held' });
+    writeFileSync(path, bytes, { mode: 0o600 });
+  } finally { release.resolve(); await refused; }
+  await assert.rejects(cold.lookup(lookup), { code: 'held' });
+  await assert.rejects(cold.close(), { code: 'held' });
+  const fresh = f.open();
+  assert.deepEqual(await fresh.lookup(lookup), published);
+  await fresh.close();
+  assert.deepEqual(readFileSync(path), bytes);
+  assert.deepEqual(readFileSync(f.headerPath), header);
+  assert.deepEqual(f.commands().read(published.commandId), receipt);
+  assert.equal(f.nativeChecks(), 0);
 });
 
 test('a shared source-proof waiter cannot regain an original already observed lost while another waiter survives', { timeout: 15000 }, async t => {

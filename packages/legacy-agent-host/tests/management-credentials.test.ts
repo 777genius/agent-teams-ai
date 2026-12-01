@@ -620,6 +620,8 @@ for (const acknowledgement of ['before-commit', 'after-commit'] as const) {
       async perform() { assert.fail('cold original replay cannot resubmit the native mutation'); } });
     assert.equal((await cold.resume(input)).phase, acknowledgement === 'after-commit' ? 'completed' : 'held');
     assert.deepEqual(readFileSync(f.files()[0]!), original);
+    await assert.rejects(owner.close(), { code: 'held' }, 'lost acknowledgement remains cleanup debt even for a completed disk row');
+    await assert.rejects(owner.close(), { code: 'held' });
   });
 }
 
@@ -664,3 +666,77 @@ for (const acknowledgement of ['before-commit', 'after-commit'] as const) {
     assert.equal(effects, 1);
   });
 }
+
+
+test('credential close reentered from validation joins the same actual callback before releasing unclaimed work', async t => {
+  const f = fixture(); t.after(f.cleanup);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let closing: Promise<void> | undefined, closed = false, effects = 0;
+  const owner = new CredentialCommandOwner({
+    store: f.store, select: () => target, assertCurrent() {},
+    async validate() {
+      closing = owner.close().then(() => { closed = true; });
+      entered.resolve();
+      await release.promise;
+    },
+    async perform() { effects++; return { ok: true, settled: true }; },
+  });
+  const preparing = owner.execute(command), refused = assert.rejects(preparing, { code: 'held' });
+  await entered.promise;
+  try {
+    await new Promise<void>(done => setImmediate(done));
+    assert.equal(closed, false, 'close cannot skip the callback which reentered it');
+    assert.deepEqual([...f.store.list()], []);
+    await assert.rejects(owner.execute({ ...command, commandId: 'TEST-after-seal' }), { code: 'held' });
+    assert.equal(effects, 0);
+  } finally {
+    release.resolve();
+    await Promise.all([refused, closing]);
+  }
+  assert.equal(closed, true);
+  assert.equal(effects, 0);
+  assert.deepEqual([...f.store.list()], []);
+  await owner.close();
+});
+
+for (const action of ['execute', 'resume'] as const) {
+  test('credential close joins actual ' + action + ' fingerprint settlement with unchanged canonical bytes', async t => {
+    const f = fixture(); t.after(f.cleanup);
+    if (action === 'resume') await f.owner().execute(command);
+    const original = f.store.read(command.commandId);
+    const originalBytes = original ? readFileSync(f.files()[0]!) : undefined;
+    const crypto = controlledFingerprints(t), owner = f.owner();
+    const pending = owner[action](command), refused = assert.rejects(pending, { code: 'held' });
+    let closed = false;
+    const closing = owner.close().then(() => { closed = true; });
+    try {
+      await new Promise<void>(done => setImmediate(done));
+      assert.equal(closed, false, 'an actual scrypt callback is still outstanding');
+      assert.deepEqual(f.store.read(command.commandId), original);
+    } finally {
+      crypto.finish();
+      await Promise.all([refused, closing]);
+    }
+    assert.equal(f.count(), action === 'resume' ? 1 : 0);
+    assert.deepEqual(f.store.read(command.commandId), original);
+    if (originalBytes) assert.deepEqual(readFileSync(f.files()[0]!), originalBytes);
+  });
+}
+
+test('a credential claim write without an acknowledgement remains cleanup debt even with no disk row', async t => {
+  const f = fixture(); t.after(f.cleanup);
+  let writes = 0, effects = 0;
+  const owner = new CredentialCommandOwner({
+    store: { read: id => f.store.read(id), list: () => f.store.list(),
+      write() { writes++; throw new Error('TEST claim acknowledgement lost before publication'); } },
+    select: () => target, assertCurrent() {},
+    async perform() { effects++; return { ok: true, settled: true }; },
+  });
+  const input = { ...lookup, providerId: command.providerId, kind: 'credential.forget' as const };
+  await assert.rejects(owner.execute(input), /TEST claim acknowledgement lost/);
+  assert.equal(writes, 1);
+  assert.equal(effects, 0);
+  assert.deepEqual([...f.store.list()], []);
+  await assert.rejects(owner.close(), { code: 'held' });
+  await assert.rejects(owner.close(), { code: 'held' }, 'empty canonical state cannot erase the original uncertainty');
+});

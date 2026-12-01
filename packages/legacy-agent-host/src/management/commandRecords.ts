@@ -10,9 +10,48 @@ import { openCodeV2CredentialProgressSchema } from './openCodeV2CredentialRecord
 import { openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { secretFingerprintKdfSchema } from './secretFingerprint.js';
 import type { SecretFingerprintKdf } from './secretFingerprint.js';
+import type { ProviderModelProbeSnapshot } from './contracts.js';
 
 const id = z.string().min(1).max(256);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const nativeCoordinationPurpose = 'native-local-coordination-v1' as const;
+export const nativeLocalReadinessPurpose = 'native-local-readiness-v1' as const;
+export type NativeModelProbePurpose = typeof nativeCoordinationPurpose | typeof nativeLocalReadinessPurpose;
+
+export const modelProbeIdentitySchema = z.object({ commandId: id, profileId: id, configRevision: id }).strict();
+export const modelProbeInputSchema = modelProbeIdentitySchema
+  .extend({
+    providerId: id,
+    modelId: modelSelectionSchema,
+    limits: modelProbeLimitsSchema.optional(),
+    effort: z
+      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+      .optional(),
+    modelContext: z.enum(['model-default', 'one-million']).optional(),
+    context: hash.optional(),
+  })
+  .strict();
+export type ModelProbeInput = z.infer<typeof modelProbeInputSchema>;
+export const modelProbeCoordinationIdentitySchema = modelProbeIdentitySchema.extend({ context: hash }).strict();
+
+/** Projection only; the existing owner selects the actual row and its uncertainty. */
+export function projectModelProbeSnapshot(current: StoredModelProbe, held: boolean): ProviderModelProbeSnapshot {
+  return {
+    commandId: current.commandId,
+    profileId: current.profileId,
+    configRevision: current.configRevision,
+    providerId: current.providerId,
+    modelId: current.modelId,
+    ...(current.effort === undefined ? {} : { effort: current.effort }),
+    ...(current.modelContext === undefined ? {} : { modelContext: current.modelContext }),
+    ...(current.context === undefined ? {} : { context: current.context }),
+    ...(current.limits ? { limits: current.limits } : {}),
+    phase: held ? 'held' : current.phase,
+    ok: !held && current.phase === 'completed' && current.ok && !current.readinessRetired,
+    expiresAt: current.expiresAt,
+  };
+}
 
 export const storedCredentialCommandSchema = z
   .object({

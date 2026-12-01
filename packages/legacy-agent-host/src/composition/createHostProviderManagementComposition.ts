@@ -154,6 +154,9 @@ export function createHostProviderManagementComposition(
     sources: profile.management?.length || hasCommands ? sources : undefined,
     management,
     initialize,
+    async settlePreparations(): Promise<void> {
+      if (initialization) await Promise.allSettled([initialization]);
+    },
     captureFingerprintIdentity,
     captureTemplates,
   };
