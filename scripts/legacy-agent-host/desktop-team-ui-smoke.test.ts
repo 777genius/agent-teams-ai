@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,12 +19,16 @@ import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts
 import { desktopTaskBoardAssignmentReadyExpression } from './desktop-task-comment-input-target.ts';
 import { runDesktopTaskBoardAttachmentsUi } from './desktop-task-board-attachments-ui.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
+import { captureDesktopCodexCostReply } from './desktop-native-commands-ui-proof.ts';
 import { projectDesktopCodexLoginFailure } from './desktop-codex-login-ui-proof.ts';
 import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailure } from './desktop-backend-failures.ts';
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
 import { readNativeProviderArtifact } from '../../packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
 import { readDesktopFiniteMembershipPeers } from './desktop-live-membership-controlled.ts';
 import { orderDesktopTaskBoardRuntimeCensus, readDesktopOfflineRuntimeSessions } from './desktop-native-stop-fixture.ts';
+import { FileTeamRegistryStore } from '../../packages/legacy-agent-host/dist/adapters/team-registry/FileTeamRegistryStore.js';
+import { projectTeamFixture } from '../../packages/legacy-agent-host/tests/projectTeamFixture.ts';
+import { observeDesktopProjectExecution, selectDesktopProjectExecution } from './desktop-created-project-selection.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -1326,6 +1331,204 @@ test('saved native readback preserves the original renderer refusal before navig
   await assert.rejects(f.run(), error => error === f.refusal);
   assert.deepEqual(f.calls, []); assert.deepEqual(f.steps, []); assert.equal(f.counts().now, 0);
 });
+
+for (const scenario of [
+  { label: 'checked board seed', mode: 'task-board-cross-team-ui', wrongSubject: false },
+  { label: 'ordinary Team control', mode: 'team-ui', wrongSubject: false },
+  { label: 'changed original subject', mode: 'task-board-cross-team-ui', wrongSubject: true },
+  { label: 'selection refusal', mode: 'task-board-cross-team-ui', wrongSubject: false },
+] as const)
+test('oversized comment composition preserves original Owner ordering: ' + scenario.label, async t => {
+  const { stripTypeScriptTypes } = await import('node:module');
+  const { createFilesystemTeamOwner } = await import('../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js');
+  const { acquireProfileWriterLease } = await import('../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js');
+  const { teamCommandPath } = await import('../../packages/legacy-agent-host/dist/team/commandEntries.js');
+  const { basename } = await import('node:path');
+  const { observeDesktopUnopenedCrossTeam } = await import('./desktop-claude-native-selection.ts');
+  // This composition test controls only the native-selection and validated-fixture boundary.
+  // The physical E2E still uses the original executable, profile and descriptor validator.
+  type PrepareOversized = typeof import('./desktop-oversized-comment-ui-smoke.ts').prepareDesktopOversizedCommentUiFixture;
+  const seedSource = await readFile(new URL('./desktop-oversized-comment-ui-smoke.ts', import.meta.url), 'utf8');
+  const seedFirst = "const teamName = 'test-desktop-backend';";
+  const seedLast = '\n/** Original authorized TEST Owner ->';
+  assert.equal(seedSource.split(seedFirst).length, 2);
+  assert.equal(seedSource.split(seedLast).length, 2);
+  const seedBody = stripTypeScriptTypes(
+    seedSource.slice(seedSource.indexOf(seedFirst), seedSource.indexOf(seedLast)).replace('export async function ', 'async function ')
+  );
+  const source = await readFile(new URL('./desktop-proof-fixture.ts', import.meta.url), 'utf8');
+  const first = 'export async function prepareDesktopProofFixture(';
+  const last = '\n/** The original complete validation phase, before app spawn or any native allowance. */';
+  assert.equal(source.split(first).length, 2);
+  assert.equal(source.split(last).length, 2);
+  const body = stripTypeScriptTypes(
+    source.slice(source.indexOf(first), source.indexOf(last)).replace(/^export /u, '')
+  );
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-desktop-backend-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const storageRoot = join(root, 'hoststore');
+  await mkdir(storageRoot);
+  const definition: Parameters<typeof createFilesystemTeamOwner>[0] = {
+    root: storageRoot,
+    binding: { backendId: 'TEST-seed-owner', teamId: 'TEST-seed-team', teamName: 'test-desktop-backend' },
+    members: [{ memberId: 'alice-id', name: 'alice', role: 'member' }],
+    grants: [{ principalId: 'TEST-human', memberName: 'user', permissions: ['read', 'task.write'] }],
+  };
+  const subject = 'TEST original oversized comment task';
+  const lease = acquireProfileWriterLease(storageRoot);
+  let taskId: string;
+  try {
+    lease.assertCurrent();
+    const connection = createFilesystemTeamOwner(definition).connect('TEST-human');
+    const receipt = connection.execute({
+      commandId: 'TEST-original-comment-task', operation: 'task.create', payload: { subject },
+    });
+    assert.equal(receipt.phase, 'completed');
+    const tasks = connection.listTasks();
+    assert.equal(tasks.length, 1);
+    const task = tasks[0];
+    assert.ok(task);
+    assert.equal(task.subject, subject);
+    taskId = task.id;
+  } finally {
+    lease.release();
+  }
+  const profilePath = join(root, 'host-profile.json');
+  const descriptorPath = join(root, 'desktop-descriptor.json');
+  const profile = {
+    owner: { storageRoot, ownerId: definition.binding.backendId, profileId: 'TEST-seed-profile' },
+    principalId: 'TEST-human',
+    teams: [{ binding: definition.binding, members: definition.members, grants: definition.grants }],
+  };
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const initialProfile = JSON.stringify(profile);
+  const initialDescriptor = JSON.stringify({ fixture: 'TEST-board' });
+  await writeFile(profilePath, initialProfile, { mode: 0o600 });
+  await writeFile(descriptorPath, initialDescriptor, { mode: 0o600 });
+  const base = {
+    root, node: 'TEST-controlled-selection-only', appEnvironment: {},
+    pins: { profileSha256: hash(initialProfile), descriptorSha256: hash(initialDescriptor) },
+    uiSeed: { taskId, subject: scenario.wrongSubject ? 'TEST changed subject' : subject },
+  };
+  const taskPath = join(storageRoot, 'tasks/test-desktop-backend', taskId + '.json');
+  const originalTask = await readFile(taskPath, 'utf8');
+  const proofPath = join(root, 'large-comment-seed-proof.json');
+  const calls: string[] = [];
+  const refusal = new Error('TEST original owner-routing boundary refuses before native capture');
+  const selectionRefusal = new Error('TEST original native selection refuses before Owner mutation');
+  const selection = { path: 'TEST-controlled-executable-not-run', sha256: 'TEST-controlled-selection' };
+  let checked: Awaited<ReturnType<PrepareOversized>> | undefined;
+  const observations: ReturnType<typeof observeDesktopUnopenedCrossTeam>[] = [];
+  const prepareOversized = Function('environment', `'use strict';
+    const {assert,createHash,basename,join,readFile,realpath,writeFile,acquireProfileWriterLease,
+      createFilesystemTeamOwner,readDesktopTaskBoardFixture}=environment;
+    ${seedBody}; return prepareDesktopOversizedCommentUiFixture;`)({
+    assert, createHash, basename, join, readFile, realpath, writeFile,
+    acquireProfileWriterLease, createFilesystemTeamOwner,
+    async readDesktopTaskBoardFixture(actualRoot: string, evidence: Record<string, unknown>, requireCrossTeam: boolean) {
+      assert.equal(actualRoot, root);
+      assert.equal(requireCrossTeam, true);
+      assert.deepEqual(evidence, { pins: base.pins, paths: { node: base.node } });
+      const profileBytes = await readFile(profilePath, 'utf8');
+      const descriptorBytes = await readFile(descriptorPath, 'utf8');
+      assert.equal(hash(profileBytes), base.pins.profileSha256);
+      assert.equal(hash(descriptorBytes), base.pins.descriptorSha256);
+      const captured = JSON.parse(profileBytes) as Parameters<typeof observeDesktopUnopenedCrossTeam>[0];
+      assert.deepEqual(captured.runtime?.members.map(member => member.teamId), ['TEST-cross-0', 'TEST-cross-1']);
+      const unopenedRuntime = observeDesktopUnopenedCrossTeam(captured);
+      assert.equal(unopenedRuntime.length, 2);
+      assert.ok(unopenedRuntime.every(member => member.record === null));
+      observations.push(unopenedRuntime);
+      return { profile: captured, unopenedRuntime };
+    },
+  }) as PrepareOversized;
+  const prepare = Function('environment', `'use strict';
+    const {assert,process,prepareDesktopBackendFixture,prepareDesktopOversizedCommentUiFixture,
+      selectDesktopCrossTeamExecutable,prepareDesktopCrossTeamUiFixture,prepareDesktopOwnerRoutingSource}=environment;
+    ${body}; return prepareDesktopProofFixture;`)({
+    assert, process: { env: {} },
+    async prepareDesktopBackendFixture() {
+      calls.push('base');
+      return base;
+    },
+    async prepareDesktopOversizedCommentUiFixture(
+      ...args: Parameters<PrepareOversized>
+    ) {
+      calls.push('seed');
+      checked = await prepareOversized(...args);
+      return checked;
+    },
+    async selectDesktopCrossTeamExecutable() {
+      calls.push('selection');
+      assert.equal(await readFile(taskPath, 'utf8'), originalTask);
+      await assert.rejects(readFile(proofPath), { code: 'ENOENT' });
+      if (scenario.label === 'selection refusal') throw selectionRefusal;
+      return selection;
+    },
+    async prepareDesktopCrossTeamUiFixture(actualRoot: string, input: unknown, pins: unknown) {
+      calls.push('overlay');
+      assert.equal(actualRoot, root);
+      assert.deepEqual(input, { node: base.node, executable: selection });
+      assert.deepEqual(pins, base.pins);
+      assert.equal(await readFile(taskPath, 'utf8'), originalTask);
+      const profileBytes = JSON.stringify({ ...profile, runtime: {
+        members: [{ teamId: 'TEST-cross-0' }, { teamId: 'TEST-cross-1' }],
+      } });
+      const descriptorBytes = JSON.stringify({ fixture: 'TEST-board', overlay: 'TEST-cross-team' });
+      await writeFile(profilePath, profileBytes, { mode: 0o600 });
+      await writeFile(descriptorPath, descriptorBytes, { mode: 0o600 });
+      return { appEnvironment: {}, pins: { profileSha256: hash(profileBytes), descriptorSha256: hash(descriptorBytes) } };
+    },
+    async prepareDesktopOwnerRoutingSource(actual: typeof base) {
+      calls.push('routing');
+      assert.equal(actual, base);
+      assert.ok(checked, 'one checked Owner seed must precede owner routing and the original pre-spawn freeze');
+      assert.deepEqual(JSON.parse(await readFile(proofPath, 'utf8')), checked);
+      const available = acquireProfileWriterLease(storageRoot);
+      try { available.assertCurrent(); } finally { available.release(); }
+      throw refusal;
+    },
+  }) as (repo: string, mode: string, pnpm: string, options: Record<string, boolean>) => Promise<typeof base>;
+  const run = () => prepare('TEST-owned-composition', scenario.mode, 'TEST-unopened-package-manager', {
+    readbackMode: false, reviewReadbackMode: false, reviewUiMode: false, legacyImportMode: false,
+    uiMode: true, launchDialogMode: false, createConfigMode: false, nativeStopMode: false,
+  });
+  if (scenario.mode === 'team-ui') {
+    assert.equal(await run(), base, 'ordinary fixture identity is unchanged');
+    assert.deepEqual(calls, ['base']);
+    assert.equal(observations.length, 0);
+  } else if (scenario.label === 'selection refusal') {
+    await assert.rejects(run(), error => error === selectionRefusal);
+    assert.deepEqual(calls, ['base', 'selection']);
+    assert.equal(observations.length, 0);
+  } else if (scenario.wrongSubject) {
+    await assert.rejects(run(), assert.AssertionError);
+    assert.deepEqual(calls, ['base', 'selection', 'overlay', 'seed']);
+    assert.equal(observations.length, 1);
+  } else {
+    await assert.rejects(run(), error => error === refusal);
+    assert.deepEqual(calls, ['base', 'selection', 'overlay', 'seed', 'routing']);
+    assert.equal(observations.length, 2);
+    assert.deepEqual(observations[0], observations[1]);
+    assert.ok(checked);
+    assert.equal(checked.commandId, 'TEST-large-accepted-task-comment');
+    const task = JSON.parse(await readFile(taskPath, 'utf8'));
+    const matching = task.comments.filter((comment: { text: string }) => comment.text === '漢'.repeat(200_000));
+    assert.equal(matching.length, 1);
+    assert.equal(matching[0].id, checked.commentId);
+    const command = JSON.parse(await readFile(join(storageRoot, 'teams/test-desktop-backend/.host-owner',
+      teamCommandPath(checked.commandId)), 'utf8'));
+    assert.equal(command.phase, 'completed');
+    assert.equal(command.effects.commentId, checked.commentId);
+  }
+  if (!checked) {
+    await assert.rejects(readFile(proofPath), { code: 'ENOENT' });
+    assert.equal(await readFile(taskPath, 'utf8'), originalTask);
+  }
+  const available = acquireProfileWriterLease(storageRoot);
+  try { available.assertCurrent(); } finally { available.release(); }
+});
+
 
 async function oversizedCommentNavigationFixture(t: import('node:test').TestContext, options: {
   surface?: 'closing' | 'retained' | 'card' | 'blocked' | 'wrong-card'; retired?: boolean;
@@ -5551,6 +5754,330 @@ test('module request activity malformed and unobserved events cannot create nega
   assert.equal(f.evidence.activity.orphanTerminalEvents, 2);
   assert.equal(JSON.stringify(f.evidence).includes('PRIVATE'), false);
   assert.equal(JSON.stringify(f.evidence).includes('TEST-private-id'), false);
+});
+
+type CodexCostCaptureMode = 'narrow-sidebar' | 'already-fullscreen' | 'layout-expands-card' |
+  'latest-control' | 'card-read-refusal' | 'screenshot-refusal';
+
+function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
+  const reply = { messageId: 'TEST-original-cost-reply', text: 'TEST original Codex cost report' };
+  const fullScreenSelector = 'button[role="switch"][aria-label="Full Screen"]';
+  const cardSelector = `[data-timeline-row-key="${reply.messageId}"] article.activity-timeline-card`;
+  const headerSelector = cardSelector + ' > div[role="button"]';
+  const originalFullScreen = mode === 'already-fullscreen';
+  let fullScreen = originalFullScreen, expanded = false, headerTop = fullScreen ? 130 : 6;
+  let owners = 0, screenshots = 0, failureRaised = false;
+  const postFailureActions: string[] = [];
+  const failure = new Error('TEST original cost capture refusal');
+  const screenshot = { kind: 'TEST-original-cost-screenshot' };
+  const steps: Record<string, unknown>[] = [], wheelDeltas: number[] = [], cardReadLayouts: boolean[] = [];
+  const rectangle = (x: number, y: number, width: number, height: number) =>
+    ({ x, y, width, height, top: y, bottom: y + height, left: x, right: x + width });
+  const element = (kind: string, bounds: () => ReturnType<typeof rectangle>) => ({
+    kind, tagName: kind === 'switch' || kind === 'latest' ? 'BUTTON' : 'DIV', parentElement: null as object | null,
+    disabled: false, clientTop: 0, clientLeft: 0,
+    get textContent() { return kind === 'body' ? (expanded ? reply.text : '') :
+      kind === 'switch' ? 'Full Screen' : kind === 'latest' ? 'Latest' : '/cost'; },
+    get innerText() { return kind === 'body' && expanded ? reply.text : kind === 'latest' ? 'Latest' : '/cost'; },
+    get clientHeight() { return bounds().height; },
+    get clientWidth() { return bounds().width; },
+    get offsetHeight() { return bounds().height; },
+    get offsetWidth() { return bounds().width; },
+    get scrollHeight() { return kind === 'viewport' ? 1200 : bounds().height; },
+    getBoundingClientRect: bounds,
+    getClientRects() { return [bounds()]; },
+    getAttribute(name: string): string | null {
+      if (kind === 'switch' && name === 'aria-checked') return String(fullScreen);
+      if (kind === 'latest' && name === 'data-conversation-latest') return 'true';
+      if (kind === 'card' && name === 'data-expanded') return String(expanded);
+      if (kind === 'row' && name === 'data-timeline-row-key') return reply.messageId;
+      return null;
+    },
+    matches() { return false; },
+    closest() { return null; },
+    getAnimations() { return []; },
+    contains(value: unknown) {
+      let current = value;
+      while (current && typeof current === 'object') {
+        if (current === this) return true;
+        current = (current as { parentElement?: unknown }).parentElement;
+      }
+      return false;
+    },
+  });
+  const root = element('root', () => rectangle(0, 0, 1200, 900));
+  const viewport = element('viewport', () => rectangle(20, 110, fullScreen ? 1100 : 300, fullScreen ? 600 : 16));
+  const row = element('row', () => rectangle(20, headerTop, fullScreen ? 1100 : 300, 80));
+  const card = element('card', row.getBoundingClientRect);
+  const header = element('header', () => rectangle(20, headerTop, fullScreen ? 1100 : 300, expanded ? 40 : 64));
+  const body = element('body', () => rectangle(40, headerTop + 44, 240, 20));
+  const toggle = element('switch', () => rectangle(250, 80, 40, 20));
+  const latest = element('latest', () => rectangle(1040, 115, 120, 24));
+  viewport.parentElement = root; row.parentElement = viewport; card.parentElement = row;
+  header.parentElement = card; body.parentElement = card; toggle.parentElement = root; latest.parentElement = root;
+  const textNode = { textContent: reply.text, parentElement: body };
+  const within = (node: ReturnType<typeof element>, x: number, y: number) => {
+    const r = node.getBoundingClientRect();
+    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  };
+  const hit = (x: number, y: number) => {
+    if (within(latest, x, y)) return latest;
+    if (within(toggle, x, y)) return toggle;
+    if (!within(viewport, x, y)) return null;
+    if (within(header, x, y)) return header;
+    return expanded && within(body, x, y) ? body : viewport;
+  };
+  const query = (selector: string) => {
+    if (selector === fullScreenSelector) return [toggle];
+    if (selector === 'button[data-conversation-latest="true"]')
+      return mode === 'latest-control' ? [latest] : [];
+    if (selector === headerSelector) return [header];
+    if (selector === cardSelector) {
+      cardReadLayouts.push(fullScreen);
+      if (fullScreen && mode === 'card-read-refusal') { failureRaised = true; throw failure; }
+      return [card];
+    }
+    if (selector === '[data-timeline-row-key]') return [row];
+    assert.fail('Unexpected or unscoped cost lookup: ' + selector);
+  };
+  const document = {
+    documentElement: root, fonts: { status: 'loaded' }, querySelectorAll: query,
+    querySelector(selector: string) { return query(selector)[0] ?? null; },
+    elementFromPoint: hit,
+    createTreeWalker(start: unknown, kind: number) {
+      const nodes = kind === 1 && start === row ? [card, header, ...(expanded ? [body] : [])]
+        : kind === 4 && start === body && expanded ? [textNode] : [];
+      let index = 0;
+      return { nextNode() { return nodes[index++] ?? null; } };
+    },
+    createRange() {
+      let selected = false;
+      return { selectNodeContents(node: unknown) { assert.equal(node, textNode); selected = true; },
+        getClientRects() { assert.equal(selected, true); return [body.getBoundingClientRect()]; } };
+    },
+  };
+  let pressed: ReturnType<typeof element> | null = null;
+  const cdp = {
+    async evaluate(expression: string): Promise<unknown> {
+      if (failureRaised) postFailureActions.push('evaluate');
+      return runInNewContext(expression, { document, innerHeight: 900, innerWidth: 1200,
+        NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 },
+        getComputedStyle(node: unknown) { return { visibility: 'visible', opacity: '1', pointerEvents: 'auto',
+          overflowY: node === viewport ? 'auto' : 'visible', overflowX: node === viewport ? 'hidden' : 'visible' }; },
+      }) as unknown;
+    },
+    async send(method: string, params?: Record<string, unknown>): Promise<unknown> {
+      if (failureRaised) postFailureActions.push(method);
+      if (method === 'Page.bringToFront') return {};
+      assert.equal(method, 'Input.dispatchMouseEvent', 'the cost capture cannot send text or invoke a business action');
+      assert.ok(params);
+      if (params.type === 'mouseMoved') return {};
+      if (params.type === 'mouseWheel') {
+        assert.equal(within(viewport, Number(params.x), Number(params.y)), true);
+        const delta = Number(params.deltaY); assert.ok(Number.isFinite(delta));
+        wheelDeltas.push(delta); headerTop -= delta;
+        return {};
+      }
+      const target = hit(Number(params.x), Number(params.y));
+      assert.ok(target === toggle || target === header || target === latest, 'physical input must hit the original control');
+      if (params.type === 'mousePressed') { assert.equal(pressed, null); pressed = target; return {}; }
+      assert.equal(params.type, 'mouseReleased'); assert.equal(pressed, target); pressed = null;
+      if (target === toggle) {
+        fullScreen = !fullScreen; headerTop = fullScreen ? 130 : 86;
+        if (fullScreen && mode === 'layout-expands-card') expanded = true;
+      } else if (target === header) expanded = !expanded;
+      return {};
+    },
+  };
+  const assertOwnedRenderer = () => { owners++; };
+  const step = (value: Record<string, unknown>) => steps.push(value);
+  const ui = createDesktopUiControls(cdp, { assertOwnedRenderer, step });
+  return { reply, steps, wheelDeltas, cardReadLayouts, failure, screenshot, originalFullScreen, postFailureActions,
+    fullScreen: () => fullScreen, screenshots: () => screenshots, owners: () => owners,
+    run: () => captureDesktopCodexCostReply(cdp, ui, reply, { assertOwnedRenderer, step,
+      async screenshot() {
+        screenshots++; assert.equal(fullScreen, true); assert.equal(expanded, true);
+        if (mode === 'screenshot-refusal') { failureRaised = true; throw failure; }
+        return screenshot;
+      },
+    }),
+  };
+}
+
+for (const mode of ['narrow-sidebar', 'already-fullscreen', 'layout-expands-card', 'latest-control',
+  'card-read-refusal', 'screenshot-refusal'] as const) {
+  test('original Codex cost capture opens its existing viewport before expansion: ' + mode,
+    { timeout: 5000 }, async () => {
+      const f = codexCostCaptureFixture(mode);
+      const refused = mode === 'card-read-refusal' || mode === 'screenshot-refusal';
+      if (refused) await assert.rejects(f.run(), error => error === f.failure);
+      else assert.equal(await f.run(), f.screenshot);
+      assert.equal(f.fullScreen(), refused ? true : f.originalFullScreen,
+        'restore on success; preserve the failure layout for existing owned-app teardown');
+      assert.deepEqual(f.postFailureActions, [], 'original failure propagates without further UI or business calls');
+      assert.ok(f.owners() > 0);
+      assert.ok(f.cardReadLayouts.length > 0 && f.cardReadLayouts.every(Boolean), 'read original card state after layout settles');
+      assert.deepEqual(f.wheelDeltas, [], 'the original full-fit predicate succeeds before any ineffective wheel input');
+      const clicks = f.steps.filter(row => row.action === 'mouseClick');
+      assert.equal(clicks.filter(row => row.label === 'reveal latest original conversation for cost report').length,
+        mode === 'latest-control' ? 1 : 0);
+      assert.equal(clicks.filter(row => row.label === 'open original fullscreen chat for cost report').length,
+        f.originalFullScreen ? 0 : 1);
+      assert.equal(clicks.filter(row => row.label === 'restore original chat after cost report').length,
+        f.originalFullScreen || refused ? 0 : 1);
+      assert.equal(clicks.filter(row => row.label === 'expand original Codex /cost report once').length,
+        mode === 'layout-expands-card' || mode === 'card-read-refusal' ? 0 : 1);
+      const visibility = f.steps.filter(row => row.assertion === 'exact native reply fully visible within all clipped ancestors');
+      assert.equal(visibility.length, mode === 'card-read-refusal' ? 0 : 1);
+      if (visibility.length) {
+        const observation = visibility[0]!.observation as { visible: boolean; messageId: string; text: string };
+        assert.equal(observation.visible, true); assert.equal(observation.messageId, f.reply.messageId);
+        assert.equal(observation.text, f.reply.text);
+      }
+      assert.equal(f.screenshots(), mode === 'card-read-refusal' ? 0 : 1);
+    });
+}
+
+function projectPublicationOracleFixture(t: Parameters<typeof projectTeamFixture>[0]) {
+  const f = projectTeamFixture(t), logical = f.create().record;
+  const store = new FileTeamRegistryStore(f.root, () => f.lease.assertCurrent());
+  const directory = join(store.directory, 'records');
+  const journalBytes = () => readdirSync(directory).sort().map(name => ({ name, bytes: readFileSync(join(directory, name)) }));
+  const discovery = () => ({ state: 'ready', bindings: f.registry.list(f.contextId).teams.map(value => ({
+    handle: { handleId: value.binding.handleId }, ownerResourceRef: 'TEST-original-opaque-owner',
+    teamResourceRef: `TEST-opaque-team:${value.teamId}`, projectContextMode: value.projectContextMode,
+    ...(value.projectContext ? { projectContext: { logicalHandleId: value.projectContext.logicalHandleId,
+      projectPath: value.projectContext.projectPath, workContextId: value.projectContext.workContextId } } : {}),
+  })) });
+  const expected = (projectPath: string) => ({ profile: f.profile, contextId: f.contextId, projectPath,
+    ownerResourceRef: 'TEST-original-opaque-owner' });
+  return { f, logical, store, journalBytes, discovery, expected };
+}
+
+test('Desktop project oracle waits for a real persisted pending copy and then selects only its exact publication', t => {
+  const { f, logical, store, journalBytes, discovery, expected } = projectPublicationOracleFixture(t);
+  f.prepare(logical, 'TEST-existing-project');
+  const existing = f.child(logical);
+  const projectPath = join(f.root, 'TEST-pending-project'); mkdirSync(projectPath);
+  const captured: { records?: ReturnType<FileTeamRegistryStore['readAll']>; count: number } = { count: 0 };
+  const write = FileTeamRegistryStore.prototype.write;
+  const observer = t.mock.method(FileTeamRegistryStore.prototype, 'write', function (
+    this: FileTeamRegistryStore, record: Parameters<FileTeamRegistryStore['write']>[0]
+  ) {
+    write.call(this, record);
+    if (this.directory === store.directory && record.phase === 'pending' &&
+        record.projectContext?.logicalTeamId === logical.teamId && record.projectContext.projectPath === projectPath) {
+      captured.count++; captured.records = this.readAll();
+    }
+  });
+  try { f.prepare(logical, 'TEST-publish-original-project', projectPath); }
+  finally { observer.mock.restore(); }
+  assert.equal(captured.count, 1); assert.ok(captured.records);
+  const pending = captured.records;
+  const pendingRows = pending.filter(value => value.phase === 'pending');
+  assert.equal(pendingRows.length, 1);
+  const originalPending = pendingRows[0]!;
+  assert.equal(originalPending.bootstrapPublished, false);
+  const execution = f.child(logical, projectPath), published = store.readAll(), connections = discovery();
+  assert.equal(published.find(value => value.commandId === originalPending.commandId)!.phase, 'published');
+  const before = journalBytes();
+  assert.equal(observeDesktopProjectExecution(pending, expected(projectPath), logical.teamName, connections), undefined);
+  assert.throws(() => observeDesktopProjectExecution(pending, expected(f.project), logical.teamName, connections),
+    { message: /^no held original project copy$/, actual: false, expected: true },
+    'a related pending sibling also prevents accepting the existing published child');
+  assert.throws(() => selectDesktopProjectExecution(pending, expected(projectPath), logical.teamName, connections),
+    { message: /^one exact published project execution and binding/ });
+  assert.deepEqual(selectDesktopProjectExecution(published, expected(projectPath), logical.teamName, connections),
+    { logical, execution });
+  assert.deepEqual(selectDesktopProjectExecution(published, expected(f.project), logical.teamName, connections),
+    { logical, execution: existing });
+  const foreignOwner = structuredClone(connections);
+  foreignOwner.bindings.find(value => value.handle.handleId === logical.binding.handleId)!.ownerResourceRef = 'TEST-foreign-owner';
+  assert.throws(() => observeDesktopProjectExecution(pending, expected(projectPath), logical.teamName, foreignOwner));
+  assert.throws(() => observeDesktopProjectExecution(pending, expected(projectPath), logical.teamName,
+    { ...connections, unavailableOwners: [{ ownerResourceRef: expected(projectPath).ownerResourceRef }] }));
+  assert.throws(() => observeDesktopProjectExecution(pending,
+    { ...expected(projectPath), contextId: 'TEST-foreign-context' }, logical.teamName, connections));
+  for (const mutation of [{ ownerId: 'TEST-foreign-owner' }, { fingerprint: 'f'.repeat(64) },
+    { bootstrapPublished: true }, { phase: 'unknown' }]) {
+    const changed = structuredClone(pending);
+    Object.assign(changed.find(value => value.commandId === originalPending.commandId)!, mutation);
+    assert.throws(() => observeDesktopProjectExecution(changed, expected(projectPath), logical.teamName, connections));
+  }
+  assert.deepEqual(store.readAll(), published);
+  assert.deepEqual(journalBytes(), before, 'passive observations cannot publish, repair or replace registry bytes');
+});
+
+test('Desktop project oracle immediately refuses a real held bootstrap without accepting another published child', t => {
+  const { f, logical, store, journalBytes, discovery, expected } = projectPublicationOracleFixture(t);
+  f.prepare(logical, 'TEST-existing-before-held');
+  const projectPath = join(f.root, 'TEST-held-project'); mkdirSync(projectPath);
+  const interference: { marker?: string; count: number } = { count: 0 };
+  const write = FileTeamRegistryStore.prototype.write;
+  const observer = t.mock.method(FileTeamRegistryStore.prototype, 'write', function (
+    this: FileTeamRegistryStore, record: Parameters<FileTeamRegistryStore['write']>[0]
+  ) {
+    write.call(this, record);
+    if (this.directory === store.directory && record.phase === 'pending' &&
+        record.projectContext?.logicalTeamId === logical.teamId && record.projectContext.projectPath === projectPath) {
+      interference.count++;
+      const directory = join(f.root, 'teams', record.definition.binding.teamName, '.host-owner');
+      mkdirSync(directory, { recursive: true });
+      interference.marker = join(directory, 'state.json');
+      writeFileSync(interference.marker, '{}', { flag: 'wx', mode: 0o600 });
+    }
+  });
+  try { assert.throws(() => f.prepare(logical, 'TEST-original-held-project', projectPath), { code: 'hold' }); }
+  finally { observer.mock.restore(); }
+  assert.equal(interference.count, 1); assert.ok(interference.marker);
+  const records = store.readAll(), held = records.find(value => value.projectContext?.projectPath === projectPath);
+  assert.ok(held); assert.equal(held.phase, 'held'); assert.equal(held.bootstrapPublished, false);
+  assert.equal(f.teams.has(held.record.teamId), false, 'failed admission cannot attach the new Team owner');
+  const connections = discovery(), before = journalBytes(), marker = readFileSync(interference.marker);
+  for (const selected of [projectPath, f.project]) {
+    assert.throws(() => observeDesktopProjectExecution(records, expected(selected), logical.teamName, connections),
+      { message: /^no held original project copy$/, actual: false, expected: true });
+  }
+  assert.deepEqual(journalBytes(), before);
+  assert.deepEqual(readFileSync(interference.marker), marker, 'the original held namespace is not repaired or deleted');
+});
+
+test('Desktop project oracle refuses each partially foreign parent tuple even when its pending row is self-consistent', t => {
+  for (const foreignField of ['logicalTeamId', 'logicalHandleId'] as const) {
+    const { f, logical, store, journalBytes, discovery, expected } = projectPublicationOracleFixture(t);
+    const relation = { logicalTeamId: logical.teamId, logicalHandleId: logical.binding.handleId,
+      projectKey: 'a'.repeat(64), projectPath: f.project, workContextId: 'TEST-original-project-work' };
+    relation[foreignField] = 'TEST-foreign-parent';
+    const commandId = 'TEST-partial-parent-' + foreignField;
+    const captured: { records?: ReturnType<FileTeamRegistryStore['readAll']>; count: number } = { count: 0 };
+    const write = FileTeamRegistryStore.prototype.write;
+    const observer = t.mock.method(FileTeamRegistryStore.prototype, 'write', function (
+      this: FileTeamRegistryStore, record: Parameters<FileTeamRegistryStore['write']>[0]
+    ) {
+      write.call(this, record);
+      if (this.directory === store.directory && record.commandId === commandId && record.phase === 'pending') {
+        captured.count++; captured.records = this.readAll();
+      }
+    });
+    try {
+      const created = f.registry.createProjectContext(commandId, { contextId: f.contextId,
+        teamName: 'TEST-partial-parent-' + foreignField,
+        savedSettings: { cwd: f.project, projectContextMode: 'shared' }, members: [] }, relation);
+      assert.equal(created.phase, 'published');
+    } finally { observer.mock.restore(); }
+    assert.equal(captured.count, 1); assert.ok(captured.records);
+    const pending = captured.records;
+    const record = pending.find(value => value.commandId === commandId)!;
+    assert.equal(record.phase, 'pending'); assert.equal(record.bootstrapPublished, false);
+    assert.deepEqual(record.record.projectContext, relation);
+    assert.ok(f.registry.list(f.contextId).teams.some(value => value.teamId === record.record.teamId),
+      'the actual registry accepts its own schema, original fingerprint and derived record');
+    const connections = discovery(), before = journalBytes();
+    assert.throws(() => observeDesktopProjectExecution(pending, expected(f.project), logical.teamName, connections),
+      { code: 'ERR_ASSERTION', actual: 'TEST-foreign-parent',
+        expected: foreignField === 'logicalTeamId' ? logical.teamId : logical.binding.handleId });
+    assert.deepEqual(journalBytes(), before, 'refusing the partial parent tuple cannot touch its original receipt');
+  }
 });
 
 

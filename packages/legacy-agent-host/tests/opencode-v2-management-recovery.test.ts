@@ -4,12 +4,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { OpenCodeV2CredentialScope, deriveCapturedOpenCodeV2Credential } from '../dist/adapters/providers/OpenCodeV2CredentialScope.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { managementDigest } from '../dist/management/identity.js';
 import { openCodeManagementProfileSchema } from '../dist/management/profile.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
@@ -31,6 +33,13 @@ function testProfile(root: string) {
 }
 
 test('new and legacy rejected publications admit corrected Connect only across the same account source revisions', { timeout: 30_000 }, async t => {
+  const startedAt = Date.now(), phases: { encoding: string; scenario: string; phase: string; at: number }[] = [];
+  let completed = false;
+  t.after(() => {
+    if (!completed) for (const phase of phases) {
+      try { t.diagnostic(JSON.stringify({ startedAt, ...phase })); } catch { /* Observation only. */ }
+    }
+  });
   let admissions = 0;
   t.mock.method(OpenCodeV2ManagementHost.prototype, 'keyOperation', async () => {
     admissions++;
@@ -38,85 +47,108 @@ test('new and legacy rejected publications admit corrected Connect only across t
   });
   for (const encoding of ['protected', 'legacy', 'wrapped-legacy'] as const)
   for (const scenario of ['same-account', 'account-changed', 'home-changed', 'key-changed', 'later-success', 'unknown'] as const) {
+    t.diagnostic('encoding=' + encoding + ' scenario=' + scenario);
+    const mark = (phase: string) => { phases.push({ encoding, scenario, phase, at: Date.now() }); };
+    mark('scenario-entered');
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-key-revision-')));
-    const profile = testProfile(root), store = new FileManagementCommandStore(root);
-    const directories = Object.fromEntries(['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'].map(key => {
-      const path = profile.environment[key]!, stat = statSync(path);
-      return [key, { path, dev: stat.dev, ino: stat.ino }];
-    }));
-    const preparation = encoding === 'protected' ? new ProviderManagementCoordinator([profile], () => {}, root) : undefined;
-    const preparedTarget = await preparation?.prepareProfileTarget(profile, () => {});
-    const target = preparedTarget?.target ?? { profileId: profile.profileId, configRevision: profile.configRevision,
-      selectionDigest: managementDigest({ profile, directories }), resourceId: managementDigest(directories.XDG_DATA_HOME) };
-    let accepted = false, beforeDigest = '', afterDigest = '';
-    // Controlled native progress goes through the real command owner, validator, private auth publication and journal.
-    const originalOwner = new CredentialCommandOwner({ store, assertCurrent() {},
-      select: () => target,
-      async perform(command, _target, progress) {
-        if (command.kind !== 'credential.set') throw new Error('TEST only sets its own key');
-        const scope = new OpenCodeV2CredentialScope(profile, command.providerId, () => true);
-        const publication = scope.prepare(command.key);
-        beforeDigest = testLegacyOpenCodeAuthDigest(profile, command.providerId);
-        const before = await deriveCapturedOpenCodeV2Credential(publication.before,
-          preparedTarget ? { ...preparedTarget.fingerprintKdf } : undefined, () => {});
-        const base = { integrationId: 'TEST-integration', nativeNamespace: managementDigest({ profile, commandId: command.commandId }),
-          beforeAuthDigest: before.fingerprint, authWitnessKdf: before.fingerprintKdf,
-          authWitnessVersion: 2 as const };
-        progress({ ...base, phase: 'key-intent' });
-        const connected = { ...base, credentialId: 'cred_TEST' };
-        progress({ ...connected, phase: 'key-connected' });
-        const publishedAuth = publication.publish();
-        afterDigest = testLegacyOpenCodeAuthDigest(profile, command.providerId);
-        const after = await deriveCapturedOpenCodeV2Credential(publishedAuth, before.fingerprintKdf, () => {});
-        const published = { ...connected, authDigest: after.fingerprint };
-        progress({ ...published, phase: 'key-published' });
-        const verification = { commandId: 'TEST-verify-' + command.commandId, modelId: 'TEST-provider/TEST-model' };
-        progress({ ...published, phase: 'probe-intent', verification });
-        progress({ ...published, phase: 'probe-completed', verification: { ...verification, ok: accepted } });
-        return { ok: accepted, settled: true, ...(!accepted && scenario !== 'unknown' ? { rejected: true } : {}) };
-      },
-    });
-    const originalCommand = { profileId: profile.profileId, configRevision: profile.configRevision,
-      providerId: 'TEST-provider', commandId: 'TEST-rejected', kind: 'credential.set' as const, key: 'TEST-rejected-key' };
-    const executeOriginal = async (command: typeof originalCommand) => {
-      const receipt = await originalOwner.execute(command);
-      const record = store.read(command.commandId);
-      assert.ok(record?.kind === 'credential.set' && record.openCodeV2?.phase === 'probe-completed');
-      assert.equal(record.openCodeV2.authWitnessVersion, 2, 'only the current format may advance through the real owner');
-      if (encoding !== 'protected') {
-        // Independently author an exact historical original AFTER current publication has settled.
-        // Its legacy target above is derived from the original full profile and actual directory identities.
-        const { authWitnessVersion: _version, authWitnessKdf, ...progress } = record.openCodeV2;
-        assert.ok(authWitnessKdf);
-        const before = encoding === 'legacy' ? beforeDigest
-          : (await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: beforeDigest }, authWitnessKdf)).fingerprint;
-        const after = encoding === 'legacy' ? afterDigest
-          : (await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: afterDigest }, authWitnessKdf)).fingerprint;
-        store.write({ ...record, openCodeV2: { ...progress, beforeAuthDigest: before, authDigest: after,
-          ...(encoding === 'wrapped-legacy' ? { authWitnessKdf } : {}) } });
-      }
-      return receipt;
-    };
-    const originalReceipt = await executeOriginal(originalCommand);
-    const originalRecord = store.read(originalCommand.commandId);
-    const selected = { ...profile, profileId: 'runtime-source:' + 'c'.repeat(64), configRevision: 'c'.repeat(64) };
-    if (scenario === 'account-changed') selected.accountBinding = 'TEST-other-account';
-    if (scenario === 'home-changed') {
-      const home = join(root, 'TEST-other-home'); mkdirSync(home, { mode: 0o700 });
-      selected.environment = { ...profile.environment, HOME: home };
-    }
-    if (scenario === 'key-changed') writeFileSync(join(root, 'opencode/auth.json'),
-      JSON.stringify({ 'TEST-provider': { type: 'api', key: 'TEST-independent-key' } }), { mode: 0o600 });
-    if (scenario === 'later-success') {
-      accepted = true;
-      assert.equal((await executeOriginal({ ...originalCommand, commandId: 'TEST-later-success' })).phase, 'completed');
-    }
-    // A cold Coordinator restores the original retained profile alongside the newly selected source profile.
-    const owner = new ProviderManagementCoordinator([profile, selected], () => {}, root);
-    admissions = 0;
+    const assertCurrent = () => t.signal.throwIfAborted();
+    let preparation: ProviderManagementCoordinator | undefined, owner: ProviderManagementCoordinator | undefined;
     try {
+      assertCurrent();
+      const profile = testProfile(root), store = new FileManagementCommandStore(root);
+      const directories = Object.fromEntries(['HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'].map(key => {
+        const path = profile.environment[key]!, stat = statSync(path);
+        return [key, { path, dev: stat.dev, ino: stat.ino }];
+      }));
+      preparation = encoding === 'protected' ? new ProviderManagementCoordinator([profile], assertCurrent, root) : undefined;
+      mark('target-preparation');
+      const preparedTarget = await preparation?.prepareProfileTarget(profile, assertCurrent);
+      mark('target-ready');
+      const target = preparedTarget?.target ?? { profileId: profile.profileId, configRevision: profile.configRevision,
+        selectionDigest: managementDigest({ profile, directories }), resourceId: managementDigest(directories.XDG_DATA_HOME) };
+      let accepted = false, beforeDigest = '', afterDigest = '';
+      // Controlled native progress goes through the real command owner, validator, private auth publication and journal.
+      const originalOwner = new CredentialCommandOwner({ store, assertCurrent,
+        select: () => target,
+        async perform(command, _target, progress) {
+          if (command.kind !== 'credential.set') throw new Error('TEST only sets its own key');
+          const scope = new OpenCodeV2CredentialScope(profile, command.providerId, () => !t.signal.aborted);
+          const publication = scope.prepare(command.key);
+          beforeDigest = testLegacyOpenCodeAuthDigest(profile, command.providerId);
+          mark('before-auth-kdf:' + command.commandId);
+          const before = await deriveCapturedOpenCodeV2Credential(publication.before,
+            preparedTarget ? { ...preparedTarget.fingerprintKdf } : undefined, assertCurrent);
+          mark('before-auth-ready:' + command.commandId);
+          const base = { integrationId: 'TEST-integration', nativeNamespace: managementDigest({ profile, commandId: command.commandId }),
+            beforeAuthDigest: before.fingerprint, authWitnessKdf: before.fingerprintKdf,
+            authWitnessVersion: 2 as const };
+          progress({ ...base, phase: 'key-intent' });
+          const connected = { ...base, credentialId: 'cred_TEST' };
+          progress({ ...connected, phase: 'key-connected' });
+          const publishedAuth = publication.publish();
+          afterDigest = testLegacyOpenCodeAuthDigest(profile, command.providerId);
+          mark('after-auth-kdf:' + command.commandId);
+          const after = await deriveCapturedOpenCodeV2Credential(publishedAuth, before.fingerprintKdf, assertCurrent);
+          mark('after-auth-ready:' + command.commandId);
+          const published = { ...connected, authDigest: after.fingerprint };
+          progress({ ...published, phase: 'key-published' });
+          const verification = { commandId: 'TEST-verify-' + command.commandId, modelId: 'TEST-provider/TEST-model' };
+          progress({ ...published, phase: 'probe-intent', verification });
+          progress({ ...published, phase: 'probe-completed', verification: { ...verification, ok: accepted } });
+          return { ok: accepted, settled: true, ...(!accepted && scenario !== 'unknown' ? { rejected: true } : {}) };
+        },
+      });
+      const originalCommand = { profileId: profile.profileId, configRevision: profile.configRevision,
+        providerId: 'TEST-provider', commandId: 'TEST-rejected', kind: 'credential.set' as const, key: 'TEST-rejected-key' };
+      const executeOriginal = async (command: typeof originalCommand) => {
+        const receipt = await originalOwner.execute(command);
+        const record = store.read(command.commandId);
+        assert.ok(record?.kind === 'credential.set' && record.openCodeV2?.phase === 'probe-completed');
+        assert.equal(record.openCodeV2.authWitnessVersion, 2, 'only the current format may advance through the real owner');
+        if (encoding !== 'protected') {
+          // Independently author an exact historical original AFTER current publication has settled.
+          // Its legacy target above is derived from the original full profile and actual directory identities.
+          const { authWitnessVersion: _version, authWitnessKdf, ...progress } = record.openCodeV2;
+          assert.ok(authWitnessKdf);
+          mark('historical-before-kdf:' + command.commandId);
+          assertCurrent();
+          const before = encoding === 'legacy' ? beforeDigest
+            : (await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: beforeDigest }, authWitnessKdf)).fingerprint;
+          mark('historical-before-ready:' + command.commandId);
+          assertCurrent();
+          const after = encoding === 'legacy' ? afterDigest
+            : (await deriveSecretFingerprint({ kind: 'opencode-v2-auth-witness-v1', digest: afterDigest }, authWitnessKdf)).fingerprint;
+          mark('historical-after-ready:' + command.commandId);
+          assertCurrent();
+          store.write({ ...record, openCodeV2: { ...progress, beforeAuthDigest: before, authDigest: after,
+            ...(encoding === 'wrapped-legacy' ? { authWitnessKdf } : {}) } });
+        }
+        return receipt;
+      };
+      mark('original-execute');
+      const originalReceipt = await executeOriginal(originalCommand);
+      mark('original-settled');
+      const originalRecord = store.read(originalCommand.commandId);
+      const selected = { ...profile, profileId: 'runtime-source:' + 'c'.repeat(64), configRevision: 'c'.repeat(64) };
+      if (scenario === 'account-changed') selected.accountBinding = 'TEST-other-account';
+      if (scenario === 'home-changed') {
+        const home = join(root, 'TEST-other-home'); mkdirSync(home, { mode: 0o700 });
+        selected.environment = { ...profile.environment, HOME: home };
+      }
+      if (scenario === 'key-changed') writeFileSync(join(root, 'opencode/auth.json'),
+        JSON.stringify({ 'TEST-provider': { type: 'api', key: 'TEST-independent-key' } }), { mode: 0o600 });
+      if (scenario === 'later-success') {
+        accepted = true;
+        mark('later-success-execute');
+        assert.equal((await executeOriginal({ ...originalCommand, commandId: 'TEST-later-success' })).phase, 'completed');
+        mark('later-success-settled');
+      }
+      // A cold Coordinator restores the original retained profile alongside the newly selected source profile.
+      owner = new ProviderManagementCoordinator([profile, selected], assertCurrent, root);
+      admissions = 0;
       const command = { ...originalCommand, profileId: selected.profileId, configRevision: selected.configRevision,
         commandId: 'TEST-new-explicit-connect', key: scenario === 'unknown' ? originalCommand.key : 'TEST-corrected-key' };
+      mark('corrected-connect-execute');
       if (scenario === 'same-account') {
         assert.equal((await owner.credentials.execute(command)).phase, 'held', 'TEST stops before any native effect');
         assert.equal(admissions, 1, 'both validation and effect admission preserve original rejection authority');
@@ -124,15 +156,26 @@ test('new and legacy rejected publications admit corrected Connect only across t
         await assert.rejects(owner.credentials.execute(command), { code: scenario === 'unknown' ? 'conflict' : 'held' });
         assert.equal(admissions, 0, scenario);
       }
+      mark('corrected-connect-settled');
+      mark('original-read');
       await owner.prepareCredentialRead({ profileId: profile.profileId, configRevision: profile.configRevision,
         commandId: originalCommand.commandId });
+      mark('original-read-ready');
       assert.deepEqual(owner.credentials.lookup({ profileId: profile.profileId, configRevision: profile.configRevision,
         commandId: originalCommand.commandId }), originalReceipt);
       assert.deepEqual(store.read(originalCommand.commandId), originalRecord, 'new source never rewrites the original receipt');
       assert.equal(new OpenCodeV2CredentialScope(profile, originalCommand.providerId, () => true).capture().readKey(),
         scenario === 'key-changed' ? 'TEST-independent-key' : originalCommand.key);
-    } finally { await owner.close(); await preparation?.close(); rmSync(root, { recursive: true, force: true }); }
+    } finally {
+      try { mark('owner-close'); await owner?.close(); }
+      finally {
+        try { mark('preparation-close'); await preparation?.close(); }
+        finally { rmSync(root, { recursive: true, force: true }); }
+      }
+      mark('closed');
+    }
   }
+  completed = true;
 });
 
 test('cold catalog restores the exact retained target before selection without extending its original deadline', async t => {
@@ -413,19 +456,39 @@ test('catalog compatibility preserves original credential, configuration and own
 
 for (const cleanup of ['confirmed', 'unknown', 'rejected'] as const) {
   test(`a failed V2 catalog retires only after ${cleanup} original cleanup`, async t => {
+    const phases: string[] = [];
+    let completed = false;
+    const observe = (phase: string, detail?: unknown) => {
+      try { phases.push(JSON.stringify({ cleanup, phase, at: Date.now(), detail: inspect(detail, { depth: 4 }) })); }
+      catch { /* An observation cannot replace the original failure. */ }
+    };
+    t.after(() => {
+      if (!completed) for (const phase of phases) {
+        try { t.diagnostic(phase); } catch { /* Observation only. */ }
+      }
+    });
+    const originalMatches = PreparedManagementTarget.prototype.assertMatches;
+    t.mock.method(PreparedManagementTarget.prototype, 'assertMatches', function (this: PreparedManagementTarget,
+      ...args: Parameters<PreparedManagementTarget['assertMatches']>) {
+      try { return originalMatches.apply(this, args); }
+      catch (error) { observe('actual-target-refusal', error); throw error; }
+    });
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-v2-catalog-recovery-')));
     const profile = testProfile(root);
     const seen: OpenCodeV2ManagementHost[] = [], sealed = new Set<OpenCodeV2ManagementHost>();
     const originalFailure = new Error('TEST original catalog deadline');
     const catalog = { profileId: profile.profileId, configRevision: profile.configRevision,
       configuredDefaultModelId: null, providers: [] };
-    t.mock.method(OpenCodeV2ManagementHost.prototype, 'catalog', async function (this: OpenCodeV2ManagementHost) {
+    t.mock.method(OpenCodeV2ManagementHost.prototype, 'catalog', async function (this: OpenCodeV2ManagementHost,
+      ...args: Parameters<OpenCodeV2ManagementHost['catalog']>) {
+      observe('native-catalog-entered', { deadline: args[2], priorCalls: seen.length });
       seen.push(this);
       if (seen.length === 1) { sealed.add(this); throw originalFailure; }
       if (sealed.has(this)) throw new Error('TEST retained owner is sealed');
       return catalog;
     });
     t.mock.method(OpenCodeV2ManagementHost.prototype, 'close', async function (this: OpenCodeV2ManagementHost) {
+      observe('native-close-entered', { priorCatalogCalls: seen.length, alreadySealed: sealed.has(this) });
       sealed.add(this);
       if (cleanup === 'rejected') throw new Error('TEST cleanup unavailable');
       return cleanup === 'confirmed';
@@ -433,8 +496,11 @@ for (const cleanup of ['confirmed', 'unknown', 'rejected'] as const) {
     const owner = new ProviderManagementCoordinator([profile], () => {}, root);
     try {
       const request = { profileId: profile.profileId, configRevision: profile.configRevision };
-      await assert.rejects(owner.catalog(request), error => error === originalFailure,
-        'cleanup failure never replaces the original catalog error');
+      observe('catalog-requested');
+      await assert.rejects(owner.catalog(request), error => {
+        observe('catalog-rejected', { isOriginal: error === originalFailure, error });
+        return error === originalFailure;
+      }, 'cleanup failure never replaces the original catalog error');
       if (cleanup === 'confirmed') {
         assert.deepEqual(await owner.catalog(request), catalog);
         assert.notEqual(seen[1], seen[0], 'a later request obtains a fresh owner after confirmed retirement');
@@ -444,7 +510,9 @@ for (const cleanup of ['confirmed', 'unknown', 'rejected'] as const) {
         await assert.rejects(owner.catalog(request), /retained owner is sealed/);
         assert.equal(seen[1], seen[0], 'unknown cleanup never allocates a replacement owner');
       }
+      completed = true;
     } finally {
+      observe('owner-close');
       await owner.close().catch(() => {});
       rmSync(root, { recursive: true, force: true });
     }

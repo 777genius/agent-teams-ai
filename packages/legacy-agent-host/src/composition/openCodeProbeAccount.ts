@@ -428,7 +428,11 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
   const expected = [original.readiness?.evidence.accountDigest, original.readinessScope?.accountDigest]
     .filter((value): value is string => value !== undefined);
   if (new Set(expected).size > 1) held();
-  if (!expected.length && original.nativeFileKeyWitness === undefined) return { account: undefined };
+  if (!expected.length && original.nativeFileKeyWitness === undefined) {
+    // Only markerless historical metadata may omit both original account proofs.
+    if (original.selectionFingerprintKdf !== undefined) held();
+    return { account: undefined };
+  }
   let fileKey: PreparedModelFileKey | undefined, account: PreparedOpenCodeProbeAccount;
   if (original.selectionFingerprintKdf !== undefined) {
     const target = options.target;

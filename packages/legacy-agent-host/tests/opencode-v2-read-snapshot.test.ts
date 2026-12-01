@@ -137,6 +137,10 @@ test('snapshot observers cannot change native guards, cleanup, results or reject
           row.deadline <= row.parentDeadline);
         assert.ok(typeof row.startedAtMs === 'number' && typeof row.endedAtMs === 'number' &&
           row.startedAtMs <= row.endedAtMs);
+        assert.ok(typeof row.finalCustodyStartedAtMs === 'number' &&
+          row.startedAtMs <= row.finalCustodyStartedAtMs && row.finalCustodyStartedAtMs <= row.endedAtMs);
+        assert.ok(typeof row.finalCustodyRemainingMs === 'number' &&
+          row.finalCustodyRemainingMs >= 0 && row.finalCustodyRemainingMs <= 30_000);
       }
       traces.push(trace);
     } finally { for (const stop of stops) { stop(); stop(); } }
@@ -175,9 +179,48 @@ test('snapshot reports original failure and pre-cleanup abort flags without repl
       assert.equal(row.deadlineExpired, reason === 'deadline');
       assert.equal(row.localAborted, false, 'the unconditional cleanup abort is not the failure cause');
       assert.equal(row.parentAborted, reason === 'parent-abort');
+      if (reason === 'callback' || reason === 'parent-abort') {
+        assert.equal(row.finalCustodyStartedAtMs, null); assert.equal(row.finalCustodyRemainingMs, null);
+      } else {
+        assert.equal(row.finalCustodyRemainingMs, 10_000,
+          'the entry budget is retained even when the original deadline expires during custody');
+        assert.ok(typeof row.finalCustodyStartedAtMs === 'number' && typeof row.failedAtMs === 'number' &&
+          row.finalCustodyStartedAtMs <= row.failedAtMs);
+      }
       assert.ok(typeof row.failedAtMs === 'number' && typeof row.startedAtMs === 'number' &&
         typeof row.endedAtMs === 'number' && row.startedAtMs <= row.failedAtMs && row.failedAtMs <= row.endedAtMs);
     } finally { stop(); throwing(); }
+  }
+});
+
+test('final custody observation retains its entry budget and never renews an expired original deadline', async context => {
+  let clock = 1_700_000_000_000;
+  context.mock.method(Date, 'now', () => clock);
+  for (const remainingMs of [2500, 0]) {
+    const original = fixture(), marker = Object.freeze({ kind: 'TEST-original-custody' });
+    const rows: Readonly<Record<string, unknown>>[] = [];
+    const stop = observeSnapshot(value => { rows.push(value); });
+    original.onFullRead(count => { if (count === 2) throw marker; });
+    try {
+      const work = readOpenCodeV2Snapshot(original.config, original.authority, async client => {
+        const result = await client.identity();
+        clock = original.config.deadline - remainingMs;
+        return result;
+      });
+      if (remainingMs) await assert.rejects(work, error => error === marker);
+      else await assert.rejects(work, /OpenCode V2 read snapshot unavailable/);
+      assert.deepEqual(original.counts(), { fullReads: remainingMs ? 2 : 1, requests: 1, unknownCleanup: 0 });
+      assert.equal(rows.length, 1); const row = rows[0]!;
+      assert.equal(row.stage, 'final-custody'); assert.equal(row.outcome, 'failed');
+      assert.equal(row.finalCustodyRemainingMs, remainingMs);
+      assert.equal(row.deadline, original.config.deadline); assert.equal(row.parentDeadline, original.config.deadline);
+      assert.equal(row.deadlineExpired, remainingMs === 0);
+      assert.equal(row.localAborted, false); assert.equal(row.parentAborted, false);
+      assert.equal(row.requests, 1); assert.equal(row.pendingReads, 0);
+      assert.ok(typeof row.startedAtMs === 'number' && typeof row.finalCustodyStartedAtMs === 'number' &&
+        typeof row.failedAtMs === 'number' && row.startedAtMs <= row.finalCustodyStartedAtMs &&
+        row.finalCustodyStartedAtMs <= row.failedAtMs);
+    } finally { stop(); }
   }
 });
 

@@ -18,6 +18,7 @@ import { join, dirname, parse as parsePath, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -33,14 +34,19 @@ import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/Op
 import { captureOpenCodeReadinessOrigin } from '../dist/adapters/providers/OpenCodeReadinessOrigin.js';
 import { executeTeamModelProbe, teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { PreparedTeamModelIdentity } from '../dist/composition/prepareTeamModelIdentity.js';
+import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
 import { actualCaptureReadinessCommandId } from '../dist/team-launch/launchReadiness.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { TeamRegistry } from '../dist/team-registry/TeamRegistry.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
+import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import { digest } from '../dist/team/identity.js';
 import { runtimeSourceSelectionFixture } from './fixtures/runtime-source-selection.ts';
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
@@ -59,8 +65,9 @@ import type { ReadinessManagement } from '../dist/composition/PreparedModelReadi
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-for (const provider of ['claude', 'opencode'] as const) test(`per-project Create retains logical navigation and allocates only its original ${provider} child`, async () => {
+for (const provider of ['claude', 'opencode'] as const) test(`per-project Create retains logical navigation and allocates only its original ${provider} child`, async (t) => {
   const f = await fixture(false, provider);
+  let observation: ReturnType<typeof observeCreatePreparation> | undefined;
   f.input.draft.savedSettings.projectContextMode = 'per_project';
   try {
     await f.coordinator.prepare('start', f.input, f.origin()); await f.green();
@@ -71,6 +78,7 @@ for (const provider of ['claude', 'opencode'] as const) test(`per-project Create
       assert.equal(captured.partialCreated, true); assert.equal(f.opens(), 0);
       assert.ok(captured.execution, 'actual child was captured with the original create probes');
     }
+    observation = observeCreatePreparation(t, f);
     const result = await f.coordinator.submit('TEST-project-create', f.input, captured
       ? { launchId: captured.launch.launchId, rosterRevision: captured.launch.rosterRevision } : undefined);
     const logical = result.creation.record, child = result.execution!;
@@ -90,8 +98,90 @@ for (const provider of ['claude', 'opencode'] as const) test(`per-project Create
     assert.equal(f.registry.list('TEST-context').teams.length, 2);
     await f.coordinator.submit('TEST-project-create', f.input);
     assert.equal(f.opens(), 2, 'original retry never creates a replacement native session');
-  } finally { await f.close(); }
+  } catch (error) { observation?.report(); throw error; }
+  finally { try { observation?.restore(); } finally { await f.close(); } }
 });
+
+function observeCreatePreparation(t: TestContext, f: Awaited<ReturnType<typeof fixture>>) {
+  type Event = { call: number; phase: string; state: 'started' | 'settled' | 'refused'; at: number;
+    failure?: { kind: string; code?: string; reason?: string } };
+  const events: Event[] = [], restorers: (() => void)[] = [];
+  let calls = 0, dropped = 0;
+  const owned = (cwd: string) => cwd === f.root || cwd.startsWith(f.root + sep);
+  const record = (call: number, phase: string, state: Event['state'], error?: unknown) => {
+    try {
+      if (events.length === 64) { dropped++; return; }
+      const failure = error instanceof ManagementCommandError ? { kind: 'management', code: error.code }
+        : error instanceof TeamLaunchError ? { kind: 'team-launch', code: error.code,
+          reason: /^[a-zA-Z0-9_:-]{1,80}$/u.test(error.reason) ? error.reason : 'other' }
+          : { kind: error instanceof Error ? 'Error' : typeof error };
+      events.push({ call, phase, state, at: Date.now(), ...(state === 'refused' ? { failure } : {}) });
+    } catch { /* Passive observation cannot replace an original result or refusal. */ }
+  };
+  const observe = <T>(phase: string, run: () => Promise<T>): Promise<T> => {
+    const call = ++calls;
+    record(call, phase, 'started');
+    let original: Promise<T>;
+    try { original = run(); }
+    catch (error) { record(call, phase, 'refused', error); throw error; }
+    try {
+      void original.then(() => record(call, phase, 'settled'), error => record(call, phase, 'refused', error));
+    } catch { /* Installing an observation never changes the original Promise. */ }
+    return original;
+  };
+  const restore = () => {
+    let failed = false, failure: unknown;
+    for (const restoreOriginal of restorers.splice(0).reverse()) {
+      try { restoreOriginal(); }
+      catch (error) { if (!failed) { failed = true; failure = error; } }
+    }
+    if (failed) throw failure;
+  };
+  try {
+    const createTarget = PreparedManagementTarget.create;
+    const targetCreation = t.mock.method(PreparedManagementTarget, 'create', function (
+      this: typeof PreparedManagementTarget, ...args: Parameters<typeof PreparedManagementTarget.create>
+    ) {
+      return owned(args[0].cwd) ? observe('target-create', () => createTarget.apply(this, args))
+        : createTarget.apply(this, args);
+    });
+    restorers.push(() => targetCreation.mock.restore());
+    const prepareIdentity = PreparedTeamModelIdentity.prepare;
+    const identity = t.mock.method(PreparedTeamModelIdentity, 'prepare', function (
+      this: typeof PreparedTeamModelIdentity, ...args: Parameters<typeof PreparedTeamModelIdentity.prepare>
+    ) {
+      return args[0].profiles.length > 0 && args[0].profiles.every(profile => owned(profile.cwd))
+        ? observe('identity:' + args[0].purpose, () => prepareIdentity.apply(this, args))
+        : prepareIdentity.apply(this, args);
+    });
+    restorers.push(() => identity.mock.restore());
+    const prepareTarget = f.modelReadiness.prepareProfileTarget;
+    const target = t.mock.method(f.modelReadiness, 'prepareProfileTarget', function (
+      this: typeof f.modelReadiness, ...args: Parameters<typeof prepareTarget>
+    ) {
+      return owned(args[0].cwd) ? observe('profile-target', () => prepareTarget.apply(this, args))
+        : prepareTarget.apply(this, args);
+    });
+    restorers.push(() => target.mock.restore());
+    const freshAccount = PreparedOpenCodeAccount.fresh;
+    const account = t.mock.method(PreparedOpenCodeAccount, 'fresh', function (
+      this: typeof PreparedOpenCodeAccount, ...args: Parameters<typeof PreparedOpenCodeAccount.fresh>
+    ) {
+      return owned(args[0].cwd) ? observe('account-fresh', () => freshAccount.apply(this, args))
+        : freshAccount.apply(this, args);
+    });
+    restorers.push(() => account.mock.restore());
+  } catch (error) {
+    try { restore(); } finally { throw error; }
+  }
+  return {
+    restore,
+    report() {
+      try { t.diagnostic(JSON.stringify({ kind: 'TEST-create-preparation', events, dropped })); }
+      catch { /* The original test failure and cleanup retain their original ownership. */ }
+    },
+  };
+}
 
 // Complete TEST file references, computed independently of the bounded production reader.
 function readinessReference(path: string, root: string): ReadinessSourceReference {
@@ -770,7 +860,7 @@ test('preparation reuses original scoped probe, binds the full draft and require
     altered.draft.savedSettings.prompt = 'TEST changed prompt';
     await assert.rejects(
       f.coordinator.prepare('start', altered),
-      (error: unknown) => error instanceof TeamLaunchError && error.code === 'conflict'
+      (error: unknown) => error instanceof ManagementCommandError && error.code === 'conflict'
     );
     assert.equal(f.spends(), 1);
     await f.green();
@@ -873,12 +963,25 @@ test('cancelled original proof is retained and a new preparation renews without 
 
 // Renewal changing registry identity, duplicate starts/prompts, or old expired proof blocking original read makes this red.
 test('submit uses original registry/roster/capture/start receipts and recovers same-ID admission after proof expiry', async (t) => {
+  const openSession = RuntimeOwner.prototype.openSession;
+  t.mock.method(RuntimeOwner.prototype, 'openSession', function (
+    this: RuntimeOwner, ...args: Parameters<RuntimeOwner['openSession']>
+  ) {
+    const original = openSession.apply(this, args);
+    void original.catch(error => {
+      try { t.diagnostic('original Runtime open rejected: ' +
+        (error instanceof Error ? error.stack ?? error.message : String(error)).slice(0, 8192)); }
+      catch { /* Evidence cannot alter settlement of the original Promise. */ }
+    });
+    return original;
+  });
   for (const { provider, worktree } of [
     { provider: 'claude', worktree: false },
     { provider: 'opencode', worktree: false },
     { provider: 'opencode', worktree: true },
   ] as const) {
     const f = await fixture(false, provider, worktree);
+    let observation: ReturnType<typeof observeCreatePreparation> | undefined;
     const preparationProbeCount = provider === 'opencode' ? 2 : 1;
     try {
       assert.equal(f.coordinator.lookup('TEST-create', f.input), null);
@@ -946,13 +1049,14 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
         }
         assert.equal(records.read<TeamLaunchRecord>(path)!.readiness!.capture!.cutoff, cutoff);
       }
+      observation = observeCreatePreparation(t, f);
       const result = await f.coordinator.submit('TEST-create', f.input, captured && {
         launchId: captured.launch.launchId, rosterRevision: captured.launch.rosterRevision,
       });
       assert.equal(result.creation.phase, 'published');
       // Both OpenCode modes now perform private asynchronous preparation before opening.
       // Observe the original allocation event, still inside each captured attempt deadline.
-      if (provider === 'opencode') await f.waitForOriginalAllocation(result.launch.members);
+      await f.waitForOriginalAllocation(result.launch.members);
       await tick();
       assert.equal(f.opens(), 2);
       const team = f.teams.get(result.creation.record.teamId)!;
@@ -1010,6 +1114,7 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
       f.invalidate();
       assert.throws(() => f.coordinator.lookup('TEST-create', f.input));
     } catch (error) {
+      observation?.report();
       t.diagnostic(JSON.stringify({ provider, worktree, opens: f.opens(), spends: f.spends(),
         ownerRevision: f.profile.owner.revision,
         originalAllocationTimes: f.originalAllocationTimes(),
@@ -1038,7 +1143,7 @@ test('submit uses original registry/roster/capture/start receipts and recovers s
       }
       throw error;
     } finally {
-      await f.close();
+      try { observation?.restore(); } finally { await f.close(); }
     }
   }
 });
