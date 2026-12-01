@@ -21,7 +21,7 @@ export interface ProjectContext {
       cursor: string | null,
       limit?: number,
       options?: { metadataLevel?: 'light' | 'deep'; includeTotalCount?: boolean; prefilterAll?: boolean },
-    ): Promise<{ sessions: Session[] }>;
+    ): Promise<{ sessions: Session[]; hasMore?: boolean; nextCursor?: string | null }>;
   };
 }
 
