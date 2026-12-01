@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { prepareProcessFixture } from './desktop-native-process-fixture.ts';
 import { prepareDesktopCrossTeamUiFixture } from './desktop-cross-team-ui-smoke.ts';
-import { prepareDesktopOversizedCommentUiFixture } from './desktop-oversized-comment-ui-smoke.ts';
 import { readDesktopTaskBoardFixture, selectDesktopCrossTeamExecutable } from './desktop-claude-native-selection.ts';
 import { verifyDesktopEmulatedManagementFixture } from './desktop-emulated-management-fixture.ts';
 import { verifyDesktopEmulatedRuntimeFixture } from './desktop-emulated-runtime-fixture.ts';
@@ -53,7 +52,6 @@ export async function prepareDesktopProofFixture(
 ): Promise<
   Awaited<ReturnType<typeof prepareDesktopBackendFixture>> & {
     activitySource?: CapturedActivitySource;
-    oversizedCommentSeed?: Awaited<ReturnType<typeof prepareDesktopOversizedCommentUiFixture>>;
     claudeCheckpointUpgrade?: DesktopClaudeCheckpointUpgrade;
     codexResume?: Awaited<ReturnType<typeof prepareDesktopCodexResumeFixture>>['codexResume'];
     openCodeV2?: { model: string; modelId: string; displayName: string };
@@ -228,15 +226,8 @@ export async function prepareDesktopProofFixture(
     Object.assign(fixture.appEnvironment, overlay.appEnvironment);
     Object.assign(fixture.pins, overlay.pins);
   }
-  const oversizedCommentSeed = mode === 'task-board-cross-team-ui'
-    ? await prepareDesktopOversizedCommentUiFixture(fixture.root, fixture.uiSeed!, {
-      pins: fixture.pins, paths: { node: fixture.node },
-    })
-    : undefined;
   if (mode === 'native-extensions-ui') return prepareDesktopNativeExtensionsFixture(fixture);
-  return mode === 'task-board-cross-team-ui'
-    ? Object.assign(await prepareDesktopOwnerRoutingSource(fixture), { oversizedCommentSeed })
-    : fixture;
+  return mode === 'task-board-cross-team-ui' ? prepareDesktopOwnerRoutingSource(fixture) : fixture;
 }
 
 /** The original complete validation phase, before app spawn or any native allowance. */

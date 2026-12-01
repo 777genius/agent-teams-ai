@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,11 +9,26 @@ import type { TestContext } from 'node:test';
 
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import {
+  PreparedRuntimeRecipeTemplates,
+  PreparedRuntimeProfileIdentity,
+  runtimeProfileMaterialRecipe,
+  runtimeProfileDigestFromMaterial,
+} from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { RetainedRuntimeRecipeOriginal } from '../dist/composition/RetainedRuntimeRecipeOriginal.js';
 import { resolveRuntimeRecipe } from '../dist/composition/runtimeRecipe.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
+import {
+  profileDigestIdentitySchema,
+  sameProfileDigestPair,
+  validProfileDigestPairs,
+} from '../dist/management/commandIdentity.js';
+import {
+  canonicalManagementValue,
+  managementDigest,
+  managementValuesEqual,
+} from '../dist/management/identity.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { effectId } from '../dist/team/identity.js';
@@ -198,4 +213,563 @@ for (const loss of ['template', 'cancel'] as const) {
       mock.mock.restore(); syncBuiltinESMExports();
     }
   });
+}
+
+test(
+  'profile companions validate their own digest while preserving historical and null pairs',
+  options,
+  () => {
+    const hash = 'a'.repeat(64),
+      identity = {
+        version: 1 as const,
+        fingerprintKdf: { version: 1 as const, salt: '22'.repeat(16) },
+      };
+    for (const [digest, companion] of [
+      ['recipeDigest', 'recipeIdentity'],
+      ['templateDigest', 'templateDigestIdentity'],
+      ['configurationDigest', 'configurationIdentity'],
+      ['baseConfigurationDigest', 'baseConfigurationIdentity'],
+    ] as const) {
+      assert.equal(validProfileDigestPairs({ [digest]: hash }), true);
+      assert.equal(validProfileDigestPairs({ [digest]: hash, [companion]: identity }), true);
+      for (const marker of [
+        undefined,
+        null,
+        { ...identity, version: 2 },
+        { ...identity, extra: true },
+        { version: 1 },
+        { ...identity, fingerprintKdf: { ...identity.fingerprintKdf, N: 32768 } },
+      ])
+        assert.equal(validProfileDigestPairs({ [digest]: hash, [companion]: marker }), false);
+      for (const value of [undefined, null, 'invalid'])
+        assert.equal(validProfileDigestPairs({ [digest]: value, [companion]: identity }), false);
+      assert.equal(validProfileDigestPairs({ [companion]: identity }), false);
+    }
+    assert.equal(profileDigestIdentitySchema.safeParse(identity).success, true);
+    assert.equal(
+      validProfileDigestPairs({
+        baseConfigurationDigest: hash,
+        configurationDigest: hash,
+        configurationIdentity: identity,
+      }),
+      true,
+      'mixed original pairs are not upgraded'
+    );
+    assert.equal(
+      validProfileDigestPairs({ configurationDigest: null }),
+      true,
+      'the owning Skip validator decides eligibility'
+    );
+    assert.equal(sameProfileDigestPair(null, undefined, null, undefined), true);
+    assert.equal(
+      sameProfileDigestPair(undefined, undefined, undefined, undefined),
+      true,
+      'structural equality deliberately does not satisfy a runnable required-hash check'
+    );
+    assert.equal(sameProfileDigestPair(hash, undefined, hash, identity), false);
+    assert.equal(sameProfileDigestPair(hash, identity, hash, structuredClone(identity)), true);
+    assert.equal(
+      sameProfileDigestPair(hash, identity, hash, {
+        ...identity,
+        fingerprintKdf: { version: 1, salt: '33'.repeat(16) },
+      }),
+      false
+    );
+    assert.equal(sameProfileDigestPair(hash, identity, 'b'.repeat(64), identity), false);
+  }
+);
+
+test(
+  'profile material and each of six public labels have independent literal identities',
+  options,
+  async (t) => {
+    const f = fixture(t),
+      keys = [
+        'teamId',
+        'memberId',
+        'principalId',
+        'sessionId',
+        'generation',
+        'configRevision',
+      ] as const;
+    const material: Record<string, unknown> = structuredClone(f.claude);
+    for (const key of keys) delete material[key];
+    const expectedMaterial = {
+      domain: 'agent-teams/runtime-profile-material/v1',
+      owner: f.owner,
+      material,
+    };
+    assert.deepEqual(runtimeProfileMaterialRecipe(f.claude, f.owner), expectedMaterial);
+    const original = crypto.scrypt;
+    let calls = 0;
+    const mock = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+      calls++;
+      original(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      const proof = await PreparedRuntimeProfileIdentity.prepare({
+        profile: f.claude,
+        identity: f.header,
+        assertCurrent() {},
+        assertPreparationCurrent() {},
+      });
+      assert.equal(calls, 1);
+      const expected = await deriveSecretFingerprint(
+        expectedMaterial,
+        f.header.value.fingerprintKdf
+      );
+      const beforeProjection = calls;
+      const labels = Object.fromEntries(keys.map((key) => [key, f.claude[key]]));
+      const digest = managementDigest({
+        domain: 'agent-teams/runtime-profile/v1',
+        fingerprintKdf: f.header.value.fingerprintKdf,
+        materialFingerprint: expected.fingerprint,
+        labels,
+      });
+      assert.equal(proof.digest(f.claude), digest);
+      assert.equal(
+        runtimeProfileDigestFromMaterial(
+          f.claude,
+          f.header.value.fingerprintKdf,
+          expected.fingerprint
+        ),
+        digest
+      );
+      for (const key of keys) {
+        const changed = structuredClone(f.claude);
+        Reflect.set(
+          changed,
+          key,
+          key === 'generation' ? f.claude.generation + 1 : `${String(f.claude[key])}-next`
+        );
+        assert.notEqual(proof.digest(changed), digest, key);
+        assert.equal(
+          proof.digest(changed),
+          managementDigest({
+            domain: 'agent-teams/runtime-profile/v1',
+            fingerprintKdf: f.header.value.fingerprintKdf,
+            materialFingerprint: expected.fingerprint,
+            labels: { ...labels, [key]: changed[key] },
+          })
+        );
+      }
+      assert.equal(
+        calls,
+        beforeProjection,
+        'synchronous public-label projection never starts material work'
+      );
+      assert.doesNotMatch(
+        JSON.stringify(proof),
+        /TEST-private-template-key|TEST-private-argument|TEST-private-instructions/
+      );
+      assert.equal(Reflect.set(proof.identity.fingerprintKdf, 'salt', 'f'.repeat(32)), false);
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+);
+
+test(
+  'all strict provider materials and optional fields use the complete original schema projection',
+  options,
+  async (t) => {
+    const f = fixture(t);
+    const codex = runtimeMemberProfileSchema.parse({
+      ...Object.fromEntries(
+        Object.entries(f.claude).filter(
+          ([key]) => !['nativeTools', 'autoAllowedTools'].includes(key)
+        )
+      ),
+      provider: 'codex',
+      protocolRevision: '0.169.0',
+      environment: { ...f.claude.environment, CODEX_HOME: f.root },
+      nativeOptions: {
+        approvalPolicy: 'never',
+        sandbox: 'read-only',
+        developerInstructions: 'TEST-codex-private',
+      },
+    });
+    const embedded = runtimeMemberProfileSchema.parse({
+      ...f.opencode,
+      nativeGeneration: 'v2',
+      protocolRevision: '2.1.4',
+      embedded: {
+        version: '2.1.4',
+        directory: f.root,
+        manifestSha256: 'c'.repeat(64),
+        platform: process.platform,
+        arch: process.arch,
+        externalDirectory: 'deny',
+        providerConfiguration: {
+          'TEST-provider': { options: { apiKey: 'TEST-embedded-private' } },
+        },
+      },
+    });
+    for (const profile of [f.claude, codex, f.opencode, embedded]) {
+      const raw: Record<string, unknown> = structuredClone(profile);
+      for (const key of [
+        'teamId',
+        'memberId',
+        'principalId',
+        'sessionId',
+        'generation',
+        'configRevision',
+      ])
+        delete raw[key];
+      const expected = {
+        domain: 'agent-teams/runtime-profile-material/v1',
+        owner: f.owner,
+        material: raw,
+      };
+      assert.deepEqual(runtimeProfileMaterialRecipe(profile, f.owner), expected);
+      const proof = await PreparedRuntimeProfileIdentity.prepare({
+        profile,
+        identity: f.header,
+        assertCurrent() {},
+        assertPreparationCurrent() {},
+      });
+      const fingerprint = await deriveSecretFingerprint(expected, f.header.value.fingerprintKdf);
+      assert.equal(
+        proof.digest(profile),
+        runtimeProfileDigestFromMaterial(
+          profile,
+          f.header.value.fingerprintKdf,
+          fingerprint.fingerprint
+        )
+      );
+      for (const changed of [
+        { ...profile, environment: { ...profile.environment, TEST_KEY: 'TEST-replacement' } },
+        { ...profile, accountBinding: 'TEST-other-account' },
+        { ...profile, model: 'TEST-other-model' },
+        { ...profile, cwd: join(f.root, 'TEST-other-workspace') },
+        {
+          ...profile,
+          limits: { ...profile.limits, queuedInputs: profile.limits.queuedInputs + 1 },
+        },
+        { ...profile, executable: { ...profile.executable, sha256: 'd'.repeat(64) } },
+      ])
+        assert.throws(() => proof.digest(changed), held);
+      assert.doesNotThrow(
+        () => proof.digest(profile),
+        'a foreign material argument never poisons the actual original'
+      );
+    }
+    const absent = structuredClone(f.claude);
+    delete absent.extraArgs;
+    const explicit = { ...absent, extraArgs: undefined };
+    assert.equal(
+      canonicalManagementValue(runtimeProfileMaterialRecipe(absent, f.owner)),
+      canonicalManagementValue(runtimeProfileMaterialRecipe(explicit, f.owner)),
+      'strict optional undefined preserves the existing canonical omission semantics'
+    );
+    assert.throws(() =>
+      runtimeProfileMaterialRecipe(
+        Object.assign({}, absent, { TEST_unknown: 'TEST-value' }),
+        f.owner
+      )
+    );
+  }
+);
+
+test(
+  'profile proof requires actual issuance and retains observed material and Header loss',
+  options,
+  async (t) => {
+    const f = fixture(t);
+    let operationCurrent = true;
+    const proof = await PreparedRuntimeProfileIdentity.prepare({
+      profile: f.claude,
+      identity: f.header,
+      assertCurrent() {},
+      assertPreparationCurrent() {
+        if (!operationCurrent) throw new Error('TEST operation retired');
+      },
+    });
+    operationCurrent = false;
+    assert.doesNotThrow(
+      () => proof.digest(f.claude),
+      'the completed operation is not a lifetime guard'
+    );
+    for (const fake of [
+      structuredClone(proof),
+      Object.create(Object.getPrototypeOf(proof)) as unknown,
+      { identity: proof.identity },
+    ]) {
+      assert.equal(PreparedRuntimeProfileIdentity.is(fake), false);
+      assert.throws(
+        () => Reflect.apply(PreparedRuntimeProfileIdentity.prototype.assertCurrent, fake, []),
+        held
+      );
+      assert.throws(
+        () => Reflect.apply(PreparedRuntimeProfileIdentity.prototype.digest, fake, [f.claude]),
+        held
+      );
+    }
+    assert.throws(
+      () =>
+        Reflect.construct(PreparedRuntimeProfileIdentity, [
+          Symbol('TEST-unissued'),
+          f.header,
+          runtimeProfileMaterialRecipe(f.claude, f.owner),
+          'a'.repeat(64),
+          () => {},
+        ]),
+      held
+    );
+    const old = f.claude.environment.TEST_KEY;
+    f.claude.environment.TEST_KEY = 'TEST-observed-material-loss';
+    assert.throws(() => proof.assertCurrent(), held);
+    f.claude.environment.TEST_KEY = old!;
+    assert.throws(() => proof.assertCurrent(), held);
+    const fresh = await PreparedRuntimeProfileIdentity.prepare({
+      profile: f.claude,
+      identity: f.header,
+      assertCurrent() {},
+      assertPreparationCurrent() {},
+    });
+    const bytes = f.bytes(),
+      path = join(f.root, '.host-fingerprint-identity.json');
+    rmSync(path);
+    assert.throws(() => fresh.assertCurrent());
+    writeFileSync(path, bytes, { mode: 0o600 });
+    assert.throws(
+      () => fresh.assertCurrent(),
+      held,
+      'restoring bytes cannot revive the same observed loss'
+    );
+  }
+);
+
+for (const loss of ['material', 'source', 'cancel'] as const) {
+  test(
+    'profile ' + loss + ' retirement retains actual crypto settlement and cannot issue late',
+    options,
+    async (t) => {
+      const f = fixture(t);
+      let callback: Parameters<typeof crypto.scrypt>[4] | undefined,
+        sourceCurrent = true,
+        operationCurrent = true;
+      let settled = false,
+        issued = false;
+      const buffers: Buffer[] = [];
+      const mock = t.mock.method(
+        crypto,
+        'scrypt',
+        (...[input, salt, length, settings, next]: Parameters<typeof crypto.scrypt>) => {
+          assert.ok(Buffer.isBuffer(input));
+          assert.ok(Buffer.isBuffer(salt));
+          assert.equal(length, 32);
+          assert.deepEqual(settings, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+          buffers.push(input, salt);
+          callback = next;
+        }
+      );
+      syncBuiltinESMExports();
+      const pending = PreparedRuntimeProfileIdentity.prepare({
+        profile: f.claude,
+        identity: f.header,
+        assertCurrent() {
+          if (!sourceCurrent) throw new TeamLaunchError('hold', 'TEST-source-lost');
+        },
+        assertPreparationCurrent() {
+          if (!operationCurrent) throw new Error('TEST operation retired');
+        },
+      });
+      const observed = pending
+        .then(() => {
+          issued = true;
+        })
+        .finally(() => {
+          settled = true;
+        });
+      void observed.catch(() => {});
+      const finish = () => {
+        const next = callback;
+        callback = undefined;
+        next?.(null, Buffer.alloc(32, 0x61));
+      };
+      try {
+        assert.ok(callback);
+        if (loss === 'material')
+          f.claude.environment.TEST_KEY = 'TEST-replaced-during-material-work';
+        if (loss === 'source') sourceCurrent = false;
+        if (loss === 'cancel') operationCurrent = false;
+        await Promise.resolve();
+        assert.equal(settled, false);
+        assert.equal(issued, false);
+        assert.ok(buffers[0]!.some((byte) => byte !== 0));
+        finish();
+        await assert.rejects(pending, loss === 'cancel' ? /TEST operation retired/ : held);
+        assert.equal(issued, false);
+        for (const buffer of buffers) assert.ok(buffer.every((byte) => byte === 0));
+      } finally {
+        finish();
+        await observed.catch(() => {});
+        mock.mock.restore();
+        syncBuiltinESMExports();
+      }
+    }
+  );
+}
+
+for (const loss of ['material', 'source', 'header'] as const) {
+  test(
+    'derived profile survives predecessor retirement but retains stable ' + loss + ' loss',
+    options,
+    async (t) => {
+      const f = fixture(t);
+      let predecessorCurrent = true;
+      const source = { revision: 'TEST-original-source' },
+        originalSource = structuredClone(source);
+      const previous = await PreparedRuntimeProfileIdentity.prepare({
+        profile: f.claude,
+        identity: f.header,
+        assertCurrent() {
+          if (!predecessorCurrent) throw new TeamLaunchError('hold', 'TEST-predecessor-retired');
+        },
+        assertPreparationCurrent() {},
+      });
+      const profile = { ...structuredClone(f.claude), model: 'TEST-derived-model' };
+      const derived = await PreparedRuntimeProfileIdentity.prepareDerived({
+        profile,
+        previous,
+        assertCurrent() {
+          if (!managementValuesEqual(source, originalSource))
+            throw new TeamLaunchError('hold', 'TEST-source-lost');
+        },
+        assertPreparationCurrent() {},
+      });
+      predecessorCurrent = false;
+      assert.throws(() => previous.assertCurrent(), held);
+      assert.doesNotThrow(
+        () => derived.digest(profile),
+        'successor does not permanently depend on the retired entry'
+      );
+      if (loss === 'material') profile.environment.TEST_KEY = 'TEST-derived-material-lost';
+      if (loss === 'source') source.revision = 'TEST-replacement-source';
+      const bytes = f.bytes(),
+        path = join(f.root, '.host-fingerprint-identity.json');
+      if (loss === 'header') rmSync(path);
+      assert.throws(() => derived.assertCurrent());
+      if (loss === 'material') profile.environment.TEST_KEY = f.claude.environment.TEST_KEY!;
+      if (loss === 'source') source.revision = originalSource.revision;
+      if (loss === 'header') writeFileSync(path, bytes, { mode: 0o600 });
+      assert.throws(
+        () => derived.assertCurrent(),
+        held,
+        'restored original bytes do not revive observed stable loss'
+      );
+    }
+  );
+}
+
+test(
+  'a label-only derived profile reuses material under its own stable original',
+  options,
+  async (t) => {
+    const f = fixture(t),
+      original = crypto.scrypt;
+    let calls = 0,
+      predecessorCurrent = true;
+    const mock = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+      calls++;
+      original(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      const previous = await PreparedRuntimeProfileIdentity.prepare({
+        profile: f.claude,
+        identity: f.header,
+        assertCurrent() {
+          if (!predecessorCurrent) throw new TeamLaunchError('hold', 'TEST-retired');
+        },
+        assertPreparationCurrent() {},
+      });
+      const profile = { ...structuredClone(f.claude), generation: f.claude.generation + 1 };
+      const derived = await PreparedRuntimeProfileIdentity.prepareDerived({
+        previous,
+        profile,
+        assertCurrent() {},
+        assertPreparationCurrent() {},
+      });
+      const old = previous.digest(f.claude);
+      predecessorCurrent = false;
+      assert.notEqual(derived.digest(profile), old);
+      assert.equal(calls, 1, 'same original M requires no second derivation for new public labels');
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+);
+
+for (const extraByte of [0, 1]) {
+  test(
+    'profile material uses the existing direct/chunked boundary at 4MiB plus ' + extraByte,
+    options,
+    async (t) => {
+      const f = fixture(t),
+        profile = structuredClone(f.claude),
+        boundary = 4 * 1024 * 1024;
+      profile.environment.TEST_UNICODE = 'TEST-🚦-"-\\';
+      profile.extraArgs = Array.from({ length: 64 }, () => 'a'.repeat(64 * 1024));
+      const excess =
+        Buffer.byteLength(
+          canonicalManagementValue(runtimeProfileMaterialRecipe(profile, f.owner))
+        ) - boundary;
+      assert.ok(excess > 0 && excess < 64 * 1024);
+      profile.extraArgs[63] = 'a'.repeat(64 * 1024 - excess + extraByte);
+      const canonical = canonicalManagementValue(runtimeProfileMaterialRecipe(profile, f.owner));
+      assert.equal(Buffer.byteLength(canonical), boundary + extraByte);
+      assert.notEqual(
+        canonical.length,
+        Buffer.byteLength(canonical),
+        'the boundary is UTF-8 bytes, not UTF-16 units'
+      );
+      const original = crypto.scrypt,
+        calls: { domain: string; bytes: number }[] = [];
+      const mock = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+        const input = args[0];
+        assert.ok(Buffer.isBuffer(input));
+        const value = JSON.parse(input.toString('utf8')) as { domain: string };
+        calls.push({ domain: value.domain, bytes: input.length });
+        original(...args);
+      });
+      syncBuiltinESMExports();
+      try {
+        const proof = await PreparedRuntimeProfileIdentity.prepare({
+          profile,
+          identity: f.header,
+          assertCurrent() {},
+          assertPreparationCurrent() {},
+        });
+        assert.match(proof.digest(profile), /^[a-f0-9]{64}$/u);
+        if (extraByte === 0)
+          assert.deepEqual(calls, [
+            { domain: 'agent-teams/runtime-profile-material/v1', bytes: boundary },
+          ]);
+        else {
+          const chunks = new Set<string>();
+          for (let offset = 0; offset < canonical.length; offset += 1024 * 1024)
+            chunks.add(canonical.slice(offset, offset + 1024 * 1024));
+          assert.equal(
+            calls.length,
+            chunks.size,
+            'count distinct actual chunk jobs, including operation-local reuse'
+          );
+          assert.ok(
+            calls.every(
+              (call) =>
+                call.domain === 'agent-teams/secret-material-chunk/v1' && call.bytes < boundary
+            )
+          );
+        }
+      } finally {
+        mock.mock.restore();
+        syncBuiltinESMExports();
+      }
+    }
+  );
 }

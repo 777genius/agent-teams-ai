@@ -20,6 +20,97 @@ regression или завершённый запуск CodeQL не заменяю
 Stage 2, release, default activation и merge в `main` остаются вне этого продолжения.
 Исторические checkpoints ниже сохраняют только свои исходные границы доказательств.
 
+### План завершения общего стека, 1 декабря
+
+Владелец поручил завершить E2E #982, #1318, #1321 и #1322. Исходные heads:
+`09ff85fc`, `aad5a285`, `e047d67a`, `70326c20`; main — `6ba1704e`.
+Отдельно порученный Goal #1315 (`9fa2ac47`) сохраняет своего исполнителя.
+
+Контролирующий Family C документ — [reconciliation с поправками до R15](https://github.com/777genius/agent-teams-ai/blob/70326c2084dcc5bc02f70aa767a2ae11b0efa403/docs/plans/provider-migration/opencode-profile-identity-reconciliation-plan.md).
+Поздний combined ledger содержит 345 unique paths / 317 edits, включая сохранение
+Goal и исторические частные кандидаты. Начальные 268 paths уже не описывают весь
+план. Сначала проверяются текущий код и фактический пробел; ledger не разрешает
+заменять новые owners старыми файлами. Ссылка на утраченный candidate не является
+доступным исходником или доказательством выполненной проверки.
+
+| Шаг | Результат | Сложность / надёжность решения / уверенность, 1–10 |
+| --- | --- | --- |
+| Остаток #1318 | Перенести недостающие исправления существующих сценариев и meaningful controls; проверить все исходные review findings. | 5 / 8 / 8 |
+| Windows #1321 | Подтвердить prerequisites исходными native и Electron jobs и product restart. | 3 / 9 / 8 |
+| Family C settlement | C01–C03 и поправки: существующий owner удерживает lease до фактического завершения preparation/finalizers; сохранить cleanup debt и source originals. | 8 / 8 / 7 |
+| Family C identity/cold paths | Согласовать парные producers/readers, Header, G2/G3, Main preclaim, profile/role и OAuth original completion. Fresh writer включается вместе с совместимыми readers. | 9 / 8 / 7 |
+| Общая приёмка | Текущие types/builds/caps, timing/lifetime cases, исходные native/Desktop/packaged E2E, CodeQL и обязательный CI опубликованного кода. | 8 / 8 / 7 |
+
+Root интегрирует и публикует согласованные изменения в существующей ветке #982;
+исполнители готовят ограниченные drafts с явным владением файлами. Дочерние PR
+закрываются как заменённые после переноса действительного остатка и его приёмки.
+Нельзя добавлять старый head #1322 как parent при исключённой из дерева Goal:
+это ложно пометит Goal ancestry интегрированной и повредит последующему merge.
+
+R1 проверил ancestry и текущие owners; независимый R2 подтвердил порядок
+settlement → парные identity producers/readers и перенос без старой Goal истории.
+Каждый значимый source batch проходит собственную критику, независимое ревью,
+meaningful regression и исходный E2E. План сам по себе не является PASS.
+Очередь и выполняющийся CI требуют штатного ожидания.
+
+Текущий audit failure GHSA-ghv9-86vm-4v8m устраняется точным обновлением
+cross-spawn 7.x в существующих pnpm/npm graphs. Audit policy, runtime pins,
+TypeScript и общая release-age защита сохраняются. Stage 2, новый UI, release,
+default activation и merge #982 в main остаются вне продолжения.
+
+### Перенос фактического остатка #1318
+
+Сверены все 69 изменённых путей `aad5a285` относительно его исходной базы:
+23 уже совпадают, шесть production owners сохраняют более новые исправления
+родителя, семь test/script вариантов заменены более сильными текущими версиями.
+Остальные 16 test/script путей согласованы узкими изменениями:
+
+| Группа | Принято в текущем продолжении |
+| --- | --- |
+| Create pre-press | Повторное чтение только при настоящем `null` до первого ввода и в исходном deadline; пять проверок без повторного mouse press. |
+| OpenCode selection | Общий non-key budget provider/model; исходный selector уже корректен. |
+| Codex cost | Full Screen перед раскрытием исходной карточки; сохранены точный reply, существующий wheel budget, один screenshot и восстановление режима. |
+| Fixture originals | Скалярные пути/hashes/environment до await, проверка исходных буферов, guard непосредственно перед Owner command и после proof write. Обычный Cross-Team по-прежнему требует обе политики; diagnostic допускает только явно заданный runtime-free build. |
+| Codex diagnostics | Одна исходная process observation, allowlist и прежние assertions; не более 16 roots, 32 helpers, 16 KiB. Современные v2 profile checks сохранены. |
+| Action/OAuth | Недостающие проверки actual action preparation и синхронного/асинхронного отказа OAuth; исходные receipts и отсутствие побочных native/browser действий проверяются. |
+
+Добавлены воспроизводимые fixture-original regressions в существующий
+`desktop-owner-routing-product.test.ts`. Два continuation дефекта воспроизведены
+до патча; после него проходят исходные physical/Owner/lease проверки. Проверяется
+и отказ после выполненной команды: фактический completed receipt не объявляется
+откаченным. Старый off-repository 53-checkpoint driver доказательством не считается.
+
+17 дочерних документов — исторические планы/results. Три уже имеющихся родительских
+плана сохранены в новых версиях, 14 отсутствующих старых планов не заменяют текущую
+приёмку; их исходные тексты остаются в истории `aad5a285`. Диспозиция всех групп
+зафиксирована здесь. Три исходных review findings сохранены: UTF-8 boundary,
+retained cancellation debt и unopened Runtime после owner continuation.
+Локальные finite проверки не закрывают исходный native/Desktop gate; #1318 остаётся
+открытым до общей приёмки опубликованного кода.
+
+### Первая добавочная часть Family C
+
+В существующие `commandIdentity` и `PreparedRuntimeRecipeTemplates` добавлены
+строгий profile-identity companion, парные проверки и номинальный prepared profile
+proof. Material сохраняет все непубличные поля исходного profile; шесть публичных
+labels проецируются без повторного KDF. Производный proof сохраняет стабильные
+Header/material/source originals и не зависит после передачи от отставленного
+предыдущего operation. Исторический template algorithm остаётся прежним.
+
+Два критических review раунда завершены до реализации. Каноническая сборка Host,
+типизация его tests и 20 actual-primitive проверок проходят; отдельно проходят
+36 существующих composition/handoff/diagnostic случаев. Это добавочная основа:
+Initial V2, все активные hash/identity writers/readers, source/Main/OAuth lifetime
+и полная приёмка Family C ещё требуют следующих согласованных порций.
+
+На `09ff85fc` platform fixture workflow выявил две одинаковые ошибки наблюдения
+в `saved-team-model-probe.test.ts`: `readdir` более не равен границе namespace
+validation после существующей оптимизации directory census. Test seam перенесён
+на настоящий `TeamOwnerStore.validateNamespace` с делегированием исходному методу.
+Исходные order arrays, все fault boundaries, lock tokens и no-effect assertions
+сохранены; production поведение не менялось. Исходный 0/2 и исправленный 2/2
+подтверждены локально, свежий platform workflow остаётся обязательным.
+
 ## Актуальное продолжение — 12 ноября 2026
 
 [Полное соответствие текущему frontend: десять отдельных планов](frontend-parity-2026-11-12/README.md)

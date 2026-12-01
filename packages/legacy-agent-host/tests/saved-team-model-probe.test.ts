@@ -438,6 +438,19 @@ async function initialSeedFixture(t: TestContext, onAllocation?: () => void) {
   }, onAllocation);
 }
 
+/** Namespace validation still runs when a held fence reuses its exact directory census. */
+function observeTeamNamespaceValidation(t: TestContext, directory: string, observe: () => void) {
+  const seam = TeamOwnerStore.prototype as unknown as {
+    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+  };
+  const validate = seam.validateNamespace;
+  return t.mock.method(seam, 'validateNamespace', function(this: TeamOwnerStore,
+    ...args: Parameters<typeof validate>) {
+    if (this.directory === directory) observe();
+    return validate.call(this, ...args);
+  });
+}
+
 test('saved source shares only adjacent Team reads while retaining every original observation and refusal', async t => {
   const f = await initialSeedFixture(t), principal = f.profile.principalId;
   await f.sources!.publish('TEST-saved-fence-source');
@@ -455,17 +468,14 @@ test('saved source shares only adjacent Team reads while retaining every origina
     boundaries.push(name); if (failAt === name) throw fault;
   };
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
-  const namespaceStore = TeamOwnerStore.prototype as unknown as { validateNamespace(...args: unknown[]): unknown };
-  const validateNamespace = namespaceStore.validateNamespace;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       const result = link(...args); if (observing && args[1] === lock) publications++; return result;
     }),
-    t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
-      if (observing && this.directory === ownerDirectory) point('NS' + ++namespaces);
-      return validateNamespace.apply(this, args);
+    observeTeamNamespaceValidation(t, ownerDirectory, () => {
+      if (observing) point('NS' + ++namespaces);
     }),
     t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
       if (observing && args[0] === directory) fullCensuses++;
@@ -588,17 +598,14 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   for (const action of ['start', 'read'] as const)
     captures.push({ action, captured: await captureSavedTeamModelProbe({ ...options, input, action }) });
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
-  const namespaceStore = TeamOwnerStore.prototype as unknown as { validateNamespace(...args: unknown[]): unknown };
-  const validateNamespace = namespaceStore.validateNamespace;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       const result = link(...args); if (observing && args[1] === lock) publications++; return result;
     }),
-    t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
-      if (observing && this.directory === ownerDirectory) point('NS' + ++namespaces);
-      return validateNamespace.apply(this, args);
+    observeTeamNamespaceValidation(t, ownerDirectory, () => {
+      if (observing) point('NS' + ++namespaces);
     }),
     t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
       if (observing && args[0] === directory) fullCensuses++;

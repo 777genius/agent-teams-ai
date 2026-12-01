@@ -51,6 +51,7 @@ import { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
 import { runDesktopApprovalUiSmoke } from './desktop-approval-ui-smoke.ts';
 import { runDesktopSkillsUiSmoke } from './desktop-skills-ui-smoke.ts';
 import { runDesktopOfflineTaskBoardUiSmoke } from './desktop-task-board-cross-team-ui-smoke.ts';
+import { prepareDesktopOversizedCommentUiFixture } from './desktop-oversized-comment-ui-smoke.ts';
 import { runDesktopComposerUiSmoke } from './desktop-composer-ui-smoke.ts';
 import { prepareDesktopProofMode } from './desktop-proof-mode.ts';
 import { readDesktopProjectExecutionState } from './desktop-created-project-selection.ts';
@@ -187,7 +188,9 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   const unopenedCrossTeamPolicies = await verifyDesktopProofFixtureBeforeSpawn(fixture, {
     mode, emulatedOnly, emulatedManagementFixture, emulatedRuntimeFixture,
   });
-  const oversizedCommentSeed = baseFixture.oversizedCommentSeed;
+  const oversizedCommentSeed = mode === 'task-board-cross-team-ui'
+    ? await prepareDesktopOversizedCommentUiFixture(fixture, fixture.uiSeed!)
+    : undefined;
   if (mode === 'task-board-cross-team-ui') assert.ok(oversizedCommentSeed);
   if (startupDiagnosticMode || mixedMode) Object.assign(fixture.appEnvironment, { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' });
   const activitySource = baseFixture.activitySource;
