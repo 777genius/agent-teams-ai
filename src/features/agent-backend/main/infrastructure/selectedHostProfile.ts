@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, realpath, stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
 
+import { captureHostProfile as captureSelectedProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { resolveElectronNodeLaunch } from '@main/utils/electronNodeLaunch';
 import { execFileWithLinuxChildLaunch } from '@main/utils/linuxChildLaunch';
 
 import type { HostClientFailureCode, HostRequestOutcome } from '../../contracts';
-import type { HostReviewTransportProfile } from '@agent-teams/legacy-agent-host/contracts';
+import type { SelectedHostProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 export class HostClientError extends Error {
   constructor(
@@ -19,49 +19,14 @@ export class HostClientError extends Error {
   }
 }
 
-/** Trusted composition input. Never populate this from renderer/tool arguments. */
-export interface SelectedHostProfile {
-  readonly profileId: string;
-  readonly reviewTransport?: HostReviewTransportProfile;
-  readonly nodeExecutable: string;
-  readonly nodeVersion: string;
-  readonly nodeSha256: string;
-  readonly hostEntry: string;
-  readonly hostEntrySha256: string;
-  readonly expectedBuildId: string;
-  readonly cwd: string;
-  readonly env: Readonly<Record<string, string>>;
-  readonly startupTimeoutMs: number;
-  readonly requestTimeoutMs: number;
-  readonly writeTimeoutMs: number;
-  readonly shutdownTimeoutMs: number;
-}
+export type { SelectedHostProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 export function captureHostProfile(profile: SelectedHostProfile): SelectedHostProfile {
-  const paths = [profile.nodeExecutable, profile.hostEntry, profile.cwd, profile.env.HOME];
-  const budgets = [
-    profile.startupTimeoutMs,
-    profile.requestTimeoutMs,
-    profile.writeTimeoutMs,
-    profile.shutdownTimeoutMs,
-  ];
-  if (
-    !profile.profileId ||
-    (profile.reviewTransport !== undefined && profile.reviewTransport !== 'review-v1') ||
-    !profile.expectedBuildId ||
-    !/^v24\.(?:2[1-9]|[3-9]\d|\d{3,})\.\d+$/.test(profile.nodeVersion) ||
-    paths.some((path) => !path || !isAbsolute(path)) ||
-    [profile.nodeSha256, profile.hostEntrySha256].some(
-      (digest) => !/^[a-f0-9]{64}$/.test(digest)
-    ) ||
-    budgets.some((value) => !Number.isSafeInteger(value) || value <= 0 || value > 300_000) ||
-    Object.entries(profile.env).some(
-      ([key, value]) => !key || /[=\0]/.test(key) || value.includes('\0')
-    )
-  ) {
+  try {
+    return captureSelectedProfile(profile);
+  } catch {
     throw new HostClientError('invalid-profile', 'not-dispatched');
   }
-  return Object.freeze({ ...profile, env: Object.freeze({ ...profile.env }) });
 }
 
 /** Same immutable source binding used by the replaceable client and its original physical owner. */

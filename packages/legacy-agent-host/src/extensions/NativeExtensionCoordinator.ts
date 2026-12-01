@@ -13,6 +13,7 @@ import type { ExtensionRootSelection } from '../management/captureExtensionRoots
 import type { ManagementCommandStore, ManagementTarget } from '../management/commandRecords.js';
 import type { ManagementResourceFence } from '../management/ManagementResourceFence.js';
 import type { ClaudeManagementProfile } from '../management/profile.js';
+import type { CaptureManagementCommandRead } from '../management/readLegacyManagementTarget.js';
 
 const identity = {
   profileId: z.string().min(1).max(256),
@@ -43,6 +44,7 @@ export class NativeExtensionCoordinator {
       readonly store: ManagementCommandStore;
       readonly fence: ManagementResourceFence;
       assertCurrent(): void;
+      captureRead?: CaptureManagementCommandRead;
       managementTarget(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget;
       createProcess?(
         profile: ClaudeManagementProfile,
@@ -56,10 +58,17 @@ export class NativeExtensionCoordinator {
     this.profiles = new Map(
       structuredClone(profiles).map((profile) => [profile.profileId, profile])
     );
+    const captureRead = options.captureRead;
     this.mutations = new ExtensionMutationOwner({
       store: options.store,
       fence: options.fence,
       assertCurrent: () => this.assertCurrent(),
+      ...(captureRead ? { captureRead: (input, original) => {
+        this.assertCurrent();
+        const profile = this.profiles.get(input.profileId);
+        if (!profile || profile.configRevision !== input.configRevision) throw new ManagementCommandError('conflict');
+        return captureRead(input, original);
+      } } : {}),
       select: (input, original) => this.resolve(input, original).target,
       perform: async (command, targetId, assertOriginal, original) => {
         const selected = this.resolve(original);

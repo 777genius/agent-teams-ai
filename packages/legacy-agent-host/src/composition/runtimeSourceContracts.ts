@@ -97,6 +97,23 @@ export type RuntimeSourcePublishIntent = { commandId: string; expectedRevision: 
 
 export const runtimeSourceReferenceSchema = z.object({ sourceId: hash, revision: hash }).strict();
 export type RuntimeSourceReference = z.infer<typeof runtimeSourceReferenceSchema>;
+
+/** Trusted raw slot and explicit source choice, captured before selected preparation. */
+export const runtimeSourceRecipeSelectionSchema = z.object({
+  slot: z.object({ kind: z.enum(['member', 'template']), index: z.number().int().nonnegative() }).strict(),
+  scope: teamScope,
+  projectPath: path,
+  selection: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('current') }).strict(),
+    z.object({ kind: z.literal('reference'), reference: runtimeSourceReferenceSchema }).strict(),
+  ]),
+}).strict();
+export type RuntimeSourceRecipeSelection = z.infer<typeof runtimeSourceRecipeSelectionSchema>;
+/** Metadata surface only; the preparation owner requires its actual private issued object. */
+export interface RuntimeSourceRecipeOriginal {
+  readonly reference: RuntimeSourceReference | undefined;
+  assertCurrent(): void;
+}
 export const runtimeSourceSummarySchema = z
   .object({
     ...runtimeSourceReferenceSchema.shape,

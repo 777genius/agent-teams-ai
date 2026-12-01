@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, realpath, rm, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, readFile, writeFile, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
@@ -13,6 +13,8 @@ import { runtimeDigest } from '../dist/runtime/identity.js';
 import { launchPreparationFingerprint } from '../dist/team-launch/launchPreparation.js';
 import { hasUnopenedLaunchQueue } from '../dist/team-launch/launchRetry.js';
 import { executeTeamLaunch } from '../dist/composition/executeTeamLaunch.js';
+import { prepareReadinessCapture } from '../dist/team-launch/launchReadiness.js';
+import { prepareWorktreeLaunch } from '../dist/team-launch/worktreePreparation.js';
 import type { TeamLaunchDefinition, TeamLaunchRecord, NativeContextEvidence } from '../dist/team-launch/contracts.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../dist/runtime/contracts.js';
 import type { RuntimeLaunchObservation } from '../dist/team-launch/contracts.js';
@@ -241,6 +243,196 @@ async function setup(t: { after(fn: () => Promise<void>): void }, members = ['A'
 async function settle(launch: TeamLaunchOwner): Promise<void> {
   for (let count = 0; count < 4; count++) await tick();
   launch.refresh();
+}
+
+function originalLaunchPorts(f: Awaited<ReturnType<typeof setup>>) {
+  let allowed = true, current = true, checks = 0, opens = 0;
+  const options: Parameters<typeof TeamLaunchOwner.reopenOriginal>[0] = {
+    launchId: f.definition.launchId, hostIncarnation: 'TEST-original-observer', store: f.store,
+    assertOriginal() { checks++; if (!current) throw new TeamLaunchError('hold', 'TEST-parent-lost'); },
+    authorized: (_action, operation) => f.store.fenced(() => {
+      if (!allowed) throw new TeamLaunchError('forbidden', 'TEST-grant');
+      return operation();
+    }),
+    runtime: {
+      read: () => ({ attached: false, nativeReady: false }),
+      async open() { opens++; throw new Error('TEST original observation must not allocate'); },
+    },
+  };
+  return { options, checks: () => checks, opens: () => opens,
+    allow: (value: boolean) => { allowed = value; }, current: (value: boolean) => { current = value; } };
+}
+
+test('checking-only launch reopen preserves the actual definition, attempts and file bytes', async t => {
+  const f = await setup(t, ['A']); f.make();
+  const ports = originalLaunchPorts(f), name = `launches/${runtimeDigest(f.definition.launchId)}.json`;
+  const bytes = await readFile(join(f.store.directory, name));
+  const inventory = await readdir(f.root, { recursive: true });
+  const writes = t.mock.method(f.store, 'write', () => assert.fail('TEST reopen must not write'));
+  const owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+  const observed = owner.read(), record = JSON.parse(bytes.toString()) as TeamLaunchRecord;
+  assert.equal(observed.launchId, record.definition.launchId);
+  assert.equal(observed.rosterRevision, record.definition.rosterRevision);
+  assert.deepEqual(observed.members[0]!.binding, record.definition.members[0]!.binding);
+  assert.deepEqual(observed.members[0]!.attempt, record.members[0]!.attempts[0]);
+  assert.equal(writes.mock.callCount(), 0); assert.equal(ports.opens(), 0);
+  assert.deepEqual(await readFile(join(f.store.directory, name)), bytes);
+  assert.deepEqual(await readdir(f.root, { recursive: true }), inventory);
+});
+
+test('checking-only launch reopen reports actual absence without creating a record or Header', async t => {
+  const f = await setup(t, ['A']), ports = originalLaunchPorts(f);
+  const inventory = await readdir(f.root, { recursive: true });
+  const writes = t.mock.method(f.store, 'write', () => assert.fail('TEST absence is not fresh authority'));
+  assert.equal(TeamLaunchOwner.reopenOriginal(ports.options), undefined);
+  assert.equal(writes.mock.callCount(), 0); assert.equal(ports.opens(), 0);
+  assert.deepEqual(await readdir(f.root, { recursive: true }), inventory);
+});
+
+for (const kind of ['readiness', 'expired-readiness', 'worktree'] as const) {
+  test('checking-only launch reopen never finalizes the actual ' + kind + ' placeholder', async t => {
+    const f = await setup(t, ['A']), ports = originalLaunchPorts(f);
+    const intent = { commandId: 'TEST-capture', rosterCommandId: 'TEST-roster-command',
+      configurationRevision: 'TEST-config', savedSettings: {}, recipeSources: [],
+      members: [{ memberId: 'A', name: 'TEST-alice', role: 'leader', settings: {} }] };
+    const name = `launches/${runtimeDigest(f.definition.launchId)}.json`;
+    if (kind === 'worktree') f.store.fenced(() => prepareWorktreeLaunch(f.store, {
+      launchId: f.definition.launchId, rosterRevision: f.definition.rosterRevision,
+      intent, admission: 'a'.repeat(64),
+    }));
+    else f.store.fenced(() => prepareReadinessCapture(f.store, {
+      launchId: f.definition.launchId, rosterRevision: f.definition.rosterRevision, intent, groups: [],
+      capture: { commandId: intent.commandId, preparationId: 'TEST-preparation',
+        rosterCommandId: intent.rosterCommandId, rosterRevision: f.definition.rosterRevision,
+        teamBindingDigest: 'b'.repeat(64), actorDigest: 'c'.repeat(64), associationDigest: 'd'.repeat(64),
+        sourceDigest: runtimeDigest(intent), admission: 'a'.repeat(64),
+        hostIncarnation: ports.options.hostIncarnation, cutoff: Date.now() + 90000, phase: 'capturing',
+        targets: [{ memberId: 'A', originalProbeCommandId: 'TEST-probe', originalContext: 'e'.repeat(64),
+          originalWorkspace: f.root }] },
+    }));
+    if (kind === 'expired-readiness') {
+      const record = f.store.read<TeamLaunchRecord>(name)!;
+      record.readiness!.capture!.cutoff = 1; f.store.write(name, record);
+    }
+    const bytes = await readFile(join(f.store.directory, name));
+    const writes = t.mock.method(f.store, 'write', () => assert.fail('TEST placeholder must not finalize'));
+    const owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+    assert.equal(owner.read().expected, 0);
+    assert.equal(writes.mock.callCount(), 0); assert.equal(ports.opens(), 0);
+    assert.deepEqual(await readFile(join(f.store.directory, name)), bytes);
+    writes.mock.restore();
+    if (kind === 'readiness') {
+      new TeamLaunchOwner({ ...ports.options, definition: { ...f.definition, capture: intent } });
+      const finalized = f.store.read<TeamLaunchRecord>(name)!;
+      assert.equal(finalized.readiness!.capture!.phase, 'captured');
+      assert.equal(finalized.members.length, 1, 'the explicit original constructor still finalizes');
+    }
+  });
+}
+
+for (const loss of ['record', 'outer-fence', 'parent'] as const) {
+  test('checking-only launch reopen keeps observed ' + loss + ' loss sticky after restoration', async t => {
+    const f = await setup(t, ['A']); f.make();
+    const ports = originalLaunchPorts(f), owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+    const path = join(f.store.directory, `launches/${runtimeDigest(f.definition.launchId)}.json`);
+    const bytes = await readFile(path), directory = f.store.directory + '-TEST-original';
+    const checks = ports.checks();
+    if (loss === 'record') await rm(path);
+    else if (loss === 'outer-fence') await rename(f.store.directory, directory);
+    else ports.current(false);
+    try {
+      assert.throws(() => owner.read());
+      if (loss === 'outer-fence') assert.equal(ports.checks(), checks, 'actual outer fence failed before its callback');
+    } finally {
+      if (loss === 'record') await writeFile(path, bytes);
+      else if (loss === 'outer-fence') await rename(directory, f.store.directory);
+      else ports.current(true);
+    }
+    assert.throws(() => owner.read(), { code: 'hold' });
+    assert.ok(TeamLaunchOwner.reopenOriginal(ports.options)?.read());
+    assert.deepEqual(await readFile(path), bytes); assert.equal(ports.opens(), 0);
+  });
+}
+
+test('checking-only launch reopen keeps denied grants and ordinary callback errors local', async t => {
+  const f = await setup(t, ['A']); f.make();
+  const ports = originalLaunchPorts(f), owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+  assert.throws(() => owner.start(''), { code: 'invalid' });
+  ports.allow(false); assert.throws(() => owner.read(), { code: 'forbidden' });
+  ports.allow(true); assert.doesNotThrow(() => owner.read());
+  const write = t.mock.method(f.store, 'write', () => { throw undefined; });
+  let threw = false;
+  try { owner.retireModelReadiness(); }
+  catch (error) { threw = true; assert.equal(error, undefined); }
+  finally { write.mock.restore(); }
+  assert.equal(threw, true, 'a callback may throw undefined without being an outer fence failure');
+  assert.doesNotThrow(() => owner.read()); assert.equal(ports.opens(), 0);
+});
+
+for (const corruption of ['foreign-launch', 'null-record', 'budget'] as const) {
+  test('checking-only launch reopen refuses the actual ' + corruption + ' without repair', async t => {
+    const f = await setup(t, ['A']); f.make();
+    const ports = originalLaunchPorts(f), name = `launches/${runtimeDigest(f.definition.launchId)}.json`;
+    const record = f.store.read<TeamLaunchRecord>(name)!;
+    if (corruption === 'foreign-launch') {
+      record.definition.launchId = 'TEST-another-launch';
+      record.fingerprint = runtimeDigest(record.definition);
+      f.store.write(name, record);
+    } else f.store.write(name, corruption === 'null-record' ? null : { ...record, extra: 'x'.repeat(1024 * 1024) });
+    const bytes = await readFile(join(f.store.directory, name));
+    assert.throws(() => TeamLaunchOwner.reopenOriginal(ports.options), { code: 'hold' });
+    assert.deepEqual(await readFile(join(f.store.directory, name)), bytes); assert.equal(ports.opens(), 0);
+  });
+}
+
+test('checking-only launch reopen requires completed original checks and the private constructor issuer', async t => {
+  const f = await setup(t, ['A']), ports = originalLaunchPorts(f);
+  for (const result of [false, Promise.reject(new Error('TEST asynchronous guard'))]) {
+    assert.throws(() => TeamLaunchOwner.reopenOriginal({ ...ports.options, assertOriginal: () => result }), { code: 'hold' });
+  }
+  assert.throws(() => Reflect.construct(TeamLaunchOwner, [
+    { ...ports.options, definition: f.definition },
+    { issuer: Symbol('original-launch'), assertCurrent() {} },
+  ]), { code: 'hold' });
+  assert.equal(TeamLaunchOwner.reopenOriginal(ports.options), undefined);
+  const created = new TeamLaunchOwner({ ...ports.options, definition: f.definition });
+  assert.equal(created.read().expected, 1, 'the explicit constructor retains fresh publication authority');
+  assert.equal(ports.opens(), 0);
+});
+
+for (const uncertain of [false, true]) {
+  test('checking-only launch reopen preserves ' + (uncertain ? 'uncertain' : 'completed') + ' same-owner selection progress', async t => {
+    const f = await setup(t, ['A']);
+    f.definition.members[0]!.baseConfigurationDigest = 'a'.repeat(64);
+    f.definition.members[0]!.runtimeGeneration = 1;
+    f.make();
+    const ports = originalLaunchPorts(f), owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+    const input = { commandId: 'TEST-original-selection', sourceRosterRevision: owner.read().rosterRevision,
+      members: [{ memberId: 'A', configuration: { model: 'TEST-selected' }, configurationDigest: 'b'.repeat(64),
+        baseConfigurationDigest: 'a'.repeat(64), configRevision: 'TEST-selected-revision' }] };
+    const originalWrite = f.store.write.bind(f.store);
+    const write = uncertain ? t.mock.method(f.store, 'write', (name: string, value: unknown) => {
+      originalWrite(name, value); throw new Error('TEST publication unknown');
+    }) : undefined;
+    try {
+      if (uncertain) assert.throws(() => owner.prepare(input), /TEST publication unknown/);
+      else assert.equal(owner.prepare(input), true);
+    } finally { write?.mock.restore(); }
+    const path = join(f.store.directory, `launches/${runtimeDigest(f.definition.launchId)}.json`);
+    const bytes = await readFile(path);
+    if (uncertain) {
+      assert.throws(() => owner.read(), { code: 'hold' });
+      assert.doesNotThrow(() => owner.seal(), 'only cleanup recognizes its exact pending publication');
+      assert.throws(() => owner.read(), { code: 'hold' });
+    } else {
+      assert.equal(owner.read().admission?.commandId, input.commandId);
+      assert.equal(owner.prepare(input), false);
+    }
+    const fresh = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(fresh);
+    assert.equal(fresh.prepare(input), false);
+    assert.equal(fresh.read().admission?.commandId, input.commandId);
+    assert.deepEqual(await readFile(path), bytes); assert.equal(ports.opens(), 0);
+  });
 }
 
 test('current in-flight Runtime opening stays pending until the same native factory completes', async (t) => {

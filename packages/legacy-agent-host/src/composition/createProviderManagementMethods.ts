@@ -32,8 +32,16 @@ export function createProviderManagementMethods(
       'codex.metadata': (raw) => management!.codex.read(raw),
       catalog: (raw, requestId) => management!.catalog(raw, requestId),
       credential: (raw) => management!.credentials.execute(raw),
-      'credential.lookup': async (raw) => { await management!.prepareCredentialRead(raw); return management!.credentials.lookup(raw); },
-      'credential.pending': async (raw) => { await management!.prepareCredentialRead(raw, true); return management!.pendingCredential(raw); },
+      'credential.lookup': async (raw) => {
+        const assertOriginal = await management!.prepareCredentialRead(raw);
+        assertOriginal();
+        return management!.credentials.lookup(raw);
+      },
+      'credential.pending': async (raw) => {
+        const assertOriginal = await management!.prepareCredentialRead(raw, true);
+        assertOriginal();
+        return management!.pendingCredential(raw);
+      },
       'credential.resume': (raw) => management!.credentials.resume(raw),
       'oauth.start': (raw) => management!.oauth.start(raw),
       'oauth.read': (raw) => management!.oauth.read(raw),
@@ -64,10 +72,20 @@ export function createProviderManagementMethods(
           try {
             if (isSealed()) throw new OpenCodeManagementError('unavailable');
             // Pure original readbacks already project pending cold operations as held.
-            if (operation.startsWith('skills.') && ['skills.lookup', 'skills.pending', 'skills.trash.finish'].includes(operation))
-              await management.prepareCommandRead(raw, 'skill.mutation', operation === 'skills.pending');
-            else if (operation === 'extension.lookup' || operation === 'extension.pending')
-              await management.prepareCommandRead(raw, 'extension.mutation', operation === 'extension.pending');
+            if (operation.startsWith('skills.') && ['skills.lookup', 'skills.pending', 'skills.trash.finish'].includes(operation)) {
+              const assertOriginal = await management.prepareCommandRead(raw, 'skill.mutation', operation === 'skills.pending');
+              assertOriginal();
+            }
+            else if (operation === 'extension.lookup' || operation === 'extension.pending') {
+              const assertOriginal = await management.prepareCommandRead(raw, 'extension.mutation', operation === 'extension.pending');
+              assertOriginal();
+            }
+            else if (operation === 'skills.mutate' || operation === 'extension.mutate') {
+              const assertCommandCurrent = await management.prepareCommandRead(raw,
+                operation === 'skills.mutate' ? 'skill.mutation' : 'extension.mutation',
+                false, 'fresh-if-absent');
+              assertCommandCurrent();
+            }
             else if (operation.startsWith('skills.') || operation.startsWith('extension.') ||
                 operation === 'claude.auth' || operation === 'claude.metadata' || operation === 'codex.metadata') {
               const selected = z.object({ profileId: z.string(), configRevision: z.string() }).parse(raw);

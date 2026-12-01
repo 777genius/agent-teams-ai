@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import childProcess, { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -8,10 +8,12 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
@@ -22,12 +24,527 @@ import { createTeamHost } from '../dist/composition/TeamHost.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { acquireProfileWriterLease, ProfileWriterUnavailable } from '../dist/adapters/profile/ProfileWriterLease.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { createProviderManagementMethods } from '../dist/composition/createProviderManagementMethods.js';
+import { managementDigest } from '../dist/management/identity.js';
+import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
+import { skillDigest } from '../dist/skills/skillPolicy.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { AttachmentReference } from '../dist/attachments/uploadContracts.js';
+import type { ProviderManagementProfile } from '../dist/management/profile.js';
+import type { StoredManagementCommand } from '../dist/management/commandRecords.js';
+import type { StoredSkillCommand } from '../dist/skills/skillRecords.js';
+import type { JsonValue } from '../dist/contracts.js';
+import type { TestContext } from 'node:test';
 
 const nodeExecutable = realpathSync(process.env.AGENT_BACKEND_TEST_NODE ?? process.execPath);
 
 const sha = (value: Buffer | string): string => createHash('sha256').update(value).digest('hex');
+
+async function originalManagementRpcFixture(
+  t: TestContext,
+  provider: 'claude' | 'opencode' = 'claude'
+) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-original-management-rpc-')));
+  const config = join(root, 'config');
+  mkdirSync(config);
+  mkdirSync(join(config, 'skills'));
+  const common = {
+    profileId: 'TEST-profile',
+    configRevision: 'TEST-revision',
+    accountBinding: 'TEST-account',
+    cwd: root,
+    executable: { path: nodeExecutable, sha256: 'a'.repeat(64) },
+    timeoutMs: 1000,
+  };
+  const profile: ProviderManagementProfile =
+    provider === 'claude'
+      ? {
+          ...common,
+          provider,
+          sdkRevision: '0.3.305',
+          configNamespace: 'custom-directory',
+          environment: { HOME: root, CLAUDE_CONFIG_DIR: config, PATH: root },
+        }
+      : {
+          ...common,
+          provider,
+          endpoint: 'http://127.0.0.1:12345',
+          environment: {
+            HOME: root,
+            XDG_CONFIG_HOME: config,
+            XDG_DATA_HOME: config,
+            XDG_CACHE_HOME: config,
+          },
+        };
+  const store = new FileManagementCommandStore(root),
+    owners: ProviderManagementCoordinator[] = [];
+  let material = 0,
+    native = 0,
+    forbidFresh = false;
+  const spawnMock = t.mock.method(childProcess, 'spawn', () => {
+    native++;
+    return assert.fail('TEST original RPC cannot launch');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    spawnMock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const open = () => {
+    const identity = new ManagementFingerprintIdentity(
+      root,
+      { ownerId: 'TEST-owner', profileId: 'TEST-host' },
+      () => {},
+      store
+    );
+    const coordinator = new ProviderManagementCoordinator([profile], () => {}, root, {
+      captureFingerprintIdentity: () => {
+        material++;
+        if (forbidFresh) return assert.fail('TEST original RPC cannot prepare current material');
+        return identity.capture();
+      },
+      originalFingerprintIdentity: identity,
+    });
+    owners.push(coordinator);
+    return coordinator;
+  };
+  t.after(async () => {
+    await Promise.allSettled(owners.map((coordinator) => coordinator.close()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const fresh = open(),
+    prepared = await fresh.prepareProfileTarget(profile, () => {});
+  const {
+    rootPath: _rootPath,
+    projectRoot: _projectRoot,
+    ...selection
+  } = fresh.skills.capture({
+    profileId: profile.profileId,
+    configRevision: profile.configRevision,
+    scope: 'user',
+    rootKind: provider === 'claude' ? 'claude' : 'agents',
+  });
+  const command = {
+    action: 'upsert' as const,
+    folderName: 'TEST-rpc-skill',
+    files: [{ relativePath: 'SKILL.md', content: 'TEST original RPC' }],
+  };
+  const input = { ...selection, command, commandId: 'TEST-rpc-skill-command' };
+  const row: StoredSkillCommand = {
+    schemaVersion: 1,
+    ...prepared.target,
+    commandId: input.commandId,
+    providerId: provider,
+    kind: 'skill.mutation',
+    targetId: selection.targetId,
+    selectionDigest: skillDigest({
+      native: prepared.target.selectionDigest,
+      skills: selection.targetId,
+    }),
+    fingerprint: skillDigest(input),
+    intentDigest: skillDigest({ ...selection, command }),
+    action: command.action,
+    scope: selection.scope,
+    rootKind: selection.rootKind,
+    phase: 'completed',
+    resourceHeld: false,
+  };
+  return {
+    root,
+    config,
+    store,
+    fresh,
+    prepared,
+    profile,
+    selection,
+    input,
+    row,
+    open,
+    forbid: () => {
+      material = 0;
+      forbidFresh = true;
+    },
+    counts: () => ({ material, native }),
+  };
+}
+
+for (const operation of ['skills.lookup', 'skills.pending', 'skills.mutate'] as const) {
+  test(
+    'management RPC ' + operation + ' retains its complete request through the helper handoff',
+    { timeout: 15000 },
+    async (t) => {
+      const f = await originalManagementRpcFixture(t);
+      const command = structuredClone(f.input.command);
+      const raw =
+        operation === 'skills.lookup'
+          ? { ...f.selection, commandId: f.input.commandId }
+          : operation === 'skills.pending'
+            ? { ...f.selection, command }
+            : { ...f.selection, commandId: f.input.commandId, command };
+      const otherCommandId = 'TEST-other-original-command';
+      if (operation !== 'skills.mutate') await f.fresh.close();
+      const owner =
+        operation === 'skills.mutate'
+          ? f.fresh
+          : (() => {
+              f.store.write(
+                operation === 'skills.pending'
+                  ? { ...f.row, phase: 'held', resourceHeld: true }
+                  : f.row
+              );
+              if (operation === 'skills.lookup')
+                f.store.write({
+                  ...f.row,
+                  commandId: otherCommandId,
+                  fingerprint: skillDigest({ ...f.input, commandId: otherCommandId }),
+                });
+              return f.open();
+            })();
+      if (operation !== 'skills.mutate') f.forbid();
+      const before = [...f.store.list()];
+      const prepare = owner.prepareCommandRead;
+      let handoffs = 0;
+      let mutations = 0;
+      if (operation === 'skills.mutate') {
+        const mutate = owner.skills.mutate.bind(owner.skills);
+        t.mock.method(owner.skills, 'mutate', (input: unknown) => {
+          mutations++;
+          return mutate(input);
+        });
+      }
+      t.mock.method(owner, 'prepareCommandRead', async (...args: Parameters<typeof prepare>) => {
+        const original = await prepare(...args);
+        handoffs++;
+        if (operation === 'skills.lookup') Object.assign(raw, { commandId: otherCommandId });
+        else command.files[0]!.content = 'TEST changed nested request';
+        return original;
+      });
+      const methods = createProviderManagementMethods(owner, () => false);
+      const result = await methods['management.' + operation]!.handle(raw, {
+        requestId: 'TEST-complete-request-handoff',
+        signal: new AbortController().signal,
+      });
+      assert.equal(handoffs, 1);
+      assert.equal(mutations, 0, 'a changed fresh payload never enters the mutation owner');
+      assert.deepEqual(result, { ok: false, code: 'held' });
+      assert.deepEqual([...f.store.list()], before);
+      assert.equal(f.counts().native, 0);
+      if (operation !== 'skills.mutate') assert.equal(f.counts().material, 0);
+    }
+  );
+}
+
+for (const operation of [
+  'credential.lookup',
+  'credential.pending',
+  'skills.lookup',
+  'skills.pending',
+  'extension.lookup',
+  'extension.pending',
+] as const)
+  for (const replacement of ['original', 'namespace'] as const) {
+    test(
+      'management RPC ' + operation + ' retains ' + replacement + ' through its read handoff',
+      { timeout: 15000 },
+      async (t) => {
+        const credential = operation.startsWith('credential.');
+        const f = await originalManagementRpcFixture(t, credential ? 'opencode' : 'claude');
+        let row: StoredManagementCommand, raw: JsonValue;
+        if (credential) {
+          const command = {
+            kind: 'credential.set' as const,
+            commandId: 'TEST-read-handoff-credential',
+            profileId: f.profile.profileId,
+            configRevision: f.profile.configRevision,
+            providerId: 'TEST-provider',
+            key: 'TEST-read-handoff-key',
+          };
+          const fingerprint = await deriveSecretFingerprint(command);
+          row = {
+            schemaVersion: 1,
+            ...f.prepared.target,
+            ...fingerprint,
+            commandId: command.commandId,
+            providerId: command.providerId,
+            kind: command.kind,
+            phase: 'claimed',
+            resourceHeld: true,
+          };
+          raw = {
+            profileId: f.profile.profileId,
+            configRevision: f.profile.configRevision,
+            ...(operation.endsWith('pending')
+              ? { providerId: command.providerId }
+              : { commandId: command.commandId }),
+          };
+        } else if (operation.startsWith('skills.')) {
+          row = { ...f.row, phase: 'held', resourceHeld: true };
+          raw = {
+            ...f.selection,
+            ...(operation.endsWith('pending')
+              ? { command: f.input.command }
+              : { commandId: row.commandId }),
+          };
+        } else {
+          const selection = f.fresh.extensions.capture({
+            profileId: f.profile.profileId,
+            configRevision: f.profile.configRevision,
+            panel: 'plugins',
+            scope: 'user',
+          });
+          const command = {
+            action: 'plugin.uninstall' as const,
+            qualifiedName: 'TEST-plugin@TEST-market',
+            scope: 'user' as const,
+          };
+          const input = { ...selection, commandId: 'TEST-read-handoff-extension', command };
+          row = {
+            schemaVersion: 1,
+            ...f.prepared.target,
+            commandId: input.commandId,
+            providerId: 'anthropic',
+            kind: 'extension.mutation',
+            targetId: selection.targetId,
+            fingerprint: managementDigest(input),
+            intentDigest: managementDigest({
+              targetId: selection.targetId,
+              panel: selection.panel,
+              scope: selection.scope,
+              command,
+            }),
+            action: command.action,
+            scope: selection.scope,
+            phase: 'held',
+            resourceHeld: true,
+          };
+          raw = {
+            ...selection,
+            ...(operation.endsWith('pending') ? { command } : { commandId: row.commandId }),
+          };
+        }
+        await f.fresh.close();
+        if (replacement === 'original') f.store.write(row);
+        const cold = f.open();
+        f.forbid();
+        let handoffs = 0;
+        const replace = () => {
+          handoffs++;
+          if (replacement === 'original') f.store.write({ ...row, fingerprint: 'e'.repeat(64) });
+          else {
+            renameSync(f.config, f.config + '-original');
+            mkdirSync(f.config);
+          }
+        };
+        if (credential) {
+          const prepare = cold.prepareCredentialRead;
+          t.mock.method(
+            cold,
+            'prepareCredentialRead',
+            async (...args: Parameters<typeof prepare>) => {
+              const original = await prepare(...args);
+              replace();
+              return original;
+            }
+          );
+        } else {
+          const prepare = cold.prepareCommandRead;
+          t.mock.method(cold, 'prepareCommandRead', async (...args: Parameters<typeof prepare>) => {
+            const original = await prepare(...args);
+            replace();
+            return original;
+          });
+        }
+        const methods = createProviderManagementMethods(cold, () => false);
+        const result = await methods['management.' + operation]!.handle(raw, {
+          requestId: 'TEST-original-read-handoff',
+          signal: new AbortController().signal,
+        });
+        assert.equal(handoffs, 1);
+        assert.deepEqual(result, { ok: false, code: 'held' });
+        assert.deepEqual(f.counts(), { material: 0, native: 0 });
+        assert.deepEqual(
+          f.store.read(row.commandId),
+          replacement === 'original' ? { ...row, fingerprint: 'e'.repeat(64) } : undefined
+        );
+      }
+    );
+  }
+
+test(
+  'management RPC original reads and normal replay use the actual receipt without fresh preparation',
+  { timeout: 15000 },
+  async (t) => {
+    const f = await originalManagementRpcFixture(t);
+    f.store.write(f.row);
+    const extension = f.fresh.extensions.capture({
+      profileId: f.profile.profileId,
+      configRevision: f.profile.configRevision,
+      panel: 'plugins',
+      scope: 'user',
+    });
+    const extensionCommand = {
+      action: 'plugin.uninstall' as const,
+      qualifiedName: 'TEST-plugin@TEST-market',
+      scope: 'user' as const,
+    };
+    const extensionInput = {
+      ...extension,
+      commandId: 'TEST-rpc-extension',
+      command: extensionCommand,
+    };
+    f.store.write({
+      schemaVersion: 1,
+      ...f.prepared.target,
+      commandId: extensionInput.commandId,
+      providerId: 'anthropic',
+      kind: 'extension.mutation',
+      targetId: extension.targetId,
+      fingerprint: managementDigest(extensionInput),
+      intentDigest: managementDigest({
+        targetId: extension.targetId,
+        panel: extension.panel,
+        scope: extension.scope,
+        command: extensionCommand,
+      }),
+      action: extensionCommand.action,
+      scope: extension.scope,
+      phase: 'completed',
+      resourceHeld: false,
+      finishedAtMs: 1,
+    });
+    const credential = {
+      kind: 'credential.forget' as const,
+      commandId: 'TEST-rpc-credential',
+      profileId: f.profile.profileId,
+      configRevision: f.profile.configRevision,
+      providerId: 'anthropic',
+    };
+    f.store.write({
+      schemaVersion: 1,
+      ...f.prepared.target,
+      ...credential,
+      fingerprint: managementDigest(credential),
+      phase: 'completed',
+      resourceHeld: false,
+      finishedAtMs: 1,
+    });
+    await f.fresh.close();
+    const cold = f.open(),
+      methods = createProviderManagementMethods(cold, () => false);
+    const rows = [...f.store.list()],
+      header = readFileSync(join(f.root, '.host-fingerprint-identity.json'));
+    f.forbid();
+    const context = { requestId: 'TEST-original-rpc', signal: new AbortController().signal };
+    const invoke = (operation: string, input: JsonValue) =>
+      methods['management.' + operation]!.handle(input, context);
+    const skill = cold.skills.lookup({ ...f.selection, commandId: f.input.commandId });
+    assert.deepEqual(
+      await invoke('skills.lookup', { ...f.selection, commandId: f.input.commandId }),
+      { ok: true, value: skill }
+    );
+    assert.deepEqual(await invoke('skills.pending', { ...f.selection, command: f.input.command }), {
+      ok: true,
+      value: null,
+    });
+    assert.deepEqual(await invoke('skills.mutate', f.input), {
+      ok: true,
+      value: { receipt: skill },
+    });
+    assert.deepEqual(await invoke('extension.mutate', extensionInput), {
+      ok: true,
+      value: cold.extensions.mutations.lookup({
+        ...extension,
+        commandId: extensionInput.commandId,
+      }),
+    });
+    const original = cold.credentials.lookup({
+      profileId: credential.profileId,
+      configRevision: credential.configRevision,
+      commandId: credential.commandId,
+    });
+    assert.deepEqual(await invoke('credential', credential), { ok: true, value: original });
+    assert.deepEqual(await invoke('credential.resume', credential), { ok: true, value: original });
+    assert.deepEqual(
+      await invoke('credential.lookup', {
+        profileId: credential.profileId,
+        configRevision: credential.configRevision,
+        commandId: 'TEST-absent-rpc',
+      }),
+      { ok: true, value: null }
+    );
+    assert.deepEqual(f.counts(), { material: 0, native: 0 });
+    const refused = await invoke('skills.mutate', { ...f.input, commandId: 'TEST-no-read-grant' });
+    assert.deepEqual(refused, { ok: false, code: 'held' });
+    assert.equal(
+      f.counts().material,
+      1,
+      'an actually fresh mutation still enters selected preparation'
+    );
+    assert.equal(f.counts().native, 0);
+    assert.deepEqual([...f.store.list()], rows);
+    assert.deepEqual(readFileSync(join(f.root, '.host-fingerprint-identity.json')), header);
+  }
+);
+
+test(
+  'management RPC fresh-if-absent retains actual absence across selected preparation',
+  { timeout: 15000 },
+  async (t) => {
+    const f = await originalManagementRpcFixture(t),
+      entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const prepare = f.fresh.prepareSelection.bind(f.fresh);
+    t.mock.method(f.fresh, 'prepareSelection', async (...args: Parameters<typeof prepare>) => {
+      entered.resolve();
+      await release.promise;
+      return prepare(...args);
+    });
+    const methods = createProviderManagementMethods(f.fresh, () => false);
+    const pending = methods['management.skills.mutate']!.handle(f.input, {
+      requestId: 'TEST-fresh-rpc',
+      signal: new AbortController().signal,
+    });
+    await entered.promise;
+    f.store.write(f.row);
+    const path = join(f.root, 'management-commands', managementDigest(f.row.commandId) + '.json'),
+      bytes = readFileSync(path);
+    release.resolve();
+    assert.deepEqual(await pending, { ok: false, code: 'held' });
+    assert.deepEqual(
+      readFileSync(path),
+      bytes,
+      'a concurrent original is never adopted as this fresh invocation'
+    );
+    assert.equal(f.counts().native, 0);
+  }
+);
+
+test(
+  'management RPC retains the captured absence through the final helper promise handoff',
+  { timeout: 15000 },
+  async (t) => {
+    const f = await originalManagementRpcFixture(t),
+      prepare = f.fresh.prepareCommandRead;
+    let handoffs = 0;
+    t.mock.method(f.fresh, 'prepareCommandRead', async (...args: Parameters<typeof prepare>) => {
+      const original = await prepare(...args);
+      handoffs++;
+      f.store.write(f.row);
+      return original;
+    });
+    const methods = createProviderManagementMethods(f.fresh, () => false);
+    const result = await methods['management.skills.mutate']!.handle(f.input, {
+      requestId: 'TEST-final-handoff',
+      signal: new AbortController().signal,
+    });
+    assert.equal(handoffs, 1);
+    assert.deepEqual(result, { ok: false, code: 'held' });
+    assert.deepEqual(f.store.read(f.row.commandId), f.row);
+    assert.equal(f.counts().native, 0);
+  }
+);
 
 test(
   'changed private profile refuses before writer or product state creation',
@@ -567,8 +1084,8 @@ test('Host disposal retains the real writer lease through management initializat
       rmSync(root, { recursive: true, force: true });
     });
     input.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'host.handshake', params: { protocolVersion: 1 } }) + '\n');
-    input.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'management.credential.lookup',
-      params: { commandId: 'TEST-absent-command', profileId: 'TEST-management', configRevision: 'TEST-config' } }) + '\n');
+    input.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'management.catalog',
+      params: { profileId: 'TEST-management', configRevision: 'TEST-config', includeModels: false } }) + '\n');
     await Promise.race([entered.promise, returned.promise.then(value =>
       assert.fail('TEST original initialization must reach its barrier: ' + JSON.stringify(value)))]);
     const headerPath = join(root, '.host-fingerprint-identity.json'), header = readFileSync(headerPath);

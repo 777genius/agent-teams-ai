@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { decodeDesktopBackendDescriptor } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import Fastify from 'fastify';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
@@ -25,9 +26,12 @@ import {
   registerBackendConnectionsHttp,
   registerBackendConnectionsIpc,
 } from '../../../src/features/agent-backend/main';
+import { captureScope } from '../../../src/features/agent-backend/main/application/backendBinding';
 import { captureHostScheduleTarget, restoreHostScheduleTarget } from '../../../src/features/agent-backend/main/application/captureHostScheduleTarget';
-import { CapturedTeamRegistry } from '../../../src/features/agent-backend/main/infrastructure/CapturedTeamRegistry';
 import { readinessOriginDigest } from '../../../src/features/agent-backend/main/infrastructure/CapturedLocalModelReadiness';
+import { CapturedTeamRegistry } from '../../../src/features/agent-backend/main/infrastructure/CapturedTeamRegistry';
+import { loadRetainedDesktopBackendDescriptor } from '../../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
+import { captureHostProfile } from '../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
 import { JsonLocalProviderPrivateNetworkApprovalStore } from '../../../src/features/runtime-provider-management/main';
 import { setAppDataBasePath } from '../../../src/main/utils/pathDecoder';
 import { clearShellEnvCache } from '../../../src/main/utils/shellEnv';
@@ -844,6 +848,14 @@ it('rejects digest mismatch, symlink/noncanonical path and oversized private des
   expect(desktop.listBindings('context-A')).toEqual({ state: 'hold', bindings: [] });
 });
 
+it('captures the descriptor path and digest before its first asynchronous file observation', async () => {
+  const setup = await fixture();
+  const selection = { ...await selected(setup.descriptor) };
+  const pending = loadDesktopBackendDescriptor(selection);
+  selection.sha256 = '0'.repeat(64);
+  await expect(pending).resolves.toEqual(setup.descriptor);
+});
+
 it('cannot expose or dispatch handles after shutdown races a pending durable binding read', async () => {
   const setup = await fixture();
   const store = new FileHandleBindingStore(setup.bindingDirectory);
@@ -1491,5 +1503,159 @@ it('retained fixture preserves opaque runtime inputs and refuses foreign metadat
     expect(() => configureRetainedOpenCodeImportAuthority(candidate.profile, candidate.descriptor))
       .toThrow();
     expect(JSON.stringify(candidate)).toBe(before);
+  }
+});
+
+it('keeps the exact shared descriptor grammar, scope projection and Main error adapters', async () => {
+  const { descriptor } = await fixture();
+  const scope = { ...descriptor.handles[0].scope, projectId: 'p'.repeat(512), ignored: 'projected-away' };
+  for (const generation of [null, 'g'.repeat(512), 0, Number.MAX_SAFE_INTEGER]) {
+    expect(captureScope({ ...scope, generation })).toEqual({
+      ...descriptor.handles[0].scope, projectId: 'p'.repeat(512), generation,
+    });
+  }
+  for (const generation of ['', 'g'.repeat(513), -1, 0.5, Number.MAX_SAFE_INTEGER + 1])
+    expect(() => captureScope({ ...scope, generation })).toThrow(expect.objectContaining({ code: 'invalid-binding' }));
+  expect(() => captureHostProfile({ ...descriptor.owners[0].profile, nodeVersion: 'v24.20.0' }))
+    .toThrow(expect.objectContaining({ code: 'invalid-profile', outcome: 'not-dispatched' }));
+  expect(captureHostProfile({ ...descriptor.owners[0].profile, nodeVersion: 'v24.100.0' }).nodeVersion)
+    .toBe('v24.100.0');
+  for (const name of ['startupTimeoutMs', 'requestTimeoutMs', 'writeTimeoutMs', 'shutdownTimeoutMs'] as const) {
+    expect(captureHostProfile({ ...descriptor.owners[0].profile, [name]: 300_000 })[name]).toBe(300_000);
+    expect(() => captureHostProfile({ ...descriptor.owners[0].profile, [name]: 300_001 }))
+      .toThrow(expect.objectContaining({ code: 'invalid-profile' }));
+  }
+  const original = descriptor.handles[0];
+  const scopeResult = decodeDesktopBackendDescriptor({
+    ...descriptor, handles: [{ ...original, scope, label: 'l'.repeat(256) }],
+  });
+  expect(scopeResult.handles[0].scope).toEqual(captureScope(scope));
+  expect(Object.isFrozen(scopeResult.handles[0].scope)).toBe(true);
+  for (const extra of [{ label: 'l'.repeat(257) }, { projectContext: {
+    logicalHandleId: 'TEST-handle', projectPath: original.scope.projectId, workContextId: 'TEST-context',
+  } }])
+    expect(() => decodeDesktopBackendDescriptor({ ...descriptor, handles: [{ ...original, ...extra }] })).toThrow();
+  const limits = [
+    { max: 16, value: (count: number) => ({ ...descriptor, owners: Array.from({ length: count }, (_, i) => ({
+      ...descriptor.owners[0], ownerId: i ? 'TEST-owner-' + i : 'A',
+    })), handles: [original] }) },
+    { max: 512, value: (count: number) => ({ ...descriptor, handles: Array.from({ length: count }, (_, i) => ({
+      ...original, handleId: 'TEST-handle-' + i,
+    })) }) },
+    { max: 256, value: (count: number) => ({ ...descriptor, handles: [{ ...original,
+      members: Array.from({ length: count }, (_, i) => ({ memberId: 'TEST-member-' + i, label: 'TEST-member' })),
+    }] }) },
+    { max: 64, value: (count: number) => ({ ...descriptor, creation: { owner: descriptor.defaultOwner,
+      contextIds: Array.from({ length: count }, (_, i) => 'TEST-context-' + i),
+    } }) },
+    { max: 64, value: (count: number) => ({ ...descriptor, management: Array.from({ length: count }, (_, i) => ({
+      runtimeId: 'opencode', owner: descriptor.defaultOwner, contextId: 'TEST-context-' + i,
+      projectPath: null, profileId: 'TEST-model', configRevision: 'TEST-revision',
+    })) }) },
+  ];
+  for (const { max, value } of limits) {
+    expect(() => decodeDesktopBackendDescriptor(value(max))).not.toThrow();
+    expect(() => decodeDesktopBackendDescriptor(value(max + 1))).toThrow();
+  }
+});
+
+async function capturedDescriptorFiles() {
+  const setup = await fixture();
+  const files: { path: string; sha256: string; bytes: string }[] = [];
+  const owners: DesktopBackendDescriptor['owners'][number][] = [];
+  for (const owner of setup.descriptor.owners) {
+    const rawOwner = { ownerId: owner.ownerId, revision: owner.revision, storageRoot: owner.storageRoot,
+      profileId: 'TEST-raw-namespace-' + owner.ownerId, protocolVersion: 1,
+      buildId: owner.profile.expectedBuildId, nodeSha256: owner.profile.nodeSha256,
+      hostEntrySha256: owner.profile.hostEntrySha256 };
+    const path = join(owner.storageRoot, 'raw-profile.json');
+    const bytes = JSON.stringify({ schemaVersion: 1, owner: rawOwner, principalId: 'human', teams: [] });
+    await writeFile(path, bytes, { mode: 0o644 });
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    files.push({ path, sha256, bytes });
+    owners.push({ ...owner, profile: { ...owner.profile, env: { ...owner.profile.env,
+      LEGACY_AGENT_HOST_PROFILE_PATH: path, LEGACY_AGENT_HOST_PROFILE_SHA256: sha256,
+    } } });
+  }
+  return { descriptor: { ...setup.descriptor, owners }, files };
+}
+
+it('retains the actual raw owner namespace and rejects a foreign caller without poisoning its original', async () => {
+  const setup = await capturedDescriptorFiles();
+  const selection = await selected(setup.descriptor);
+  const retained = await loadRetainedDesktopBackendDescriptor(selection);
+  expect(retained.descriptor).toEqual(setup.descriptor);
+  const owner = retained.descriptor.owners[0];
+  const original = retained.ownerOriginal(owner)!;
+  expect(original.rawOwner.profileId).toBe('TEST-raw-namespace-A');
+  expect(original.rawOwner.profileId).not.toBe(owner.profile.profileId);
+  expect(original.profile.selection).toEqual({
+    path: setup.files[0].path, sha256: setup.files[0].sha256, role: 'host-profile',
+  });
+  expect(() => retained.ownerOriginal({ ...owner, profile: { ...owner.profile, requestTimeoutMs: 2 } }))
+    .toThrow(expect.objectContaining({ code: 'hold' }));
+  expect(retained.ownerOriginal(structuredClone(owner))).toBe(original);
+  original.profile.assertCurrent();
+  const copy = original.profile.value as { owner: { profileId: string } };
+  copy.owner.profileId = 'TEST-forged-namespace';
+  expect((original.profile.value as typeof copy).owner.profileId).toBe('TEST-raw-namespace-A');
+  const before = await readdir(owner.storageRoot);
+  await writeFile(join(owner.storageRoot, 'ordinary-sibling'), 'TEST-neighbor');
+  expect(retained.ownerOriginal(owner)).toBe(original);
+  expect((await readdir(owner.storageRoot)).sort()).toEqual([...before, 'ordinary-sibling'].sort());
+});
+
+it('retains separate owner physical lifetimes and never heals a replaced descriptor from equal bytes', async () => {
+  const setup = await capturedDescriptorFiles();
+  const selection = await selected(setup.descriptor);
+  const retained = await loadRetainedDesktopBackendDescriptor(selection);
+  const [ownerA, ownerB] = retained.descriptor.owners;
+  await rename(setup.files[0].path, setup.files[0].path + '.old');
+  await writeFile(setup.files[0].path, setup.files[0].bytes, { mode: 0o644 });
+  expect(() => retained.ownerOriginal(ownerA)).toThrow(expect.objectContaining({ code: 'hold' }));
+  expect(retained.ownerOriginal(ownerB)?.rawOwner.ownerId).toBe('B');
+  const fresh = await loadRetainedDesktopBackendDescriptor(selection);
+  expect(fresh.ownerOriginal(fresh.descriptor.owners[0])?.rawOwner.ownerId).toBe('A');
+  expect(() => retained.ownerOriginal(ownerA)).toThrow();
+  const descriptorBytes = await readFile(selection.path);
+  await rm(selection.path);
+  expect(() => fresh.assertCurrent()).toThrow(expect.objectContaining({ code: 'hold' }));
+  await writeFile(selection.path, descriptorBytes, { mode: 0o600 });
+  await expect(loadDesktopBackendDescriptor(selection)).resolves.toEqual(setup.descriptor);
+  expect(() => fresh.ownerOriginal(fresh.descriptor.owners[1])).toThrow();
+});
+
+it('keeps transport-only descriptors issuerless and refuses partial, empty or mismatched raw associations', async () => {
+  const { descriptor } = await fixture();
+  const transport = await loadRetainedDesktopBackendDescriptor(await selected(descriptor));
+  expect(transport.ownerOriginal(transport.descriptor.owners[0])).toBeUndefined();
+  for (const extra of [
+    { LEGACY_AGENT_HOST_PROFILE_PATH: '/TEST/missing' },
+    { LEGACY_AGENT_HOST_PROFILE_SHA256: 'a'.repeat(64) },
+    { LEGACY_AGENT_HOST_PROFILE_PATH: '', LEGACY_AGENT_HOST_PROFILE_SHA256: '' },
+  ]) {
+    const changed = { ...descriptor, owners: descriptor.owners.map((owner, i) => i ? owner : ({
+      ...owner, profile: { ...owner.profile, env: { ...owner.profile.env, ...extra } },
+    })) };
+    const selection = await selected(changed);
+    await expect(loadDesktopBackendDescriptor(selection)).resolves.toEqual(changed);
+    await expect(loadRetainedDesktopBackendDescriptor(selection)).rejects.toMatchObject({ code: 'hold' });
+  }
+  for (const changed of [
+    { ownerId: 'TEST-foreign' }, { revision: 'TEST-foreign' }, { storageRoot: '/TEST-foreign' },
+    { protocolVersion: 2 }, { buildId: 'TEST-foreign' }, { nodeSha256: 'a'.repeat(64) },
+    { hostEntrySha256: 'a'.repeat(64) }, { extra: 'TEST-not-an-owner-field' }, { profileId: '' },
+  ]) {
+    const setup = await capturedDescriptorFiles();
+    const raw = JSON.parse(setup.files[0].bytes) as { owner: Record<string, unknown> };
+    raw.owner = { ...raw.owner, ...changed };
+    const bytes = JSON.stringify(raw);
+    await writeFile(setup.files[0].path, bytes);
+    const owner = setup.descriptor.owners[0];
+    setup.descriptor.owners[0] = { ...owner, profile: { ...owner.profile, env: { ...owner.profile.env,
+      LEGACY_AGENT_HOST_PROFILE_SHA256: createHash('sha256').update(bytes).digest('hex'),
+    } } };
+    await expect(loadRetainedDesktopBackendDescriptor(await selected(setup.descriptor)))
+      .rejects.toMatchObject({ code: 'hold' });
   }
 });
