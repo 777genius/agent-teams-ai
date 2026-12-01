@@ -99,7 +99,7 @@ describe('native session activity', () => {
       uuid: 'assistant-one',
       type: 'assistant',
       timestamp: new Date(now - 60_000),
-      content: [{ type: 'text', text: 'Implemented the board. Bearer ' + 'b'.repeat(40 }],
+      content: [{ type: 'text', text: 'Implemented the board. Bearer ' + 'b'.repeat(40) }],
       cwd,
       gitBranch: 'release',
       model,
