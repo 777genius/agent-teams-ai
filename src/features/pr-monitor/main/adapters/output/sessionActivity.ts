@@ -435,9 +435,10 @@ export async function readConductorSessionMetadata(
           : status === 'idle' || status === 'completed' || status === 'stopped' ? 'idle' : 'unknown';
       const title = typeof row.title === 'string' ? redactSessionPreview(row.title) : undefined;
       const model = typeof row.model === 'string' && row.model.trim() ? row.model.trim().slice(0, 120) : undefined;
-      const folder = typeof row.directory_name === 'string'
+      const folderName = typeof row.directory_name === 'string' && row.directory_name.trim()
         ? path.basename(row.directory_name.replaceAll('\\', '/')).replace(/[\\u0000-\\u001f\\u007f]/g, '').slice(0, 120)
-        : path.basename(worktreeRoot);
+        : '';
+      const folder = folderName || path.basename(worktreeRoot);
       const costUsd = optionalNonNegativeNumber(row.cost_usd);
       const tokens = optionalNonNegativeNumber(row.total_tokens);
       const contextPct = optionalNonNegativeNumber(row.context_pct);
