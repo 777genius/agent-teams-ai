@@ -7,6 +7,7 @@ import { observeRegisteredWorktree } from './worktreeObservation';
 import { observeRegisteredSessions } from './sessionActivity';
 
 import type { ProjectRepositorySource } from '../../../core/application/projectMonitor';
+import type { RepositoryBoardSessionActivity } from '@pr-monitor/core';
 import type { RepositoryGroup, Session } from '@main/types';
 
 export interface ProjectContext {
