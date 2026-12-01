@@ -101,7 +101,7 @@ export class GoalSession implements Session {
   }
 }
 
-function profile(root: string, workspace: string, workerWorkspace = workspace): TeamHostProfile {
+function profile(root: string, workspace: string, workerWorkspace = workspace, review = false): TeamHostProfile {
   const binding = { backendId: 'TEST-goal-backend', teamId: 'TEST-goal-team', teamName: 'test-goal-team' };
   const members = ['lead', 'worker'] as const;
   return {
@@ -110,6 +110,7 @@ function profile(root: string, workspace: string, workerWorkspace = workspace): 
       profileId: 'TEST-goal-profile', protocolVersion: 1, buildId: 'TEST-goal-host',
       nodeSha256: 'a'.repeat(64), hostEntrySha256: 'b'.repeat(64) },
     principalId: 'human',
+    ...(review ? { reviewTransport: 'review-v1' as const } : {}),
     teams: [{ binding,
       scope: { projectId: 'TEST-project', workspaceId: 'TEST-workspace', teamId: binding.teamId,
         runId: 'TEST-goal-run', memberId: 'human', generation: '1' },
@@ -139,6 +140,7 @@ export async function goalHost(t: TestContext, options: {
   capture?: boolean;
   workerWorkspace?: 'nested' | 'disjoint';
   solo?: boolean;
+  review?: boolean;
 } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-autonomous-goal-')));
   const workspace = join(root, 'workspace');
@@ -153,7 +155,7 @@ export async function goalHost(t: TestContext, options: {
         GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
     });
   }
-  const selected = profile(root, workspace, workerWorkspace);
+  const selected = profile(root, workspace, workerWorkspace, options.review === true);
   if (options.solo) {
     selected.teams[0]!.members = selected.teams[0]!.members.filter(member => member.role === 'lead');
     selected.teams[0]!.grants = selected.teams[0]!.grants.filter(grant => grant.memberName !== 'worker');

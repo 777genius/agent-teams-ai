@@ -59,7 +59,7 @@ test('canonical primary task references bind dependency notifications to the chi
 
 
 test('automatic task continuation keeps later file effects in task review evidence without granting task-start authority', async t => {
-  const f = await goalHost(t, { capture: true });
+  const f = await goalHost(t, { capture: true, review: true });
   await f.open('lead'); await f.open('worker');
   success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
     text: 'TEST keep automatic task continuation evidence attributable', actionMode: 'delegate',
@@ -111,7 +111,15 @@ test('automatic task continuation keeps later file effects in task review eviden
   });
   assert.ok(taskChanges?.files.some(file =>
     file.snippets.some(snippet => snippet.toolUseId === 'TEST-file-write-2')),
-  'HostTeamReview task reader sees the continuation implementation change');
+  'the canonical task reader sees the continuation implementation change');
+
+  const hostReview = success<{ value: { files: { snippets: { toolUseId: string }[] }[] } }>(
+    await f.rpc('team.review.getTaskChanges', { taskId, options: { summaryOnly: false } },
+      'TEST-continuation-host-review')
+  );
+  assert.ok(hostReview.value.files.some(file =>
+    file.snippets.some(snippet => snippet.toolUseId === 'TEST-file-write-2')),
+  'HostTeamReview validates and returns the continuation evidence');
 
   const completion = await f.tool('worker', 'task_complete', {
     commandId: 'TEST-continuation-complete', taskId,
@@ -119,6 +127,17 @@ test('automatic task continuation keeps later file effects in task review eviden
   assert.equal(completion.phase, 'completed',
     'the existing message/DO authority remains intact for the continuation');
   f.session('worker').finish(1);
+  await eventually(() => f.runtime('worker')?.inputs[1]?.terminal === 'succeeded',
+    'the exact continuation input settles before goal evidence acceptance');
+  const proposal = await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-continuation-final',
+    result: 'TEST final result includes the automatic continuation artifact',
+  }) as GoalStatus;
+  assert.equal(proposal.disposition, 'finalizing',
+    'goal progress evidence accepts the same authenticated continuation receipt');
+  f.session('lead').finish(0);
+  await eventually(() => f.goal()?.published === true,
+    'goal completion validates the task continuation evidence and publishes once');
 });
 
 test('unknown original task effect blocks reassignment publication; original settlement preserves evidence and permits handoff', async t => {
