@@ -417,8 +417,9 @@ describe('native session activity', () => {
         now: () => now,
         signal: new AbortController().signal,
       });
-      expect(result).toHaveLength(1);
-      expect(result[0]).toMatchObject({
+      expect(result.sessions).toHaveLength(1);
+      expect(result.coverage).toBe('complete');
+      expect(result.sessions[0]).toMatchObject({
         worktreeId: 'project-one',
         tool: 'opencode',
         title: 'OpenCode board session',
@@ -430,12 +431,44 @@ describe('native session activity', () => {
         tokens: 1_500,
         contextPct: null,
       });
-      expect(result[0]?.activity).toHaveLength(2);
-      expect(result[0]?.start).toBe(new Date(now - 30 * 60_000).toISOString());
+      expect(result.sessions[0]?.activity).toHaveLength(2);
+      expect(result.sessions[0]?.start).toBe(new Date(now - 30 * 60_000).toISOString());
+      expect(result.sessions[0]?.branchActivity).toEqual({});
       expect(JSON.stringify(result)).not.toContain(dataHome);
       expect(JSON.stringify(result)).not.toContain(worktree);
     } finally {
       database?.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('distinguishes a missing OpenCode database from an unsupported existing schema', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-opencode-coverage-'));
+    const worktree = path.join(root, 'worktree');
+    const dataHome = path.join(root, 'data');
+    const databasePath = path.join(dataHome, 'opencode', 'opencode.db');
+    try {
+      await mkdir(worktree, { recursive: true });
+      const missing = await observeOpenCodeSessions({
+        worktree: { id: 'project-one', path: worktree },
+        branch: 'feature',
+        dataHome,
+        signal: new AbortController().signal,
+      });
+      expect(missing).toEqual({ sessions: [], coverage: 'unavailable' });
+
+      await mkdir(path.dirname(databasePath), { recursive: true });
+      const database = new DatabaseSync(databasePath);
+      database.exec('CREATE TABLE legacy_session (id TEXT PRIMARY KEY, title TEXT)');
+      database.close();
+      const migrated = await observeOpenCodeSessions({
+        worktree: { id: 'project-one', path: worktree },
+        branch: 'feature',
+        dataHome,
+        signal: new AbortController().signal,
+      });
+      expect(migrated).toEqual({ sessions: [], coverage: 'partial' });
+    } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
@@ -571,7 +604,8 @@ describe('native session activity', () => {
         resolveSessionPath: async () => path.relative(root, sessionPath),
         signal: new AbortController().signal,
       });
-      expect(nonAbsolute).toEqual([]);
+      expect(nonAbsolute.sessions).toEqual([]);
+      expect(nonAbsolute.coverage).toBe('partial');
 
       if (process.platform !== 'win32') {
         await symlink(external, sessionPath);
@@ -581,7 +615,8 @@ describe('native session activity', () => {
           resolveSessionPath: async () => sessionPath,
           signal: new AbortController().signal,
         });
-        expect(symlinked).toEqual([]);
+        expect(symlinked.sessions).toEqual([]);
+        expect(symlinked.coverage).toBe('partial');
         await rm(sessionPath);
       }
 
@@ -593,7 +628,8 @@ describe('native session activity', () => {
         resolveSessionPath: async () => sessionPath,
         signal: new AbortController().signal,
       });
-      expect(oversized).toEqual([]);
+      expect(oversized.sessions).toEqual([]);
+      expect(oversized.coverage).toBe('partial');
 
       await rm(worktree, { recursive: true, force: true });
       const retired = await observeRegisteredSessions({
@@ -602,7 +638,8 @@ describe('native session activity', () => {
         resolveSessionPath: async () => sessionPath,
         signal: new AbortController().signal,
       });
-      expect(retired).toEqual([]);
+      expect(retired.sessions).toEqual([]);
+      expect(retired.coverage).toBe('partial');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -666,8 +703,9 @@ describe('native session activity', () => {
         },
         signal: new AbortController().signal,
       });
-      expect(result).toHaveLength(1);
-      expect(result[0]).toMatchObject({
+      expect(result.sessions).toHaveLength(1);
+      expect(result.coverage).toBe('partial');
+      expect(result.sessions[0]).toMatchObject({
         worktreeId: 'project-one',
         tool: 'local-session',
         state: 'idle',
@@ -683,7 +721,8 @@ describe('native session activity', () => {
         sessionMetadata: [],
         signal: new AbortController().signal,
       });
-      expect(noRegisteredSessions).toEqual([]);
+      expect(noRegisteredSessions.sessions).toEqual([]);
+      expect(noRegisteredSessions.coverage).toBe('unavailable');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
