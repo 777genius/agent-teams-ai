@@ -287,6 +287,205 @@ export function summarizeSessionMessages(
 /** Registered session IDs and storage resolution come from the existing project scanner.
  * Read a bounded, non-symlink regular file. Only redacted, bounded summaries cross this adapter.
  */
+
+const SQLITE_MAX_BYTES = 64 * 1024 * 1024;
+const OPEN_CODE_LOOKBACK_MS = 30.5 * 60 * 60 * 1_000;
+const OPEN_CODE_RUNNING_MS = 2 * 60 * 1_000;
+
+function tableColumns(database: DatabaseSync, table: 'sessions' | 'workspaces' | 'session_v2'): Set<string> {
+  return new Set(
+    (database.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name?: unknown }>)
+      .map((row) => typeof row.name === 'string' ? row.name : ''),
+  );
+}
+
+function hasColumns(actual: ReadonlySet<string>, required: readonly string[]): boolean {
+  return required.every((column) => actual.has(column));
+}
+
+function optionalNonNegativeNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function openCodeModel(value: unknown): string | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (parsed && typeof parsed === 'object' && 'id' in parsed && typeof parsed.id === 'string')
+      return parsed.id.slice(0, 120);
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Conductor is optional and read-only. It enriches only a registered Claude session
+ * whose workspace directory and branch match the admitted worktree exactly.
+ */
+export async function readConductorSessionMetadata(
+  sessionIds: readonly string[],
+  worktreeRoot: string,
+  branch: string,
+  registered: ReadonlyMap<string, SessionMetadata>,
+  options: { databasePath?: string; platform?: NodeJS.Platform } = {},
+): Promise<Map<string, Partial<SessionMetadata>>> {
+  const result = new Map<string, Partial<SessionMetadata>>();
+  if ((options.platform ?? process.platform) !== 'darwin' || sessionIds.length === 0) return result;
+  const databasePath = options.databasePath ??
+    path.join(os.homedir(), 'Library', 'Application Support', 'com.conductor.app', 'conductor.db');
+  let database: DatabaseSync | undefined;
+  try {
+    const before = await lstat(databasePath);
+    if (!before.isFile() || before.isSymbolicLink() || before.size <= 0 || before.size > SQLITE_MAX_BYTES) return result;
+    const parent = await realpath(path.dirname(databasePath));
+    const resolved = await realpath(databasePath);
+    if (resolved !== path.join(parent, path.basename(databasePath))) return result;
+    database = new DatabaseSync(resolved, { readOnly: true });
+    const sessions = tableColumns(database, 'sessions');
+    const workspaces = tableColumns(database, 'workspaces');
+    if (!hasColumns(sessions, [
+      'id', 'title', 'claude_session_id', 'status', 'model', 'estimated_cost_usd',
+      'total_tokens', 'context_used_percent', 'workspace_id',
+    ]) || !hasColumns(workspaces, ['id', 'directory_name', 'branch'])) return result;
+
+    const ids = [...new Set(sessionIds)].slice(0, MAX_SESSIONS);
+    const placeholders = ids.map(() => '?').join(',');
+    const rows = database.prepare(
+      'SELECT s.claude_session_id AS claude_session_id, s.title AS title, s.status AS status, ' +
+      's.model AS model, s.estimated_cost_usd AS cost_usd, s.total_tokens AS total_tokens, ' +
+      's.context_used_percent AS context_pct, w.directory_name AS directory_name, w.branch AS branch ' +
+      'FROM sessions s JOIN workspaces w ON w.id = s.workspace_id ' +
+      'WHERE s.claude_session_id IN (' + placeholders + ')',
+    ).all(...ids) as Array<Record<string, unknown>>;
+    const grouped = new Map<string, Array<Record<string, unknown>>>();
+    for (const row of rows) {
+      const id = typeof row.claude_session_id === 'string' ? row.claude_session_id : '';
+      if (!ids.includes(id) || row.directory_name !== path.basename(worktreeRoot) || row.branch !== branch) continue;
+      const values = grouped.get(id) ?? [];
+      values.push(row);
+      grouped.set(id, values);
+    }
+    for (const [id, matches] of grouped) {
+      if (matches.length !== 1) continue;
+      const row = matches[0]!;
+      const base = registered.get(id);
+      const status = typeof row.status === 'string' ? row.status.toLowerCase() : '';
+      const state: RepositoryBoardSessionActivity['state'] = status === 'working'
+        ? base?.isOngoing === true ? 'running' : 'unknown'
+        : status === 'needs_user' || status === 'waiting_for_user' ? 'waiting'
+          : status === 'idle' || status === 'completed' || status === 'stopped' ? 'idle' : 'unknown';
+      const title = typeof row.title === 'string' ? redactSessionPreview(row.title) : undefined;
+      const model = typeof row.model === 'string' && row.model.trim() ? row.model.trim().slice(0, 120) : undefined;
+      const folder = typeof row.directory_name === 'string' ? row.directory_name.slice(0, 120) : undefined;
+      const costUsd = optionalNonNegativeNumber(row.cost_usd);
+      const tokens = optionalNonNegativeNumber(row.total_tokens);
+      const contextPct = optionalNonNegativeNumber(row.context_pct);
+      result.set(id, {
+        tool: 'conductor',
+        ...(title ? { title } : {}),
+        ...(folder ? { folder } : {}),
+        branch,
+        state,
+        ...(model ? { model } : {}),
+        costUsd,
+        tokens: tokens !== null && Number.isSafeInteger(tokens) ? tokens : null,
+        contextPct: contextPct !== null && contextPct <= 100 ? contextPct : null,
+      });
+    }
+  } catch {
+    // Missing, locked, unsupported or upgraded Conductor databases are unavailable, not empty evidence.
+  } finally {
+    database?.close();
+  }
+  return result;
+}
+
+/** Read-only OpenCode session summaries, strictly scoped to the exact registered worktree path. */
+export async function observeOpenCodeSessions(input: {
+  worktree: { id: string; path: string };
+  branch: string;
+  signal: AbortSignal;
+  dataHome?: string;
+  now?: () => number;
+}): Promise<RepositoryBoardSessionActivity[]> {
+  if (input.signal.aborted) return [];
+  const configuredHome = input.dataHome ??
+    (process.env.XDG_DATA_HOME?.trim() && path.isAbsolute(process.env.XDG_DATA_HOME.trim())
+      ? process.env.XDG_DATA_HOME.trim()
+      : path.join(os.homedir(), '.local', 'share'));
+  if (!path.isAbsolute(configuredHome)) return [];
+  const databasePath = path.join(configuredHome, 'opencode', 'opencode.db');
+  let database: DatabaseSync | undefined;
+  try {
+    const root = await realpath(input.worktree.path);
+    const dataHome = await realpath(configuredHome);
+    const before = await lstat(databasePath);
+    if (!before.isFile() || before.isSymbolicLink() || before.size <= 0 || before.size > SQLITE_MAX_BYTES) return [];
+    const resolved = await realpath(databasePath);
+    if (resolved !== path.join(dataHome, 'opencode', 'opencode.db')) return [];
+    database = new DatabaseSync(resolved, { readOnly: true });
+    const columns = tableColumns(database, 'session_v2');
+    if (!hasColumns(columns, [
+      'id', 'title', 'directory', 'model', 'time_created', 'time_updated', 'time_busy',
+      'cost', 'tokens_input', 'tokens_output', 'parent_id', 'time_archived',
+    ])) return [];
+    const now = input.now?.() ?? Date.now();
+    const rows = database.prepare(
+      'SELECT id, title, directory, model, time_created, time_updated, time_busy, cost, tokens_input, tokens_output ' +
+      'FROM session_v2 WHERE directory = ? AND time_updated >= ? AND parent_id IS NULL ' +
+      'AND time_archived IS NULL ORDER BY time_updated DESC LIMIT ?',
+    ).all(root, now - OPEN_CODE_LOOKBACK_MS, MAX_SESSIONS) as Array<Record<string, unknown>>;
+    database.close();
+    database = undefined;
+    if (input.signal.aborted) return [];
+    const branch = safeBranch(input.branch);
+    return rows.flatMap((row) => {
+      const sessionId = typeof row.id === 'string' ? row.id : '';
+      if (!/^ses_[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return [];
+      const created = typeof row.time_created === 'number' ? row.time_created : NaN;
+      const updated = typeof row.time_updated === 'number' ? row.time_updated : NaN;
+      if (!Number.isFinite(created) || !Number.isFinite(updated) || updated < created || updated > now) return [];
+      const start = new Date(created).toISOString();
+      const end = new Date(updated).toISOString();
+      const activity: Array<[string, string]> = [[start, end]];
+      const busy = Boolean(row.time_busy);
+      const state: RepositoryBoardSessionActivity['state'] = busy
+        ? now - updated <= OPEN_CODE_RUNNING_MS ? 'running' : 'unknown'
+        : 'idle';
+      const inputTokens = optionalNonNegativeNumber(row.tokens_input);
+      const outputTokens = optionalNonNegativeNumber(row.tokens_output);
+      const tokenTotal = inputTokens === null || outputTokens === null ? null : inputTokens + outputTokens;
+      const costUsd = optionalNonNegativeNumber(row.cost);
+      const title = typeof row.title === 'string' ? redactSessionPreview(row.title) : 'OpenCode session';
+      return [{
+        id: createHash('sha256').update(JSON.stringify([input.worktree.id, 'opencode', sessionId])).digest('hex'),
+        worktreeId: input.worktree.id,
+        tool: 'opencode',
+        title: title || 'OpenCode session',
+        folder: path.basename(root),
+        branch,
+        state,
+        model: openCodeModel(row.model),
+        start,
+        end,
+        activity,
+        branchActivity: branch ? { [branch]: activity } : {},
+        lastWords: null,
+        recent: [],
+        activityState: null,
+        costUsd,
+        tokens: tokenTotal !== null && Number.isSafeInteger(tokenTotal) ? tokenTotal : null,
+        contextPct: null,
+        observedAt: new Date(now).toISOString(),
+      }];
+    });
+  } catch {
+    return [];
+  } finally {
+    database?.close();
+  }
+}
+
 export async function observeRegisteredSessions(input: {
   worktree: { id: string; path: string; sessions: readonly string[] };
   branch: string;
