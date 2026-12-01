@@ -196,6 +196,9 @@ test('a stable namespace census is revalidated without repeating recursive enume
       store.fenced(() => true);
       assert.equal(reads, completeCensus, 'the locked and nested rechecks use exact directory identities');
     });
+    const previousTransaction = reads;
+    store.fenced(() => true);
+    assert.ok(reads > previousTransaction, 'a new top-level transaction always performs a fresh preflight');
   } finally {
     mock.mock.restore();
     syncBuiltinESMExports();
