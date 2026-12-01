@@ -20,6 +20,11 @@ const record = (value: unknown): Record<string, unknown> => {
 };
 const json = async (path: string) => JSON.parse(await readFile(path, 'utf8')) as unknown;
 
+export function desktopTaskNotificationRowExpression(message: string): string {
+  // Task-created system messages retain their full text; the renderer truncates only with CSS.
+  return `[...document.querySelectorAll('[role="button"]')].filter(e=>e.querySelector('p')?.textContent===${desktopJsLiteral(message)})`;
+}
+
 function isTaskNotification(row: Record<string, unknown>, handleId: string, taskId: string) {
   const target = row.target === undefined ? undefined : record(row.target);
   return row.teamEventType === 'task_created' && target?.kind === 'task' &&
@@ -86,9 +91,7 @@ function notificationControls(
   const actions = (notification: Record<string, unknown>) => {
     const notificationId = String(notification.id);
     assert.match(notificationId, /^[a-f0-9-]{36}$/);
-    const message = String(notification.message),
-      preview = message.length > 100 ? message.slice(0, 100) + '...' : message;
-    const rowExpression = `[...document.querySelectorAll('[role="button"]')].filter(e=>e.querySelector('p')?.textContent===${desktopJsLiteral(preview)})`;
+    const rowExpression = desktopTaskNotificationRowExpression(String(notification.message));
     const hoverNotification = async () => {
       await ui.click('button[aria-label="Notifications"]', 'existing Notifications tab');
       // Await the loaded view, not the identically named tab label or hidden pane scroll areas.

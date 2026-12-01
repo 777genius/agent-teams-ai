@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { captureOpenCodeManagementCoordinates } from '../../packages/legacy-agent-host/dist/composition/captureOpenCodeManagementCoordinates.js';
 import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
@@ -144,7 +145,7 @@ test('V2 source history accounts for every publication and the exact retained cu
     { ...index, digest: 'f'.repeat(64) }));
 }));
 
-test('protected V2 Settings publication and native probe namespace require the existing physical identity and exact original rows', async () => {
+test('protected V2 Settings publication and native probe namespace require the existing physical identity and exact original rows', async (t) => {
   const archived = await retainedEvidence();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-v2-protected-settings-')));
   try {
@@ -233,6 +234,52 @@ test('protected V2 Settings publication and native probe namespace require the e
     const replacement = structuredClone(selected.profile); replacement.executable.sha256 = 'f'.repeat(64);
     await assert.rejects(readDesktopV2ManagementProbePrefix(authority, probe, replacement, probe.commandId));
     assert.deepEqual(await Promise.all([readFile(headerPath), readFile(recordPath)]), before);
+
+    // Two real publications share one seed proof but retain separate original receipts.
+    const nextInput = structuredClone(input);
+    nextInput.commandId = 'TEST-second-protected-publication';
+    nextInput.expectedRevision = revision;
+    const nextRecord = { previousRevision: revision, commandId: nextInput.commandId,
+      grant, candidate: nextInput.candidate, intent: nextInput.intent };
+    const nextRevision = runtimeDigest(nextRecord);
+    const nextCommand = storedManagementCommandSchema.parse({ ...command,
+      commandId: nextInput.commandId, revision: nextRevision, expectedRevision: revision,
+      fingerprint: runtimeDigest(nextInput), publicationJson: JSON.stringify(nextInput) });
+    if (nextCommand.kind !== 'runtime.source') throw new Error('Expected chained publication');
+    store.write(nextCommand);
+    const index = new FileRuntimeSourceIndex(storageRoot, () => {});
+    index.publish({ revision, previousRevision: input.expectedRevision, commandId: input.commandId,
+      grant, candidate: input.candidate, intent: input.intent }, selectionDigest);
+    index.publish({ revision: nextRevision, ...nextRecord }, selectionDigest);
+    assert.deepEqual(index.read().records.map(row => row.revision), [revision, nextRevision]);
+    const nextPath = join(storageRoot, 'management-commands', managementDigest(nextCommand.commandId) + '.json');
+    const indexPath = join(storageRoot, 'runtime-sources', 'index.json');
+    const paths = [headerPath, recordPath, nextPath, indexPath];
+    const originals = await Promise.all(paths.map(path => readFile(path)));
+    const rawIndex = JSON.parse(originals[3]!.toString('utf8'));
+    const commands = [command, nextCommand];
+
+    for (const loss of ['deleted', 'replaced'] as const) {
+      await t.test(loss + ' later receipt retires the shared seed proof for earlier/history reads', async () => {
+        const captured = await prepareDesktopV2ManagementSourceProofs(authority, commands);
+        assert.equal(readDesktopV2ManagementPublication(authority, nextCommand, false, captured).evidence.revision,
+          nextRevision);
+        assert.equal(assertDesktopV2ManagementSourceHistory(authority, commands, rawIndex, false, captured).length, 2);
+        const observe = () => loss === 'deleted'
+          ? readDesktopV2ManagementPublication(authority, command, false, captured)
+          : assertDesktopV2ManagementSourceHistory(authority, commands, rawIndex, false, captured);
+        if (loss === 'deleted') await rm(nextPath);
+        else store.write({ ...nextCommand, fingerprint: 'f'.repeat(64) });
+        try { assert.throws(observe, 'the later physical receipt remains part of the earlier seed lifetime'); }
+        finally { await writeFile(nextPath, originals[2]!, { mode: 0o600 }); }
+        assert.throws(observe, 'restoring identical bytes cannot revive a lost original proof');
+        assert.deepEqual(await Promise.all(paths.map(path => readFile(path))), originals);
+        const fresh = await prepareDesktopV2ManagementSourceProofs(authority, commands);
+        assert.equal(readDesktopV2ManagementPublication(authority, command, false, fresh).evidence.revision, revision);
+        assert.equal(assertDesktopV2ManagementSourceHistory(authority, commands, rawIndex, false, fresh).length, 2);
+        assert.deepEqual(await Promise.all(paths.map(path => readFile(path))), originals);
+      });
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

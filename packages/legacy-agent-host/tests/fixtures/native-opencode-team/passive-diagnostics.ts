@@ -333,6 +333,8 @@ const cpuWriterFamilies = ['namespace-fence', 'team-state', 'team-state-validati
 const cpuWriterCallers = ['node-timer', 'v2-request-admission', 'v2-request-password', 'v2-read-snapshot',
   'runtime-session-read', 'provider-attestation-wait', 'unclassified'] as const;
 const cpuNamespaceFamilies = ['directoryPath', 'tree', 'controller-lock', 'residual'] as const;
+const cpuControllerLockPhases = ['acquisition-publication', 'release', 'recovery', 'retry-wait',
+  'unclassified-lock'] as const;
 const cpuControllerLockFunctions = ['codeOf', 'statOrMissing', 'readOrMissing', 'unlinkOrMissing',
   'removeEmptyGate', 'isProcessAlive', 'parsePid', 'writeComplete', 'recoverGate', 'acquireGate',
   'readLockInfo', 'sameLock', 'recoverDataLock', 'releaseLock', 'tryAcquire', 'sleepSync',
@@ -354,6 +356,8 @@ type CpuWriterCallerTotals = { caller: typeof cpuWriterCallers[number]; exclusiv
   exclusiveSampledUs: number; namespaceSamples: number; namespaceSampledUs: number };
 type CpuNamespaceTotals = { family: typeof cpuNamespaceFamilies[number]; exclusiveSamples: number;
   exclusiveSampledUs: number };
+type CpuControllerLockTotals = { phase: typeof cpuControllerLockPhases[number]; exclusiveSamples: number;
+  exclusiveSampledUs: number };
 export type OriginalHostCpuProfile = CpuFileSize & ({ status: 'unavailable'; reason: CpuUnavailable; rawDiscarded: boolean } | {
   status: 'available'; rawDiscarded: boolean; samplingIntervalUs: 1000 | 10000; profileDurationUs: number;
   sampledUs: number; unsampledUs: number; nodeCount: number; sampleCount: number;
@@ -364,6 +368,8 @@ export type OriginalHostCpuProfile = CpuFileSize & ({ status: 'unavailable'; rea
   teamWriterCallers: { attribution: 'outermost-allowlisted-caller-on-sampled-stack'; rows: CpuWriterCallerTotals[] };
   /** Partition of namespace-fence only; descendant attribution, not isolated function self-time. */
   namespaceFenceDetails: CpuNamespaceTotals[];
+  /** Partition of controller-lock only; sampled phase, not call counts or proof of contention. */
+  controllerLockDetails: CpuControllerLockTotals[];
 });
 
 /** Closed source families only. No frame name, source URL, path or stack leaves this projection. */
@@ -426,13 +432,26 @@ function cpuNamespaceFamily(frame: Record<string, unknown>): number | undefined 
   const path = frame.url.replaceAll('\\', '/'), name = frame.functionName;
   if (/\/adapters\/team\/TeamOwnerStore\.[jt]s$/.test(path)) {
     if (name === 'directoryPath') return 0;
-    if (name === 'tree') return 1;
+    // The nested visit inherits this context; productFingerprint has an unrelated visit.
+    if (name === 'tree' || name === 'scanDirectoryTree') return 1;
   }
   if (/\/agent-teams-controller\/(?:src|dist)\/internal\/fileLock\.js$/.test(path)) {
     // A protected callback is not lock work merely because this wrapper is its ancestor.
     if (name === 'withFileLockSync' || name === 'withFileLock') return 3;
     if (cpuControllerLockFunctions.includes(name)) return 2;
   }
+  return undefined;
+}
+
+/** Shared helpers inherit their actual sampled phase; missing ancestry remains unclassified. */
+function cpuControllerLockPhase(frame: Record<string, unknown>): number | undefined {
+  if (typeof frame.url !== 'string' || typeof frame.functionName !== 'string') return undefined;
+  const path = frame.url.replaceAll('\\', '/'), name = frame.functionName;
+  if (!/\/agent-teams-controller\/(?:src|dist)\/internal\/fileLock\.js$/.test(path)) return undefined;
+  if (['acquireFileLockSync', 'resolveLockOptions', 'tryAcquire', 'acquireGate', 'writeComplete'].includes(name)) return 0;
+  if (name === 'releaseLock') return 1;
+  if (name === 'recoverGate' || name === 'recoverDataLock') return 2;
+  if (name === 'sleepSync') return 3;
   return undefined;
 }
 
@@ -447,7 +466,8 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: 1000 | 10000): Orig
       value.samples.length !== value.timeDeltas.length) return invalid();
   const duration = end - start;
   const nodes = new Map<number, { category: number | undefined; writerFamily: number | undefined;
-    namespaceFamily: number | undefined; writerCaller: number | undefined; children: number[] }>();
+    namespaceFamily: number | undefined; controllerLockPhase: number | undefined;
+    writerCaller: number | undefined; children: number[] }>();
   for (const rawNode of value.nodes) {
     const node = record(rawNode), id = integer(node.id, 1_000_000);
     if (id === null || id < 1 || nodes.has(id) ||
@@ -460,14 +480,16 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: 1000 | 10000): Orig
     }
     const callFrame = record(node.callFrame);
     nodes.set(id, { category: cpuCategory(callFrame), writerFamily: cpuWriterFamily(callFrame),
-      namespaceFamily: cpuNamespaceFamily(callFrame), writerCaller: cpuWriterCaller(callFrame), children });
+      namespaceFamily: cpuNamespaceFamily(callFrame), controllerLockPhase: cpuControllerLockPhase(callFrame),
+      writerCaller: cpuWriterCaller(callFrame), children });
   }
   const first = integer(record(value.nodes[0]).id, 1_000_000)!;
   type StackAttribution = { exclusive: number; inclusive: number; writerFamily: number;
-    namespaceFamily: number; writerCaller: number | undefined };
+    namespaceFamily: number; controllerLockPhase: number; writerCaller: number | undefined };
   const frames = new Map<number, StackAttribution>();
   const pending: (StackAttribution & { id: number })[] = [
-    { id: first, exclusive: 5, inclusive: 0, writerFamily: 6, namespaceFamily: 3, writerCaller: undefined },
+    { id: first, exclusive: 5, inclusive: 0, writerFamily: 6, namespaceFamily: 3,
+      controllerLockPhase: 4, writerCaller: undefined },
   ];
   while (pending.length) {
     const current = pending.pop()!, node = nodes.get(current.id);
@@ -481,9 +503,14 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: 1000 | 10000): Orig
       ? node.writerFamily === 0 ? 3 : node.namespaceFamily ??
         (current.exclusive === 2 && current.writerFamily === 0 ? current.namespaceFamily : 3)
       : 3;
+    const controllerLockPhase = namespaceFamily === 2
+      ? node.controllerLockPhase ?? (current.exclusive === 2 && current.writerFamily === 0 &&
+        current.namespaceFamily === 2 ? current.controllerLockPhase : 4)
+      : 4;
     const writerCaller = current.writerCaller ?? node.writerCaller;
-    frames.set(current.id, { exclusive, inclusive, writerFamily, namespaceFamily, writerCaller });
-    for (const id of node.children) pending.push({ id, exclusive, inclusive, writerFamily, namespaceFamily, writerCaller });
+    const attribution = { exclusive, inclusive, writerFamily, namespaceFamily, controllerLockPhase, writerCaller };
+    frames.set(current.id, attribution);
+    for (const id of node.children) pending.push({ id, ...attribution });
   }
   if (frames.size !== nodes.size) return invalid();
   const categories: CpuTotals[] = cpuCategories.map(category => ({ category,
@@ -493,6 +520,8 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: 1000 | 10000): Orig
   const callerRows: CpuWriterCallerTotals[] = cpuWriterCallers.map(caller => ({ caller,
     exclusiveSamples: 0, exclusiveSampledUs: 0, namespaceSamples: 0, namespaceSampledUs: 0 }));
   const namespaceFenceDetails: CpuNamespaceTotals[] = cpuNamespaceFamilies.map(family => ({ family,
+    exclusiveSamples: 0, exclusiveSampledUs: 0 }));
+  const controllerLockDetails: CpuControllerLockTotals[] = cpuControllerLockPhases.map(phase => ({ phase,
     exclusiveSamples: 0, exclusiveSampledUs: 0 }));
   let sampledUs = 0;
   for (let index = 0; index < value.samples.length; index++) {
@@ -511,6 +540,10 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: 1000 | 10000): Orig
       if (frame.writerFamily === 0) {
         const namespace = namespaceFenceDetails[frame.namespaceFamily]!;
         namespace.exclusiveSamples++; namespace.exclusiveSampledUs += delta;
+        if (frame.namespaceFamily === 2) {
+          const phase = controllerLockDetails[frame.controllerLockPhase]!;
+          phase.exclusiveSamples++; phase.exclusiveSampledUs += delta;
+        }
       }
     }
     // A category is counted at most once per stack. Inclusive columns overlap; never sum them.
@@ -523,6 +556,7 @@ function projectCpuProfile(raw: unknown, samplingIntervalUs: 1000 | 10000): Orig
     profileDurationUs: duration, sampledUs, unsampledUs: duration - sampledUs,
     nodeCount: nodes.size, sampleCount: value.samples.length,
     attribution: 'nearest-allowlisted-stack-frame', categories, teamWriterDetails, namespaceFenceDetails,
+    controllerLockDetails,
     teamWriterCallers: { attribution: 'outermost-allowlisted-caller-on-sampled-stack', rows: callerRows } };
 }
 

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { managementDigest } from '../dist/management/identity.js';
 import { ManagementCommandError, storedManagementCommandSchema } from '../dist/management/commandRecords.js';
 import type { ManagementCommandStore, StoredManagementCommand } from '../dist/management/commandRecords.js';
 import type { SecretFingerprintKdf } from '../dist/management/secretFingerprint.js';
@@ -156,4 +158,156 @@ test('an invalid retained Runtime namespace keeps bootstrap cleanup available bu
   assert.deepEqual(f.store.read(row.commandId), row);
   assert.throws(() => identity.capture(), { code: 'held' });
   assert.equal(existsSync(f.file), false);
+});
+
+function physicalFixture(t: TestContext) {
+  const f = fixture(t);
+  const header = new FileHostFingerprintIdentity(f.root, owner, current).createInitial(current);
+  const store = new FileManagementCommandStore(f.root);
+  const first = retained(header.value.fingerprintKdf);
+  const second = storedManagementCommandSchema.parse({ ...first, commandId: 'TEST-second-command' });
+  store.write(first); store.write(second);
+  const path = (row: StoredManagementCommand) =>
+    join(f.root, 'management-commands', managementDigest(row.commandId) + '.json');
+  const bytes = () => [f.file, path(first), path(second)].map(file => readFileSync(file));
+  return { ...f, store, header, first, second, path, bytes };
+}
+
+test('checking-only Header and receipt observations do not census, derive, create or rewrite', t => {
+  const f = physicalFixture(t), original = f.bytes();
+  let reads = 0;
+  const commands: ManagementCommandStore = {
+    read: id => { reads++; return f.store.read(id); },
+    list: () => { throw new Error('Unexpected original census'); },
+    write: () => { throw new Error('Unexpected original write'); },
+  };
+  const forbidden = () => { throw new Error('Unexpected fresh admission'); };
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, commands, forbidden, forbidden);
+  const header = identity.observeExistingHeader(f.header.value.fingerprintKdf);
+  assert.deepEqual(header.value, f.header.value);
+  header.assertCurrent();
+  assert.equal(reads, 0);
+  const receipt = identity.captureOriginal(f.first);
+  receipt.assertCurrent();
+  assert.deepEqual(receipt.value, header.value);
+  assert.ok(reads > 0, 'the full canonical receipt is read rather than trusting the caller DTO');
+  assert.deepEqual(f.bytes(), original);
+});
+
+test('foreign Header descriptors and caller receipts do not poison another original', t => {
+  const f = physicalFixture(t), original = f.bytes();
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store);
+  const salt = f.header.value.fingerprintKdf.salt;
+  const foreign = { version: 1 as const, salt: (salt[0] === '0' ? '1' : '0') + salt.slice(1) };
+  assert.throws(() => identity.observeExistingHeader(foreign), { code: 'held' });
+  assert.throws(() => identity.captureOriginal({ ...f.first, fingerprint: '4'.repeat(64) }), { code: 'held' });
+  assert.throws(() => identity.captureOriginal(retained()), { code: 'held' });
+  const copiedDescriptor = { ...f.header.value.fingerprintKdf };
+  const observation = identity.observeExistingHeader(copiedDescriptor);
+  copiedDescriptor.salt = foreign.salt;
+  assert.throws(() => observation.assertCurrent(), { code: 'held' });
+  copiedDescriptor.salt = salt;
+  assert.throws(() => observation.assertCurrent(), { code: 'held' });
+  identity.captureOriginal(f.second).assertCurrent();
+  identity.observeExistingHeader(f.header.value.fingerprintKdf).assertCurrent();
+  assert.deepEqual(f.bytes(), original);
+});
+
+for (const loss of ['deleted', 'replaced'] as const) {
+  test(loss + ' original receipt stays retired after restoration without retiring another receipt', t => {
+    const f = physicalFixture(t), original = f.bytes();
+    const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store);
+    const first = identity.captureOriginal(f.first), second = identity.captureOriginal(f.second);
+    if (loss === 'deleted') unlinkSync(f.path(f.first));
+    else f.store.write({ ...f.first, fingerprint: '4'.repeat(64) });
+    assert.throws(() => first.assertCurrent(), { code: 'held' });
+    writeFileSync(f.path(f.first), original[1]!, { mode: 0o600 });
+    assert.throws(() => first.assertCurrent(), { code: 'held' });
+    second.assertCurrent();
+    identity.captureOriginal(f.second).assertCurrent();
+    assert.deepEqual(f.bytes(), original);
+  });
+}
+
+test('physical Header loss stays sticky for the same owner even when the original file returns', t => {
+  const f = physicalFixture(t), original = f.bytes();
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store);
+  const captured = identity.captureOriginal(f.first), moved = f.file + '.moved';
+  renameSync(f.file, moved);
+  try { assert.throws(() => captured.assertCurrent()); }
+  finally { renameSync(moved, f.file); }
+  assert.throws(() => captured.assertCurrent());
+  assert.throws(() => identity.captureOriginal(f.second));
+  assert.throws(() => identity.observeExistingHeader(f.header.value.fingerprintKdf));
+  assert.throws(() => identity.capture());
+  new ManagementFingerprintIdentity(f.root, owner, current, f.store).captureOriginal(f.second).assertCurrent();
+  assert.deepEqual(f.bytes(), original);
+});
+
+test('fresh history admission failure leaves valid checking-only originals readable', t => {
+  const f = physicalFixture(t), original = f.bytes();
+  let histories = 0;
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store, current, () => {
+    histories++;
+    throw new ManagementCommandError('held');
+  });
+  identity.initialize();
+  assert.throws(() => identity.capture(), { code: 'held' });
+  identity.captureOriginal(f.first).assertCurrent();
+  identity.observeExistingHeader(f.header.value.fingerprintKdf).assertCurrent();
+  assert.equal(histories, 1);
+  assert.deepEqual(f.bytes(), original);
+});
+
+test('an absent required Header is never minted or healed by checking-only observation', t => {
+  const f = physicalFixture(t), original = f.bytes(), moved = f.file + '.moved';
+  let creations = 0;
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store, () => { creations++; });
+  renameSync(f.file, moved);
+  try {
+    assert.throws(() => identity.observeExistingHeader(f.header.value.fingerprintKdf), { code: 'held' });
+    assert.equal(existsSync(f.file), false);
+  } finally { renameSync(moved, f.file); }
+  assert.throws(() => identity.captureOriginal(f.first), { code: 'held' });
+  assert.throws(() => identity.capture(), { code: 'held' });
+  assert.equal(creations, 0);
+  assert.deepEqual(f.bytes(), original);
+});
+
+for (const method of ['header', 'receipt'] as const) test(method + ' root failure before a usable File owner cannot be healed', t => {
+  const f = physicalFixture(t), original = f.bytes(), moved = f.root + '-moved';
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store);
+  renameSync(f.root, moved);
+  try { assert.throws(() => method === 'header'
+    ? identity.observeExistingHeader(f.header.value.fingerprintKdf) : identity.captureOriginal(f.first)); }
+  finally { renameSync(moved, f.root); }
+  assert.throws(() => identity.captureOriginal(f.first), { code: 'held' });
+  assert.throws(() => identity.capture(), { code: 'held' });
+  assert.deepEqual(f.bytes(), original);
+});
+
+test('an issued receipt observes root loss on the same Header owner before its canonical read', t => {
+  const f = physicalFixture(t), original = f.bytes(), moved = f.root + '-moved';
+  const identity = new ManagementFingerprintIdentity(f.root, owner, current, f.store);
+  const captured = identity.captureOriginal(f.first);
+  renameSync(f.root, moved);
+  try { assert.throws(() => captured.assertCurrent()); }
+  finally { renameSync(moved, f.root); }
+  assert.throws(() => captured.assertCurrent());
+  assert.throws(() => identity.captureOriginal(f.second));
+  assert.throws(() => identity.observeExistingHeader(f.header.value.fingerprintKdf));
+  assert.deepEqual(f.bytes(), original);
+});
+
+test('writer loss observed before Header capture remains sticky after writer recovery', t => {
+  const f = physicalFixture(t), original = f.bytes();
+  let live = false;
+  const identity = new ManagementFingerprintIdentity(f.root, owner, () => {
+    if (!live) throw new ManagementCommandError('held');
+  }, f.store);
+  assert.throws(() => identity.observeExistingHeader(f.header.value.fingerprintKdf), { code: 'held' });
+  live = true;
+  assert.throws(() => identity.captureOriginal(f.first), { code: 'held' });
+  assert.throws(() => identity.capture(), { code: 'held' });
+  assert.deepEqual(f.bytes(), original);
 });
