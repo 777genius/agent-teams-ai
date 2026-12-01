@@ -116,3 +116,89 @@ it.each(['wrong identity', 'missing final line', 'clipped final line'] as const)
     expect(cdp.send).not.toHaveBeenCalled();
   }
 );
+
+function mountScrollableReport(): HTMLElement {
+  const port = document.createElement('div');
+  document.body.appendChild(port);
+  target = appendReport(messageId);
+  port.appendChild(target);
+  Object.defineProperties(port, {
+    clientHeight: { configurable: true, value: 600 },
+    clientWidth: { configurable: true, value: 800 },
+    scrollHeight: { configurable: true, value: 1_200 },
+  });
+  vi.stubGlobal('getComputedStyle', (element: HTMLElement) => ({
+    visibility: 'visible',
+    opacity: '1',
+    overflowY: element === port ? 'auto' : clipped && element === target ? 'hidden' : 'visible',
+    overflowX: 'visible',
+  }));
+  return port;
+}
+
+it.each(['occluded', 'inner clipping'] as const)(
+  'does not wheel away from a positioned report on %s',
+  async (failure) => {
+    mountScrollableReport();
+    if (failure === 'occluded') {
+      vi.mocked(document.elementFromPoint).mockReturnValue(null);
+    } else {
+      clipped = true;
+      Object.defineProperty(target, 'clientHeight', { configurable: true, value: 120 });
+    }
+    const { cdp, options } = reader();
+    const assertion = expect(revealDesktopReply(cdp, report, options)).rejects.toThrow(
+      'Reply viewport visibility unconfirmed; no business mutation replay'
+    );
+    await Promise.all([assertion, vi.runAllTimersAsync()]);
+    expect(cdp.evaluate).toHaveBeenCalledTimes(12);
+    expect(cdp.send).not.toHaveBeenCalled();
+    expect(options.step).toHaveBeenCalledTimes(12);
+    expect(options.step).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        observation: 'scoped reply not yet visible',
+        deltaY: 0,
+        firstHidden: expect.objectContaining({ visible: false }),
+      })
+    );
+  }
+);
+
+it('uses integral wheel input for actual scrollport clipping and verifies every fragment again', async () => {
+  mountScrollableReport();
+  let offset = 462.25;
+  vi.mocked(Range.prototype.getClientRects).mockImplementation(() =>
+    rectList(fragments.map((rect) => new DOMRect(rect.x, rect.y + offset, rect.width, rect.height)))
+  );
+  const { cdp, options } = reader();
+  cdp.send.mockImplementation(async (_method: string, parameters: { deltaY: number }) => {
+    offset -= parameters.deltaY;
+  });
+  const assertion = expect(revealDesktopReply(cdp, report, options)).resolves.toMatchObject({
+    visible: true,
+    fragments: fragments.map(() => ({ visible: true })),
+  });
+  await Promise.all([assertion, vi.runAllTimersAsync()]);
+  expect(cdp.send).toHaveBeenCalledTimes(1);
+  expect(cdp.send).toHaveBeenCalledWith(
+    'Input.dispatchMouseEvent',
+    expect.objectContaining({ type: 'mouseWheel', deltaY: 25 })
+  );
+});
+
+it('observes the outcome of the twelfth wheel without sending a thirteenth', async () => {
+  let reads = 0;
+  const { cdp, options } = reader();
+  cdp.evaluate.mockImplementation(async () => ({
+    visible: ++reads === 13,
+    scroll: { x: 50, y: 50 },
+    deltaY: 1,
+  }));
+  const assertion = expect(revealDesktopReply(cdp, report, options)).resolves.toMatchObject({
+    visible: true,
+  });
+  await Promise.all([assertion, vi.runAllTimersAsync()]);
+  expect(cdp.evaluate).toHaveBeenCalledTimes(13);
+  expect(cdp.send).toHaveBeenCalledTimes(12);
+  expect(options.assertOwnedRenderer).toHaveBeenCalledTimes(25);
+});
