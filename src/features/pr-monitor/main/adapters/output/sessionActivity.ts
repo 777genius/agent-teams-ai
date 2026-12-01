@@ -806,7 +806,7 @@ export async function observeOpenCodeSessions(input: {
       const fallbackEnd = new Date(updated).toISOString();
       const events = messageEvents.get(sessionId) ?? [];
       const observedActivity = collectWorktreeActivity(events, root, now);
-      const activity: Array<[string, string]> = observedActivity.length
+      const activity: Array<readonly [string, string]> = observedActivity.length
         ? observedActivity
         : [[fallbackStart, fallbackEnd]];
       const busy = Boolean(row.time_busy);
