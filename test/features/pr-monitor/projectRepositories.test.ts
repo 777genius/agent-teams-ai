@@ -144,6 +144,18 @@ describe('repository admission scope', () => {
     };
     const selectedGroups: RepositoryGroup[] = [{ ...groups[0]!, worktrees: [...groups[0]!.worktrees, second] }];
     const scope = {};
+    const listSessionsPaginated = vi.fn(async (projectId: string) => ({
+      sessions: [{
+        id: `session-${projectId}`,
+        isOngoing: true,
+        model: 'claude-sonnet',
+        firstMessage: 'Implement the project',
+        contextConsumption: 0.2,
+      }],
+      nextCursor: null,
+      hasMore: false,
+      totalCount: 1,
+    }));
     const context: ProjectContext = {
       id: 'local',
       type: 'local',
@@ -151,18 +163,7 @@ describe('repository admission scope', () => {
       projectScanner: {
         scanWithWorktreeGrouping: async () => selectedGroups,
         resolveSessionPath: async (projectId, sessionId) => `/sessions/${projectId}/${sessionId}.jsonl`,
-        listSessionsPaginated: async (projectId, cursor, limit) => ({
-          sessions: [{
-            id: `session-${projectId}`,
-            isOngoing: true,
-            model: 'claude-sonnet',
-            firstMessage: 'Implement the project',
-            contextConsumption: 0.2,
-          }],
-          nextCursor: null,
-          hasMore: false,
-          totalCount: 1,
-        }),
+        listSessionsPaginated,
       },
     };
     localSources.observeSessions.mockReset().mockImplementation(async ({ worktree, branch, sessionMetadata }) => [{
@@ -206,6 +207,10 @@ describe('repository admission scope', () => {
     );
     expect(result.map((item) => item.worktreeId)).toEqual(['TEST-project', 'TEST-worktree-2']);
     expect(localSources.observeSessions).toHaveBeenCalledTimes(2);
-    expect(context.projectScanner.listSessionsPaginated).toHaveBeenCalledTimes(2);
+    expect(listSessionsPaginated).toHaveBeenCalledTimes(2);
+    expect(listSessionsPaginated.mock.calls.map(([projectId, , limit]) => [projectId, limit])).toEqual([
+      ['TEST-project', 4],
+      ['TEST-worktree-2', 4],
+    ]);
   });
 });
