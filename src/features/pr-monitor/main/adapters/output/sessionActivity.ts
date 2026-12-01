@@ -229,11 +229,6 @@ export function summarizeSessionMessages(
       costTotal += calculateMessageCost(message.model, input, output, cacheRead, cacheCreation);
     }
   }
-  const costUsd = costComplete && Number.isFinite(costTotal)
-    ? Math.round(costTotal * 10_000) / 10_000
-    : null;
-  const tokens = usageMessages.length > 0 && Number.isSafeInteger(tokenTotal) ? tokenTotal : null;
-
   const contextMessage = [...usageMessages].reverse().find((message) => message.model);
   const contextPricing = contextMessage?.model ? getPricing(contextMessage.model) : null;
   const maxInputTokens = (contextPricing as unknown as { max_input_tokens?: unknown } | null)?.max_input_tokens;
@@ -500,6 +495,9 @@ export async function observeRegisteredSessions(input: {
   const sessionIds = input.sessionMetadata !== undefined
     ? input.sessionMetadata.slice(0, MAX_SESSIONS).map((session) => session.id)
     : [...new Set(worktree.sessions)].slice(0, MAX_SESSIONS);
+  const conductor = await readConductorSessionMetadata(sessionIds, root, branch, metadataById);
+  for (const [id, enrichment] of conductor)
+    metadataById.set(id, { ...(metadataById.get(id) ?? { id }), ...enrichment });
   for (const sessionId of sessionIds) {
     if (signal.aborted) break;
     if (!/^[a-z0-9_-]{1,128}$/i.test(sessionId)) continue;
@@ -539,6 +537,9 @@ export async function observeRegisteredSessions(input: {
     } catch {
       // Source missing, malformed or retired is unknown; never emit private transcript errors.
     }
+  }
+  if (!signal.aborted) {
+    output.push(...await observeOpenCodeSessions({ worktree, branch, signal }));
   }
   return signal.aborted ? [] : output;
 }
