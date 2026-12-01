@@ -50,6 +50,12 @@ export function useCreatedTeamLaunchReadiness(input: {
   ]);
   const latest = useRef(draftSignature);
   latest.current = draftSignature;
+  useEffect(() => {
+    latest.current = draftSignature;
+    return () => {
+      latest.current = '';
+    };
+  }, [draftSignature]);
   const context = useMemo<TeamProvisioningPrepareContext>(
     () => ({
       kind: 'create',
@@ -89,7 +95,20 @@ export function useCreatedTeamLaunchReadiness(input: {
   const runPreflight = useCallback(
     async (...args: Parameters<typeof fence.runPreflight>) => {
       const captured = draftSignature;
-      const result = await fence.runPreflight(...args);
+      const current = () => {
+        if (latest.current !== captured) throw new Error('Create Team draft changed.');
+      };
+      current();
+      const [identity, request] = args;
+      const result = await fence.runPreflight(identity, {
+        ...request,
+        prepareProvisioning: async (...values) => {
+          current();
+          const result = await request.prepareProvisioning(...values);
+          current();
+          return result;
+        },
+      });
       return {
         ...result,
         createdTeamReadiness: latest.current === captured ? result.createdTeamReadiness : undefined,
@@ -104,21 +123,27 @@ export function useCreatedTeamLaunchReadiness(input: {
     qualifyPlan,
     runPreflight,
     get readiness() {
-      return currentCreatedTeamReadiness(scope, input.checks, Date.now());
+      return latest.current === draftSignature
+        ? currentCreatedTeamReadiness(scope, input.checks, Date.now())
+        : undefined;
     },
     get blocksSubmission() {
       return (
         input.open &&
-        observedHost.current.required &&
-        !currentCreatedTeamReadiness(scope, input.checks, Date.now())
+        (latest.current !== draftSignature ||
+          (observedHost.current.required &&
+            !currentCreatedTeamReadiness(scope, input.checks, Date.now())))
       );
     },
     permits(providerId: string, now: number): boolean {
-      return Boolean(
-        currentCreatedTeamReadiness(
-          scope,
-          input.checks.filter((check) => check.providerId === providerId),
-          now
+      return (
+        latest.current === draftSignature &&
+        Boolean(
+          currentCreatedTeamReadiness(
+            scope,
+            input.checks.filter((check) => check.providerId === providerId),
+            now
+          )
         )
       );
     },
