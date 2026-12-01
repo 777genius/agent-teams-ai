@@ -1069,7 +1069,7 @@ test('process diagnostics use the existing serialized event budget and storage d
 });
 
 
-test('typed thinking survives the original bounded journal cold read and projection without a provider', async (t) => {
+test('cold activity projection preserves optional timestamps and typed thinking without a provider', async (t) => {
   const f = await setup(t), target = binding(), resource = runtimeDigest(target);
   const thinking = {
     kind: 'thinking', messageRef: 'TEST-message', block: 1, text: 'TEST retained thought', phase: 'complete',
@@ -1086,6 +1086,7 @@ test('typed thinking survives the original bounded journal cold read and project
     stateDigest: runtimeDigest({}),
     events: facts.map((data, index) => ({
       sequence: index + 1, eventId: resource + ':' + (index + 1),
+      ...(index === 0 ? { observedAt: '2026-12-01T12:00:00.000Z' } : {}),
       inputId: 'TEST-input', operationRef: 'PRIVATE-operation', data,
     })),
   };
@@ -1106,7 +1107,7 @@ test('typed thinking survives the original bounded journal cold read and project
   });
   assert.ok(projected && typeof projected === 'object' && !Array.isArray(projected));
   assert.deepEqual(projected.events, [
-    { sequence: 1, eventId: resource + ':1', inputId: 'TEST-input', data: thinking },
+    { sequence: 1, eventId: resource + ':1', observedAt: '2026-12-01T12:00:00.000Z', inputId: 'TEST-input', data: thinking },
     { sequence: 2, eventId: resource + ':2', inputId: 'TEST-input', data: child },
   ]);
   assert.ok(!JSON.stringify(projected).includes('PRIVATE-'));

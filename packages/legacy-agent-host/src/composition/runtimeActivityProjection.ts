@@ -103,6 +103,7 @@ function activityEvent(event: RuntimeActivityEvent): Record<string, JsonValue> {
   return {
     sequence: event.sequence,
     eventId: event.eventId,
+    ...(event.observedAt === undefined ? {} : { observedAt: event.observedAt }),
     ...(event.inputId === undefined ? {} : { inputId: event.inputId }),
     data: projected,
   };
