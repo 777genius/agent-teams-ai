@@ -110,7 +110,7 @@ function pendingToolUseIds(messages: readonly ParsedMessage[]): Set<string> {
         if (typeof call.id === 'string' && call.id) pending.add(call.id);
       }
     } else if (message.type === 'user') {
-      if (message.toolUseResult === 'User rejected tool use') pending.clear();
+      if (isParsedRealUserMessage(message) && message.toolResults.length === 0) pending.clear();
       for (const result of message.toolResults) {
         if (typeof result.toolUseId === 'string') pending.delete(result.toolUseId);
       }
