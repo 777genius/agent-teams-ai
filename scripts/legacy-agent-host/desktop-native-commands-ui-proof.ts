@@ -112,6 +112,12 @@ export async function captureDesktopCodexCostReply<T>(
     await ui.click(header, 'expand original Codex /cost report once');
     await ui.waitRead(`document.querySelector(${desktopJsLiteral(costCard)})?.getAttribute('data-expanded')==='true'`, 'original Codex /cost report expanded');
   }
+  // A stopped Goal footer changes the conversation viewport. Use its existing
+  // reveal-latest control when offered; the original exact geometry proof remains mandatory.
+  const latest = 'button[data-conversation-latest="true"]';
+  options.assertOwnedRenderer();
+  if (await cdp.evaluate(`document.querySelectorAll(${desktopJsLiteral(latest)}).length===1`))
+    await ui.click(latest, 'reveal latest original conversation for cost report');
   await revealDesktopReply(cdp, reply.text, {
     messageId: reply.messageId,
     assertOwnedRenderer: options.assertOwnedRenderer,
