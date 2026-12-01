@@ -58,6 +58,12 @@ export function lookupEvidenceCause(options: {
     receipt.principalId !== intent.principalId
   )
     throw new TeamOwnerError('hold');
+  // Continuations carry a trusted Work Sync task obligation. Bind file evidence to that
+  // task only; native MCP/DO authorization keeps using the original message cause.
+  if (options.purpose === 'evidence') {
+    const taskContinuation = recovery.lookupGoalContinuationCause(intent, receipt);
+    if (taskContinuation) return taskContinuation;
+  }
   return Object.freeze({
     messageCommandId: receipt.commandId,
     messageId: intent.messageId,

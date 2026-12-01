@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { AgentChangeLedgerReader } from '@agent-teams/task-change-ledger';
+import { AgentChangeLedgerReader, TaskChangeLedgerReader } from '@agent-teams/task-change-ledger';
 import { evidenceProjectDir } from '../dist/evidence/evidenceProjectDir.js';
 import { digest } from '../dist/team/identity.js';
-import type { CommandReceipt } from '../dist/team/contracts.js';
+import type { CommandReceipt, DeliveryIntent } from '../dist/team/contracts.js';
 import type { GoalStatus } from '../dist/team/goalContracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 
@@ -52,6 +54,67 @@ test('canonical primary task references bind dependency notifications to the chi
     return cause.inputId === f.session('worker').submits[1]!.inputId &&
       cause.goalTaskCommandId === completion.commandId && cause.goalTaskId === child.effects.taskId;
   }), 'real captured file effect retains the exact child task and original producing receipt');
+  f.session('worker').finish(1);
+});
+
+
+test('automatic task continuation keeps later file effects in task review evidence without granting task-start authority', async t => {
+  const f = await goalHost(t, { capture: true });
+  await f.open('lead'); await f.open('worker');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST keep automatic task continuation evidence attributable', actionMode: 'delegate',
+    autonomousGoal: { durationHours: 12, maxAttempts: 12 } } }, 'TEST-continuation-intake'));
+  await eventually(() => f.session().submits.length === 1, 'original goal input reaches the lead');
+  const task = await f.tool('lead', 'task_create', { commandId: 'TEST-continuation-task',
+    subject: 'TEST task with an automatic continuation', owner: 'worker' }) as CommandReceipt;
+  assert.equal(task.phase, 'completed');
+  const taskId = task.effects.taskId as string;
+  await eventually(() => f.session('worker').submits.length === 1, 'canonical task notification reaches the worker');
+  await f.tool('worker', 'task_start', { commandId: 'TEST-continuation-start', taskId });
+  await f.captureWrite('worker', 0, 'TEST initial task implementation\n');
+  f.session('worker').finish(0);
+  await eventually(() => f.session('worker').submits.length === 2,
+    'an in-progress task receives its automatic continuation');
+
+  const continuationInput = f.session('worker').submits[1]!;
+  const continuationIntent = f.teamStore.fenced(() =>
+    f.teamStore.read<DeliveryIntent>(`outbox/${continuationInput.inputId}.json`)!);
+  const continuationReceipt = f.teamStore.fenced(() =>
+    f.teamStore.read<CommandReceipt>(`commands/${digest(continuationIntent.commandId)}.json`)!);
+  const origin = continuationReceipt.goal;
+  assert.ok(origin?.kind === 'continuation' && origin.continuation);
+  assert.equal(continuationReceipt.command.operation, 'message.send');
+  assert.equal(origin.continuation.obligationKey, `task:${taskId}`);
+
+  await f.captureWrite('worker', 1, 'TEST implementation from automatic continuation\n');
+  const projectDir = evidenceProjectDir(f.root, f.selected.teams[0]!.binding.teamName);
+  const taskEventsDirectory = join(projectDir, '.board-task-changes', 'events');
+  const taskEvents = readdirSync(taskEventsDirectory).flatMap(name =>
+    readFileSync(join(taskEventsDirectory, name), 'utf8').trim().split('\n').filter(Boolean)
+      .map(line => JSON.parse(line) as Record<string, unknown>));
+  const continuationEvent = taskEvents.find(event =>
+    event.taskId === taskId && event.toolUseId === 'TEST-file-write-2');
+  assert.ok(continuationEvent, 'continuation file effect is written to the canonical task journal');
+  const cause = continuationEvent.causalBinding as Record<string, unknown>;
+  assert.equal(cause.goalTaskCommandId, continuationReceipt.commandId);
+  assert.equal(cause.goalTaskId, taskId);
+  assert.equal(cause.inputId, continuationInput.inputId);
+  assert.equal(Object.hasOwn(cause, 'taskId'), false,
+    'evidence-only task attribution is not a TaskStartCause');
+
+  const taskChanges = await new TaskChangeLedgerReader().readTaskChanges({
+    teamName: f.selected.teams[0]!.binding.teamName, taskId, projectDir,
+    projectPath: f.workspace, includeDetails: true,
+  });
+  assert.ok(taskChanges?.files.some(file =>
+    file.snippets.some(snippet => snippet.toolUseId === 'TEST-file-write-2')),
+  'HostTeamReview task reader sees the continuation implementation change');
+
+  const completion = await f.tool('worker', 'task_complete', {
+    commandId: 'TEST-continuation-complete', taskId,
+  }) as CommandReceipt;
+  assert.equal(completion.phase, 'completed',
+    'the existing message/DO authority remains intact for the continuation');
   f.session('worker').finish(1);
 });
 

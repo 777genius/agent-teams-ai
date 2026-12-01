@@ -5757,7 +5757,7 @@ test('module request activity malformed and unobserved events cannot create nega
 });
 
 type CodexCostCaptureMode = 'narrow-sidebar' | 'already-fullscreen' | 'layout-expands-card' |
-  'card-read-refusal' | 'screenshot-refusal';
+  'latest-control' | 'card-read-refusal' | 'screenshot-refusal';
 
 function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
   const reply = { messageId: 'TEST-original-cost-reply', text: 'TEST original Codex cost report' };
@@ -5774,10 +5774,11 @@ function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
   const rectangle = (x: number, y: number, width: number, height: number) =>
     ({ x, y, width, height, top: y, bottom: y + height, left: x, right: x + width });
   const element = (kind: string, bounds: () => ReturnType<typeof rectangle>) => ({
-    kind, tagName: kind === 'switch' ? 'BUTTON' : 'DIV', parentElement: null as object | null,
+    kind, tagName: kind === 'switch' || kind === 'latest' ? 'BUTTON' : 'DIV', parentElement: null as object | null,
     disabled: false, clientTop: 0, clientLeft: 0,
-    get textContent() { return kind === 'body' ? (expanded ? reply.text : '') : kind === 'switch' ? 'Full Screen' : '/cost'; },
-    get innerText() { return kind === 'body' && expanded ? reply.text : '/cost'; },
+    get textContent() { return kind === 'body' ? (expanded ? reply.text : '') :
+      kind === 'switch' ? 'Full Screen' : kind === 'latest' ? 'Latest' : '/cost'; },
+    get innerText() { return kind === 'body' && expanded ? reply.text : kind === 'latest' ? 'Latest' : '/cost'; },
     get clientHeight() { return bounds().height; },
     get clientWidth() { return bounds().width; },
     get offsetHeight() { return bounds().height; },
@@ -5787,6 +5788,7 @@ function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
     getClientRects() { return [bounds()]; },
     getAttribute(name: string): string | null {
       if (kind === 'switch' && name === 'aria-checked') return String(fullScreen);
+      if (kind === 'latest' && name === 'data-conversation-latest') return 'true';
       if (kind === 'card' && name === 'data-expanded') return String(expanded);
       if (kind === 'row' && name === 'data-timeline-row-key') return reply.messageId;
       return null;
@@ -5810,14 +5812,16 @@ function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
   const header = element('header', () => rectangle(20, headerTop, fullScreen ? 1100 : 300, expanded ? 40 : 64));
   const body = element('body', () => rectangle(40, headerTop + 44, 240, 20));
   const toggle = element('switch', () => rectangle(250, 80, 40, 20));
+  const latest = element('latest', () => rectangle(1040, 115, 120, 24));
   viewport.parentElement = root; row.parentElement = viewport; card.parentElement = row;
-  header.parentElement = card; body.parentElement = card; toggle.parentElement = root;
+  header.parentElement = card; body.parentElement = card; toggle.parentElement = root; latest.parentElement = root;
   const textNode = { textContent: reply.text, parentElement: body };
   const within = (node: ReturnType<typeof element>, x: number, y: number) => {
     const r = node.getBoundingClientRect();
     return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
   };
   const hit = (x: number, y: number) => {
+    if (within(latest, x, y)) return latest;
     if (within(toggle, x, y)) return toggle;
     if (!within(viewport, x, y)) return null;
     if (within(header, x, y)) return header;
@@ -5825,6 +5829,8 @@ function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
   };
   const query = (selector: string) => {
     if (selector === fullScreenSelector) return [toggle];
+    if (selector === 'button[data-conversation-latest="true"]')
+      return mode === 'latest-control' ? [latest] : [];
     if (selector === headerSelector) return [header];
     if (selector === cardSelector) {
       cardReadLayouts.push(fullScreen);
@@ -5873,13 +5879,13 @@ function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
         return {};
       }
       const target = hit(Number(params.x), Number(params.y));
-      assert.ok(target === toggle || target === header, 'physical input must hit the original control');
+      assert.ok(target === toggle || target === header || target === latest, 'physical input must hit the original control');
       if (params.type === 'mousePressed') { assert.equal(pressed, null); pressed = target; return {}; }
       assert.equal(params.type, 'mouseReleased'); assert.equal(pressed, target); pressed = null;
       if (target === toggle) {
         fullScreen = !fullScreen; headerTop = fullScreen ? 130 : 86;
         if (fullScreen && mode === 'layout-expands-card') expanded = true;
-      } else expanded = !expanded;
+      } else if (target === header) expanded = !expanded;
       return {};
     },
   };
@@ -5898,7 +5904,7 @@ function codexCostCaptureFixture(mode: CodexCostCaptureMode) {
   };
 }
 
-for (const mode of ['narrow-sidebar', 'already-fullscreen', 'layout-expands-card',
+for (const mode of ['narrow-sidebar', 'already-fullscreen', 'layout-expands-card', 'latest-control',
   'card-read-refusal', 'screenshot-refusal'] as const) {
   test('original Codex cost capture opens its existing viewport before expansion: ' + mode,
     { timeout: 5000 }, async () => {
@@ -5913,6 +5919,8 @@ for (const mode of ['narrow-sidebar', 'already-fullscreen', 'layout-expands-card
       assert.ok(f.cardReadLayouts.length > 0 && f.cardReadLayouts.every(Boolean), 'read original card state after layout settles');
       assert.deepEqual(f.wheelDeltas, [], 'the original full-fit predicate succeeds before any ineffective wheel input');
       const clicks = f.steps.filter(row => row.action === 'mouseClick');
+      assert.equal(clicks.filter(row => row.label === 'reveal latest original conversation for cost report').length,
+        mode === 'latest-control' ? 1 : 0);
       assert.equal(clicks.filter(row => row.label === 'open original fullscreen chat for cost report').length,
         f.originalFullScreen ? 0 : 1);
       assert.equal(clicks.filter(row => row.label === 'restore original chat after cost report').length,
