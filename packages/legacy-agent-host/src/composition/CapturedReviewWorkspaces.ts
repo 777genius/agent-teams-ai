@@ -210,7 +210,7 @@ export function resolveCapturedReviewWorkspaces(options: {
       if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== command.fingerprint ||
         obligations.deliveries.filter(value => digest(deliveryIdentity(value as DeliveryIntent)) === digest(deliveryIdentity(outbox))).length !== 1)
         throw new Error('Captured Task notification mismatch');
-    } else if (goalTaskId !== undefined) {
+    } else if (cause.goalTaskId !== undefined) {
       const goalTaskId = text(cause.goalTaskId);
       if (!command.goal || cause.goalTaskCommandId !== command.commandId)
         throw new Error('Captured goal Task cause mismatch');
