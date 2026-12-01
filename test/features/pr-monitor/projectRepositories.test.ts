@@ -177,6 +177,50 @@ describe('repository admission scope', () => {
     expect(result.coverage).toBe('partial');
   });
 
+  it('bounds repository worktree discovery and marks an oversized group partial', async () => {
+    const worktrees = Array.from({ length: 21 }, (_, index) => ({
+      id: index === 0 ? request.projectId : `TEST-worktree-${index}`,
+      path: `/TEST/worktree-${index}`,
+      name: `worktree-${index}`,
+      isMainWorktree: index === 0,
+      source: 'git' as const,
+      sessions: [],
+      createdAt: 0,
+    }));
+    const selectedGroups: RepositoryGroup[] = [{
+      ...groups[0]!,
+      worktrees,
+    }];
+    const scope = {};
+    const context: ProjectContext = {
+      id: 'local',
+      type: 'local',
+      getDetailReadSource: () => scope,
+      projectScanner: { scanWithWorktreeGrouping: async () => selectedGroups },
+    };
+    localSources.observeWorktree.mockReset().mockImplementation(async (worktree) => ({
+      worktreeId: worktree.id,
+      label: worktree.name,
+      branch: 'feature',
+      headSha: 'a'.repeat(40),
+      upstream: { ref: 'origin/feature', sha: 'a'.repeat(40), ahead: 0 },
+      uncommitted: 0,
+      observedAt: '2026-11-30T12:00:00.000Z',
+    }));
+    const repositories = projectRepositories(() => context);
+    const result = await repositories.observeWorktrees!(
+      request,
+      { provider: 'github', owner: 'TEST', repo: 'fixture' },
+      new AbortController().signal,
+      'main',
+      [],
+    );
+    expect(result.worktrees).toHaveLength(20);
+    expect(result.worktrees[0]?.worktreeId).toBe(request.projectId);
+    expect(result.coverage).toBe('partial');
+    expect(localSources.observeWorktree).toHaveBeenCalledTimes(20);
+  });
+
   it('reads a bounded newest-first session page for every verified worktree', async () => {
     const second = {
       id: 'TEST-worktree-2',
