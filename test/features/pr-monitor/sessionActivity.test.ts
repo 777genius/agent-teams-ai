@@ -131,7 +131,7 @@ describe('native session activity', () => {
       branch: 'release',
       state: 'idle',
       model,
-      activityState: 'waiting',
+      activityState: null,
       tokens: 185,
       contextPct: 0.1,
     });
@@ -185,6 +185,23 @@ describe('native session activity', () => {
       tokens: null,
       contextPct: null,
     });
+    const staleMetadata = {
+      id: 'session-one',
+      isOngoing: false,
+      model: undefined,
+      firstMessage: undefined,
+      contextConsumption: undefined,
+    };
+    const stale = summarizeSessionMessages(
+      [tool],
+      root,
+      path.join(root, 'sessions', 'session-one.jsonl'),
+      'feature',
+      now,
+      staleMetadata,
+    );
+    expect(stale?.state).toBe('unknown');
+    expect(stale?.activityState).toBeNull();
   });
 
   it('reads only registered bounded session files and emits no transcript paths', async () => {
@@ -255,6 +272,14 @@ describe('native session activity', () => {
       });
       expect(JSON.stringify(result)).not.toContain(storage);
       expect(JSON.stringify(result)).not.toContain(worktree);
+      const noRegisteredSessions = await observeRegisteredSessions({
+        worktree: { id: 'project-one', path: worktree, sessions: [sessionId] },
+        branch: 'feature',
+        resolveSessionPath: async () => sessionPath,
+        sessionMetadata: [],
+        signal: new AbortController().signal,
+      });
+      expect(noRegisteredSessions).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
