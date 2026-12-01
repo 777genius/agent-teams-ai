@@ -10,6 +10,8 @@ import type { ProjectRepositorySource } from '../../../core/application/projectM
 import type { RepositoryBoardSessionActivity } from '@pr-monitor/core';
 import type { RepositoryGroup, Session } from '@main/types';
 
+const MAX_OPEN_CODE_SESSIONS_PER_WORKTREE = 4;
+
 export interface ProjectContext {
   readonly id: string;
   readonly type: 'local' | 'ssh';
@@ -126,7 +128,8 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
         if (!current()) return unavailable;
         const transcriptSessions = result.filter((item) => item.tool === 'claude-code' || item.tool === 'conductor').length;
         const openCodeSessions = result.filter((item) => item.tool === 'opencode').length;
-        if ((page && transcriptSessions < page.sessions.length) || openCodeSessions >= limit)
+        if ((page && transcriptSessions < page.sessions.length) ||
+            openCodeSessions >= MAX_OPEN_CODE_SESSIONS_PER_WORKTREE)
           coverage = 'partial';
         output.push(...result.slice(0, 12 - output.length));
       }
