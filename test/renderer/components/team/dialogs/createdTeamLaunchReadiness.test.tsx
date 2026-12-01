@@ -183,6 +183,50 @@ describe('original Create launch flow scoped evidence', () => {
     expect(f.output().permits('codex', Date.now())).toBe(true);
     expect(f.output().permits('anthropic', Date.now())).toBe(false);
   });
+  it.each(['later-first', 'earlier-first'] as const)(
+    'rerenders at every current provider expiry (%s) without renewing the draft',
+    async (order) => {
+      vi.useFakeTimers();
+      const f = mount();
+      const proof = await f.settle('anthropic');
+      const [ready] = f.input.checks;
+      const earlier = {
+        ...ready!,
+        providerId: 'codex' as const,
+        createdTeamReadiness: { ...proof, expiresAt: Date.now() + 1_000 },
+      };
+      f.input.checks = [
+        {
+          ...ready!,
+          providerId: 'opencode',
+          createdTeamReadiness: { ...proof, preparationId: 'TEST-retired', expiresAt: Date.now() + 500 },
+        },
+        ...(order === 'later-first' ? [ready!, earlier] : [earlier, ready!]),
+      ];
+      f.render();
+      const original = f.output();
+      const guard = () => createLaunchGuard(['anthropic', 'codex'], new Map(), undefined, f.output());
+      expect(guard().blocked(true)).toBe(false);
+      await act(async () => {
+        vi.advanceTimersByTime(501);
+      });
+      expect(f.output()).toBe(original);
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(f.output()).not.toBe(original);
+      expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['codex']);
+      const remaining = f.output();
+      await act(async () => {
+        vi.advanceTimersByTime(59_000);
+      });
+      expect(f.output()).not.toBe(remaining);
+      expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['anthropic', 'codex']);
+      expect(f.output().context.preparationId).toBe(original.context.preparationId);
+      expect(f.output().draftSignature).toBe(original.draftSignature);
+      expect(f.run).toHaveBeenCalledTimes(1);
+    }
+  );
   it('invalidates expired observations without repeating probes and rejects late green after closing', async () => {
     vi.useFakeTimers();
     const f = mount();

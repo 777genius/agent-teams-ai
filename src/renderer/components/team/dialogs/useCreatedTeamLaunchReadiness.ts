@@ -65,7 +65,6 @@ export function useCreatedTeamLaunchReadiness(input: {
     [preparationId, input.request]
   );
   const scope = { open: input.open, preparationId, selectionSignature, draftSignature };
-  const proof = currentCreatedTeamReadiness(scope, input.checks, Date.now());
   const observedHost = useRef({ sourceContext, required: false });
   if (observedHost.current.sourceContext !== sourceContext)
     observedHost.current = { sourceContext, required: false };
@@ -75,9 +74,14 @@ export function useCreatedTeamLaunchReadiness(input: {
     )
   )
     observedHost.current.required = true;
-  const expiry = proof?.expiresAt;
+  const observedAt = Date.now();
+  const expiry = Math.min(
+    ...input.checks.map(
+      (check) => currentCreatedTeamReadiness(scope, [check], observedAt)?.expiresAt ?? Infinity
+    )
+  );
   useEffect(() => {
-    if (expiry === undefined) return;
+    if (!Number.isFinite(expiry)) return;
     const timer = setTimeout(
       () => invalidateClock((value) => value + 1),
       Math.min(2_147_483_647, Math.max(0, expiry - Date.now() + 1))
