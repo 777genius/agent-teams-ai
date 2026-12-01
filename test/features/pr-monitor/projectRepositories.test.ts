@@ -177,6 +177,47 @@ describe('repository admission scope', () => {
     expect(result.coverage).toBe('partial');
   });
 
+  it('does not claim complete session coverage when no registered session source is available', async () => {
+    const scope = {};
+    const listSessionsPaginated = vi.fn(async () => ({
+      sessions: [],
+      nextCursor: null,
+      hasMore: false,
+      totalCount: 0,
+    }));
+    const context: ProjectContext = {
+      id: 'local',
+      type: 'local',
+      getDetailReadSource: () => scope,
+      projectScanner: {
+        scanWithWorktreeGrouping: async () => groups,
+        resolveSessionPath: async (projectId, sessionId) => `/sessions/${projectId}/${sessionId}.jsonl`,
+        listSessionsPaginated,
+      },
+    };
+    localSources.observeSessions.mockReset().mockResolvedValue({
+      sessions: [],
+      coverage: 'unavailable',
+    });
+    const repositories = projectRepositories(() => context);
+    const localWorktrees = [{
+      worktreeId: 'TEST-project',
+      label: 'TEST',
+      branch: 'feature',
+      headSha: 'a'.repeat(40),
+      upstream: { ref: 'origin/feature', sha: 'a'.repeat(40), ahead: 0 },
+      uncommitted: 0,
+      observedAt: '2026-11-30T12:00:00.000Z',
+    }] as Parameters<NonNullable<typeof repositories.observeSessions>>[1];
+    const result = await repositories.observeSessions!(
+      request,
+      localWorktrees,
+      new AbortController().signal,
+    );
+    expect(result.sessions).toEqual([]);
+    expect(result.coverage).toBe('unavailable');
+  });
+
   it('marks repository session coverage partial when the global twelve-session cap truncates a worktree', async () => {
     const second = {
       id: 'TEST-worktree-2',
