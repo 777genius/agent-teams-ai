@@ -159,6 +159,39 @@ wheel. Чужие, скрытые и неоднозначные markers не д�
 в finite fixture явно моделируются; они не выдаются за измерение исходного artifact.
 Свежий исходный Codex E2E нужен для подтверждения всей пользовательской цепочки.
 
+### Проверка сохранённых Header/receipts и исходных TEST observers
+
+Checking-only методы `ManagementFingerprintIdentity` используют тот же физический
+`FileHostFingerprintIdentity`: Header фиксируется до чтения канонической квитанции
+и проверяется вокруг него. Здесь нет создания identity, census всей истории или KDF.
+Отказ свежего history admission не лишает действительный original права на чтение;
+потеря Header/root/writer остаётся sticky для настоящего owner, а чужой descriptor
+или изменившаяся квитанция не отравляет другой действительный original.
+Регрессии выявили и закрыли missing-receipt TypeError и cold receipt-before-Header
+порядок. Восстановление прежних байтов не оживляет наблюдавший потерю экземпляр.
+
+R15 TEST observer сохраняет полную исходную receipt inventory в lifetime callback
+Seed при двух настоящих chained source publications. Удаление/замена последней
+квитанции запрещает чтение более ранней публикации; отдельный новый observer
+сохраняет допустимый cold read. На совместном дереве Header/file/observer suites
+проходят **90/90**, без skipped cases; Host build, test types и scripts types проходят.
+Новый schema2 Candidate/source protocol этой порцией не активирован.
+
+Исходный Taskboard run `46705993028`, job `142852361724`, остановился до Mark-as-read:
+TEST helper искал прежний preview из 100 символов, тогда как текущий NotificationRow
+хранит полный текст и обрезает его CSS. Исправлен ровно этот lookup; исходные
+Host/Task/notification identity, unique-row refusal, 12 wheels, deadlines и действия
+сохранены. Actual React regression: **4 PASS / 2 FAIL → 6/6 PASS**. Это не подмена
+обязательного исходного GUI E2E на итоговой опубликованной версии.
+
+Закрытая TEST CPU projection узнаёт текущий `scanDirectoryTree` и разбивает уже
+учтённые controller-lock samples по фактическим фазам, сохраняя общие totals,
+лимиты и уничтожение raw profile. Новые source-backed controls: **0/2 → 2/2**.
+Sampled stack attribution не доказывает lock contention. Один прежний child-observer
+control требует точный Node 24.21.0 и одинаково не включается на локальном 24.22.3
+до/после изменения; guard не ослаблен, его исходная qualification остаётся в CI.
+Два source review раунда выполнены; свежие native/platform outcomes ещё требуются.
+
 ## Актуальное продолжение — 12 ноября 2026
 
 [Полное соответствие текущему frontend: десять отдельных планов](frontend-parity-2026-11-12/README.md)

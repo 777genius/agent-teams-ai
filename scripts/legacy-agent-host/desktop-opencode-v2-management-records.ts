@@ -132,15 +132,17 @@ export async function prepareDesktopV2ManagementSourceProofs(authority: DesktopV
     'live Settings publications retain protected original identity');
   const observer = captureDesktopV2ManagementIdentity(authority, assertCurrent);
   const proofs = new PreparedRuntimeSourceSeeds();
+  // Several publications can reuse one seed; its lifetime retains the whole original inventory.
+  const originalsCurrent = () => { for (const row of rows) observer.receipt(row); };
   for (const row of rows) {
     const input = readStoredRuntimeSourcePublication(row), seed = desktopV2ManagementSeed(authority, input.grant);
     const check = () => observer.receipt(row);
     check();
-    await proofs.prepare(seed, { ...observer.identity.value.fingerprintKdf }, observer.current, check);
+    await proofs.prepare(seed, { ...observer.identity.value.fingerprintKdf }, originalsCurrent, check);
     check();
     readOriginalRuntimeSourcePublication(row, grant => desktopV2ManagementSeed(authority, grant), proofs);
   }
-  for (const row of rows) observer.receipt(row);
+  originalsCurrent();
   return proofs;
 }
 
