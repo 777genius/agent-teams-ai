@@ -144,6 +144,7 @@ export function summarizeSessionMessages(
   const root = path.resolve(worktreeRoot);
   const mainMessages = messages
     .filter(isMainThreadMessage)
+    .filter((message) => typeof message.cwd === 'string' && isWithinWorktree(root, message.cwd))
     .slice()
     .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
   const events = activityEvents(mainMessages);
