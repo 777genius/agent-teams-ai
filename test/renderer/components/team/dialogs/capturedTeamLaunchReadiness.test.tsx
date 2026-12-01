@@ -270,3 +270,38 @@ it.each(['unmount', 'changed-draft', 'returned-draft'])(
     expect(prepare).toHaveBeenCalledTimes(1);
   }
 );
+
+it.each(['unmount', 'changed-draft', 'returned-draft', 'context', 'close'] as const)(
+  'refuses a retired captured preflight before entering the shared fence after %s',
+  async (transition) => {
+    const f = mount();
+    const original = f.output();
+    if (transition === 'unmount') {
+      dispose();
+      dispose = () => {};
+    } else {
+      if (transition === 'context') context.activeContextId = 'other';
+      else if (transition === 'close') f.input.open = false;
+      else f.input.draft = { prompt: 'TWO' };
+      f.render();
+      if (transition === 'returned-draft') {
+        f.input.draft = { prompt: 'ONE' };
+        f.render();
+      }
+    }
+    const prepare = vi.fn().mockResolvedValue({ ready: true, message: 'TEST selected model' });
+    await expect(
+      original.runPreflight(
+        { cacheKey: 'TEST', requestSignature: 'TEST' },
+        {
+          cwd: '/TEST',
+          providerId: 'anthropic',
+          selectedModelIds: ['opus'],
+          prepareProvisioning: prepare,
+        }
+      )
+    ).rejects.toThrow('Captured Team draft changed.');
+    expect(f.run).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  }
+);
