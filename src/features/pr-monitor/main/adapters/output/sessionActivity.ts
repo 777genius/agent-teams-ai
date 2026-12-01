@@ -42,55 +42,20 @@ export function redactSessionPreview(value: string): string {
   for (const [pattern, replacement] of SECRET_PATTERNS) {
     redacted = redacted.replace(pattern, replacement);
   }
-  return redacted
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
-    .replace(/\s+/g, ' ')
+  return sanitizeDisplayContent(redacted)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, MAX_PREVIEW_CHARS);
 }
 
-function isMainThreadMessage(message: ParsedMessage): boolean {
-  return !message.isSidechain && !message.isMeta && !message.isSynthetic &&
-    !message.isReplay && !message.isCompactSummary;
-}
-
-function messageText(message: ParsedMessage): string {
-  const raw = typeof message.content === 'string'
-    ? message.content
-    : message.content
-      .filter((block) => block.type === 'text')
-      .map((block) => block.text)
-      .join('\n');
-  return redactSessionPreview(sanitizeDisplayContent(raw));
-}
-
 function safeBranch(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
+  if (typeof value !== "string") return null;
   const branch = value.trim();
-  return branch.length > 0 && branch.length <= 200 && !/[\u0000-\u001f\u007f]/.test(branch)
-    ? branch
-    : null;
-}
-
-function isWithinWorktree(root: string, cwd: string): boolean {
-  if (!path.isAbsolute(cwd)) return false;
-  const relative = path.relative(root, path.resolve(cwd));
-  return relative === '' ||
-    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-}
-
-function folderFor(root: string, events: readonly BranchActivityEvent[]): string {
-  const cwd = [...events].reverse().find((event) =>
-    typeof event.cwd === 'string' && isWithinWorktree(root, event.cwd),
-  )?.cwd;
-  if (!cwd) return path.basename(root);
-  const relative = path.relative(root, path.resolve(cwd));
-  if (!relative) return path.basename(root);
-  return relative
-    .split(path.sep)
-    .filter((part) => part && part !== '.' && part !== '..')
-    .slice(-3)
-    .join('/') || path.basename(root);
+  if (!branch || branch.length > 200 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(branch)) {
+    return null;
+  }
+  return branch;
 }
 
 function toolForSessionPath(
