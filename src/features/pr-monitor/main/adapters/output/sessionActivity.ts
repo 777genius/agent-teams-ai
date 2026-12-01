@@ -337,9 +337,9 @@ export function summarizeSessionMessages(
     activityState,
     events: localEvidence.events,
     commands: localEvidence.commands,
-    costUsd: metadata?.costUsd !== undefined ? metadata.costUsd : computedCost,
-    tokens: metadata?.tokens !== undefined ? metadata.tokens : computedTokens,
-    contextPct: metadata?.contextPct !== undefined ? metadata.contextPct : computedContextPct,
+    costUsd: metadata?.costUsd != null ? metadata.costUsd : computedCost,
+    tokens: metadata?.tokens != null ? metadata.tokens : computedTokens,
+    contextPct: metadata?.contextPct != null ? metadata.contextPct : computedContextPct,
   };
 }
 
@@ -419,7 +419,7 @@ export async function readConductorSessionMetadata(
     const grouped = new Map<string, Array<Record<string, unknown>>>();
     for (const row of rows) {
       const id = typeof row.claude_session_id === 'string' ? row.claude_session_id : '';
-      if (!ids.includes(id) || row.directory_name !== path.basename(worktreeRoot) || row.branch !== branch) continue;
+      if (!ids.includes(id) || row.branch !== branch) continue;
       const values = grouped.get(id) ?? [];
       values.push(row);
       grouped.set(id, values);
@@ -435,7 +435,9 @@ export async function readConductorSessionMetadata(
           : status === 'idle' || status === 'completed' || status === 'stopped' ? 'idle' : 'unknown';
       const title = typeof row.title === 'string' ? redactSessionPreview(row.title) : undefined;
       const model = typeof row.model === 'string' && row.model.trim() ? row.model.trim().slice(0, 120) : undefined;
-      const folder = typeof row.directory_name === 'string' ? row.directory_name.slice(0, 120) : undefined;
+      const folder = typeof row.directory_name === 'string'
+        ? path.basename(row.directory_name.replaceAll('\\', '/')).replace(/[\\u0000-\\u001f\\u007f]/g, '').slice(0, 120)
+        : path.basename(worktreeRoot);
       const costUsd = optionalNonNegativeNumber(row.cost_usd);
       const tokens = optionalNonNegativeNumber(row.total_tokens);
       const contextPct = optionalNonNegativeNumber(row.context_pct);
