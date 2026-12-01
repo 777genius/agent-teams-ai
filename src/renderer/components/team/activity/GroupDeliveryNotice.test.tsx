@@ -67,6 +67,71 @@ it('shows only the recipient whose delivery became unconfirmed and stops checkin
   }
 });
 
+it('bounds Host delivery reads across mounted notices and stops polling terminal recipients', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  readHostStatus.mockReset();
+  readStatus.mockReset();
+  const containers = [document.createElement('div'), document.createElement('div')];
+  const roots = containers.map((container) => createRoot(container));
+  const teamName = hostTeamSelectionKey('bounded-owner');
+  const makeMessage = (prefix: string): InboxMessage => ({
+    from: 'user',
+    to: 'user',
+    text: 'TEST',
+    read: true,
+    timestamp: new Date().toISOString(),
+    groupChatId: 'test-group',
+    groupDeliverySummary: {
+      recordedAt: new Date().toISOString(),
+      recipients: Array.from({ length: 40 }, (_, index) => ({
+        memberName: `member-${index}`,
+        physicalMessageId: `${prefix}-copy-${index}`,
+        status: 'queued' as const,
+      })),
+    },
+  });
+  let activeReads = 0;
+  let maximumConcurrentReads = 0;
+  readHostStatus.mockImplementation(async (_team: string, id: string) => {
+    activeReads += 1;
+    maximumConcurrentReads = Math.max(maximumConcurrentReads, activeReads);
+    await Promise.resolve();
+    activeReads -= 1;
+    const responsePending = id.endsWith('copy-39');
+    return {
+      source: 'captured-host',
+      messageId: id,
+      confirmation: responsePending ? 'pending' : 'confirmed',
+      responsePending,
+      phase: responsePending ? 'pending' : 'confirmed',
+    };
+  });
+  try {
+    await act(async () => {
+      roots[0].render(<GroupDeliveryNotice teamName={teamName} message={makeMessage('first')} />);
+      roots[1].render(<GroupDeliveryNotice teamName={teamName} message={makeMessage('second')} />);
+    });
+    const initialIds = [
+      ...Array.from({ length: 40 }, (_, index) => `first-copy-${index}`),
+      ...Array.from({ length: 40 }, (_, index) => `second-copy-${index}`),
+    ];
+    expect(readHostStatus).toHaveBeenCalledTimes(80);
+    expect(maximumConcurrentReads).toBeLessThanOrEqual(8);
+    expect(maximumConcurrentReads).toBeGreaterThan(1);
+    expect(readHostStatus.mock.calls.map(([, id]) => id)).toEqual(initialIds);
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(readHostStatus).toHaveBeenCalledTimes(82);
+    expect(new Set(readHostStatus.mock.calls.slice(80).map(([, id]) => id))).toEqual(
+      new Set(['first-copy-39', 'second-copy-39'])
+    );
+  } finally {
+    await act(async () => roots.forEach((root) => root.unmount()));
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each(['confirmed', 'unconfirmed', 'pending', 'unavailable'] as const)(
   'uses the original Host observation for %s group delivery without the legacy ledger',
   async (outcome) => {
