@@ -75,7 +75,8 @@ if (state.phase === 'unauthorized') {
 } else if (state.phase === 'limited') {
   respond(429, { message: 'TEST_SECRET_PROVIDER_PAYLOAD' }, { 'Retry-After': '120' });
 } else {
-  const head = (state.phase === 'pushed' ? 'c' : 'a').repeat(40);
+  const head = state.phase === 'pushed' ? 'c'.repeat(40) : state.headSha ?? 'a'.repeat(40);
+  const baseSha = state.baseSha ?? 'b'.repeat(40);
   const pending = state.phase === 'queued' || state.phase === 'pushed';
   const times = { created_at: '2026-11-28T12:00:00Z', updated_at: '2026-11-28T12:05:00Z' };
   const pull = {
@@ -86,7 +87,7 @@ if (state.phase === 'unauthorized') {
     merged_at: null,
     user: { login: 'TEST-contributor', token: 'TEST_SECRET_PROVIDER_PAYLOAD' },
     head: { sha: head, ref: 'TEST-topic' },
-    base: { ref: 'main', repo: { name: 'fixture', owner: { login: 'TEST' } } },
+    base: { sha: baseSha, ref: 'main', repo: { name: 'fixture', owner: { login: 'TEST' } } },
     mergeable: true,
     mergeable_state: 'clean',
     ...times,
