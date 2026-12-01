@@ -8,11 +8,11 @@ import { getPricing } from "@shared/utils/pricing";
 import {
   collectBranchActivity,
   collectWorktreeActivity,
-} from "../../src/features/pr-monitor/main/adapters/output/branchActivity";
+} from "../../../src/features/pr-monitor/main/adapters/output/branchActivity";
 import {
   redactSessionPreview,
   summarizeSessionMessages,
-} from "../../src/features/pr-monitor/main/adapters/output/sessionActivity";
+} from "../../../src/features/pr-monitor/main/adapters/output/sessionActivity";
 
 const now = Date.parse("2026-11-30T12:00:00Z");
 const root = path.resolve("registered-worktree");
