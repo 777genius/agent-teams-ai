@@ -342,6 +342,11 @@ export function summarizeSessionMessages(
     costUsd: metadata?.costUsd != null ? metadata.costUsd : computedCost,
     tokens: metadata?.tokens != null ? metadata.tokens : computedTokens,
     contextPct: metadata?.contextPct != null ? metadata.contextPct : computedContextPct,
+    ...(metadata?.linkedPullRequestNumbers
+      ? { linkedPullRequestNumbers: [...new Set(metadata.linkedPullRequestNumbers)]
+          .filter((number) => Number.isSafeInteger(number) && number > 0)
+          .slice(0, 20) }
+      : {}),
   };
 }
 
@@ -525,7 +530,7 @@ export async function observeOpenCodeSessions(input: {
     const now = input.now?.() ?? Date.now();
     const rows = database.prepare(
       'SELECT id, title, directory, model, time_created, time_updated, time_busy, cost, tokens_input, tokens_output ' +
-      'FROM session_v2 WHERE directory = ? AND time_updated >= ? AND parent_id IS NULL ' +
+      'FROM session_v2 WHERE directory = ? AND time_updated >= ? AND parent_id IS NULL AND tokens_input > 0 ' +
       'AND time_archived IS NULL ORDER BY time_updated DESC LIMIT ?',
     ).all(root, now - OPEN_CODE_LOOKBACK_MS, MAX_SESSIONS) as Array<Record<string, unknown>>;
     const branch = safeBranch(input.branch);
