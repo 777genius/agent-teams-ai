@@ -61,6 +61,7 @@ export async function githubFixtureFetch(
       private_provider_field: 'TEST_SECRET_PROVIDER_PAYLOAD',
     });
   let stdout: string;
+  const conditional = new Headers(init?.headers).get('if-none-match');
   try {
     ({ stdout } = await run(
       files.gh,
@@ -72,6 +73,7 @@ export async function githubFixtureFetch(
         'GET',
         '--include',
         target.pathname + target.search,
+        ...(conditional ? ['--header', `if-none-match: ${conditional}`] : []),
       ],
       { env: process.env }
     ));
@@ -98,5 +100,5 @@ export async function githubFixtureFetch(
       return [line.slice(0, colon), line.slice(colon + 1).trim()];
     })
   );
-  return new Response(response.slice(divider + 2), { status, headers });
+  return new Response(status === 304 ? null : response.slice(divider + 2), { status, headers });
 }

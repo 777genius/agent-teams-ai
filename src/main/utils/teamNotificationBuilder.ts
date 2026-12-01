@@ -104,7 +104,7 @@ export function buildDetectedErrorFromTeam(payload: TeamNotificationPayload): De
     projectId: payload.teamName,
     filePath: '',
     source: payload.teamEventType,
-    message: `[${payload.from}] ${preview.slice(0, 300)}`,
+    message: `[${payload.from}] ${Array.from(preview.slice(0, 2048)).slice(0, 1024).join('')}`,
     category: 'team',
     teamEventType: payload.teamEventType,
     target: payload.target,

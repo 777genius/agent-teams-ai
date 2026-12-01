@@ -1,5 +1,25 @@
 # Provider migration: двухэтапная программа
 
+## Актуальный стек — 1 декабря 2026
+
+Проверенная исходная база #982: `4c430941`. В это продолжение включён актуальный
+`main` (`6ba1704e`): фильтры уведомлений, Attention, HTTP 304 в PR Monitor и
+исправления перезапуска на Windows. Четыре открытых дочерних PR требуют
+согласования с обновившейся базой; полная приёмка текущего кода ещё не завершена.
+
+- [#1315 Goal](https://github.com/777genius/agent-teams-ai/pull/1315), `9fa2ac47`: передан владельцем другому агенту; сохранить его текущую работу.
+- [#1318 originals / Cross-Team](https://github.com/777genius/agent-teams-ai/pull/1318), `aad5a285`: полностью входит в #1322 по ancestry. В #982 совпадают 17 из 23 production-файлов; остальные шесть сохраняют исправления и новые проверки. Остаток — согласование tests/scripts/docs и evidence; старые production-файлы повторно не переносить.
+- [#1321 Windows long paths](https://github.com/777genius/agent-teams-ai/pull/1321), `e047d67a`: обе настройки checkout уже есть в Goal и Family C; в Goal также есть сборка Host/ledger перед Electron. Это продолжение переносит те же prerequisites в #982, включая новый Windows restart gate из `main`. Закрывать как superseded только после оригинальной Windows-проверки.
+- [#1322 Family C](https://github.com/777genius/agent-teams-ai/pull/1322), `70326c20`: актуальный Draft с незавершённой реализацией и квалификацией. Содержит #1318 и старую Goal-историю; согласовать интеграцию с текущей #1315.
+
+#1322 содержит #1318 (96 commits ahead / 0 behind), но расходится с текущей Goal:
+133 Goal commits / 46 Family C commits. Размеры пересекающихся PR не складываются.
+Остались оригинальные Desktop/native Create/Resume, Taskboard/Cross-Team и OpenCode
+V2, обязательные проверки текущего commit и квалификация CodeQL #628. Отдельный
+regression или завершённый запуск CodeQL не заменяют полную приёмку.
+Stage 2, release, default activation и merge в `main` остаются вне этого продолжения.
+Исторические checkpoints ниже сохраняют только свои исходные границы доказательств.
+
 ## Актуальное продолжение — 12 ноября 2026
 
 [Полное соответствие текущему frontend: десять отдельных планов](frontend-parity-2026-11-12/README.md)

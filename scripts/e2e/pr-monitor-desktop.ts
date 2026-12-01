@@ -39,8 +39,8 @@ const auditPath = path.join(root, 'github-audit.ndjson');
 const runtimeAudit = path.join(root, 'runtime-audit.ndjson');
 const receipt: Receipt = {
   scope: deviceFlow
-    ? 'Linux dev:mcp; real Device Flow, encrypted keychain store and fetch transport; fixture GitHub only'
-    : 'Linux dev:mcp; real Electron and gh subprocess, fixture GitHub only',
+    ? `${process.platform} dev:mcp; real Device Flow, encrypted keychain store and fetch transport; fixture GitHub only`
+    : `${process.platform} dev:mcp; real Electron and gh subprocess, fixture GitHub only`,
   root,
   output,
   passed: false,
@@ -63,7 +63,9 @@ function stopApp() {
   if (app?.pid) {
     try {
       process.kill(-app.pid, 'SIGTERM');
-    } catch {}
+    } catch {
+      // The owned process may already have exited.
+    }
   }
 }
 function stop() {
@@ -300,6 +302,11 @@ async function run() {
   process.stdout.write('[PR Monitor E2E] Building and starting the owned Electron app.\n');
   await setup();
   process.stdout.write('[PR Monitor E2E] Driving the renderer through its real preload.\n');
+  // This isolated fixture exercises the active-tab path even when the OS hides
+  // the owned window behind another app; it does not test visibility changes.
+  await evaluate(
+    "Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })"
+  );
   const projectId = await evaluate(
     `(async()=>{const groups=await window.electronAPI.getRepositoryGroups();const worktree=groups.flatMap(g=>g.worktrees).find(w=>w.path===${JSON.stringify(project)});if(!worktree)throw new Error('Sandbox project missing');window.__agentTeamsDevStore.getState().selectProject(worktree.id);return worktree.id;})()`
   );
@@ -370,6 +377,15 @@ async function run() {
     `document.querySelector('[aria-label="Timeline for pull request #3"]')`,
     'timeline'
   );
+  assert(
+    (await audit()).some(
+      (event) =>
+        isRecord(event) &&
+        event.responseStatus === 304 &&
+        event.path === '/repos/test/fixture/pulls/3'
+    ),
+    'The current-head recheck must receive a real fixture 304 before displaying the timeline'
+  );
   await until(async () => (await text()).includes('Queued'), 'queued workflow');
   for (const lane of ['CI lane', 'Review lane', 'Merge lane'])
     assert(
@@ -378,7 +394,7 @@ async function run() {
     );
   await client().screenshot(path.join(output, '02-queued.png'));
   receipt.checks.push(
-    'Real preload → IPC → Get Modular group → gh process → list and all independent lanes'
+    'Real preload → IPC → Get Modular group → gh process → conditional 304 and all independent lanes'
   );
   process.stdout.write('[PR Monitor E2E] Checking new heads, retries and authorization errors.\n');
   await setPhase('passed');
@@ -498,7 +514,9 @@ try {
     if (stoppedApp.exitCode === null && stoppedApp.pid) {
       try {
         process.kill(-stoppedApp.pid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The owned process may already have exited.
+      }
     }
   }
   await Promise.all([

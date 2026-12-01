@@ -9,6 +9,7 @@ import { createDesktopUiControls, desktopAnimationFramesExpression } from './des
 import { createDesktopUpdateNoticePreparation, dismissOriginalUpdateNotice } from './desktop-update-notice.ts';
 import { revealDesktopReply } from './desktop-reply-visibility.ts';
 import { expandOriginalReviewLaunchSettings } from './desktop-review-launch-settings.ts';
+import { waitForDesktopResumeReadyUi } from './desktop-resume-ui-smoke.ts';
 
 type Frame = { settlesAt: number; value: unknown; animationFrames?: true };
 const offeredValue = { kind: 'TEST-read-value' };
@@ -1256,15 +1257,166 @@ test('scoped reply still refuses covered, foreign, duplicate and physically over
       const f = scopedReplyGeometryFixture(72, mode);
       const before = waits;
       await assert.rejects(f.run(), /Reply viewport visibility unconfirmed; no business mutation replay/);
-      assert.equal(f.reads, 12);
+      assert.equal(f.reads, mode === 'too-tall' ? 13 : 12,
+        'only a final wheel permits one last passive visibility read');
       assert.equal(waits - before, 12);
       assert.equal(f.steps.some(step => step.assertion), false);
-      if (mode !== 'too-tall') assert.deepEqual(f.wheel, []);
+      assert.equal(f.wheel.length, mode === 'too-tall' ? 12 : 0,
+        'the final read never adds a thirteenth wheel or an input for an invalid target');
     }
   } finally {
     t.mock.restoreAll();
     assert.equal(globalThis.setTimeout, originalTimeout);
   }
+});
+
+type ResumeUiPhase = 'closed' | 'busy' | 'query' | 'disabled' | 'admission' | 'ambiguous';
+async function withResumeUiFixture(t: TestContext, phases: ResumeUiPhase[], body: (f: {
+  run(): Promise<void>; revoke(): void; stateReads(): number; queries(): number;
+  sends: { method: string; type: unknown; at: number }[]; steps: Record<string, unknown>[];
+  readTimes: number[];
+  events: { afterStateRead?(): void; afterSend?(type: unknown): void };
+}) => Promise<void>) {
+  let phase: ResumeUiPhase = 'closed', stateReads = 0, queries = 0, revoked = false;
+  const readTimes: number[] = [];
+  const pending = [...phases], sends: { method: string; type: unknown; at: number }[] = [];
+  const steps: Record<string, unknown>[] = [], events: {
+    afterStateRead?(): void; afterSend?(type: unknown): void;
+  } = {};
+  const button = {
+    get textContent() { return phase === 'busy' ? 'Launching team' : phase === 'admission' ? 'Resume selected checkpoints' : 'Check Resume status'; },
+    get disabled() { return phase === 'busy' || phase === 'disabled'; },
+    tagName: 'BUTTON',
+    getBoundingClientRect() { return { x: 20, y: 20, width: 100, height: 40 }; },
+    matches(selector: string) { assert.equal(selector, ':disabled'); return this.disabled; },
+    getAttribute() { return null; }, contains(value: unknown) { return value === button; },
+    closest() { return dialog; }, getAnimations() { return []; },
+  };
+  const buttons = () => phase === 'closed' ? [] : phase === 'ambiguous' ? [button, button] : [button];
+  const dialog = {
+    querySelectorAll(selector: string) { assert.equal(selector, 'button'); return buttons(); },
+    getBoundingClientRect() { return { x: 0, y: 0, width: 600, height: 400 }; },
+    getAnimations() { return []; },
+  };
+  const mode = { closest(selector: string) { assert.equal(selector, '[role="dialog"]'); return dialog; } };
+  const reports = readWaitReports(t);
+  try {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 });
+    t.mock.method(globalThis, 'setTimeout', (done: () => void, delay: number) => {
+      assert.ok(delay > 0 && delay <= 100, 'the existing UI cadence cannot outlive its remaining budget');
+      t.mock.timers.setTime(Date.now() + delay); done();
+      return {} as ReturnType<typeof setTimeout>;
+    });
+    const cdp = {
+      async evaluate(expression: string) {
+        const stateRead = expression.includes('const modes=');
+        if (stateRead) { phase = pending.shift() ?? phase; stateReads++; readTimes.push(Date.now()); }
+        const value: unknown = runInNewContext(expression, {
+          document: {
+            querySelectorAll(selector: string) {
+              if (selector === '[role="dialog"] #launch-continuation-mode') return phase === 'closed' ? [] : [mode];
+              assert.equal(selector, '[role="dialog"]:has(#launch-continuation-mode) button');
+              return buttons();
+            },
+            elementFromPoint() { return button; }, fonts: { status: 'loaded' },
+          }, innerWidth: 1024, innerHeight: 768,
+          getComputedStyle() { return { pointerEvents: 'auto' }; },
+        });
+        if (stateRead) events.afterStateRead?.();
+        return value;
+      },
+      async send(method: string, params?: Record<string, unknown>) {
+        assert.ok(method === 'Page.bringToFront' || method === 'Input.dispatchMouseEvent');
+        sends.push({ method, type: params?.type, at: Date.now() });
+        if (params?.type === 'mouseReleased') queries++;
+        events.afterSend?.(params?.type);
+        return {};
+      },
+    };
+    await body({
+      run: () => waitForDesktopResumeReadyUi(cdp, {
+        assertOwnedRenderer() { assert.equal(revoked, false, 'TEST original Resume renderer revoked'); },
+        step: value => steps.push(value),
+      }),
+      revoke() { revoked = true; }, stateReads: () => stateReads, queries: () => queries,
+      sends, steps, events, readTimes,
+    });
+    assert.ok(reports.reads().every(row => row.deadlineMs === 60_000 || row.boundary === 'owner'));
+  } finally { t.mock.restoreAll(); t.mock.timers.reset(); }
+}
+
+for (const phases of [['closed'], ['busy', 'query', 'closed'], ['query', 'query', 'closed']] as ResumeUiPhase[][]) {
+  test('Resume status UI keeps one original admission while observing ' + phases.join('/'), async t => {
+    await withResumeUiFixture(t, phases, async f => {
+      await f.run();
+      const queries = phases.filter(phase => phase === 'query').length;
+      assert.equal(f.queries(), queries); assert.equal(f.stateReads(), phases.length);
+      assert.deepEqual(f.steps.filter(step => step.action === 'mouseClick').map(step => step.expectedText),
+        Array.from({ length: queries }, () => 'Check Resume status'));
+      const released = f.sends.filter(send => send.type === 'mouseReleased');
+      let checked = 0;
+      for (const [index, phase] of phases.entries()) if (phase === 'query')
+        assert.ok(f.readTimes[index + 1]! - released[checked++]!.at >= 100,
+          'even an immediately pending response retains the existing passive observation cadence');
+      assert.ok(f.sends.every(send => send.at < 60_000));
+    });
+  });
+}
+
+for (const phase of ['disabled', 'admission', 'ambiguous'] as const) {
+  test('Resume status UI never activates an original ' + phase + ' control', async t => {
+    await withResumeUiFixture(t, [phase], async f => {
+      f.events.afterStateRead = () => t.mock.timers.setTime(59_900);
+      await assert.rejects(f.run(), /UI read timed out: Resume dialog closes after ready/);
+      assert.equal(f.stateReads(), 1); assert.deepEqual(f.sends, []); assert.equal(f.queries(), 0);
+    });
+  });
+}
+
+for (const at of [60_000, 60_001]) {
+  test('Resume status UI refuses dialog closure observed at ' + at, async t => {
+    await withResumeUiFixture(t, ['closed'], async f => {
+      f.events.afterStateRead = () => t.mock.timers.setTime(at);
+      await assert.rejects(f.run(), /UI read timed out: Resume dialog closes after ready/);
+      assert.deepEqual(f.sends, []); assert.equal(f.stateReads(), 1);
+    });
+  });
+}
+
+test('Resume status UI shares its original deadline across repeated status actions', async t => {
+  await withResumeUiFixture(t, ['query', 'query'], async f => {
+    f.events.afterStateRead = () => { if (f.stateReads() === 2) t.mock.timers.setTime(59_900); };
+    await assert.rejects(f.run(), /Original Resume readiness deadline expired/);
+    assert.equal(f.queries(), 1); assert.equal(f.stateReads(), 2);
+    assert.equal(f.sends.filter(send => send.type === 'mousePressed').length, 1);
+    assert.ok(f.sends.every(send => send.at < 60_000), 'no later action receives a fresh budget');
+  });
+});
+
+test('Resume status UI preserves renderer revocation before any status action', async t => {
+  await withResumeUiFixture(t, ['query'], async f => {
+    f.events.afterStateRead = () => f.revoke();
+    await assert.rejects(f.run(), /TEST original Resume renderer revoked/);
+    assert.deepEqual(f.sends, []); assert.equal(f.stateReads(), 1);
+  });
+});
+
+test('Resume status UI never replays an uncertain status click', async t => {
+  await withResumeUiFixture(t, ['query'], async f => {
+    const refusal = new Error('TEST original status click ACK unavailable');
+    f.events.afterSend = type => { if (type === 'mousePressed') throw refusal; };
+    await assert.rejects(f.run(), error => error === refusal);
+    assert.equal(f.sends.filter(send => send.type === 'mousePressed').length, 1);
+    assert.equal(f.stateReads(), 1); assert.equal(f.queries(), 0);
+  });
+});
+
+test('Resume status UI refuses a status click completing at the original deadline', async t => {
+  await withResumeUiFixture(t, ['query', 'closed'], async f => {
+    f.events.afterSend = type => { if (type === 'mouseReleased') t.mock.timers.setTime(60_000); };
+    await assert.rejects(f.run(), /Original Resume readiness deadline expired/);
+    assert.equal(f.queries(), 1); assert.equal(f.stateReads(), 1);
+  });
 });
 
 test('original Review disclosure uses one keyboard activation and refuses stale focus', async () => {

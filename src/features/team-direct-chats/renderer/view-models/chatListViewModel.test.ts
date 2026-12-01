@@ -167,6 +167,18 @@ describe('shared chat preview presentation', () => {
       previewFrom: null,
     });
   });
+
+  it('can keep a sanitized preview for width-based truncation without changing the default', () => {
+    const text = `Hello  \n${'word '.repeat(40)}`;
+    const input = { ...item, previewMessage: { ...message, text } };
+    const normal = toChatListViewItems([input], 'No messages')[0];
+    const wide = toChatListViewItems([input], 'No messages', undefined, {
+      truncateMessagePreview: false,
+    })[0];
+    expect(normal.previewText).toHaveLength(88);
+    expect(wide.previewText).toBe(`Hello ${'word '.repeat(40).trim()}`);
+    expect(wide.previewFrom).toBeNull();
+  });
 });
 
 describe('direct chat sender previews', () => {

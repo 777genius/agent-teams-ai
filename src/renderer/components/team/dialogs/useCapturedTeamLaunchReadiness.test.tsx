@@ -99,18 +99,19 @@ it('refreshes the dialog at each matching observation expiry without extending p
   const container = document.createElement('div');
   const root = createRoot(container);
   const onReadiness = vi.fn<(readiness: Readiness) => void>();
+  const preparationId = '00000000-0000-4000-8000-000000000001';
   const input: Input = {
     sourceRevision: 'source',
     open: true,
     teamName: hostTeamSelectionKey('clock-owner'),
-    preparationId: 'prep',
+    preparationId,
     cwd: '/test',
     selectedModelChecks: [],
     limitContext: false,
     draft: null,
     checks: [],
     fence: {
-      preparationId: 'prep',
+      preparationId,
       busy: false,
       refreshPreparation: vi.fn(),
       acquire: vi.fn(() => true),
@@ -145,7 +146,7 @@ it('refreshes the dialog at each matching observation expiry without extending p
       capturedTeamDraftSignature: draftSignature,
       capturedTeamReadiness: {
         handleId: 'clock-owner',
-        preparationId: 'prep',
+        preparationId,
         launchId: 'launch',
         rosterRevision: 'roster',
         selectionSignature: capturedTeamSelectionSignature(input),

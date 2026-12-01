@@ -112,6 +112,72 @@ test('owner product census rejects a directory masquerading as a board lock', as
   await assert.rejects(captureDesktopOwnerRoutingProduct(f.source, f.destination));
 });
 
+for (const disappearing of ['member.lock.candidate', 'member.lock-transition-v2.candidate'])
+  test(`owner product census excludes exact transient Runtime ${disappearing}`, async (t) => {
+    const f = await fixture(t);
+    const runtimeRelative = 'runtime-sessions/' + 'a'.repeat(64);
+    const runtime = join(f.source, runtimeRelative);
+    const token = '10000000-0000-4000-8000-000000000001';
+    const candidateSuffix = '-123-' + token;
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'original.json'), '{"custody":"owned"}');
+    for (const name of ['member.lock', 'member.lock.candidate' + candidateSuffix])
+      await writeFile(join(runtime, name), '123\n1\n' + token + '\n');
+    for (const name of ['member.lock-transition-v2', 'member.lock-transition-v2.candidate' + candidateSuffix]) {
+      await mkdir(join(runtime, name));
+      await writeFile(join(runtime, name, 'owner-123-' + token), 'file-lock-transition-v2\n');
+    }
+    const malformed = 'member.lock.candidate-123-' + 'f'.repeat(36);
+    await writeFile(join(runtime, malformed), 'ordinary malformed lookalike retained');
+    for (const directory of [f.source, join(f.source, 'runtime-sessions/not-a-member-digest')]) {
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, 'member.lock'), 'ordinary product with same basename');
+    }
+    const files = await removeAfterEnumeration(
+      f.source,
+      join(runtime, disappearing + candidateSuffix),
+      () => captureDesktopOwnerRoutingProduct(f.source, f.destination)
+    );
+    assert.deepEqual(files.map((file) => file.path), [
+      'member.lock',
+      runtimeRelative + '/' + malformed,
+      runtimeRelative + '/original.json',
+      'runtime-sessions/not-a-member-digest/member.lock',
+      'teams/test-team/.host-owner/commands/original.json',
+      'teams/test-team/.host-owner/state.json',
+    ].sort());
+    for (const file of files)
+      assert.deepEqual(
+        await readFile(join(f.destination, file.path)),
+        await readFile(join(f.source, file.path))
+      );
+  });
+
+for (const kind of ['file', 'directory', 'symlink'] as const)
+  test(`owner product census rejects wrong-type ${kind} Runtime sidecars`, async (t) => {
+    const f = await fixture(t);
+    const runtime = join(f.source, 'runtime-sessions', 'b'.repeat(64));
+    await mkdir(runtime, { recursive: true });
+    if (kind === 'file') await writeFile(join(runtime, 'member.lock-transition-v2'), 'not a gate');
+    if (kind === 'directory') await mkdir(join(runtime, 'member.lock'));
+    if (kind === 'symlink') await symlink(join(f.owner, 'state.json'), join(runtime, 'member.lock'));
+    await assert.rejects(captureDesktopOwnerRoutingProduct(f.source, f.destination));
+  });
+
+test('owner product census refuses a missing canonical Runtime record after enumeration', async (t) => {
+  const f = await fixture(t);
+  const runtime = join(f.source, 'runtime-sessions', 'c'.repeat(64));
+  await mkdir(runtime, { recursive: true });
+  const record = join(runtime, 'd'.repeat(64) + '.json');
+  await writeFile(record, '{"custody":"owned"}');
+  await assert.rejects(
+    removeAfterEnumeration(f.source, record, () =>
+      captureDesktopOwnerRoutingProduct(f.source, f.destination)
+    ),
+    { code: 'ENOENT' }
+  );
+});
+
 test('owner product census still refuses a missing ordinary product after enumeration', async (t) => {
   const f = await fixture(t);
   await assert.rejects(
