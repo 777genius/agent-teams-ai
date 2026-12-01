@@ -356,6 +356,19 @@ async function run() {
   );
   const boardText = String(await evaluate(`document.querySelector('.inflight-board').innerText`));
   assert(/Pull Requests|Need you|Merge queue|Stage/.test(boardText), 'Original Inflight board controls/sections missing');
+
+  // The original board supplements the existing detailed inspector; it must not
+  // strand the established PR list or the per-PR checks/reviews timeline.
+  const inspector = `Array.from(document.querySelectorAll('details')).find(e=>e.querySelector('summary')?.textContent?.includes('Detailed PR inspector'))`;
+  await client().waitFor(`${inspector}?.open && Boolean(document.querySelector('section[aria-label="Pull requests"]'))`, 'detailed PR inspector remains reachable beside the board');
+  await click(`document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]`);
+  await client().waitFor(`document.querySelector('section[aria-label="Timeline for pull request #3"]')`, 'existing per-PR checks and reviews timeline after inspector selection');
+  assert.equal(
+    await evaluate(`Boolean(document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"][aria-current="true"]'))`),
+    true,
+    'Detailed inspector did not retain selected PR state',
+  );
+
   const boardAudit = await audit();
   for (const operation of ['RepositoryBoardInventory', 'RepositoryBoardPullRequestDetails']) {
     assert(
@@ -395,7 +408,7 @@ async function run() {
     'Unavailable stage history must not be presented as a zero-second production ETA'
   );
   await client().screenshot(path.join(output, '02-inflight-board.png'));
-  receipt.checks.push('Original Inflight React board, scoped styles, repository inventory, queue/review evidence and no fabricated ETA');
+  receipt.checks.push('Original Inflight React board plus existing PR inspector/list/timeline selection, scoped styles, repository inventory, queue/review evidence and no fabricated ETA');
   if (deviceFlow) {
     const file = path.join(userData, 'data', 'pr-monitor-credentials', 'api-keys.json');
     const contents = await readFile(file, 'utf8');
