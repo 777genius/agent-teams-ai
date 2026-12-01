@@ -121,6 +121,22 @@ test('automatic task continuation keeps later file effects in task review eviden
     file.snippets.some(snippet => snippet.toolUseId === 'TEST-file-write-2')),
   'HostTeamReview validates and returns the continuation evidence');
 
+  const sourceInputId = origin.source.inputId;
+  const sourcePath = `outbox/${sourceInputId}.json`;
+  const sourceIntent = f.teamStore.fenced(() => f.teamStore.read<DeliveryIntent>(sourcePath)!);
+  const tamperedSource = { ...sourceIntent,
+    binding: { ...sourceIntent.binding, memberId: 'TEST-foreign-member' } };
+  f.teamStore.fenced(() => f.teamStore.write(sourcePath, tamperedSource));
+  let tamperedReview: unknown;
+  try {
+    tamperedReview = await f.rpc('team.review.getTaskChanges',
+      { taskId, options: { summaryOnly: false } }, 'TEST-continuation-host-review-tampered-source');
+  } finally {
+    f.teamStore.fenced(() => f.teamStore.write(sourcePath, sourceIntent));
+  }
+  assert.deepEqual(tamperedReview, { ok: false, code: 'hold', outcome: 'unknown' },
+    'a changed original source binding cannot be reused to attribute continuation evidence');
+
   const completion = await f.tool('worker', 'task_complete', {
     commandId: 'TEST-continuation-complete', taskId,
   }) as CommandReceipt;
