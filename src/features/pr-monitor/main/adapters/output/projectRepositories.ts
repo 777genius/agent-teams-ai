@@ -93,25 +93,35 @@ export function projectRepositories(getContext: () => ProjectContext): ProjectRe
           continue;
         }
         const limit = Math.min(4, 12 - output.length);
-        const page = await context.projectScanner.listSessionsPaginated?.(
-          local.worktreeId,
-          null,
-          limit,
-          { metadataLevel: 'deep', includeTotalCount: false, prefilterAll: false },
-        );
+        let page: Awaited<NonNullable<ProjectContext['projectScanner']['listSessionsPaginated']>> | undefined;
+        try {
+          page = await context.projectScanner.listSessionsPaginated?.(
+            local.worktreeId,
+            null,
+            limit,
+            { metadataLevel: 'deep', includeTotalCount: false, prefilterAll: false },
+          );
+        } catch {
+          coverage = 'partial';
+        }
         if (!current()) return unavailable;
         if (!page || page.hasMore || page.nextCursor) coverage = 'partial';
         const sessionMetadata: Pick<Session, 'id' | 'isOngoing' | 'model' | 'firstMessage' | 'contextConsumption'>[] | undefined =
           page?.sessions.map(({ id, isOngoing, model, firstMessage, contextConsumption }) => ({
             id, isOngoing, model, firstMessage, contextConsumption,
           }));
-        const result = await observeRegisteredSessions({
-          worktree: matches[0]!,
-          branch: local.branch,
-          resolveSessionPath: resolve,
-          ...(sessionMetadata !== undefined ? { sessionMetadata } : {}),
-          signal,
-        });
+        let result: RepositoryBoardSessionActivity[] = [];
+        try {
+          result = await observeRegisteredSessions({
+            worktree: matches[0]!,
+            branch: local.branch,
+            resolveSessionPath: resolve,
+            ...(sessionMetadata !== undefined ? { sessionMetadata } : {}),
+            signal,
+          });
+        } catch {
+          coverage = 'partial';
+        }
         if (!current()) return unavailable;
         output.push(...result.slice(0, 12 - output.length));
       }
