@@ -101,7 +101,8 @@ export class GoalSession implements Session {
   }
 }
 
-function profile(root: string, workspace: string, workerWorkspace = workspace, review = false): TeamHostProfile {
+function profile(root: string, workspace: string, workerWorkspace = workspace, review = false,
+  provider: 'claude' | 'codex' = 'claude'): TeamHostProfile {
   const binding = { backendId: 'TEST-goal-backend', teamId: 'TEST-goal-team', teamName: 'test-goal-team' };
   const members = ['lead', 'worker'] as const;
   return {
@@ -123,12 +124,20 @@ function profile(root: string, workspace: string, workerWorkspace = workspace, r
     }],
     runtime: { members: members.map(name => ({
       teamId: binding.teamId, memberId: `${name}-id`, principalId: `${name}-session`,
-      provider: 'claude', sessionId: `TEST-${name}-session`, generation: 1,
+      sessionId: `TEST-${name}-session`, generation: 1,
       configRevision: `TEST-${name}-config`, cwd: name === 'worker' ? workerWorkspace : workspace, model: 'TEST-controlled-model',
       accountBinding: `TEST-${name}-account`,
-      environment: { HOME: root, PATH: '/TEST/no-native-execution', CLAUDE_CONFIG_DIR: root },
+      // Codex selects the production per-input window capture instead of per-tool capture.
+      ...(provider === 'codex' ? {
+        provider, protocolRevision: '0.162.0',
+        environment: { HOME: root, CODEX_HOME: root, PATH: '/TEST/no-native-execution' },
+        nativeOptions: { approvalPolicy: 'never' as const, sandbox: 'workspace-write' as const },
+      } : {
+        provider,
+        environment: { HOME: root, PATH: '/TEST/no-native-execution', CLAUDE_CONFIG_DIR: root },
+        nativeTools: ['Write'], autoAllowedTools: [],
+      }),
       executable: { path: '/TEST/nonexistent-no-execution', sha256: 'c'.repeat(64) },
-      nativeTools: ['Write'], autoAllowedTools: [],
       limits: { queuedInputs: 8, inputBytes: 65536, outputBytes: 65536,
         outputEvents: 256, pendingInteractions: 8, timeoutMs: 1000 },
     })) },
@@ -141,6 +150,7 @@ export async function goalHost(t: TestContext, options: {
   workerWorkspace?: 'nested' | 'disjoint';
   solo?: boolean;
   review?: boolean;
+  provider?: 'claude' | 'codex';
 } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-autonomous-goal-')));
   const workspace = join(root, 'workspace');
@@ -155,7 +165,7 @@ export async function goalHost(t: TestContext, options: {
         GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
     });
   }
-  const selected = profile(root, workspace, workerWorkspace, options.review === true);
+  const selected = profile(root, workspace, workerWorkspace, options.review === true, options.provider);
   if (options.solo) {
     selected.teams[0]!.members = selected.teams[0]!.members.filter(member => member.role === 'lead');
     selected.teams[0]!.grants = selected.teams[0]!.grants.filter(grant => grant.memberName !== 'worker');
