@@ -30,7 +30,7 @@ export function useCreatedTeamLaunchReadiness(input: {
       state.appConfig?.general?.claudeRootPath,
     ])
   );
-  const [, invalidateClock] = useState(0);
+  const [observedAt, setObservedAt] = useState(Date.now);
   const selectionSignature = createdTeamSelectionSignature(input.request);
   const preparationScope = JSON.stringify([
     input.open,
@@ -50,6 +50,12 @@ export function useCreatedTeamLaunchReadiness(input: {
   ]);
   const latest = useRef(draftSignature);
   latest.current = draftSignature;
+  useEffect(() => {
+    latest.current = draftSignature;
+    return () => {
+      latest.current = '';
+    };
+  }, [draftSignature]);
   const context = useMemo<TeamProvisioningPrepareContext>(
     () => ({
       kind: 'create',
@@ -59,7 +65,6 @@ export function useCreatedTeamLaunchReadiness(input: {
     [preparationId, input.request]
   );
   const scope = { open: input.open, preparationId, selectionSignature, draftSignature };
-  const proof = currentCreatedTeamReadiness(scope, input.checks, Date.now());
   const observedHost = useRef({ sourceContext, required: false });
   if (observedHost.current.sourceContext !== sourceContext)
     observedHost.current = { sourceContext, required: false };
@@ -69,15 +74,19 @@ export function useCreatedTeamLaunchReadiness(input: {
     )
   )
     observedHost.current.required = true;
-  const expiry = proof?.expiresAt;
+  const expiry = Math.min(
+    ...input.checks.map(
+      (check) => currentCreatedTeamReadiness(scope, [check], observedAt)?.expiresAt ?? Infinity
+    )
+  );
   useEffect(() => {
-    if (expiry === undefined) return;
+    if (!Number.isFinite(expiry)) return;
     const timer = setTimeout(
-      () => invalidateClock((value) => value + 1),
+      () => setObservedAt(Date.now()),
       Math.min(2_147_483_647, Math.max(0, expiry - Date.now() + 1))
     );
     return () => clearTimeout(timer);
-  }, [expiry]);
+  }, [expiry, observedAt]);
   const qualifyPlan = useCallback(
     (plan: ProviderPreparePlan): ProviderPreparePlan => ({
       ...plan,
@@ -89,7 +98,20 @@ export function useCreatedTeamLaunchReadiness(input: {
   const runPreflight = useCallback(
     async (...args: Parameters<typeof fence.runPreflight>) => {
       const captured = draftSignature;
-      const result = await fence.runPreflight(...args);
+      const current = () => {
+        if (latest.current !== captured) throw new Error('Create Team draft changed.');
+      };
+      current();
+      const [identity, request] = args;
+      const result = await fence.runPreflight(identity, {
+        ...request,
+        prepareProvisioning: async (...values) => {
+          current();
+          const result = await request.prepareProvisioning(...values);
+          current();
+          return result;
+        },
+      });
       return {
         ...result,
         createdTeamReadiness: latest.current === captured ? result.createdTeamReadiness : undefined,
@@ -104,21 +126,27 @@ export function useCreatedTeamLaunchReadiness(input: {
     qualifyPlan,
     runPreflight,
     get readiness() {
-      return currentCreatedTeamReadiness(scope, input.checks, Date.now());
+      return latest.current === draftSignature
+        ? currentCreatedTeamReadiness(scope, input.checks, Date.now())
+        : undefined;
     },
     get blocksSubmission() {
       return (
         input.open &&
-        observedHost.current.required &&
-        !currentCreatedTeamReadiness(scope, input.checks, Date.now())
+        (latest.current !== draftSignature ||
+          (observedHost.current.required &&
+            !currentCreatedTeamReadiness(scope, input.checks, Date.now())))
       );
     },
     permits(providerId: string, now: number): boolean {
-      return Boolean(
-        currentCreatedTeamReadiness(
-          scope,
-          input.checks.filter((check) => check.providerId === providerId),
-          now
+      return (
+        latest.current === draftSignature &&
+        Boolean(
+          currentCreatedTeamReadiness(
+            scope,
+            input.checks.filter((check) => check.providerId === providerId),
+            now
+          )
         )
       );
     },

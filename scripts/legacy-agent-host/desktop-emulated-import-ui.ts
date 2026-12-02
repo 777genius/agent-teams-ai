@@ -16,7 +16,7 @@ export function assertDesktopEmulatedImportModelChecks(
   assert.equal(new Set(receipts.map(row => row.commandId)).size, receipts.length);
   for (const receipt of receipts) {
     assert.equal(typeof receipt.profileId, 'string');
-    assert.match(String(receipt.profileId), /^team-probe-[a-f0-9]{64}$/u);
+    assert.match(String(receipt.profileId), /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
     assert.equal(receipt.configRevision, receipt.profileId);
     assert.equal(receipt.providerId, 'anthropic'); assert.equal(receipt.modelContext, 'model-default');
     assert.equal(receipt.kind, 'model.probe'); assert.equal(receipt.modelId, selected.model);

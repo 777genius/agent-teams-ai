@@ -12,7 +12,7 @@ import {
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 import { command, processTable } from './desktop-backend-observations.ts';
 import { readCreateDialogDiagnostics } from './desktop-create-diagnostics.ts';
-import { captureDesktopProjectOracle, createDesktopProjectLaunchRead } from './desktop-created-project-selection.ts';
+import { captureDesktopProjectOracle, createDesktopProjectLaunchRead, desktopProjectTeamCardSelector } from './desktop-created-project-selection.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
 import type { prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
 import type { startNativeTeamModel } from '../../packages/legacy-agent-host/tests/fixtures/native-claude-team/model.ts';
@@ -171,11 +171,16 @@ export async function runDesktopCreateUiSmoke(
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0]!.owner, 'team-lead');
   assert.equal(tasks[0]!.status, 'completed');
+  // Create opens the new Team. Return through the ordinary menu before proving its exact card.
+  await ui.click('button[aria-label="More actions"]', 'original menu after Create');
+  await ui.click('button', 'original Teams list after Create', 'Teams');
+  await ui.click(desktopProjectTeamCardSelector(selection.logical.binding.handleId), 'open original created Team card', undefined, 'test-created-native');
   await ui.click('button[aria-label^="lead,"]', 'open original created lead thread');
   await ui.waitRead(
     `document.body.innerText.includes('REPLY_NATIVE_ONE')`,
     'created native reply visible'
   );
+  await projectOracle.assertSelected(selection.logical.binding.handleId);
   await selection.assertRun(capture.launchId);
   const shot = record(
     await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })

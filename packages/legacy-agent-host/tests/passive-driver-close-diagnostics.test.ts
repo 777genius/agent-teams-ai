@@ -355,7 +355,7 @@ test('snapshot settlements are projected at both passive boundaries and successe
       capture.accept(bytes.subarray(17), 2);
     }
     assert.equal(capture.entries.length, 2);
-    assert.deepEqual(capture.entries, actual.rows().map(row => ({ epoch: 2, ...row })));
+    assert.deepEqual(capture.entries, actual.rows().map<Entry>(row => ({ epoch: 2, ...row })));
     assert.equal(capture.entries[0]?.outcome, 'succeeded');
     assert.equal(capture.entries[1]?.stage, 'final-custody');
     assert.equal(capture.entries[1]?.deadline, snapshotFailure.deadline);

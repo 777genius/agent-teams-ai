@@ -351,6 +351,45 @@ function controlledProbeManagement(
   };
 }
 
+test('historical saved Team probe uses its original public status, not retired green receipt bytes', async t => {
+  const f = await fixture(t);
+  const payload = await f.selection(), teamId = f.team.definition.binding.teamId;
+  const cleanup = await f.runtime.captureLaunchModelProbe(teamId, payload, 'cancel');
+  const commandId = 'TEST-historical-saved-probe';
+  const target = { profileId: 'TEST-historical-profile', configRevision: 'TEST-historical-config',
+    resourceId: 'b'.repeat(64), selectionDigest: 'a'.repeat(64) };
+  const store = new FileManagementCommandStore(f.root);
+  let spends = 0, closes = 0;
+  const probes = new ModelProbeOwner({ store, fence: new ManagementResourceFence(store.list()),
+    assertWriter: () => {}, select: () => target,
+    prepare: () => ({ timeoutMs: 30000, run: async () => { spends++; return true; },
+      close: async () => { closes++; return true; } }),
+  });
+  t.after(() => probes.close());
+  const management = { ...controlledProbeManagement(f, probes, target.resourceId, () => assert.fail('No native replay')),
+    captureFingerprintIdentity: () => assert.fail('Historical display must not prepare new identity'),
+    prepareProfileTarget: async () => assert.fail('Historical display must not prepare a target') };
+  probes.start({ commandId, profileId: target.profileId, configRevision: target.configRevision,
+    providerId: 'anthropic', modelId: payload.model, context: cleanup.context,
+    ...(payload.effort === undefined ? {} : { effort: payload.effort }),
+    ...(payload.context === undefined ? {} : { modelContext: payload.context }) });
+  await probes.awaitPrepared(commandId, cleanup.context);
+  const original = probes.readRetainedProbe(commandId, cleanup.context);
+  assert.equal(original.selectionFingerprintKdf, undefined);
+  const request = { runtime: f.runtime, management, teamId, commandId, payload, action: 'read' as const };
+  assert.equal((await executeTeamModelProbe(request))?.ok, true);
+  await probes.cancelRetained(commandId, cleanup.context);
+  const retired = probes.readRetainedProbe(commandId, cleanup.context);
+  assert.equal(retired.phase, 'completed'); assert.equal(retired.ok, true);
+  assert.equal(retired.readinessRetired, true);
+  const before = files(join(f.root, 'management-commands'));
+  const displayed = await executeTeamModelProbe(request);
+  assert.equal(displayed?.phase, 'completed'); assert.equal(displayed?.ok, false);
+  assert.equal(displayed?.expiresAt, original.expiresAt);
+  assert.deepEqual(files(join(f.root, 'management-commands')), before);
+  assert.equal(spends, 1); assert.equal(closes, 1);
+});
+
 test('saved model evidence follows the published source and cannot authorize a later source revision', async (t) => {
   const f = await fixture(t, true);
   const seed = (await f.view());
@@ -399,6 +438,19 @@ async function initialSeedFixture(t: TestContext, onAllocation?: () => void) {
   }, onAllocation);
 }
 
+/** Namespace validation still runs when a held fence reuses its exact directory census. */
+function observeTeamNamespaceValidation(t: TestContext, directory: string, observe: () => void) {
+  const seam = TeamOwnerStore.prototype as unknown as {
+    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+  };
+  const validate = seam.validateNamespace;
+  return t.mock.method(seam, 'validateNamespace', function(this: TeamOwnerStore,
+    ...args: Parameters<typeof validate>) {
+    if (this.directory === directory) observe();
+    return validate.call(this, ...args);
+  });
+}
+
 test('saved source shares only adjacent Team reads while retaining every original observation and refusal', async t => {
   const f = await initialSeedFixture(t), principal = f.profile.principalId;
   await f.sources!.publish('TEST-saved-fence-source');
@@ -415,16 +467,15 @@ test('saved source shares only adjacent Team reads while retaining every origina
     assert.equal(fs.existsSync(lock), false, name + ' must remain outside Team authority');
     boundaries.push(name); if (failAt === name) throw fault;
   };
-  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const link = fs.linkSync, read = TeamOwnerStore.prototype.read;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       const result = link(...args); if (observing && args[1] === lock) publications++; return result;
     }),
-    t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-      if (observing && args[0] === directory) point('NS' + ++namespaces);
-      return directories(...args);
+    observeTeamNamespaceValidation(t, ownerDirectory, () => {
+      if (observing) point('NS' + ++namespaces);
     }),
     t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore,
       name: string, decode?: (text: string) => T): T | undefined {
@@ -462,7 +513,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
     try { return { value: await action(), error: undefined, trace, tokens, boundaries, publications }; }
     catch (error) { return { value: undefined, error, trace, tokens, boundaries, publications }; }
     finally { observing = false; failAt = undefined; afterA = undefined;
-      assert.equal(fs.existsSync(lock), false, 'original synchronous exit releases its Team lock'); }
+      assert.equal(fs.existsSync(lock), false, 'original synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
   try {
     const old = await measure(original), joined = await measure(actual);
@@ -510,7 +561,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
     assert.deepEqual(files(f.root), before, 'read and refusal tests leave original durable bytes unchanged');
   } finally {
     observing = false; writeFileSync(statePath, originalState);
-    for (const mock of mocks) mock.mock.restore();
+    for (const mock of mocks) { mock.mock.resetCalls(); mock.mock.restore(); }
     syncBuiltinESMExports();
   }
 });
@@ -540,16 +591,15 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   const captures = [];
   for (const action of ['start', 'read'] as const)
     captures.push({ action, captured: await captureSavedTeamModelProbe({ ...options, input, action }) });
-  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const link = fs.linkSync, read = TeamOwnerStore.prototype.read;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       const result = link(...args); if (observing && args[1] === lock) publications++; return result;
     }),
-    t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-      if (observing && args[0] === directory) point('NS' + ++namespaces);
-      return directories(...args);
+    observeTeamNamespaceValidation(t, ownerDirectory, () => {
+      if (observing) point('NS' + ++namespaces);
     }),
     t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore,
       name: string, decode?: (text: string) => T): T | undefined {
@@ -580,7 +630,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
     try { return { value: action(), trace, tokens, outsideCalls, publications }; }
     catch { return { value: false, trace, tokens, outsideCalls, publications }; }
     finally { observing = false; failAt = undefined; afterA = undefined; ownerCurrent = true;
-      assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); }
+      assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
   try {
     for (const entry of captures) {
@@ -627,6 +677,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
         if (lost) assert.equal(previous.isCurrent(), false);
         assert.equal(allocations, 0);
         assert.deepEqual(files(f.root), before, 'fresh metadata/capture recovery has no durable effect');
+        for (const mock of mocks) mock.mock.resetCalls();
       };
       const old = measure(original), joined = measure(actual);
       assert.equal(old.value, true); assert.equal(joined.value, true);
@@ -680,7 +731,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
     assert.deepEqual(files(f.root), before, 'currentness checks leave original durable bytes unchanged');
   } finally {
     observing = false; writeFileSync(statePath, originalState);
-    for (const mock of mocks) mock.mock.restore();
+    for (const mock of mocks) { mock.mock.resetCalls(); mock.mock.restore(); }
     syncBuiltinESMExports();
   }
 });
@@ -1128,7 +1179,8 @@ test('Team probe read rejects completed evidence after physical config-directory
   assert.equal(probes.readCurrent(identity)?.ok, true);
   renameSync(config, `${config}-original`);
   mkdirSync(config);
-  assert.throws(() => probes.readCurrent(identity), { code: 'conflict' });
+  // The retained protected target refuses physical replacement before the saved/current comparison.
+  assert.throws(() => probes.readCurrent(identity), { code: 'held' });
   assert.equal(
     (await probes.cancelContextual(identity.commandId, captured.context)).phase,
     'completed'
@@ -1178,6 +1230,11 @@ test('Team probe read rejects completed evidence after physical config-directory
           configRevision: request.configRevision, context: request.context }],
       })];
     }
+    const originalInitialProfile = initialProfile && structuredClone(initialProfile);
+    const assertInitialParent = () => {
+      if (!initialProfile || !originalInitialProfile || !managementValuesEqual(initialProfile, originalInitialProfile))
+        throw new ManagementCommandError('held');
+    };
     const preparedTarget = await own.targets.prepare(management, () => {
       const stat = lstatSync(own.root);
       return { resourceId: runtimeDigest({ account: management.accountBinding, mode }),
@@ -1250,7 +1307,9 @@ test('Team probe read rejects completed evidence after physical config-directory
     };
     try {
       const admittedAt = Date.now(), cutoff = admittedAt + 1000;
-      const scope = initialProfile ? initialRuntimeModelProbeScope(initialProfile.runtime!.initialModelAdmissions![0]!, member, cutoff, preparedTarget)
+      const scope = initialProfile ? await initialRuntimeModelProbeScope({ profile: initialProfile,
+        admission: initialProfile.runtime!.initialModelAdmissions![0]!, member, cutoff, prepared: preparedTarget,
+        assertParentCurrent: assertInitialParent, assertPreparationCurrent: assertInitialParent })
         : { schemaVersion: 1 as const, kind: mode === 'local' ? 'team' as const : 'native' as const,
         teamBindingDigest: runtimeDigest(own.team.definition.binding), actionDigest: runtimeDigest(request.commandId),
         selectionDigest: runtimeDigest({ providerId, modelId }), sourceRevision: 'TEST-source', rosterRevision: 'TEST-roster',
@@ -1383,7 +1442,7 @@ test('Team probe read rejects completed evidence after physical config-directory
             open: async () => { throw Error('TEST no business allocation in account proof'); } } });
         try {
           if (initialProfile) {
-            const captured = captureInitialRuntimeMemberAdmission(initialProfile, entry); assert.ok(captured);
+            const captured = captureInitialRuntimeMemberAdmission(initialProfile, entry, assertInitialParent); assert.ok(captured);
             entry.initialModelAdmission = captured;
             const admit = (actorDigest = runtimeDigest('TEST-actor')) => attachInitialRuntimeModelAdmission({ launch, entries: [entry], management: manager,
               captureReference: capturePreparedModelReference,
@@ -2154,8 +2213,9 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
         inspection.assertCurrent = () => { diagnosticNow += 11; throw failure; };
         try {
           assert.throws(inspected.assertCurrent, error => error === failure);
-          assert.throws(inspected.assertCurrent, error => error === failure);
+          assert.throws(inspected.assertCurrent, { code: 'held' });
         } finally { inspection.assertCurrent = originalCheck; }
+        assert.throws(inspected.assertCurrent, { code: 'held' }, 'an observed inspector cannot revive after authority returns');
         assert.equal(observations.length, 1, 'only the first failure of this actual inspector is observed');
         const observed = observations[0] as Record<string, unknown>;
         assert.equal(observed.kind, 'consumer'); assert.equal(observed.phase, 'initial-authority');
@@ -2233,7 +2293,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
           assert.equal(Object.hasOwn(authorityTiming, 'observe'), false, 'the original synchronous account interval releases its observer');
           timedInspection.assertCurrent = () => { diagnosticNow += 11; throw failure; };
           assert.throws(original.assertCurrent, error => error === failure);
-          assert.throws(original.assertCurrent, error => error === failure);
+          assert.throws(original.assertCurrent, { code: 'held' });
           assert.equal(parts.length, 1, 'the existing first-refusal latch is unchanged');
           const observed = parts[0] as { currentCalls: { count: number; truncated: boolean; regions: Record<string, number> } };
           assert.equal(observed.currentCalls.count, 2); assert.equal(observed.currentCalls.truncated, false);

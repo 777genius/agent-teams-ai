@@ -19,7 +19,6 @@ test('runtime control checks share one real Team lock and reread grant, binding 
   const entry = [...f.entries.values()].find(value => value.binding.memberId === 'A')!;
   const writer = acquireProfileWriterLease(f.root);
   const lock = join(f.store.directory, 'authority.lock');
-  const team = join(f.root, 'teams', entry.team.definition.binding.teamName);
   let writerChecks = 0, publications = 0, namespaceTraversals = 0;
   const tokens: string[] = [];
   const current = captureRuntimeControlAuthority({ entry, principalId: entry.profile.principalId,
@@ -28,15 +27,20 @@ test('runtime control checks share one real Team lock and reread grant, binding 
       assert.equal(fs.existsSync(lock), false, 'writer fence must precede the Team lock');
       writer.assertCurrent();
     }, isSealed: () => false });
-  const link = fs.linkSync, directories = fs.readdirSync;
+  const link = fs.linkSync;
   const read = TeamOwnerStore.prototype.read;
   t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
     if (args[1] === lock) publications++;
     return link(...args);
   });
-  t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-    if (args[0] === team) namespaceTraversals++;
-    return directories(...args);
+  const namespace = TeamOwnerStore.prototype as unknown as {
+    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+  };
+  const validate = namespace.validateNamespace;
+  t.mock.method(namespace, 'validateNamespace', function(this: TeamOwnerStore,
+    ...args: Parameters<typeof validate>) {
+    if (this.directory === f.store.directory) namespaceTraversals++;
+    return validate.call(this, ...args);
   });
   t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore, name: string): T | undefined {
     if (this.directory === f.store.directory && name === 'state.json') {
@@ -155,15 +159,20 @@ async function defaultLaunch(t: TestContext) {
 function observeDefaultAuthority(t: TestContext, f: Awaited<ReturnType<typeof defaultLaunch>>) {
   let observing = false, afterExecution: (() => void) | undefined;
   const observed = { publications: [] as string[], tokens: [] as string[], namespaceReads: 0, checks: [] as string[] };
-  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const link = fs.linkSync, read = TeamOwnerStore.prototype.read;
   const execution = f.owner.assertExecutionAllowed, control = f.owner.authorizeRuntimeAccess;
   t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
     if (observing && String(args[1]).endsWith('authority.lock')) observed.publications.push(String(args[1]));
     return link(...args);
   });
-  t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-    if (observing && args[0] === join(f.root, 'teams', f.team.definition.binding.teamName)) observed.namespaceReads++;
-    return directories(...args);
+  const namespace = TeamOwnerStore.prototype as unknown as {
+    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+  };
+  const validate = namespace.validateNamespace;
+  t.mock.method(namespace, 'validateNamespace', function(this: TeamOwnerStore,
+    ...args: Parameters<typeof validate>) {
+    if (observing && this.directory === f.store.directory) observed.namespaceReads++;
+    return validate.call(this, ...args);
   });
   t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore, name: string): T | undefined {
     if (observing && this.directory === f.store.directory && name === 'state.json') {

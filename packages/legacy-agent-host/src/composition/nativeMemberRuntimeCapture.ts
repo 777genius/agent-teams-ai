@@ -6,6 +6,7 @@ import { TeamLaunchError } from '../team-launch/contracts.js';
 import { effectId } from '../team/identity.js';
 import { memberSettingsSchema, savedTeamSettingsSchema } from '../team/rosterSchema.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { profileDigestIdentitySchema, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { captureRuntimeExtraArgs } from './runtimeExtraArgs.js';
 import { resolveRuntimeRecipe } from './runtimeRecipe.js';
 import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
@@ -45,8 +46,9 @@ export const nativeMemberRuntimeCaptureSchema = z
       .strict(),
     mcpRecipeReference: capturedRuntimeMcpReferencesSchema.element,
     recipeDigest: hash,
+    recipeIdentity: profileDigestIdentitySchema.optional(),
   })
-  .strict();
+  .strict().refine(validProfileDigestPairs);
 export type NativeMemberRuntimeCapture = z.infer<typeof nativeMemberRuntimeCaptureSchema>;
 
 /** Canonical team root is immutable capture data. Lead worktree cwd is never a fallback. */
@@ -90,7 +92,7 @@ export function nativeMemberCaptureSource(
 export function nativeMemberBaseRecipe(
   profile: TeamHostProfile,
   teamId: string,
-  source: Omit<NativeMemberRuntimeCapture, 'mcpRecipeReference' | 'recipeDigest'>,
+  source: Omit<NativeMemberRuntimeCapture, 'mcpRecipeReference' | 'recipeDigest' | 'recipeIdentity'>,
   restoring = false,
   templates?: RuntimeRecipeTemplateIdentity
 ) {

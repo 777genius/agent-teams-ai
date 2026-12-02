@@ -9,6 +9,7 @@ import { captureReadiness } from './desktop-launch-ui-smoke.ts';
 import { readNativeReviewSeed } from './desktop-native-review-fixture.ts';
 import { readDesktopNativeHostProcesses, readDesktopNativeStopSessions, observeDesktopOpenCodeMetadata, captureDesktopOpenCodeGlobalMetadata, captureDesktopOpenCodeProjectMetadata } from './desktop-native-stop-fixture.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
+import { expandOriginalReviewLaunchSettings } from './desktop-review-launch-settings.ts';
 import { createDesktopReviewHunkControls, readDesktopReviewDecisions } from './desktop-review-hunk-controls.ts';
 import { V2_REVIEW_BOOTSTRAP, V2_REVIEW_SUBJECT, V2_REVIEW_TOOL_PREFIX } from './desktop-opencode-v2-review-model.ts';
 import type { startOpenCodeV2ReviewModel } from './desktop-opencode-v2-review-model.ts';
@@ -67,9 +68,10 @@ export async function runDesktopOpenCodeV2ReviewUiSmoke(cdp: UiCdpPort, options:
     return buttons.length===1?{id:buttons[0].getAttribute('aria-controls'),expanded:buttons[0].getAttribute('aria-expanded')}:null;
   })()`, 'original optional launch settings'));
   if (optional.expanded !== 'true') {
+    assert.ok(typeof optional.id === 'string');
     const selector = `[role="dialog"] button[aria-controls=${desktopJsLiteral(optional.id)}]`;
     await ui.scrollTo(selector, 'original optional launch settings');
-    await ui.click(selector, 'expand original optional launch settings');
+    await expandOriginalReviewLaunchSettings(cdp, { controlId: optional.id, assertOwnedRenderer: options.assertOwnedRenderer, step });
   }
   await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-prompt')?.value===''&&!document.querySelector('[role="dialog"] #dialog-prompt')?.disabled`,
     'original saved prompt hydration');

@@ -114,7 +114,7 @@ test('a foreign cancellation selector cannot retire another pending original', a
   await owner.close();
 });
 
-test('sealing the existing owner fences late preparation without waiting for a native process', async () => {
+test('sealing the existing owner drains the actual preparation before close acknowledges cleanup', async () => {
   const f = fixture(), owner = f.createOwner();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const pending = owner.prepareContextual(input.commandId, preliminary, selector, async (current, bind) => {
@@ -124,10 +124,17 @@ test('sealing the existing owner fences late preparation without waiting for a n
     bind(resolved);
     return owner.start(input, current);
   });
+  const refused = assert.rejects(pending, { code: 'held' });
   await entered.promise;
-  await owner.close();
-  release.resolve();
-  await assert.rejects(pending, { code: 'held' });
+  let closed = false;
+  const closing = owner.close().then(() => { closed = true; });
+  try {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(closed, false, 'the original callback is still behind its barrier');
+  } finally {
+    release.resolve();
+    await Promise.all([refused, closing]);
+  }
   assert.equal(f.writes.length, 0);
   assert.equal(f.counts().factories, 0);
 });

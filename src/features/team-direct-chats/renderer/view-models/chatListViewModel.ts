@@ -39,7 +39,8 @@ export interface ChatListDraftPreview {
 
 export function getChatMessagePreview(
   message: InboxMessage | null,
-  emptyPreview: string
+  emptyPreview: string,
+  options?: { truncate?: boolean }
 ): Pick<ChatListViewItem, 'previewText' | 'previewFrom'> {
   if (!message) {
     return { previewText: emptyPreview, previewFrom: null };
@@ -52,7 +53,7 @@ export function getChatMessagePreview(
     return { previewText: emptyPreview, previewFrom: null };
   }
   return {
-    previewText: truncateChatPreview(text),
+    previewText: options?.truncate === false ? text : truncateChatPreview(text),
     previewFrom:
       isLeadThoughtSourceMessage(message) && message.from !== 'system' && message.from !== 'user'
         ? LEAD_THOUGHT_SPEAKER_NAME
@@ -79,11 +80,14 @@ export function projectChatPreview(
 export function toChatListViewItems(
   items: readonly ChatListItem[],
   emptyPreview: string,
-  draftsByScope: ReadonlyMap<string, ChatListDraftPreview> = new Map()
+  draftsByScope: ReadonlyMap<string, ChatListDraftPreview> = new Map(),
+  options?: { truncateMessagePreview?: boolean }
 ): ChatListViewItem[] {
   return items.map((item) => {
     const draft = draftsByScope.get(conversationScopeKey(item.scope));
-    const preview = getChatMessagePreview(item.previewMessage, emptyPreview);
+    const preview = getChatMessagePreview(item.previewMessage, emptyPreview, {
+      truncate: options?.truncateMessagePreview,
+    });
     if (
       item.scope.kind === 'direct' &&
       preview.previewFrom &&

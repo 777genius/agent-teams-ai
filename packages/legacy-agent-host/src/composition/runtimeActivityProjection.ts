@@ -55,6 +55,15 @@ function activityState(state: RuntimeActivityState): Record<string, JsonValue> {
     })),
   };
 }
+// Old retained facts can predate the text normalizer. Expose a finite gap
+// instead of poisoning the entire activity page (including live approvals).
+function projectDisplayText(data: Record<string, JsonValue>): Record<string, JsonValue> {
+  return (data.kind === 'text' || data.kind === 'thinking') &&
+    typeof data.text === 'string' && data.text.includes('\0')
+    ? { kind: 'gap', reason: 'unsupported' }
+    : data;
+}
+
 function activityEvent(event: RuntimeActivityEvent): Record<string, JsonValue> {
   const data = event.data;
   const fields: Record<string, readonly string[]> = {
@@ -100,9 +109,20 @@ function activityEvent(event: RuntimeActivityEvent): Record<string, JsonValue> {
     projected = fields[data.kind]
       ? pickActivity(data, fields[data.kind]!)
       : { kind: 'gap', reason: 'unsupported' };
+  const fact = projected.fact;
+  if (
+    projected.kind === 'subagent' &&
+    projected.phase === 'fact' &&
+    fact &&
+    typeof fact === 'object' &&
+    !Array.isArray(fact)
+  )
+    projected = { ...projected, fact: projectDisplayText(fact) };
+  else projected = projectDisplayText(projected);
   return {
     sequence: event.sequence,
     eventId: event.eventId,
+    ...(event.observedAt === undefined ? {} : { observedAt: event.observedAt }),
     ...(event.inputId === undefined ? {} : { inputId: event.inputId }),
     data: projected,
   };

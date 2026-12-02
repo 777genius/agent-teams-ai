@@ -1,4 +1,4 @@
-import { readLegacyManagementTarget } from '../management/readLegacyManagementTarget.js';
+import { observeManagementNamespace, readLegacyManagementTarget } from '../management/readLegacyManagementTarget.js';
 import { z } from 'zod';
 import { realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -79,6 +79,13 @@ export class ClaudeManagementCoordinator {
 
   async prepareSelection(profileId: string, configRevision: string, assertOperation: () => void) {
     return this.prepareTarget(this.select(profileId, configRevision), assertOperation);
+  }
+
+  observeSelection(profileId: string, configRevision: string) {
+    const profile = this.select(profileId, configRevision);
+    return observeManagementNamespace(profile, () => this.captureCoordinates(profile), () => {
+      if (this.select(profileId, configRevision) !== profile) throw new ManagementCommandError('held');
+    });
   }
 
   target(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget {

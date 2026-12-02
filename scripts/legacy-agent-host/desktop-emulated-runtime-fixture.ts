@@ -88,6 +88,9 @@ ${provider === 'codex' ? `if(process.argv.length===3&&process.argv[2]==='--versi
   if (!installer) await writeFile(path, wrapper, { mode: 0o700, flag: 'wx' });
   const executable = installer?.executable ?? { path, sha256: digest(wrapper) };
   if (provider === 'codex' && !installer) fixture.appEnvironment.CODEX_CLI_PATH = executable.path;
+  // Only the runnable finite Codex conversation fixture; selection/installer/login retain their own auth state.
+  const finiteCodexKey = provider === 'codex' && variant === undefined ? 'TEST-ONLY-NOT-A-REAL-KEY' : undefined;
+  if (finiteCodexKey) fixture.appEnvironment.CODEX_API_KEY = finiteCodexKey;
   const peerRoot = join(fixture.root, `TEST-peer-${provider}-scope`);
   for (const name of ['', 'home', 'tmp', 'config', 'data', 'cache']) await mkdir(join(peerRoot, name), { mode: 0o700 });
   const peers = await Promise.all((['runtime', 'management'] as const).map(async role => {
@@ -100,6 +103,7 @@ ${provider === 'codex' ? `if(process.argv.length===3&&process.argv[2]==='--versi
       TEST_EMULATED_DESKTOP_PROVIDER: '1', TEST_PEER_SCENARIO: 'desktop-ui-v1', TEST_PEER_PROVIDER: provider,
       TEST_PEER_ROLE: role, TEST_DESKTOP_PEER_ROOT: root, TEST_PEER_EFFECTS: join(root, 'effects.ndjson'),
       TEST_DESKTOP_PEER_WORKSPACE: join(fixture.root, 'workspace'),
+      ...(finiteCodexKey ? { CODEX_API_KEY: finiteCodexKey } : {}),
       ...(variant === 'selection' || variant === 'installer' ? { TEST_DESKTOP_SELECTION: 'two-models-v1' } : {}),
       ...(provider !== 'claude' ? { TEST_PEER_HELPER_SHA256: sources[1]!.sha256 } : {}),
       ...(provider === 'opencode' ? { TEST_PEER_MCP_POLICY_SHA256: sources[2]!.sha256,
@@ -244,6 +248,8 @@ export async function verifyDesktopEmulatedRuntimeFixture(fixture: Awaited<Retur
     assert.equal(row.provider, selected.provider); assert.deepEqual(row.executable, selected.executable);
     const peer = selected.peers.find(peer => peer.role === row.environment.TEST_PEER_ROLE);
     assert.ok(peer); assert.deepEqual(row.environment, peer.environment);
+    assert.equal(row.environment.CODEX_API_KEY, selected.provider === 'codex' && selected.variant === undefined
+      ? 'TEST-ONLY-NOT-A-REAL-KEY' : undefined, 'only the runnable Codex TEST peer receives the synthetic key');
   }
   const member = finiteImport ? profile.runtime!.providerTemplates![0]! : profile.runtime!.members[0]!;
   return { executable: selected.executable, sources: selected.sources, provider: selected.provider,

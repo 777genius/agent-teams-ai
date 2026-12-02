@@ -8,7 +8,7 @@ import { ProviderManagementCoordinator } from '../../../dist/composition/Provide
 import { readTeamHostProfile } from '../../../dist/composition/readProfile.js';
 import { teamModelProbeMechanism } from '../../../dist/composition/teamLaunchModelProbe.js';
 import { initialRuntimeModelProbeScope } from '../../../dist/composition/initialRuntimeModelAdmission.js';
-import { managementDigest } from '../../../dist/management/identity.js';
+import { managementDigest, managementValuesEqual } from '../../../dist/management/identity.js';
 import { nativeLocalReadinessPurpose } from '../../../dist/management/ModelProbeOwner.js';
 import { providerManagementProfileSchema } from '../../../dist/management/profile.js';
 import { tick } from '../native-host.ts';
@@ -90,6 +90,7 @@ export function captureNativeCoordinationFixture(profile: TeamHostProfile,
       const assertCurrent = () => {
         lease.assertCurrent();
         const original = readTeamHostProfile(profilePath, profileSha256);
+        assert.equal(managementValuesEqual(original, profile), true, 'same original complete private parent');
         assert.equal(managementDigest(original.owner), managementDigest(profile.owner));
         assert.equal(managementDigest(original.runtime?.members.find(row =>
           row.teamId === member.teamId && row.memberId === member.memberId)), memberDigest);
@@ -102,6 +103,8 @@ export function captureNativeCoordinationFixture(profile: TeamHostProfile,
       const cancel = () => manager?.seal();
       try {
         current();
+        const cutoff = Date.now() + (selected.modelProbeTimeoutMs ?? 90000);
+        const preparing = () => { current(); assert.ok(Date.now() < cutoff, 'original readiness cutoff'); };
         store = new FileManagementCommandStore(profile.owner.storageRoot);
         assert.equal([...store.list()].length, 0, 'the original native fixture has not admitted management work');
         const identityStore = new FileHostFingerprintIdentity(profile.owner.storageRoot,
@@ -120,10 +123,10 @@ export function captureNativeCoordinationFixture(profile: TeamHostProfile,
           target.memberId === member.memberId && target.source.kind === 'native-local-readiness' &&
           managementDigest(target.source.probe) === managementDigest({ ...lookup, context }))) ?? [];
         assert.equal(admissions.length, 1, 'one original scoped allocation destination');
-        const preparedTarget = await manager.prepareProfileTarget(selected, () => { current(); });
-        current();
-        const scope = initialRuntimeModelProbeScope(admissions[0]!, member,
-          Date.now() + (selected.modelProbeTimeoutMs ?? 90000), preparedTarget);
+        const preparedTarget = await manager.prepareProfileTarget(selected, preparing);
+        preparing();
+        const scope = await initialRuntimeModelProbeScope({ profile, admission: admissions[0]!, member,
+          cutoff, prepared: preparedTarget, assertParentCurrent: assertCurrent, assertPreparationCurrent: preparing });
         let observed = await manager.startNativeReadiness(input, current, scope);
         admitted = true;
         const deadline = admissionDeadline = observed.expiresAt;

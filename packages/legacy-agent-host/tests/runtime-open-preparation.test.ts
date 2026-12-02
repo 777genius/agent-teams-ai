@@ -4,9 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { DeliveryRecovery } from '../dist/team/DeliveryRecovery.js';
+import { createRuntimeDeliveryPort } from '../dist/composition/runtimeDeliveryPort.js';
+import type { DeliveryIntent } from '../dist/team/contracts.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { readRuntimeAllocationOriginal } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
+import { assertLaunchReadinessConsumable, launchReadinessSchema } from '../dist/team-launch/launchReadiness.js';
+import type { LaunchAttempt } from '../dist/team-launch/contracts.js';
 import type { RuntimeBinding, RuntimeOpenPreparationContext, RuntimeOwnerOptions,
   RuntimePreparedOpen, RuntimeSessionRecord, RuntimeStore } from '../dist/runtime/contracts.js';
 import type { RestoreSessionRequest } from '../dist/runtime/checkpointContracts.js';
@@ -24,7 +30,7 @@ const config = (generation = 1): OpenConfig => ({
 const held = (error: unknown): boolean => error instanceof RuntimeOwnerError && error.code === 'hold';
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, withEvents = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-runtime-preclaim-')));
   const files = new FileRuntimeStore(root), writes: RuntimeSessionRecord[] = [];
   const store: RuntimeStore = { fenced: (selected, action) => files.fenced(selected, tx => action({
@@ -41,6 +47,7 @@ function fixture(t: TestContext) {
   let entered = Promise.withResolvers<RuntimeOpenPreparationContext>(), release = Promise.withResolvers<void>();
   let armed = false, prepares = 0, opens = 0, admitted = true, controlled = true, sourceReadable = true;
   let providerCurrent = true, preparationFails = false;
+  let checkProvider: (() => void) | undefined;
   let openBarrier: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   const openEntered = Promise.withResolvers<() => void>();
   let preclaimOpaque: unknown, postclaimOpaque: unknown;
@@ -73,7 +80,7 @@ function fixture(t: TestContext) {
         context.assertCurrent();
         if (preparationFails) throw new Error('TEST preparation failed before any effect');
         return {
-          assertCurrent: () => { if (!providerCurrent) throw new RuntimeOwnerError('hold'); },
+          assertCurrent: () => { if (!providerCurrent) throw new RuntimeOwnerError('hold'); checkProvider?.(); },
           open: async (next, assertAuthority) => {
             assertAuthority?.();
             if (openBarrier) {
@@ -88,7 +95,8 @@ function fixture(t: TestContext) {
     },
   };
   const owner = new RuntimeOwner({
-    store, checkpoints: files, driverFactory: factory, profileId: 'TEST-profile',
+    store, checkpoints: files, ...(withEvents ? { events: files } : {}),
+    driverFactory: factory, profileId: 'TEST-profile',
     hostIncarnation: 'TEST-host', authorize: (_binding, action) =>
       action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted,
   });
@@ -102,7 +110,7 @@ function fixture(t: TestContext) {
   return {
     root, files, owner, writes, track,
     arm: () => { armed = true; entered = Promise.withResolvers<RuntimeOpenPreparationContext>();
-      release = Promise.withResolvers<void>(); preparationFails = false; providerCurrent = true; },
+      release = Promise.withResolvers<void>(); preparationFails = false; providerCurrent = true; checkProvider = undefined; },
     entered: () => entered.promise, release: () => release.resolve(),
     holdOpen: () => { openBarrier = Promise.withResolvers<void>(); },
     openEntered: () => openEntered.promise, releaseOpen: () => openBarrier?.resolve(),
@@ -111,6 +119,7 @@ function fixture(t: TestContext) {
     control: (value: boolean) => { controlled = value; },
     readSource: (value: boolean) => { sourceReadable = value; },
     provider: (value: boolean) => { providerCurrent = value; },
+    providerCheck: (check: () => void) => { checkProvider = check; },
     failPreparation: () => { preparationFails = true; },
     targetWrites: (generation = 1) => writes.filter(row => row.binding.generation === binding(generation).generation),
   };
@@ -138,6 +147,124 @@ test('Runtime preparation has no opening/unknown record and exact callers share 
   assert.equal(first.phase, 'allocated'); assert.deepEqual(replay, first);
   assert.deepEqual(f.count(), { prepares: 1, opens: 1 });
   assert.equal(f.targetWrites().filter(row => row.phase === 'opening').length, 1);
+});
+
+for (const withEvents of [false, true]) for (const withPrior of [false, true])
+test(`new Team outbox admission waits for its original preclaim (events=${withEvents}, prior=${withPrior})`,
+  { timeout: 10000 }, async t => {
+  const f = fixture(t, withEvents);
+  const existing = {
+    binding: binding(), deliveryId: 'TEST-prior', inputId: 'TEST-prior',
+    messageId: 'TEST-prior-message', content: 'TEST already queued',
+  };
+  const priorReceipt = withPrior ? await f.owner.admitDelivery(existing) : undefined;
+  const team = new TeamOwnerStore(f.root, 'TEST-team');
+  const intent: DeliveryIntent = {
+    schemaVersion: 1, binding: { ...binding(), teamName: 'TEST-team' },
+    deliveryId: 'TEST-initial-prompt', inputId: 'TEST-initial-prompt',
+    messageId: 'TEST-message', commandId: 'TEST-original-launch-prompt',
+    principalId: 'TEST-human', content: 'TEST original prompt',
+    authorityRevision: 1, phase: 'pending',
+  };
+  const path = `outbox/${intent.deliveryId}.json`;
+  team.fenced(() => team.write(path, intent));
+  const recovery = new DeliveryRecovery(team, () => true);
+  const port = createRuntimeDeliveryPort(f.owner, () => {});
+  f.arm();
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const context = await f.entered();
+  const before = f.owner.readCapturedSession(binding()).record;
+  const beforeWrites = f.targetWrites().length;
+  assert.deepEqual(await recovery.resume(port), [{ deliveryId: intent.deliveryId, outcome: 'pending' }]);
+  assert.deepEqual(team.fenced(() => team.read(path)), intent, 'the durable Team intent is unchanged');
+  assert.deepEqual(f.owner.readCapturedSession(binding()).record, before);
+  assert.equal(f.targetWrites().length, beforeWrites, 'deferral writes no Runtime row or receipt');
+  assert.deepEqual(await f.owner.lookupDelivery(intent), { inputId: intent.inputId, outcome: 'not_admitted' });
+  if (withPrior) {
+    assert.deepEqual(await f.owner.admitDelivery(existing), priorReceipt, 'existing receipt is still readable');
+    await assert.rejects(f.owner.admitDelivery({ ...existing, content: 'TEST foreign payload' }), { code: 'conflict' });
+  }
+  f.admit(false);
+  await assert.rejects(f.owner.admitDelivery(intent), { code: 'forbidden' });
+  f.admit(true);
+  const unrelated = { ...binding(), memberId: 'TEST-unrelated' };
+  assert.equal((await f.owner.admitDelivery({
+    binding: unrelated, deliveryId: 'TEST-other', inputId: 'TEST-other',
+    messageId: 'TEST-other-message', content: 'TEST unrelated member',
+  })).outcome, 'admitted');
+  context.assertCurrent();
+  f.release();
+  assert.equal((await opening).phase, 'allocated');
+  assert.deepEqual(await recovery.resume(port), [{ deliveryId: intent.deliveryId, outcome: 'admitted' }]);
+  const published = team.fenced(() => team.read<DeliveryIntent>(path))!;
+  assert.equal(published.phase, 'admitted');
+  const admitted = await f.owner.lookupDelivery(intent);
+  assert.equal(admitted.outcome, 'admitted');
+  assert.deepEqual(published.runtimeReceipt, admitted.receipt);
+  assert.deepEqual({ ...published, phase: 'pending', runtimeReceipt: undefined },
+    { ...intent, runtimeReceipt: undefined });
+  const record = f.owner.readCapturedSession(binding()).record!;
+  assert.equal(record.inputs.length, withPrior ? 2 : 1);
+  assert.equal(record.inputs.at(-1)?.intent.inputId, intent.inputId);
+  assert.equal(record.inputs.at(-1)?.intent.content, intent.content);
+  assert.deepEqual(await recovery.resume(port), []);
+  assert.deepEqual(await f.owner.admitDelivery(intent), admitted);
+  assert.deepEqual(f.owner.readCapturedSession(binding()).record, record);
+  assert.deepEqual(f.count(), { prepares: 1, opens: 1 });
+});
+
+test('authorized cancellation of a deferred unseen delivery still publishes its original tombstone and refuses allocation',
+  { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm();
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const rejected = assert.rejects(opening, held);
+  const context = await f.entered();
+  const input = { binding: binding(), deliveryId: 'TEST-input', inputId: 'TEST-input',
+    messageId: 'TEST-message', content: 'TEST original queued delivery' };
+  assert.deepEqual(await f.owner.admitDelivery(input), { inputId: input.inputId, outcome: 'not_admitted' });
+  const cancelled = await f.owner.cancelDelivery(input);
+  assert.equal(cancelled.outcome, 'not_admitted');
+  assert.ok(cancelled.receipt);
+  assert.equal(f.owner.readCapturedSession(binding()).record?.inputs[0]?.phase, 'cancelled');
+  assert.throws(context.assertCurrent, held);
+  f.release(); await rejected;
+  assert.deepEqual(await f.owner.admitDelivery(input), cancelled);
+  assert.equal(f.count().opens, 0);
+});
+
+test('Stop still retires deferred admission without waiting for private preparation or creating a replacement',
+  { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm();
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const rejected = assert.rejects(opening, held);
+  await f.entered();
+  const input = { binding: binding(), deliveryId: 'TEST-stop-input', inputId: 'TEST-stop-input',
+    messageId: 'TEST-message', content: 'TEST input before Stop' };
+  const absent = { inputId: input.inputId, outcome: 'not_admitted' };
+  assert.deepEqual(await f.owner.admitDelivery(input), absent);
+  const stopped = await f.owner.stopSession(binding());
+  await rejected;
+  assert.equal(stopped.phase, 'closed'); assert.equal(stopped.custody, 'released');
+  assert.equal(stopped.openFingerprint, null);
+  assert.deepEqual(await f.owner.admitDelivery(input), absent);
+  f.release(); await tick();
+  assert.deepEqual(f.owner.readCapturedSession(binding()).record, stopped);
+  assert.equal(f.count().opens, 0);
+});
+
+test('a settled preparation refusal releases deferred admission without creating native custody',
+  { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm(); f.failPreparation();
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const rejected = assert.rejects(opening, /TEST preparation failed/);
+  await f.entered();
+  const input = { binding: binding(), deliveryId: 'TEST-input', inputId: 'TEST-input',
+    messageId: 'TEST-message', content: 'TEST original queued delivery' };
+  assert.deepEqual(await f.owner.admitDelivery(input), { inputId: input.inputId, outcome: 'not_admitted' });
+  f.release(); await rejected;
+  assert.equal((await f.owner.admitDelivery(input)).outcome, 'admitted');
+  assert.equal(f.owner.readCapturedSession(binding()).record?.phase, 'unopened');
+  assert.equal(f.count().opens, 0);
 });
 
 test('same pending Runtime binding rejects different configuration and a competing generation', { timeout: 10000 }, async t => {
@@ -183,6 +310,33 @@ test('foreign Stop cannot retire a permitted original preparation', { timeout: 1
   assert.equal(f.count().opens, 1);
 });
 
+test('Stop retains its running preparation slot until the actual callback settles', { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm();
+  const pending = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const refused = assert.rejects(pending, held);
+  await f.entered();
+  const stopped = await f.owner.stopSession(binding());
+  await refused;
+  assert.equal(stopped.custody, 'released');
+  const replacement = f.track(f.owner.openSession({ binding: binding(2), config: config(2) }));
+  const replacementOutcome = Promise.allSettled([replacement]);
+  try {
+    await tick();
+    assert.deepEqual(f.count(), { prepares: 1, opens: 0 }, 'no replacement callback before original settlement');
+    await assert.rejects(replacement, held);
+  } finally {
+    f.release();
+    await replacementOutcome;
+    await tick();
+  }
+  assert.deepEqual(f.owner.readCapturedSession(binding()).record, stopped);
+  f.arm();
+  const next = f.track(f.owner.openSession({ binding: binding(2), config: config(2) }));
+  await f.entered(); f.release();
+  assert.equal((await next).phase, 'allocated');
+  assert.deepEqual(f.count(), { prepares: 2, opens: 1 });
+});
+
 test('a failed preparation creates no durable uncertainty and releases its in-memory reservation', { timeout: 10000 }, async t => {
   const f = fixture(t); f.arm(); f.failPreparation();
   const pending = f.track(f.owner.openSession({ binding: binding(), config: config() }));
@@ -202,6 +356,48 @@ test('provider proof is rechecked inside the original claim fence before opening
   const rejected = assert.rejects(pending, held);
   await f.entered(); f.provider(false); f.release(); await rejected;
   assert.deepEqual(f.targetWrites(), []); assert.equal(f.count().opens, 0);
+});
+
+for (const kind of ['initial', 'prepared', 'continuation'] as const)
+test('original ' + kind + ' readiness cutoff is enforced before durable Runtime allocation', { timeout: 10000 }, async t => {
+  const f = fixture(t); f.arm();
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const startedAtMs = clock, deadlineMs = startedAtMs + 1000;
+  const attempt: LaunchAttempt = { attemptId: 'TEST-original-attempt', hostIncarnation: 'TEST-host',
+    startedAtMs, deadlineMs, claimed: true, status: 'pending-bootstrap', reason: 'opening',
+    nativeReady: false, contextApplied: false, everReady: false, usable: false,
+    controlAvailable: false, noAllocation: false };
+  const consumer = launchReadinessSchema.parse({ schemaVersion: 1, groups: [], consumers: [{
+    consumerId: 'a'.repeat(64), memberId: binding().memberId, actionId: 'TEST-original-action',
+    actorDigest: 'b'.repeat(64), inputDigest: 'c'.repeat(64), binding: binding(),
+    sourceAttemptId: attempt.attemptId, baseConfigurationDigest: 'd'.repeat(64),
+    configurationDigest: 'e'.repeat(64), configRevision: config().configRevision, disposition: 'pending',
+    ...(kind === 'initial' ? { initialProfile: { kind: 'native-bootstrap', captureDigest: 'f'.repeat(64),
+      commandId: 'TEST-original-action', actionDigest: 'a'.repeat(64) } }
+      : kind === 'prepared' ? { cutoff: deadlineMs, groupCommandId: 'TEST-original-group' }
+        : { continuation: { reference: 'TEST-original-checkpoint', sourceBinding: binding() }, cutoff: deadlineMs }),
+  }] }).consumers[0]!;
+  const check = () => assertLaunchReadinessConsumable(consumer, () => attempt);
+  f.providerCheck(check);
+  assert.doesNotThrow(check);
+  const opening = f.track(f.owner.openSession({ binding: binding(), config: config() }));
+  const result = kind === 'continuation' ? opening : assert.rejects(opening, {
+    code: 'hold', reason: kind === 'initial' ? 'launch-readiness-initial-claim' : 'launch-readiness-expired',
+  });
+  await f.entered();
+  assert.deepEqual(f.targetWrites(), []);
+  clock = deadlineMs;
+  f.release();
+  if (kind === 'continuation') {
+    assert.equal((await opening).phase, 'allocated', 'original continuation is not given a new cutoff policy');
+    assert.equal(f.count().opens, 1);
+  } else {
+    await result;
+    assert.deepEqual(f.targetWrites(), [], 'expired preparation cannot publish opening or unknown custody');
+    assert.equal(f.owner.readCapturedSession(binding()).record, undefined);
+    assert.equal(f.count().opens, 0);
+  }
 });
 
 test('a changed full prior row cannot regain its preclaim original after observed restoration', { timeout: 10000 }, async t => {

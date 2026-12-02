@@ -43,6 +43,7 @@ export function createFilesystemTeamOwner(options: FilesystemTeamOwnerOptions): 
     store,
     runtimeBindings: new FileTeamRuntimeBindings(store),
     ...(options.inputPreflight ? { inputPreflight: options.inputPreflight } : {}),
+    ...(options.prepareInput ? { prepareInput: options.prepareInput } : {}),
     groupStorage: (guard, original) =>
       new HostGroupStorage(options.root, options.binding.teamName, store, guard, original),
     ...(options.assertRosterEditable ? { assertRosterEditable: options.assertRosterEditable } : {}),

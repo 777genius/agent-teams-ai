@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { modelSelectionSchema } from '../modelSelection.js';
+import { managementValuesEqual } from './identity.js';
 import { storedSkillCommandSchema } from '../skills/skillRecords.js';
 import { managementCommandIdentityShape as common } from './commandIdentity.js';
 import { storedExtensionCommandSchema } from '../extensions/extensionRecords.js';
@@ -8,10 +9,50 @@ import { runtimeSourceRefusalSchema } from './runtimeSourceVerification.js';
 import { openCodeV2CredentialProgressSchema } from './openCodeV2CredentialRecord.js';
 import { openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { secretFingerprintKdfSchema } from './secretFingerprint.js';
+import { runtimeSourceIdentitySchema, validRuntimeSourceIdentityPair } from '../composition/runtimeSourceContracts.js';
 import type { SecretFingerprintKdf } from './secretFingerprint.js';
+import type { ProviderModelProbeSnapshot } from './contracts.js';
 
 const id = z.string().min(1).max(256);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const nativeCoordinationPurpose = 'native-local-coordination-v1' as const;
+export const nativeLocalReadinessPurpose = 'native-local-readiness-v1' as const;
+export type NativeModelProbePurpose = typeof nativeCoordinationPurpose | typeof nativeLocalReadinessPurpose;
+
+export const modelProbeIdentitySchema = z.object({ commandId: id, profileId: id, configRevision: id }).strict();
+export const modelProbeInputSchema = modelProbeIdentitySchema
+  .extend({
+    providerId: id,
+    modelId: modelSelectionSchema,
+    limits: modelProbeLimitsSchema.optional(),
+    effort: z
+      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+      .optional(),
+    modelContext: z.enum(['model-default', 'one-million']).optional(),
+    context: hash.optional(),
+  })
+  .strict();
+export type ModelProbeInput = z.infer<typeof modelProbeInputSchema>;
+export const modelProbeCoordinationIdentitySchema = modelProbeIdentitySchema.extend({ context: hash }).strict();
+
+/** Projection only; the existing owner selects the actual row and its uncertainty. */
+export function projectModelProbeSnapshot(current: StoredModelProbe, held: boolean): ProviderModelProbeSnapshot {
+  return {
+    commandId: current.commandId,
+    profileId: current.profileId,
+    configRevision: current.configRevision,
+    providerId: current.providerId,
+    modelId: current.modelId,
+    ...(current.effort === undefined ? {} : { effort: current.effort }),
+    ...(current.modelContext === undefined ? {} : { modelContext: current.modelContext }),
+    ...(current.context === undefined ? {} : { context: current.context }),
+    ...(current.limits ? { limits: current.limits } : {}),
+    phase: held ? 'held' : current.phase,
+    ok: !held && current.phase === 'completed' && current.ok && !current.readinessRetired,
+    expiresAt: current.expiresAt,
+  };
+}
 
 export const storedCredentialCommandSchema = z
   .object({
@@ -277,7 +318,7 @@ export const storedModelProbeSchema = z
 export type StoredModelProbe = z.infer<typeof storedModelProbeSchema>;
 
 /** Publication owns only its finite source verification; native auth fences remain separate. */
-export const storedRuntimeSourceCommandSchema = z.object({
+export const legacyStoredRuntimeSourceCommandSchema = z.object({
   ...common,
   kind: z.literal('runtime.source'),
   phase: z.enum(['prepared', 'verifying', 'verified', 'held', 'published']),
@@ -295,14 +336,26 @@ export const storedRuntimeSourceCommandSchema = z.object({
   (value.phase === 'verifying' ? value.resourceHeld : value.phase === 'held' || !value.resourceHeld) &&
   (value.phase !== 'verified' || value.nativeVersion !== undefined) &&
   (value.reason === undefined || value.phase === 'held'));
+export const protectedStoredRuntimeSourceCommandSchema = legacyStoredRuntimeSourceCommandSchema.safeExtend({
+  providerId: z.literal('opencode'),
+  selectionFingerprintKdf: secretFingerprintKdfSchema,
+  sourceIdentity: runtimeSourceIdentitySchema,
+  publicationJson: legacyStoredRuntimeSourceCommandSchema.shape.publicationJson.unwrap(),
+}).strict().refine(validRuntimeSourceIdentityPair);
+export const storedRuntimeSourceCommandSchema = z.union([
+  legacyStoredRuntimeSourceCommandSchema,
+  protectedStoredRuntimeSourceCommandSchema,
+]);
 export type StoredRuntimeSourceCommand = z.infer<typeof storedRuntimeSourceCommandSchema>;
 
-export const storedManagementCommandSchema = z.discriminatedUnion('kind', [
-  storedSkillCommandSchema,
-  storedCredentialCommandSchema,
-  storedOAuthCommandSchema,
-  storedModelProbeSchema,
-  storedExtensionCommandSchema,
+export const storedManagementCommandSchema = z.union([
+  z.discriminatedUnion('kind', [
+    storedSkillCommandSchema,
+    storedCredentialCommandSchema,
+    storedOAuthCommandSchema,
+    storedModelProbeSchema,
+    storedExtensionCommandSchema,
+  ]),
   storedRuntimeSourceCommandSchema,
 ]);
 export type StoredManagementCommand = z.infer<typeof storedManagementCommandSchema>;
@@ -342,4 +395,78 @@ export function assertManagementTarget(saved: ManagementTarget, selected: Manage
     saved.resourceId !== selected.resourceId
   )
     throw new ManagementCommandError('conflict');
+}
+
+/** Select cleanup from actual active originals, not a replacement's claimed scope. */
+export function selectTeamProbeCleanup(
+  records: Iterable<StoredManagementCommand>,
+  activeRecords: readonly StoredModelProbe[],
+  debt: ReadonlyMap<string, ModelReadinessProbeScope | undefined>,
+  teamBindingDigest: string,
+  actionDigest?: string,
+  destinationKey?: string
+): { commands: StoredModelProbe[]; held: boolean } {
+  const matches = (scope: ModelReadinessProbeScope | undefined) =>
+    scope !== undefined && scope.teamBindingDigest === teamBindingDigest &&
+    (actionDigest === undefined || scope.actionDigest === actionDigest) &&
+    (destinationKey === undefined || scope.destinationKeys.length === 1 &&
+      scope.destinationKeys[0] === destinationKey);
+  const active = new Map(activeRecords.map(row => [row.commandId, row]));
+  const commands = new Map<string, StoredModelProbe>();
+  let held = [...debt.values()].some(matches);
+  for (const row of records) {
+    if (row.kind !== 'model.probe' || !matches(row.readinessScope)) continue;
+    const original = active.get(row.commandId);
+    if (debt.has(row.commandId) || original && !matches(original.readinessScope)) {
+      held = true;
+      continue;
+    }
+    commands.set(row.commandId, original ?? row);
+  }
+  for (const row of active.values()) {
+    if (!matches(row.readinessScope)) continue;
+    if (debt.has(row.commandId)) held = true;
+    else commands.set(row.commandId, row);
+  }
+  return { commands: [...commands.values()], held };
+}
+
+/** A read follows only its captured live writer's full acknowledged row. */
+export function createProbeReader(
+  active: ReadonlyMap<string, { saved: StoredModelProbe; originalLost?: true }>,
+  assertAdmission: () => void,
+  hasDebt: (commandId: string) => boolean
+) {
+  return (original: Readonly<StoredModelProbe> | null,
+    readOriginal: () => Readonly<StoredModelProbe> | null
+  ): (() => boolean) => {
+    const entry = original ? active.get(original.commandId) : undefined;
+    let lost = !!entry && !managementValuesEqual(entry.saved, original);
+    return () => {
+      if (lost) return false;
+      try {
+        assertAdmission();
+        const current = readOriginal();
+        assertAdmission();
+        lost = !!entry?.originalLost || !!current?.ok && hasDebt(current.commandId) ||
+          (entry !== undefined && entry.saved.readinessRetired !== original?.readinessRetired) ||
+          !managementValuesEqual(current, entry?.saved ?? original);
+        return !lost;
+      } catch { lost = true; return false; }
+    };
+  };
+}
+
+export function validateOriginalModelProbe(
+  saved: StoredManagementCommand | undefined,
+  input: Pick<ManagementTarget, 'profileId' | 'configRevision'>
+): StoredModelProbe | undefined {
+  if (!saved) return undefined;
+  if (
+    saved.kind !== 'model.probe' ||
+    saved.profileId !== input.profileId ||
+    saved.configRevision !== input.configRevision
+  )
+    throw new ManagementCommandError('conflict');
+  return saved;
 }

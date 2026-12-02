@@ -28,6 +28,10 @@ export class RuntimeTeamInitialization {
 
   get ready(): boolean { return this.complete; }
 
+  async settlePreparations(): Promise<void> {
+    if (this.pending) await Promise.allSettled([this.pending]);
+  }
+
   assertReady(): void {
     if (!this.complete) {
       void this.initialize().catch(() => {});
@@ -70,7 +74,7 @@ export class RuntimeTeamInitialization {
         ownerId: profile.owner.ownerId, team, baseProfile });
       const key = runtimeDigest(normalizeBinding(entry.binding));
       const initial = profile.runtime?.initialModelAdmissions?.length &&
-        captureInitialRuntimeMemberAdmission(profile, entry);
+        captureInitialRuntimeMemberAdmission(profile, entry, () => this.assertOriginal());
       if (initial) entry.initialModelAdmission = initial;
       if (entries.has(key)) throw new RuntimeOwnerError('invalid');
       entries.set(key, entry);

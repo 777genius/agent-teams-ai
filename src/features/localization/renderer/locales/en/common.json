@@ -826,7 +826,21 @@
       "total_other": "{{count}} total"
     },
     "filters": {
-      "other": "Other"
+      "other": "Other",
+      "search": "Search notifications",
+      "unreadOnly": "Unread",
+      "removeFilter": "Remove filter: {{name}}",
+      "title": "Filters",
+      "description": "Choose which notifications to show.",
+      "type": "Type",
+      "project": "Team or project",
+      "period": "Time",
+      "allTypes": "All types",
+      "allProjects": "All teams and projects",
+      "anyTime": "Any time",
+      "lastDay": "Last 24 hours",
+      "lastWeek": "Last 7 days",
+      "lastMonth": "Last 30 days"
     },
     "empty": {
       "noMatching": "No matching notifications",

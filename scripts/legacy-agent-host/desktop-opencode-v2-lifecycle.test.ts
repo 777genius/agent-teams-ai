@@ -471,7 +471,12 @@ test('V2 checkpoint evidence reads only its exact captured SQLite session and re
     const historyDigest = jsonDigest({ baseline: null, operations: [] });
     const body = { reference, checkpointId, sourceSessionRef: 'TEST-session', sourceBinding: binding,
       sourceConfig: config, completedOperations: [], historyDigest,
-      opaque: { version: 1, engine: 'opencode-v2', nativeSessionId, compatibility: 'a'.repeat(64) } };
+      opaque: {
+        kind: 'opencode-v2-credential-checkpoint',
+        version: 1,
+        checkpoint: { version: 1, engine: 'opencode-v2', nativeSessionId, compatibility: 'a'.repeat(64) },
+        credential: { digest: 'b'.repeat(64), fingerprintKdf: { version: 1, salt: 'c'.repeat(32) } },
+      } };
     const payload = { ...body, digest: jsonDigest(body) };
     await mkdir(join(root, 'hoststore/runtime-checkpoints'), { recursive: true });
     await writeFile(join(root, 'hoststore/runtime-checkpoints', reference + '.json'), JSON.stringify(payload));

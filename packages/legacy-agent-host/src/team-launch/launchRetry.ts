@@ -1,5 +1,6 @@
 import { TeamLaunchError } from './contracts.js';
 import { runtimeDigest as digest } from '../runtime/identity.js';
+import { conversationMarker, emptyConversation } from '../runtime/runtimeConversation.js';
 import { memberActionBlocksSelection } from './memberActions.js';
 import { reuseReadinessForRetry } from './launchReadiness.js';
 import type {
@@ -9,8 +10,36 @@ import type {
   LaunchAttempt,
   ExpectedLaunchMember,
   TeamLaunchSummary,
+  RuntimeLaunchObservation,
 } from './contracts.js';
+import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberActionActor, MemberActionAuthority } from './memberActions.js';
+/** An admitted/cancelled Team delivery may persist before any native open.
+ * Only the exact unsealed queue with no native evidence is equivalent to no
+ * Runtime allocation. The Launch owner still checks its original active attempt. */
+export function hasUnopenedLaunchQueue(
+  observation: RuntimeLaunchObservation,
+  binding: RuntimeBinding,
+  attempt: Pick<LaunchAttempt, 'contextApplied' | 'everReady'>
+): boolean {
+  const source = observation.record;
+  return !!source && source.phase === 'unopened' && source.custody === 'released' &&
+    !observation.attached && !observation.nativeReady && !observation.context &&
+    !attempt.contextApplied && !attempt.everReady &&
+    digest(source.binding) === digest(binding) &&
+    !source.sealed && !source.nativeReady && source.config === null && source.openFingerprint === null &&
+    source.sessionRef === undefined && source.control === undefined && !source.closeClaimed &&
+    source.restoredFrom === undefined && source.diagnostic === undefined &&
+    // State-only activity is published even before allocation; it is not native evidence.
+    Number.isSafeInteger(source.activitySequence ?? 0) && (source.activitySequence ?? 0) >= 0 &&
+    (source.conversation === undefined ||
+      digest(source.conversation) === digest(conversationMarker(emptyConversation(binding)))) &&
+    !source.checkpoints?.length && !source.contextEpochs?.length && source.interactions.length === 0 &&
+    source.inputs.every(input =>
+      (input.phase === 'admitted' || input.phase === 'cancelled' || input.phase === 'rejected') &&
+      input.terminal === undefined && input.preparation === undefined && !input.representedContextEpochs?.length);
+}
+
 export interface LaunchRetryInput {
   commandId: string;
   attemptId: string;

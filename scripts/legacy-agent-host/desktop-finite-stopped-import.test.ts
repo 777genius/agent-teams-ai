@@ -26,7 +26,7 @@ test('finite import factory keeps only the explicit fresh-launch template and re
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, readdir, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [repo, pnpmEntry, temporary] = process.argv.slice(1);
@@ -38,6 +38,8 @@ const { publishDesktopEmulatedClaudeSettingsProfile } = await load('scripts/lega
 const { readTeamHostProfile } = await load('packages/legacy-agent-host/dist/composition/readProfile.js');
 const { teamHostProfileSchema } = await load('packages/legacy-agent-host/dist/composition/teamHostProfile.js');
 const { resolveRuntimeRecipe } = await load('packages/legacy-agent-host/dist/composition/runtimeRecipe.js');
+const { FileHostFingerprintIdentity } = await load('packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js');
+const { PreparedRuntimeRecipeTemplates } = await load('packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
 assert.deepEqual(await readdir(temporary), []);
 for (const [provider, variant, candidate, selected] of [
   ['codex', undefined, undefined, true], ['claude', 'lifecycle', undefined, true],
@@ -58,9 +60,18 @@ const profile = readTeamHostProfile(fixture.profilePath, fixture.pins.profileSha
 assert.deepEqual(profile.runtime.members, []); assert.equal(profile.runtime.providerTemplates.length, 1);
 assert.equal(profile.management.length, 1);
 const template = profile.runtime.providerTemplates[0];
-const selected = resolveRuntimeRecipe(profile.runtime, 'TEST-fresh-import-team', 'team-lead', 'anthropic');
+assert.throws(() => resolveRuntimeRecipe(profile.runtime, 'TEST-fresh-import-team', 'team-lead', 'anthropic'),
+  { code: 'hold', reason: 'runtime-template-unprepared' });
+// Use a genuine nominal proof in a separate TEST-only directory; do not initialize the actual fixture's Host.
+const proofRoot = await realpath(await mkdtemp(join(temporary, 'TEST-template-proof-')));
+const identity = new FileHostFingerprintIdentity(proofRoot,
+  { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, () => {}).createInitial(() => {});
+const prepared = await PreparedRuntimeRecipeTemplates.prepare({
+  templates: profile.runtime.providerTemplates, identity, assertCurrent() {},
+});
+const selected = resolveRuntimeRecipe(profile.runtime, 'TEST-fresh-import-team', 'team-lead', 'anthropic', false, prepared);
 assert.deepEqual(selected, resolveRuntimeRecipe({ ...profile.runtime, members: [template] },
-  'TEST-fresh-import-team', 'team-lead', 'anthropic'), 'unused seed removal cannot change the fresh captured recipe');
+  'TEST-fresh-import-team', 'team-lead', 'anthropic', false, prepared), 'unused seed removal cannot change the fresh captured recipe');
 assert.equal(selected.memberId, 'team-lead'); assert.notEqual(selected.sessionId, template.sessionId);
 const descriptor = JSON.parse(await readFile(fixture.descriptorPath, 'utf8'));
 assert.equal(descriptor.creation.importAuthority.principalId, profile.principalId);

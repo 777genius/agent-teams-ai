@@ -6,11 +6,59 @@ import { deriveProtectedMaterialFingerprint } from '../management/deriveProtecte
 import { managementValuesEqual } from '../management/identity.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
+import { runtimeProfileDigestFromMaterial, runtimeProfileMaterialRecipe } from './PreparedRuntimeRecipeTemplates.js';
 
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
-import type { OpenCodeMemberProfile } from './runtimeProfile.js';
+import type { OpenCodeMemberProfile, RuntimeMemberProfile } from './runtimeProfile.js';
+import type { TeamHostProfile } from './TeamHost.js';
 
 const held = (): never => { throw new RuntimeOwnerError('hold'); };
+
+/** Exact V2 aggregate input. Completed admissions are guarded by their parent owner, not recursively hashed. */
+export function initialRuntimeProfileMaterial(profile: TeamHostProfile, teamId: string) {
+  const team = profile.teams.find(row => row.binding.teamId === teamId);
+  if (!team || team.scope.teamId !== teamId || team.binding.backendId !== profile.owner.ownerId) held();
+  return { domain: 'agent-teams/initial-runtime-profile/v2', owner: profile.owner,
+    principalId: profile.principalId, team,
+    members: profile.runtime?.members.filter(member => member.teamId === teamId),
+    providerTemplates: profile.runtime?.providerTemplates ?? null, management: profile.management ?? null };
+}
+
+/** One original attach batch derives its aggregate once, using the existing inline descriptor. */
+export async function prepareInitialRuntimeProfileFingerprint(profile: TeamHostProfile, teamId: string,
+  fingerprintKdf: SecretFingerprintKdf, assertOriginal: () => void,
+  assertPreparationCurrent: () => void): Promise<string> {
+  const material = structuredClone(initialRuntimeProfileMaterial(profile, teamId));
+  const descriptor = secretFingerprintKdfSchema.parse(fingerprintKdf);
+  const check = () => {
+    assertOriginal(); assertPreparationCurrent();
+    if (!managementValuesEqual(initialRuntimeProfileMaterial(profile, teamId), material) ||
+        !managementValuesEqual(fingerprintKdf, descriptor)) held();
+  };
+  check();
+  const result = await deriveProtectedMaterialFingerprint(material, descriptor, check);
+  check();
+  return result.fingerprint;
+}
+
+/** Initial private recipes share the material/label algorithm without inventing a Host Header proof. */
+export async function prepareInitialRuntimeRecipeFingerprint(profile: RuntimeMemberProfile,
+  owner: Pick<TeamHostProfile['owner'], 'ownerId' | 'profileId'>,
+  fingerprintKdf: SecretFingerprintKdf, assertOriginal: () => void,
+  assertPreparationCurrent: () => void): Promise<string> {
+  const original = structuredClone(profile), originalOwner = structuredClone(owner);
+  const descriptor = secretFingerprintKdfSchema.parse(fingerprintKdf);
+  const check = () => {
+    assertOriginal(); assertPreparationCurrent();
+    if (!managementValuesEqual(profile, original) || !managementValuesEqual(owner, originalOwner) ||
+        !managementValuesEqual(fingerprintKdf, descriptor)) held();
+  };
+  check();
+  const material = await deriveProtectedMaterialFingerprint(
+    runtimeProfileMaterialRecipe(original, originalOwner), descriptor, check);
+  check();
+  return runtimeProfileDigestFromMaterial(original, descriptor, material.fingerprint);
+}
 
 /** Private initial provenance only; a descriptor or copied result grants no Runtime authority. */
 export async function prepareInitialRuntimeSource(

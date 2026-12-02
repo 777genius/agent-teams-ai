@@ -39,7 +39,7 @@ export function groupSendRecipients(
 ): string[] {
   if (recipientName !== undefined) {
     if (!memberNames.includes(recipientName))
-      throw new GroupChatError('invalid-recipient', 'Recipient is not a current chat member');
+      throw new GroupSendRefusal('invalid-recipient', 'Recipient is not a current chat member');
     return [recipientName];
   }
   return memberNames.filter((name) => name !== from);

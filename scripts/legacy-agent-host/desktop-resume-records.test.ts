@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
-import { rows } from './desktop-resume-records.ts';
+import { readDesktopOpenCodeCheckpointSession, rows } from './desktop-resume-records.ts';
 
 const require = createRequire(import.meta.url);
 const writerPath = require.resolve('../../agent-teams-controller/src/internal/atomicFile.js');
@@ -65,3 +65,30 @@ test('receipt reads reject foreign staging names, directories and symbolic links
     await assert.rejects(rows(directory), assert.AssertionError, kind);
   }
 });
+
+const nativeSessionId = 'ses_' + 'a'.repeat(40);
+const native = { engine: 'opencode-v2', version: 1, nativeSessionId, compatibility: 'b'.repeat(64) };
+const credential = { digest: 'c'.repeat(64), fingerprintKdf: { version: 1, salt: 'd'.repeat(32) } };
+const original = { kind: 'opencode-v2-credential-checkpoint', version: 1, checkpoint: native, credential };
+test('fresh protected checkpoint retains original native identity without mutation', () => {
+  const before = JSON.stringify(original);
+  assert.equal(readDesktopOpenCodeCheckpointSession(original), nativeSessionId);
+  assert.equal(JSON.stringify(original), before);
+});
+for (const [name, value] of Object.entries({
+  markerless: native,
+  wrongKind: { ...original, kind: 'opencode-v2-file-checkpoint' },
+  wrongVersion: { ...original, version: 2 },
+  extraWrapper: { ...original, extra: true },
+  missingCredential: { ...original, credential: undefined },
+  wrongDigest: { ...original, credential: { ...credential, digest: 'bad' } },
+  extraCredential: { ...original, credential: { ...credential, extra: true } },
+  wrongKdf: { ...original, credential: { ...credential, fingerprintKdf: { version: 2, salt: 'd'.repeat(32) } } },
+  wrongSalt: { ...original, credential: { ...credential, fingerprintKdf: { version: 1, salt: 'bad' } } },
+  extraKdf: { ...original, credential: { ...credential, fingerprintKdf: { ...credential.fingerprintKdf, extra: true } } },
+  wrongEngine: { ...original, checkpoint: { ...native, engine: 'foreign' } },
+  wrongNativeVersion: { ...original, checkpoint: { ...native, version: 2 } },
+  wrongNativeSession: { ...original, checkpoint: { ...native, nativeSessionId: 'ses_foreign' } },
+  wrongCompatibility: { ...original, checkpoint: { ...native, compatibility: 'bad' } },
+  extraNative: { ...original, checkpoint: { ...native, extra: true } },
+})) test('fresh protected checkpoint refuses ' + name, () => assert.throws(() => readDesktopOpenCodeCheckpointSession(value)));

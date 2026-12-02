@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { profileDigestIdentitySchema, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { effectId } from '../team/identity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { applyLaunchConfiguration } from './launchConfiguration.js';
@@ -32,8 +33,9 @@ export const scheduledRunCaptureSchema = z.object({
   teamScope: hash, memberId: z.string().min(1).max(256),
   authorityRevision: z.number().int().positive(),
   source: runtimeSourceReferenceSchema.optional(), recipeDigest: hash,
+  recipeIdentity: profileDigestIdentitySchema.optional(),
   workspaceIdentity: hash, capturedAt: z.string().datetime(),
-}).strict();
+}).strict().refine(validProfileDigestPairs);
 export type ScheduledRunCapture = z.infer<typeof scheduledRunCaptureSchema>;
 export interface ScheduledRunSelection {
   team: HostedTeam;

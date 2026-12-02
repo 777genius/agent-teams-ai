@@ -14,6 +14,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createLegacySourceWriteAdmissionPolicy } from '../../../../src/main/composition/legacySourceWriteAdmission';
 import { nativeReleaseDigest } from '../../../../src/main/services/team/provisioning/LegacyNativeStopCensus';
 import * as nativeCensus from '../../../../src/main/services/team/provisioning/LegacyNativeStopCensus';
 import {
@@ -29,6 +30,10 @@ import {
   selectLegacyNativeStopReleaseProof,
 } from '../../../../src/main/services/team/provisioning/LegacyNativeStopRelease';
 import { applyConfigPostLaunchMaterialization } from '../../../../src/main/services/team/provisioning/TeamProvisioningConfigMaterialization';
+import {
+  captureTeamFilePublication,
+  restrictTeamFileWritePolicy,
+} from '../../../../src/main/services/team/teamFileWritePolicy';
 import {
   captureCliProcessStop,
   readVerifiedCliProcessRelease,
@@ -434,6 +439,52 @@ describe('bounded old Desktop native release proof (no native process execution)
 
     f.write('config.json', { ...config, sessionHistory: ['TEST-session', 'TEST-foreign-session'] });
     expect(readLegacyNativeStopRelease(f.teamDir, f.teamName)).toBeNull();
+  });
+
+  it('fences transcript publications before and after the actual cold Stop receipt', async () => {
+    const f = fixture();
+    materializeCurrentSoloConfig(f);
+    const cache = join(f.teamDir, 'cache', 'transcript-affinity');
+    mkdirSync(cache, { recursive: true });
+    const cacheFile = join(cache, 'TEST-project.json');
+    writeFileSync(cacheFile, '{"original":true}');
+    const source = createLegacySourceWriteAdmissionPolicy({
+      teamsRoot: f.root,
+      selectedHost: true,
+      isCurrentOwner: () => true,
+      withIdentityFence: (_teamName, operation) => operation(),
+    });
+    const policy = restrictTeamFileWritePolicy(
+      () => Promise.resolve(true),
+      () => source,
+      () => true
+    );
+    const beforeStop = captureTeamFilePublication(policy, f.teamName);
+    await beforeStop(async () => writeFileSync(cacheFile, '{"original":"updated"}'));
+    expect(readFileSync(cacheFile, 'utf8')).toBe('{"original":"updated"}');
+
+    const capturedBeforeRelease = captureTeamFilePublication(policy, f.teamName);
+    const attempt = f.capture()!;
+    expect(attempt).not.toBeNull();
+    recordVerifiedCliProcessRelease(f.child, [f.identity]);
+    const proof = attempt.complete()!;
+    expect(proof).not.toBeNull();
+    f.publish(proof);
+    expect(readLegacyNativeStopRelease(f.teamDir, f.teamName)).toEqual(proof);
+    expect(source.capture(f.teamName).kind).toBe('read-only');
+    const configBefore = readFileSync(join(f.teamDir, 'config.json'));
+    const bytesBefore = readFileSync(cacheFile);
+    const write = vi.fn(async () => {
+      writeFileSync(cacheFile, '{}');
+      writeFileSync(join(f.teamDir, 'config.json'), '{}');
+    });
+
+    await expect(capturedBeforeRelease(write)).rejects.toThrow('read-only');
+    await captureTeamFilePublication(policy, f.teamName)(write);
+    expect(write).not.toHaveBeenCalled();
+    expect(readFileSync(cacheFile)).toEqual(bytesBefore);
+    expect(readFileSync(join(f.teamDir, 'config.json'))).toEqual(configBefore);
+    expect(readLegacyNativeStopRelease(f.teamDir, f.teamName)).toEqual(proof);
   });
 
   it.each([
@@ -967,6 +1018,17 @@ describe('ordinary completed CLI metadata retains native Stop authority', () => 
     expect(names.map((name) => readFileSync(join(f.teamDir, name)))).toEqual(before);
   });
 
+  it('qualifies the original producer terminal event later than its supplied finishedAt', () => {
+    const f = fixture(),
+      data = bootstrap(f);
+    // Runtime v0.0.161 setTerminal uses a new phase-entry timestamp while
+    // retaining the caller's earlier finishedAt (original artifact 15316251228).
+    data.state.phaseEnteredAt = 1795914746908;
+    data.journal[8] = { ...data.journal[8], ts: 1795914746908 };
+    data.save();
+    completeOriginal(f);
+  });
+
   it('qualifies combined ordinary CLI metadata only after the original process release', () => {
     const f = fixture();
     materializeCurrentSoloConfig(f);
@@ -1016,6 +1078,7 @@ describe('ordinary completed CLI metadata retains native Stop authority', () => 
     { name: 'text timestamp', patch: { startedAt: '1795914746781' } },
     { name: 'different owner start', patch: { ownerStartedAt: 1795914746780 } },
     { name: 'different phase time', patch: { phaseEnteredAt: 1795914746906 } },
+    { name: 'phase time without matching journal event', patch: { phaseEnteredAt: 1795914746908 } },
     { name: 'update before terminal', patch: { updatedAt: 1795914746906 } },
     {
       name: 'failed terminal',

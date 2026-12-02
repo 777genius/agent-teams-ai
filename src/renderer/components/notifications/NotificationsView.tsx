@@ -1,34 +1,33 @@
 /**
  * NotificationsView - Linear Inbox-style notifications page.
  * Single list showing all notifications with unread indicator.
- * Includes a filter chip bar to filter by trigger name.
+ * Search and filter the notification history without changing its contents.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { useRelativeTimeClock } from '@renderer/hooks/useRelativeTimeClock';
 import { useStore } from '@renderer/store';
-import { getTriggerColorDef } from '@shared/constants/triggerColors';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { CheckCheck, Inbox, Loader2, Trash2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 
+import { NotificationFilterControls } from './NotificationFilterControls';
+import {
+  DEFAULT_NOTIFICATION_FILTERS,
+  filterNotifications,
+  notificationFilterCount,
+  notificationFilterOptions,
+} from './notificationFilters';
 import { NotificationRow } from './NotificationRow';
 
+import type { NotificationFilters } from './notificationFilters';
 import type { DetectedError } from '@renderer/types/data';
 
 // Virtual list constants
 const ROW_HEIGHT = 56;
 const OVERSCAN = 5;
-
-/** Label used for notifications without a triggerName */
-const OTHER_LABEL = '__other__';
-
-interface FilterChip {
-  label: string;
-  count: number;
-  colorHex: string;
-}
 
 export const NotificationsView = (): React.JSX.Element => {
   const { t } = useAppTranslation('common');
@@ -55,9 +54,22 @@ export const NotificationsView = (): React.JSX.Element => {
   );
 
   const parentRef = useRef<HTMLDivElement>(null);
+  const clearIdsRef = useRef<string[]>([]);
+  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<string | null>(null);
+  const [filters, setFilters] = useState<NotificationFilters>({ ...DEFAULT_NOTIFICATION_FILTERS });
+  const [search, setSearch] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const now = useRelativeTimeClock(filters.period !== 'all');
+  const hasFilter = notificationFilterCount(filters, search) > 0;
+
+  useEffect(
+    () => () => {
+      if (clearTimerRef.current !== null) clearTimeout(clearTimerRef.current);
+    },
+    []
+  );
 
   // Fetch notifications on mount
   useEffect(() => {
@@ -77,42 +89,19 @@ export const NotificationsView = (): React.JSX.Element => {
     return [...notifications].sort((a, b) => b.timestamp - a.timestamp);
   }, [notifications]);
 
-  // Derive filter chips from notifications
-  const filterChips = useMemo((): FilterChip[] => {
-    const counts = new Map<string, { count: number; colorHex: string }>();
-    for (const n of sortedNotifications) {
-      const label = n.triggerName ?? OTHER_LABEL;
-      const existing = counts.get(label);
-      if (existing) {
-        existing.count++;
-      } else {
-        counts.set(label, {
-          count: 1,
-          colorHex: getTriggerColorDef(n.triggerColor).hex,
-        });
-      }
-    }
-    // Sort by frequency descending
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1].count - a[1].count)
-      .map(([label, { count, colorHex }]) => ({ label, count, colorHex }));
-  }, [sortedNotifications]);
-
-  // Reset filter when all notifications are cleared
-  useEffect(() => {
-    if (notifications.length === 0) {
-      setActiveFilter(null);
-    }
-  }, [notifications.length]);
-
-  // Apply filter
-  const filteredNotifications = useMemo(() => {
-    if (activeFilter === null) return sortedNotifications;
-    return sortedNotifications.filter((n) => {
-      const label = n.triggerName ?? OTHER_LABEL;
-      return label === activeFilter;
-    });
-  }, [sortedNotifications, activeFilter]);
+  const types = useMemo(
+    () => notificationFilterOptions(sortedNotifications, 'type', t('notifications.filters.other')),
+    [sortedNotifications, t]
+  );
+  const projects = useMemo(
+    () =>
+      notificationFilterOptions(sortedNotifications, 'project', t('notifications.filters.other')),
+    [sortedNotifications, t]
+  );
+  const filteredNotifications = useMemo(
+    () => filterNotifications(sortedNotifications, filters, search, now),
+    [sortedNotifications, filters, search, now]
+  );
 
   // Estimate item size
   const estimateSize = useCallback(() => ROW_HEIGHT, []);
@@ -128,28 +117,53 @@ export const NotificationsView = (): React.JSX.Element => {
   // Scroll to top when filter changes
   useEffect(() => {
     rowVirtualizer.scrollToIndex(0);
-  }, [activeFilter, rowVirtualizer]);
+  }, [filters, search, rowVirtualizer]);
 
   // Derive filtered unread count for scoped button visibility
   const filteredUnreadCount = useMemo(() => {
-    if (activeFilter === null) return unreadCount;
+    if (!hasFilter) return unreadCount;
     return filteredNotifications.filter((n) => !n.isRead).length;
-  }, [activeFilter, filteredNotifications, unreadCount]);
+  }, [hasFilter, filteredNotifications, unreadCount]);
 
   // Handle mark all read (scoped to active filter)
   const handleMarkAllRead = async (): Promise<void> => {
-    await markAllNotificationsRead(activeFilter ?? undefined);
+    if (bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      if (hasFilter)
+        await Promise.all(
+          filteredNotifications.filter((n) => !n.isRead).map((n) => markNotificationRead(n.id))
+        );
+      else await markAllNotificationsRead();
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   // Handle clear all with confirmation (scoped to active filter)
   const handleClearAll = async (): Promise<void> => {
+    if (bulkBusy) return;
     if (showClearConfirm) {
-      await clearNotifications(activeFilter ?? undefined);
-      setShowClearConfirm(false);
+      setBulkBusy(true);
+      try {
+        if (hasFilter) await Promise.all(clearIdsRef.current.map((id) => deleteNotification(id)));
+        else await clearNotifications();
+      } finally {
+        clearIdsRef.current = [];
+        if (clearTimerRef.current !== null) clearTimeout(clearTimerRef.current);
+        clearTimerRef.current = null;
+        setShowClearConfirm(false);
+        setBulkBusy(false);
+      }
     } else {
+      clearIdsRef.current = filteredNotifications.map((n) => n.id);
       setShowClearConfirm(true);
       // Auto-hide confirmation after 3 seconds
-      setTimeout(() => setShowClearConfirm(false), 3000);
+      clearTimerRef.current = setTimeout(() => {
+        clearIdsRef.current = [];
+        clearTimerRef.current = null;
+        setShowClearConfirm(false);
+      }, 3000);
     }
   };
 
@@ -172,9 +186,11 @@ export const NotificationsView = (): React.JSX.Element => {
     navigateToError(error);
   };
 
-  // Handle filter chip click
-  const handleFilterClick = (label: string): void => {
-    setActiveFilter((prev) => (prev === label ? null : label));
+  const resetConfirmation = (): void => {
+    clearIdsRef.current = [];
+    if (clearTimerRef.current !== null) clearTimeout(clearTimerRef.current);
+    clearTimerRef.current = null;
+    setShowClearConfirm(false);
   };
 
   // Loading state
@@ -213,7 +229,7 @@ export const NotificationsView = (): React.JSX.Element => {
             </span>
             {notifications.length > 0 && (
               <span className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
-                {activeFilter !== null
+                {hasFilter
                   ? filteredUnreadCount > 0
                     ? t('notifications.counts.unreadInFilter', { count: filteredUnreadCount })
                     : t('notifications.counts.inFilter', { count: filteredNotifications.length })
@@ -231,17 +247,18 @@ export const NotificationsView = (): React.JSX.Element => {
               {filteredUnreadCount > 0 && (
                 <button
                   onClick={handleMarkAllRead}
+                  disabled={bulkBusy}
                   className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors hover:opacity-80"
                   style={{ color: 'var(--color-text-muted)' }}
                   title={
-                    activeFilter !== null
+                    hasFilter
                       ? t('notifications.actions.markFilteredAsRead')
                       : t('notifications.actions.markAllAsRead')
                   }
                 >
                   <CheckCheck className="size-4" />
                   <span className="hidden sm:inline">
-                    {activeFilter !== null
+                    {hasFilter
                       ? t('notifications.actions.markFilteredRead')
                       : t('notifications.actions.markAllRead')}
                   </span>
@@ -250,6 +267,7 @@ export const NotificationsView = (): React.JSX.Element => {
               {/* Clear all/filtered */}
               <button
                 onClick={handleClearAll}
+                disabled={bulkBusy || filteredNotifications.length === 0}
                 className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors ${
                   showClearConfirm
                     ? 'bg-red-500/20 text-red-400 hover:bg-red-500/30'
@@ -257,7 +275,7 @@ export const NotificationsView = (): React.JSX.Element => {
                 }`}
                 style={showClearConfirm ? undefined : { color: 'var(--color-text-muted)' }}
                 title={
-                  activeFilter !== null
+                  hasFilter
                     ? t('notifications.actions.clearFilteredNotifications')
                     : t('notifications.actions.clearAllNotifications')
                 }
@@ -266,7 +284,7 @@ export const NotificationsView = (): React.JSX.Element => {
                 <span className="hidden sm:inline">
                   {showClearConfirm
                     ? t('notifications.actions.clickToConfirm')
-                    : activeFilter !== null
+                    : hasFilter
                       ? t('notifications.actions.clearFiltered')
                       : t('notifications.actions.clearAll')}
                 </span>
@@ -276,54 +294,25 @@ export const NotificationsView = (): React.JSX.Element => {
         </div>
       </div>
 
-      {/* Filter Chip Bar */}
-      {filterChips.length > 1 && (
-        <div
-          className="scrollbar-none shrink-0 overflow-x-auto border-b"
-          style={{ borderColor: 'var(--color-border-subtle)' }}
-        >
-          <div className="flex items-center gap-1.5 px-4 py-2">
-            {/* All chip */}
-            <button
-              onClick={() => setActiveFilter(null)}
-              className="flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-colors"
-              style={{
-                backgroundColor: activeFilter === null ? 'var(--color-surface-raised)' : undefined,
-                color: activeFilter === null ? 'var(--color-text)' : 'var(--color-text-muted)',
-                border:
-                  activeFilter === null
-                    ? '1px solid var(--color-border-emphasis)'
-                    : '1px solid var(--color-border)',
-              }}
-            >
-              {t('list.all')}
-              <span className="opacity-60">({sortedNotifications.length})</span>
-            </button>
-            {/* Trigger chips */}
-            {filterChips.map((chip) => (
-              <button
-                key={chip.label}
-                onClick={() => handleFilterClick(chip.label)}
-                className="flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-colors"
-                style={{
-                  backgroundColor:
-                    activeFilter === chip.label ? 'var(--color-surface-raised)' : undefined,
-                  color:
-                    activeFilter === chip.label ? 'var(--color-text)' : 'var(--color-text-muted)',
-                  border:
-                    activeFilter === chip.label
-                      ? '1px solid var(--color-border-emphasis)'
-                      : '1px solid var(--color-border)',
-                }}
-              >
-                <span className="size-2 rounded-full" style={{ backgroundColor: chip.colorHex }} />
-                {chip.label === OTHER_LABEL ? t('notifications.filters.other') : chip.label}
-                <span className="opacity-60">({chip.count})</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <NotificationFilterControls
+        filters={filters}
+        search={search}
+        types={types}
+        projects={projects}
+        onSearch={(value) => {
+          resetConfirmation();
+          setSearch(value);
+        }}
+        onChange={(value) => {
+          resetConfirmation();
+          setFilters(value);
+        }}
+        onReset={() => {
+          resetConfirmation();
+          setFilters({ ...DEFAULT_NOTIFICATION_FILTERS });
+          setSearch('');
+        }}
+      />
 
       {/* Notifications List */}
       <div ref={parentRef} className="flex-1 overflow-y-auto">
@@ -334,12 +323,12 @@ export const NotificationsView = (): React.JSX.Element => {
           >
             <Inbox className="mb-3 size-10 opacity-30" />
             <p className="mb-1 text-sm font-medium">
-              {activeFilter !== null
+              {hasFilter
                 ? t('notifications.empty.noMatching')
                 : t('notifications.empty.noNotifications')}
             </p>
             <p className="text-xs opacity-70">
-              {activeFilter !== null
+              {hasFilter
                 ? t('notifications.empty.tryDifferentFilter')
                 : t('notifications.empty.allCaughtUp')}
             </p>

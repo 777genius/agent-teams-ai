@@ -16,6 +16,38 @@ import type { startNativeTeamModel } from '../../packages/legacy-agent-host/test
 import type { startCodexModel } from '../../packages/legacy-agent-host/tests/fixtures/native-codex-team/model.ts';
 import type { startOpenCodeModel } from '../../packages/legacy-agent-host/tests/fixtures/native-opencode-team/model.ts';
 
+/** Observe one admitted Resume through its existing status action, without repeating admission. */
+export async function waitForDesktopResumeReadyUi(cdp: UiCdpPort, options: {
+  assertOwnedRenderer(): void;
+  step(value: Record<string, unknown>): void;
+}): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  const current = () => {
+    options.assertOwnedRenderer();
+    assert.ok(Date.now() < deadline, 'Original Resume readiness deadline expired; no submission retry');
+  };
+  const ui = createDesktopUiControls(cdp, { assertOwnedRenderer: current, step: options.step });
+  for (;;) {
+    const phase = await ui.waitRead(`(() => {
+      const modes=[...document.querySelectorAll('[role="dialog"] #launch-continuation-mode')];
+      if(modes.length===0)return 'closed';
+      if(modes.length!==1)return null;
+      const dialog=modes[0].closest('[role="dialog"]');
+      const checks=[...dialog.querySelectorAll('button')]
+        .filter(button=>button.textContent.trim()==='Check Resume status');
+      return checks.length===1&&!checks[0].disabled?'query':null;
+    })()`, 'Resume dialog closes after ready', deadline - Date.now(),
+    value => value === 'closed' || value === 'query', { deadline });
+    current();
+    if (phase === 'closed') return;
+    await ui.click('[role="dialog"]:has(#launch-continuation-mode) button',
+      'check original Resume status', 'Check Resume status');
+    current();
+    await new Promise<void>(resolve => setTimeout(resolve, Math.min(100, deadline - Date.now())));
+    current();
+  }
+}
+
 /** Read only the current captured TEST Host's exact native child; never signal or adopt it. */
 export async function codexRuntimeEndpointHash(fixture: Awaited<ReturnType<typeof prepareDesktopProofFixture>>, group: number): Promise<string> {
   assert.equal(await fileDigest(fixture.profilePath), fixture.pins.profileSha256);
@@ -158,7 +190,7 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   proof.phase = 'resume-submit-attempted';
   try {
   await ui.click('[role="dialog"] button', 'original Resume submit exactly once', 'Resume selected checkpoints');
-  await ui.waitRead(`!document.querySelector('[role="dialog"] #launch-continuation-mode')`, 'Resume dialog closes after ready', 60000);
+  await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step });
   const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned'), 'one new technical Runtime generation');
   const old = restored.find(row => record(row.binding).generation === sourceBinding.generation)!;
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;

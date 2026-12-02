@@ -880,3 +880,119 @@ it('keeps an in-budget retained history unchanged at Main’s event-count bounda
     ok: true, value: bounded,
   })).toMatchObject({ ok: true, value: { phase: 'completed', task: { historyEvents: history } } });
 });
+
+it.each([false, true])(
+  'releases the original comment after a first-chunk no-dispatch refusal, corrected=%s',
+  async (corrected) => {
+    const f = fixture();
+    f.keepAck();
+    const binding = { backendId: 'TEST-backend', teamId: 'TEST-team', teamName: 'test-team' };
+    const store = new TeamOwnerStore(f.root, binding.teamName);
+    const artifacts = new AttachmentArtifactStore(f.root, binding, store);
+    const request = {
+      command: identity('TEST-first-upload-refused'),
+      text: 'TEST original',
+      attachments: [
+        { id: 'TEST-file', filename: 'small.txt', mimeType: 'text/plain', base64Data: btoa('TEST') },
+      ],
+    };
+    f.intercept((operation) =>
+      operation.operation === 'attachment.upload'
+        ? Promise.resolve({ ok: false, code: 'busy', outcome: 'not-dispatched' })
+        : undefined
+    );
+    await expect(
+      f.adapter().addTaskComment('host-team:TEST-original', f.taskId, request)
+    ).rejects.toMatchObject({
+      name: 'HostTaskSubmissionRefusal',
+      code: 'busy',
+      outcome: 'not-dispatched',
+      commandId: request.command.commandId,
+    });
+    expect(f.human.lookup(request.command.commandId)).toBeUndefined();
+    expect(f.human.getTask(f.taskId).comments ?? []).toHaveLength(0);
+    expect(f.invoke.mock.calls.map(([r]) => r.operation)).toEqual(['attachment.upload']);
+    f.intercept((operation) =>
+      operation.operation === 'attachment.upload'
+        ? Promise.resolve(
+            projectBackendResult(operation, {
+              ok: true,
+              value: store.fenced(() => artifacts.upload(operation.payload)),
+            })
+          )
+        : undefined
+    );
+    const next = corrected ? { ...request, text: 'TEST corrected' } : request;
+    await expect(
+      f.adapter().addTaskComment('host-team:TEST-original', f.taskId, next)
+    ).resolves.toMatchObject({ text: next.text });
+    expect(f.human.getTask(f.taskId).comments).toHaveLength(1);
+    expect(f.resolve).toHaveBeenCalledTimes(2);
+    expect(f.invoke.mock.calls.map(([r]) => r.operation)).toEqual([
+      'attachment.upload',
+      'attachment.upload',
+      'task.comment',
+    ]);
+  }
+);
+
+it.each(['later chunk', 'later file', 'unknown', 'rejected', 'transport', 'retired'] as const)(
+  'retains the original attachment comment on %s without repeating upload',
+  async (scenario) => {
+    const f = fixture();
+    const binding = { backendId: 'TEST-backend', teamId: 'TEST-team', teamName: 'test-team' };
+    const store = new TeamOwnerStore(f.root, binding.teamName);
+    const artifacts = new AttachmentArtifactStore(f.root, binding, store);
+    const file = {
+      id: 'TEST-file',
+      filename: 'attachment.bin',
+      mimeType: 'application/octet-stream',
+      base64Data:
+        scenario === 'later chunk'
+          ? Buffer.alloc(1024 * 1024 + 41, 0x63).toString('base64')
+          : btoa('TEST'),
+    };
+    const request = {
+      command: identity('TEST-retained-upload'),
+      text: 'TEST original',
+      attachments: scenario === 'later file' ? [file, { ...file, id: 'TEST-other' }] : [file],
+    };
+    let uploads = 0;
+    f.intercept((operation) => {
+      if (operation.operation !== 'attachment.upload') return undefined;
+      uploads++;
+      if (uploads === 1 && (scenario === 'later chunk' || scenario === 'later file'))
+        return Promise.resolve(
+          projectBackendResult(operation, {
+            ok: true,
+            value: store.fenced(() => artifacts.upload(operation.payload)),
+          })
+        );
+      if (scenario === 'transport')
+        return Promise.reject(
+          new HostTaskSubmissionRefusal('busy', 'not-dispatched', request.command.commandId)
+        );
+      if (scenario === 'retired') f.setCurrent(false);
+      return Promise.resolve({
+        ok: false,
+        code: 'busy',
+        outcome: scenario === 'unknown' || scenario === 'rejected' ? scenario : 'not-dispatched',
+      });
+    });
+    await expect(
+      f.adapter().addTaskComment('host-team:TEST-original', f.taskId, request)
+    ).rejects.toMatchObject({ code: 'attachment-upload', outcome: 'unknown' });
+    expect(uploads).toBe(scenario === 'later chunk' || scenario === 'later file' ? 2 : 1);
+    expect(f.human.lookup(request.command.commandId)).toBeUndefined();
+    expect(f.human.getTask(f.taskId).comments ?? []).toHaveLength(0);
+    f.intercept(undefined);
+    await expect(
+      f.adapter().addTaskComment('host-team:TEST-original', f.taskId, request)
+    ).rejects.toMatchObject({ outcome: 'unknown' });
+    expect(f.invoke.mock.calls.map(([r]) => r.operation)).toEqual([
+      ...Array.from({ length: uploads }, () => 'attachment.upload'),
+      ...(scenario === 'retired' ? [] : ['command.lookup']),
+    ]);
+    expect(f.resolve).toHaveBeenCalledTimes(1);
+  }
+);

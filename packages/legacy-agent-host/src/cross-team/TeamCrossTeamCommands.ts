@@ -60,8 +60,13 @@ export function validateCrossTeamCommandReceipt(
     receipt.authorityRevision < 1 ||
     receipt.intent.commandId !== receipt.commandId ||
     receipt.intent.authorityFingerprint !== crossTeamIntentFingerprint(receipt.intent) ||
+    (receipt.phase === 'prepared' && Object.hasOwn(receipt, 'result')) ||
     (receipt.phase === 'completed' &&
       (!receipt.result ||
+        receipt.result.kind !== 'cross-team-receipt' ||
+        typeof receipt.result.deduplicated !== 'boolean' ||
+        Object.keys(receipt.result).some(key => !['kind', 'commandId', 'messageId',
+          'conversationId', 'toMember', 'phase', 'deduplicated'].includes(key)) ||
         receipt.result.phase !== 'completed' ||
         receipt.result.commandId !== receipt.commandId ||
         receipt.result.messageId !== receipt.intent.request.messageId ||
@@ -102,6 +107,25 @@ export function createTeamCrossTeamCommands(options: {
     const current = read(receipt.commandId);
     if (!current || current.fingerprint !== receipt.fingerprint) throw new TeamOwnerError('hold');
   }
+  function prospective(commandId: string, requestDigest: string, authorityRevision: number,
+    createOriginalIntent: () => CapturedCrossTeamIntent): CrossTeamCommandReceipt {
+    const intent = structuredClone(createOriginalIntent());
+    validateCrossTeamIntent(intent);
+    if (intent.commandId !== commandId || intent.pair.ownerId !== binding.backendId ||
+        intent.pair.source.teamId !== binding.teamId || intent.pair.source.teamName !== binding.teamName ||
+        intent.pair.source.principalId !== principalId || intent.pair.source.grantRevision !== authorityRevision)
+      throw new TeamOwnerError('invalid');
+    const value = { schemaVersion: 1 as const, family: 'cross-team' as const,
+      binding: structuredClone(binding), commandId, principalId, requestDigest, authorityRevision, intent };
+    return { ...value, fingerprint: crossTeamReceiptFingerprint(value), phase: 'prepared' };
+  }
+  function sameCompletedOriginal(current: CrossTeamCommandReceipt, original: CrossTeamCommandReceipt): boolean {
+    if (original.phase !== 'prepared' || current.phase !== 'completed') return false;
+    // The full immutable original includes generated conversation/time, not only the request hash.
+    const { phase: _currentPhase, result: _currentResult, ...currentBody } = current;
+    const { phase: _originalPhase, result: _originalResult, ...originalBody } = original;
+    return digest(currentBody) === digest(originalBody);
+  }
   return Object.freeze({
     lookup(commandId: string) {
       // Revoked write authority never forces a new grant identity merely to inspect original history.
@@ -122,6 +146,76 @@ export function createTeamCrossTeamCommands(options: {
           });
       });
     },
+    /** Capture under the actual Team fence; asynchronous preparation never publishes an intent. */
+    capture(commandId: string, requestDigest: string, createOriginalIntent: () => CapturedCrossTeamIntent) {
+      return store.fenced(() => {
+        if (!/^[a-f0-9]{64}$/.test(requestDigest)) throw new TeamOwnerError('invalid');
+        options.authorize('read');
+        const authorityRevision = options.authorize('write');
+        if (options.reserved(commandId)) throw new TeamOwnerError('conflict');
+        const existing = read(commandId);
+        if (existing) {
+          if (existing.requestDigest !== requestDigest) throw new TeamOwnerError('conflict');
+          assertWritable(existing);
+        }
+        const capturedBinding = structuredClone(binding);
+        const candidate = structuredClone(existing ?? prospective(commandId, requestDigest,
+          authorityRevision, createOriginalIntent));
+        let expected = structuredClone(existing), terminal: CrossTeamCommandReceipt | undefined;
+        let lost = false;
+        const current = () => {
+          if (lost) throw new TeamOwnerError('hold');
+          try {
+            options.authorize('read');
+            if (options.authorize('write') !== authorityRevision ||
+                digest(binding) !== digest(capturedBinding) || options.reserved(commandId))
+              throw new TeamOwnerError('hold');
+            const value = read(commandId);
+            if (terminal) {
+              if (!value || digest(value) !== digest(terminal)) throw new TeamOwnerError('hold');
+            } else if (expected && value && digest(value) === digest(expected)) {
+              return value;
+            } else if (value && sameCompletedOriginal(value, candidate)) {
+              terminal = structuredClone(value);
+            } else if (expected || value) {
+              // Another prepared candidate cannot donate its identity to this suspended operation.
+              throw new TeamOwnerError('hold');
+            }
+            return value;
+          } catch (error) { lost = true; throw error; }
+        };
+        const withOriginalFence = <T>(action: () => T): T => {
+          if (lost) throw new TeamOwnerError('hold');
+          try { return store.fenced(action); }
+          catch (error) { lost = true; throw error; }
+        };
+        current();
+        return Object.freeze({
+          original: structuredClone(candidate),
+          assertCurrent: () => withOriginalFence(() => structuredClone(current())),
+          publish(assertOriginal: () => void): CrossTeamCommandReceipt {
+            return withOriginalFence(() => {
+              try {
+                current();
+                assertOriginal();
+                const saved = current();
+                if (saved) return structuredClone(saved);
+                store.write(teamCommandPath(commandId), candidate);
+                const written = read(commandId);
+                if (!written || digest(written) !== digest(candidate)) throw new TeamOwnerError('hold');
+                // Advance only this operation's own confirmed transition, never an uncertain write.
+                expected = structuredClone(written);
+                current();
+                assertOriginal();
+                const confirmed = current();
+                if (!confirmed) throw new TeamOwnerError('hold');
+                return structuredClone(confirmed);
+              } catch (error) { lost = true; throw error; }
+            });
+          },
+        });
+      });
+    },
     prepare(
       commandId: string,
       requestDigest: string,
@@ -139,32 +233,7 @@ export function createTeamCrossTeamCommands(options: {
           return structuredClone(existing);
         }
         // Resolve recipient/run exactly once, only for a genuinely new source command.
-        const intent = structuredClone(createOriginalIntent());
-        validateCrossTeamIntent(intent);
-        if (
-          intent.commandId !== commandId ||
-          intent.pair.ownerId !== binding.backendId ||
-          intent.pair.source.teamId !== binding.teamId ||
-          intent.pair.source.teamName !== binding.teamName ||
-          intent.pair.source.principalId !== principalId ||
-          intent.pair.source.grantRevision !== authorityRevision
-        )
-          throw new TeamOwnerError('invalid');
-        const value = {
-          schemaVersion: 1 as const,
-          family: 'cross-team' as const,
-          binding,
-          commandId,
-          principalId,
-          requestDigest,
-          authorityRevision,
-          intent,
-        };
-        const receipt: CrossTeamCommandReceipt = {
-          ...value,
-          fingerprint: crossTeamReceiptFingerprint(value),
-          phase: 'prepared',
-        };
+        const receipt = prospective(commandId, requestDigest, authorityRevision, createOriginalIntent);
         store.write(teamCommandPath(commandId), receipt);
         return structuredClone(receipt);
       });

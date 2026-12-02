@@ -37,6 +37,7 @@ import {
   type UpsertOrganizationRelationRequest,
   type UpsertOrganizationUnitRequest,
 } from '@features/organizations/contracts';
+import { createPrMonitorHttpClient } from '@features/pr-monitor';
 import { createReviewFlowHttpApi } from '@features/review-flow/renderer/http';
 import { createHttpTeamGroupChatsAPI } from '@features/team-group-chats';
 import { DESKTOP_ONLY_TEAM_MEMBER_SETTINGS_API } from '@features/team-provisioning/contracts';
@@ -65,6 +66,7 @@ import {
 import { SENTRY_ENVIRONMENT, SENTRY_RELEASE } from '@shared/utils/sentryConfig';
 
 import { createBrowserReviewApi } from './browserReviewApi';
+import { createBrowserRuntimeProviderError } from './browserRuntimeProviderError';
 import { createAgentBackendReviewHttpTransport } from './createAgentBackendReviewHttpTransport';
 import { createHttpNotificationHistoryApi } from './notificationHistoryHttp';
 import { buildTokenUsageSnapshotRoute } from './tokenUsageSnapshotRoute';
@@ -89,7 +91,6 @@ import type {
   RuntimeProviderCompanionInput,
   RuntimeProviderCompanionStatusDto,
   RuntimeProviderManagementApi,
-  RuntimeProviderModelTestRuntimeId,
 } from '@features/runtime-provider-management/contracts';
 import type { TeamImportApi } from '@features/team-import/contracts';
 import type { TerminalWorkspaceElectronApi } from '@features/terminal-workspace/contracts';
@@ -206,20 +207,6 @@ function createBrowserCompanionStatus(
   };
 }
 
-function createBrowserRuntimeProviderError<T extends RuntimeProviderModelTestRuntimeId>(
-  runtimeId: T,
-  code: 'runtime-unhealthy' | 'unsupported-action'
-) {
-  return {
-    schemaVersion: 1 as const,
-    runtimeId,
-    error: {
-      code,
-      message: 'Runtime provider management is not available in browser mode.',
-      recoverable: true,
-    },
-  };
-}
 function gatewayUnavailable(): never {
   throw new Error('Gateway providers are available in the desktop app.');
 }
@@ -383,7 +370,7 @@ export class HttpAPIClient implements ElectronAPI {
     }
   }
 
-  private async post<T>(path: string, body?: unknown): Promise<T> {
+  private async post<T>(path: string, body?: unknown, reviveDates = true): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
@@ -393,7 +380,7 @@ export class HttpAPIClient implements ElectronAPI {
         body: body ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
-      return this.parseJson<T>(res);
+      return this.parseJson<T>(res, reviveDates);
     } finally {
       clearTimeout(timeout);
     }
@@ -469,6 +456,8 @@ export class HttpAPIClient implements ElectronAPI {
     (_callback: (event: unknown, snapshot: CodexAccountSnapshotDto) => void): (() => void) =>
     () =>
       undefined;
+
+  prMonitor = createPrMonitorHttpClient((url, body) => this.post(url, body, false));
 
   getDashboardRecentProjects = (): Promise<DashboardRecentProjectsPayload> =>
     this.get<DashboardRecentProjectsPayload>('/api/dashboard/recent-projects');

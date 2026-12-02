@@ -39,10 +39,11 @@ export function useCapturedTeamLaunchReadiness(input: {
     ])
   );
   const sourceRevision = input.sourceRevision;
-  const [, invalidateClock] = useState(0);
+  // The render snapshot only schedules refreshes; submission still reads the actual clock.
+  const [observedAt, setObservedAt] = useState(() => Date.now());
   const selectionSignature = capturedTeamSelectionSignature(input);
   const capturedTeam = isHostTeamSelectionKey(input.teamName);
-  const draftSignature = capturedTeam
+  const draftScope = capturedTeam
     ? JSON.stringify([
         input.open,
         input.teamName,
@@ -52,6 +53,13 @@ export function useCapturedTeamLaunchReadiness(input: {
         selectionSignature,
         input.draft,
       ])
+    : '';
+  // Returning to the same values does not revive a previously retired observation.
+  const observation = useRef({ scope: draftScope, generation: 0 });
+  if (observation.current.scope !== draftScope)
+    observation.current = { scope: draftScope, generation: observation.current.generation + 1 };
+  const draftSignature = capturedTeam
+    ? JSON.stringify([draftScope, observation.current.generation])
     : '';
   const scope = { ...input, selectionSignature, draftSignature };
   const latest = useRef(draftSignature);
@@ -64,19 +72,21 @@ export function useCapturedTeamLaunchReadiness(input: {
   }, [draftSignature]);
   const expiry = Math.min(
     ...input.checks.flatMap((check) =>
-      check.capturedTeamDraftSignature === draftSignature && check.capturedTeamReadiness
+      check.capturedTeamDraftSignature === draftSignature &&
+      check.capturedTeamReadiness &&
+      check.capturedTeamReadiness.expiresAt > observedAt
         ? [check.capturedTeamReadiness.expiresAt]
         : []
     )
   );
   useEffect(() => {
-    if (!Number.isFinite(expiry) || expiry <= Date.now()) return;
+    if (!Number.isFinite(expiry)) return;
     const timer = setTimeout(
-      () => invalidateClock((value) => value + 1),
-      Math.min(2_147_483_647, expiry - Date.now() + 1)
+      () => setObservedAt(Date.now()),
+      Math.max(0, Math.min(2_147_483_647, expiry - Date.now() + 1))
     );
     return () => clearTimeout(timer);
-  }, [expiry]);
+  }, [expiry, observedAt]);
   const qualifyPlan = useCallback(
     (plan: ProviderPreparePlan): ProviderPreparePlan =>
       draftSignature
@@ -92,6 +102,7 @@ export function useCapturedTeamLaunchReadiness(input: {
         if (captured && latest.current !== captured)
           throw new Error('Captured Team draft changed.');
       };
+      current();
       const [identity, request] = args;
       const result = await fence.runPreflight(identity, {
         ...request,
@@ -112,6 +123,7 @@ export function useCapturedTeamLaunchReadiness(input: {
     [draftSignature, fence]
   );
   const permits = (providerId: string, now: number): boolean =>
+    latest.current === draftSignature &&
     Boolean(sourceRevision) &&
     hasCapturedTeamLaunchReadiness(
       {

@@ -159,7 +159,80 @@ it('original mixed-provider launch guard requires each provider plan proof for i
 });
 
 
-it.each(['unmount', 'changed-draft'])(
+it.each(['draft', 'source', 'context', 'open', 'team', 'selection', 'preparation'] as const)(
+  'retires settled and in-flight captured readiness across %s A-B-A',
+  async (transition) => {
+    const f = mount();
+    await f.settle();
+    const original = f.output();
+    const initialInput = { ...f.input };
+    expect(original.permits('anthropic', Date.now())).toBe(true);
+    f.run.mockReturnValueOnce(f.pending);
+    const pending = original.runPreflight(
+      { cacheKey: 'TEST', requestSignature: 'TEST' },
+      {} as never
+    );
+
+    switch (transition) {
+      case 'draft':
+        f.input.draft = { prompt: 'TWO' };
+        break;
+      case 'source':
+        f.input.sourceRevision = 'TEST-other-configuration';
+        break;
+      case 'context':
+        context.activeContextId = 'other';
+        break;
+      case 'open':
+        f.input.open = false;
+        break;
+      case 'team':
+        f.input.teamName = 'host-team:other';
+        break;
+      case 'selection':
+        f.input.selectedModelChecks = [{ ...check, model: 'TEST-other' }];
+        break;
+      case 'preparation':
+        f.input.preparationId = 'TEST-other-preparation';
+        break;
+    }
+    f.render();
+    expect(original.permits('anthropic', Date.now())).toBe(false);
+    expect(f.output().permits('anthropic', Date.now())).toBe(false);
+    const calls = f.run.mock.calls.length;
+    await expect(
+      original.runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never)
+    ).rejects.toThrow('Captured Team draft changed.');
+    expect(f.run).toHaveBeenCalledTimes(calls);
+    Object.assign(f.input, initialInput);
+    context.activeContextId = 'local';
+    f.render();
+    const returned = f.output();
+    expect(returned.draftSignature).not.toBe(original.draftSignature);
+    expect(returned.permits('anthropic', Date.now())).toBe(false);
+    expect(original.permits('anthropic', Date.now())).toBe(false);
+    f.render();
+    expect(f.output().draftSignature).toBe(returned.draftSignature);
+    await expect(
+      original.runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never)
+    ).rejects.toThrow('Captured Team draft changed.');
+    expect(f.run).toHaveBeenCalledTimes(calls);
+
+    f.resolve({
+      status: 'ready',
+      details: [],
+      warnings: [],
+      modelResultsById: {},
+      capturedTeamReadiness: proof,
+    });
+    expect((await pending).capturedTeamReadiness).toBeUndefined();
+    await f.settle();
+    expect(f.output().permits('anthropic', Date.now())).toBe(true);
+    expect(original.permits('anthropic', Date.now())).toBe(false);
+  }
+);
+
+it.each(['unmount', 'changed-draft', 'returned-draft'])(
   'does not issue a later active preflight stage after %s',
   async (reason) => {
     const f = mount();
@@ -178,7 +251,8 @@ it.each(['unmount', 'changed-draft'])(
       await request.prepareProvisioning('/TEST');
       return { status: 'ready', details: [], warnings: [], modelResultsById: {} };
     });
-    const pending = f.output().runPreflight(
+    const original = f.output();
+    const pending = original.runPreflight(
       { cacheKey: 'TEST', requestSignature: 'TEST' },
       {
         cwd: '/TEST',
@@ -196,9 +270,107 @@ it.each(['unmount', 'changed-draft'])(
     } else {
       f.input.draft = { prompt: 'NEW' };
       f.render();
+      if (reason === 'returned-draft') {
+        f.input.draft = { prompt: 'ONE' };
+        f.render();
+      }
     }
     release();
     await refusal;
     expect(prepare).toHaveBeenCalledTimes(1);
+    const calls = f.run.mock.calls.length;
+    await expect(
+      original.runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never)
+    ).rejects.toThrow('Captured Team draft changed.');
+    expect(f.run).toHaveBeenCalledTimes(calls);
+  }
+);
+
+it.each(['unmount', 'changed-draft', 'returned-draft', 'context', 'close'] as const)(
+  'refuses a retired captured preflight before entering the shared fence after %s',
+  async (transition) => {
+    const f = mount();
+    const original = f.output();
+    if (transition === 'unmount') {
+      dispose();
+      dispose = () => {};
+    } else {
+      if (transition === 'context') context.activeContextId = 'other';
+      else if (transition === 'close') f.input.open = false;
+      else f.input.draft = { prompt: 'TWO' };
+      f.render();
+      if (transition === 'returned-draft') {
+        f.input.draft = { prompt: 'ONE' };
+        f.render();
+      }
+    }
+    const prepare = vi.fn().mockResolvedValue({ ready: true, message: 'TEST selected model' });
+    await expect(
+      original.runPreflight(
+        { cacheKey: 'TEST', requestSignature: 'TEST' },
+        {
+          cwd: '/TEST',
+          providerId: 'anthropic',
+          selectedModelIds: ['opus'],
+          prepareProvisioning: prepare,
+        }
+      )
+    ).rejects.toThrow('Captured Team draft changed.');
+    expect(f.run).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  }
+);
+
+
+it.each([false, true])(
+  'invalidates the rendered readiness at each future expiry, earlier proof already expired=%s',
+  async (alreadyExpired) => {
+    vi.useFakeTimers();
+    const f = mount();
+    f.input.selectedModelChecks = [
+      check,
+      { providerId: 'codex', model: 'TEST-codex', effort: 'minimal' },
+    ];
+    f.render();
+    const now = Date.now();
+    const providers = ['anthropic', 'codex'] as const;
+    const signature = f.output().draftSignature;
+    f.input.checks = providers.map((providerId, index) => ({
+      providerId,
+      status: 'ready',
+      details: [],
+      capturedTeamDraftSignature: signature,
+      capturedTeamReadiness: {
+        ...proof,
+        selectionSignature: capturedTeamSelectionSignature({
+          cwd: f.input.cwd,
+          limitContext: f.input.limitContext,
+          selectedModelChecks: f.input.selectedModelChecks.filter(
+            (row) => row.providerId === providerId
+          ),
+        }),
+        expiresAt: now + (index === 0 ? (alreadyExpired ? -1 : 1000) : 3000),
+      },
+    }));
+    f.render();
+    const initial = f.output();
+    expect(initial.permits('anthropic', now)).toBe(!alreadyExpired);
+    expect(initial.permits('codex', now)).toBe(true);
+
+    if (!alreadyExpired) {
+      await act(async () => {
+        vi.advanceTimersByTime(1001);
+      });
+      expect(f.output()).not.toBe(initial);
+      expect(f.output().permits('anthropic', Date.now())).toBe(false);
+      expect(f.output().permits('codex', Date.now())).toBe(true);
+    }
+    const beforeLastExpiry = f.output();
+    await act(async () => {
+      vi.advanceTimersByTime(alreadyExpired ? 3001 : 2000);
+    });
+    expect(f.output()).not.toBe(beforeLastExpiry);
+    expect(f.output().permits('codex', Date.now())).toBe(false);
+    expect(f.output().draftSignature).toBe(signature);
   }
 );

@@ -151,3 +151,41 @@ After the reviewed production correction and normal formatting, LegacyNativeStop
 The exact three formatted files passed fast ESLint. The normal source-size guard passed with 5,598 production files, the unchanged 139 frozen exceptions and 800-line limit; the production correction is 390 physical LF. The existing Team Provisioning architecture guard passed. Formatting, lint and guards used the pinned Main Node 26.12.1; the compiler/typed-lint, Ordering, current CI and actual native Desktop pre-Quit release/import gates remain open. Unit fixtures do not establish actual native process exit.
 
 Currentness remains the established FINAL-census contract: complete() validates the captured directory and original target after physical Stop/WorkSync drain, then brands that final census. The new during-drain foreign-run case tests a target mismatch, not a new rule freezing every initial bootstrap value. Still-valid requestHash/event-time changes AFTER publication invalidate the original proof through the complete final digest. No initial-census policy expansion is introduced.
+
+
+## #982 reconciliation — original macOS artifact 15316251228 (29 November)
+
+Integrate the independently reviewed #1318 census and its two regression files from
+`aad5a285674ea82e494139b26deb96f22995648a`. All listed direct preservation dependencies
+were checked against #982 parent `ca25b9d9`. The historical 118-case donor result is
+not an integrated qualification; the donor Ordering run was interrupted.
+
+The separate actual failed job [141362025419](https://github.com/777genius/agent-teams-ai/actions/runs/46264636051/job/141362025419)
+has ZIP SHA-256 `8b656560221e7805125372185957b5e89f23e13fc9565ace8d6bae4565a1e9a1`.
+Its ordinary completed state has terminal.finishedAt=1795964357358 and
+phaseEnteredAt=1795964357359; terminal journal ts=1795964357359, final submitted
+ts=updatedAt=1795964357362. The pinned [v0.0.161 state writer](https://github.com/777genius/agent_teams_orchestrator/blob/v0.0.161/src/services/teamBootstrap/teamBootstrapStateStore.ts#L223-L260)
+retains caller finishedAt but uses its own timestamp for both phaseEnteredAt and
+the terminal event. Require startedAt <= finishedAt <= phaseEnteredAt <= updatedAt
+and exact terminal event/phaseEnteredAt equality, not equal finishedAt. Keep all
+eleven event/identity/order checks and the old equal-time fixture. Add a one-ms
+distinct timestamp positive and a mismatched journal/phase negative.
+
+The same real source retained exactly
+`members/team-lead/.member-work-sync/runtime-admission/capability.json` alongside
+journal.jsonl. The pinned [headless producer](https://github.com/777genius/agent_teams_orchestrator/blob/v0.0.161/src/cli/print.ts#L2982-L3011)
+explicitly owns GROUP only and never advertises recoveryProtocolVersion 2. Its
+[identity](https://github.com/777genius/agent_teams_orchestrator/blob/v0.0.161/src/utils/groupMailbox.ts)
+uses the same bootstrap/runtime run, PID and both run keys. Accept only that closed
+12-field original group record, with the same captured team, lead, run, PID, both
+protocol versions, exact run keys and valid timestamp. The optional directory must
+contain the one regular unlinked capability file only; every mailbox/control/ack,
+unknown field, foreign or unresolved owner remains refused. Include the original
+group record and directory in the existing final census digest, with absent-file
+digest unchanged. Keep the clean original WorkSync snapshot, report/outbox,
+token, identity, original process release and drain guards. No native capability
+is created/retired by this reader; it only classifies already retained metadata.
+Extend the existing WorkSync census tests and real capture API unit boundary.
+Do not claim this historical artifact or the finite tests are genuine native PASS.
+No new modules or public contracts; current CI and original Desktop Stop/import
+remain required.

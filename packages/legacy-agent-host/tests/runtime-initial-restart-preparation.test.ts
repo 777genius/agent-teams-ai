@@ -11,6 +11,8 @@ import {
 } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { runtimeDigest as digest } from '../dist/runtime/identity.js';
+import { managementValuesEqual } from '../dist/management/identity.js';
+import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import { fixture } from './native-member-actions-fixture.ts';
 
@@ -47,10 +49,10 @@ async function initialFixture(t: TestContext) {
     }
   };
   try {
-    const entry = [...f.entries.values()].find(value => value.binding.memberId === 'A');
+    let entry = [...f.entries.values()].find(value => value.binding.memberId === 'A');
     assert.ok(entry && entry.profile.provider === 'opencode');
     const profile: TeamHostProfile = {
-      schemaVersion: 1, principalId: 'profile-admin', teams: [f.team.definition],
+      schemaVersion: 1, principalId: 'profile-admin', teams: [structuredClone(f.team.definition)],
       owner: { ownerId: f.team.definition.binding.backendId, revision: 'TEST-owner-revision',
         storageRoot: f.root, profileId: 'TEST-profile', protocolVersion: 1, buildId: 'TEST-build',
         nodeSha256: 'b'.repeat(64), hostEntrySha256: 'c'.repeat(64) },
@@ -61,7 +63,11 @@ async function initialFixture(t: TestContext) {
     const admission = await captureInitialRuntimeModelAdmission(profile, action);
     assert.ok(profile.runtime);
     profile.runtime.initialModelAdmissions = [admission];
-    const initial = captureInitialRuntimeMemberAdmission(profile, entry);
+    const originalParent = structuredClone(profile);
+    const assertParentCurrent = () => {
+      if (!managementValuesEqual(profile, originalParent)) throw new RuntimeOwnerError('hold');
+    };
+    const initial = captureInitialRuntimeMemberAdmission(profile, entry, assertParentCurrent);
     assert.ok(initial);
     entry.initialModelAdmission = initial;
     await attachInitialRuntimeModelAdmission({
@@ -81,10 +87,14 @@ async function initialFixture(t: TestContext) {
     assert.equal(original.attempt.noAllocation, false);
     assert.deepEqual(f.opened, ['L:1', 'A:1', 'B:1']);
 
-    // Reconstruct the same retained constructor record, without inheriting its in-memory source proof.
-    const cold = captureInitialRuntimeMemberAdmission(profile, entry);
+    // The fixture's real registry adopts a distinct cold candidate; the old entry's issuer is never reset.
+    const { initialModelAdmission: _initial, ...candidate } = entry;
+    entry = { ...candidate, profile: structuredClone(entry.profile), baseProfile: structuredClone(entry.baseProfile),
+      binding: structuredClone(entry.binding), config: structuredClone(entry.config) };
+    const cold = captureInitialRuntimeMemberAdmission(profile, entry, assertParentCurrent);
     assert.ok(cold && cold !== initial);
     entry.initialModelAdmission = cold;
+    f.entries.set(digest(entry.binding), entry);
     assert.deepEqual(f.launch.readModelReadiness(selection), original);
     return { ...f, entry, selection, original, close };
   } catch (error) {

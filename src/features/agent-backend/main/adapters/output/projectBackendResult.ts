@@ -434,7 +434,9 @@ export function projectBackendResult(
       value: projectRosterReceipt(
         source.value,
         request.commandId,
-        request.operation === 'team.roster.lookup'
+        request.operation === 'team.roster.lookup',
+        request.operation === 'team.roster.lookup' &&
+          request.payload.expected?.memberSettingsRelaunch !== undefined
       ),
     };
   if (request.operation === 'team.launch.model.configuration.read')

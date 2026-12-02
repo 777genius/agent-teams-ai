@@ -12,6 +12,7 @@ import { createMemberWorkSyncBridge } from '@features/member-work-sync/preload';
 import { createNativeNextPromptBridge } from '@features/native-prompt-suggestions/preload';
 import { createNotificationChannelsBridge } from '@features/notification-channels/preload';
 import { createOrganizationsBridge } from '@features/organizations/preload';
+import { createPrMonitorBridge } from '@features/pr-monitor/preload';
 import { createProjectFolderBridge } from '@features/project-folder/preload';
 import { createRecentProjectsBridge } from '@features/recent-projects/preload';
 import { createReviewFlowBridge } from '@features/review-flow/preload';
@@ -533,6 +534,7 @@ const electronAPI: ElectronAPI = {
     ipcRenderer,
   }),
   ...createRecentProjectsBridge(),
+  prMonitor: createPrMonitorBridge(),
   ...createUserAttentionBridge(),
   ...createNotificationChannelsBridge(ipcRenderer),
   reviewFlow: createReviewFlowBridge(),

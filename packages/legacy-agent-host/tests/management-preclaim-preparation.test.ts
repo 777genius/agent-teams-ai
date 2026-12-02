@@ -111,17 +111,26 @@ for (const stopping of ['cancel', 'seal'] as const) {
       },
     });
     const pending = owner.start(oauth);
+    const refused = assert.rejects(pending, { code: 'held' });
     await entered.promise;
-    if (stopping === 'cancel') {
-      const result = await owner.cancel({ operationId: oauth.operationId,
-        profileId: oauth.profileId, configRevision: oauth.configRevision });
-      assert.equal(result.phase, 'cancelled');
-    } else await owner.close();
-    assert.equal(native, 0);
-    assert.equal(closes, 0);
-    assert.equal(f.writes.length, 0);
-    release.resolve();
-    await assert.rejects(pending, { code: 'held' });
+    let closing: Promise<void> | undefined, closed = false;
+    try {
+      if (stopping === 'cancel') {
+        const result = await owner.cancel({ operationId: oauth.operationId,
+          profileId: oauth.profileId, configRevision: oauth.configRevision });
+        assert.equal(result.phase, 'cancelled');
+      } else {
+        closing = owner.close().then(() => { closed = true; });
+        await new Promise<void>(resolve => setImmediate(resolve));
+        assert.equal(closed, false, 'selection is still running without a native owner');
+      }
+      assert.equal(native, 0);
+      assert.equal(closes, 0);
+      assert.equal(f.writes.length, 0);
+    } finally {
+      release.resolve();
+      await Promise.all([refused, closing]);
+    }
     assert.doesNotThrow(() => f.fence.assertAvailable(target.resourceId));
     await owner.close();
   });

@@ -1,15 +1,218 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import { captureDesktopOwnerRoutingProduct } from './desktop-owner-routing-product-census.ts';
-import { waitForDesktopOwnerBackupStartup } from './desktop-owner-routing-fixture.ts';
+import {
+  prepareDesktopOwnerRoutingContinuation,
+  prepareDesktopOwnerRoutingSource,
+  waitForDesktopOwnerBackupStartup,
+} from './desktop-owner-routing-fixture.ts';
+import { digest, prepareDesktopBackendFixture } from './desktop-backend-fixture.ts';
+import { prepareDesktopCrossTeamUiFixture } from './desktop-cross-team-ui-smoke.ts';
+import { desktopClaudeSha256, readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
+import { prepareDesktopOversizedCommentUiFixture } from './desktop-oversized-comment-ui-smoke.ts';
+import { acquireProfileWriterLease } from '../../packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js';
+import { teamCommandPath } from '../../packages/legacy-agent-host/dist/team/commandEntries.js';
 
 import type { TestContext } from 'node:test';
+
+async function originalBoardFixture(t: TestContext) {
+  const repo = await realpath(join(import.meta.dirname, '../..'));
+  const f = await prepareDesktopBackendFixture(repo, {
+    seedUiTask: true,
+    pnpmEntry: process.env.LEGACY_DESKTOP_PNPM_PATH ??
+      join(dirname(process.execPath), '../lib/node_modules/corepack/dist/pnpm.js'),
+  });
+  const originalRoot = f.root;
+  t.after(() => rm(originalRoot, { recursive: true, force: true }));
+  return f;
+}
+
+async function originalRoutingFixture(t: TestContext) {
+  const f = await originalBoardFixture(t);
+  const repo = await realpath(join(import.meta.dirname, '../..'));
+  const nativePackage = `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`;
+  const overlay = await prepareDesktopCrossTeamUiFixture(f.root, {
+    node: f.node,
+    executable: {
+      path: await realpath(join(repo, 'node_modules/.pnpm',
+        `${nativePackage.replace('/', '+')}@0.3.305`, 'node_modules', nativePackage, 'claude')),
+      sha256: desktopClaudeSha256(),
+    },
+  }, f.pins);
+  Object.assign(f.pins, overlay.pins);
+  Object.assign(f.appEnvironment, overlay.appEnvironment);
+  return prepareDesktopOwnerRoutingSource(f);
+}
+
+test('owner continuation retains original scalar pins before the first asynchronous read', async (t) => {
+  const f = await originalRoutingFixture(t);
+  const original = { root: f.root, profile: f.profilePath, descriptor: f.descriptorPath,
+    environment: { ...f.appEnvironment }, pins: { ...f.pins } };
+  const preparing = prepareDesktopOwnerRoutingContinuation(f);
+  f.root = join(original.root, 'TEST-retargeted');
+  f.profilePath = join(f.root, 'wrong-profile.json');
+  f.descriptorPath = join(f.root, 'wrong-descriptor.json');
+  f.pins.profileSha256 = '0'.repeat(64);
+  f.pins.descriptorSha256 = '1'.repeat(64);
+  f.appEnvironment.HOME = join(original.root, 'wrong-home');
+  const prepared = await preparing;
+  t.after(() => rm(prepared.bRoot, { recursive: true, force: true }));
+  assert.equal(digest(prepared.originalProfileBytes), original.pins.profileSha256);
+  assert.equal(digest(prepared.originalDescriptorBytes), original.pins.descriptorSha256);
+  assert.deepEqual(prepared.observeUnopenedRuntime(), prepared.unopenedRuntimeBeforeContinuation);
+  const installed = await prepared.install('default-b', prepared.switched);
+  assert.deepEqual(installed.environment, {
+    ...original.environment, AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256: installed.sha256,
+  });
+  assert.equal(digest(await readFile(original.descriptor)), installed.sha256);
+  assert.equal(fs.existsSync(f.descriptorPath), false);
+  // Restore only the fixture's cleanup coordinate; the observer keeps its captured original.
+  f.root = original.root;
+});
+
+test('exposed continuation buffers cannot redefine the original physical profile identity', async (t) => {
+  const f = await originalRoutingFixture(t);
+  const prepared = await prepareDesktopOwnerRoutingContinuation(f);
+  t.after(() => rm(prepared.bRoot, { recursive: true, force: true }));
+  const original = await readFile(f.profilePath);
+  prepared.originalProfileBytes.fill(0);
+  prepared.originalDescriptorBytes.fill(0);
+  assert.deepEqual(prepared.observeUnopenedRuntime(), prepared.unopenedRuntimeBeforeContinuation);
+  assert.deepEqual(await readFile(f.profilePath), original);
+  await writeFile(f.profilePath, Buffer.from(original.toString('utf8').replace('TEST-human', 'TEST-other')));
+  assert.throws(() => prepared.observeUnopenedRuntime());
+});
+
+function largeCommentReceipt(root: string): string {
+  return join(root, 'hoststore/teams/test-desktop-backend/.host-owner',
+    teamCommandPath('TEST-large-accepted-task-comment'));
+}
+
+test('large comment seeding retains the two original unopened policies and captured task across awaits', async (t) => {
+  const f = await originalRoutingFixture(t), seed = { ...f.uiSeed! };
+  const original = { root: f.root, pins: { ...f.pins }, taskId: seed.taskId };
+  const before = await readDesktopTaskBoardFixture(f.root, {
+    pins: original.pins, paths: { node: f.node },
+  }, true);
+  const preparing = prepareDesktopOversizedCommentUiFixture(f, seed);
+  f.root = join(original.root, 'TEST-retargeted');
+  f.pins.profileSha256 = '0'.repeat(64);
+  f.pins.descriptorSha256 = '1'.repeat(64);
+  seed.taskId = 'TEST-other-task';
+  seed.subject = 'TEST different task';
+  const proof = await preparing;
+  assert.equal(proof.textBytes, 600_000);
+  const receipt = JSON.parse(await readFile(largeCommentReceipt(original.root), 'utf8'));
+  assert.equal(receipt.phase, 'completed');
+  assert.equal(receipt.command.payload.taskId, original.taskId);
+  const after = await readDesktopTaskBoardFixture(original.root, {
+    pins: original.pins, paths: { node: f.node },
+  }, true);
+  assert.deepEqual(after.unopenedRuntime, before.unopenedRuntime);
+  const lease = acquireProfileWriterLease(join(original.root, 'hoststore'));
+  lease.release();
+});
+
+test('ordinary large comment seeding cannot silently omit the required two Cross-Team policies', async (t) => {
+  const f = await originalBoardFixture(t);
+  await assert.rejects(prepareDesktopOversizedCommentUiFixture(f, f.uiSeed!),
+    /the original two target policies are required/);
+  assert.equal(fs.existsSync(largeCommentReceipt(f.root)), false);
+  assert.equal(fs.existsSync(join(f.root, 'large-comment-seed-proof.json')), false);
+});
+
+test('only the exact runtime-free diagnostic build may seed without Cross-Team policies', async (t) => {
+  const f: Awaited<ReturnType<typeof originalBoardFixture>> & { hostBuildId?: string } =
+    await originalBoardFixture(t);
+  const profile = JSON.parse(await readFile(f.profilePath, 'utf8'));
+  const descriptor = JSON.parse(await readFile(f.descriptorPath, 'utf8'));
+  profile.owner.buildId = 'TEST-desktop-diagnostic-host';
+  const profileBytes = JSON.stringify(profile);
+  descriptor.owners[0].profile.expectedBuildId = profile.owner.buildId;
+  descriptor.owners[0].profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256 = digest(profileBytes);
+  const descriptorBytes = JSON.stringify(descriptor);
+  await writeFile(f.profilePath, profileBytes, { mode: 0o600 });
+  await writeFile(f.descriptorPath, descriptorBytes, { mode: 0o600 });
+  f.pins.profileSha256 = digest(profileBytes);
+  f.pins.descriptorSha256 = digest(descriptorBytes);
+  for (const claimed of [undefined, 'TEST-other-host', 'TEST-desktop-real-host']) {
+    f.hostBuildId = claimed;
+    await assert.rejects(prepareDesktopOversizedCommentUiFixture(f, f.uiSeed!));
+    assert.equal(fs.existsSync(largeCommentReceipt(f.root)), false);
+  }
+  f.hostBuildId = 'TEST-desktop-diagnostic-host';
+  const proof = await prepareDesktopOversizedCommentUiFixture(f, f.uiSeed!);
+  assert.equal(proof.textBytes, 600_000);
+  assert.equal(fs.existsSync(join(f.root, 'hoststore/runtime-sessions')), false);
+});
+
+test('post-command physical replacement refuses proof without pretending the original comment rolled back', async (t) => {
+  const f = await originalRoutingFixture(t);
+  const profileBytes = await readFile(f.profilePath, 'utf8');
+  const write = fs.promises.writeFile;
+  let replaced = false;
+  const mocked = t.mock.method(fs.promises, 'writeFile', async (...args: Parameters<typeof write>) => {
+    await write(...args);
+    if (args[0] === join(f.root, 'large-comment-seed-proof.json')) {
+      assert.equal(replaced, false);
+      replaced = true;
+      await write(f.profilePath, profileBytes.replace('TEST-human', 'TEST-other'));
+    }
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(prepareDesktopOversizedCommentUiFixture(f, f.uiSeed!));
+    assert.equal(replaced, true, 'fault follows the real canonical command and proof write');
+    const receipt = JSON.parse(await readFile(largeCommentReceipt(f.root), 'utf8'));
+    assert.equal(receipt.phase, 'completed');
+    const task = JSON.parse(await readFile(join(f.root, 'hoststore/tasks/test-desktop-backend',
+      f.uiSeed!.taskId + '.json'), 'utf8'));
+    assert.equal(task.comments.filter((comment: { text: string }) => Buffer.byteLength(comment.text) === 600_000).length, 1);
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
+  const lease = acquireProfileWriterLease(join(f.root, 'hoststore'));
+  lease.release();
+});
+
+test('physical profile replacement after asynchronous validation refuses before the original comment command', async (t) => {
+  const f = await originalRoutingFixture(t);
+  const profileBytes = await readFile(f.profilePath, 'utf8');
+  const open = fs.promises.open;
+  let replaced = false;
+  const mocked = t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
+    const handle = await open(...args);
+    if (args[0] === f.profilePath && !replaced) {
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await close();
+        assert.equal(replaced, false);
+        replaced = true;
+        await writeFile(f.profilePath, profileBytes.replace('TEST-human', 'TEST-other'));
+      };
+    }
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(prepareDesktopOversizedCommentUiFixture(f, f.uiSeed!));
+    assert.equal(replaced, true, 'the original physical hash read completed before replacement');
+    assert.equal(fs.existsSync(largeCommentReceipt(f.root)), false);
+    assert.equal(fs.existsSync(join(f.root, 'large-comment-seed-proof.json')), false);
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
+  const lease = acquireProfileWriterLease(join(f.root, 'hoststore'));
+  lease.release();
+});
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'TEST-owner-product-'));
@@ -110,6 +313,72 @@ test('owner product census rejects a directory masquerading as a board lock', as
   const f = await fixture(t);
   await mkdir(join(dirname(f.owner), 'board-state.lock'));
   await assert.rejects(captureDesktopOwnerRoutingProduct(f.source, f.destination));
+});
+
+for (const disappearing of ['member.lock.candidate', 'member.lock-transition-v2.candidate'])
+  test(`owner product census excludes exact transient Runtime ${disappearing}`, async (t) => {
+    const f = await fixture(t);
+    const runtimeRelative = 'runtime-sessions/' + 'a'.repeat(64);
+    const runtime = join(f.source, runtimeRelative);
+    const token = '10000000-0000-4000-8000-000000000001';
+    const candidateSuffix = '-123-' + token;
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'original.json'), '{"custody":"owned"}');
+    for (const name of ['member.lock', 'member.lock.candidate' + candidateSuffix])
+      await writeFile(join(runtime, name), '123\n1\n' + token + '\n');
+    for (const name of ['member.lock-transition-v2', 'member.lock-transition-v2.candidate' + candidateSuffix]) {
+      await mkdir(join(runtime, name));
+      await writeFile(join(runtime, name, 'owner-123-' + token), 'file-lock-transition-v2\n');
+    }
+    const malformed = 'member.lock.candidate-123-' + 'f'.repeat(36);
+    await writeFile(join(runtime, malformed), 'ordinary malformed lookalike retained');
+    for (const directory of [f.source, join(f.source, 'runtime-sessions/not-a-member-digest')]) {
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, 'member.lock'), 'ordinary product with same basename');
+    }
+    const files = await removeAfterEnumeration(
+      f.source,
+      join(runtime, disappearing + candidateSuffix),
+      () => captureDesktopOwnerRoutingProduct(f.source, f.destination)
+    );
+    assert.deepEqual(files.map((file) => file.path), [
+      'member.lock',
+      runtimeRelative + '/' + malformed,
+      runtimeRelative + '/original.json',
+      'runtime-sessions/not-a-member-digest/member.lock',
+      'teams/test-team/.host-owner/commands/original.json',
+      'teams/test-team/.host-owner/state.json',
+    ].sort());
+    for (const file of files)
+      assert.deepEqual(
+        await readFile(join(f.destination, file.path)),
+        await readFile(join(f.source, file.path))
+      );
+  });
+
+for (const kind of ['file', 'directory', 'symlink'] as const)
+  test(`owner product census rejects wrong-type ${kind} Runtime sidecars`, async (t) => {
+    const f = await fixture(t);
+    const runtime = join(f.source, 'runtime-sessions', 'b'.repeat(64));
+    await mkdir(runtime, { recursive: true });
+    if (kind === 'file') await writeFile(join(runtime, 'member.lock-transition-v2'), 'not a gate');
+    if (kind === 'directory') await mkdir(join(runtime, 'member.lock'));
+    if (kind === 'symlink') await symlink(join(f.owner, 'state.json'), join(runtime, 'member.lock'));
+    await assert.rejects(captureDesktopOwnerRoutingProduct(f.source, f.destination));
+  });
+
+test('owner product census refuses a missing canonical Runtime record after enumeration', async (t) => {
+  const f = await fixture(t);
+  const runtime = join(f.source, 'runtime-sessions', 'c'.repeat(64));
+  await mkdir(runtime, { recursive: true });
+  const record = join(runtime, 'd'.repeat(64) + '.json');
+  await writeFile(record, '{"custody":"owned"}');
+  await assert.rejects(
+    removeAfterEnumeration(f.source, record, () =>
+      captureDesktopOwnerRoutingProduct(f.source, f.destination)
+    ),
+    { code: 'ENOENT' }
+  );
 });
 
 test('owner product census still refuses a missing ordinary product after enumeration', async (t) => {

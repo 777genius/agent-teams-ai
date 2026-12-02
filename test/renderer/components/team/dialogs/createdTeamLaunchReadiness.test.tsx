@@ -183,6 +183,50 @@ describe('original Create launch flow scoped evidence', () => {
     expect(f.output().permits('codex', Date.now())).toBe(true);
     expect(f.output().permits('anthropic', Date.now())).toBe(false);
   });
+  it.each(['later-first', 'earlier-first'] as const)(
+    'rerenders at every current provider expiry (%s) without renewing the draft',
+    async (order) => {
+      vi.useFakeTimers();
+      const f = mount();
+      const proof = await f.settle('anthropic');
+      const [ready] = f.input.checks;
+      const earlier = {
+        ...ready!,
+        providerId: 'codex' as const,
+        createdTeamReadiness: { ...proof, expiresAt: Date.now() + 1_000 },
+      };
+      f.input.checks = [
+        {
+          ...ready!,
+          providerId: 'opencode',
+          createdTeamReadiness: { ...proof, preparationId: 'TEST-retired', expiresAt: Date.now() + 500 },
+        },
+        ...(order === 'later-first' ? [ready!, earlier] : [earlier, ready!]),
+      ];
+      f.render();
+      const original = f.output();
+      const guard = () => createLaunchGuard(['anthropic', 'codex'], new Map(), undefined, f.output());
+      expect(guard().blocked(true)).toBe(false);
+      await act(async () => {
+        vi.advanceTimersByTime(501);
+      });
+      expect(f.output()).toBe(original);
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(f.output()).not.toBe(original);
+      expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['codex']);
+      const remaining = f.output();
+      await act(async () => {
+        vi.advanceTimersByTime(59_000);
+      });
+      expect(f.output()).not.toBe(remaining);
+      expect(guard().blockers(true).map((blocker) => blocker.providerId)).toEqual(['anthropic', 'codex']);
+      expect(f.output().context.preparationId).toBe(original.context.preparationId);
+      expect(f.output().draftSignature).toBe(original.draftSignature);
+      expect(f.run).toHaveBeenCalledTimes(1);
+    }
+  );
   it('invalidates expired observations without repeating probes and rejects late green after closing', async () => {
     vi.useFakeTimers();
     const f = mount();
@@ -212,6 +256,67 @@ describe('original Create launch flow scoped evidence', () => {
     resolve({ status: 'ready', createdTeamReadiness: { preparationId: previous } });
     expect((await pending).createdTeamReadiness).toBeUndefined();
   });
+  it.each(['draft', 'returned-draft', 'context', 'close', 'unmount'] as const)(
+    'does not issue a later Create preflight stage after %s',
+    async (transition) => {
+      const f = mount();
+      await f.settle();
+      const original = f.output();
+      expect(original.readiness).toBeDefined();
+      expect(original.permits('anthropic', Date.now())).toBe(true);
+      let entered!: () => void;
+      let release!: () => void;
+      const firstRead = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const continuation = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const prepare = vi.fn().mockResolvedValue({ ready: true, message: 'TEST selected model' });
+      f.run.mockImplementation(async (_identity, request) => {
+        await request.prepareProvisioning('/TEST');
+        entered();
+        await continuation;
+        await request.prepareProvisioning('/TEST');
+        return { status: 'ready', details: [], warnings: [], modelResultsById: {} };
+      });
+      const pending = original.runPreflight(
+        { cacheKey: 'TEST', requestSignature: 'TEST' },
+        {
+          cwd: '/TEST',
+          providerId: 'anthropic',
+          selectedModelIds: ['opus'],
+          prepareProvisioning: prepare,
+        }
+      );
+      const refusal = expect(pending).rejects.toThrow('Create Team draft changed.');
+      await firstRead;
+      expect(prepare).toHaveBeenCalledTimes(1);
+
+      if (transition === 'unmount') {
+        f.unmount();
+      } else {
+        if (transition === 'context') context.activeContextId = 'TEST-other';
+        else if (transition === 'close') f.input.open = false;
+        else f.input.request = { ...f.input.request, prompt: 'TWO' };
+        f.render();
+        if (transition === 'returned-draft') {
+          f.input.request = { ...f.input.request, prompt: 'ONE' };
+          f.render();
+        }
+      }
+      expect(original.readiness).toBeUndefined();
+      expect(original.permits('anthropic', Date.now())).toBe(false);
+      release();
+      await refusal;
+      expect(prepare).toHaveBeenCalledTimes(1);
+      await expect(
+        original.runPreflight({ cacheKey: 'TEST', requestSignature: 'TEST' }, {} as never)
+      ).rejects.toThrow('Create Team draft changed.');
+      expect(prepare).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('retains original Create command after UNKNOWN through renew/reopen and rejects altered intent', async () => {
     const f = mount();
     const calls: TeamCreateRequest[] = [];

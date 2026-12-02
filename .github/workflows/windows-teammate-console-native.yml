@@ -12,6 +12,8 @@ on:
       - 'scripts/e2e/teams-create-page-desktop.mjs'
       - 'src/main/utils/cliProcessDefaults.ts'
       - 'src/main/utils/childProcess.ts'
+      - 'src/main/utils/windowsProcessTree.ts'
+      - 'src/main/services/team/provisioning/TeamProvisioningRunProgress.ts'
       - 'src/main/services/team/provisioning/TeamProvisioningMemberLifecycle.ts'
       - 'src/main/services/team/provisioning/TeamProvisioningCreateDeterministicSpawnFlow.ts'
       - 'src/main/services/team/provisioning/TeamProvisioningLaunchDeterministicSpawnFlow.ts'
@@ -32,6 +34,8 @@ on:
       - 'scripts/e2e/teams-create-page-desktop.mjs'
       - 'src/main/utils/cliProcessDefaults.ts'
       - 'src/main/utils/childProcess.ts'
+      - 'src/main/utils/windowsProcessTree.ts'
+      - 'src/main/services/team/provisioning/TeamProvisioningRunProgress.ts'
       - 'src/main/services/team/provisioning/TeamProvisioningMemberLifecycle.ts'
       - 'src/main/services/team/provisioning/TeamProvisioningCreateDeterministicSpawnFlow.ts'
       - 'src/main/services/team/provisioning/TeamProvisioningLaunchDeterministicSpawnFlow.ts'
@@ -56,6 +60,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
@@ -83,6 +91,10 @@ jobs:
     env:
       AGENT_TEAMS_INSTALL_PROFILE: node-ci
     steps:
+      - name: Enable Windows long paths
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.longpaths true
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
@@ -91,6 +103,8 @@ jobs:
           cache: pnpm
       - name: Install frozen dependencies for native Electron
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
+      - name: Build captured Host and ledger prerequisites
+        run: pnpm --filter @agent-teams/legacy-agent-host build
       - name: Ensure Electron installed before GUI startup
         run: node ./scripts/ensure-electron-install.cjs --strict
       - name: Stage pinned terminal runtime before GUI startup

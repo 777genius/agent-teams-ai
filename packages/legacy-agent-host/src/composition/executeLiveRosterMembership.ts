@@ -510,8 +510,14 @@ export async function executeLiveRosterMembership(options: LiveRosterExecutionOp
   const flight = byCommand?.get(flightKey);
   if (flight && (flight.requestDigest !== requestDigest || flight.bindingDigest !== runtimeDigest(input.binding) ||
       flight.original.hostIncarnation !== options.hostIncarnation)) throw new TeamOwnerError('conflict');
-  if (input.conversation.phase === 'read')
+  if (input.conversation.phase === 'read') {
+    if (original.memberSettingsRelaunch && known?.ok && 'value' in known) {
+      const receipt = team.connection.lookupRoster(input.commandId, payload);
+      if (!receipt || receipt.revision !== known.value.revision) return held();
+      return parseLiveRosterResponse({ ok: true, value: receipt });
+    }
     return known ?? { ok: false, code: 'hold', outcome: 'unknown' };
+  }
   if (input.conversation.phase === 'continue') {
     if (!known || !flight || flight.continuation || !flight.captured ||
         input.conversation.captureDigest !== flight.captured.view.captureDigest)

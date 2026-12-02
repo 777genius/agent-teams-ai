@@ -1,18 +1,27 @@
 import { channel } from 'node:diagnostics_channel';
 import { z } from 'zod';
-import { modelSelectionSchema } from '../modelSelection.js';
 
 import {
   assertManagementTarget,
+  createProbeReader,
   ManagementCommandError,
   ModelReadinessPreparationRequired,
+  modelProbeIdentitySchema as identity,
+  modelProbeCoordinationIdentitySchema as coordinationIdentity,
+  modelProbeInputSchema as startSchema,
+  projectModelProbeSnapshot,
+  nativeCoordinationPurpose,
+  nativeLocalReadinessPurpose,
   nativeLocalReadinessEvidenceSchema,
   modelReadinessProbeScopeSchema,
   modelReadinessReferenceSchema,
+  selectTeamProbeCleanup,
+  validateOriginalModelProbe,
 } from './commandRecords.js';
-export { ModelReadinessPreparationRequired } from './commandRecords.js';
+export { ModelReadinessPreparationRequired, modelProbeInputSchema,
+  nativeCoordinationPurpose, nativeLocalReadinessPurpose } from './commandRecords.js';
+export type { ModelProbeInput, NativeModelProbePurpose } from './commandRecords.js';
 import { managementDigest, managementValuesEqual } from './identity.js';
-import { modelProbeLimitsSchema } from './modelLimits.js';
 import { AcceptedOpenCodeV2FileKey, openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 
 import type {
@@ -25,36 +34,13 @@ import type {
   StoredManagementCommand,
   ModelReadinessProbeScope,
   ModelReadinessReference,
+  ModelProbeInput,
+  NativeModelProbePurpose,
 } from './commandRecords.js';
 import type { ProviderModelProbeSnapshot } from './contracts.js';
 import type { ManagementResourceFence } from './ManagementResourceFence.js';
-
 const refusalChannel = channel('agent-teams.legacy-host.first-refusal');
-const id = z.string().min(1).max(256);
-const identity = z.object({ commandId: id, profileId: id, configRevision: id }).strict();
-const startSchema = identity
-  .extend({
-    providerId: id,
-    modelId: modelSelectionSchema,
-    limits: modelProbeLimitsSchema.optional(),
-    effort: z
-      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-      .optional(),
-    modelContext: z.enum(['model-default', 'one-million']).optional(),
-    context: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-  })
-  .strict();
-export type ModelProbeInput = z.infer<typeof startSchema>;
-export const modelProbeInputSchema = startSchema;
-export const nativeCoordinationPurpose = 'native-local-coordination-v1' as const;
-export const nativeLocalReadinessPurpose = 'native-local-readiness-v1' as const;
-export type NativeModelProbePurpose = typeof nativeCoordinationPurpose | typeof nativeLocalReadinessPurpose;
-const coordinationIdentity = identity.extend({
-  context: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
+const id = identity.shape.commandId;
 export interface NativeModelProbe {
   timeoutMs: number;
   run(signal: AbortSignal, originalDeadline?: number): Promise<boolean>;
@@ -89,6 +75,7 @@ interface PendingProbePreparation {
   originalOwner: unknown;
   original: StoredManagementCommand | undefined;
   result: Promise<unknown>;
+  settled: Promise<void>;
   retired: boolean;
   claimed: boolean;
 }
@@ -96,9 +83,10 @@ interface PendingProbePreparation {
 /** Durable at-most-once admission for explicit model tests; lookup/restart cannot spend twice. */
 export class ModelProbeOwner {
   private readonly active = new Map<string, ActiveProbe>();
-  private readonly debt = new Set<string>();
+  private readonly debt = new Map<string, ModelReadinessProbeScope | undefined>();
   private readonly preparing = new Map<string, PendingProbePreparation>();
   private sealed = false;
+  readonly captureReadCurrent = createProbeReader(this.active, this.assertAdmission.bind(this), id => this.debt.has(id));
   constructor(
     private readonly options: {
       store: ManagementCommandStore;
@@ -137,10 +125,11 @@ export class ModelProbeOwner {
         return previous.result as Promise<T>;
       }
       const completion = Promise.withResolvers<T>();
+      const settlement = Promise.withResolvers<void>();
       const pending: PendingProbePreparation = {
         context, identity: capturedIdentity, originalOwner,
         original: structuredClone(original),
-        result: completion.promise, retired: false, claimed: false,
+        result: completion.promise, settled: settlement.promise, retired: false, claimed: false,
       };
       this.preparing.set(commandId, pending);
       const isCurrent = () => {
@@ -172,6 +161,7 @@ export class ModelProbeOwner {
         completion.resolve(value);
       }).catch(error => { completion.reject(error); }).finally(() => {
         if (this.preparing.get(commandId) === pending) this.preparing.delete(commandId);
+        settlement.resolve();
       });
       return completion.promise;
     } catch (error) { return Promise.reject(error); }
@@ -237,7 +227,7 @@ export class ModelProbeOwner {
     if (saved.purpose !== nativeLocalReadinessPurpose || saved.context !== input.context)
       throw new ManagementCommandError('conflict');
     assertManagementTarget(saved, this.options.select(input.profileId, input.configRevision));
-    if (saved.phase !== 'completed' || !saved.ok || saved.readinessRetired || saved.resourceHeld || !saved.readiness ||
+    if (this.probeUncertain(saved) || saved.phase !== 'completed' || !saved.ok || saved.readinessRetired || saved.resourceHeld || !saved.readiness ||
         saved.readiness.evidence.decision !== 'allow' ||
         saved.readiness.evidence.ordinary !== 'confirmed' || !this.originCurrent(saved) ||
         Date.now() >= saved.expiresAt || saved.readiness.context !== input.context ||
@@ -292,7 +282,7 @@ export class ModelProbeOwner {
       phase = 'target'; assertManagementTarget(saved, current.target);
       phase = 'scope'; if (!saved.readinessScope) held();
       phase = 'retired'; if (saved.readinessRetired) held();
-      phase = 'completion'; if (saved.phase !== 'completed' || !saved.ok || saved.resourceHeld) held();
+      phase = 'completion'; if (this.probeUncertain(saved) || saved.phase !== 'completed' || !saved.ok || saved.resourceHeld) held();
       phase = 'probe-expiry'; if ((probeNow = Date.now()) >= (probeCutoff = saved.expiresAt)) held();
       phase = 'scope-cutoff'; if ((scopeNow = Date.now()) >= (scopeCutoff = saved.readinessScope.cutoff)) held();
       phase = 'preparation-expiry';
@@ -343,7 +333,7 @@ export class ModelProbeOwner {
     const input = modelReadinessReferenceSchema.parse(reference);
     const saved = this.readRetainedProbe(input.commandId, input.context), current = inspect(saved);
     assertManagementTarget(saved, current.target);
-    if (!saved.readinessScope || saved.phase !== 'completed' || !saved.ok || saved.resourceHeld ||
+    if (this.probeUncertain(saved) || !saved.readinessScope || saved.phase !== 'completed' || !saved.ok || saved.resourceHeld ||
         !current.originCurrent || saved.fingerprint !== input.fingerprint ||
         saved.selectionDigest !== input.selectionDigest || saved.resourceId !== input.resourceId ||
         saved.profileId !== input.profileId || saved.configRevision !== input.configRevision ||
@@ -371,7 +361,7 @@ export class ModelProbeOwner {
       entry = this.active.get(command);
     if (entry && entry.saved.context !== context) throw new ManagementCommandError('conflict');
     if (this.debt.has(command)) throw new ManagementCommandError('held');
-    let retired: StoredModelProbe;
+    let retired: StoredModelProbe | undefined;
     try {
       if (entry) this.assertOriginal(entry);
       const saved = entry?.saved ?? this.options.store.read(command);
@@ -381,6 +371,7 @@ export class ModelProbeOwner {
       this.options.store.write(retired);
       if (entry) entry.saved = retired;
     } catch (error) {
+      if (!entry && retired) this.debt.set(command, structuredClone(retired.readinessScope));
       if (!entry) throw error;
       // The matching original still owns cleanup, never a replacement receipt.
       entry.originalLost = true;
@@ -388,30 +379,33 @@ export class ModelProbeOwner {
       throw new ManagementCommandError('held');
     }
     if (entry) await this.finish(entry, 'cancelled', false);
-    this.options.assertWriter();
-    const original = this.options.store.read(command);
-    if (
-      !original ||
-      original.kind !== 'model.probe' ||
-      original.context !== context ||
-      !original.readinessRetired ||
-      original.resourceHeld ||
-      entry?.originalLost ||
-      !managementValuesEqual(original, entry?.saved ?? retired)
-    )
-      throw new ManagementCommandError('held');
+    if (this.debt.has(command)) throw new ManagementCommandError('held');
+    try {
+      this.options.assertWriter();
+      const original = this.options.store.read(command);
+      if (
+        !original ||
+        original.kind !== 'model.probe' ||
+        original.context !== context ||
+        !original.readinessRetired ||
+        original.resourceHeld ||
+        entry?.originalLost ||
+        !managementValuesEqual(original, entry?.saved ?? retired)
+      )
+        throw new ManagementCommandError('held');
+    } catch (error) {
+      if (entry) entry.originalLost = true;
+      this.debt.set(command, structuredClone((entry?.saved ?? retired).readinessScope));
+      throw error;
+    }
   }
-
   /** Traversal is cleanup only; no successful-proof selection or new management target. */
   async cancelTeamPreparations(teamBindingDigest: string, actionDigest?: string, destinationKey?: string): Promise<void> {
     this.options.assertWriter();
-    const original = [...this.options.store.list()].filter((row): row is StoredModelProbe =>
-      row.kind === 'model.probe' && row.readinessScope?.teamBindingDigest === teamBindingDigest &&
-      (actionDigest === undefined || row.readinessScope.actionDigest === actionDigest) &&
-      (destinationKey === undefined || row.readinessScope.destinationKeys.length === 1 &&
-        row.readinessScope.destinationKeys[0] === destinationKey));
-    const results = await Promise.allSettled(original.map(row => this.cancelRetained(row.commandId, row.context!)));
-    if (results.some(result => result.status === 'rejected')) throw new ManagementCommandError('held');
+    const { commands, held } = selectTeamProbeCleanup(this.options.store.list(),
+      [...this.active.values()].map(entry => entry.saved), this.debt, teamBindingDigest, actionDigest, destinationKey);
+    const results = await Promise.allSettled(commands.map(row => this.cancelRetained(row.commandId, row.context!)));
+    if (held || results.some(result => result.status === 'rejected')) throw new ManagementCommandError('held');
   }
 
   /** Exact current proof only; running, held, historical text-only or expired rows cannot qualify. */
@@ -422,7 +416,7 @@ export class ModelProbeOwner {
     if (saved.purpose !== nativeCoordinationPurpose || saved.context !== input.context)
       throw new ManagementCommandError('conflict');
     assertManagementTarget(saved, this.options.select(input.profileId, input.configRevision));
-    if (saved.phase !== 'completed' || !saved.ok || saved.resourceHeld || Date.now() >= saved.expiresAt)
+    if (this.probeUncertain(saved) || saved.phase !== 'completed' || !saved.ok || saved.resourceHeld || Date.now() >= saved.expiresAt)
       throw new ManagementCommandError('held');
     return this.snapshot(saved);
   }
@@ -636,47 +630,27 @@ export class ModelProbeOwner {
   }
 
   private original(input: z.infer<typeof identity>): StoredModelProbe | undefined {
-    const saved = this.options.store.read(input.commandId);
-    if (!saved) return undefined;
-    if (
-      saved.kind !== 'model.probe' ||
-      saved.profileId !== input.profileId ||
-      saved.configRevision !== input.configRevision
-    )
-      throw new ManagementCommandError('conflict');
-    return saved;
+    return validateOriginalModelProbe(this.options.store.read(input.commandId), input);
   }
 
-  private snapshot(saved: StoredModelProbe): ProviderModelProbeSnapshot {
-    const current = this.active.get(saved.commandId)?.saved ?? saved;
-    return {
-      commandId: current.commandId,
-      profileId: current.profileId,
-      configRevision: current.configRevision,
-      providerId: current.providerId,
-      modelId: current.modelId,
-      ...(current.effort === undefined ? {} : { effort: current.effort }),
-      ...(current.modelContext === undefined ? {} : { modelContext: current.modelContext }),
-      ...(current.context === undefined ? {} : { context: current.context }),
-      ...(current.limits ? { limits: current.limits } : {}),
-      phase:
-        current.phase === 'running' && !this.active.has(current.commandId) ? 'held' : current.phase,
-      ok: current.phase === 'completed' && current.ok && !current.readinessRetired,
-      expiresAt: current.expiresAt,
-    };
+  private probeUncertain(saved: Readonly<StoredModelProbe>): boolean {
+    const entry = this.active.get(saved.commandId);
+    return this.debt.has(saved.commandId) || !!entry &&
+      (!!entry.originalLost || !managementValuesEqual(entry.saved, saved));
   }
-
+  private snapshot(current: StoredModelProbe): ProviderModelProbeSnapshot {
+    const held = this.probeUncertain(current) || current.phase === 'running' && !this.active.has(current.commandId);
+    return projectModelProbeSnapshot(current, held);
+  }
   private originCurrent(saved: StoredModelProbe): boolean {
     if (!saved.localModelReadinessOrigin) return true;
     try { return this.options.readinessOriginCurrent?.(saved.localModelReadinessOrigin, saved) === true; }
     catch { return false; }
   }
-
   private assertAdmission(): void {
     this.options.assertWriter();
     if (this.sealed) throw new ManagementCommandError('held');
   }
-
   private assertOriginal(entry: ActiveProbe): void {
     try {
       if (entry.originalLost) throw new ManagementCommandError('held');
@@ -771,29 +745,38 @@ export class ModelProbeOwner {
         this.options.store.write(completed);
         entry.saved = completed;
       } catch {
+        entry.originalLost = true;
         clean = false;
         entry.saved.phase = 'held';
         entry.saved.ok = false;
         entry.saved.resourceHeld = true;
       }
       this.options.fence.release(entry.saved.resourceId, entry.saved.commandId, clean);
-      if (!clean) this.debt.add(entry.saved.commandId);
+      if (!clean) this.debt.set(entry.saved.commandId, structuredClone(entry.saved.readinessScope));
       if (this.active.get(entry.saved.commandId) === entry)
         this.active.delete(entry.saved.commandId);
     });
     return entry.closing;
   }
 
-  seal(): void {
+  sealPreparations(): void {
     this.sealed = true;
     for (const pending of this.preparing.values()) pending.retired = true;
+  }
+  async settlePreparations(): Promise<void> {
+    while (this.preparing.size)
+      await Promise.allSettled([...this.preparing.values()].map(pending => pending.settled));
+  }
+  seal(): void {
+    this.sealPreparations();
     for (const entry of this.active.values()) void this.finish(entry, 'cancelled', false);
   }
   async close(): Promise<void> {
     this.seal();
     await Promise.allSettled(
-      [...this.active.values()].map((entry) => this.finish(entry, 'cancelled', false))
+      [...this.active.values()].map((entry) => this.finish(entry, 'cancelled', false)).concat(this.settlePreparations())
     );
+    await Promise.allSettled([...this.active.values()].map(entry => this.finish(entry, 'cancelled', false)));
     if (this.debt.size) throw new ManagementCommandError('held');
   }
 }

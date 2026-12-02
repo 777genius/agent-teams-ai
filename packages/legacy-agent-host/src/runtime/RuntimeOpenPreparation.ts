@@ -45,6 +45,7 @@ interface Pending {
   original: RuntimeOpenOriginal;
   readonly waiters: Set<Waiter>;
   readonly completion: ReturnType<typeof Promise.withResolvers<RuntimeSessionRecord>>;
+  readonly settled: Promise<void>;
   claimed: boolean;
   lost: boolean;
   assertCurrent(): void;
@@ -59,6 +60,7 @@ export function readRuntimeAllocationOriginal(assertion: () => void): (() => voi
 /** Preparation owns no native or durable opening claim. Stop retires it without joining crypto. */
 export class RuntimeOpenPreparation {
   private readonly pending = new Map<string, Pending>();
+  private sealed = false;
 
   constructor(
     private readonly options: Pick<RuntimeOwnerOptions,
@@ -101,16 +103,35 @@ export class RuntimeOpenPreparation {
       }), assertAuthority);
   }
 
+  /** Inside the original member fence: new outbox writes must not invalidate an
+   * in-flight private preparation. Existing receipts and Stop remain independent. */
+  isPreparing(binding: RuntimeBinding): boolean {
+    const pending = this.pending.get(runtimeDigest(binding));
+    return pending !== undefined && !pending.claimed && !pending.lost;
+  }
+
   /** Caller must already hold the original member fence and current Stop authority. */
   retire(binding: RuntimeBinding): boolean {
     const key = runtimeDigest(binding), pending = this.pending.get(key);
-    if (!pending) return false;
+    if (!pending || pending.claimed) return false;
     this.fail(pending, new RuntimeOwnerError('hold'));
     return true;
   }
 
+  sealPreparations(): void {
+    this.sealed = true;
+    for (const pending of this.pending.values())
+      if (!pending.claimed) this.fail(pending, new RuntimeOwnerError('hold'));
+  }
+
+  async settlePreparations(): Promise<void> {
+    while (this.pending.size)
+      await Promise.allSettled([...this.pending.values()].map(pending => pending.settled));
+  }
+
   private run(binding: RuntimeBinding, config: OpenConfig, signature: unknown,
     operation: Operation, assertAuthority?: () => void): Promise<RuntimeSessionRecord> {
+    if (this.sealed) throw new RuntimeOwnerError('hold');
     const prepare = this.options.driverFactory.prepareOpen;
     if (!prepare) {
       const plan = operation(false, () => assertAuthority?.());
@@ -128,7 +149,7 @@ export class RuntimeOpenPreparation {
       try { assertAuthority?.(); } catch (error) { waiter.lost = true; throw error; }
     } };
     const key = runtimeDigest(binding), existing = this.pending.get(key);
-    if (existing) {
+    if (existing && !existing.claimed) {
       this.options.store.fenced(binding, tx => {
         this.authorize(binding);
         waiter.assertCurrent();
@@ -142,17 +163,26 @@ export class RuntimeOpenPreparation {
     if (!plan.allocate) return Promise.resolve(plan.record);
     if (!plan.original) throw new RuntimeOwnerError('hold');
     // One original per member; a competing generation cannot build an independent pending claim.
-    if ([...this.pending.values()].some(row => row.binding.backendId === binding.backendId &&
+    if ([...this.pending.values()].some(row => !row.claimed && row.binding.backendId === binding.backendId &&
         row.binding.teamId === binding.teamId && row.binding.memberId === binding.memberId))
       throw new RuntimeOwnerError('hold');
+    const settlement = Promise.withResolvers<void>();
     const pending: Pending = {
       binding, config, signature: structuredClone(signature), original: plan.original,
       waiters: new Set([waiter]), completion: Promise.withResolvers<RuntimeSessionRecord>(),
+      settled: settlement.promise,
       claimed: false, lost: false,
       assertCurrent: () => this.options.store.fenced(binding, tx => this.check(pending, tx)),
     };
     this.pending.set(key, pending);
     const result = this.join(pending, waiter);
+    const settle = () => {
+      if (this.pending.get(key) === pending) this.pending.delete(key);
+      settlement.resolve();
+    };
+    const complete = (prepared?: RuntimePreparedOpen) => {
+      try { this.commit(pending, operation, prepared); } finally { settle(); }
+    };
     try {
       pending.assertCurrent();
       const checkpoint = pending.original.checkpoint;
@@ -163,10 +193,10 @@ export class RuntimeOpenPreparation {
           readCheckpoint: (reference: string, request: OpenConfig) => this.readCheckpoint(pending, reference, request),
         } } : {}),
       });
-      if (prepared === undefined) this.commit(pending, operation);
-      else void Promise.resolve(prepared).then(value => this.commit(pending, operation, value),
-        error => this.fail(pending, error));
-    } catch (error) { this.fail(pending, error); }
+      if (prepared === undefined) complete();
+      else void Promise.resolve(prepared).then(complete,
+        error => { try { this.fail(pending, error); } finally { settle(); } });
+    } catch (error) { this.fail(pending, error); settle(); }
     return result;
   }
 
@@ -215,7 +245,6 @@ export class RuntimeOpenPreparation {
       // Only the original checkpoint reader survives claim; prior rows must not become session-lifetime retention.
       pending.original = { record: null, siblings: [],
         ...(pending.original.checkpoint ? { checkpoint: pending.original.checkpoint } : {}) };
-      this.pending.delete(runtimeDigest(pending.binding));
       const authority = (mode?: unknown) => {
         let current = false;
         for (const waiter of pending.waiters) {
@@ -260,9 +289,6 @@ export class RuntimeOpenPreparation {
 
   private fail(pending: Pending, error: unknown): void {
     pending.lost = true;
-    pending.original = { record: null, siblings: [] };
-    if (this.pending.get(runtimeDigest(pending.binding)) === pending)
-      this.pending.delete(runtimeDigest(pending.binding));
     pending.completion.reject(error);
   }
 

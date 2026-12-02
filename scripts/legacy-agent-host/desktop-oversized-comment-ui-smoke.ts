@@ -8,10 +8,7 @@ import { acquireProfileWriterLease } from '../../packages/legacy-agent-host/dist
 import { createFilesystemTeamOwner } from '../../packages/legacy-agent-host/dist/adapters/team/createFilesystemTeamOwner.js';
 import { teamCommandPath } from '../../packages/legacy-agent-host/dist/team/commandEntries.js';
 import { readTeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/readProfile.js';
-import {
-  observeDesktopUnopenedCrossTeam,
-  readDesktopTaskBoardFixture,
-} from './desktop-claude-native-selection.ts';
+import { observeDesktopUnopenedCrossTeam, readDesktopTaskBoardFixture } from './desktop-claude-native-selection.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 
 import type { UiCdpPort } from './desktop-ui-controls.ts';
@@ -38,15 +35,17 @@ export async function prepareDesktopOversizedCommentUiFixture(
 ): Promise<{ commandId: string; commentId: string; textBytes: number; textSha256: string }> {
   const { root, node, hostBuildId } = fixture;
   const { profileSha256, descriptorSha256 } = fixture.pins;
-  const pins = { profileSha256, descriptorSha256 };
+  const { taskId, subject } = seed;
+  const requireCrossTeam = hostBuildId !== 'TEST-desktop-diagnostic-host';
   assert.ok(Buffer.byteLength(largeText) > 512 * 1024);
   const { profile, unopenedRuntime } = await readDesktopTaskBoardFixture(root, {
-    hostBuildId,
-    pins,
-    paths: { node },
-  });
-  const selected = profile.teams.find((team) => team.binding.teamName === teamName);
+    hostBuildId, pins: { profileSha256, descriptorSha256 }, paths: { node },
+  }, requireCrossTeam);
+  const selected = profile.teams.find(team => team.binding.teamName === teamName);
   assert.ok(selected, 'exact captured TEST team must exist');
+  if (requireCrossTeam)
+    assert.ok(profile.runtime && profile.runtime.members.every(member => member.teamId !== selected.binding.teamId),
+      'the original board remains unbound; only the two validated Cross-Team target policies exist');
   const lease = acquireProfileWriterLease(profile.owner.storageRoot);
   try {
     const assertFixture = () => {
@@ -66,34 +65,29 @@ export async function prepareDesktopOversizedCommentUiFixture(
       ...(selected.savedSettings ? { savedSettings: selected.savedSettings } : {}),
     });
     const connection = owner.connect(profile.principalId);
-    const original = connection.listTasks().find((task) => task.id === seed.taskId);
-    assert.equal(original?.subject, seed.subject);
+    const original = connection.listTasks().find(task => task.id === taskId);
+    assert.equal(original?.subject, subject);
+    assertFixture();
     const receipt = connection.execute({
       commandId,
       operation: 'task.comment',
-      payload: { taskId: seed.taskId, text: largeText },
+      payload: { taskId, text: largeText },
     });
     assert.equal(receipt.phase, 'completed', 'one authorized original Owner comment');
-    const task = record(
-      JSON.parse(
-        await readFile(join(root, 'hoststore/tasks', teamName, seed.taskId + '.json'), 'utf8')
-      )
-    );
+    const task = record(JSON.parse(await readFile(
+      join(root, 'hoststore/tasks', teamName, taskId + '.json'), 'utf8'
+    )));
     const comments = task.comments;
     assert.ok(Array.isArray(comments));
-    const matching = comments.map(record).filter((row) => row.text === largeText);
+    const matching = comments.map(record).filter(row => row.text === largeText);
     assert.equal(matching.length, 1, 'canonical large comment retained exactly once');
     const commentId = String(matching[0]!.id);
     assert.equal(receipt.effects.commentId, commentId);
     const proof = {
-      commandId,
-      commentId,
-      textBytes: Buffer.byteLength(largeText),
-      textSha256,
+      commandId, commentId, textBytes: Buffer.byteLength(largeText), textSha256,
     };
     await writeFile(join(root, 'large-comment-seed-proof.json'), JSON.stringify(proof, null, 2), {
-      mode: 0o600,
-      flag: 'wx',
+      mode: 0o600, flag: 'wx',
     });
     assertFixture();
     return proof;
@@ -121,15 +115,11 @@ export async function runDesktopOversizedCommentUiSmoke(
   const taskPath = join(options.root, 'hoststore/tasks', teamName, options.taskId + '.json');
   const commandsDir = join(options.root, 'hoststore/teams', teamName, '.host-owner/commands');
   const commandPath = join(
-    options.root,
-    'hoststore/teams',
-    teamName,
-    '.host-owner',
-    teamCommandPath(commandId)
+    options.root, 'hoststore/teams', teamName, '.host-owner', teamCommandPath(commandId)
   );
-  const seed = record(
-    JSON.parse(await readFile(join(options.root, 'large-comment-seed-proof.json'), 'utf8'))
-  );
+  const seed = record(JSON.parse(await readFile(
+    join(options.root, 'large-comment-seed-proof.json'), 'utf8'
+  )));
   assert.equal(seed.commandId, commandId);
   assert.equal(seed.textBytes, Buffer.byteLength(largeText));
   assert.equal(seed.textSha256, textSha256);
@@ -142,7 +132,7 @@ export async function runDesktopOversizedCommentUiSmoke(
   const saved = record(JSON.parse(originalTask));
   assert.equal(saved.subject, options.subject);
   assert.ok(Array.isArray(saved.comments));
-  const matches = saved.comments.map(record).filter((row) => row.text === largeText);
+  const matches = saved.comments.map(record).filter(row => row.text === largeText);
   assert.equal(matches.length, 1);
   const commentId = String(matches[0]!.id);
   assert.equal(commentId, seed.commentId);
@@ -153,33 +143,24 @@ export async function runDesktopOversizedCommentUiSmoke(
   const previousOrigin = await cdp.evaluate('performance.timeOrigin');
   await cdp.send('Page.reload', { ignoreCache: false });
   await ui.waitRead(
-    'performance.timeOrigin!==' +
-      desktopJsLiteral(previousOrigin) +
+    'performance.timeOrigin!==' + desktopJsLiteral(previousOrigin) +
       " && Boolean(window.electronAPI) && !document.getElementById('splash')",
     'cold original Task renderer'
   );
   await ui.observeInput();
   const card = '.kanban-task-card[data-task-id=' + desktopJsLiteral(options.taskId) + ']';
-  const navigatedFromSidebar = !(await cdp.evaluate(
-    'Boolean(document.querySelector(' + desktopJsLiteral(card) + '))'
-  ));
+  const navigatedFromSidebar = !(await cdp.evaluate('Boolean(document.querySelector(' + desktopJsLiteral(card) + '))'));
   if (navigatedFromSidebar) await ui.clickSidebar(options.subject);
-  const commentSelector =
-    '[role="dialog"] [data-task-comment-id=' + desktopJsLiteral(commentId) + ']';
-  const requestedTaskDetailAlreadyOpen =
-    !navigatedFromSidebar &&
-    (await cdp.evaluate(
-      'Boolean(document.querySelector(' + desktopJsLiteral(commentSelector) + '))'
-    ));
+  const commentSelector = '[role="dialog"] [data-task-comment-id=' +
+    desktopJsLiteral(commentId) + ']';
+  const requestedTaskDetailAlreadyOpen = !navigatedFromSidebar && await cdp.evaluate(
+    'Boolean(document.querySelector(' + desktopJsLiteral(commentSelector) + '))'
+  );
   // Open team closes the sidebar detail asynchronously. Reuse an open detail
   // only when no such navigation happened; otherwise settle before one Task click.
   if (!requestedTaskDetailAlreadyOpen) {
-    await ui.waitRead(
-      '!document.querySelector(\'[role="dialog"]\') && Boolean(document.querySelector(' +
-        desktopJsLiteral(card) +
-        '))',
-      'original Task card after cold readback'
-    );
+    await ui.waitRead('!document.querySelector(\'[role="dialog"]\') && Boolean(document.querySelector(' + desktopJsLiteral(card) + '))',
+      'original Task card after cold readback');
     // The completed Task may be below the visible Kanban grid row.
     await ui.scrollTo(card + ' h5', 'visible completed Task card after cold readback');
     await ui.click(card + ' h5', 'open original Task detail after large comment');
@@ -200,29 +181,20 @@ export async function runDesktopOversizedCommentUiSmoke(
   await ui.click(commentSelector + ' button', 'show every retained Unicode character', 'Show all');
   const visible = [
     '(() => {',
-    'const node = [...document.querySelectorAll(\'[role="dialog"] [data-task-comment-id]\')]',
-    '.find((el) => el.getAttribute("data-task-comment-id") === ' +
-      desktopJsLiteral(commentId) +
-      ');',
+    "const node = [...document.querySelectorAll('[role=\"dialog\"] [data-task-comment-id]')]",
+    '.find((el) => el.getAttribute("data-task-comment-id") === ' + desktopJsLiteral(commentId) + ');',
     "return node?.textContent?.includes('漢'.repeat(200000)) === true;",
     '})()',
   ].join('\n');
   await ui.waitRead(visible, 'complete Unicode in existing Task comment UI', 120_000);
   assert.equal(await readFile(taskPath, 'utf8'), originalTask, 'cold read cannot rewrite Task');
-  assert.equal(
-    await readFile(commandPath, 'utf8'),
-    originalReceipt,
-    'cold read cannot replay command'
-  );
+  assert.equal(await readFile(commandPath, 'utf8'), originalReceipt, 'cold read cannot replay command');
   assert.deepEqual((await readdir(commandsDir)).sort(), commandNames);
 
   options.assertOwnedRenderer();
-  const capture = record(
-    await cdp.send('Page.captureScreenshot', {
-      format: 'png',
-      fromSurface: true,
-    })
-  );
+  const capture = record(await cdp.send('Page.captureScreenshot', {
+    format: 'png', fromSurface: true,
+  }));
   assert.equal(typeof capture.data, 'string');
   const imageBytes = Buffer.from(String(capture.data), 'base64');
   const screenshot = join(options.root, 'ui-task-large-comment-cold-readback.png');
@@ -230,21 +202,13 @@ export async function runDesktopOversizedCommentUiSmoke(
   // This real keyboard action dismisses the existing Task detail; following
   // F08 and Trash UI smokes must start with no modal blocking their controls.
   await cdp.send('Input.dispatchKeyEvent', {
-    type: 'keyDown',
-    key: 'Escape',
-    code: 'Escape',
-    windowsVirtualKeyCode: 27,
+    type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27,
   });
   await cdp.send('Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    key: 'Escape',
-    code: 'Escape',
-    windowsVirtualKeyCode: 27,
+    type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27,
   });
-  await ui.waitRead(
-    '!document.querySelector(\'[role="dialog"]\')',
-    'original Task detail dismissed before following UI cases'
-  );
+  await ui.waitRead("!document.querySelector('[role=\"dialog\"]')",
+    'original Task detail dismissed before following UI cases');
   const proof = {
     status: 'PASS',
     commandId,

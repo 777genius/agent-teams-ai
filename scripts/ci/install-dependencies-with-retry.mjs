@@ -98,12 +98,21 @@ function runInstall(installArgs) {
   });
 }
 
-async function main() {
-  const options = process.argv.slice(2);
+export function frozenInstallArgs(options, platform, arch) {
   if (options.length > 1 || options.length === 1 && options[0] !== '--child-concurrency=1') {
     throw new TypeError('Unsupported frozen-install option');
   }
-  const installArgs = ['install', '--frozen-lockfile', ...options];
+  // On Windows x64 CI, native TS7 has resolved a hardlinked executable into
+  // pnpm's content store, where its adjacent lib.d.ts does not exist.
+  // Keep the same pinned packages and frozen lockfile, but import physical copies.
+  const importMethod = platform === 'win32' && arch === 'x64'
+    ? ['--package-import-method=copy']
+    : [];
+  return ['install', '--frozen-lockfile', ...importMethod, ...options];
+}
+
+async function main() {
+  const installArgs = frozenInstallArgs(process.argv.slice(2), process.platform, process.arch);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const result = await runInstall(installArgs);
     if (result.code === 0) return;

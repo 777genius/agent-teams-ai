@@ -13,6 +13,8 @@ import { deduplicateVisibleRelayMessages } from '@shared/utils/teamMessageRelayD
 import type { AttentionTaskCandidate } from '../../contracts';
 import type { InboxMessage, TeamTask } from '@shared/types/team';
 
+const ATTENTION_PREVIEW_MAX_LENGTH = 1024;
+
 function messageIdentity(message: InboxMessage): string {
   // Messenger treats a nonblank ID as opaque (including surrounding spaces).
   const id = message.messageId;
@@ -37,7 +39,7 @@ function isAttentionVisibleMessage(message: InboxMessage): boolean {
 
 function projectVisibleAttentionMessage(message: InboxMessage): InboxMessage | null {
   // Decide attention from the complete human-visible text, not hidden agent
-  // blocks and not the 240-character preview (mentions may occur later).
+  // blocks and not the bounded preview (mentions may occur later).
   const sanitized = stripAgentBlocks(message.text).trim();
   if (!isUserAttentionMessage({ ...message, text: sanitized })) return null;
 
@@ -47,7 +49,9 @@ function projectVisibleAttentionMessage(message: InboxMessage): InboxMessage | n
     (message.attachments?.length ?? 0) + (message.fileReferences?.length ?? 0);
   // An attachment-only message is still a message addressed to the user.
   const text =
-    sanitized.slice(0, 240) || (attachmentCount > 0 ? `Attachment (${attachmentCount})` : '');
+    Array.from(sanitized.slice(0, ATTENTION_PREVIEW_MAX_LENGTH * 2))
+      .slice(0, ATTENTION_PREVIEW_MAX_LENGTH)
+      .join('') || (attachmentCount > 0 ? `Attachment (${attachmentCount})` : '');
   if (!text) return null;
   return {
     from: message.from,

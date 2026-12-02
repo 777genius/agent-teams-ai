@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
 import { teamCommandPath, validateCommandEntry } from '../../packages/legacy-agent-host/dist/team/commandEntries.js';
 import { fileDigest } from './desktop-backend-fixture.ts';
-import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
+import { readDesktopOfflineRuntimeSessions, readDesktopTaskBoardRuntimeCensus } from './desktop-native-stop-fixture.ts';
 import { desktopTaskCommentInputExpression } from './desktop-task-comment-input-target.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
@@ -19,6 +19,11 @@ const record = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 const json = async (path: string) => JSON.parse(await readFile(path, 'utf8')) as unknown;
+
+export function desktopTaskNotificationRowExpression(message: string): string {
+  // Task-created system messages retain their full text; the renderer truncates only with CSS.
+  return `[...document.querySelectorAll('[role="button"]')].filter(e=>e.querySelector('p')?.textContent===${desktopJsLiteral(message)})`;
+}
 
 function isTaskNotification(row: Record<string, unknown>, handleId: string, taskId: string) {
   const target = row.target === undefined ? undefined : record(row.target);
@@ -86,9 +91,7 @@ function notificationControls(
   const actions = (notification: Record<string, unknown>) => {
     const notificationId = String(notification.id);
     assert.match(notificationId, /^[a-f0-9-]{36}$/);
-    const message = String(notification.message),
-      preview = message.length > 100 ? message.slice(0, 100) + '...' : message;
-    const rowExpression = `[...document.querySelectorAll('[role="button"]')].filter(e=>e.querySelector('p')?.textContent===${desktopJsLiteral(preview)})`;
+    const rowExpression = desktopTaskNotificationRowExpression(String(notification.message));
     const hoverNotification = async () => {
       await ui.click('button[aria-label="Notifications"]', 'existing Notifications tab');
       // Await the loaded view, not the identically named tab label or hidden pane scroll areas.
@@ -139,7 +142,8 @@ export async function runDesktopTaskNotificationUiSmoke(
 ): Promise<void> {
   assert.equal(await realpath(options.root), options.root);
   assert.match(basename(options.root), /^TEST-desktop-backend-/);
-  assert.equal(record(await json(join(options.root, 'host-profile.json'))).runtime, undefined);
+  const runtimeBefore = await readDesktopTaskBoardRuntimeCensus(options.root, options.evidence);
+  assert.deepEqual(runtimeBefore.sessions, [], 'notification controls begin before any Runtime record is admitted');
   const boardProof = record(options.evidence.taskBoardUiProof);
   assert.equal(boardProof.status, 'PASS');
   const taskId = String(record(record(boardProof.createReceipt).effects).taskId);
@@ -238,10 +242,10 @@ export async function runDesktopTaskNotificationUiSmoke(
     frozenCommands,
     'notification actions never recreate or mutate the Task'
   );
-  const runtimeSessions = await notificationRuntimeSessions(options.root);
+  const { sessions: runtimeSessions } = await readDesktopTaskBoardRuntimeCensus(options.root, options.evidence);
   assert.deepEqual(
     runtimeSessions,
-    [],
+    runtimeBefore.sessions,
     'notification controls never allocate native Runtime sessions'
   );
   Object.assign(proof, {
@@ -290,14 +294,6 @@ function createCommandIds(files: CanonicalFileImage[]): string[] {
   return fileRecords(files)
     .filter((row) => row.family === undefined && record(row.command).operation === 'task.create')
     .map((row) => String(row.commandId)).sort();
-}
-
-async function notificationRuntimeSessions(root: string) {
-  return readDesktopNativeStopSessions(root).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT' && error.path === join(root, 'hoststore/runtime-sessions'))
-      return [];
-    throw error;
-  });
 }
 
 /** One explicit TEST create, then one real unread-to-read notification UI effect. */
@@ -363,7 +359,7 @@ export async function runDesktopTaskNotificationMarkReadUiSmoke(
   assert.deepEqual(groupTasks(beforeTasks), originalTaskIds);
   const beforeCreates = createCommandIds(beforeCommands);
   assert.equal(beforeCreates.length, 2);
-  const runtimeSessionsBeforeSetup = await notificationRuntimeSessions(options.root);
+  const runtimeSessionsBeforeSetup = await readDesktopOfflineRuntimeSessions(options.root);
   assert.deepEqual(runtimeSessionsBeforeSetup, []);
   Object.assign(proof, {
     taskHashesBeforeSetup: fileHashes(beforeTasks),
@@ -481,7 +477,7 @@ export async function runDesktopTaskNotificationMarkReadUiSmoke(
   assert.deepEqual(finalCommands, afterCommands, 'Mark as read does not add or replay commands');
   assert.equal(await readFile(boardPath, 'utf8'), frozenBoard);
   assert.deepEqual(taskIdentities(finalTasks), finalTaskIds);
-  const runtimeSessions = await notificationRuntimeSessions(options.root);
+  const runtimeSessions = await readDesktopOfflineRuntimeSessions(options.root);
   assert.deepEqual(runtimeSessions, [], 'notification controls never allocate a native Runtime');
   assert.equal(steps.filter((step) => step.action === 'mouseClick' &&
     step.label === 'original notification Mark as read once' && step.state === 'attempted').length, 1);

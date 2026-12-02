@@ -342,6 +342,42 @@ function directoryIdentity(value: Stats) {
   return { dev: value.dev, ino: value.ino, birthtimeMs: value.birthtimeMs };
 }
 
+/** Runtime v0.0.161's headless solo lead publishes GROUP-only readiness here,
+ * not a WorkSync continuation owner. Accept only that original inert record
+ * under the caller's independent process-release and drain requirements. */
+function retiredGroupCapability(value: unknown, target: LegacyNativeTarget): Row {
+  const row = closed(value, [
+    'schemaVersion',
+    'teamName',
+    'memberName',
+    'processorReady',
+    'groupChatProtocolVersion',
+    'groupReactionProtocolVersion',
+    'bootstrapRunId',
+    'runtimeRunId',
+    'pid',
+    'groupRunKey',
+    'runKey',
+    'publishedAt',
+  ]);
+  identity(row, target);
+  const runKey = `${target.runId}:${target.rootPid}`;
+  if (
+    row.schemaVersion !== 1 ||
+    row.processorReady !== true ||
+    row.groupChatProtocolVersion !== 1 ||
+    row.groupReactionProtocolVersion !== 1 ||
+    row.bootstrapRunId !== target.runId ||
+    row.runtimeRunId !== target.runId ||
+    row.pid !== target.rootPid ||
+    row.groupRunKey !== runKey ||
+    row.runKey !== runKey ||
+    !timestamp(row.publishedAt)
+  )
+    refuse();
+  return row;
+}
+
 /** Content classification only. The caller separately owns quiescence and the original native release. */
 export function readLegacyNativeWorkSyncCensus(
   teamDir: string,
@@ -352,11 +388,13 @@ export function readLegacyNativeWorkSyncCensus(
   const key = encodeURIComponent(target.leadName.trim().toLowerCase());
   if (!key || key === '.' || key === '..') return refuse();
   const leadPath = `members/${key}`,
-    journalDir = `${leadPath}/${ROOT}`;
+    journalDir = `${leadPath}/${ROOT}`,
+    admissionDir = `${journalDir}/runtime-admission`;
   const directoryCuts = new Map<string, { stat: Stats; names: string[] }>();
   const fileCuts = new Map<string, Stats>();
   let entries = 0,
-    journalFound = false;
+    journalFound = false,
+    groupCapabilityFound = false;
   const directory = (relative: string): string[] => {
     const path = join(teamDir, relative),
       stat = lstatSync(path);
@@ -367,6 +405,10 @@ export function readLegacyNativeWorkSyncCensus(
     directoryCuts.set(relative, { stat, names });
     return names;
   };
+  const regularFile = (relative: string): void => {
+    const stat = lstatSync(join(teamDir, relative));
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) refuse();
+  };
   const exactFiles = (relative: string, expected: string[], alternative?: string[]): string[] => {
     const names = directory(relative);
     if (
@@ -374,10 +416,7 @@ export function readLegacyNativeWorkSyncCensus(
       (!alternative || JSON.stringify(names) !== JSON.stringify([...alternative].sort()))
     )
       refuse();
-    for (const name of names) {
-      const stat = lstatSync(join(teamDir, relative, name));
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) refuse();
-    }
+    for (const name of names) regularFile(`${relative}/${name}`);
     return names;
   };
   const walkMembers = (relative: string, depth = 0): void => {
@@ -393,7 +432,17 @@ export function readLegacyNativeWorkSyncCensus(
         refuse();
       if (name.toLowerCase().startsWith(ROOT)) {
         if (child !== journalDir || name !== ROOT) return refuse();
-        exactFiles(child, ['journal.jsonl']);
+        const names = directory(child);
+        if (
+          names[0] !== 'journal.jsonl' ||
+          (names.length !== 1 && !(names.length === 2 && names[1] === 'runtime-admission'))
+        )
+          refuse();
+        regularFile(`${child}/journal.jsonl`);
+        if (names.length === 2) {
+          exactFiles(admissionDir, ['capability.json']);
+          groupCapabilityFound = true;
+        }
         journalFound = true;
       } else if (stat.isDirectory()) walkMembers(child, depth + 1);
     }
@@ -467,6 +516,9 @@ export function readLegacyNativeWorkSyncCensus(
     marker.value
   );
   audit(read(`${journalDir}/journal.jsonl`), target, emptyOnly);
+  const groupCapability = groupCapabilityFound
+    ? retiredGroupCapability(parse(read(`${admissionDir}/capability.json`)), target)
+    : null;
   close();
   // Mutable product data are revalidated above, never mistaken for native identity.
   // Presence and original directories/secret remain part of the native census cut.
@@ -476,7 +528,14 @@ export function readLegacyNativeWorkSyncCensus(
     leadName: target.leadName,
     incarnation: marker.value,
     secretHash: createHash('sha256').update(secret.secret).digest('hex'),
-    directories: ['', ROOT, 'members', leadPath, journalDir].map((path) => ({
+    directories: [
+      '',
+      ROOT,
+      'members',
+      leadPath,
+      journalDir,
+      ...(groupCapability ? [admissionDir] : []),
+    ].map((path) => ({
       path,
       ...directoryIdentity(directoryCuts.get(path)?.stat ?? refuse()),
     })),
@@ -484,6 +543,8 @@ export function readLegacyNativeWorkSyncCensus(
       `${ROOT}/report-token-secret.json`,
       `${ROOT}/sqlite-fallback-replica.json`,
       `${journalDir}/journal.jsonl`,
+      ...(groupCapability ? [`${admissionDir}/capability.json`] : []),
     ],
+    ...(groupCapability ? { groupCapability } : {}),
   };
 }

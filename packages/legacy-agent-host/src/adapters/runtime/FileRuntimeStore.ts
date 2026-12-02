@@ -1,7 +1,7 @@
 import { validateContextEpochs } from '../../runtime/inputPreparation.js';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { isAbsolute, join, parse, resolve } from 'node:path';
+import { isAbsolute, join, parse, resolve, sep } from 'node:path';
 
 import { RuntimeOwnerError } from '../../runtime/contracts.js';
 import type {
@@ -215,7 +215,7 @@ export class FileRuntimeStore implements RuntimeStore, CheckpointStorage, Runtim
     this.growthLimit = this.maxStateBytes - reserve;
     if (!isAbsolute(root) || resolve(root) !== root) throw new RuntimeOwnerError('invalid');
     let part = parse(root).root;
-    for (const segment of root.slice(part.length).split('/')) {
+    for (const segment of root.slice(part.length).split(sep).filter(Boolean)) {
       part = join(part, segment);
       try {
         const stat = lstatSync(part);

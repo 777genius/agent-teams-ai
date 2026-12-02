@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { runtimeDigest as digest, normalizeBinding } from '../runtime/identity.js';
+import { profileDigestIdentitySchema, sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { TeamLaunchError } from './contracts.js';
 import { validateLaunchPreparation } from './launchPreparation.js';
 import { launchWorktreePlanSchema, launchWorktreeReceiptSchema } from './worktreeSchema.js';
@@ -13,12 +14,14 @@ const hash = z.string().regex(/^[a-f0-9]{64}$/u);
 const binding = z.object({ backendId: id, teamId: id, runId: id, memberId: id, generation: id }).strict();
 export const liveExpectedMemberSchema = z.object({
   memberId: id, binding: binding.nullable(), configurationDigest: hash.nullable(),
+  configurationIdentity: profileDigestIdentitySchema.optional(),
   contextDigest: hash.nullable(), configRevision: id.nullable(), skipped: z.boolean(),
   timeoutMs: z.number().int().min(1).max(300000), runtimeGeneration: z.number().int().nonnegative().optional(),
   baseConfigurationDigest: hash.optional(),
+  baseConfigurationIdentity: profileDigestIdentitySchema.optional(),
   restore: z.object({ commandId: id, reference: z.string().regex(/^cp1-[a-f0-9]{64}$/u),
     sourceBinding: binding }).strict().optional(),
-}).strict();
+}).strict().refine(validProfileDigestPairs);
 const intentSchema = z.object({
   commandId: id, requestDigest: hash, originalFingerprint: hash, authorityRevision: z.number().int().positive(),
   principalId: id, launchId: id, sourceCaptureDigest: hash, expectedRevision: hash,
@@ -171,7 +174,9 @@ export function validateLiveRosterLaunch(record: LiveLaunchRecord): void {
       const member = row.selected;
       if (!member.binding || member.memberId !== intent.memberId || member.binding.memberId !== intent.memberId ||
           member.binding.runId !== intent.launchId || member.skipped || member.restore ||
-          !member.baseConfigurationDigest || member.configurationDigest !== member.baseConfigurationDigest ||
+          !member.baseConfigurationDigest ||
+          !sameProfileDigestPair(member.configurationDigest, member.configurationIdentity,
+            member.baseConfigurationDigest, member.baseConfigurationIdentity) ||
           !member.contextDigest || !member.configRevision || !Number.isSafeInteger(member.runtimeGeneration) ||
           member.runtimeGeneration! <= (intent.previous?.runtimeGeneration ?? -1) ||
           member.binding.generation !== `live-${digest({ commandId: intent.commandId,
@@ -222,7 +227,9 @@ function segmentSuccessor(record: LiveLaunchRecord, from: ExpectedLaunchMember, 
       same(row.source.binding, value.binding) && !same(row.selected.binding, value.binding));
     if (next.length !== 1) return false;
     const edge = next[0]!;
-    if (edge.selected.baseConfigurationDigest !== value.baseConfigurationDigest ||
+    if (!validProfileDigestPairs(edge.selected) ||
+        !sameProfileDigestPair(edge.selected.baseConfigurationDigest, edge.selected.baseConfigurationIdentity,
+          value.baseConfigurationDigest, value.baseConfigurationIdentity) ||
         edge.selected.contextDigest !== value.contextDigest || edge.selected.configRevision !== value.configRevision ||
         edge.selected.timeoutMs !== value.timeoutMs) return false;
     used.add(edge); value = edge.selected;

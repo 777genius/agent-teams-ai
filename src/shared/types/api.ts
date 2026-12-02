@@ -147,17 +147,11 @@ import type { CustomTeamTemplatesApi } from '@features/custom-team-templates/con
 import type { ExternalAgentConnectionApi } from '@features/external-agent-connection/contracts';
 import type { GatewayProviderApi } from '@features/gateway-provider/contracts';
 import type { MemberLogStreamApi } from '@features/member-log-stream/contracts';
-import type {
-  MemberWorkSyncMetricsRequest,
-  MemberWorkSyncReportRequest,
-  MemberWorkSyncReportResult,
-  MemberWorkSyncStatus,
-  MemberWorkSyncStatusRequest,
-  MemberWorkSyncTeamMetrics,
-} from '@features/member-work-sync/contracts';
+import type { MemberWorkSyncElectronApi } from '@features/member-work-sync/contracts';
 import type { NativeNextPromptApi } from '@features/native-prompt-suggestions/contracts';
 import type { NotificationChannelsApi } from '@features/notification-channels/contracts';
 import type { OrganizationsElectronApi } from '@features/organizations/contracts';
+import type { PrMonitorApi } from '@features/pr-monitor/contracts';
 import type { ProjectFolderElectronApi } from '@features/project-folder/contracts';
 import type { RecentProjectsElectronApi } from '@features/recent-projects/contracts';
 import type { ReviewFlowElectronApi } from '@features/review-flow/contracts';
@@ -188,6 +182,7 @@ import type {
   SessionsPaginationOptions,
   SubagentDetail,
 } from '@main/types';
+export type { MemberWorkSyncElectronApi };
 export type {
   ClaudeRootFolderSelection,
   ClaudeRootInfo,
@@ -642,20 +637,6 @@ export interface TeamsAPI
   ) => Promise<ToolApprovalFileContent>;
 }
 
-export interface MemberWorkSyncElectronApi {
-  getStatus(request: MemberWorkSyncStatusRequest): Promise<MemberWorkSyncStatus>;
-  refreshStatus(request: MemberWorkSyncStatusRequest): Promise<MemberWorkSyncStatus>;
-  getMetrics(request: MemberWorkSyncMetricsRequest): Promise<MemberWorkSyncTeamMetrics>;
-  report(request: MemberWorkSyncReportRequest): Promise<MemberWorkSyncReportResult>;
-  stopAutoResume(
-    request: MemberWorkSyncStatusRequest & { reason?: string }
-  ): Promise<MemberWorkSyncStatus>;
-  resumeAutoResume(request: MemberWorkSyncStatusRequest): Promise<MemberWorkSyncStatus>;
-  continueManually(
-    request: MemberWorkSyncStatusRequest & { idempotencyKey?: string }
-  ): Promise<MemberWorkSyncStatus>;
-}
-
 // =============================================================================
 // Cross-Team Communication API
 // =============================================================================
@@ -876,6 +857,7 @@ export interface ElectronAPI
     DesktopShellApi {
   teamGroupChats: TeamGroupChatsAPI;
   customTeamTemplates: CustomTeamTemplatesApi;
+  prMonitor: PrMonitorApi;
   reviewFlow: ReviewFlowElectronApi;
   announcements: AnnouncementsApi;
   gatewayProvider: GatewayProviderApi;

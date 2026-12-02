@@ -1077,7 +1077,9 @@ test('G1d pending identical starts join once, reject changed identity, and captu
 });
 
 for (const action of ['cancel', 'expired', 'seal', 'close'] as const)
-  test('G1d preclaim ' + action + ' closes without awaiting crypto and cannot release a successor', async t => {
+  test('G1d preclaim ' + action + (action === 'seal' || action === 'close'
+    ? ' retires native custody promptly but drains the actual crypto before owner close'
+    : ' closes without awaiting crypto and cannot release a successor'), async t => {
     const controlled = controlledFingerprints(t);
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100_000 });
     const f = fixture(); t.after(() => f.cleanup());
@@ -1087,7 +1089,12 @@ for (const action of ['cancel', 'expired', 'seal', 'close'] as const)
     if (action === 'cancel') assert.equal((await bounded(f.owner.cancel(lookup), 'original cancellation settles without waiting for crypto')).phase, 'cancelled');
     else if (action === 'expired') t.mock.timers.tick(30_000);
     else if (action === 'seal') f.owner.seal();
-    else await bounded(f.owner.close(), 'preclaim close settles without waiting for crypto');
+    const closing = action === 'seal' || action === 'close' ? f.owner.close() : undefined;
+    let closeSettled = false;
+    if (closing) void closing.then(
+      () => { closeSettled = true; },
+      () => { closeSettled = true; },
+    );
     await until(() => native.closeCalls === 1);
     assert.deepEqual(f.files(), []); assert.equal(native.authorizeCalls, 0);
     assert.doesNotThrow(() => f.fence.assertAvailable('b'.repeat(64)));
@@ -1101,8 +1108,17 @@ for (const action of ['cancel', 'expired', 'seal', 'close'] as const)
       assert.equal(f.conversations[1]!.authorizeCalls, 1);
       assert.equal(f.conversations[1]!.closeCalls, 0);
     } else {
-      await bounded(f.owner.close(), 'sealed cleanup settles without waiting for crypto');
+      assert.ok(closing);
+      // C02: public/native retirement and actual owner settlement are distinct.
+      // The original crypto callback must settle before close can release the owner.
+      await new Promise<void>(done => setImmediate(done));
+      assert.equal(closeSettled, false, 'owner drain cannot finish while original crypto is pending');
+      await assert.rejects(f.owner.start({ ...initial, operationId: 'TEST-after-seal' }), { code: 'held' });
+      assert.equal(controlled.started(), 1);
+      assert.equal(f.conversations.length, 1);
       controlled.finish(); await bounded(rejected, 'original rejection settles after its fingerprint callback');
+      await bounded(closing, 'sealed owner drain settles after the original crypto callback');
+      assert.equal(closeSettled, true);
     }
     assert.equal(native.closeCalls, 1); assert.equal(native.authorizeCalls, 0);
     assert.equal(f.base.read(initial.operationId), undefined);

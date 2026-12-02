@@ -564,6 +564,7 @@ process.stderr.write('', () => process.exit(1));
     assert.equal('teamWriterDetails' in malformed, false);
     assert.equal('teamWriterCallers' in malformed, false);
     assert.equal('namespaceFenceDetails' in malformed, false);
+    assert.equal('controllerLockDetails' in malformed, false);
     assert.equal(malformed.rawDiscarded, true); assert.equal(existsSync(path), false);
 
     // Synthetic receipt decoding only: no additional native child or raw diagnostics are retained.
@@ -599,7 +600,7 @@ process.stderr.write('', () => process.exit(1));
     const ordinary = passive.entries.length;
     const beforeBytes = passive.entries.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row)) + 1, 0);
     assert.ok(ordinary < 253, 'closed-row bytes saturate before ordinary count in this capture');
-    assert.ok(beforeBytes > 64 * 1024 - 8 * 513 && beforeBytes <= 64 * 1024 - 7 * 513);
+    assert.ok(beforeBytes > 64 * 1024 - 10 * 513 && beforeBytes <= 64 * 1024 - 9 * 513);
     const terminal = { event: 'metadata-read-failed', atMs: 11, stage: 'admission', reason: 'held',
       elapsedMs: 0, deadlineExpired: true, aborted: null, raw: secret };
     const lateRead = { event: 'read-cut-failed', atMs: 12, stage: 'after-log', reason: 'cleanup_unknown',
@@ -655,6 +656,133 @@ process.stderr.write('', () => process.exit(1));
     if (host.child.exitCode === null && host.child.signalCode === null) await host.close().catch(() => {});
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+type ControlledCpuFrame = { url: string; functionName: string };
+const controlledCpuFrame = (path: string, functionName: string): ControlledCpuFrame => ({
+  url: `file:///TEST-private-cpu-token/${path}`, functionName,
+});
+
+/** Synthetic sampled stacks only: no claim about the actual native distribution or call count. */
+async function projectControlledCpuStacks(stacks: readonly (readonly ControlledCpuFrame[])[]) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-cpu-projection-')));
+  const path = join(root, 'original.cpuprofile');
+  try {
+    const nodes: { id: number; callFrame: ControlledCpuFrame; children: number[] }[] = [
+      { id: 1, callFrame: { url: '', functionName: '(root)' }, children: [] },
+    ];
+    const samples: number[] = [], timeDeltas: number[] = [];
+    for (const [index, stack] of stacks.entries()) {
+      let parent = nodes[0]!;
+      for (const callFrame of stack) {
+        const node = { id: nodes.length + 1, callFrame, children: [] as number[] };
+        parent.children.push(node.id); nodes.push(node); parent = node;
+      }
+      samples.push(parent.id); timeDeltas.push(10 * (index + 1));
+    }
+    writeFileSync(path, JSON.stringify({ startTime: 100, endTime: 100_000,
+      nodes, samples, timeDeltas }), { mode: 0o600 });
+    const projected = await readOriginalHostCpuProfile(path, true, 10000);
+    assert.equal(projected.status, 'available');
+    assert.equal(projected.rawDiscarded, true);
+    assert.equal(existsSync(path), false);
+    for (const value of [root, 'TEST-private-cpu-token', 'scanDirectoryTree', 'visit',
+      'acquireFileLockSync', 'sleepSync', 'fileLock.js'])
+      assert.equal(JSON.stringify(projected).includes(value), false);
+    assert.equal(projected.sampledUs, timeDeltas.reduce((sum, delta) => sum + delta, 0));
+    return projected;
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+test('TEST CPU scanner attribution follows the current scan ancestor and keeps unrelated visits residual', async () => {
+  const source = readFileSync(new URL('../src/adapters/team/TeamOwnerStore.ts', import.meta.url), 'utf8');
+  assert.match(source, /function scanDirectoryTree\(target: string, required: boolean\)/);
+  assert.match(source, /const visit = \(directory: string, mustExist: boolean\)/);
+  assert.match(source, /productFingerprint\(teamName: string\)[\s\S]*const visit = \(directory: string\)/);
+  const frame = controlledCpuFrame;
+  const owner = (name: string) => frame('adapters/team/TeamOwnerStore.ts', name);
+  const prefix = [frame('composition/captureMemberProviderAuthority.js', 'assertCurrent'), owner('fenced')];
+  const leaf = frame('node-fs.js', 'lstatSync');
+  const cases = [
+    { family: 'tree', stack: [owner('tree'), owner('visit'), leaf] },
+    { family: 'tree', stack: [owner('scanDirectoryTree'), owner('visit'), owner('visit'), leaf] },
+    { family: 'tree', stack: [{ ...owner('scanDirectoryTree'),
+      url: owner('scanDirectoryTree').url.replaceAll('/', '\\') }, owner('directoryIdentity'), leaf] },
+    { family: 'residual', stack: [owner('productFingerprint'), owner('visit'), leaf] },
+    { family: 'residual', stack: [owner('visit'), leaf] },
+    { family: 'residual', stack: [frame('foreign/TeamOwnerStore.ts', 'scanDirectoryTree'), owner('visit'), leaf] },
+    { family: 'residual', stack: [frame('adapters/team/TeamOwnerStore.ts?private', 'scanDirectoryTree'), leaf] },
+    { family: 'residual', stack: [owner('scanDirectoryTree'), owner('fenced'), leaf] },
+    { family: 'directoryPath', stack: [owner('scanDirectoryTree'), owner('validateNamespace'), owner('directoryPath'), leaf] },
+  ];
+  const projected = await projectControlledCpuStacks(cases.map(row => [...prefix, ...row.stack]));
+  assert.deepEqual(projected.namespaceFenceDetails,
+    ['directoryPath', 'tree', 'controller-lock', 'residual'].map(family => ({ family,
+      exclusiveSamples: cases.filter(row => row.family === family).length,
+      exclusiveSampledUs: cases.reduce((sum, row, index) => sum + (row.family === family ? 10 * (index + 1) : 0), 0),
+    })));
+  assert.equal(projected.categories.find(row => row.category === 'team-writer-authority')!.exclusiveSampledUs, 450);
+  assert.equal(projected.teamWriterDetails[0]!.exclusiveSamples, cases.length);
+  assert.equal(projected.teamWriterDetails[0]!.exclusiveSampledUs, 450);
+});
+
+test('TEST CPU lock phases partition only original controller samples and reset across context boundaries', async () => {
+  const controllerSource = readFileSync(createRequire(import.meta.url)
+    .resolve('agent-teams-controller/src/internal/fileLock.js'), 'utf8');
+  for (const name of ['acquireFileLockSync', 'resolveLockOptions', 'tryAcquire', 'acquireGate',
+    'writeComplete', 'releaseLock', 'recoverGate', 'recoverDataLock', 'sleepSync'])
+    assert.match(controllerSource, new RegExp(`function ${name}\\(`));
+  const frame = controlledCpuFrame;
+  const lock = (name: string) => frame('agent-teams-controller/src/internal/fileLock.js', name);
+  const owner = (name: string) => frame('adapters/team/TeamOwnerStore.js', name);
+  const authority = frame('composition/captureMemberProviderAuthority.js', 'assertCurrent');
+  const prefix = [authority, owner('fenced')];
+  const leaf = frame('node-fs.js', 'TEST-private-function-token');
+  const cases = [
+    { phase: 'acquisition-publication', stack: [lock('acquireFileLockSync'), lock('tryAcquire'), lock('acquireGate'), lock('writeComplete'), leaf] },
+    { phase: 'acquisition-publication', stack: [lock('acquireFileLockSync'), lock('tryAcquire'), lock('statOrMissing'), leaf] },
+    { phase: 'recovery', stack: [lock('acquireFileLockSync'), lock('tryAcquire'), lock('recoverGate'), lock('statOrMissing'), leaf] },
+    { phase: 'recovery', stack: [lock('acquireFileLockSync'), lock('tryAcquire'), lock('recoverDataLock'), lock('readLockInfo'), lock('readOrMissing'), leaf] },
+    { phase: 'release', stack: [lock('acquireFileLockSync'), lock('tryAcquire'), lock('releaseLock'), lock('readLockInfo'), leaf] },
+    { phase: 'release', stack: [lock('withFileLockSync'), frame('agent-teams-controller\\dist\\internal\\fileLock.js', 'releaseLock'), lock('unlinkOrMissing'), leaf] },
+    { phase: 'retry-wait', stack: [lock('acquireFileLockSync'), lock('sleepSync'), leaf] },
+    { phase: 'unclassified-lock', stack: [lock('readLockInfo'), lock('readOrMissing'), leaf] },
+    { phase: 'unclassified-lock', stack: [lock('statOrMissing'), leaf] },
+    { phase: 'acquisition-publication', stack: [lock('resolveLockOptions'), leaf] },
+    { phase: 'acquisition-publication', stack: [lock('writeComplete'), leaf] },
+    { phase: null, stack: [lock('acquireFileLockSync'), lock('withFileLockSync'), leaf] },
+    { phase: null, stack: [lock('acquireFileLockSync'), lock('withFileLock'), leaf] },
+    { phase: null, stack: [lock('acquireFileLockSync'), owner('fenced'), leaf] },
+    { phase: 'unclassified-lock', stack: [lock('acquireFileLockSync'),
+      frame('adapters/providers/OpenCodeV2CredentialScope.js', 'selected'), authority, lock('readLockInfo'), leaf] },
+    { phase: null, stack: [lock('acquireFileLockSync'), frame('team/TeamOwner.js', 'state'), lock('sleepSync'), leaf] },
+    { phase: null, stack: [frame('foreign/src/internal/fileLock.js', 'releaseLock'), leaf] },
+    { phase: null, stack: [frame('agent-teams-controller/src/internal/fileLock.js?private', 'recoverGate'), leaf] },
+    { phase: null, stack: [frame('host/packages/0007/src/internal/fileLock.js', 'sleepSync'), leaf] },
+    { phase: 'retry-wait', stack: [lock('acquireFileLockSync'), owner('fenced'), lock('sleepSync'), leaf] },
+    { phase: 'acquisition-publication', stack: [lock('acquireFileLockSync'), frame('foreign/src/internal/fileLock.js', 'releaseLock'), leaf] },
+    { phase: 'acquisition-publication', stack: [lock('acquireFileLockSync'), frame('agent-teams-controller/src/internal/fileLock.js?private', 'recoverGate'), leaf] },
+    { phase: null, stack: [lock('acquireFileLockSync'), owner('scanDirectoryTree'), owner('visit'), leaf] },
+  ];
+  const projected = await projectControlledCpuStacks([
+    ...cases.map(row => [...prefix, ...row.stack]),
+    [lock('acquireFileLockSync'), lock('sleepSync'), leaf],
+    [authority, lock('acquireFileLockSync'), lock('sleepSync'), leaf],
+  ]);
+  const phaseRows = projected.controllerLockDetails;
+  const expected = ['acquisition-publication', 'release', 'recovery', 'retry-wait', 'unclassified-lock']
+    .map(phase => ({ phase,
+      exclusiveSamples: cases.filter(row => row.phase === phase).length,
+      exclusiveSampledUs: cases.reduce((sum, row, index) => sum + (row.phase === phase ? 10 * (index + 1) : 0), 0),
+    }));
+  assert.deepEqual(phaseRows, expected);
+  const lockTotal = projected.namespaceFenceDetails.find(row => row.family === 'controller-lock')!;
+  assert.equal(expected.reduce((sum, row) => sum + row.exclusiveSamples, 0), lockTotal.exclusiveSamples);
+  assert.equal(expected.reduce((sum, row) => sum + row.exclusiveSampledUs, 0), lockTotal.exclusiveSampledUs);
+  assert.equal(projected.categories.find(row => row.category === 'other')!.exclusiveSampledUs, 240);
+  assert.equal(projected.teamWriterDetails.find(row => row.family === 'other-writer')!.exclusiveSampledUs, 250);
+  assert.equal(projected.teamWriterDetails.find(row => row.family === 'team-state')!.exclusiveSampledUs, 160);
+  assert.equal(JSON.stringify(projected).includes('TEST-private-function-token'), false);
 });
 
 test('native fixture observes advertised disposal before signaling the original child', async () => {

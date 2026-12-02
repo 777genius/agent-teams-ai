@@ -12,7 +12,7 @@ import { ManagementCommandError } from '../management/commandRecords.js';
 import { FileManagementCommandStore } from '../adapters/providers/FileManagementCommandStore.js';
 import { capturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 import { RuntimeSourceNativeVersion } from '../adapters/providers/RuntimeSourceNativeVersion.js';
-import type { TeamHostProfile } from './TeamHost.js';
+import type { TeamHostProfile } from './teamHostProfile.js';
 import type { ProviderOAuthSnapshot } from '../management/contracts.js';
 import type { RegisteredProcessRootSource } from '../process/registeredProcessContracts.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
@@ -56,21 +56,27 @@ export function createHostProviderManagementComposition(
   let hasCommands = false;
   for (const _command of commands?.list() ?? []) { hasCommands = true; break; }
   const createProcess = retainedWindowsLaunch ? capturedNativeProcessFactory(retainedWindowsLaunch) : undefined;
-  let sources: RuntimeSourceIndex | undefined;
   const runtimeHistory = new RuntimeFingerprintHistory(profile.owner.storageRoot, assertWriter);
   const identity = commands ? new ManagementFingerprintIdentity(
     profile.owner.storageRoot, { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
-    assertWriter, commands,
+    assertCleanupWriter, commands,
     () => sources?.assertFingerprintIdentityCreationEligible(),
     descriptor => runtimeHistory.assertCompatible(descriptor)
   ) : undefined;
   const captureFingerprintIdentity = () => {
+    assertWriter();
     if (!identity) throw new ManagementCommandError('held');
-    return identity.capture();
+    const captured = identity.capture();
+    assertWriter();
+    return captured;
   };
-  sources = needsSources
+  const sources: RuntimeSourceIndex | undefined = needsSources
     ? new RuntimeSourceIndex(profile, assertWriter, {
         assertCleanupWriter, captureFingerprintIdentity,
+        captureOriginalFingerprintIdentity: saved => {
+          if (!identity) throw new ManagementCommandError('held');
+          return identity.captureOriginal(saved);
+        },
         ...(processCustody ? { processCustody } : {}),
         ...(createProcess ? { createNativeCheck: (seed, candidate, current) =>
           new RuntimeSourceNativeVersion(seed, candidate, current, processCustody, createProcess) } : {}),
@@ -87,7 +93,6 @@ export function createHostProviderManagementComposition(
     ? (selected, current, custody) => captureProcess(providerManagementProfileSchema.parse(selected))(selected, current, custody)
     : undefined;
   const required = profile.management?.length || hasCommands || hasRuntimeProfiles || hasCreationProfile;
-  let management: ProviderManagementCoordinator | undefined;
   let templates: PreparedRuntimeRecipeTemplates | undefined;
   const assertTemplatesCurrent = () => {
     assertWriter();
@@ -129,9 +134,12 @@ export function createHostProviderManagementComposition(
         }
         assertTemplatesCurrent();
       }
-      // Unavailable retained targets already remain held in the strict command store.
+      // Structurally retained but ineligible sources remain held by their original derived IDs.
+      const retainedSources = sources?.retainedManagementState();
+      for (const unavailable of retainedSources?.unavailable ?? [])
+        management?.retainUnavailableRuntimeSource(unavailable);
       // Team probe profiles are admitted by their exact request, avoiding unrelated startup KDFs.
-      for (const retained of sources?.retainedManagementState().profiles ?? [])
+      for (const retained of retainedSources?.profiles ?? [])
         management?.admitRuntimeSourceProfile(retained);
       assertWriter();
       prepared?.assertCurrent();
@@ -139,9 +147,19 @@ export function createHostProviderManagementComposition(
     });
     return initialization;
   };
-  management = required
+  const management: ProviderManagementCoordinator | undefined = required
     ? new ProviderManagementCoordinator(profile.management ?? [], assertWriter, profile.owner.storageRoot, {
         onOAuthProgress, captureFingerprintIdentity, initializeProfiles: initialize,
+        originalFingerprintIdentity: {
+          observeExistingHeader: descriptor => {
+            if (!identity) throw new ManagementCommandError('held');
+            return identity.observeExistingHeader(descriptor);
+          },
+          captureOriginal: saved => {
+            if (!identity) throw new ManagementCommandError('held');
+            return identity.captureOriginal(saved);
+          },
+        },
         ...(processCustody ? { processCustody } : {}),
         ...(createManagementProcess ? { createProcess: createManagementProcess } : {}),
         ...(captureProcess ? { captureProcess } : {}),
@@ -151,6 +169,9 @@ export function createHostProviderManagementComposition(
     sources: profile.management?.length || hasCommands ? sources : undefined,
     management,
     initialize,
+    async settlePreparations(): Promise<void> {
+      if (initialization) await Promise.allSettled([initialization]);
+    },
     captureFingerprintIdentity,
     captureTemplates,
   };

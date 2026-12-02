@@ -20,6 +20,7 @@ import { CodexManagementHost } from '../dist/adapters/providers/CodexManagementH
 import { createCodexMemberProvider } from '../dist/adapters/providers/CodexMemberProvider.js';
 import { RuntimeSourceNativeVersion } from '../dist/adapters/providers/RuntimeSourceNativeVersion.js';
 import { createTestRuntimeSourceIndex } from './fixtures/protected-runtime-source-index.ts';
+import { PreparedRuntimeSourceSeed } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import type { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -28,11 +29,13 @@ import { assertRuntimeSourceNativePolicy } from '../dist/composition/runtimeSour
 import { assertRuntimeSourceQualification } from '../dist/composition/verifyRuntimeSourceCandidate.js';
 import { providerManagementProfileSchema } from '../dist/management/profile.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
+import { managementDigest } from '../dist/management/identity.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 import type {
   RuntimeSourceCandidate,
   RuntimeSourceGrant,
+  RuntimeSourcePublication,
 } from '../dist/composition/runtimeSourceContracts.js';
 import type { TestContext } from 'node:test';
 
@@ -173,6 +176,159 @@ async function interruptPrepared(t: TestContext, index: RuntimeSourceIndex, inpu
   } finally { fault.mock.restore(); }
 }
 
+for (const change of ['missing', 'replacement'] as const)
+  test(`source preparation retains observed ${change} original after restoration`, async (t) => {
+    const f = fixture(t), input = await f.input('TEST-preparation-' + change);
+    await interruptPrepared(t, f.index, input);
+    const original = f.store.read(input.commandId)!;
+    assert.ok(original.kind === 'runtime.source');
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const create = PreparedRuntimeSourceSeed.create;
+    t.mock.method(PreparedRuntimeSourceSeed, 'create', async (...args: Parameters<typeof create>) => {
+      entered.resolve();
+      await release.promise;
+      return create(...args);
+    });
+    const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
+      createNativeCheck: () => assert.fail('lost preparation original cannot start native work'),
+    });
+    const pending = cold.recover({ grant: f.grant }, () => assert.fail('lost original cannot admit'));
+    const rejected = assert.rejects(pending, { code: 'held' });
+    try {
+      await Promise.race([entered.promise, pending.then(() => assert.fail('preparation barrier was bypassed'))]);
+      if (change === 'missing')
+        rmSync(join(f.root, 'management-commands', managementDigest(input.commandId) + '.json'));
+      else f.store.write({ ...original, phase: 'held', resourceHeld: false, reason: 'source-changed' });
+      let observed = false;
+      const refused = assert.rejects(cold.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' });
+      void refused.then(() => { observed = true; }, () => { observed = true; });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(observed, true, 'known original loss refuses before joining blocked preparation');
+      await refused;
+      f.store.write(original);
+    } finally { release.resolve(); await rejected; }
+    await assert.rejects(cold.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' });
+    await assert.rejects(cold.close(), { code: 'held' });
+    assert.deepEqual(f.store.read(input.commandId), original);
+    assert.deepEqual(f.reads(), []);
+  });
+
+for (const boundary of ['run', 'close'] as const)
+  for (const change of ['missing', 'replacement'] as const)
+    test(`source ${boundary} keeps ${change} original custody after physical cleanup and byte restoration`, async t => {
+      const f = fixture(t), input = await f.input('TEST-original-' + boundary + '-' + change);
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      let runs = 0, closes = 0, admissions = 0;
+      const index = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
+        createNativeCheck: () => ({
+          async run() {
+            runs++;
+            if (boundary === 'run') { entered.resolve(); await release.promise; }
+            return { nativeVersion: '0.162.0' };
+          },
+          async close() {
+            closes++;
+            if (boundary === 'close') { entered.resolve(); await release.promise; }
+            return true;
+          },
+        }),
+      });
+      const pending = index.publish(input, () => { admissions++; });
+      const outcome = pending.then(value => ({ value, error: undefined }),
+        (error: unknown) => ({ value: undefined, error }));
+      try {
+        await entered.promise;
+        const saved = f.store.read(input.commandId)!;
+        assert.equal(saved.kind, 'runtime.source');
+        assert.equal(saved.phase, 'verifying');
+        const replacement = { ...saved, phase: 'held' as const, resourceHeld: false,
+          reason: 'native-outcome-unknown' as const };
+        if (change === 'missing')
+          rmSync(join(f.root, 'management-commands', managementDigest(input.commandId) + '.json'));
+        else f.store.write(replacement);
+        release.resolve();
+        const result = await outcome;
+        assert.equal(result.value, undefined, 'lost source original cannot be acknowledged');
+        assert.ok(result.error instanceof Error && 'code' in result.error && result.error.code === 'held');
+        assert.deepEqual(f.store.read(input.commandId), change === 'missing' ? undefined : replacement);
+        assert.equal(admissions, 0);
+        assert.equal(runs, 1);
+        assert.equal(closes, 1, 'physical success does not release or replay canonical ownership');
+        await assert.rejects(index.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' });
+        f.store.write(saved);
+        await assert.rejects(index.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' });
+        await assert.rejects(index.close(), { code: 'held' });
+        assert.deepEqual(f.store.read(input.commandId), saved, 'restoration is not an own transition');
+        assert.equal(closes, 1);
+      } finally {
+        release.resolve();
+        await outcome;
+        await index.close().catch(() => {});
+      }
+    });
+
+test('source custody accepts an independently validated unrelated-family append', async (t) => {
+  const f = fixture(t), first = await f.input('TEST-family-first');
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let runs = 0, closes = 0, admissions = 0;
+  const index = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
+    createNativeCheck: (_seed, candidate) => ({
+      async run() {
+        runs++;
+        if (candidate.executable.path === first.candidate.executable.path) {
+          entered.resolve(); await release.promise;
+        }
+        return { nativeVersion: '0.162.0' };
+      },
+      async close() { closes++; return true; },
+    }),
+  });
+  const pending = index.publish(first, () => { admissions++; });
+  void pending.catch(() => {});
+  let second: RuntimeSourcePublication | undefined;
+  const other = { ...f.grant, targetId: 'd'.repeat(64) };
+  try {
+    await Promise.race([entered.promise, pending.then(() => assert.fail('native barrier was bypassed'))]);
+    second = await index.publish({ grant: other, commandId: 'TEST-unrelated-family',
+      expectedRevision: (await index.current({ grant: other })).revision,
+      candidate: f.candidate('TEST-unrelated-family') }, () => { admissions++; });
+    assert.equal(second.phase, 'published');
+  } finally { release.resolve(); }
+  const original = await pending;
+  assert.equal(original.phase, 'published');
+  assert.equal((await index.current({ grant: f.grant })).revision, original.selection!.revision);
+  assert.equal((await index.current({ grant: other })).revision, second!.selection!.revision);
+  assert.equal(admissions, 2);
+  assert.equal(runs, 2);
+  await index.close();
+  assert.equal(closes, 2);
+});
+
+test('source close rescans an actual check captured after reentrant seal without running it', async (t) => {
+  const f = fixture(t), input = await f.input('TEST-late-physical-custody');
+  let runs = 0, closes = 0;
+  let closing: Promise<void> | undefined;
+  const index = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
+    assertCleanupWriter: f.assertWriter,
+    createNativeCheck: () => {
+      closing = index.close();
+      return {
+        async run() { runs++; return { nativeVersion: '0.162.0' }; },
+        async close() { closes++; return true; },
+      };
+    },
+  });
+  const result = await index.publish(input, () => assert.fail('sealed source cannot admit'));
+  assert.equal(result.phase, 'held');
+  assert.ok(closing);
+  await closing;
+  assert.equal(runs, 0);
+  assert.equal(closes, 1);
+  assert.equal(f.store.read(input.commandId)?.resourceHeld, false);
+  await index.close();
+  assert.equal(closes, 1, 'confirmed physical close is never repeated');
+});
+
 test('source hashing yields to original Host control and rejects a replaced pathname before publication', {
   skip: process.platform === 'win32' ? 'POSIX file replacement fixture' : false,
 }, async t => {
@@ -205,8 +361,9 @@ test('source hashing yields to original Host control and rejects a replaced path
         close: async () => true,
       }),
     });
-    if (scenario === 'seal') setImmediate(control);
     try {
+      assert.equal((await index.current({ grant: f.grant })).revision, input.expectedRevision);
+      if (scenario === 'seal') setImmediate(control);
       const outcome = await index.publish(input, () => { admitted = true; }).then(
         result => ({ result, error: undefined }),
         (error: unknown) => ({ result: undefined, error })
@@ -217,16 +374,19 @@ test('source hashing yields to original Host control and rejects a replaced path
       assert.equal(outcome.error.reason, 'source-changed');
       assert.equal(admitted, false);
       assert.equal(nativeRuns, scenario === 'seal' ? 0 : 1);
-      assert.equal((await index.current({ grant: f.grant })).revision, input.expectedRevision);
+      if (scenario === 'seal') await assert.rejects(index.current({ grant: f.grant }), { code: 'held' });
+      else assert.equal((await index.current({ grant: f.grant })).revision, input.expectedRevision);
       const original = f.store.read(input.commandId)!;
       assert.equal(original.phase, 'held');
       assert.equal(original.resourceHeld, false);
       const cold = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
         createNativeCheck: () => assert.fail('refusal replay cannot allocate a new verifier'),
       });
-      assert.equal((await cold.publish(input, () => assert.fail('refusal replay cannot admit'))).phase, 'held');
-      assert.deepEqual(f.store.read(input.commandId), original);
-      await cold.close();
+      try {
+        assert.equal((await cold.current({ grant: f.grant })).revision, input.expectedRevision);
+        assert.equal((await cold.publish(input, () => assert.fail('refusal replay cannot admit'))).phase, 'held');
+        assert.deepEqual(f.store.read(input.commandId), original);
+      } finally { await cold.close(); }
     } finally { await index.close(); }
   }
 });
@@ -315,7 +475,9 @@ test('V1 preferences publish once, retain lost-ACK A and apply only the actual s
   assert.equal((await cold.current({ grant: f.grant })).revision, next.selection!.revision);
   assert.deepEqual(f.reads(), [], 'preference capture never starts the model or version executable');
   await cold.close();
-  await f.index.close();
+  await assert.rejects(f.index.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' });
+  await assert.rejects(f.index.close(), { code: 'held' },
+    'cold acknowledgement does not erase the original owner\'s uncertain write');
 });
 
 test(
@@ -662,10 +824,11 @@ test(
   async (t) => {
     const f = fixture(t),
       input = (await f.input('TEST-prepared-recovery'));
+    const replacement = await f.input('TEST-replacement');
     await interruptPrepared(t, f.index, input);
     assert.equal(f.store.read(input.commandId)?.phase, 'prepared');
     await assert.rejects(
-      f.index.publish((await f.input('TEST-replacement')), () => {}),
+      f.index.publish(replacement, () => assert.fail('uncertain original cannot admit a replacement')),
       { code: 'held' }
     );
     assert.deepEqual(f.reads(), []);
@@ -679,6 +842,7 @@ test(
     );
     assert.deepEqual(f.reads(), ['TEST-prepared-recovery']);
     await cold.close();
+    await assert.rejects(f.index.close(), { code: 'held' });
   }
 );
 
@@ -691,7 +855,7 @@ test('source recovery refuses missing, changed and ambiguous durable intent snap
   const { publicationJson: _snapshot, ...legacy } = receipt;
   f.store.write(legacy);
   await assert.rejects(
-    f.index.recover({ grant: f.grant }, () => {}),
+    createTestRuntimeSourceIndex(f.profile, f.assertWriter).recover({ grant: f.grant }, () => {}),
     { code: 'held' }
   );
   f.store.write({
@@ -699,7 +863,7 @@ test('source recovery refuses missing, changed and ambiguous durable intent snap
     publicationJson: JSON.stringify({ ...input, expectedRevision: '0'.repeat(64) }),
   });
   await assert.rejects(
-    f.index.recover({ grant: f.grant }, () => {}),
+    createTestRuntimeSourceIndex(f.profile, f.assertWriter).recover({ grant: f.grant }, () => {}),
     { code: 'held' }
   );
   f.store.write(receipt);
@@ -717,7 +881,7 @@ test('source recovery refuses missing, changed and ambiguous durable intent snap
     }),
   });
   await assert.rejects(
-    f.index.recover({ grant: f.grant }, () => {}),
+    createTestRuntimeSourceIndex(f.profile, f.assertWriter).recover({ grant: f.grant }, () => {}),
     { code: 'held' }
   );
   assert.deepEqual(f.reads(), []);
@@ -785,17 +949,26 @@ test('unknown cleanup is retained; only the original live handle may settle it w
   const { reason: _reason, nativeVersion: _version, seedNativeVersion: _seed, ...claimed } = held;
   // Fault injection at the durable claim boundary: no observation or cleanup was recorded.
   f.store.write({ ...claimed, phase: 'verifying', resourceHeld: true });
-  assert.deepEqual((await cold.lookup({ grant: f.grant, commandId: input.commandId })), {
+  await assert.rejects(cold.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' },
+    'an existing observer cannot adopt a different claim');
+  const unknown = createTestRuntimeSourceIndex(f.profile, f.assertWriter, {
+    createNativeCheck: () => assert.fail('cold unknown claim cannot allocate native work'),
+  });
+  assert.deepEqual((await unknown.lookup({ grant: f.grant, commandId: input.commandId })), {
     commandId: input.commandId,
     phase: 'held',
     reason: 'native-outcome-unknown',
   });
-  assert.equal((await cold.publish(input, () => assert.fail('unknown claim'))).phase, 'held');
+  assert.equal((await unknown.publish(input, () => assert.fail('unknown claim'))).phase, 'held');
   assert.equal(
-    (await cold.recover({ grant: f.grant }, () => assert.fail('unknown recovery')))?.phase,
+    (await unknown.recover({ grant: f.grant }, () => assert.fail('unknown recovery')))?.phase,
     'held'
   );
   f.store.write(held);
+  await assert.rejects(cold.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' });
+  await assert.rejects(unknown.lookup({ grant: f.grant, commandId: input.commandId }), { code: 'held' });
+  await assert.rejects(cold.close(), { code: 'held' });
+  await assert.rejects(unknown.close(), { code: 'held' });
   assert.equal((await index.publish(input, () => {})).phase, 'published');
   assert.equal(runs, 1);
   assert.equal(closes, 2);

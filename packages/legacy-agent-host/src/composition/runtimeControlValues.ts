@@ -8,6 +8,12 @@ export const runtimeMember = z
   })
   .strict();
 export const runtimeControlId = z.string().min(1).max(256);
+// Question keys are displayed text from the existing 16 KiB activity content budget.
+const runtimeQuestionKey = z
+  .string()
+  .min(1)
+  .max(16 * 1024)
+  .refine((value) => !value.includes('\0') && Buffer.byteLength(value) <= 16 * 1024);
 /** Read-only, optional original-operation proof; never accepted by control/mutation routes. */
 export const runtimeReadWithPromptProof = runtimeMember.extend({
   nativePromptProof: z.object({
@@ -34,7 +40,7 @@ export const runtimeInteraction = runtimeMember
       z
         .object({
           kind: z.literal('question'),
-          answers: z.record(runtimeControlId, z.string().max(64 * 1024)),
+          answers: z.record(runtimeQuestionKey, z.string().max(64 * 1024)),
         })
         .strict(),
       z.object({ kind: z.literal('question'), decision: z.literal('deny') }).strict(),

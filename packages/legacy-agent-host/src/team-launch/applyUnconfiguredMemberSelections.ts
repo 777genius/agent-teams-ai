@@ -1,4 +1,5 @@
 import { runtimeDigest } from '../runtime/identity.js';
+import { validProfileDigestPairs } from '../management/commandIdentity.js';
 import { TeamLaunchError } from './contracts.js';
 import type { TeamLaunchDefinition } from './contracts.js';
 import { validateRestoreJournal } from './validateRestoreJournal.js';
@@ -9,11 +10,14 @@ export function applyUnconfiguredMemberSelections(
   definition: TeamLaunchDefinition,
   record: ActionLaunchRecord | undefined
 ): TeamLaunchDefinition {
+  if (definition.members.some(member => !validProfileDigestPairs(member)))
+    throw new TeamLaunchError('hold', 'member-action-record');
   if (!record) return definition;
   if (
     record.schemaVersion !== 1 ||
     record.definition.launchId !== definition.launchId ||
-    record.fingerprint !== runtimeDigest(record.definition)
+    record.fingerprint !== runtimeDigest(record.definition) ||
+    record.definition.members.some(member => !validProfileDigestPairs(member))
   )
     throw new TeamLaunchError('hold', 'member-action-record');
   validateRestoreJournal(record);

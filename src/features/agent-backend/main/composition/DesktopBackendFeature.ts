@@ -65,7 +65,14 @@ export class DesktopBackendFeature {
   private readonly clients = new Map<string, CapturedBackendOwner>();
   private readonly dynamicHandles = new Map<string, DesktopBackendDescriptor['handles'][number]>();
   private readonly retiredHandles = new Set<string>();
-  private readonly registryReads = new Map<string, Promise<CapturedConnectionUnavailable[]>>();
+  private readonly registryReads = new Map<
+    string,
+    {
+      promise: Promise<CapturedConnectionUnavailable[]>;
+      guard: BackendRequestGuard | undefined;
+      revoked(): boolean;
+    }
+  >();
   private readonly creationChecks = new ForegroundModelChecks();
   private readonly managementTargets: DesktopBackendManagementTargets;
   private readonly hostClientOptions: ReturnType<typeof captureHostPromptSuggestions>;
@@ -345,34 +352,62 @@ export class DesktopBackendFeature {
     };
     const creation = this.descriptor?.creation;
     if (creation?.contextIds.includes(contextId)) {
-      let reading = this.registryReads.get(contextId);
-      if (!reading) {
-        reading = (async () => {
+      const startReading = () => {
+        let revoked = false;
+        const originalCurrent = () => {
+          if (revoked) throw new BackendRoutingError('forbidden');
+          try {
+            current();
+          } catch (error) {
+            if (error instanceof BackendRoutingError && error.code === 'forbidden') revoked = true;
+            throw error;
+          }
+        };
+        const originalGuard = {
+          isCurrent: () => {
+            originalCurrent();
+            return true;
+          },
+        };
+        const promise = (async () => {
           const result = await readCapturedOwnerAvailability({
             router,
             owner: creation.owner,
-            assertCurrent: current,
+            assertCurrent: originalCurrent,
             read: async () => {
-              const target = await this.registry(contextId, capturedGuard);
-              return target.client.list(contextId, capturedGuard);
+              const target = await this.registry(contextId, originalGuard);
+              return target.client.list(contextId, originalGuard);
             },
           });
           if ('unavailable' in result) return [result.unavailable];
           for (const record of result.value.teams) {
-            current();
-            await this.registerDynamic(record, creation.owner, contextId, capturedGuard);
-            current();
+            originalCurrent();
+            await this.registerDynamic(record, creation.owner, contextId, originalGuard);
+            originalCurrent();
           }
           return [];
         })();
+        const reading = { promise, guard, revoked: () => revoked };
         this.registryReads.set(contextId, reading);
-        void reading
+        void promise
           .finally(() => {
             if (this.registryReads.get(contextId) === reading) this.registryReads.delete(contextId);
           })
           .catch(() => undefined);
+        return reading;
+      };
+      const shared = this.registryReads.get(contextId);
+      let rows: CapturedConnectionUnavailable[];
+      try {
+        rows = await (shared ?? startReading()).promise;
+      } catch (error) {
+        current();
+        // A new caller must not inherit a retired renderer's refusal. Only a
+        // joined, revoked read permits one fresh discovery under its own guard.
+        if (!shared || shared.guard === guard || !shared.revoked()) throw error;
+        rows = await (this.registryReads.get(contextId) ?? startReading()).promise;
       }
-      retain(await reading);
+      retain(rows);
     }
     const entries = this.handleDefinitions().filter((entry) => entry.contextId === contextId);
     const retired = await readCapturedConnectionAvailability({

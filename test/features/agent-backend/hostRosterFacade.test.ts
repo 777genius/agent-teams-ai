@@ -151,6 +151,21 @@ describe('finite Desktop saved roster facade', () => {
     expect(f.router.request).not.toHaveBeenCalled();
   });
 
+  it('projects only the original settings token from an exact verified lookup', async () => {
+    const f = setup(), original = okReceipt(), settingsFingerprint = 'e'.repeat(64);
+    f.router.request.mockResolvedValue(wire({ ...original, value: { ...original.value,
+      settingsFingerprint, settingsMemberId: 'PRIVATE-member' } }));
+    const lookup = { ...request, operation: 'team.roster.lookup' as const };
+    expect(await f.facade.invoke({ ...lookup, payload: { expected: request.payload } })).toEqual({
+      ok: true, value: { commandId: request.commandId, revision: 'b'.repeat(64), settingsFingerprint },
+    });
+    expect(await f.facade.invoke({ ...lookup, payload: {} })).toEqual({
+      ok: true, value: { commandId: request.commandId, revision: 'b'.repeat(64) },
+    });
+    f.router.request.mockResolvedValue(wire({ ...original, value: { ...original.value, settingsFingerprint: 'malformed' } }));
+    expect(await f.facade.invoke({ ...lookup, payload: { expected: request.payload } })).toMatchObject({ ok: false, outcome: 'unknown' });
+  });
+
   it('routes strict full replacement to the original owner and returns only original receipt identity', async () => {
     const f = setup();
     f.router.request.mockResolvedValue(okReceipt());

@@ -1,4 +1,3 @@
-import type { createGatewayLaunchRuntime } from '@main/services/gateway/createGatewayLaunchRuntime';
 // Increase UV thread pool size BEFORE async I/O: startup binary resolution,
 // subprocess work, watchers, and IPC filesystem requests share this pool.
 // The default four threads can block Windows startup.
@@ -15,6 +14,7 @@ import { earlyAnnouncementsProfile } from './bootstrapAnnouncementsProfile';
 import './sentryBootstrap';
 import { captureHostTeamReads } from '@features/agent-backend/main';
 import { OwnerRoutedTeamConfigurationSnapshotAdapter } from '@features/custom-team-templates/main';
+import type { createGatewayLaunchRuntime } from '@main/services/gateway/createGatewayLaunchRuntime';
 import { cleanupOrphanedDeterministicBootstrapSpecs } from '@main/services/team/provisioning/TeamProvisioningBootstrapSpec';
 
 import {
@@ -24,6 +24,7 @@ import {
 } from '@features/team-group-chats/main';
 import { composeOpenCodeDesktopBridge } from '@main/services/team/opencode/bridge/composeOpenCodeDesktopBridge';
 import { startCustomTeamTemplatesFeature } from './startCustomTeamTemplatesFeature';
+import { startPrMonitorFeature } from './startPrMonitorFeature';
 import {
   composeExternalAgentConnection,
   refreshDesktopBridgeEnvironment,
@@ -197,6 +198,7 @@ import {
   TeamMcpConfigBuilder,
 } from '@main/services/team/TeamMcpConfigBuilder';
 import { TeamTranscriptProjectResolver } from '@main/services/team/TeamTranscriptProjectResolver';
+import { restrictTeamFileWritePolicy } from '@main/services/team/teamFileWritePolicy';
 import { killTrackedCliProcesses } from '@main/utils/childProcess';
 import { extractNotificationContent } from '@main/utils/inboxNotificationContent';
 import { createBudgetNotificationSink } from '@features/token-usage/main';
@@ -266,7 +268,8 @@ import {
   removeIpcHandlers,
   shutdownDesktopAgentBackend,
 } from './ipc/handlers';
-import { getDevRendererLocation, resolveRendererIndexPath } from './utils/rendererLocation';
+import { loadDevDesktopRenderer, loadPackagedDesktopRenderer } from './utils/loadDesktopRenderer';
+import { resolveRendererIndexPath } from './utils/rendererLocation';
 import { registerOpenCodeStartupCleanupHandlers } from './ipc/openCodeStartupCleanup';
 import { registerRendererLogHandlers } from './ipc/rendererLogs';
 import { setReviewMainWindow } from './ipc/review';
@@ -955,6 +958,8 @@ let updaterService: UpdaterService;
 let sshConnectionManager: SshConnectionManager;
 let codexAccountFeature: CodexAccountFeatureFacade | null = null;
 let codexModelCatalogFeature: CodexModelCatalogFeatureFacade | null = null;
+let prMonitorFeature: ReturnType<typeof startPrMonitorFeature>;
+let prMonitorRendererUrl: string | undefined;
 let recentProjectsFeature: RecentProjectsFeatureFacade;
 let userAttentionFeature: UserAttentionFeatureFacade;
 let notificationChannelsRuntime: NotificationChannelsRuntime | null = null;
@@ -1625,6 +1630,7 @@ async function handleModeSwitch(mode: 'local' | 'ssh'): Promise<void> {
  * Used for renderer-initiated switches where the renderer already handles state.
  */
 export function rewireContextEvents(context: ServiceContext): void {
+  prMonitorFeature?.reset();
   void teamRuntimeRecoveryFeature?.cancelAll('context_changed');
   wireFileWatcherEvents(context);
 }
@@ -1688,6 +1694,7 @@ function reconfigureLocalContextForClaudeRoot(): void {
       replacementLocal.stopFileWatcher();
     }
 
+    prMonitorFeature?.reset();
     contextRegistry.replaceContext('local', replacementLocal);
     configureStoppedImportContext(replacementLocal);
 
@@ -1781,11 +1788,11 @@ async function initializeServices(): Promise<void> {
   cliInstallerService = new CliInstallerService(Date.now, getDesktopProviderStatusPort());
   openCodeRuntimeInstallerService = new OpenCodeRuntimeInstallerService();
   ptyTerminalService = new PtyTerminalService();
-  // Transcript lookups and the log tracker write only in teams this profile manages (none yet).
-  const isTeamManagedByThisProfile = (teamName: string): Promise<boolean> =>
-    teamProvisioningService
-      ? teamProvisioningService.isTeamManagedByThisProfile(teamName)
-      : Promise.resolve(false);
+  const isTeamManagedByThisProfile = restrictTeamFileWritePolicy(
+    (name) => teamProvisioningService?.isTeamManagedByThisProfile(name) ?? Promise.resolve(false),
+    () => teamBackupService?.sourceWriteAdmission,
+    isDesktopAgentBackendSelected
+  );
   const teamMemberLogsConfigReader = new TeamConfigReader();
   const teamMemberLogsFinder = new TeamMemberLogsFinder(
     teamMemberLogsConfigReader,
@@ -1894,9 +1901,8 @@ async function initializeServices(): Promise<void> {
     teamBudget.createTeamBudgetAdmission(() => tokenUsageFeature),
     (teamName) => captureDesktopNativeStopWorkSyncFence(() => memberWorkSyncFeature, teamName)
   );
-  teamDataService.setTeamProfileOwnership((teamName) =>
-    teamProvisioningService.isTeamManagedByThisProfile(teamName)
-  );
+  teamProvisioningService.setTranscriptFileWritePolicy(isTeamManagedByThisProfile);
+  teamDataService.setTeamProfileOwnership(isTeamManagedByThisProfile);
   teamGroupChatsFeature = createDesktopTeamGroupChats({
     snapshot: (teamName) => teamProvisioningService.getTeamAgentRuntimeSnapshot(teamName),
     openCodeRun: (...args) => readOpenCodeGroupRun?.(...args) ?? Promise.resolve(null),
@@ -2852,6 +2858,12 @@ async function initializeServices(): Promise<void> {
     codexAccountFeature,
     codexFeatures.native ? captureDesktopStatusRequest : undefined
   );
+  prMonitorFeature = startPrMonitorFeature(
+    () => contextRegistry.getActive(),
+    () => mainWindow?.webContents.id,
+    () => prMonitorRendererUrl,
+    getAppDataPath()
+  );
   registerRecentProjectsIpc(ipcMain, recentProjectsFeature);
   registerUserAttentionIpc(ipcMain, userAttentionFeature);
   notificationChannelsRuntime?.start(ipcMain, notificationManager, httpServer);
@@ -2925,6 +2937,7 @@ async function startHttpServer(
         chunkBuilder: activeContext.chunkBuilder,
         dataCache: activeContext.dataCache,
         recentProjectsFeature,
+        prMonitorFeature,
         userAttentionFeature,
         notificationChannelsFeature: notificationChannelsRuntime?.feature ?? undefined,
         teamGroupChatsFeature,
@@ -3136,6 +3149,7 @@ async function shutdownServices(): Promise<void> {
       removeIpcHandlers();
       removeCodexAccountIpc(ipcMain);
       removeRecentProjectsIpc(ipcMain);
+      prMonitorFeature?.dispose();
       removeUserAttentionIpc(ipcMain);
       notificationChannelsRuntime?.dispose();
       customTeamTemplatesFeature?.dispose();
@@ -3313,27 +3327,13 @@ function createWindow(): void {
   rendererRecoveryController = recovery;
   announcementsLifecycle.registerMainWindow(mainWindow);
   markRendererUnavailable(mainWindow);
-
-  // Load the renderer
+  const setRendererUrl = (url: string): void => {
+    prMonitorRendererUrl = url;
+  };
   if (isDev) {
-    // electron-vite may move the dev server off 5173 if it's already taken.
-    // Always prefer the URL it provides via env; fallback to the default port.
-    const { configured, url: devUrl } = getDevRendererLocation(process.env);
-    if (!configured) {
-      logger.warn(
-        `[dev] renderer dev server URL env not set; falling back to ${devUrl}. ` +
-          `If you see "Port 5173 is in use" in the terminal, the UI may appear stuck until this is fixed.`
-      );
-    } else {
-      logger.warn(`[dev] loading renderer from ${devUrl}`);
-    }
-    void mainWindow.loadURL(devUrl);
-  } else if (rendererEntry) {
-    void mainWindow.loadFile(rendererEntry.filePath).catch((error: unknown) => {
-      const diagnostics = rendererEntry.diagnostics(app.isPackaged, error);
-      logger.error('Failed to load renderer entry HTML:', error, diagnostics);
-      captureRendererLoadFailure(error, 'renderer_load_file', diagnostics);
-    });
+    loadDevDesktopRenderer(mainWindow, logger, setRendererUrl);
+  } else {
+    loadPackagedDesktopRenderer(mainWindow, rendererEntry, logger, setRendererUrl);
   }
 
   // Notify renderer when entering/leaving fullscreen (so traffic light padding can be removed)

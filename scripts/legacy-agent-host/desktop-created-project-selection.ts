@@ -68,6 +68,11 @@ export function assertDesktopMembershipProjectBindings(value: unknown, seedHandl
   }
 }
 
+/** The visible card label is not the logical Host selection key. */
+export function desktopProjectTeamCardSelector(logicalHandleId: string): string {
+  return `[role="button"][data-team-name=${JSON.stringify(hostTeamSelectionKey(logicalHandleId))}]`;
+}
+
 /** Read the exact ordinary focused Team/project tuple; never choose a project or mutate the store. */
 export function desktopProjectSelectionExpression(identity: Readonly<Pick<Expected, 'contextId' | 'ownerResourceRef' | 'projectPath'>>, logicalHandleId: string) {
   const key = hostTeamSelectionKey(logicalHandleId);
@@ -96,9 +101,31 @@ export function createDesktopSelectedProjectReadPort(cdp: UiCdpPort,
     evaluate: expression => cdp.evaluate(`(${selected}) ? (${expression}) : null`) };
 }
 
+/** Only the original validated registry row may advance pending -> published. */
+export function createDesktopProjectPublicationObserver() {
+  let original: Omit<StoredTeamCreation, 'phase' | 'bootstrapPublished'> | undefined;
+  let published = false;
+  return (record: StoredTeamCreation | undefined): void => {
+    if (!record) {
+      assert.equal(original, undefined, 'original project publication cannot disappear');
+      return;
+    }
+    const { phase, bootstrapPublished, ...identity } = record;
+    assert.ok(phase === 'pending' || phase === 'published', 'no held original project copy');
+    assert.equal(bootstrapPublished, phase === 'published');
+    if (original) assert.deepEqual(identity, original, 'same original project publication');
+    else original = structuredClone(identity);
+    if (published) assert.equal(phase, 'published', 'published project cannot return to pending');
+    published = phase === 'published';
+  };
+}
+
+type ObservePublication = ReturnType<typeof createDesktopProjectPublicationObserver>;
+
 /** Read-only original registry validation; none of these ports can create or attach a Team. */
 function observeDesktopProjectRegistryExecution(records: StoredTeamCreation[],
-  expected: Pick<Expected, 'profile' | 'contextId' | 'projectPath'>, logicalName: string) {
+  expected: Pick<Expected, 'profile' | 'contextId' | 'projectPath'>, logicalName: string,
+  observePublication?: ObservePublication) {
   const refuse = (): never => { throw new Error('TEST read-only project oracle cannot write or attach'); };
   const profile = expected.profile;
   const registry = new TeamRegistry({ ownerId: profile.owner.ownerId, profileId: profile.owner.profileId,
@@ -112,8 +139,12 @@ function observeDesktopProjectRegistryExecution(records: StoredTeamCreation[],
   assert.equal(logical.projectContextMode, 'per_project');
   const relationMatches = (value: typeof logical) => value.projectContext &&
     (value.projectContext.logicalTeamId === logical.teamId || value.projectContext.logicalHandleId === logical.binding.handleId);
-  assert.equal(catalog.held.some(value => relationMatches(value.record)), false, 'no held original project copy');
-  const children = catalog.teams.filter(relationMatches);
+  // Registry's "held" list also contains ordinary durable pending publications.
+  // Only the exact selected pending row may be observed, never accepted as published.
+  const unpublished = catalog.held.filter(value => relationMatches(value.record));
+  assert.ok(unpublished.every(value => observePublication && value.phase === 'pending' &&
+    value.record.projectContext!.projectPath === expected.projectPath), 'no held original project copy');
+  const children = [...catalog.teams.filter(relationMatches), ...unpublished.map(value => value.record)];
   for (const child of children) {
     assert.equal(child.projectContext!.logicalTeamId, logical.teamId);
     assert.equal(child.projectContext!.logicalHandleId, logical.binding.handleId);
@@ -121,11 +152,20 @@ function observeDesktopProjectRegistryExecution(records: StoredTeamCreation[],
   }
   const selected = children.filter(value => value.projectContext!.projectPath === expected.projectPath);
   assert.ok(selected.length <= 1, 'at most one exact selected canonical workspace, never first child');
-  const execution = selected[0];
-  if (!execution) return { logical: structuredClone(logical), execution: undefined };
-  assert.notEqual(execution.teamId, logical.teamId); assert.notEqual(execution.binding.handleId, logical.binding.handleId);
-  assert.equal(execution.projectContextMode, 'shared');
-  return { logical: structuredClone(logical), execution: structuredClone(execution) };
+  const candidate = selected[0];
+  if (candidate) {
+    assert.notEqual(candidate.teamId, logical.teamId);
+    assert.notEqual(candidate.binding.handleId, logical.binding.handleId);
+    assert.equal(candidate.projectContextMode, 'shared');
+  }
+  if (observePublication) {
+    const originals = candidate ? records.filter(value => value.record.teamId === candidate.teamId) : [];
+    assert.equal(originals.length, candidate ? 1 : 0, 'one validated original registry row');
+    observePublication(originals[0]);
+  }
+  return { logical: structuredClone(logical),
+    execution: candidate && unpublished.length === 0 ? structuredClone(candidate) : undefined,
+    pending: candidate && unpublished.length !== 0 ? structuredClone(candidate) : undefined };
 }
 
 export function selectDesktopProjectRegistryExecution(records: StoredTeamCreation[],
@@ -136,16 +176,18 @@ export function selectDesktopProjectRegistryExecution(records: StoredTeamCreatio
 }
 
 /** Absence may be observed passively; a held, malformed or substituted source still refuses immediately. */
-export function observeDesktopProjectExecution(records: StoredTeamCreation[], expected: Expected, logicalName: string, discovery: unknown) {
-  const { logical, execution } = observeDesktopProjectRegistryExecution(records, expected, logicalName);
+export function observeDesktopProjectExecution(records: StoredTeamCreation[], expected: Expected, logicalName: string,
+  discovery: unknown, observePublication = createDesktopProjectPublicationObserver()) {
+  const { logical, execution, pending } = observeDesktopProjectRegistryExecution(records, expected, logicalName, observePublication);
   const source = row(discovery); assert.equal(source.state, 'ready');
   const bindings = rows(source.bindings);
   const original = one(bindings, value => row(value.handle).handleId === logical.binding.handleId);
   assert.equal(original.ownerResourceRef, expected.ownerResourceRef);
   assert.equal(original.projectContextMode, 'per_project'); assert.equal(original.projectContext, undefined);
   assert.equal(rows(source.unavailableOwners ?? []).some(value => value.ownerResourceRef === expected.ownerResourceRef), false);
-  if (!execution) return undefined;
-  const children = bindings.filter(value => row(value.handle).handleId === execution.binding.handleId);
+  const candidate = execution ?? pending;
+  if (!candidate) return undefined;
+  const children = bindings.filter(value => row(value.handle).handleId === candidate.binding.handleId);
   assert.ok(children.length <= 1, 'at most one original project binding');
   const child = children[0];
   if (!child) return undefined;
@@ -154,8 +196,8 @@ export function observeDesktopProjectExecution(records: StoredTeamCreation[], ex
   assert.ok(typeof original.teamResourceRef === 'string' && typeof child.teamResourceRef === 'string');
   assert.notEqual(original.teamResourceRef, child.teamResourceRef);
   assert.deepEqual(child.projectContext, { logicalHandleId: logical.binding.handleId,
-    projectPath: expected.projectPath, workContextId: execution.projectContext!.workContextId });
-  return { logical: structuredClone(logical), execution: structuredClone(execution) };
+    projectPath: expected.projectPath, workContextId: candidate.projectContext!.workContextId });
+  return execution ? { logical: structuredClone(logical), execution: structuredClone(execution) } : undefined;
 }
 
 export function selectDesktopProjectExecution(records: StoredTeamCreation[], expected: Expected, logicalName: string, discovery: unknown) {
@@ -321,6 +363,7 @@ export async function captureDesktopProjectOracle(cdp: UiCdpPort,
       .map(async name => storedTeamCreationSchema.parse(JSON.parse(await readFile(join(directory, name), 'utf8')))));
     return { records, discovery: await cdp.evaluate('window.electronAPI.agentBackend.getConnections()') };
   }
+  const publications = new Map<string, ObservePublication>();
   return {
     identity: Object.freeze({ contextId: expected.contextId, ownerResourceRef: expected.ownerResourceRef,
       projectPath: expected.projectPath }),
@@ -332,8 +375,10 @@ export async function captureDesktopProjectOracle(cdp: UiCdpPort,
         'original focused logical Team and canonical selected project');
     },
     async observe(logicalName: string) {
+      const observePublication = publications.get(logicalName) ?? createDesktopProjectPublicationObserver();
+      publications.set(logicalName, observePublication);
       const source = await originalSources();
-      const selected = observeDesktopProjectExecution(source.records, expected, logicalName, source.discovery);
+      const selected = observeDesktopProjectExecution(source.records, expected, logicalName, source.discovery, observePublication);
       if (!selected) return undefined;
       const logicalRoot = join(profile.owner.storageRoot, 'teams', selected.logical.teamName);
       const executionRoot = join(profile.owner.storageRoot, 'teams', selected.execution.teamName);
@@ -359,7 +404,7 @@ export async function captureDesktopProjectOracle(cdp: UiCdpPort,
         taskRoot: join(profile.owner.storageRoot, 'tasks', selected.execution.teamName),
         async assertCurrent() {
           const fresh = await originalSources();
-          assert.deepEqual(selectDesktopProjectExecution(fresh.records, expected, logicalName, fresh.discovery), selected,
+          assert.deepEqual(observeDesktopProjectExecution(fresh.records, expected, logicalName, fresh.discovery, observePublication), selected,
             'original logical/project association stays immutable');
         },
         observeRun,

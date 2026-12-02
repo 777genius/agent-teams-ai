@@ -20,7 +20,13 @@ import { ManagementCommandError } from '../../management/commandRecords.js';
 import {
   runtimeSourceCandidateSchema,
   runtimeSourceGrantSchema,
+  protectedRuntimeSourceRecordSchema,
 } from '../../composition/runtimeSourceContracts.js';
+import { emptyRuntimeSourceRevision, protectedRuntimeSourceRevision,
+  readStoredProtectedRuntimeSourcePublication,
+  assertProtectedRuntimeSourcePredecessorRelation } from '../../composition/runtimeSourceGrantAuthority.js';
+import type { ProtectedRuntimeSourceInput, ProtectedRuntimeSourceRecord } from '../../composition/runtimeSourceContracts.js';
+import type { ManagementCommandStore, StoredRuntimeSourceCommand } from '../../management/commandRecords.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const runtimeSourceRecordSchema = z
@@ -33,7 +39,8 @@ export const runtimeSourceRecordSchema = z
     intent: z.literal('configuration').optional(),
   })
   .strict();
-export type RuntimeSourceRecord = z.infer<typeof runtimeSourceRecordSchema>;
+export type LegacyRuntimeSourceRecord = z.infer<typeof runtimeSourceRecordSchema>;
+export type RuntimeSourceRecord = LegacyRuntimeSourceRecord | ProtectedRuntimeSourceRecord;
 const indexSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -45,12 +52,95 @@ const indexSchema = z
       .max(256),
   })
   .strict();
-type SourceIndex = z.infer<typeof indexSchema>;
+const mixedIndexSchema = indexSchema.extend({
+  schemaVersion: z.literal(2),
+  records: z.array(z.union([runtimeSourceRecordSchema, protectedRuntimeSourceRecordSchema])).max(1024),
+}).strict();
+type SourceIndex = z.infer<typeof indexSchema> | z.infer<typeof mixedIndexSchema>;
 type DecodedIndex = { bytes: Buffer; digest: string; value: SourceIndex };
 const maximumBytes = 8 * 1024 * 1024;
 const held = (): never => {
   throw new ManagementCommandError('held');
 };
+
+function protectedRecord(record: RuntimeSourceRecord): record is ProtectedRuntimeSourceRecord {
+  return Object.hasOwn(record, 'sourceIdentity');
+}
+
+function publication(record: ProtectedRuntimeSourceRecord): ProtectedRuntimeSourceInput {
+  const { revision: _revision, previousRevision, ...original } = record;
+  return { ...original, expectedRevision: previousRevision };
+}
+
+/** One ordered graph over actual rows; the returned tails are only a validation view. */
+function validateMixedGraph(index: z.infer<typeof mixedIndexSchema>,
+  visit?: (record: ProtectedRuntimeSourceRecord, previous: RuntimeSourceRecord | undefined) => void): void {
+  const tails = new Map<string, RuntimeSourceRecord>();
+  const seenSources = new Set<string>(), commands = new Set<string>(), revisions = new Set<string>();
+  for (const record of index.records) {
+    const sourceId = record.grant.targetId;
+    if (commands.has(record.commandId) || revisions.has(record.revision)) held();
+    commands.add(record.commandId);
+    revisions.add(record.revision);
+    let previous = tails.get(sourceId);
+    if (!protectedRecord(record)) {
+      const { revision, ...selection } = record;
+      if (revision !== runtimeDigest(selection) ||
+          (previous && (protectedRecord(previous) || record.previousRevision !== previous.revision)) ||
+          (!previous && seenSources.has(sourceId))) held();
+    } else {
+      if (record.revision !== protectedRuntimeSourceRevision(publication(record))) held();
+      const predecessor = record.predecessor;
+      if (predecessor.kind === 'seed') {
+        if (previous || seenSources.has(sourceId) ||
+            record.previousRevision !== emptyRuntimeSourceRevision(sourceId)) held();
+      } else {
+        previous = tails.get(predecessor.sourceId);
+        if (!previous || previous.revision !== predecessor.revision ||
+            previous.commandId !== predecessor.commandId ||
+            record.previousRevision !== previous.revision ||
+            (predecessor.kind === 'protected'
+              ? predecessor.sourceId !== sourceId || !protectedRecord(previous)
+              : protectedRecord(previous) ||
+                (predecessor.sourceId !== sourceId && seenSources.has(sourceId)))) held();
+      }
+      visit?.(record, previous);
+      if (predecessor.kind === 'legacy') tails.delete(predecessor.sourceId);
+    }
+    seenSources.add(sourceId);
+    tails.set(sourceId, record);
+  }
+  if (new Set(index.current.map(pointer => pointer.sourceId)).size !== index.current.length ||
+      tails.size !== index.current.length || index.current.some(pointer => {
+        const tail = tails.get(pointer.sourceId);
+        return !tail || tail.revision !== pointer.revision || tail.commandId !== pointer.commandId;
+      })) held();
+}
+
+/** Mixed structural history preserves unfinished new rows; it grants no runnable authority. */
+export function validateMixedRuntimeSourceHistory(
+  raw: SourceIndex, commands: Pick<ManagementCommandStore, 'read'>,
+  validateLegacy: (index: z.infer<typeof indexSchema>, commands: Pick<ManagementCommandStore, 'read'>,
+    validatePublication: (saved: StoredRuntimeSourceCommand) => void) => void,
+  validatePublication: (saved: StoredRuntimeSourceCommand) => void
+): void {
+  const index = mixedIndexSchema.parse(raw);
+  const receipts = new Map(index.records.map(record => [record.commandId, commands.read(record.commandId)]));
+  const legacy = index.records.filter((record): record is LegacyRuntimeSourceRecord => !protectedRecord(record));
+  const legacyTails = new Map<string, LegacyRuntimeSourceRecord>();
+  for (const record of legacy) legacyTails.set(record.grant.targetId, record);
+  // Preserve the old validator and old rows exactly. Consumed old pointers belong only
+  // to this ephemeral legacy-subset view, never to the actual mixed current pointers.
+  validateLegacy({ schemaVersion: 1, records: legacy, current: [...legacyTails.values()].map(record => ({
+    sourceId: record.grant.targetId, revision: record.revision, commandId: record.commandId,
+  })) }, { read: commandId => receipts.get(commandId) }, validatePublication);
+  validateMixedGraph(index, (record, previous) => {
+    const input = readStoredProtectedRuntimeSourcePublication(receipts.get(record.commandId), record);
+    assertProtectedRuntimeSourcePredecessorRelation(input, previous === undefined ? undefined : {
+      record: previous, receipt: receipts.get(previous.commandId),
+    });
+  });
+}
 
 /** Base selections and pointers only; the existing management journal owns command outcomes. */
 export class FileRuntimeSourceIndex {
@@ -144,13 +234,14 @@ export class FileRuntimeSourceIndex {
     ) as Record<string, unknown>;
     const bodyDigest = runtimeDigest(body);
     if (digest !== bodyDigest) held();
-    const parsed = indexSchema.parse(body);
+    const parsed = body.schemaVersion === 2 ? mixedIndexSchema.parse(body) : indexSchema.parse(body);
     if (
       new Set(parsed.records.map((row) => row.revision)).size !== parsed.records.length ||
       new Set(parsed.records.map((row) => row.commandId)).size !== parsed.records.length ||
       new Set(parsed.current.map((row) => row.sourceId)).size !== parsed.current.length
     ) held();
-    for (const record of parsed.records) {
+    if (parsed.schemaVersion === 2) validateMixedGraph(parsed);
+    else for (const record of parsed.records) {
       const { revision, ...selection } = record;
       if (revision !== runtimeDigest(selection)) held();
     }
@@ -165,6 +256,8 @@ export class FileRuntimeSourceIndex {
   publish(record: RuntimeSourceRecord, seedRevision: string): void {
     if (this.readOnly) held();
     const index = this.read();
+    const protectedInput = protectedRecord(record);
+    const selected = protectedInput ? protectedRuntimeSourceRecordSchema.parse(record) : runtimeSourceRecordSchema.parse(record);
     if (
       index.records.some(
         (row) => row.revision === record.revision || row.commandId === record.commandId
@@ -172,16 +265,19 @@ export class FileRuntimeSourceIndex {
     )
       held();
     const prior = index.current.find((row) => row.sourceId === record.grant.targetId);
-    if ((prior?.revision ?? seedRevision) !== record.previousRevision)
+    if (!protectedInput && (prior?.revision ?? seedRevision) !== record.previousRevision)
       throw new ManagementCommandError('conflict');
-    const next = indexSchema.parse({
-      schemaVersion: 1,
-      records: [...index.records, runtimeSourceRecordSchema.parse(record)],
+    const consumed = protectedInput && record.predecessor.kind === 'legacy' ? record.predecessor.sourceId : undefined;
+    const schemaVersion = index.schemaVersion === 2 || protectedInput ? 2 : 1;
+    const next = (schemaVersion === 2 ? mixedIndexSchema : indexSchema).parse({
+      schemaVersion,
+      records: [...index.records, selected],
       current: [
-        ...index.current.filter((row) => row.sourceId !== record.grant.targetId),
+        ...index.current.filter((row) => row.sourceId !== record.grant.targetId && row.sourceId !== consumed),
         { sourceId: record.grant.targetId, revision: record.revision, commandId: record.commandId },
       ],
     });
+    if (next.schemaVersion === 2) validateMixedGraph(next);
     const bytes = JSON.stringify({ ...next, digest: runtimeDigest(next) });
     if (Buffer.byteLength(bytes) > maximumBytes) held();
     const temporary = join(this.directory, `.tmp-${randomUUID()}`);

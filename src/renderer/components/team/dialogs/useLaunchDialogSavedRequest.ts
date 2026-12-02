@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { isHostTeamSelectionKey } from '@features/agent-backend/contracts';
 import { useRetainedLegacyLaunch } from '@features/agent-backend/renderer';
@@ -7,6 +7,7 @@ import { useStore } from '@renderer/store';
 import {
   captureContextScopedRequestEpoch,
   isContextScopedRequestEpochCurrent,
+  subscribeContextScopedRequestEpoch,
 } from '@renderer/store/utils/contextScopedRequestEpoch';
 
 import { isHostSavedRequest } from './launchDialogPrefill';
@@ -31,7 +32,11 @@ export function useLaunchDialogSavedRequest(
   const retained = useRetainedLegacyLaunch();
   const contextId = useStore((state) => state.activeContextId);
   const switching = useStore((state) => state.isContextSwitching);
-  const epoch = captureContextScopedRequestEpoch();
+  const epoch = useSyncExternalStore(
+    subscribeContextScopedRequestEpoch,
+    captureContextScopedRequestEpoch,
+    captureContextScopedRequestEpoch
+  );
   const scope =
     open && launch
       ? JSON.stringify([
@@ -61,13 +66,17 @@ export function useLaunchDialogSavedRequest(
   useEffect(() => {
     if (!scope || switching) return;
     let cancelled = false;
-    const current = () => !cancelled && isContextScopedRequestEpochCurrent(epoch);
+    const current = () =>
+      !cancelled &&
+      isContextScopedRequestEpochCurrent(epoch) &&
+      identity === `${lifetime.current.revision}:${lifetime.current.scope}`;
     let deadline: ReturnType<typeof setTimeout>;
     const timeout = new Promise<never>((_, reject) => {
       deadline = setTimeout(() => reject(new Error('Saved source read timed out')), READ_BUDGET_MS);
     });
     void Promise.race([
       Promise.resolve().then(async () => {
+        if (!current()) throw new Error('Saved source read retired');
         const [request, projectSkipPermissions] = await Promise.all([
           retained ? retained.read() : teamName ? api.teams.getSavedRequest(teamName) : null,
           projectPermissionTeamName === undefined

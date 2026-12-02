@@ -14,7 +14,6 @@ test('one synchronous account inspection shares its Team token while every sourc
   const f = await fixture(t), entry = f.entries.values().next().value!;
   const writer = acquireProfileWriterLease(f.root);
   const lock = join(f.store.directory, 'authority.lock');
-  const team = join(f.root, 'teams', entry.team.definition.binding.teamName);
   const credential = join(f.root, 'TEST-account.json');
   fs.writeFileSync(credential, 'TEST-account-A');
   const current = captureRuntimeControlAuthority({ entry, principalId: 'profile-admin',
@@ -22,14 +21,19 @@ test('one synchronous account inspection shares its Team token while every sourc
   const account = captureTeamAccountRead({ entry, principalId: 'profile-admin', assertCurrent: current });
   let publications = 0, namespaceReads = 0, reading = false;
   const tokens: string[] = [], observedFiles: string[] = [];
-  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const link = fs.linkSync, read = TeamOwnerStore.prototype.read;
   t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
     if (args[1] === lock) publications++;
     return link(...args);
   });
-  t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
-    if (args[0] === team) namespaceReads++;
-    return directories(...args);
+  const namespace = TeamOwnerStore.prototype as unknown as {
+    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+  };
+  const validate = namespace.validateNamespace;
+  t.mock.method(namespace, 'validateNamespace', function(this: TeamOwnerStore,
+    ...args: Parameters<typeof validate>) {
+    if (this.directory === f.store.directory) namespaceReads++;
+    return validate.call(this, ...args);
   });
   t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore, name: string): T | undefined {
     if (reading && this.directory === f.store.directory && name === 'state.json') {

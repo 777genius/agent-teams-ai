@@ -1,5 +1,350 @@
 # Provider migration: двухэтапная программа
 
+## Актуальный стек — 2 декабря 2026
+
+Проверенная исходная база #982: `4c430941`. В это продолжение включён актуальный
+`main` (`6ba1704e`): фильтры уведомлений, Attention, HTTP 304 в PR Monitor и
+исправления перезапуска на Windows. Четыре открытых дочерних PR требуют
+согласования с обновившейся базой; полная приёмка текущего кода ещё не завершена.
+
+- [#1315 Goal](https://github.com/777genius/agent-teams-ai/pull/1315), `9fa2ac47`: передан владельцем другому агенту; сохранить его текущую работу.
+- [#1318 originals / Cross-Team](https://github.com/777genius/agent-teams-ai/pull/1318), `aad5a285`: полностью входит в #1322 по ancestry. В #982 совпадают 17 из 23 production-файлов; остальные шесть сохраняют исправления и новые проверки. Остаток — согласование tests/scripts/docs и evidence; старые production-файлы повторно не переносить.
+- [#1321 Windows long paths](https://github.com/777genius/agent-teams-ai/pull/1321), `e047d67a`: обе настройки checkout уже есть в Goal и Family C; в Goal также есть сборка Host/ledger перед Electron. Это продолжение переносит те же prerequisites в #982, включая новый Windows restart gate из `main`. Закрывать как superseded только после оригинальной Windows-проверки.
+- [#1322 Family C](https://github.com/777genius/agent-teams-ai/pull/1322), `70326c20`: актуальный Draft с незавершённой реализацией и квалификацией. Содержит #1318 и старую Goal-историю; согласовать интеграцию с текущей #1315.
+
+#1322 содержит #1318 (96 commits ahead / 0 behind), но расходится с текущей Goal:
+133 Goal commits / 46 Family C commits. Размеры пересекающихся PR не складываются.
+Остались оригинальные Desktop/native Create/Resume, Taskboard/Cross-Team и OpenCode
+V2, обязательные проверки текущего commit и квалификация CodeQL #628. Отдельный
+regression или завершённый запуск CodeQL не заменяют полную приёмку.
+Stage 2, release, default activation и merge в `main` остаются вне этого продолжения.
+Исторические checkpoints ниже сохраняют только свои исходные границы доказательств.
+
+### План завершения общего стека, 1 декабря
+
+Владелец поручил завершить E2E #982, #1318, #1321 и #1322. Исходные heads:
+`09ff85fc`, `aad5a285`, `e047d67a`, `70326c20`; main — `6ba1704e`.
+Отдельно порученный Goal #1315 (`9fa2ac47`) сохраняет своего исполнителя.
+
+Контролирующий Family C документ — [reconciliation с поправками до R15](https://github.com/777genius/agent-teams-ai/blob/70326c2084dcc5bc02f70aa767a2ae11b0efa403/docs/plans/provider-migration/opencode-profile-identity-reconciliation-plan.md).
+Поздний combined ledger содержит 345 unique paths / 317 edits, включая сохранение
+Goal и исторические частные кандидаты. Начальные 268 paths уже не описывают весь
+план. Сначала проверяются текущий код и фактический пробел; ledger не разрешает
+заменять новые owners старыми файлами. Ссылка на утраченный candidate не является
+доступным исходником или доказательством выполненной проверки.
+
+| Шаг | Результат | Сложность / надёжность решения / уверенность, 1–10 |
+| --- | --- | --- |
+| Остаток #1318 | Перенести недостающие исправления существующих сценариев и meaningful controls; проверить все исходные review findings. | 5 / 8 / 8 |
+| Windows #1321 | Подтвердить prerequisites исходными native и Electron jobs и product restart. | 3 / 9 / 8 |
+| Family C settlement | C01–C03 и поправки: существующий owner удерживает lease до фактического завершения preparation/finalizers; сохранить cleanup debt и source originals. | 8 / 8 / 7 |
+| Family C identity/cold paths | Согласовать парные producers/readers, Header, G2/G3, Main preclaim, profile/role и OAuth original completion. Fresh writer включается вместе с совместимыми readers. | 9 / 8 / 7 |
+| Общая приёмка | Текущие types/builds/caps, timing/lifetime cases, исходные native/Desktop/packaged E2E, CodeQL и обязательный CI опубликованного кода. | 8 / 8 / 7 |
+
+Root интегрирует и публикует согласованные изменения в существующей ветке #982;
+исполнители готовят ограниченные drafts с явным владением файлами. Дочерние PR
+закрываются как заменённые после переноса действительного остатка и его приёмки.
+Нельзя добавлять старый head #1322 как parent при исключённой из дерева Goal:
+это ложно пометит Goal ancestry интегрированной и повредит последующему merge.
+
+R1 проверил ancestry и текущие owners; независимый R2 подтвердил порядок
+settlement → парные identity producers/readers и перенос без старой Goal истории.
+Каждый значимый source batch проходит собственную критику, независимое ревью,
+meaningful regression и исходный E2E. План сам по себе не является PASS.
+Очередь и выполняющийся CI требуют штатного ожидания.
+
+Текущий audit failure GHSA-ghv9-86vm-4v8m устраняется точным обновлением
+cross-spawn 7.x в существующих pnpm/npm graphs. Audit policy, runtime pins,
+TypeScript и общая release-age защита сохраняются. Stage 2, новый UI, release,
+default activation и merge #982 в main остаются вне продолжения.
+
+### Перенос фактического остатка #1318
+
+Сверены все 69 изменённых путей `aad5a285` относительно его исходной базы:
+23 уже совпадают, шесть production owners сохраняют более новые исправления
+родителя, семь test/script вариантов заменены более сильными текущими версиями.
+Остальные 16 test/script путей согласованы узкими изменениями:
+
+| Группа | Принято в текущем продолжении |
+| --- | --- |
+| Create pre-press | Повторное чтение только при настоящем `null` до первого ввода и в исходном deadline; пять проверок без повторного mouse press. |
+| OpenCode selection | Общий non-key budget provider/model; исходный selector уже корректен. |
+| Codex cost | Full Screen перед раскрытием исходной карточки; сохранены точный reply, существующий wheel budget, один screenshot и восстановление режима. |
+| Fixture originals | Скалярные пути/hashes/environment до await, проверка исходных буферов, guard непосредственно перед Owner command и после proof write. Обычный Cross-Team по-прежнему требует обе политики; diagnostic допускает только явно заданный runtime-free build. |
+| Codex diagnostics | Одна исходная process observation, allowlist и прежние assertions; не более 16 roots, 32 helpers, 16 KiB. Современные v2 profile checks сохранены. |
+| Action/OAuth | Недостающие проверки actual action preparation и синхронного/асинхронного отказа OAuth; исходные receipts и отсутствие побочных native/browser действий проверяются. |
+
+Добавлены воспроизводимые fixture-original regressions в существующий
+`desktop-owner-routing-product.test.ts`. Два continuation дефекта воспроизведены
+до патча; после него проходят исходные physical/Owner/lease проверки. Проверяется
+и отказ после выполненной команды: фактический completed receipt не объявляется
+откаченным. Старый off-repository 53-checkpoint driver доказательством не считается.
+
+17 дочерних документов — исторические планы/results. Три уже имеющихся родительских
+плана сохранены в новых версиях, 14 отсутствующих старых планов не заменяют текущую
+приёмку; их исходные тексты остаются в истории `aad5a285`. Диспозиция всех групп
+зафиксирована здесь. Три исходных review findings сохранены: UTF-8 boundary,
+retained cancellation debt и unopened Runtime после owner continuation.
+Локальные finite проверки не закрывают исходный native/Desktop gate; #1318 остаётся
+открытым до общей приёмки опубликованного кода.
+
+### Первая добавочная часть Family C
+
+В существующие `commandIdentity` и `PreparedRuntimeRecipeTemplates` добавлены
+строгий profile-identity companion, парные проверки и номинальный prepared profile
+proof. Material сохраняет все непубличные поля исходного profile; шесть публичных
+labels проецируются без повторного KDF. Производный proof сохраняет стабильные
+Header/material/source originals и не зависит после передачи от отставленного
+предыдущего operation. Исторический template algorithm остаётся прежним.
+
+Два критических review раунда завершены до реализации. Каноническая сборка Host,
+типизация его tests и 20 actual-primitive проверок проходят; отдельно проходят
+36 существующих composition/handoff/diagnostic случаев. Это добавочная основа:
+Initial V2, все активные hash/identity writers/readers, source/Main/OAuth lifetime
+и полная приёмка Family C ещё требуют следующих согласованных порций.
+
+На `09ff85fc` platform fixture workflow выявил две одинаковые ошибки наблюдения
+в `saved-team-model-probe.test.ts`: `readdir` более не равен границе namespace
+validation после существующей оптимизации directory census. Test seam перенесён
+на настоящий `TeamOwnerStore.validateNamespace` с делегированием исходному методу.
+Исходные order arrays, все fault boundaries, lock tokens и no-effect assertions
+сохранены; production поведение не менялось. Исходный 0/2 и исправленный 2/2
+подтверждены локально, свежий platform workflow остаётся обязательным.
+
+### Завершение подготовки и исходных записей — C01
+
+Согласованная порция меняет 17 существующих production owners. ModelProbe, OAuth,
+Runtime, target/source caches и полные credential/catalog/Team-probe операции
+сохраняют фактическое завершение callback/finalizer отдельно от публичного отказа.
+Host начинает очистку созданных native owners сразу и удерживает writer lease до
+завершения уже начатой подготовки. Drain сам не запускает initialization.
+
+В существующем source custody map исходная запись и выбранная история фиксируются
+до первого await. Expected state меняется после собственного успешного write и
+точного readback; неопределённая запись и наблюдавшаяся потеря остаются held.
+Восстановление прежних байтов не даёт этому экземпляру право на публикацию.
+Проверенный новый cold owner сохраняет прежний допустимый recovery protocol.
+Эквивалентные canonical requests используют одну операцию; конфликтующий запрос
+не отравляет её. Допустимое изменение другого семейства и поздно захваченная
+очистка проверены отдельно. Новый G3 index-before-admission protocol этой порцией
+не включается.
+
+Ревью потребовало двух дополнительных regression controls перед интеграцией:
+normal admission проверяется до создания обоих физических source namespaces;
+обычный seal target preparation не инвалидирует уже выданный proof, если его
+настоящие Header/profile/coordinate originals остаются действительными.
+Проверки добавлены в существующие tests, включая явно учтённый
+`management-coordinator-targets.test.ts`. Исходные проверки потери originals и
+отказа новой подготовки после seal сохранены.
+
+На совместно интегрированном дереве проходят Host/ledger build, Host test types,
+**181/181** случаев в 11 исходных suites без skipped cases, source-size ratchet
+(5638 production files, прежние 139 exceptions) и provisioning architecture guard.
+До изменения воспроизведены четыре run/close receipt-loss случая, шесть случаев
+неопределённой command/index записи и преждевременное завершение source drain.
+Это bounded owner/protocol qualification; исходные platform/Desktop jobs остаются
+отдельной обязательной приёмкой опубликованного кода.
+
+### Точная видимость исходного Codex cost reply
+
+В исходном run `46705993028`, job `142852361921`, ответ присутствовал, но floating
+Composer перекрывал рассчитанную область просмотра после первого wheel. TEST
+observer теперь учитывает существующие footer/fade markers именно этого thread,
+как текущая product geometry. Сохранены точная идентичность строки, независимый
+hit test, integer wheel, исходные 12 попыток и контрольное чтение после последнего
+wheel. Чужие, скрытые и неоднозначные markers не дают право на прокрутку.
+
+Оба source review раунда завершены. Совместная visibility suite проходит **25/25**;
+неизменённые deadline/control cases отдельно прошли **93/93**. Координаты footer
+в finite fixture явно моделируются; они не выдаются за измерение исходного artifact.
+Свежий исходный Codex E2E нужен для подтверждения всей пользовательской цепочки.
+
+### Проверка сохранённых Header/receipts и исходных TEST observers
+
+Checking-only методы `ManagementFingerprintIdentity` используют тот же физический
+`FileHostFingerprintIdentity`: Header фиксируется до чтения канонической квитанции
+и проверяется вокруг него. Здесь нет создания identity, census всей истории или KDF.
+Отказ свежего history admission не лишает действительный original права на чтение;
+потеря Header/root/writer остаётся sticky для настоящего owner, а чужой descriptor
+или изменившаяся квитанция не отравляет другой действительный original.
+Регрессии выявили и закрыли missing-receipt TypeError и cold receipt-before-Header
+порядок. Восстановление прежних байтов не оживляет наблюдавший потерю экземпляр.
+
+R15 TEST observer сохраняет полную исходную receipt inventory в lifetime callback
+Seed при двух настоящих chained source publications. Удаление/замена последней
+квитанции запрещает чтение более ранней публикации; отдельный новый observer
+сохраняет допустимый cold read. На совместном дереве Header/file/observer suites
+проходят **90/90**, без skipped cases; Host build, test types и scripts types проходят.
+Новый schema2 Candidate/source protocol этой порцией не активирован.
+
+Исходный Taskboard run `46705993028`, job `142852361724`, остановился до Mark-as-read:
+TEST helper искал прежний preview из 100 символов, тогда как текущий NotificationRow
+хранит полный текст и обрезает его CSS. Исправлен ровно этот lookup; исходные
+Host/Task/notification identity, unique-row refusal, 12 wheels, deadlines и действия
+сохранены. Actual React regression: **4 PASS / 2 FAIL → 6/6 PASS**. Это не подмена
+обязательного исходного GUI E2E на итоговой опубликованной версии.
+
+Закрытая TEST CPU projection узнаёт текущий `scanDirectoryTree` и разбивает уже
+учтённые controller-lock samples по фактическим фазам, сохраняя общие totals,
+лимиты и уничтожение raw profile. Новые source-backed controls: **0/2 → 2/2**.
+Sampled stack attribution не доказывает lock contention. Один прежний child-observer
+control требует точный Node 24.21.0 и одинаково не включается на локальном 24.22.3
+до/после изменения; guard не ослаблен, его исходная qualification остаётся в CI.
+Два source review раунда выполнены; свежие native/platform outcomes ещё требуются.
+
+### Согласованные readers и выбранная подготовка Team — C02–C04
+
+Следующая добавочная порция перенесена после независимого source review каждой
+части. Она сохраняет существующие owners, Team fences, Task policy и MCP schemas.
+Новый G2/G3 source issuer, Main protocol и свежие identity writers пока не включены.
+
+| Часть | Проверенное поведение |
+| --- | --- |
+| Парные profile readers | Все четыре пары hash/identity читаются вместе, включая checkpoint fallback. Исторические данные сохраняют прежний алгоритм; own-undefined и неполные пары отвергаются. История использует checking-only original Header без KDF и переписывания records. |
+| Task и MCP | Каноническая Task policy применяется один раз к принадлежащему ей provisional work. До записи effects проверяются исходные grant, selections, attachments, receipt/absence и все реальные notifications. Одинаковые команды присоединяются к одной операции; изменённая команда не подменяет original. MCP фиксирует prepared method и не вызывает синхронный fallback после отказа. |
+| Cross-Team | Перед отправкой сохраняются обе фактические стороны, binding, grants и исходная квитанция. Полный terminal replay всё ещё проверяет target/generation/visibility, но не запускает новую подготовку или доставку. Неподтверждённое завершение не даёт права на source write. |
+| Initial | Строгий V2 reader проверяет один whole-parent aggregate на attach batch и выбранные recipes под исходным descriptor. V1 authoring и исторический алгоритм сохраняются. Actual entry и holder принадлежат одной выдаче; удаление/копирование DTO не сбрасывает наблюдавшую потерю. Все probes и абсолютные cutoffs фиксируются до await. |
+| Templates | Подготавливаются выбранные provider subsets, а синхронная публикация объединяет их с фактическим последним nominal proof. Повторный warm read возвращает тот же объект; потеря последнего cache, включая пустой набор, не создаёт новую цепочку originals. B material и шесть публичных labels не изменены. |
+
+Task recovery сохраняет original retractions без нового credential admission
+только на реально подключённой prepared ветке; прежняя синхронная ветка сохраняет
+свои исходные preflight brackets. Recovery не присоединяется к собственной
+операции. Seal завершает публичное ожидание, но owner удерживает фактическую
+подготовку и private-work cleanup; непроверенная очистка сохраняется как debt.
+Потеря внешнего Team fence тоже sticky: возвращение того же каталога не оживляет
+приостановленную операцию. Чистые отрицательные записи освобождают Task payload
+только после подтверждённого завершения и очистки.
+
+Ревью дополнительно воспроизвело и закрыло четыре Cross-Team late/replay случая,
+потерю внешнего Task fence и два template cache/ancestry случая. Проверки используют
+реальные stores, физическую замену/удаление, исходные Task notifications и MCP HTTP;
+native provider при этих локальных controls не запускается. На общем дереве
+**269/269 Host cases в 16 suites и 44/44 Cross-Team cases** проходят без skips;
+строгая сборка Host проходит. Отдельный saved-team-model probe проходит все девять
+режимов в одном case без skips. Строгие typecheck graphs девяти изменённых Host
+tests/fixtures и двух Cross-Team tests проходят. Полный Host test typecheck дважды
+завершился локальным кодом 137 без TypeScript diagnostics, включая отдельный
+последовательный запуск; он не считается пройденным и остаётся обязательной
+проверкой CI. Отдельные локальные результаты не суммируются с этими числами
+повторно. Исходная native/Desktop/Windows приёмка итогового head, активный
+cold/selected путь и оставшаяся Family C integration остаются открытыми.
+
+Отдельный подтверждённый landing CI blocker
+[GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)
+закрыт обновлением только `ws` до исправленной `8.23.0` в обоих dependency graphs.
+Закреплённый `pnpm 11.22.0` устанавливает frozen lockfile с прежней release-age
+policy. Оба существующих audit helpers завершаются успешно: high/critical — 0;
+оставшиеся low/moderate — 16/62 в root и 1/24 в landing. Обычный localhost echo,
+один ping/pong и normal close с фактически установленной `ws 8.23.0` проходят.
+Версии Node, TypeScript, pnpm, audit policy и age exceptions не изменены.
+
+### Проверенные originals и подготовка выбранного source — C04 / G2
+
+Следующая порция сохраняет существующих владельцев и не включает новый G3 writer,
+Main protocol или общий cold startup. Каждая часть прошла два review раунда и
+независимое чтение итогового source. Параллельный renderer-коммит `598011b3`
+с исправлением release initial attachment uploads сохранён как родитель.
+
+| Часть | Результат |
+| --- | --- |
+| Source | Metadata фиксирует полный raw Host parent, commands/index и существующий Header без KDF. Actual raw member/template slot и current/reference/absence сохраняются до await. Только реально выданный original может получить и потребить выбранный proof. |
+| Management | Credential/Skill/Extension lookup, pending и original replay читают исходную запись без подготовки текущего material. Protected trash проверяет сохранённые path/token и физический parent. Проверка секрета credential использует исходный KDF и допускает завершение той же команды во время проверки. |
+| Launch | Добавочный reopen читает настоящий Launch под исходным fence и original guard без fresh definition, worktree/readiness finalization или записи. Обычный свежий constructor сохраняет прежнее поведение. |
+| G2 physical capture | Общий SDK-free codec и retained reader используют одну descriptor grammar и тот же строгий Host owner schema. Main сохраняет реальные descriptor/raw owner associations; Host отдельно выполняет полный strict parse. |
+| Реальный writer lease | Checking API принимает только объект настоящего acquisition и точный root. Копии/callbacks не дают provenance. Потеря запрещает новый issuer; cleanup восстановленного исходного каталога сохраняет возможность освободить свой lock. |
+
+Shared seed/raw/Header lifetime, выбранный current pointer и cutoff конкретного
+вызова разделены. Продвижение current не отравляет действительный historical
+reference. Seal запрещает новую подготовку, но не отменяет уже выданную проверку
+действительных originals. Settlement дожидается callback и finalizer именно этого
+cache entry. Потеря внешнего lease, включая отказ до входа в callback, остаётся
+sticky после возвращения того же каталога.
+
+Management helper сохраняет полную request и те же physical observations через
+await до handler. Двенадцать actual read-handoff controls воспроизвели замену
+записи/namespace, ещё три — query или nested payload. После закрывающей namespace
+проверки новое storage чтение не запускается. C01 disposal control запускает тот
+же initialization через fresh catalog: absent credential lookup больше не обязан
+подготавливать material. Все deadline/lease/callback/Header/native-zero assertions
+сохранены.
+
+G2 сохраняет Main error adapters, raw 0644 policy, 256 KiB cap-plus-one и
+immediate-parent identity без изменяемых timestamps. Физическая замена не лечится
+равными байтами; обычное создание соседа допустимо. Transport-only association не
+получает фиктивный raw profile. Carrier, producer opt-ins и source issuer остаются
+следующей согласованной G2/G3 частью.
+
+На совместном дереве проходят **253/253 случая в десяти полных Host suites без
+skips**, включая неизменённые legacy source positives, полный Launch, management
+owners/RPC, actual lease и C01 disposal. Целевые Main descriptor/originals проверки
+проходят **12/12**; 18 остальных cases этого файла не выбирались. TEST parser
+проходит **16/16** без skips. Полный Main file run ранее завершился локальным 137
+на collection без результата assertions.
+
+Отдельно прошли строгие G2 Host source/test и Main production graphs, Launch
+source/test и оба графа lease; G2 Main test graph завершился 137. Финальный
+management five-test graph прошёл. Eleven-source management strict/declaration
+проверки прошли до последних guard-only поправок, но итоговый source graph
+завершился 137 без diagnostics. Итоговый selected-source strict graph, включая
+single-threaded попытку после устранения type import cycle, также завершился 137.
+Эти результаты не считаются PASS и остаются current CI gate. После оборванного
+emit runtime JS восстановлен из фактических TS sources для execution; генерация
+не выдаётся за semantic typecheck. Caps и architecture guard проходят с прежними
+5638 production files, 139 exceptions и лимитом 800 строк.
+
+TEST parser Alice/Bob распознаёт ровно один исходный retry wrapper и проверяет
+фактически завершённые tuples. First-seen reverse retry остаётся отказом; текст
+wrapper не доказывает доставку исходного запроса модели. В artifact `2430c14a`
+reverse seed остановился на existing-host health/identity проверке до model
+submission. Исправление parser не объявляет native delivery исправленной и не
+меняет исходные budgets, receipts или cleanup assertions.
+
+Свежий [native app lifecycle на `4fd306cb`](https://github.com/777genius/agent-teams-ai/actions/runs/46749394772/job/143007996529)
+прошёл 29/29 проверок: создание/доставка/Stop, отказ неизвестной модели до открытия
+lane и recovery после offline restart. Граница результата: Darwin x64,
+Node 26.12.1, OpenCode 2.1.4, SDK `275251d2`, runtime 0.0.162 в cli-source,
+authless local provider, candidate-not-delivered. Free big-pickle step пропущен.
+Это не заменяет Linux packaged runtime 0.0.161 Alice/Bob, Windows или итоговый
+commit gate.
+
+### Проверенные source codecs, material и установщик — G2 / G3
+
+Эта порция продолжает `9810c204` поверх параллельного `e34f0ba1`: проверка Tasks
+после lock-owned census сохранена вместе с четырьмя исходными race controls.
+Goal #1315 и старое ancestry #1322 не переносятся повторно. Значимые source
+изменения прошли предварительные R1/R2 и независимое итоговое чтение.
+
+| Часть | Проверенное поведение |
+| --- | --- |
+| Установщик | Только настоящий acquired lease и тот же полный strict Host profile выдают private issuer. File Desktop/Host и явный programmatic вариант разделены; физические originals, raw Host namespace и launcher namespace проверяются независимо. Подмена, потеря и восстановление исходных файлов не возрождают выданный issuer. |
+| Candidate material | Реальная выбранная подготовка связывает полный grant/candidate, D, новый C и seed metadata с тем же Header. Сохраняется исходный порядок полей исторического D. Неверный caller не отравляет original; наблюдавшаяся потеря original остаётся sticky. Копии, proxy и заменённый static checker не дают prepared authority. |
+| Codecs и index | Строгие новые companions, F/R/N и predecessor relations проверяются независимо от скопированных hashes. Mixed index v2 сохраняет старые записи и алгоритмы, потребляет только точный legacy tail и не возвращается к v1. Незавершённая индексированная запись не означает runnable admission. |
+| Последняя проверка публикации | Четыре pure projections перенесены целиком в существующий runtimeRecipe. Native/fd helper использует те же custody и callbacks; файловые guards остаются открыты через синхронный Index finalizer. Старый порядок admission/index/ACK сохранён. |
+
+Полный finite прогон восьми Host suites завершился **195/195 без skips**:
+fingerprints, selection, native identity, process selections, probe origins,
+OpenCode configuration, bootstrap profile и TeamOwnerStore fence. Два новых
+контроля наблюдают настоящие открытые fd: между последней проверкой и commit нет
+microtask handoff, а фактическая потеря Header даёт ноль admission/index writes.
+
+Строгий bounded source/declaration graph проверяет десять изменённых production
+sources и настоящий acquired-lease prerequisite; **11 roots проходят**.
+Граф трёх изменённых test files также проходит. Остальные зависимости в этом bounded
+графе используют существующие emitted declarations: это не полный workspace
+typecheck/build. Изменённый runtime использует результаты этого успешного emit.
+Первоначальные интегрированные selection workers получили SIGKILL без assertion
+failure; после окончания параллельной компиляции полный selection прошёл 26/26,
+затем он прошёл и в общем 195-case прогоне. Старые прерванные попытки не названы PASS.
+Fast lint всех 13 изменённых TS files, diff check, source cap и architecture guard
+проходят; прежние 5638 production files, 139 exceptions и лимит 800 сохранены.
+
+Это согласованные primitives и проверка совместимости. Fresh protected writer,
+G2 carrier/producer opt-ins, actual family custody/recovery, BASE/Main/OAuth и
+оставшиеся cold/Create пути требуют совместной активации и текущих native/Desktop
+gates. Существующие RPC request codecs не принимают новые private companions.
+Дочерние PR остаются открытыми до полной приёмки; эта порция не объявляет #1322 или
+весь #982 завершённым.
+
 ## Актуальное продолжение — 12 ноября 2026
 
 [Полное соответствие текущему frontend: десять отдельных планов](frontend-parity-2026-11-12/README.md)

@@ -282,6 +282,8 @@ export function createOpenCodeV2ModelProbe(
       signal: AbortSignal.any([signal, abort.signal]),
       deadline,
     };
+    // Preserve the original before/after authority bracket around transport configuration.
+    assertCurrent(signal);
     const client = createOpenCodeV2OwnedSessionClient(config);
     let failed = false;
     let originalFailure: unknown;

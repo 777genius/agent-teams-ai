@@ -1,5 +1,7 @@
 # Cross-Team reference origin preservation — finite plan R2
 
+Integration note for #982: reuse the reviewed #1318 correction, also present in #1322, from `aad5a285674ea82e494139b26deb96f22995648a`. The historical plan below describes its original pre-implementation state. The donor reports finite RED/GREEN qualification; the integrated #982 tree still requires its own CI and E2E. No additional production scope is introduced.
+
 Status: source candidates only, independently reviewed at the design/source level by frontend_parity and root. No code was applied, formatted or executed for this repair. Baseline is 1c34c79f7c54b2722a57980728686f026052c562; preserve its unique selected-owner and exact resource/optional-handle resolution.
 
 ## Confirmed residuals

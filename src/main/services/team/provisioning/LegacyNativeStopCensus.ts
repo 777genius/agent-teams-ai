@@ -191,9 +191,10 @@ function readCompletedSoloBootstrap(
     !isBootstrapTimestamp(state.updatedAt) ||
     !isBootstrapTimestamp(terminal.finishedAt) ||
     state.startedAt !== state.ownerStartedAt ||
-    state.phaseEnteredAt !== terminal.finishedAt ||
+    // The pinned producer can supply finishedAt before entering the terminal phase.
+    state.phaseEnteredAt < terminal.finishedAt ||
     terminal.finishedAt < state.startedAt ||
-    state.updatedAt < terminal.finishedAt
+    state.updatedAt < state.phaseEnteredAt
   )
     throw new Error('Unqualified native artifact inventory');
 
@@ -237,7 +238,7 @@ function readCompletedSoloBootstrap(
   }
   if (
     journal[0]?.ts !== state.startedAt ||
-    journal[8]?.ts !== terminal.finishedAt ||
+    journal[8]?.ts !== state.phaseEnteredAt ||
     journal.at(-1)?.ts !== state.updatedAt
   )
     throw new Error('Unqualified native artifact inventory');

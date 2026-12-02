@@ -1,21 +1,22 @@
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { FileHostFingerprintIdentity } from '../../../packages/legacy-agent-host/src/adapters/profile/FileHostFingerprintIdentity';
 import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/src/adapters/providers/FileManagementCommandStore';
 import { NativeExtensionCoordinator } from '../../../packages/legacy-agent-host/src/extensions/NativeExtensionCoordinator';
+import { managementDigest } from '../../../packages/legacy-agent-host/src/management/identity';
 import { ManagementResourceFence } from '../../../packages/legacy-agent-host/src/management/ManagementResourceFence';
+import { PreparedManagementTarget } from '../../../packages/legacy-agent-host/src/management/PreparedManagementTarget';
 import type { ClaudeManagementProfile } from '../../../packages/legacy-agent-host/src/management/profile';
 
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-const resourceId = 'a'.repeat(64),
-  selectionDigest = 'b'.repeat(64);
-function fixture() {
+async function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-extension-composition-')));
   roots.push(root);
   const home = join(root, 'home'),
@@ -34,6 +35,32 @@ function fixture() {
     executable: { path: '/TEST/never-executed', sha256: 'c'.repeat(64) },
     timeoutMs: 1000,
   };
+  const assertOwner = () => {};
+  const identity = new FileHostFingerprintIdentity(
+    root,
+    { ownerId: 'TEST-owner', profileId: 'TEST-extension-composition-host' },
+    assertOwner
+  ).createInitial(assertOwner);
+  const directories = [home, config, project].map((path) => {
+    const { dev, ino } = lstatSync(path);
+    return { path, dev, ino };
+  });
+  const preparedTarget = await PreparedManagementTarget.create(
+    profile,
+    {
+      resourceId: managementDigest({
+        kind: 'TEST-native-extension-resource',
+        accountBinding: profile.accountBinding,
+        config,
+      }),
+      directories,
+    },
+    identity.value.fingerprintKdf,
+    () => {
+      assertOwner();
+      identity.assertCurrent();
+    }
+  );
   const store = new FileManagementCommandStore(root),
     fence = new ManagementResourceFence(store.list());
   const run = vi.fn(async () => ({ ok: true, settled: true })),
@@ -51,13 +78,13 @@ function fixture() {
     {
       store,
       fence,
-      assertCurrent: () => {},
-      managementTarget: (profileId, configRevision) => ({
-        profileId,
-        configRevision,
-        selectionDigest,
-        resourceId,
-      }),
+      assertCurrent: assertOwner,
+      managementTarget: (profileId, configRevision) => {
+        if (profileId !== profile.profileId || configRevision !== profile.configRevision)
+          throw new Error('TEST original profile required');
+        preparedTarget.assertMatches(profile);
+        return preparedTarget.target;
+      },
       createProcess,
     }
   );
@@ -77,10 +104,11 @@ function fixture() {
     commandId: 'TEST-original-command',
     command: { action: 'mcp.uninstall', serverName: 'TEST-original-server', scope: 'global' },
   });
-  return { profile, config, store, fence, coordinator, capture, input, createProcess, run, close };
+  return { profile, config, store, fence, coordinator, capture, input, createProcess, run, close,
+    resourceId: preparedTarget.target.resourceId };
 }
 it('captures without allocation and dispatches only the exact original profile rather than probing unrelated owners', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     original = f.capture();
   expect(f.createProcess).not.toHaveBeenCalled();
   expect(await f.coordinator.mutations.execute(f.input(original.targetId))).toMatchObject({
@@ -101,7 +129,7 @@ it('captures without allocation and dispatches only the exact original profile r
   await f.coordinator.close();
 });
 it('a changed native file choice cannot redirect an original capture or publish a replacement command', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     original = f.capture();
   writeFileSync(join(f.config, '.config.json'), '{}');
   await expect(f.coordinator.mutations.execute(f.input(original.targetId))).rejects.toThrow();
@@ -110,7 +138,7 @@ it('a changed native file choice cannot redirect an original capture or publish 
   await f.coordinator.close();
 });
 it('an unconfirmed process close overrides a nominal success instead of releasing the original namespace', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     original = f.capture();
   f.close.mockResolvedValue(false);
   expect(await f.coordinator.mutations.execute(f.input(original.targetId))).toMatchObject({
@@ -124,18 +152,18 @@ it('an unconfirmed process close overrides a nominal success instead of releasin
   expect(f.createProcess).toHaveBeenCalledTimes(1);
 });
 it('uses the same namespace fence as an already active auth command before durable or native mutation', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     original = f.capture();
-  f.fence.reserve(resourceId, 'TEST-original-auth');
+  f.fence.reserve(f.resourceId, 'TEST-original-auth');
   await expect(f.coordinator.mutations.execute(f.input(original.targetId))).rejects.toThrow();
   expect([...f.store.list()]).toEqual([]);
   expect(f.createProcess).not.toHaveBeenCalled();
-  f.fence.release(resourceId, 'TEST-original-auth', true);
+  f.fence.release(f.resourceId, 'TEST-original-auth', true);
   await f.coordinator.close();
 });
 
 it('does not inspect an unrelated project plugin root when resolving an explicit user MCP target', async () => {
-  const f = fixture(),
+  const f = await fixture(),
     captured = f.capture();
   const { symlinkSync } = await import('node:fs');
   symlinkSync('/TEST/unrelated-missing', join(f.profile.cwd, '.claude'));

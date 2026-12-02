@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { captureOpenCodeConfigurationSource } from '../../packages/legacy-agent-host/dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { applyOpenCodeRuntimeSource } from '../../packages/legacy-agent-host/dist/composition/applyOpenCodeRuntimeSource.js';
 import { runtimeSourceGrantSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
-import { readOriginalRuntimeSourcePublication, selectRuntimeSourceSeed, validateRuntimeSourceHistory } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
-import { storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
+import { captureOpenCodeManagementCoordinates } from '../../packages/legacy-agent-host/dist/composition/captureOpenCodeManagementCoordinates.js';
+import { PreparedRuntimeSourceSeeds } from '../../packages/legacy-agent-host/dist/composition/PreparedRuntimeSourceSeed.js';
+import { readOriginalRuntimeSourcePublication, readStoredRuntimeSourcePublication, selectRuntimeSourceSeed, validateRuntimeSourceHistory } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
+import { assertManagementTarget, storedManagementCommandSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
+import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { openCodeManagementProfileSchema } from '../../packages/legacy-agent-host/dist/management/profile.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
 import type { TeamHostProfile } from '../../packages/legacy-agent-host/dist/composition/TeamHost.js';
+import type { RuntimeSourceGrant } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
+import type { OpenCodeManagementProfile } from '../../packages/legacy-agent-host/dist/management/profile.js';
 import type { StoredManagementCommand, StoredRuntimeSourceCommand } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import type { DesktopV2ManagementStep } from './desktop-opencode-v2-management-model.ts';
 
@@ -85,15 +92,93 @@ export async function readDesktopV2ManagementCommands(root: string) {
   return result;
 }
 
+function desktopV2ManagementSeed(authority: DesktopV2ManagementAuthority, grant: RuntimeSourceGrant) {
+  const expected = authority.grants.filter(row => row.targetId === grant.targetId);
+  assert.equal(expected.length, 1); assert.deepEqual(grant, expected[0]);
+  return selectRuntimeSourceSeed(authority.profile, grant);
+}
+
+/** TEST observer only: read the existing physical Host header and exact original receipts, never create them. */
+function captureDesktopV2ManagementIdentity(authority: DesktopV2ManagementAuthority, assertCurrent: () => void) {
+  assertCurrent();
+  const owner = authority.profile.owner;
+  assert.equal(owner.storageRoot, join(authority.root, 'hoststore'));
+  const originalAuthority = structuredClone(authority);
+  const checkAuthority = () => {
+    assertCurrent();
+    assert.deepEqual(authority, originalAuthority);
+  };
+  const identity = new FileHostFingerprintIdentity(owner.storageRoot,
+    { ownerId: owner.ownerId, profileId: owner.profileId }, checkAuthority).readExisting();
+  assert.ok(identity, 'original protected Host identity must already exist');
+  const store = new FileManagementCommandStore(owner.storageRoot, true);
+  const current = () => { checkAuthority(); identity.assertCurrent(); };
+  const receipt = (row: StoredManagementCommand) => {
+    current();
+    assert.deepEqual(row.selectionFingerprintKdf, identity.value.fingerprintKdf);
+    assert.deepEqual(store.read(row.commandId), row, 'same original protected receipt');
+    current();
+  };
+  current();
+  return { identity, current, receipt };
+}
+
+/** Live TEST observations require protected original publications; archived reads use the separate synchronous reader. */
+export async function prepareDesktopV2ManagementSourceProofs(authority: DesktopV2ManagementAuthority,
+  commands: readonly StoredManagementCommand[], assertCurrent: () => void = () => {}) {
+  const rows = commands.filter((row): row is StoredRuntimeSourceCommand =>
+    row.kind === 'runtime.source').map(row => structuredClone(row));
+  assert.ok(rows.length > 0 && rows.every(row => row.selectionFingerprintKdf !== undefined),
+    'live Settings publications retain protected original identity');
+  const observer = captureDesktopV2ManagementIdentity(authority, assertCurrent);
+  const proofs = new PreparedRuntimeSourceSeeds();
+  // Several publications can reuse one seed; its lifetime retains the whole original inventory.
+  const originalsCurrent = () => { for (const row of rows) observer.receipt(row); };
+  for (const row of rows) {
+    const input = readStoredRuntimeSourcePublication(row), seed = desktopV2ManagementSeed(authority, input.grant);
+    const check = () => observer.receipt(row);
+    check();
+    await proofs.prepare(seed, { ...observer.identity.value.fingerprintKdf }, originalsCurrent, check);
+    check();
+    readOriginalRuntimeSourcePublication(row, grant => desktopV2ManagementSeed(authority, grant), proofs);
+  }
+  originalsCurrent();
+  return proofs;
+}
+
+/** Verify the exact native namespace from the original management target, not a legacy raw profile hash. */
+export async function readDesktopV2ManagementProbePrefix(authority: DesktopV2ManagementAuthority,
+  command: StoredManagementCommand, profile: OpenCodeManagementProfile, nativeCommandId: string) {
+  assert.ok(command.kind === 'credential.set' || command.kind === 'model.probe');
+  assert.equal(nativeCommandId, command.kind === 'model.probe'
+    ? command.commandId : command.openCodeV2?.verification?.commandId);
+  assert.equal(command.profileId, profile.profileId); assert.equal(command.configRevision, profile.configRevision);
+  const observer = captureDesktopV2ManagementIdentity(authority, () => {});
+  const original = structuredClone(command), originalProfile = structuredClone(profile);
+  const coordinates = captureOpenCodeManagementCoordinates(profile);
+  const check = () => {
+    observer.receipt(original);
+    assert.deepEqual(command, original); assert.deepEqual(profile, originalProfile);
+    assert.deepEqual(captureOpenCodeManagementCoordinates(profile), coordinates);
+  };
+  check();
+  const proof = await deriveProtectedMaterialFingerprint({
+    domain: 'agent-teams/management-target/v2', profile: originalProfile, directories: coordinates.directories,
+  }, { ...observer.identity.value.fingerprintKdf }, check);
+  check();
+  assertManagementTarget(original, {
+    profileId: profile.profileId, configRevision: profile.configRevision, resourceId: coordinates.resourceId,
+    selectionDigest: proof.fingerprint, selectionFingerprintKdf: proof.fingerprintKdf,
+  });
+  return 'agent-teams-v2-probe-' + managementDigest({ kind: 'opencode-model-probe-v2',
+    selectionDigest: proof.fingerprint, commandId: nativeCommandId }).slice(0, 16) + '-';
+}
+
 /** A publication is admitted only by its original private descriptor grant and unchanged seed. */
 export function readDesktopV2ManagementPublication(authority: DesktopV2ManagementAuthority,
-  command: StoredRuntimeSourceCommand, verifyConfiguration = false) {
+  command: StoredRuntimeSourceCommand, verifyConfiguration = false, proofs?: PreparedRuntimeSourceSeeds) {
   assert.equal(command.phase, 'published'); assert.equal(command.resourceHeld, false);
-  const input = readOriginalRuntimeSourcePublication(command, grant => {
-    const expected = authority.grants.filter(row => row.targetId === grant.targetId);
-    assert.equal(expected.length, 1); assert.deepEqual(grant, expected[0]);
-    return selectRuntimeSourceSeed(authority.profile, grant);
-  });
+  const input = readOriginalRuntimeSourcePublication(command, grant => desktopV2ManagementSeed(authority, grant), proofs);
   const seed = selectRuntimeSourceSeed(authority.profile, input.grant);
   assert.equal(seed.provider, 'opencode');
   if (seed.provider !== 'opencode') throw new Error('Original OpenCode seed unavailable');
@@ -128,11 +213,12 @@ export function desktopV2ManagementStepSelection(root: string, step: DesktopV2Ma
 
 /** Join the original intent to its retained revision; a later current pointer cannot retarget it. */
 export function bindDesktopV2ManagementReceipt(authority: DesktopV2ManagementAuthority,
-  commands: readonly StoredManagementCommand[], receipt: StoredManagementCommand, step: DesktopV2ManagementStep) {
+  commands: readonly StoredManagementCommand[], receipt: StoredManagementCommand, step: DesktopV2ManagementStep,
+  proofs?: PreparedRuntimeSourceSeeds) {
   const sources = commands.filter((row): row is StoredRuntimeSourceCommand => row.kind === 'runtime.source' &&
     receipt.profileId === 'runtime-source:' + row.revision && receipt.configRevision === 'runtime-source:' + row.revision);
   assert.equal(sources.length, 1, 'one original published source for this exact Settings receipt');
-  const selected = readDesktopV2ManagementPublication(authority, sources[0]!);
+  const selected = readDesktopV2ManagementPublication(authority, sources[0]!, false, proofs);
   const expected = desktopV2ManagementStepSelection(authority.root, step);
   assert.equal(selected.evidence.projectPath, expected.projectPath);
   assert.equal(selected.evidence.defaultModelId, expected.defaultModelId);
@@ -143,10 +229,11 @@ export function bindDesktopV2ManagementReceipt(authority: DesktopV2ManagementAut
 
 /** At final readback all records, including metadata publications, must be accounted for. */
 export function assertDesktopV2ManagementSourceHistory(authority: DesktopV2ManagementAuthority,
-  commands: readonly StoredManagementCommand[], rawIndex: unknown, verifyConfiguration = false) {
+  commands: readonly StoredManagementCommand[], rawIndex: unknown, verifyConfiguration = false,
+  proofs?: PreparedRuntimeSourceSeeds) {
   assert.ok(commands.every(row => ['runtime.source', 'credential.set', 'model.probe'].includes(row.kind) && !row.resourceHeld));
   const sourceCommands = commands.filter((row): row is StoredRuntimeSourceCommand => row.kind === 'runtime.source');
-  const publications = sourceCommands.map(row => readDesktopV2ManagementPublication(authority, row, verifyConfiguration));
+  const publications = sourceCommands.map(row => readDesktopV2ManagementPublication(authority, row, verifyConfiguration, proofs));
   assert.ok(publications.length > 0 && publications.length <= 59);
   const { digest, ...body } = object(rawIndex);
   assert.equal(digest, runtimeDigest(body)); assert.equal(body.schemaVersion, 1);

@@ -7,6 +7,7 @@ import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { digest } from '../../packages/legacy-agent-host/dist/team/identity.js';
 import { fileDigest } from './desktop-backend-fixture.ts';
+import { readDesktopTaskBoardRuntimeCensus } from './desktop-native-stop-fixture.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
 import type { TeamCommand } from '@agent-teams/legacy-agent-host/team/contracts';
@@ -27,12 +28,8 @@ export async function runDesktopTaskReviewCycleUiSmoke(
 ) {
   assert.equal(await realpath(options.root), options.root);
   assert.match(basename(options.root), /^TEST-desktop-backend-/);
-  const profile = record(await json(join(options.root, 'host-profile.json')));
-  assert.equal(
-    profile.runtime,
-    undefined,
-    'offline Task review proof must not allocate native providers'
-  );
+  const runtimeBefore = await readDesktopTaskBoardRuntimeCensus(options.root, options.evidence);
+  assert.deepEqual(runtimeBefore.sessions, [], 'Task review begins before any Runtime record is admitted');
   const boardProof = record(options.evidence.taskBoardUiProof);
   assert.equal(boardProof.status, 'PASS');
   const createdReceipt = record(boardProof.createReceipt);
@@ -589,6 +586,8 @@ export async function runDesktopTaskReviewCycleUiSmoke(
     doneControlsVisible: true,
   };
   proof.removedNotificationIds = [...removedNotifications];
+  const runtimeAfter = await readDesktopTaskBoardRuntimeCensus(options.root, options.evidence);
+  assert.deepEqual(runtimeAfter.sessions, runtimeBefore.sessions, 'Task review must not allocate native providers');
   proof.status = 'PASS';
   proof.receiptIds = receiptIds;
   proof.states = states;

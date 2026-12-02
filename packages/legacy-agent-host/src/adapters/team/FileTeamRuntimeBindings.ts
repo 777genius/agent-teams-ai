@@ -7,6 +7,7 @@ import {
   normalizeBinding,
 } from '../../runtime/identity.js';
 import { TeamOwnerError } from '../../team/contracts.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../../management/commandIdentity.js';
 import { validateRestoreJournal } from '../../team-launch/validateRestoreJournal.js';
 import { validateLiveLaunchPreparation, liveRosterSegment, liveRosterMemberBlocked,
   liveRosterValidationRecord } from '../../team-launch/liveRosterMembership.js';
@@ -65,6 +66,7 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       row.schemaVersion !== 1 ||
       !row.definition ||
       !Array.isArray(row.definition.members) ||
+      row.definition.members.some(member => !validProfileDigestPairs(member)) ||
       row.definition.launchId !== runId ||
       runtimeDigest(row.definition) !== row.fingerprint
     )
@@ -103,7 +105,7 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     const segment = pending.length === 1 ? { member: pending[0]!.selected!, current: false }
       : liveRosterSegment(row, normalizeBinding(initial));
     const member = segment?.member ?? row.definition.members.find((value) => value.memberId === initial.memberId);
-    if (!member?.binding || !this.sameMember(initial, member.binding))
+    if (!member?.binding || !validProfileDigestPairs(member) || !this.sameMember(initial, member.binding))
       throw new TeamOwnerError('hold');
     // Predecessor records did not contain a numeric runtime generation. They may
     // describe their original selection, but cannot introduce a replacement.
@@ -157,7 +159,8 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     )
       throw new TeamOwnerError('hold');
     const prepared = row.preparation?.members.find((item) => item.memberId === member.memberId &&
-      item.baseConfigurationDigest === member.baseConfigurationDigest && item.configRevision === member.configRevision);
+      sameProfileDigestPair(item.baseConfigurationDigest, item.baseConfigurationIdentity,
+        member.baseConfigurationDigest, member.baseConfigurationIdentity) && item.configRevision === member.configRevision);
     return structuredClone({
       binding,
       skipped: member.skipped,
@@ -170,7 +173,9 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
         ),
       generation: member.runtimeGeneration,
       configurationDigest: member.configurationDigest!,
+      ...(member.configurationIdentity ? { configurationIdentity: member.configurationIdentity } : {}),
       baseConfigurationDigest: member.baseConfigurationDigest!,
+      ...(member.baseConfigurationIdentity ? { baseConfigurationIdentity: member.baseConfigurationIdentity } : {}),
       ...(prepared ? { configuration: prepared.configuration } : {}),
       ...(member.restore ? { restore: member.restore } : {}),
       ...(checkpointRef === undefined ? {} : {
@@ -197,8 +202,10 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
           runtimeDigest(matches[0]!.member.restore) !== runtimeDigest(restore))
         throw new Error();
       const selected = matches[0]!.member;
-      if (selected.baseConfigurationDigest !== member.baseConfigurationDigest ||
-          selected.configurationDigest !== member.configurationDigest)
+      if (!sameProfileDigestPair(selected.baseConfigurationDigest, selected.baseConfigurationIdentity,
+          member.baseConfigurationDigest, member.baseConfigurationIdentity) ||
+          !sameProfileDigestPair(selected.configurationDigest, selected.configurationIdentity,
+            member.configurationDigest, member.configurationIdentity))
         throw new Error();
       const sourceBinding = normalizeBinding(restore.sourceBinding);
       const attempts = row.members.find(item => item.memberId === member.memberId)!.attempts;
@@ -237,23 +244,30 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       ].filter(item => item.memberId === member.memberId &&
         runtimeDigest(item.binding) === runtimeDigest(sourceBinding));
       if (selections.some(item =>
-        item.baseConfigurationDigest !== selected.baseConfigurationDigest ||
+        !validProfileDigestPairs(item) ||
+        !sameProfileDigestPair(item.baseConfigurationDigest, item.baseConfigurationIdentity,
+          selected.baseConfigurationDigest, selected.baseConfigurationIdentity) ||
         item.configRevision !== selected.configRevision ||
         !/^[a-f0-9]{64}$/.test(item.configurationDigest ?? '') ||
         !Number.isSafeInteger(item.runtimeGeneration) || item.runtimeGeneration! < 0))
         throw new Error();
-      const digests = new Set(selections.map(item => item.configurationDigest!));
       const generations = new Set(selections.map(item => item.runtimeGeneration!));
-      if (digests.size > 1 || generations.size > 1) throw new Error();
+      if (generations.size > 1 || selections.some(item =>
+        !sameProfileDigestPair(item.configurationDigest, item.configurationIdentity,
+          selections[0]!.configurationDigest, selections[0]!.configurationIdentity))) throw new Error();
       const prepared = row.preparation?.members.find(item => item.memberId === member.memberId &&
-        item.baseConfigurationDigest === selected.baseConfigurationDigest && item.configRevision === selected.configRevision);
-      const configurationDigest = selections[0]?.configurationDigest ?? prepared?.configurationDigest;
+        sameProfileDigestPair(item.baseConfigurationDigest, item.baseConfigurationIdentity,
+          selected.baseConfigurationDigest, selected.baseConfigurationIdentity) && item.configRevision === selected.configRevision);
+      const effective = selections[0] ?? prepared, configurationDigest = effective?.configurationDigest;
+      if (configurationDigest === null) throw new Error();
       const generation = selections[0]?.runtimeGeneration;
       return {
         commandId: restore.commandId, reference, sourceBinding,
         attemptId: source.attemptId, hostIncarnation: source.hostIncarnation,
         baseConfigurationDigest: selected.baseConfigurationDigest!,
+        ...(selected.baseConfigurationIdentity ? { baseConfigurationIdentity: selected.baseConfigurationIdentity } : {}),
         ...(configurationDigest === undefined ? {} : { configurationDigest }),
+        ...(effective?.configurationIdentity ? { configurationIdentity: effective.configurationIdentity } : {}),
         ...(generation === undefined ? {} : { generation }),
       };
     } catch {

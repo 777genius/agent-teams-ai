@@ -1,14 +1,16 @@
 import { FileHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
-import type { ManagementCommandStore } from '../management/commandRecords.js';
+import type { ManagementCommandStore, StoredManagementCommand } from '../management/commandRecords.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 
 /** A salt descriptor for existing identities, never a new account or allocation authority. */
 export class ManagementFingerprintIdentity {
   private file: FileHostFingerprintIdentity | undefined;
   private lost = false;
+  private identityLost = false;
   private historyChecked = false;
 
   constructor(
@@ -24,9 +26,7 @@ export class ManagementFingerprintIdentity {
   initialize(deferHistory: () => boolean = () => false): void {
     try {
       if (deferHistory()) {
-        this.assertWriter();
-        this.file ??= new FileHostFingerprintIdentity(this.storageRoot, this.owner, this.assertWriter);
-        this.file.readExisting();
+        this.fileOwner().readExisting();
       } else this.capture();
     } catch {
       this.lost = true;
@@ -38,9 +38,7 @@ export class ManagementFingerprintIdentity {
   capture(): CapturedHostFingerprintIdentity {
     if (this.lost) throw new ManagementCommandError('held');
     try {
-      this.assertWriter();
-      this.file ??= new FileHostFingerprintIdentity(this.storageRoot, this.owner, this.assertWriter);
-      const existing = this.file.readExisting();
+      const file = this.fileOwner(), existing = file.readExisting();
       if (existing) {
         for (const row of this.commands.list()) {
           if (row.selectionFingerprintKdf !== undefined &&
@@ -51,8 +49,8 @@ export class ManagementFingerprintIdentity {
         existing.assertCurrent();
         return existing;
       }
-      return this.file.createInitial(() => {
-        this.assertWriter();
+      return file.createInitial(() => {
+        this.assertIdentityCurrent();
         this.assertCreationEligible();
         // The strict command store is already an admitted, bounded-record namespace.
         // Never replace a descriptor referenced by a protected management/source original.
@@ -69,11 +67,78 @@ export class ManagementFingerprintIdentity {
     }
   }
 
+  /** Checking-only observation on this same physical owner, independent of fresh history admission. */
+  observeExistingHeader(descriptor: Readonly<SecretFingerprintKdf>): CapturedHostFingerprintIdentity {
+    const expected = secretFingerprintKdfSchema.parse(descriptor);
+    const existing = this.fileOwner().readExisting();
+    if (!existing) {
+      this.identityLost = true;
+      throw new ManagementCommandError('held');
+    }
+    // A foreign caller's descriptor cannot retire another valid original in this namespace.
+    if (!managementValuesEqual(existing.value.fingerprintKdf, expected))
+      throw new ManagementCommandError('held');
+    let lost = false;
+    const assertCurrent = () => {
+      if (lost) throw new ManagementCommandError('held');
+      try {
+        this.assertIdentityCurrent();
+        existing.assertCurrent();
+        if (!managementValuesEqual(descriptor, expected)) throw new ManagementCommandError('held');
+      } catch (error) { lost = true; throw error; }
+    };
+    assertCurrent();
+    return Object.freeze({ value: existing.value, assertCurrent });
+  }
+
+  /** Retain the actual original receipt; never census, derive or initialize while reading it. */
+  captureOriginal(saved: StoredManagementCommand): CapturedHostFingerprintIdentity {
+    const original = structuredClone(saved);
+    if (original.selectionFingerprintKdf === undefined) throw new ManagementCommandError('held');
+    const header = this.observeExistingHeader(original.selectionFingerprintKdf);
+    let lost = false;
+    const assertOriginal = () => {
+      if (lost) throw new ManagementCommandError('held');
+      try {
+        this.assertIdentityCurrent();
+        header.assertCurrent();
+        const current = this.commands.read(original.commandId);
+        if (!current || !managementValuesEqual(saved, original) || !managementValuesEqual(current, original))
+          throw new ManagementCommandError('held');
+        header.assertCurrent();
+      } catch (error) {
+        lost = true;
+        // A receipt failure may be local, but observed physical namespace loss is not.
+        header.assertCurrent();
+        throw error;
+      }
+    };
+    assertOriginal();
+    return Object.freeze({ value: header.value, assertCurrent: assertOriginal });
+  }
+
   private checkHistory(descriptor?: Readonly<SecretFingerprintKdf>): void {
     if (this.historyChecked) return;
-    this.assertWriter();
+    this.assertIdentityCurrent();
     this.assertRuntimeHistory(descriptor);
-    this.assertWriter();
+    this.assertIdentityCurrent();
     this.historyChecked = true;
+  }
+
+  private assertIdentityCurrent(): void {
+    if (this.identityLost) throw new ManagementCommandError('held');
+    try { this.assertWriter(); }
+    catch (error) { this.identityLost = true; throw error; }
+  }
+
+  private fileOwner(): FileHostFingerprintIdentity {
+    this.assertIdentityCurrent();
+    if (!this.file) {
+      try {
+        this.file = new FileHostFingerprintIdentity(this.storageRoot, this.owner,
+          () => this.assertIdentityCurrent());
+      } catch (error) { this.identityLost = true; throw error; }
+    }
+    return this.file;
   }
 }

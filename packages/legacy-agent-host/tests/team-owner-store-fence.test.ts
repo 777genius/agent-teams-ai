@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import fs from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createRequire } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
@@ -171,3 +172,264 @@ test('captured controller fences refuse missing parents; ordinary legacy fences 
     'captured-existing'
   );
 });
+
+
+
+test('a stable namespace census is revalidated without repeating recursive enumeration', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-snapshot-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const team = join(root, 'teams', 'test-fence');
+  mkdirSync(join(team, 'nested', 'deeper'), { recursive: true });
+  mkdirSync(join(root, 'tasks', 'test-fence', 'nested'), { recursive: true });
+  const readdir = fs.readdirSync;
+  let reads = 0;
+  const mock = t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+    reads++;
+    return readdir(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    store.fenced(() => {
+      const completeCensus = reads;
+      assert.ok(completeCensus > 0, 'the preflight performs the original complete recursive census');
+      store.fenced(() => true);
+      assert.equal(reads, completeCensus, 'the locked and nested rechecks use exact directory identities');
+    });
+    const previousTransaction = reads;
+    store.fenced(() => true);
+    assert.ok(reads > previousTransaction, 'a new top-level transaction always performs a fresh preflight');
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('a foreign symlink inserted after preflight is caught by the locked snapshot recheck', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-snapshot-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const team = join(root, 'teams', 'test-fence');
+  const ambient = join(root, 'TEST-ambient');
+  mkdirSync(ambient);
+  const alias = join(team, 'TEST-foreign');
+  const seam = store as unknown as { validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown };
+  const validate = seam.validateNamespace.bind(store);
+  let inserted = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot as never, lockHeld);
+    if (!snapshot && !inserted) {
+      inserted = true;
+      symlinkSync(ambient, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    return result;
+  };
+  let entered = false;
+  assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+  assert.equal(inserted, true);
+  assert.equal(entered, false);
+  assert.equal(existsSync(alias), true, 'the external symlink is refused, never traversed for a mutation');
+  assert.equal(existsSync(join(store.directory, 'authority.lock')), false, 'the original lock is released');
+  assert.deepEqual(fs.readdirSync(ambient), []);
+});
+
+
+test('a foreign symlink inserted into the lock-owned namespace is caught by its scoped rescan', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-owner-snapshot-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const ambient = join(root, 'TEST-ambient');
+  mkdirSync(ambient);
+  const alias = join(store.directory, 'TEST-foreign');
+  const seam = store as unknown as { validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown };
+  const validate = seam.validateNamespace.bind(store);
+  let inserted = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot as never, lockHeld);
+    if (!snapshot && !inserted) {
+      inserted = true;
+      symlinkSync(ambient, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    return result;
+  };
+  let entered = false;
+  assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+  assert.equal(inserted, true);
+  assert.equal(entered, false);
+  assert.equal(existsSync(alias), true);
+  assert.equal(existsSync(join(store.directory, 'authority.lock')), false);
+  assert.deepEqual(fs.readdirSync(ambient), []);
+});
+
+
+test('a valid namespace change after preflight triggers a full recheck before admission', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-valid-snapshot-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const tasks = join(root, 'tasks', 'test-fence');
+  const seam = store as unknown as { validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown };
+  const validate = seam.validateNamespace.bind(store);
+  let created = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot as never, lockHeld);
+    if (!snapshot && !created) {
+      created = true;
+      mkdirSync(tasks, { recursive: true });
+      fs.writeFileSync(join(tasks, 'TEST-original.json'), '{}', { flag: 'wx' });
+    }
+    return result;
+  };
+  let entered = false;
+  store.fenced(() => { entered = true; });
+  assert.equal(created, true);
+  assert.equal(entered, true);
+  assert.equal(fs.readFileSync(join(tasks, 'TEST-original.json'), 'utf8'), '{}');
+});
+
+
+test('a replaced lock-owned root is refused even when the replacement is a real directory', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-owner-root-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const retired = store.directory + '.retired';
+  const seam = store as unknown as {
+    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
+  };
+  const validate = seam.validateNamespace.bind(store);
+  let replaced = false;
+  seam.validateNamespace = (snapshot?: unknown, lockHeld?: boolean) => {
+    const result = validate(snapshot as never, lockHeld);
+    if (!snapshot && !replaced) {
+      replaced = true;
+      renameSync(store.directory, retired);
+      mkdirSync(store.directory);
+    }
+    return result;
+  };
+  let entered = false;
+  assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+  assert.equal(replaced, true);
+  assert.equal(entered, false);
+  assert.equal(existsSync(retired), true);
+  assert.equal(existsSync(join(store.directory, 'authority.lock')), false);
+});
+
+test('a nested fallback cannot adopt a replacement of the held authority root', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-nested-root-race-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const retired = store.directory + '.retired';
+  const lock = join(store.directory, 'authority.lock');
+  let entered = false;
+  store.fenced(() => {
+    assert.equal(existsSync(lock), true);
+    renameSync(store.directory, retired);
+    mkdirSync(store.directory);
+    try {
+      assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+      assert.equal(entered, false);
+      assert.equal(existsSync(join(retired, 'authority.lock')), true);
+      assert.deepEqual(fs.readdirSync(store.directory), []);
+    } finally {
+      rmSync(store.directory, { recursive: true });
+      renameSync(retired, store.directory);
+    }
+  });
+  assert.equal(existsSync(lock), false);
+  assert.equal(store.fenced(() => true), true);
+});
+
+test('a pre-existing foreign Team or tasks subtree is refused before publishing the authority lock', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-preflight-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = new TeamOwnerStore(root, 'test-fence');
+  const team = join(root, 'teams', 'test-fence');
+  const tasks = join(root, 'tasks', 'test-fence');
+  const ambient = join(root, 'TEST-ambient');
+  mkdirSync(tasks, { recursive: true });
+  mkdirSync(ambient);
+  const lock = join(store.directory, 'authority.lock');
+  let publications = 0;
+  const link = fs.linkSync;
+  const mock = t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
+    const result = link(...args);
+    if (args[1] === lock) publications++;
+    return result;
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(store.fenced(() => true), true);
+    assert.equal(publications, 1, 'positive control observes the real controller lock publication');
+    for (const directory of [team, tasks]) {
+      const alias = join(directory, 'TEST-foreign');
+      symlinkSync(ambient, alias, process.platform === 'win32' ? 'junction' : 'dir');
+      let entered = false;
+      const before: number = publications;
+      try {
+        assert.throws(() => store.fenced(() => { entered = true; }), { code: 'hold' });
+        assert.equal(entered, false);
+        assert.equal(publications, before, 'pre-existing foreign subtree must not reach lock publication');
+        assert.equal(existsSync(lock), false);
+        assert.deepEqual(fs.readdirSync(ambient), []);
+      } finally {
+        rmSync(alias, { recursive: true });
+      }
+      assert.equal(store.fenced(() => true), true);
+      assert.equal(publications, before + 1, 'fresh valid namespace still obtains the original lock');
+    }
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+for (const [name, initiallyMissing, foreign] of [
+  ['existing-tasks-foreign', false, true],
+  ['missing-tasks-foreign', true, true],
+  ['existing-tasks-valid', false, false],
+  ['missing-tasks-valid', true, false],
+] as const) {
+  test(`a Tasks change during the lock-owned rescan is rechecked: ${name}`, (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-rescan-race-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = new TeamOwnerStore(root, 'test-fence');
+    const tasks = join(root, 'tasks', 'test-fence');
+    const nested = join(tasks, 'nested');
+    const ambient = join(root, 'TEST-ambient');
+    const lock = join(store.directory, 'authority.lock');
+    mkdirSync(ambient);
+    mkdirSync(join(root, 'tasks'));
+    if (!initiallyMissing) mkdirSync(nested, { recursive: true });
+    const changed = join(initiallyMissing ? tasks : nested, 'TEST-entry');
+    const readdir = fs.readdirSync;
+    let inserted = false;
+    let entered = false;
+    let taskScansAfterChange = 0;
+    const mock = t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+      if (args[0] === store.directory && existsSync(lock) && !inserted) {
+        inserted = true;
+        if (initiallyMissing) mkdirSync(tasks);
+        if (foreign) symlinkSync(ambient, changed, process.platform === 'win32' ? 'junction' : 'dir');
+        else fs.writeFileSync(changed, '{}', { flag: 'wx' });
+      }
+      if (inserted && args[0] === tasks) taskScansAfterChange++;
+      return readdir(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      const enter = () => store.fenced(() => { entered = true; });
+      if (foreign) assert.throws(enter, { code: 'hold' });
+      else enter();
+      assert.equal(inserted, true, 'change occurred inside the locked namespace enumeration');
+      assert.equal(entered, !foreign);
+      assert.ok(taskScansAfterChange > 0, 'a complete census observes the changed Tasks subtree');
+      assert.equal(existsSync(lock), false, 'the original authority lock is released');
+      assert.equal(existsSync(changed), true);
+      if (foreign) assert.deepEqual(fs.readdirSync(ambient), []);
+      else assert.equal(fs.readFileSync(changed, 'utf8'), '{}');
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+}

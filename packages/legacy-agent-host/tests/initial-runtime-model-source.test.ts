@@ -20,11 +20,11 @@ import {
   prepareInitialRuntimeModelAdmissionSource,
 } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { prepareInitialRuntimeSource } from '../dist/composition/prepareInitialRuntimeSource.js';
-import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { runtimeMemberProfileSchema, runtimeProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { teamModelProbeMechanism } from '../dist/composition/teamLaunchModelProbe.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
 import { deriveProtectedMaterialFingerprint } from '../dist/management/deriveProtectedMaterialFingerprint.js';
-import { managementDigest } from '../dist/management/identity.js';
+import { managementDigest, managementValuesEqual } from '../dist/management/identity.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
@@ -100,7 +100,7 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
     if (member.embedded) member.embedded.configurationSource = captureOpenCodeConfigurationSource(member).reference;
   };
   let team: HostedTeam | undefined, launch: TeamLaunchOwner | undefined, opens = 0;
-  const makeEntry = (admission: InitialRuntimeModelAdmission) => {
+  const makeEntry = (admission: InitialRuntimeModelAdmission, selected = member) => {
     profile.runtime!.initialModelAdmissions = [admission];
     if (!team) {
       const owner = createFilesystemTeamOwner({ root, binding,
@@ -110,22 +110,29 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
         })) });
       team = { definition: structuredClone(definition), owner, connection: owner.connect(profile.principalId) };
     }
-    const entry = createMemberEntry({ root, ownerId: profile.owner.ownerId, team, baseProfile: member });
-    const captured = captureInitialRuntimeMemberAdmission(profile, entry);
+    const entry = createMemberEntry({ root, ownerId: profile.owner.ownerId, team, baseProfile: selected });
+    const originalParent = structuredClone(profile);
+    const captured = captureInitialRuntimeMemberAdmission(profile, entry, () => {
+      if (!managementValuesEqual(profile, originalParent)) refuse();
+    });
     assert.ok(captured);
     entry.initialModelAdmission = captured;
     return entry;
   };
   const install = (admission: InitialRuntimeModelAdmission) => {
-    const entry = makeEntry(admission);
+    const entries = admission.targets.map(target => {
+      const selected = profile.runtime!.members.find(row => row.memberId === target.memberId);
+      assert.ok(selected?.provider === 'opencode');
+      return makeEntry(admission, selected);
+    }), entry = entries[0]!;
     assert.ok(team);
     const owner = team.owner;
     launch = new TeamLaunchOwner({
       definition: { launchId: entry.binding.runId, rosterRevision: runtimeDigest(definition),
-        members: [{ memberId: member.memberId, binding: entry.binding,
-          configurationDigest: runtimeDigest(member), baseConfigurationDigest: runtimeDigest(member),
-          runtimeGeneration: member.generation, contextDigest: runtimeDigest('TEST-no-input'),
-          configRevision: member.configRevision, skipped: false, timeoutMs: 1000 }] },
+        members: entries.map(row => ({ memberId: row.profile.memberId, binding: row.binding,
+          configurationDigest: runtimeDigest(row.profile), baseConfigurationDigest: runtimeDigest(row.baseProfile),
+          runtimeGeneration: row.profile.generation, contextDigest: runtimeDigest('TEST-no-input'),
+          configRevision: row.profile.configRevision, skipped: false, timeoutMs: 1000 })) },
       hostIncarnation: 'TEST-host', store: new TeamOwnerStore(root, binding.teamName),
       authorized: (action, callback) => owner.withLaunchAuthority(profile.principalId, action, callback),
       runtime: { read: () => ({ attached: false, nativeReady: false }),
@@ -133,9 +140,12 @@ function fixture(t: TestContext, generation: 'v1' | 'v2' = 'v2') {
     });
     const originalLaunch = launch;
     return {
-      entry, launch: originalLaunch,
+      entry, entries, launch: originalLaunch,
       attach: (assertCurrent: () => void = () => {}) => attachInitialRuntimeModelAdmission({
-        launch: originalLaunch, entries: [entry], ...action, actorDigest: runtimeDigest('TEST-actor'),
+        launch: originalLaunch, entries, ...admission.action,
+        payload: admission.action.method === 'team.launch.start' ? { ...admission.action.payload,
+          launchId: entry.binding.runId, rosterRevision: runtimeDigest(definition) } : admission.action.payload,
+        actorDigest: runtimeDigest('TEST-actor'),
         hostIncarnation: 'TEST-host', assertCurrent,
       }),
       inspect: (selected = entry) => inspectInitialRuntimeModelAdmission({
@@ -197,6 +207,50 @@ function deferredCrypto(t: TestContext) {
       }
     },
   };
+}
+
+/** Independent reader vector. The public authoring boundary intentionally remains V1 in this additive slice. */
+async function v2Admission(f: ReturnType<typeof fixture>, action = f.action as
+  Parameters<typeof captureInitialRuntimeModelAdmission>[1]) {
+  const legacy = await captureInitialRuntimeModelAdmission(f.profile, action);
+  assert.equal(legacy.schemaVersion, 1);
+  const descriptor = legacy.sourceFingerprintKdf; assert.ok(descriptor);
+  const { captureDigest: _capture, ...old } = structuredClone(legacy);
+  const team = f.profile.teams.find(row => row.binding.teamId === action.teamId)!;
+  const aggregate = await deriveProtectedMaterialFingerprint({
+    domain: 'agent-teams/initial-runtime-profile/v2', owner: f.profile.owner,
+    principalId: f.profile.principalId, team,
+    members: f.profile.runtime?.members.filter(member => member.teamId === action.teamId),
+    providerTemplates: f.profile.runtime?.providerTemplates ?? null, management: f.profile.management ?? null,
+  }, descriptor, () => {});
+  const labels = ['teamId', 'memberId', 'principalId', 'sessionId', 'generation', 'configRevision'];
+  const targets = [];
+  for (const target of legacy.targets) {
+    const member = f.profile.runtime!.members.find(row => row.memberId === target.memberId)!;
+    const material = await deriveProtectedMaterialFingerprint({ domain: 'agent-teams/runtime-profile-material/v1',
+      owner: { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId },
+      material: Object.fromEntries(Object.entries(member).filter(([key]) => !labels.includes(key))),
+    }, descriptor, () => {});
+    targets.push({ ...target, recipeDigest: managementDigest({ domain: 'agent-teams/runtime-profile/v1',
+      fingerprintKdf: descriptor, materialFingerprint: material.fingerprint,
+      labels: Object.fromEntries(Object.entries(member).filter(([key]) => labels.includes(key))),
+    }) });
+  }
+  const body = { ...old, schemaVersion: 2 as const, sourceFingerprintKdf: descriptor,
+    profileDigest: aggregate.fingerprint, targets };
+  return { legacy, value: initialRuntimeModelAdmissionSchema.parse({ ...body, captureDigest: managementDigest(body) }) };
+}
+
+function addMember(f: ReturnType<typeof fixture>) {
+  const member = structuredClone(f.member);
+  member.memberId = 'TEST-second-member'; member.principalId = 'TEST-second-agent';
+  member.sessionId = 'TEST-second-session';
+  const team = f.profile.teams[0]!;
+  f.profile.runtime!.members.push(member);
+  team.members.push({ memberId: member.memberId, name: 'bob', role: 'member',
+    delivery: { ...team.binding, runId: team.scope.runId, memberId: member.memberId, generation: '1' } });
+  team.grants.push({ principalId: member.principalId, memberName: 'bob', permissions: ['read'] });
+  return member;
 }
 
 test('fresh V1 authoring protects raw source with its own descriptor and never reads native auth', options, async t => {
@@ -261,7 +315,7 @@ test('actual initial attach and cold preparation reuse the retained descriptor w
   } finally { spy.mock.restore(); syncBuiltinESMExports(); }
 });
 
-test('observed auth loss is sticky for an issued capture while a new exact recapture can recover', options, async t => {
+test('observed auth loss retires the issued holder; only a new actual entry can verify restored originals', options, async t => {
   const f = fixture(t);
   f.writeAuth('TEST-original-auth');
   const admission = await captureInitialRuntimeModelAdmission(f.profile, f.action), installed = f.install(admission);
@@ -274,9 +328,11 @@ test('observed auth loss is sticky for an issued capture while a new exact recap
   ), held);
   f.writeAuth('TEST-original-auth');
   assert.throws(original.assertCurrent, held);
-  await prepareInitialRuntimeModelAdmissionSource(installed.entry, admission.captureDigest, () => {});
-  installed.inspect().assertCurrent();
-  assert.throws(original.assertCurrent, held, 'a new capture cannot heal the already invalidated object');
+  await assert.rejects(prepareInitialRuntimeModelAdmissionSource(installed.entry, admission.captureDigest, () => {}), held);
+  const cold = f.makeEntry(admission);
+  await prepareInitialRuntimeModelAdmissionSource(cold, admission.captureDigest, () => {});
+  installed.inspect(cold).assertCurrent();
+  assert.throws(original.assertCurrent, held, 'a new entry cannot heal the already invalidated holder');
   assert.deepEqual(installed.read(), retained);
   assert.deepEqual(files(f.root), before);
   assert.equal(f.opens(), 0);
@@ -292,8 +348,10 @@ test('replacing the full initial record never revalidates an old issued source',
   assert.throws(original.assertCurrent, held);
   installed.entry.initialModelAdmission = retained;
   assert.throws(original.assertCurrent, held);
-  await prepareInitialRuntimeModelAdmissionSource(installed.entry, admission.captureDigest, () => {});
-  installed.inspect().assertCurrent();
+  await assert.rejects(prepareInitialRuntimeModelAdmissionSource(installed.entry, admission.captureDigest, () => {}), held);
+  const cold = f.makeEntry(admission);
+  await prepareInitialRuntimeModelAdmissionSource(cold, admission.captureDigest, () => {});
+  installed.inspect(cold).assertCurrent();
   assert.throws(original.assertCurrent, held);
   assert.equal(f.opens(), 0);
 });
@@ -422,24 +480,219 @@ test('new scoped readiness requires the nominal exact target and preserves its o
   const probe = { memberId: f.member.memberId, commandId: 'TEST-original-probe',
     profileId: profile.profileId, configRevision: profile.configRevision, context: 'a'.repeat(64) };
   const admission = await captureInitialRuntimeModelAdmission(f.profile, { ...f.action, prepared: [probe] });
+  f.profile.runtime!.initialModelAdmissions = [admission];
+  const originalParent = structuredClone(f.profile), cutoff = Date.now() + 90000;
+  const assertParentCurrent = () => { if (!managementValuesEqual(f.profile, originalParent)) refuse(); };
   const target = await PreparedManagementTarget.create(profile,
     { resourceId: 'TEST-original-resource', directories: { home: f.home, cwd: f.member.cwd } },
     { version: 1, salt: '22'.repeat(16) }, () => {});
-  const cutoff = 123456789;
-  const scope = initialRuntimeModelProbeScope(admission, f.member, cutoff, target);
+  const request = { profile: f.profile, admission, member: f.member, cutoff, prepared: target,
+    assertParentCurrent, assertPreparationCurrent: assertParentCurrent };
+  const scope = await initialRuntimeModelProbeScope(request);
   assert.equal(scope.cutoff, cutoff);
   assert.equal(scope.mechanismDigest, target.mechanismDigest);
   assert.equal(scope.sourceRevision, admission.captureDigest);
   assert.equal(scope.selectionDigest, managementDigest(admission.targets[0]));
   const changed = structuredClone(f.member);
   changed.environment.TEST_PRIVATE = 'TEST-changed-private-value';
-  assert.throws(() => initialRuntimeModelProbeScope(admission, changed, cutoff, target));
+  await assert.rejects(initialRuntimeModelProbeScope({ ...request, member: changed }));
   const foreign = await PreparedManagementTarget.create({ ...profile, profileId: 'TEST-other-original' },
     { resourceId: 'TEST-original-resource', directories: { home: f.home, cwd: f.member.cwd } },
     { version: 1, salt: '22'.repeat(16) }, () => {});
-  assert.throws(() => initialRuntimeModelProbeScope(admission, f.member, cutoff, foreign), held);
+  await assert.rejects(initialRuntimeModelProbeScope({ ...request, prepared: foreign }), held);
   const { captureDigest: _captureDigest, sourceFingerprintKdf: _descriptor, ...legacyBody } = structuredClone(admission);
   const legacy = initialRuntimeModelAdmissionSchema.parse({ ...legacyBody, captureDigest: managementDigest(legacyBody) });
-  assert.throws(() => initialRuntimeModelProbeScope(legacy, f.member, cutoff, target), held,
+  await assert.rejects(initialRuntimeModelProbeScope({ ...request, admission: legacy }), held,
     'the new authoring API cannot mint an old markerless scope');
+});
+
+test('V2 verifies one whole-parent aggregate and each selected recipe before actual group attachment', options, async t => {
+  const f = fixture(t, 'v1'); addMember(f);
+  const { legacy, value } = await v2Admission(f, { method: 'team.launch.start', teamId: f.member.teamId,
+    commandId: 'TEST-v2-group', payload: {} });
+  assert.notEqual(value.profileDigest, legacy.profileDigest);
+  for (const [index, target] of value.targets.entries()) {
+    assert.notEqual(target.recipeDigest, legacy.targets[index]!.recipeDigest);
+    assert.equal(target.sourceDigest, legacy.targets[index]!.sourceDigest);
+    assert.equal(target.accountDigest, legacy.targets[index]!.accountDigest);
+  }
+  const actual = crypto.scrypt, domains: string[] = [];
+  const spy = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+    domains.push(JSON.parse(args[0].toString()).domain); actual(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    const installed = f.install(value);
+    assert.deepEqual(domains, [], 'structural holders start no material work');
+    await installed.attach();
+    assert.deepEqual(domains, ['agent-teams/initial-runtime-profile/v2',
+      'agent-teams/runtime-profile-material/v1', 'agent-teams/initial-runtime-source/v2', 'agent-teams/initial-runtime-account/v2',
+      'agent-teams/runtime-profile-material/v1', 'agent-teams/initial-runtime-source/v2', 'agent-teams/initial-runtime-account/v2']);
+    const before = files(f.root);
+    for (const entry of installed.entries) {
+      installed.inspect(entry).assertCurrent();
+      await prepareInitialRuntimeModelAdmissionSource(entry, value.captureDigest, () => {});
+    }
+    assert.equal(domains.length, 7, 'completed holders and repeated source inspection perform zero KDF');
+    assert.deepEqual(files(f.root), before); assert.equal(f.opens(), 0);
+  } finally { spy.mock.restore(); syncBuiltinESMExports(); }
+});
+
+for (const corruption of ['aggregate', 'recipe', 'unselected-material'] as const)
+test('V2 refuses ' + corruption + ' with a recomputed outer checksum and no legacy fallback', options, async t => {
+  const f = fixture(t, 'v1'), other = addMember(f), { value } = await v2Admission(f);
+  const { captureDigest: _capture, ...body } = structuredClone(value);
+  if (corruption === 'aggregate') body.profileDigest = managementDigest(f.profile);
+  else if (corruption === 'recipe') body.targets[0]!.recipeDigest = managementDigest(f.member);
+  else other.environment.TEST_PRIVATE = 'TEST-changed-unselected-material';
+  const changed = initialRuntimeModelAdmissionSchema.parse({ ...body, captureDigest: managementDigest(body) });
+  const installed = f.install(changed), before = files(f.root);
+  await assert.rejects(installed.attach(), held);
+  assert.deepEqual(files(f.root), before); assert.equal(f.opens(), 0);
+});
+
+for (const change of ['unselected-member', 'templates', 'management', 'completed-admissions'] as const)
+test('the actual whole Initial parent remains guarded across await: ' + change, options, async t => {
+  const f = fixture(t, 'v1'); addMember(f);
+  const { value } = await v2Admission(f), installed = f.install(value);
+  const originalParent = structuredClone(f.profile), before = files(f.root), boundary = deferredCrypto(t);
+  try {
+    const pending = boundary.track(installed.attach());
+    assert.equal(boundary.starts(), 1);
+    if (change === 'unselected-member') f.profile.runtime!.members[1]!.environment.TEST_PRIVATE = 'TEST-other-material';
+    else if (change === 'templates') f.profile.runtime!.providerTemplates = [structuredClone(f.member)];
+    else if (change === 'management') f.profile.management = [{ ...teamModelProbeMechanism(f.member),
+      profileId: 'TEST-other-profile', configRevision: 'TEST-other-revision' }];
+    else {
+      const { captureDigest: _capture, ...body } = structuredClone(value);
+      body.action.commandId = 'TEST-another-completed-original';
+      f.profile.runtime!.initialModelAdmissions!.push(initialRuntimeModelAdmissionSchema.parse({
+        ...body, captureDigest: managementDigest(body),
+      }));
+    }
+    boundary.finish(); await assert.rejects(pending, held);
+    assert.equal(boundary.starts(), 1, 'no selected recipe/source work follows original loss');
+    Object.assign(f.profile, originalParent);
+    await assert.rejects(prepareInitialRuntimeModelAdmissionSource(installed.entry, value.captureDigest, () => {}), held);
+    assert.deepEqual(files(f.root), before); assert.equal(f.opens(), 0);
+  } finally { await boundary.restore(); }
+});
+
+test('only the actual issued entry/parent can retain a holder, and deleting its DTO cannot reset issuance', options, async t => {
+  const f = fixture(t, 'v1'), admission = await captureInitialRuntimeModelAdmission(f.profile, f.action);
+  const installed = f.install(admission), holder = installed.entry.initialModelAdmission;
+  assert.ok(holder);
+  assert.equal(captureInitialRuntimeMemberAdmission(f.profile, installed.entry, () => {}), holder);
+  assert.throws(() => captureInitialRuntimeMemberAdmission(structuredClone(f.profile), installed.entry, () => {}), held);
+  await installed.attach();
+  installed.inspect().assertCurrent();
+  const copied = { ...installed.entry, initialModelAdmission: structuredClone(holder) };
+  await assert.rejects(prepareInitialRuntimeModelAdmissionSource(copied, admission.captureDigest, () => {}), held);
+  installed.inspect().assertCurrent();
+  delete installed.entry.initialModelAdmission;
+  assert.throws(() => captureInitialRuntimeMemberAdmission(f.profile, installed.entry, () => {}), held);
+  installed.entry.initialModelAdmission = holder;
+  await assert.rejects(prepareInitialRuntimeModelAdmissionSource(installed.entry, admission.captureDigest, () => {}), held);
+  const fresh = f.makeEntry(admission);
+  await prepareInitialRuntimeModelAdmissionSource(fresh, admission.captureDigest, () => {});
+  installed.inspect(fresh).assertCurrent(); assert.equal(f.opens(), 0);
+});
+
+test('cancelled multi-target verification publishes no earlier member witness', options, async t => {
+  const f = fixture(t, 'v1'); addMember(f);
+  const { value } = await v2Admission(f, { method: 'team.launch.start', teamId: f.member.teamId,
+    commandId: 'TEST-v2-cancel-group', payload: {} });
+  const installed = f.install(value), before = files(f.root), actual = crypto.scrypt;
+  const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
+  let recipes = 0, calls = 0, current = true;
+  const spy = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+    calls++;
+    const hold = JSON.parse(args[0].toString()).domain === 'agent-teams/runtime-profile-material/v1' && ++recipes === 2;
+    const [input, salt, length, parameters, callback] = args;
+    actual(input, salt, length, parameters, (error, bytes) => {
+      if (!hold) { callback(error, bytes); return; }
+      entered.resolve(); void released.promise.then(() => callback(error, bytes));
+    });
+  });
+  syncBuiltinESMExports();
+  const pending = installed.attach(() => { if (!current) refuse(); }); void pending.catch(error => entered.reject(error));
+  try {
+    await entered.promise;
+    assert.equal(calls, 5, 'the second selected recipe follows the complete first source/account check');
+    current = false; released.resolve(); await assert.rejects(pending, held);
+    assert.deepEqual(files(f.root), before);
+    const beforeFresh = calls;
+    await prepareInitialRuntimeModelAdmissionSource(installed.entry, value.captureDigest, () => {});
+    assert.equal(calls - beforeFresh, 4, 'a separate operation must verify the unpublished first witness again');
+    assert.deepEqual(files(f.root), before); assert.equal(f.opens(), 0);
+  } finally { released.resolve(); await Promise.allSettled([pending]); spy.mock.restore(); syncBuiltinESMExports(); }
+});
+
+test('V2 retains strict version, descriptor, target uniqueness and exact 256 KiB record bounds', options, async t => {
+  const f = fixture(t, 'v1'), { value } = await v2Admission(f);
+  const seal = (body: object) => ({ ...body, captureDigest: managementDigest(body) });
+  const { captureDigest: _capture, ...body } = structuredClone(value);
+  const { sourceFingerprintKdf: _descriptor, ...missing } = body;
+  assert.equal(initialRuntimeModelAdmissionSchema.safeParse(seal(missing)).success, false);
+  assert.equal(initialRuntimeModelAdmissionSchema.safeParse(seal({ ...body, sourceFingerprintKdf: undefined })).success, false);
+  assert.equal(initialRuntimeModelAdmissionSchema.safeParse(seal({ ...body, schemaVersion: 3 })).success, false);
+  assert.equal(initialRuntimeModelAdmissionSchema.safeParse(seal({ ...body, targets: [...body.targets, body.targets[0]] })).success, false);
+  const padded = { ...body, action: { method: 'team.launch.start' as const, teamId: f.member.teamId,
+    commandId: 'TEST-size-bound', payload: { initialPrompt: 'x' } },
+    targets: Array.from({ length: 90 }, (_, index) => {
+      const memberId = ('TEST-member-' + index).padEnd(256, 'x');
+      return { ...body.targets[0]!, memberId, binding: { ...body.targets[0]!.binding, memberId,
+        backendId: 'b'.repeat(256), runId: 'r'.repeat(256), generation: 'g'.repeat(256) },
+        source: { kind: 'native-local-readiness' as const, probe: { commandId: 'c'.repeat(256),
+          profileId: 'p'.repeat(256), configRevision: 'v'.repeat(256), context: 'a'.repeat(64) } } };
+    }) };
+  const length = 256 * 1024 - Buffer.byteLength(JSON.stringify(seal(padded))) + 1;
+  assert.ok(length > 0 && length <= 100000);
+  padded.action.payload.initialPrompt = 'x'.repeat(length);
+  assert.equal(Buffer.byteLength(JSON.stringify(seal(padded))), 256 * 1024);
+  assert.equal(initialRuntimeModelAdmissionSchema.safeParse(seal(padded)).success, true);
+  padded.action.payload.initialPrompt += 'x';
+  assert.equal(initialRuntimeModelAdmissionSchema.safeParse(seal(padded)).success, false);
+  padded.action.payload.initialPrompt = 'x'.repeat(length - 2);
+  assert.equal(Buffer.byteLength(JSON.stringify([seal(padded)])), 256 * 1024);
+  assert.equal(runtimeProfileSchema.safeParse({ ...f.profile.runtime, initialModelAdmissions: [seal(padded)] }).success, true);
+  padded.action.payload.initialPrompt += 'x';
+  assert.equal(initialRuntimeModelAdmissionSchema.safeParse(seal(padded)).success, true);
+  assert.equal(runtimeProfileSchema.safeParse({ ...f.profile.runtime, initialModelAdmissions: [seal(padded)] }).success, false);
+});
+
+test('V2 scoped readiness verifies its actual parent and keeps the pre-captured cutoff across crypto', options, async t => {
+  const f = fixture(t, 'v1');
+  const management = { ...teamModelProbeMechanism(f.member),
+    profileId: 'TEST-v2-management', configRevision: 'TEST-v2-management-revision' };
+  f.profile.management = [management];
+  const { value } = await v2Admission(f, { ...f.action, prepared: [{ memberId: f.member.memberId,
+    commandId: 'TEST-v2-probe', profileId: management.profileId, configRevision: management.configRevision,
+    context: 'a'.repeat(64) }] });
+  f.profile.runtime!.initialModelAdmissions = [value];
+  const originalParent = structuredClone(f.profile), cutoff = Date.now() + 90000;
+  const assertParentCurrent = () => { if (!managementValuesEqual(f.profile, originalParent)) refuse(); };
+  const prepared = await PreparedManagementTarget.create(management,
+    { resourceId: 'TEST-v2-resource', directories: { home: f.home, cwd: f.member.cwd } },
+    { version: 1, salt: '33'.repeat(16) }, assertParentCurrent);
+  const request = { profile: f.profile, admission: value, member: f.member, cutoff, prepared,
+    assertParentCurrent, assertPreparationCurrent: assertParentCurrent };
+  const scope = await initialRuntimeModelProbeScope(request);
+  assert.equal(scope.cutoff, cutoff); assert.equal(scope.sourceRevision, value.captureDigest);
+  assert.equal(scope.mechanismDigest, prepared.mechanismDigest);
+  const before = files(f.root), boundary = deferredCrypto(t);
+  try {
+    await assert.rejects(initialRuntimeModelProbeScope({ ...request, cutoff: Date.now() - 1 }), held);
+    assert.equal(boundary.starts(), 0, 'expired original never enters crypto');
+    const pending = boundary.track(initialRuntimeModelProbeScope(request));
+    assert.equal(boundary.starts(), 1);
+    const { captureDigest: _capture, ...body } = structuredClone(value);
+    body.action.commandId = 'TEST-later-completed-original';
+    f.profile.runtime!.initialModelAdmissions!.push(initialRuntimeModelAdmissionSchema.parse({
+      ...body, captureDigest: managementDigest(body),
+    }));
+    boundary.finish(); await assert.rejects(pending, held);
+    assert.equal(boundary.starts(), 1, 'completed-admission drift cannot be hidden by the aggregate projection');
+    assert.deepEqual(files(f.root), before); assert.equal(f.opens(), 0);
+  } finally { await boundary.restore(); }
 });

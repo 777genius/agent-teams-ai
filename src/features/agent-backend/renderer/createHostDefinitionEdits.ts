@@ -109,15 +109,21 @@ export function createHostDefinitionEdits(options: Options) {
       captureScope: () => original.current,
       resolve: async () => ({ handle: { ...original.handle } }),
     });
+    const configuration = {
+      expectedRevision: original.configuration.revision,
+      ...(savedSettings ? { savedSettings } : {}),
+    };
     await roster.replaceMembers(key, {
       command: { commandId, idempotencyKey: commandId },
       members,
-      configuration: {
-        expectedRevision: original.configuration.revision,
-        ...(savedSettings ? { savedSettings } : {}),
-      },
+      configuration,
       ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
     });
+    return {
+      ...configuration,
+      members,
+      ...(memberSettingsRelaunch ? { memberSettingsRelaunch } : {}),
+    };
   }
   return {
     async updateConfig(key: string, raw: TeamUpdateConfigRequest): Promise<TeamConfig> {
@@ -289,7 +295,7 @@ export function createHostDefinitionEdits(options: Options) {
           expectedTeamSettingsFingerprint: configuration.revision,
           baseline,
         };
-        await commit(request.teamName, original, request.commandId, members, savedSettings, {
+        const expected = await commit(request.teamName, original, request.commandId, members, savedSettings, {
           ...guard,
           targetKind: request.targetKind,
           memberName: member.name,
@@ -301,7 +307,7 @@ export function createHostDefinitionEdits(options: Options) {
           handle: { ...original.handle },
           commandId: request.commandId,
           operation: 'team.roster.lookup',
-          payload: {},
+          payload: { expected },
         });
         if (!original.current())
           throw new HostTeamOperationError('context-changed', 'unknown', request.commandId);
@@ -313,17 +319,20 @@ export function createHostDefinitionEdits(options: Options) {
           response.value.commandId !== request.commandId
         )
           throw new HostTeamOperationError('hold', 'unknown', request.commandId);
-        const current = await readHostRosterConfiguration(options.backend, original.handle);
-        if (!original.current() || current.revision !== response.value.revision)
+        if (
+          typeof response.value.revision !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(response.value.revision) ||
+          !('settingsFingerprint' in response.value) ||
+          typeof response.value.settingsFingerprint !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(response.value.settingsFingerprint)
+        )
           throw new HostTeamOperationError('hold', 'unknown', request.commandId);
-        const target = current.members.find((row) => row.memberId === member.memberId);
-        if (!target) throw new HostTeamOperationError('hold', 'unknown', request.commandId);
         return {
           outcome: 'completed',
           effect: same(before, next) ? 'no_changes' : 'persisted_only',
           memberName: member.name,
           previousFingerprint,
-          currentFingerprint: token(target.settingsFingerprint),
+          currentFingerprint: response.value.settingsFingerprint,
           replayed: !!existing,
         } satisfies UpdateMemberSettingsResult;
       })();

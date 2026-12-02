@@ -300,3 +300,70 @@ it('rejects a corrupted chunk before publishing content or dispatching any nativ
   expect(f.legacy.readFileForToolApproval).not.toHaveBeenCalled();
   expect(f.calls.some((call) => call.operation === 'runtime.interaction')).toBe(false);
 });
+
+it.each(['chunk', 'final-read'] as const)(
+  'refuses an old preview after the original approval is hidden and redisplayed (%s)',
+  async (boundary) => {
+    const f = await fixture();
+    const invoke = f.source.invoke;
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let held = false;
+    let activityUnavailable = false;
+    f.source.invoke = async (request) => {
+      if (request.operation === 'runtime.activity.feed') {
+        if (activityUnavailable) throw new Error('TEST activity unavailable');
+        // Reuse the exact original captured snapshot through the existing resync path.
+        return {
+          ok: true,
+          value: {
+            memberId: request.payload.memberId,
+            cursor: 'TEST_cursor',
+            retainedFrom: 1,
+            events: [],
+            hasMore: true,
+          },
+        };
+      }
+      const value = await invoke(request);
+      if (
+        !held &&
+        request.operation === (boundary === 'chunk' ? 'runtime.interaction.preview.read' : 'runtime.read')
+      ) {
+        held = true;
+        entered();
+        await gate;
+      }
+      return value;
+    };
+    const reading = f.api.readFileForToolApproval('/TEST/captured/value.txt', f.scope);
+    const rejected = expect(reading).rejects.toThrow();
+    try {
+      await started;
+      activityUnavailable = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.events).toContainEqual({ dismissed: true, ...f.scope });
+      activityUnavailable = false;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.events.at(-1)).toMatchObject(f.scope);
+      expect(f.events.at(-1)).toHaveProperty('toolName', 'Write');
+    } finally {
+      resume();
+    }
+    await rejected;
+    expect(f.legacy.readFileForToolApproval).not.toHaveBeenCalled();
+    expect(f.calls.some((request) => request.operation === 'runtime.interaction')).toBe(false);
+    expect(await f.api.readFileForToolApproval('/TEST/captured/value.txt', f.scope)).toEqual({
+      content: f.bytes.toString(),
+      exists: true,
+      truncated: false,
+      isBinary: false,
+    });
+  }
+);

@@ -1,4 +1,5 @@
 import { runtimeDigest } from '../runtime/identity.js';
+import { validProfileDigestPairs } from '../management/commandIdentity.js';
 import { TeamLaunchError } from './contracts.js';
 import type { JsonValue } from '../contracts.js';
 import type {
@@ -39,6 +40,7 @@ export function captureNativeLaunchAddition(
     value.member.memberId !== value.member.binding.memberId ||
     value.member.skipped ||
     !hash(value.member.configurationDigest) ||
+    !validProfileDigestPairs(value.member) ||
     !hash(value.member.contextDigest) ||
     !text(value.member.configRevision) ||
     !Number.isSafeInteger(value.member.timeoutMs) ||

@@ -42,6 +42,7 @@ export const RUN_SUPERSESSION_POLICY = {
     'opencode-desktop-e2e',
     'opencode-local-provider-app-launch',
     'opencode-v2-cold-dashboard-e2e',
+    'pr-monitor-desktop-e2e',
     'opencode-v2-stage1-preflight',
     'provider-real-runtime-e2e',
     'project-scoped-team-history-desktop-e2e',
@@ -55,6 +56,7 @@ export const RUN_SUPERSESSION_POLICY = {
     'updater-windows-ota',
     'user-attention-e2e',
     'windows-backfill-diagnostic',
+    'windows-product-teammate-console-e2e',
     'windows-teammate-console-native',
   ],
   // One closed migration exception, with the exact v2 group and canonical cancellation.

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -199,3 +201,46 @@ for (const phase of ['cancelling', 'cancelled'] as const)
       await assert.rejects(f.owner.close(), { code: 'held' });
       assert.equal(f.bytes(), retained);
     });
+
+
+for (const failed of [false, true]) {
+  test('OAuth close begins native cleanup and still joins the original ' + (failed ? 'failed' : 'successful') + ' fingerprint callback',
+    { concurrency: false, timeout: 10_000 }, async t => {
+      const f = fixture();
+      let finish!: (error?: Error) => void, callbacks = 0;
+      const entered = Promise.withResolvers<void>();
+      t.mock.method(crypto, 'scrypt', (...[value, salt, , , callback]: Parameters<typeof crypto.scrypt>) => {
+        assert.ok(Buffer.isBuffer(value) && Buffer.isBuffer(salt));
+        finish = error => {
+          callbacks++;
+          callback(error ?? null, crypto.createHash('sha256').update(value).update(salt).digest());
+        };
+        entered.resolve();
+      });
+      syncBuiltinESMExports();
+      t.after(async () => {
+        t.mock.restoreAll(); syncBuiltinESMExports();
+        await f.cleanup();
+      });
+      const preparing = f.owner.start(input), refused = assert.rejects(preparing, { code: 'held' });
+      await entered.promise;
+      let closed = false;
+      const closing = f.owner.close().then(() => { closed = true; });
+      try {
+        await until(() => f.closeCalls === 1);
+        assert.equal(callbacks, 0, 'native cleanup is not queued behind derivation');
+        f.close.resolve(true);
+        await new Promise<void>(done => setImmediate(done));
+        assert.equal(closed, false, 'clean native exit is separate from actual preparation settlement');
+        assert.deepEqual([...f.store.list()], []);
+      } finally {
+        f.close.resolve(true);
+        finish(failed ? new Error('TEST late derivation failure') : undefined);
+        await Promise.all([refused, closing]);
+      }
+      assert.equal(callbacks, 1);
+      assert.equal(f.closeCalls, 1);
+      assert.deepEqual([...f.store.list()], []);
+      assert.doesNotThrow(() => f.fence.assertAvailable('b'.repeat(64)));
+    });
+}

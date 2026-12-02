@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { FileHostFingerprintIdentity } from '../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileRuntimeSourceIndex } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import { applyOpenCodeRuntimeSource } from '../../packages/legacy-agent-host/dist/composition/applyOpenCodeRuntimeSource.js';
+import { compileRuntimeCapture, runtimeCaptureSourceSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeCaptureSource.js';
+import { runtimeMemberProfileSchema } from '../../packages/legacy-agent-host/dist/composition/runtimeProfile.js';
+import { runtimeSourceGrantMatchesScope } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceGrantAuthority.js';
+import { teamModelIdentityMaterial } from '../../packages/legacy-agent-host/dist/composition/prepareTeamModelIdentity.js';
+import { deriveProtectedMaterialFingerprint } from '../../packages/legacy-agent-host/dist/management/deriveProtectedMaterialFingerprint.js';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { TeamOwnerStore } from '../../packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
@@ -82,7 +90,7 @@ export function captureEmulatedSourceReadinessObservation(provider: string, requ
     ceilingMs, startedAtMs, deadlineMs: startedAtMs + ceilingMs });
 }
 
-export function readEmulatedSourceActionProbe(options: {
+export async function readEmulatedSourceActionProbe(options: {
   profile: TeamHostProfile; team: number; handleId: string; contextId: string; commandId: string;
   payload: { launchId: string; rosterRevision: string }; fingerprint: string; captureDigest: string;
 }) {
@@ -124,7 +132,7 @@ export function readEmulatedSourceActionProbe(options: {
     assert.equal(receipt[key], group[key]);
   assert.equal(receipt.phase, 'completed'); assert.equal(receipt.ok, true); assert.equal(receipt.resourceHeld, false);
   assert.equal(receipt.purpose, 'native-local-readiness-v1'); assert.equal(group.purpose, receipt.purpose);
-  assert.match(receipt.profileId, /^team-probe-[a-f0-9]{64}$/); assert.equal(receipt.configRevision, receipt.profileId);
+  assert.match(receipt.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/); assert.equal(receipt.configRevision, receipt.profileId);
   assert.equal(receipt.providerId, 'test-provider'); assert.equal(receipt.modelId, 'TEST-model');
   assert.equal(receipt.effort, undefined); assert.equal(receipt.modelContext, undefined);
   assert.ok(receipt.readinessScope && receipt.localModelReadinessOrigin && receipt.localModelReadinessPreparation && receipt.readiness);
@@ -134,9 +142,44 @@ export function readEmulatedSourceActionProbe(options: {
   assert.equal(receipt.readinessScope.rosterRevision, options.payload.rosterRevision);
   assert.equal(receipt.readinessScope.actionDigest,
     runtimeDigest({ commandId: options.commandId, actor: consumer.actorDigest, inputDigest: consumer.inputDigest }));
-  assert.equal(receipt.readinessScope.selectionDigest, runtimeDigest({
-    payload: options.payload, targets: [{ binding: consumer.binding, profile: consumer.configurationDigest }],
-  }));
+  const source = runtimeCaptureSourceSchema.parse(record.definition.capture);
+  const readProfiles = () => compileRuntimeCapture(options.profile, { definition }, source, 'restore', {
+    currentForRecipe: () => assert.fail('Readback cannot select a current runtime source'),
+    resolveRecipe(reference, scope, cwd, recipe) {
+      assert.ok(recipe.provider === 'opencode');
+      const matches = new FileRuntimeSourceIndex(options.profile.owner.storageRoot, () => {}, true).read().records
+        .filter(row => row.grant.targetId === reference.sourceId && row.revision === reference.revision);
+      assert.equal(matches.length, 1);
+      const selected = matches[0]!;
+      assert.ok(runtimeSourceGrantMatchesScope(selected.grant, scope, cwd));
+      return runtimeMemberProfileSchema.parse({ ...applyOpenCodeRuntimeSource(recipe, selected.candidate),
+        executable: selected.candidate.executable });
+    },
+  }).profiles;
+  const profiles = readProfiles();
+  assert.equal(profiles.length, 1);
+  assert.equal(runtimeDigest(profiles[0]), consumer.configurationDigest);
+  assert.equal(runtimeDigest(profiles[0]), consumer.baseConfigurationDigest);
+  const identity = new FileHostFingerprintIdentity(options.profile.owner.storageRoot,
+    { ownerId: options.profile.owner.ownerId, profileId: options.profile.owner.profileId }, () => {}).readExisting();
+  assert.ok(identity);
+  assert.deepEqual(receipt.selectionFingerprintKdf, identity.value.fingerprintKdf);
+  const commandId = 'action-probe-' + runtimeDigest({ commandId: options.commandId,
+    team: runtimeDigest(definition.binding), members: [consumer.memberId] });
+  assert.equal(receipt.commandId, commandId);
+  const expected = await deriveProtectedMaterialFingerprint({
+    domain: 'agent-teams/team-model-context-v2', ownerId: identity.value.ownerId, profileId: identity.value.profileId,
+    material: teamModelIdentityMaterial([{ commandId, actor: consumer.actorDigest,
+      selection: { payload: options.payload, targets: [{ binding: consumer.binding }] } }, ...profiles]),
+  }, { ...identity.value.fingerprintKdf }, () => {
+    identity.assertCurrent();
+    assert.deepEqual(readProfiles(), profiles);
+    const current = store.read<TeamLaunchRecord>('launches/' + runtimeDigest(options.payload.launchId) + '.json');
+    assert.deepEqual(current?.definition, record.definition);
+    assert.deepEqual(current?.readiness, record.readiness);
+    assert.deepEqual(new FileManagementCommandStore(options.profile.owner.storageRoot, true).read(commandId), receipt);
+  });
+  assert.equal(receipt.readinessScope.selectionDigest, expected.fingerprint);
   assert.deepEqual(receipt.readinessScope.destinationKeys,
     [runtimeDigest({ launchId: consumer.binding.runId, memberId: consumer.memberId })]);
   assert.equal(group.preparationDigest, managementDigest({ scope: receipt.readinessScope,

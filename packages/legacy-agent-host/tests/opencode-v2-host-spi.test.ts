@@ -2474,7 +2474,7 @@ test('V2 stop observation preserves the original Promise and explicit cleanup au
   assert.equal(originalCalls, 2, 'the diagnostic wrapper cannot cache the original cleanup result');
   assert.deepEqual(receivers, [process]); assert.deepEqual(frozen, [true]); assert.deepEqual(mutations, [false]);
   assert.equal(onceRows[0]?.branch, 'cleanup');
-  assert.equal(process.listeners(stopObservationEvent).includes(onceListener), false, 'the actual once wrapper removes itself');
+  assert.equal(process.listenerCount(stopObservationEvent, onceListener), 0, 'the actual once wrapper removes itself');
   pending.resolve(true);
   assert.equal(await pending.promise, true);
   const { captured, calls } = owner(true), provider = createOpenCodeV2MemberProvider(context(), captured);

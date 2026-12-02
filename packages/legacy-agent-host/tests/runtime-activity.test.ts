@@ -1069,7 +1069,7 @@ test('process diagnostics use the existing serialized event budget and storage d
 });
 
 
-test('typed thinking survives the original bounded journal cold read and projection without a provider', async (t) => {
+test('cold activity projection preserves optional timestamps and typed thinking without a provider', async (t) => {
   const f = await setup(t), target = binding(), resource = runtimeDigest(target);
   const thinking = {
     kind: 'thinking', messageRef: 'TEST-message', block: 1, text: 'TEST retained thought', phase: 'complete',
@@ -1086,6 +1086,7 @@ test('typed thinking survives the original bounded journal cold read and project
     stateDigest: runtimeDigest({}),
     events: facts.map((data, index) => ({
       sequence: index + 1, eventId: resource + ':' + (index + 1),
+      ...(index === 0 ? { observedAt: '2026-12-01T12:00:00.000Z' } : {}),
       inputId: 'TEST-input', operationRef: 'PRIVATE-operation', data,
     })),
   };
@@ -1106,7 +1107,7 @@ test('typed thinking survives the original bounded journal cold read and project
   });
   assert.ok(projected && typeof projected === 'object' && !Array.isArray(projected));
   assert.deepEqual(projected.events, [
-    { sequence: 1, eventId: resource + ':1', inputId: 'TEST-input', data: thinking },
+    { sequence: 1, eventId: resource + ':1', observedAt: '2026-12-01T12:00:00.000Z', inputId: 'TEST-input', data: thinking },
     { sequence: 2, eventId: resource + ':2', inputId: 'TEST-input', data: child },
   ]);
   assert.ok(!JSON.stringify(projected).includes('PRIVATE-'));
@@ -1231,4 +1232,75 @@ test('auxiliary log trimming shares the existing byte budget without changing or
   assert.ok(events.reduce((bytes, event) => bytes + Buffer.byteLength(JSON.stringify(event)), 0) <= 256 * 1024);
   assert.ok((await stat(f.path())).size < f.store.activityLimits.maxBytes);
   assert.equal(session.submits.length, 1);
+});
+
+
+test('NUL-bearing text and thinking become activity gaps without losing pending permissions', async (t) => {
+  const f = await setup(t), owner = f.make(), { session, attribution } = await f.open(owner);
+  const cursor = owner.readActivitySnapshot(binding()).cursor;
+  session.emit({ ...attribution, kind: 'text', messageRef: 'TEST-bad-text', block: 0,
+    text: 'TEST bad\0text', phase: 'complete' });
+  session.raw({ ...attribution, sessionRef: session.sessionRef, kind: 'thinking',
+    messageRef: 'TEST-bad-thought', block: 0, text: 'TEST bad\0thought', phase: 'complete' });
+  session.emit({ ...attribution, kind: 'text', messageRef: 'TEST-good-text', block: 0,
+    text: 'TEST visible\nanswer', phase: 'complete' });
+  session.emit({ ...attribution, kind: 'interaction', interactionRef: 'permission-after-bad-text',
+    request: { kind: 'permission', tool: 'TEST-read', input: { path: 'TEST-file' } } });
+  await tick();
+  const feed = owner.readActivityFeed(binding(), cursor);
+  assert.equal(feed.events.filter(event => event.data.kind === 'gap' &&
+    event.data.reason === 'unsupported').length, 2);
+  assert.equal(feed.events.some(event => typeof event.data.text === 'string' &&
+    event.data.text.includes('\0')), false);
+  const snapshot = owner.readActivitySnapshot(binding());
+  assert.equal(snapshot.latest.text[0]?.data.text, 'TEST visible\nanswer');
+  assert.equal(snapshot.latest.interactions[0]?.data.interactionRef, 'permission-after-bad-text');
+  assert.equal(snapshot.state?.interactions[0]?.phase, 'pending');
+  const cold = f.make('cold-nul-host').readActivitySnapshot(binding());
+  assert.equal(cold.latest.interactions[0]?.data.interactionRef, 'permission-after-bad-text');
+  assert.equal(cold.state?.interactions[0]?.phase, 'pending');
+  assert.equal(cold.latest.text[0]?.data.text, 'TEST visible\nanswer');
+});
+
+test('cold NUL-bearing activity projects explicit gaps without rewriting retained facts', async (t) => {
+  const f = await setup(t), target = binding(), resource = runtimeDigest(target);
+  const thinking = { kind: 'thinking', messageRef: 'TEST-message', block: 0,
+    text: 'TEST retained\0thought', phase: 'complete' };
+  const child = { kind: 'subagent', childId: 'child-' + 'a'.repeat(64),
+    parentToolRef: 'tool-' + 'b'.repeat(64), phase: 'fact', fact: thinking };
+  const permission = { kind: 'interaction', interactionRef: 'TEST-permission',
+    request: { kind: 'permission', tool: 'TEST-read', input: {} } };
+  const facts: RuntimeActivityRecord['events'][number]['data'][] = [
+    { ...thinking, kind: 'text' }, thinking, child, permission,
+  ];
+  const body = {
+    schemaVersion: 1 as const, binding: target, sequence: facts.length, writerIncarnation: 'host-1',
+    stateDigest: runtimeDigest({}),
+    events: facts.map((data, index) => ({
+      sequence: index + 1, eventId: resource + ':' + (index + 1),
+      observedAt: '2026-12-01T12:00:00.000Z',
+      inputId: 'TEST-input', operationRef: 'PRIVATE-operation', data,
+    })),
+  };
+  const retained: RuntimeActivityRecord = { ...body, digest: runtimeDigest(body) };
+  f.store.fenced(target, () => f.store.writeActivity(retained));
+  const bytes = await readFile(f.path(), 'utf8');
+  const cold = new FileRuntimeStore(f.root);
+  const read = cold.fenced(target, () => cold.readActivity(target));
+  assert.deepEqual(read, retained);
+  assert.ok(read);
+  const projected = projectRuntimeActivity({
+    memberId: target.memberId, source: {
+      binding: target, cursor: { resource, hostIncarnation: 'cold-host', sequence: facts.length },
+      retainedFrom: 1, events: read.events, hasMore: false,
+    }, nativeReady: false,
+  });
+  assert.ok(projected && typeof projected === 'object' && !Array.isArray(projected));
+  const gap = { kind: 'gap', reason: 'unsupported' };
+  assert.deepEqual(projected.events, read.events.map((event, index) => ({
+    sequence: event.sequence, eventId: event.eventId, observedAt: event.observedAt,
+    inputId: event.inputId, data: [gap, gap, { ...child, fact: gap }, permission][index],
+  })));
+  assert.equal(await readFile(f.path(), 'utf8'), bytes);
+  assert.equal(f.sessions.length, 0);
 });

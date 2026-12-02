@@ -11,13 +11,17 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { createTeamController } from '../dist/adapters/team/ControllerAdapter.js';
 import { startTeamMcpEndpoint, TEAM_MCP_CATALOG_DISPOSITION } from '../dist/mcp/index.js';
+import { createTeamMcpTools } from '../dist/mcp/tools.js';
+import { McpToolFailure } from '../dist/mcp/contracts.js';
+import { TeamOwnerError } from '../dist/team/contracts.js';
 
 import type { TeamMcpConnection, TeamMcpEndpoint } from '../dist/mcp/index.js';
-import type { CommandReceipt, DeliveryBinding } from '../dist/team/contracts.js';
+import type { CommandReceipt, DeliveryBinding, TeamCommand } from '../dist/team/contracts.js';
+import type { TeamInputPreparation } from '../dist/team/ports.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { TestContext } from 'node:test';
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, prepareInput?: TeamInputPreparation) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-mcp-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const binding = { backendId: 'TEST-backend', teamId: 'TEST-team', teamName: 'test-mcp' };
@@ -30,6 +34,7 @@ function fixture(t: TestContext) {
   const owner = createFilesystemTeamOwner({
     root,
     binding,
+    ...(prepareInput ? { prepareInput } : {}),
     members: [
       { memberId: 'lead-id', name: 'lead', role: 'lead' },
       { memberId: 'alice-id', name: 'alice', role: 'member', delivery },
@@ -142,6 +147,118 @@ async function receipt(client: Client, name: string, args: Record<string, unknow
   assert.ok(result.value && typeof result.value === 'object' && 'phase' in result.value);
   return { ...result, value: result.value as CommandReceipt };
 }
+
+test('all nineteen ordinary mutations keep their schemas and refuse synchronous invocation before prepared dispatch', async t => {
+  const f = fixture(t), seen: TeamCommand[] = [];
+  const original = f.human.execute({ commandId: 'TEST-route-original', operation: 'task.create',
+    payload: { subject: 'TEST route original', owner: 'alice' } });
+  const connection = { ...f.alice, marker: 'TEST-bound-prepared',
+    execute() { assert.fail('prepared failure cannot fall back to synchronous execution'); },
+    async executePrepared(command: TeamCommand) {
+      assert.equal(this.marker, 'TEST-bound-prepared');
+      if (command.commandId === 'TEST-route-refusal') throw new TeamOwnerError('hold');
+      seen.push(structuredClone(command));
+      return original;
+    },
+  };
+  const tools = createTeamMcpTools(connection);
+  assert.deepEqual(tools.list(), createTeamMcpTools(f.alice).list());
+  connection.executePrepared = async () => { assert.fail('later methods cannot replace the captured port'); };
+  const taskId = original.effects.taskId;
+  const cases: [string, Record<string, unknown>][] = [
+    ['task_create', { subject: 'TEST new task' }],
+    ['task_update', { taskId, description: '' }],
+    ['task_set_owner', { taskId, owner: null }],
+    ['task_lifecycle', { taskId, action: 'complete' }],
+    ['task_set_status', { taskId, status: 'pending' }],
+    ['task_add_comment', { taskId, text: 'TEST retained text' }],
+    ['task_set_clarification', { taskId, value: 'clear' }],
+    ['task_link', { taskId, targetId: 'TEST-target', relationship: 'blocked-by' }],
+    ['task_unlink', { taskId, targetId: 'TEST-target', relationship: 'related' }],
+    ['review_request', { taskId }], ['review_start', { taskId }],
+    ['review_complete', { taskId, expectedReviewRequestId: 'TEST-review' }],
+    ['review_approve', { taskId, notifyOwner: false }],
+    ['review_request_changes', { taskId, comment: 'TEST fix request' }],
+    ['message_send', { to: 'bob', text: 'TEST message' }],
+    ...(['start', 'complete', 'restore', 'delete'] as const).map(action =>
+      [`task_${action}`, { taskId }] as [string, Record<string, unknown>]),
+  ];
+  assert.equal(cases.length, 19);
+  for (const [name, args] of cases) {
+    const count = seen.length, input = { commandId: 'TEST-route-' + name, ...args };
+    assert.throws(() => tools.call(name, input), error => error instanceof McpToolFailure && error.code === 'unsupported');
+    assert.equal(seen.length, count, 'sync refusal must precede the captured method');
+    assert.equal((await tools.callAsync(name, input)).isError, undefined);
+    assert.equal(seen.length, count + 1);
+    assert.equal(seen.at(-1)!.commandId, input.commandId);
+  }
+  assert.equal(seen.find(row => row.operation === 'task.clarification')!.payload.value, null);
+  assert.doesNotThrow(() => tools.call('task_get', { taskId }));
+  await assert.rejects(tools.callAsync('message_send', { commandId: 'TEST-route-refusal', to: 'bob', text: 'TEST hold' }),
+    error => error instanceof TeamOwnerError && error.code === 'hold');
+  assert.equal(seen.length, 19);
+  assert.equal(f.commands().length, 1, 'dispatch-only checks create no additional product receipts');
+});
+
+for (const loss of ['revocation', 'generation', 'expiry'] as const) {
+  test('HTTP prepared mutation cannot publish after endpoint ' + loss + ' during selected work', async t => {
+    const entered = Promise.withResolvers<() => void>();
+    const result = Promise.withResolvers<{ assertCurrent(): void }>();
+    const settlement = Promise.withResolvers<{ confirmed: true }>();
+    let calls = 0;
+    const f = fixture(t, (_input, original) => {
+      calls++; entered.resolve(original);
+      return { result: result.promise, settlement: settlement.promise };
+    });
+    const endpoint = await f.endpoint(), client = await connect(t, endpoint);
+    const pending = call(client, 'message_send', { commandId: 'TEST-http-late-' + loss,
+      to: 'bob', text: 'TEST must remain unpublished' });
+    const original = await entered.promise;
+    assert.deepEqual(f.commands(), []);
+    if (loss === 'revocation') endpoint.revoke();
+    else if (loss === 'generation') f.current({ ...f.delivery, generation: 'TEST-new-generation' });
+    else f.now(2001);
+    assert.throws(original);
+    result.resolve({ assertCurrent: original });
+    settlement.resolve({ confirmed: true });
+    const response = await pending;
+    assert.equal(response.response.isError, true);
+    assert.deepEqual(response.value, { error: { code: 'hold' } });
+    await f.owner.settlePreparedCommands();
+    assert.equal(calls, 1);
+    assert.deepEqual(f.commands(), []);
+    assert.deepEqual(f.alice.pendingDeliveries(), []);
+  });
+}
+
+test('HTTP uses its original bound prepared method and publishes only after actual selected settlement', async t => {
+  const entered = Promise.withResolvers<() => void>();
+  const result = Promise.withResolvers<{ assertCurrent(): void }>();
+  const settlement = Promise.withResolvers<{ confirmed: true }>();
+  const f = fixture(t, (_input, original) => {
+    entered.resolve(original);
+    return { result: result.promise, settlement: settlement.promise };
+  });
+  const connection = { ...f.alice, marker: 'TEST-http-original',
+    executePrepared(command: TeamCommand, context?: Parameters<NonNullable<typeof f.alice.executePrepared>>[1]) {
+      assert.equal(this.marker, 'TEST-http-original');
+      return f.alice.executePrepared!(command, context);
+    },
+    execute() { assert.fail('supplied prepared port cannot fall back'); },
+  };
+  const client = await connect(t, await f.endpoint('alice-session', f.delivery, connection));
+  connection.executePrepared = async () => { assert.fail('endpoint must retain its bound original method'); };
+  const pending = receipt(client, 'message_send', { commandId: 'TEST-http-prepared', to: 'bob', text: 'TEST exact message' });
+  const original = await entered.promise;
+  result.resolve({ assertCurrent: original });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(f.commands(), []);
+  settlement.resolve({ confirmed: true });
+  assert.equal((await pending).value.phase, 'completed');
+  await f.owner.settlePreparedCommands();
+  assert.equal(f.commands().length, 1);
+  assert.equal(f.inbox('bob').at(-1)!.text, 'TEST exact message');
+});
 
 test('HTTP MCP preserves lossless comment, task and board continuations and captured read methods', async (t) => {
   const f = fixture(t);
