@@ -106,7 +106,14 @@ diff --git a/lib/install.js b/lib/install.js
 diff --git a/lib/package.js b/lib/package.js
 --- a/lib/package.js
 +++ b/lib/package.js
-@@ -60,10 +60,12 @@
+@@ -54,19 +54,19 @@
+       files = files.map((file) => {
+         return path.join(base, path.relative(from, file));
+       });
+-      tar.create({
++      return tar.create({
+         portable: false,
+         gzip: true,
          filter: filter_func,
          file: tarball,
          cwd: path.dirname(from)
@@ -114,12 +121,16 @@ diff --git a/lib/package.js b/lib/package.js
 -        if (err2)  console.error('[' + package_json.name + '] ' + err2.message);
 -        else log.info('package', 'Binary staged at "' + tarball + '"');
 -        return callback(err2);
-+      }, files).then(() => {
-+        log.info('package', 'Binary staged at "' + tarball + '"');
-+        callback();
-+      }, (err2) => {
-+        console.error('[' + package_json.name + '] ' + err2.message);
-+        callback(err2);
-       });
-     }).catch((err) => {
-       return callback(err);
+-      });
+-    }).catch((err) => {
+-      return callback(err);
++      }, files);
++    }).then(() => {
++      log.info('package', 'Binary staged at "' + tarball + '"');
++      callback();
++    }, (err) => {
++      console.error('[' + package_json.name + '] ' + err.message);
++      callback(err);
+     });
+   });
+ }

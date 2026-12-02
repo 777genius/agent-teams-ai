@@ -121,6 +121,7 @@ overrides:
   'source-map-js': '1.2.2'
   'srvx': '0.11.13'
   'svgo': '4.1.0'
+  # Both current high-severity advisories require tar 8; retain compatible build consumers below.
   'node-gyp@12.3.0>tar': '8.0.5'
   '@mapbox/node-pre-gyp@2.0.3>tar': '8.0.5'
   'app-builder-lib@26.17.0>tar': '8.0.5'
@@ -156,6 +157,8 @@ allowBuilds:
   unrs-resolver: false
   vue-demi: false
 patchedDependencies:
+  'node-gyp@12.3.0': 'patches/node-gyp@12.3.0.patch'
+  '@mapbox/node-pre-gyp@2.0.3': 'patches/@mapbox__node-pre-gyp@2.0.3.patch'
   '@radix-ui/react-radio-group@1.4.8': 'patches/@radix-ui__react-radio-group@1.4.8.patch'
   '@radix-ui/react-slider@1.5.0': 'patches/@radix-ui__react-slider@1.5.0.patch'
   '@radix-ui/react-presence@1.1.5': 'patches/@radix-ui__react-presence@1.1.5.patch'
@@ -175,5 +178,3 @@ patchedDependencies:
   'braces@3.0.3': 'patches/braces@3.0.3.patch'
   'http-cache-semantics@4.2.0': 'patches/http-cache-semantics@4.2.0.patch'
   'croner@10.0.1': 'patches/croner@10.0.1.patch'
-  'node-gyp@12.3.0': 'patches/node-gyp@12.3.0.patch'
-  '@mapbox/node-pre-gyp@2.0.3': 'patches/@mapbox__node-pre-gyp@2.0.3.patch'
