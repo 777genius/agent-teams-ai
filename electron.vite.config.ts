@@ -261,6 +261,8 @@ export default defineConfig({
       include: ['@codemirror/language-data', '@floating-ui/dom'],
       exclude: [
         '@claude-teams/agent-graph',
+        // Preserve the package-relative import.meta.url paths of the Inflight PNG marks.
+        '@pr-monitor/react',
         '@terminal-platform/design-tokens',
         '@terminal-platform/foundation',
         '@terminal-platform/runtime-types',

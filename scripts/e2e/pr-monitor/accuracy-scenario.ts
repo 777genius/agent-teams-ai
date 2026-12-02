@@ -93,7 +93,7 @@ async function withholdOffscreenForecast(
   const auditStart = (await s.audit()).length;
   const startedAt = new Date(Date.now() - 30_000).toISOString();
   await s.phase('eta-running', { etaStartedAt: startedAt });
-  // Let the real 30-second host poll publish the new generation without bringing Refresh into view.
+  // Let the real 15-second host poll publish the new generation without bringing Refresh into view.
   await s
     .client()
     .waitFor(

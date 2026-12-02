@@ -39,14 +39,14 @@ import {
   useProjectPullRequests,
 } from '../../../src/features/pr-monitor/renderer/hooks/useProjectPullRequests';
 
+import { accuracyBoard, accuracyTime } from './observedAccuracyFixtures';
+
 import type {
   DeviceLogin,
   MonitorResult,
   RepositoryStatus,
 } from '../../../src/features/pr-monitor/contracts';
 import type { PullRequestSnapshot, PullRequestSummary } from '@pr-monitor/core';
-
-import { accuracyBoard, accuracyTime } from './observedAccuracyFixtures';
 
 const repo = { provider: 'github' as const, owner: 'TEST', repo: 'fixture' };
 const summary = (number: number): PullRequestSummary => ({
@@ -115,6 +115,97 @@ afterEach(async () => {
 });
 
 describe('project polling', () => {
+  it('polls a visible board fifteen seconds after completion and coalesces a slower read', async () => {
+    const result = {
+      ok: true,
+      value: { ...accuracyBoard(), repository: repo, pullRequests: [] },
+    };
+    fixture.api.board.mockResolvedValue(result);
+    await act(async () => root.render(<Probe />));
+    expect(fixture.api.board).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(14_999));
+    expect(fixture.api.board).toHaveBeenCalledOnce();
+    let finish!: (value: unknown) => void;
+    fixture.api.board.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(fixture.api.board).toHaveBeenCalledTimes(2);
+    expect(latest.loading).toBe(true);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = latest.refresh();
+      expect(latest.refresh()).toBe(pending);
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(fixture.api.board).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      finish(result);
+      await pending;
+    });
+    expect(latest.loading).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(14_999));
+    expect(fixture.api.board).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(fixture.api.board).toHaveBeenCalledTimes(3);
+  });
+
+  it('retains sixty- and hundred-twenty-second error backoff, then returns to fifteen seconds after recovery', async () => {
+    const failure = {
+      ok: false,
+      error: { kind: 'offline', message: 'TEST provider unavailable.', retryAt: null },
+    };
+    const recovered = {
+      ok: true,
+      value: { ...accuracyBoard(), repository: repo, pullRequests: [] },
+    };
+    fixture.api.board
+      .mockResolvedValue(recovered)
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce(failure);
+    await act(async () => root.render(<Probe />));
+    expect(latest.error?.kind).toBe('offline');
+    await act(async () => vi.advanceTimersByTimeAsync(59_999));
+    expect(fixture.api.board).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(fixture.api.board).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(119_999));
+    expect(fixture.api.board).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(fixture.api.board).toHaveBeenCalledTimes(3);
+    expect(latest.error).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(14_999));
+    expect(fixture.api.board).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(fixture.api.board).toHaveBeenCalledTimes(4);
+  });
+
+  it('preserves the full error backoff, server deadlines and timer overflow cap', () => {
+    const now = Date.parse('2026-12-02T18:00:00.000Z');
+    const error = { kind: 'offline' as const, message: 'TEST retry.', retryAt: null };
+    expect(nextPollDelay(null, 0, now)).toBe(15_000);
+    expect([0, 1, 2, 3, 4, 5].map((failures) => nextPollDelay(error, failures, now))).toEqual([
+      30_000, 60_000, 120_000, 240_000, 480_000, 480_000,
+    ]);
+    expect(
+      nextPollDelay({ ...error, retryAt: new Date(now + 600_000).toISOString() }, 1, now)
+    ).toBe(600_000);
+    expect(nextPollDelay({ ...error, retryAt: new Date(now - 1).toISOString() }, 1, now)).toBe(
+      60_000
+    );
+    expect(nextPollDelay({ ...error, retryAt: 'invalid' }, 1, now)).toBe(60_000);
+    expect(
+      nextPollDelay(
+        { ...error, retryAt: new Date(now + 30 * 24 * 60 * 60_000).toISOString() },
+        1,
+        now
+      )
+    ).toBe(2_147_483_647);
+  });
+
   it('acknowledges only its currently visible active board generation', async () => {
     const projection = {
       generation: 'TEST-visible',
@@ -619,6 +710,8 @@ describe('project polling', () => {
     });
     expect(latest.error).toBeNull();
     expect(latest.loading).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(fixture.api.board).toHaveBeenCalledOnce();
     await act(async () => {
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
       document.dispatchEvent(new Event('visibilitychange'));
@@ -888,7 +981,7 @@ describe('project polling', () => {
     await act(async () => latest.select(summary(3)));
     expect(latest.items.map((item) => item.number)).toEqual([1, 2, 3]);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(15_000);
     });
     expect(latest.items.map((item) => item.number)).toEqual([1, 2, 3]);
     expect(latest.selectedNumber).toBe(3);

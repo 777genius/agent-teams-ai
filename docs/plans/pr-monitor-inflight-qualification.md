@@ -14,6 +14,59 @@ changes to Review Router. The upstream source remains pinned to
 
 ## Current continuation checkpoint — 2026-12-02
 
+### Faster successful refresh and actual native continuation
+
+The owner requested more frequent data refresh on 2026-12-02. Successful active
+Desktop reads now schedule the next read after **15 seconds**, replacing 30 seconds.
+The error policy remains unchanged: normally 60, 120, 240 and 480 seconds for
+successive failures, with longer server Retry-After/reset deadlines respected.
+Hidden/inactive views still pause, reads do not overlap, and concurrent manual
+refreshes share the existing request. This changes the existing scheduler only.
+Each board refresh rereads GraphQL inventory and PR details, while REST uses
+conditional revalidation; 15 seconds increases refresh opportunities twofold
+without the threefold request frequency of 10 seconds.
+
+All **38 focused polling tests passed**, including the actual hook's 15-second
+boundary, completion-based rescheduling after a held read, coalescing, hidden and
+inactive views, unchanged failure/recovery delays, server deadlines and timer cap.
+Focused lint/format checks passed. Two maintained TS7 project executions with
+unchanged strict settings and bounded single-threaded execution terminated with
+exit 137 before diagnostics; neither is PASS. Exact-source CI must qualify this
+change. The native E09 scenario still waits for the actual automatic refresh.
+
+Desktop's existing renderer optimizer now excludes the ESM `@pr-monitor/react`
+package. The installed Vite asset transform proved that prebundling moved its
+static asset-relative `import.meta.url` paths into a cache directory without the
+Conductor/OpenCode PNG files; processing the original package module resolves
+both existing assets correctly. The package's generic ESM/SSR syntax is unchanged.
+The actual installed transform proof and config load, syntax and scoped lint
+checks passed; native image rendering still requires the next actual run.
+
+The completed [native run at `84a9cae6`](https://github.com/777genius/agent-teams-ai/actions/runs/46923429468)
+is **FAILED**. Its [actual artifact `15632012646`](https://github.com/777genius/agent-teams-ai/actions/runs/46923429468/artifacts/15632012646)
+has ZIP SHA-256
+`b0cdab54cbc14721600757b24d739521d8e739aba130c10781bc706b7c5c71f1`.
+E18 passed. The device receipt passed E03, native OS credential storage and the
+E11/E12 registered-worktree/process/session/non-mutation witnesses, then failed
+at the legacy inspector row click. The CLI receipt failed at the host Refresh
+click after session navigation. Screenshots show the board's fixed detail panel
+covering host controls and the board overflowing its shrunken section into the
+open inspector; these are layout defects, not reasons to force hidden clicks.
+
+The first strict visual pair now has **zero geometry differences** and **1.002%**
+changed pixels, still above the unchanged **0.5%** limit. The next keyboard
+assertion fails because the tooltip is clipped. One of 67 pairs was captured;
+zero passed, and the remaining tooltip/equivalent/accessibility matrix is
+incomplete. Actual images show missing HeroUI theme surfaces, PNG tool marks and
+dither styling. Corrections are in progress and require fresh native evidence.
+Individual step `success` values under `continue-on-error` are not scenario PASS;
+only actual receipts/log assertions and the final aggregate establish that result.
+
+Producer `da91f2d` subsequently completed all three platform jobs and its
+`Required checks` aggregate successfully in
+[CI `46917439016`](https://github.com/777genius/pr-monitor/actions/runs/46917439016).
+This validates that source and does not qualify subsequent visual corrections.
+
 ### Qualified producer and installed Desktop cohort
 
 Producer

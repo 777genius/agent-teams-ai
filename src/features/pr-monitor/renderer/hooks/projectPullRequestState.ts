@@ -49,8 +49,7 @@ export const repoKey = (repo: RepositoryKey) =>
 
 export function nextPollDelay(error: MonitorError | null, failures: number, now: number): number {
   const retryAt = error?.retryAt ? Date.parse(error.retryAt) : 0;
-  return Math.min(
-    2_147_483_647,
-    Math.max(30_000 * 2 ** Math.min(failures, 4), Number.isFinite(retryAt) ? retryAt - now : 0)
-  );
+  // Successful reads poll more often; failures retain the established recovery backoff.
+  const interval = error === null && failures === 0 ? 15_000 : 30_000 * 2 ** Math.min(failures, 4);
+  return Math.min(2_147_483_647, Math.max(interval, Number.isFinite(retryAt) ? retryAt - now : 0));
 }
