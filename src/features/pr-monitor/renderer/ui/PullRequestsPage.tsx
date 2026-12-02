@@ -7,6 +7,12 @@ import { PullRequestList, PullRequestTimeline } from '@pr-monitor/react';
 import { InflightBoard } from '@pr-monitor/react/inflight';
 import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@renderer/components/ui/collapsible';
+import { ChevronRight } from 'lucide-react';
 
 import { GitHubLoginPanel } from './GitHubLoginPanel';
 import { ProductionTargetSettings } from './ProductionTargetSettings';
@@ -268,40 +274,52 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
         </div>
       )}
       {props.repository?.connected && inflightSnapshot && (
-        <details className="bg-surface-elevated rounded-lg border border-border p-3">
-          <summary className="cursor-pointer text-sm font-medium">
-            Detailed PR inspector · checks, attempts and reviews
-          </summary>
-          <div className="mt-3 grid min-h-0 gap-5 xl:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]">
-            <div>
-              <PullRequestList
-                items={props.items}
-                selectedNumber={props.selectedNumber}
-                onSelect={props.onSelect}
-                loading={props.loading}
-                error={props.error ? { ...props.error, kind: 'unknown' } : null}
-                onLoadMore={props.hasMore ? props.onLoadMore : undefined}
+        <Collapsible className="bg-surface-elevated rounded-lg border border-border p-3">
+          <CollapsibleTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className="group h-auto w-full justify-start gap-1 whitespace-normal p-0 text-left text-sm font-medium"
+            >
+              <ChevronRight
+                className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90"
+                aria-hidden="true"
               />
-            </div>
-            <div className="min-w-0">
-              {props.snapshot ? (
-                <PullRequestTimeline
-                  snapshot={props.snapshot}
-                  now={new Date().toISOString()}
-                  refreshing={props.loading || props.loadingDetail}
+              Detailed PR inspector · checks, attempts and reviews
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="mt-3 grid min-h-0 gap-5 xl:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]">
+              <div>
+                <PullRequestList
+                  items={props.items}
+                  selectedNumber={props.selectedNumber}
+                  onSelect={props.onSelect}
+                  loading={props.loading}
                   error={props.error ? { ...props.error, kind: 'unknown' } : null}
-                  onOpenUrl={props.onOpenUrl}
+                  onLoadMore={props.hasMore ? props.onLoadMore : undefined}
                 />
-              ) : (
-                <p role="status" className="p-5 text-sm text-text-secondary">
-                  {props.loadingDetail
-                    ? 'Loading pull request…'
-                    : 'Select a pull request to inspect its checks, workflow attempts and reviews.'}
-                </p>
-              )}
+              </div>
+              <div className="min-w-0">
+                {props.snapshot ? (
+                  <PullRequestTimeline
+                    snapshot={props.snapshot}
+                    now={new Date().toISOString()}
+                    refreshing={props.loading || props.loadingDetail}
+                    error={props.error ? { ...props.error, kind: 'unknown' } : null}
+                    onOpenUrl={props.onOpenUrl}
+                  />
+                ) : (
+                  <p role="status" className="p-5 text-sm text-text-secondary">
+                    {props.loadingDetail
+                      ? 'Loading pull request…'
+                      : 'Select a pull request to inspect its checks, workflow attempts and reviews.'}
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        </details>
+          </CollapsibleContent>
+        </Collapsible>
       )}
       {props.repository?.connected && !inflightSnapshot && (
         <div className="grid min-h-0 gap-5 xl:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]">

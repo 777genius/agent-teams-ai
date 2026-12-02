@@ -68,9 +68,9 @@ async function withholdOffscreenForecast(
     ),
     'ETA execution already has a displayed observation before its visibility test'
   );
-  const inspector = `Array.from((${projectSection()})?.querySelectorAll('details')??[]).find(e=>e.querySelector('summary')?.textContent?.includes('Detailed PR inspector'))`;
-  if (!(await s.client().evaluate(`(${inspector})?.open`)))
-    await s.click(`(${inspector})?.querySelector('summary')`);
+  const inspector = `Array.from((${projectSection()})?.querySelectorAll('button[aria-expanded]')??[]).find(e=>e.textContent?.includes('Detailed PR inspector'))`;
+  if ((await s.client().evaluate(`(${inspector})?.getAttribute('aria-expanded')`)) !== 'true')
+    await s.click(inspector);
   await s.click(
     `(${projectSection()})?.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #${ETA_PR}:"]')`
   );

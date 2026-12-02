@@ -38,7 +38,15 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(config: ProductionTargetConfig) {
+function disclosure() {
+  const trigger = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find(
+    (button) => button.textContent?.startsWith('Production target')
+  );
+  expect(trigger).toBeDefined();
+  return trigger!;
+}
+
+async function mount(config: ProductionTargetConfig, open = true) {
   const target = summarizeProductionTarget(config);
   await act(async () => {
     root.render(
@@ -50,6 +58,8 @@ async function mount(config: ProductionTargetConfig) {
       />
     );
   });
+  if (open && disclosure().getAttribute('aria-expanded') !== 'true')
+    await act(async () => disclosure().click());
 }
 
 async function edit(name: string, value: string) {
@@ -74,6 +84,29 @@ async function submit() {
 }
 
 describe('editing an active production target', () => {
+  it('starts collapsed and retains unapplied edits across the accessible disclosure', async () => {
+    await mount(configuration, false);
+    const trigger = disclosure();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('form')).toBeNull();
+    const contentId = trigger.getAttribute('aria-controls');
+    expect(contentId).toBeTruthy();
+    trigger.focus();
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(contentId!)?.querySelector('form')).not.toBeNull();
+    await edit('production-environment', 'staging');
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(apply).not.toHaveBeenCalled();
+    await act(async () => trigger.click());
+    expect(host.querySelector<HTMLInputElement>('[name="production-environment"]')?.value).toBe(
+      'staging'
+    );
+    await submit();
+    expect(apply).toHaveBeenCalledExactlyOnceWith({ ...configuration, environment: 'staging' });
+  });
+
   it('preserves health and tag mapping when changing only deployment timing, including after remount', async () => {
     await mount(configuration);
     expect(host.querySelector<HTMLInputElement>('[name="production-health"]')?.value).toBe(

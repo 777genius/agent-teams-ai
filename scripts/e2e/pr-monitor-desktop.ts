@@ -633,15 +633,16 @@ async function run() {
 
   // The original board supplements the existing detailed inspector; it must not
   // strand the established PR list or the per-PR checks/reviews timeline.
-  const inspector = `Array.from(document.querySelectorAll('details')).find(e=>e.querySelector('summary')?.textContent?.includes('Detailed PR inspector'))`;
+  const inspector = `Array.from(${page}.querySelectorAll('button[aria-expanded]')).find(e=>e.textContent?.includes('Detailed PR inspector'))`;
   await client().waitFor(inspector, 'existing detailed PR inspector disclosure');
-  if (!(await evaluate(`${inspector}.open`))) await click(`${inspector}.querySelector('summary')`);
+  if ((await evaluate(`(${inspector})?.getAttribute('aria-expanded')`)) !== 'true')
+    await click(inspector);
   await client().waitFor(
-    `${inspector}?.open && Boolean(document.querySelector('section[aria-label="Pull requests"]'))`,
+    `(${inspector})?.getAttribute('aria-expanded')==='true' && Boolean(document.querySelector('section[aria-label="Pull requests"]'))`,
     'detailed PR inspector remains reachable beside the board'
   );
   await click(
-    `document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]`
+    `document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]')`
   );
   await client().waitFor(
     `document.querySelector('section[aria-label="Timeline for pull request #3"]')`,
@@ -943,7 +944,8 @@ async function run() {
   receipt.checks.push(
     'E12: after real restart continuity, detached and missing-upstream evidence remains explicit and read-only'
   );
-  if (!(await evaluate(`${inspector}.open`))) await click(`${inspector}.querySelector('summary')`);
+  if ((await evaluate(`(${inspector})?.getAttribute('aria-expanded')`)) !== 'true')
+    await click(inspector);
   await click(
     `document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]')`
   );
@@ -961,7 +963,7 @@ async function run() {
     0,
     'No metadata reads before explicit configuration'
   );
-  const targetSummary = `Array.from(${page}.querySelectorAll('summary')).find(e=>e.textContent?.startsWith('Production target'))`;
+  const targetSummary = `Array.from(${page}.querySelectorAll('button[aria-expanded]')).find(e=>e.textContent?.startsWith('Production target'))`;
   await click(targetSummary);
   for (const [name, value] of [
     ['production-environment', ENVIRONMENT],
@@ -1024,7 +1026,7 @@ async function run() {
     'rollback supersedes previous live evidence'
   );
   await click(`${productionPanel}.querySelector('[aria-label="Close"]')`);
-  const openSettings = await evaluate(`Boolean((${targetSummary})?.parentElement?.open)`);
+  const openSettings = await evaluate(`(${targetSummary})?.getAttribute('aria-expanded')==='true'`);
   if (!openSettings) await click(targetSummary);
   await click(button('Clear production target'));
   await client().waitFor(
