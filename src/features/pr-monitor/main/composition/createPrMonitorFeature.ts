@@ -9,6 +9,7 @@ import {
 import { createProjectMonitor } from '../../core/application/projectMonitor';
 import { observeProductionTarget } from '../adapters/output/productionTarget';
 import { projectRepositories } from '../adapters/output/projectRepositories';
+import { createBoardHistoryFactory } from '../infrastructure/boardHistoryStore';
 import { githubCredentialStore } from '../infrastructure/githubCredentialStore';
 import { githubLoginConfiguration } from '../infrastructure/githubLoginConfiguration';
 
@@ -38,6 +39,7 @@ export function createPrMonitorFeature(
     vault: Parameters<typeof githubCredentialStore>[0];
     runtime?: ReadOnlyMonitorRuntime;
     accuracyPath?: string;
+    historyPath?: string;
     configuration?:
       | import('../../core/application/deviceAuthorization').GitHubLoginConfiguration
       | null;
@@ -53,6 +55,7 @@ export function createPrMonitorFeature(
       options.configuration === undefined ? githubLoginConfiguration() : options.configuration,
     issuer: options.issuer,
   });
+  const history = options.historyPath ? createBoardHistoryFactory(options.historyPath) : undefined;
   const feature = createProjectMonitor({
     projects,
     observeProduction: observeProductionTarget,
@@ -60,6 +63,7 @@ export function createPrMonitorFeature(
     ...(options.accuracyPath
       ? { createAccuracy: createAccuracyFactory(options.accuracyPath) }
       : {}),
+    ...(history ? { createHistory: history } : {}),
     login: {
       available: accounts.flow.configured,
       permissionNotice: accounts.flow.permissionNotice,
@@ -113,7 +117,11 @@ export function createPrMonitorFeature(
           // Revocation depends on native ownership, not a reachable worktree or origin.
           if (request.operation === 'sign-out') {
             reset(true);
-            await accounts.signOut();
+            const revocations = await Promise.allSettled([
+              history?.forgetAll(),
+              accounts.signOut(),
+            ]);
+            if (revocations.some((result) => result.status === 'rejected')) return unavailable();
           } else {
             if (!ownsAttempt(request.attemptId))
               return monitorFailure('aborted', 'This GitHub sign-in is no longer active.');

@@ -9,7 +9,7 @@ import type {
   ProjectRequest,
   RepositoryStatus,
 } from '../../contracts';
-import type { AccuracySession } from './observedAccuracy';
+import type { AccuracyAccess, AccuracySession } from './observedAccuracy';
 import type {
   InflightAccuracy,
   PullRequestPage,
@@ -65,15 +65,36 @@ export interface MonitorAccount {
   ): Promise<MonitorResult<string>>;
   createReader(
     repository: RepositoryKey,
-    expectedRepositoryId: string
+    expectedRepositoryId: string,
+    history?: BoardHistoryReader
   ): PullRequestReaderWithBoard | Promise<PullRequestReaderWithBoard>;
   isCurrent(signal: AbortSignal): Promise<boolean>;
+}
+export interface BoardHistoryScope {
+  readonly repositoryId: string;
+  readonly policyKey: string;
+}
+export interface BoardHistoryReader {
+  load(scope: BoardHistoryScope, signal?: AbortSignal): Promise<unknown | null>;
+  stage(scope: BoardHistoryScope, checkpoint: unknown, signal?: AbortSignal): Promise<void>;
+}
+export interface BoardHistorySession {
+  readonly reader: BoardHistoryReader;
+  commit(access: AccuracyAccess): Promise<boolean>;
+  invalidate(): void;
+  forget(): Promise<void>;
 }
 export interface ProjectMonitorDependencies {
   readonly projects: ProjectRepositorySource;
   readonly connectAccount: (signal: AbortSignal) => Promise<MonitorResult<MonitorAccount>>;
   readonly login?: RepositoryStatus['login'];
   readonly createAccuracy?: (request: ProjectRequest, account: MonitorAccount) => AccuracySession;
+  readonly createHistory?: (
+    request: ProjectRequest,
+    account: MonitorAccount,
+    repositoryId: string,
+    access: AccuracyAccess
+  ) => BoardHistorySession;
   readonly observeProduction?: (
     config: ProductionTargetConfig,
     board: RepositoryBoardSnapshot,
@@ -94,6 +115,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     sourceAbort: AbortController;
     productionIntent?: object;
     accuracy?: AccuracySession;
+    history?: BoardHistorySession;
   }
   const grants = new Map<string, Lease>();
   const pendingConnections = new Map<string, AbortController>();
@@ -104,7 +126,9 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     for (const lease of grants.values()) {
       lease.abort.abort();
       lease.accuracy?.invalidate();
+      lease.history?.invalidate();
       if (forgetAccuracy) void lease.accuracy?.forget(lease.repositoryId).catch(() => undefined);
+      if (forgetAccuracy) void lease.history?.forget().catch(() => undefined);
     }
     grants.clear();
     grantedScope = undefined;
@@ -125,7 +149,9 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       if (lease.projectKey === projectKey(request) && existingKey !== keep) {
         lease.abort.abort();
         lease.accuracy?.invalidate();
+        lease.history?.invalidate();
         if (forgetAccuracy) void lease.accuracy?.forget(lease.repositoryId).catch(() => undefined);
+        if (forgetAccuracy) void lease.history?.forget().catch(() => undefined);
         grants.delete(existingKey);
       }
     }
@@ -136,8 +162,14 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     if (grants.get(repoKey) !== lease) return;
     lease.abort.abort();
     lease.accuracy?.invalidate();
+    lease.history?.invalidate();
     if (forgetAccuracy) void lease.accuracy?.forget(lease.repositoryId).catch(() => undefined);
+    if (forgetAccuracy) void lease.history?.forget().catch(() => undefined);
     grants.delete(repoKey);
+  };
+  const retireAccess = (repoKey: string, lease: Lease) => {
+    retireLease(repoKey, lease);
+    void lease.history?.forget().catch(() => undefined);
   };
   const repositoryChanged = (repoKey: string, lease: Lease) => {
     retireLease(repoKey, lease, true);
@@ -233,12 +265,14 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         if (!identity.ok) return identity;
         if (!identity.value || identity.value.length > 256)
           return monitorFailure('unknown', 'The GitHub repository identity could not be verified.');
-        if (previous && previous.repositoryId !== identity.value)
+        if (previous && previous.repositoryId !== identity.value) {
           void previous.accuracy?.forget(previous.repositoryId).catch(() => undefined);
+          void previous.history?.forget().catch(() => undefined);
+        }
         const verified = await repository(request);
         if (!current() || !verified.ok || key(request, verified.value.repository) !== repoKey)
           return changed();
-        grants.set(repoKey, {
+        const lease: Lease = {
           abort: new AbortController(),
           account: connected.value,
           projectKey: projectKey(request),
@@ -248,7 +282,13 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           ...(deps.createAccuracy && connected.value.accountId
             ? { accuracy: deps.createAccuracy(request, connected.value) }
             : {}),
-        });
+        };
+        if (deps.createHistory && connected.value.accountId)
+          lease.history = deps.createHistory(request, connected.value, identity.value, {
+            signal: lease.abort.signal,
+            current: () => deps.projects.currentScope() === scope && grants.get(repoKey) === lease,
+          });
+        grants.set(repoKey, lease);
       }
       return status(request, result.value.repository);
     } finally {
@@ -274,6 +314,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     // Retire previous sources before filesystem revalidation.
     lease.sourceAbort.abort();
     lease.accuracy?.invalidate();
+    lease.history?.invalidate();
     lease.sourceAbort = new AbortController();
     lease.production = null;
     const result = await read<RepositoryKey>(
@@ -368,13 +409,17 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     });
     if (!current()) return cancelled();
     if (!initialAccount) {
-      retireLease(repoKey, lease);
+      retireAccess(repoKey, lease);
       return monitorFailure(
         'sign_in_required',
         'The GitHub account changed or expired. Connect GitHub again.'
       );
     }
-    lease.reader ??= Promise.resolve(lease.account.createReader(repo, lease.repositoryId));
+    lease.reader ??= Promise.resolve(
+      lease.history
+        ? lease.account.createReader(repo, lease.repositoryId, lease.history.reader)
+        : lease.account.createReader(repo, lease.repositoryId)
+    );
     const reader = await lease.reader;
     if (!current()) return cancelled();
     const beforeOperation = cooldown();
@@ -398,7 +443,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       if (!identity.ok) {
         if (identity.error.kind === 'invalid_request') return repositoryChanged(repoKey, lease);
         if (accessLost(identity)) {
-          retireLease(repoKey, lease);
+          retireAccess(repoKey, lease);
           return monitorFailure('sign_in_required', 'GitHub access changed. Connect GitHub again.');
         }
         if (identity.error.kind === 'rate_limited') {
@@ -423,7 +468,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         });
     if (!current()) return cancelled();
     if (!finalAccount) {
-      retireLease(repoKey, lease);
+      retireAccess(repoKey, lease);
       return monitorFailure(
         'sign_in_required',
         'GitHub access changed or expired. Check repository access, then connect GitHub again.'
@@ -638,8 +683,28 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
             },
           };
         },
-        async (board, lease, current, signal) =>
-          lease.accuracy?.publish(board, lease.production, { current, signal }) ?? board
+        async (board, lease, current, signal) => {
+          const saved = await lease.history?.commit({ current, signal });
+          if (!current() || signal.aborted) return board;
+          const admitted =
+            saved === false
+              ? {
+                  ...board,
+                  issues: [
+                    ...board.issues,
+                    {
+                      section: 'workflows' as const,
+                      code: 'unknown' as const,
+                      message: 'Historical continuity could not be saved.',
+                      retryAt: null,
+                    },
+                  ],
+                }
+              : board;
+          return (
+            lease.accuracy?.publish(admitted, lease.production, { current, signal }) ?? admitted
+          );
+        }
       ),
     reset,
     dispose: reset,

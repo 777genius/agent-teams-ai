@@ -24,6 +24,7 @@ import {
 import { contextFixturePlugin } from './context-fixture.ts';
 import { parseFixtureState, writeFixtureState } from './fixture-state.ts';
 import { githubFixtureFetch } from './oauth-fixture.ts';
+import { assertRestoredHistory, historyRunFacts } from './history-scenario.ts';
 import {
   ENVIRONMENT,
   HEALTH_HOST,
@@ -333,7 +334,18 @@ test('raw production fixture serves distinct authenticated images and isolates o
 function scenario(
   phase: FixturePhase = 'passed',
   workflowFilesAvailable = true,
-  expectedRepositoryId?: string
+  expectedRepositoryId?: string,
+  history?: {
+    load(
+      scope: { repositoryId: string; policyKey: string },
+      signal?: AbortSignal
+    ): Promise<unknown | null>;
+    stage(
+      scope: { repositoryId: string; policyKey: string },
+      checkpoint: unknown,
+      signal?: AbortSignal
+    ): Promise<void>;
+  }
 ) {
   const state: FixtureState = {
     phase,
@@ -351,6 +363,7 @@ function scenario(
   let now = clock;
   const options: Parameters<typeof createGitHubReader>[0] = {
     observeDeployments: true,
+    ...(history ? { history } : {}),
     ...(expectedRepositoryId ? { expectedRepositoryId } : {}),
     now: () => new Date(now).toISOString(),
     graphql: async (request) => {
@@ -380,8 +393,12 @@ function scenario(
     },
     transport: async (request) => {
       restCalls.push(request.path);
-      const { body, headers } = restFixture(state, new URL(request.path, 'https://api.github.com'));
-      return { status: 200, headers: headers ?? {}, body };
+      const {
+        body,
+        headers,
+        status = 200,
+      } = restFixture(state, new URL(request.path, 'https://api.github.com'));
+      return { status, headers: headers ?? {}, body };
     },
   };
   const reader = createGitHubReader(options);
@@ -699,6 +716,81 @@ test('raw PR execution-file proof supplies an exact DAG, comparable replay histo
   assert.equal(terminal.end, f.state.etaCompletedAt);
 });
 
+test('an Actions-only outage preserves current repository authorization and marks CI evidence partial', async () => {
+  const f = scenario('eta-completed');
+  f.state.etaCompletedAt = new Date(clock).toISOString();
+  const before = await f.read();
+  assert(before.board.pullRequests.find((pull) => pull.number === ETA_PR)?.ci?.runs.length);
+  f.state.actionsUnavailable = true;
+  assert.equal(
+    restFixture(f.state, new URL('https://api.github.com/repos/TEST/fixture/actions/runs')).status,
+    503
+  );
+  assert.equal(
+    restFixture(f.state, new URL('https://api.github.com/repos/TEST/other-fixture/actions/runs'))
+      .status,
+    undefined
+  );
+  const outage = await f.read();
+  assert.equal(outage.board.repositoryId, before.board.repositoryId);
+  const pull = outage.board.pullRequests.find((entry) => entry.number === ETA_PR);
+  assert(pull);
+  assert.notEqual(pull.ci?.coverage, 'complete');
+  f.state.actionsUnavailable = false;
+  const recovered = await f.read();
+  assert.equal(
+    recovered.board.pullRequests.find((entry) => entry.number === ETA_PR)?.ci?.coverage,
+    'complete'
+  );
+});
+
+test('a separate production reader restores serialized terminal history during an Actions outage and deduplicates recovery', async () => {
+  let saved: string | null = null;
+  const loads: { repositoryId: string; policyKey: string }[] = [];
+  const scopes: { repositoryId: string; policyKey: string }[] = [];
+  const history = {
+    async load(scope: { repositoryId: string; policyKey: string }): Promise<unknown | null> {
+      loads.push(scope);
+      // Cross an actual serialization boundary; never share the old reader's in-memory state.
+      return saved === null ? null : (JSON.parse(saved) as unknown);
+    },
+    async stage(scope: { repositoryId: string; policyKey: string }, checkpoint: unknown) {
+      scopes.push(scope);
+      saved = JSON.stringify(checkpoint);
+    },
+  };
+  const repositoryId = repositoryIdentity('fixture').node_id;
+  const first = scenario('eta-completed', true, repositoryId, history);
+  first.state.etaCompletedAt = new Date(clock).toISOString();
+  const before = await first.read();
+  const original = before.board.pullRequests
+    .find((pull) => pull.number === ETA_PR)
+    ?.ci?.runs.find((run) => run.id === 90);
+  assert(original && saved !== null, 'Production reader did not stage its real completed history');
+  const expected = historyRunFacts(original);
+  const replacement = scenario('eta-completed', true, repositoryId, history);
+  replacement.state.etaCompletedAt = first.state.etaCompletedAt;
+  replacement.state.actionsUnavailable = true;
+  assert.notEqual(replacement.reader, first.reader);
+  const restored = await replacement.read();
+  assertRestoredHistory(restored.board, expected);
+  assert.equal(loads.length, 2);
+  assert.deepEqual(
+    loads[1],
+    scopes[0],
+    'Replacement reader changed the immutable repository/policy scope'
+  );
+  assert(replacement.graphqlCalls.some((call) => call.operation === 'repository-board-inventory'));
+  assert(replacement.restCalls.some((request) => request.includes('/actions/')));
+  replacement.state.actionsUnavailable = false;
+  const recovered = await replacement.read();
+  const ci = recovered.board.pullRequests.find((pull) => pull.number === ETA_PR)?.ci;
+  assert.equal(ci?.coverage, 'complete');
+  const terminal = ci.history?.filter((item) => item.run.id === 90 && item.run.attempt === 1);
+  assert(terminal && terminal.length === 1);
+  assert.deepEqual(historyRunFacts(terminal[0]!.run), expected);
+});
+
 test('a missing executed PR file keeps the observed-job fallback explicitly uncalibrated', async () => {
   const f = scenario('eta-running', false);
   const running = await f.read();
@@ -806,6 +898,30 @@ test('external CLI process returns conditional raw source responses and audits o
         typeof error.stdout === 'string' &&
         /HTTP\/2.0 304/.test(error.stdout)
     );
+    await writeFixtureState(statePath, {
+      ...scenario('eta-running').state,
+      actionsUnavailable: true,
+    });
+    await assert.rejects(
+      promisify(execFile)(
+        process.execPath,
+        [
+          ...args.slice(0, -1),
+          '/repos/test/fixture/actions/runs',
+          '--header',
+          `If-None-Match: ${etag}`,
+        ],
+        { env }
+      ),
+      (error: unknown) =>
+        typeof error === 'object' &&
+        error !== null &&
+        'stdout' in error &&
+        typeof error.stdout === 'string' &&
+        /HTTP\/2.0 503/.test(error.stdout)
+    );
+    const unaffected = await promisify(execFile)(process.execPath, args, { env });
+    assert.match(unaffected.stdout, /HTTP\/2.0 200/);
     assert(!(await readFile(auditPath, 'utf8')).includes('TEST_PRIVATE_CLI_ACCESS'));
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -5,12 +5,21 @@ import path from 'node:path';
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
 import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
+import {
+  assertNativeHistorySurvived,
+  assertRestoredHistory,
+  captureNativeHistoryGraph,
+  historyRunFacts,
+  waitForNativeHistory,
+} from './history-scenario.ts';
+import { captureLocalRestartHistory } from './local-history-scenario.ts';
 import { PR_DEFINITION_BLOB, workflowDefinitionCommit } from './provider-actions-fixture.ts';
 import { ETA_PR } from './provider-board-fixture.ts';
 import { isRecord, pause, VisualBoard } from './visual-driver.ts';
 
 import type { InflightEstimateLog } from '@pr-monitor/core';
 import type { NativeScenario } from './scenario.ts';
+import type { LocalRestartInput } from './local-history-scenario.ts';
 
 async function ledgers(directory: string): Promise<{ file: string; value: InflightEstimateLog }[]> {
   const files = await readdir(directory).catch((error: unknown) => {
@@ -142,6 +151,7 @@ export async function qualifyObservedAccuracy(
   input: {
     userData: string;
     headSha: string;
+    local: LocalRestartInput;
     openProject(): Promise<void>;
     restart(): Promise<{ previousPid: number; nextPid: number; readsBeforeLaunch: number }>;
   }
@@ -269,17 +279,34 @@ export async function qualifyObservedAccuracy(
   await s.client().screenshot(path.join(s.output, 'e09-scored-accuracy.png'));
   await board.neutralPointer();
 
+  const graphBefore = await captureNativeHistoryGraph(
+    s,
+    response,
+    runKey,
+    'e09-history-before-restart.png'
+  );
+  const localBefore = await captureLocalRestartHistory(s, input.local, 'before');
+  const history = await waitForNativeHistory(s, input.userData, response);
+
   const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
   const previousPrefs = await s.client().evaluate(prefs);
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
   assert(isRecord(saved) && saved.group === 'stage' && saved.order === 'number');
+  // The replacement process has no successful Actions response available to rebuild history.
+  await s.phase('eta-completed', { actionsUnavailable: true });
   const restarted = await input.restart();
   assert.equal(
     (await s.audit()).length,
     restarted.readsBeforeLaunch,
     'New app process used GitHub before consent'
   );
+  assert.equal(
+    await s.client().evaluate(`Boolean(document.querySelector('.inflight-board'))`),
+    false,
+    'New process exposed a private board before consent'
+  );
+  const historyBeforeConsent = await assertNativeHistorySurvived(history);
   const persisted = (await ledgers(directory)).find((ledger) => ledger.file === scored.file);
   assert(persisted);
   assert.deepEqual(
@@ -302,10 +329,43 @@ export async function qualifyObservedAccuracy(
     );
   await refresh(s);
   const restored = await readBoard(s, 'accuracy-after-restart');
+  const restoredHistory = assertRestoredHistory(restored, history.receipt.run);
+  const graphAfter = await captureNativeHistoryGraph(
+    s,
+    restored,
+    runKey,
+    'e09-history-after-restart.png'
+  );
+  assert.deepEqual(
+    graphAfter,
+    graphBefore,
+    'Native restored graph changed original run/job timings'
+  );
+  const localAfter = await captureLocalRestartHistory(s, input.local, 'after');
+  assert.deepEqual(
+    localAfter.history,
+    localBefore.history,
+    'Real process restart changed production-derived local session/commit/push/gate identities or history'
+  );
   assert.deepEqual(
     restored.projection?.accuracy.checks,
     score,
     'Restart or repeated completion double-counted the same run outcome'
+  );
+  await s.phase('eta-completed', { actionsUnavailable: false });
+  await refresh(s);
+  const recovered = await readBoard(s, 'history-provider-recovery');
+  const recoveredCi = recovered.pullRequests.find((pull) => pull.number === ETA_PR)?.ci;
+  assert.equal(recoveredCi?.coverage, 'complete');
+  const recoveredHistory = recoveredCi.history?.filter(
+    (item) => item.run.id === 90 && item.run.attempt === 1
+  );
+  assert(recoveredHistory && recoveredHistory.length === 1);
+  assert.deepEqual(historyRunFacts(recoveredHistory[0]!.run), history.receipt.run);
+  assert.deepEqual(
+    recovered.projection?.accuracy.checks,
+    score,
+    'Actions recovery double-counted completed accuracy'
   );
   const final = (await ledgers(directory)).find((ledger) => ledger.file === scored.file);
   assert(final && final.value.scored.filter(matches).length === 1);
@@ -330,6 +390,7 @@ export async function qualifyObservedAccuracy(
         scoredEstimate: result,
         score,
         restoredScore: restored.projection?.accuracy.checks,
+        recoveredScore: recovered.projection?.accuracy.checks,
         ledger: scored.file,
         workflowDefinition: run.definition,
         stageHistory: span.stageHistory,
@@ -342,6 +403,17 @@ export async function qualifyObservedAccuracy(
         nativeProcessRestart: restarted,
         displayAcknowledgement: 'mounted visible InflightBoard',
         preferencesRestored: true,
+        durableHistory: {
+          ...history.receipt,
+          beforeConsent: historyBeforeConsent,
+          actionsUnavailableBeforeProcessRestart: true,
+          restored: restoredHistory,
+          graphBefore,
+          graphAfter,
+          providerRecoveryCoverage: recoveredCi.coverage,
+          recoveredTerminalCount: recoveredHistory.length,
+        },
+        localHistoryContinuity: { before: localBefore, after: localAfter },
       },
       null,
       2
@@ -350,6 +422,7 @@ export async function qualifyObservedAccuracy(
   await s.phase('passed');
   await refresh(s);
   return [
-    'E09: a new forecast generation clipped by the native outer scroller is not acknowledged; returning the same mounted board onscreen records its real generation/run/head forecast automatically; authoritative completion scores that unchanged estimate, native tooltip agrees, and a new app process restores one deduplicated score plus project preferences',
+    'E09/S132: native displayed accuracy is scored once; the production history file survives a real process restart with Actions unavailable, remains hidden before consent, and restores the exact terminal run/job identity and timestamps as partial non-current history in the actual graph; Actions recovery preserves one execution and one score plus scoped preferences',
+    'E11/E12: explicit local opt-in after the same real restart rereads unchanged owned transcript/Git facts with identical production session and commit/push/gate marker IDs; fresh native and OS probes keep stopped owned processes absent',
   ];
 }

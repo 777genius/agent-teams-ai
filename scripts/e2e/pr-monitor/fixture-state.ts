@@ -33,6 +33,7 @@ export interface FixtureState {
   oauthSlowDown?: boolean;
   healthResponse?: 'healthy' | 'unhealthy' | 'unavailable';
   secondaryRegistryUnavailable?: boolean;
+  actionsUnavailable?: boolean;
   delayOpenInventory?: boolean;
   holdOpenInventory?: string;
   releaseOpenInventory?: string;
@@ -63,6 +64,8 @@ export function parseFixtureState(contents: string): FixtureState {
   assert(
     secondaryRegistryUnavailable === undefined || typeof secondaryRegistryUnavailable === 'boolean'
   );
+  const actionsUnavailable = 'actionsUnavailable' in value ? value.actionsUnavailable : undefined;
+  assert(actionsUnavailable === undefined || typeof actionsUnavailable === 'boolean');
   const delayOpenInventory = 'delayOpenInventory' in value ? value.delayOpenInventory : undefined;
   assert(delayOpenInventory === undefined || typeof delayOpenInventory === 'boolean');
   const heldInventory: Partial<FixtureState> = {};
@@ -133,6 +136,7 @@ export function parseFixtureState(contents: string): FixtureState {
     ...(oauthSlowDown !== undefined ? { oauthSlowDown } : {}),
     ...(healthResponse !== undefined ? { healthResponse } : {}),
     ...(secondaryRegistryUnavailable !== undefined ? { secondaryRegistryUnavailable } : {}),
+    ...(actionsUnavailable !== undefined ? { actionsUnavailable } : {}),
     ...(delayOpenInventory !== undefined ? { delayOpenInventory } : {}),
     ...(shippingEvidence !== undefined ? { shippingEvidence } : {}),
   };

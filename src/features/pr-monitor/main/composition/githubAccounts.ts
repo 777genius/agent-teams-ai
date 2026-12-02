@@ -141,8 +141,12 @@ export function createGitHubAccounts(options: {
                 repository,
                 checkSignal
               ),
-            createReader: (repository, expectedRepositoryId) =>
-              options.readers.get(createGhTransport(repository, identity), expectedRepositoryId),
+            createReader: (repository, expectedRepositoryId, history) =>
+              options.readers.get(
+                createGhTransport(repository, identity),
+                expectedRepositoryId,
+                history
+              ),
             isCurrent: async (checkSignal) =>
               !checkSignal.aborted && (await cliAccount(checkSignal)) === identity,
           },
@@ -168,8 +172,8 @@ export function createGitHubAccounts(options: {
             accountId: credential.accountId,
             readRepositoryIdentity: (repository, checkSignal) =>
               readRepositoryIdentity(transport, repository, checkSignal),
-            createReader: (_repository, expectedRepositoryId) =>
-              options.readers.get(transport, expectedRepositoryId),
+            createReader: (_repository, expectedRepositoryId, history) =>
+              options.readers.get(transport, expectedRepositoryId, history),
             isCurrent: async (checkSignal) =>
               !checkSignal.aborted &&
               connection === authority &&

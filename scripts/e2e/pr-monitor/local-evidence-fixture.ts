@@ -26,6 +26,7 @@ export interface LocalEvidenceFixture {
   sessionId: string;
   sessionPath: string;
   headSha: string;
+  localCommitSha: string;
   baseSha: string;
 }
 
@@ -58,6 +59,8 @@ function projectStorageKey(project: string): string {
 
 export async function writeIdleSession(fixture: LocalEvidenceFixture): Promise<void> {
   const now = Date.now();
+  assert.equal(await git(fixture.project, 'rev-parse', 'HEAD'), fixture.localCommitSha);
+  assert.equal(await git(fixture.project, 'rev-parse', 'HEAD^'), fixture.headSha);
   const common = {
     cwd: fixture.project,
     gitBranch: 'TEST-topic',
@@ -65,6 +68,72 @@ export async function writeIdleSession(fixture: LocalEvidenceFixture): Promise<v
     isSidechain: false,
   };
   const userId = randomUUID();
+  let parentUuid = userId;
+  // Historical JSONL source records, not an agent invocation. Only the commit
+  // really occurred in the owned Git fixture; the push is explicitly blocked
+  // and the quality result is a labelled transcript fixture, never a test claim.
+  const tools = [
+    {
+      id: 'TEST-local-commit',
+      command: 'git commit -m "TEST one unpushed commit"',
+      output: `TEST fixture commit ${fixture.localCommitSha}; parent ${fixture.headSha}`,
+      isError: false,
+    },
+    {
+      id: 'TEST-local-push',
+      command: 'git push origin TEST-topic',
+      output: 'TEST transcript fixture: remote push blocked; no remote was contacted.',
+      isError: true,
+    },
+    {
+      id: 'TEST-local-gate',
+      command: 'pnpm test',
+      output: 'TEST transcript fixture: historical quality result, not an executed test suite.',
+      isError: false,
+    },
+  ].flatMap((tool, index) => {
+    const callId = randomUUID();
+    const resultId = randomUUID();
+    const records = [
+      {
+        ...common,
+        uuid: callId,
+        parentUuid,
+        type: 'assistant',
+        timestamp: new Date(now - 110_000 + index * 10_000).toISOString(),
+        message: {
+          id: tool.id,
+          role: 'assistant',
+          model: 'claude-sonnet-4-5-20250929',
+          content: [
+            { type: 'tool_use', id: tool.id, name: 'Bash', input: { command: tool.command } },
+          ],
+          stop_reason: 'tool_use',
+        },
+      },
+      {
+        ...common,
+        uuid: resultId,
+        parentUuid: callId,
+        type: 'user',
+        isMeta: true,
+        timestamp: new Date(now - 105_000 + index * 10_000).toISOString(),
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: tool.id,
+              content: tool.output,
+              is_error: tool.isError,
+            },
+          ],
+        },
+      },
+    ];
+    parentUuid = resultId;
+    return records;
+  });
   const messages = [
     {
       ...common,
@@ -74,10 +143,11 @@ export async function writeIdleSession(fixture: LocalEvidenceFixture): Promise<v
       timestamp: new Date(now - 120_000).toISOString(),
       message: { role: 'user', content: 'TEST local conversation for this pull request' },
     },
+    ...tools,
     {
       ...common,
       uuid: randomUUID(),
-      parentUuid: userId,
+      parentUuid,
       type: 'assistant',
       timestamp: new Date(now - 60_000).toISOString(),
       message: {
@@ -142,6 +212,7 @@ export async function createLocalEvidenceFixture(input: {
   );
   await git(project, 'add', 'unpushed.txt');
   await git(project, 'commit', '-m', 'TEST one unpushed commit');
+  const localCommitSha = await git(project, 'rev-parse', 'HEAD');
   const otherWorktree = path.join(root, 'TEST-main-worktree');
   await git(project, 'worktree', 'add', otherWorktree, 'main');
   await writeFile(path.join(otherWorktree, 'conflict.txt'), 'default branch side\n');
@@ -214,6 +285,7 @@ export async function createLocalEvidenceFixture(input: {
     sessionId,
     sessionPath: path.join(claude, 'projects', projectStorageKey(project), `${sessionId}.jsonl`),
     headSha,
+    localCommitSha,
     baseSha,
   };
   await writeIdleSession(fixture);

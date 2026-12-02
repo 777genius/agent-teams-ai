@@ -86,10 +86,14 @@ if (state.phase === 'unauthorized') {
 } else if (state.phase === 'limited') {
   respond(429, { message: 'TEST_SECRET_PROVIDER_PAYLOAD' }, { 'Retry-After': '120' });
 } else {
-  const { body, headers } = restFixture(state, url);
-  const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`;
-  const conditional = args.some(
-    (arg, index) => args[index - 1] === '--header' && arg.toLowerCase() === `if-none-match: ${etag}`
-  );
-  respond(conditional ? 304 : 200, conditional ? null : body, { ...headers, ETag: etag });
+  const { body, headers, status = 200 } = restFixture(state, url);
+  if (status !== 200) respond(status, body, headers);
+  else {
+    const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`;
+    const conditional = args.some(
+      (arg, index) =>
+        args[index - 1] === '--header' && arg.toLowerCase() === `if-none-match: ${etag}`
+    );
+    respond(conditional ? 304 : 200, conditional ? null : body, { ...headers, ETag: etag });
+  }
 }

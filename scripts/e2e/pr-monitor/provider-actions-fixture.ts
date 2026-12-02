@@ -377,11 +377,14 @@ function restPull(state: FixtureState, repository: FixtureRepository, number: nu
 export function restFixture(
   state: FixtureState,
   url: URL
-): { body: unknown; headers?: Record<string, string> } {
+): { body: unknown; headers?: Record<string, string>; status?: number } {
   const match = /^\/repos\/test\/([^/]+)\/(.*)$/i.exec(url.pathname);
   assert(match, 'Escaped TEST repository');
   const repository = fixtureRepository(match[1]);
   const resource = match[2]!;
+  if (state.actionsUnavailable && repository === 'fixture' && resource.startsWith('actions/')) {
+    return { status: 503, body: { message: 'TEST Actions source temporarily unavailable' } };
+  }
   const current = currentRun(state, repository);
   const head = primaryHead(state, repository);
   const history = historicalRuns(state, repository);

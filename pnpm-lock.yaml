@@ -3496,12 +3496,12 @@ packages:
     resolution: {integrity: sha512-Qg6Gl7/1vlr8+gPtBi5gwnLgAgiyFoKOVmTvTtDcvya9cpTwZfna7rQmkGQ4B63CunUYNNbOlqcwiUwUDyTK6w==}
 
   '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz':
-    resolution: {integrity: sha512-6OLHkqxt4KCildsvwOIiaqkfsLuGHmpfgvVEfkz0sNvxZw2JqI0ml76SCaqTE1XIAlNtbon7GU0uDutunegQ0g==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz}
+    resolution: {integrity: sha512-r0IWScW3NxApHhbxrwGouTuek9lCXXq2lXFChrLONicS+YlEIykpO3F0LIw5886/TnnwF+RcsWF6EymggYhK/w==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 
   '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz':
-    resolution: {integrity: sha512-WbnhRLRZMfNQvlODbST/SK7MkYdSIhxHNGLy0D0azsWj8A9tR8Vi9ILPrxc996GnNbQlYaIgWWYfi0vXAaZXJA==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz}
+    resolution: {integrity: sha512-sl1B0io+4xTkaL6U3FyHLEGXP231xGczB3AGfeCVqbyCZWoh1u2TYr4juAv8iIpMb8mU94fw0ikr0rBvAhonEw==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 

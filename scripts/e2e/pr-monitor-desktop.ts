@@ -774,35 +774,8 @@ async function run() {
     'loaded detail retains the idle transcript after the owned process exits'
   );
   await stopOwnedCommand(observedCommands[1]!);
-  await detachOtherWorktreeAndRemoveUpstream(localFixture);
-  const detachedWitness = await snapshotGitFixture(localFixture);
-  const detachedRead = await evaluate(
-    `window.electronAPI.prMonitor.board(${JSON.stringify({ ...request, includeLocalSessions: true, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(), requestId: 'TEST-detached-witness' })})`
-  );
-  assert(
-    isRecord(detachedRead) &&
-      detachedRead.ok === true &&
-      isRecord(detachedRead.value) &&
-      Array.isArray(detachedRead.value.localWorktrees)
-  );
-  assert.equal(
-    detachedRead.value.localWorktrees.length,
-    1,
-    'Detached worktree was presented as an established branch'
-  );
-  assert(
-    isRecord(detachedRead.value.localWorktrees[0]) &&
-      detachedRead.value.localWorktrees[0].branch === 'TEST-topic' &&
-      detachedRead.value.localWorktrees[0].upstream === null,
-    'Missing upstream was reported as zero unpushed commits'
-  );
-  assert.deepEqual(
-    await snapshotGitFixture(localFixture),
-    detachedWitness,
-    'Detached/no-upstream read modified repository evidence'
-  );
   receipt.checks.push(
-    'E11/E12: real registered Git worktrees, dirty/untracked/ahead/behind/conflict and detached/no-upstream witnesses; redacted idle session plus independent scoped native process start/stop; allowed session navigation; no repository mutation by reads'
+    'E11/E12: real registered Git worktrees, dirty/untracked/ahead/behind/conflict witnesses; redacted idle session plus independent scoped native process start/stop; allowed session navigation; no repository mutation by reads'
   );
   await client().waitFor(
     `Array.from(document.querySelectorAll('.inflight-board [aria-label="PR 3"] .path-item')).some(e=>e.textContent?.includes('TEST Build'))`,
@@ -921,9 +894,49 @@ async function run() {
     ...(await qualifyObservedAccuracy(scenario, {
       userData,
       headSha: localFixture.headSha,
+      local: {
+        fixture: localFixture,
+        gitWitness,
+        stoppedPids: observedCommands.map((command) => {
+          assert(command.pid);
+          return command.pid;
+        }),
+      },
       openProject,
       restart: restartApp,
     }))
+  );
+  // Preserve the upstream through E09 so production can correlate restored
+  // local history. The separate detached/missing-upstream transition still runs.
+  await detachOtherWorktreeAndRemoveUpstream(localFixture);
+  const detachedWitness = await snapshotGitFixture(localFixture);
+  const detachedRead = await evaluate(
+    `window.electronAPI.prMonitor.board(${JSON.stringify({ ...request, includeLocalSessions: true, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(), requestId: 'TEST-detached-witness' })})`
+  );
+  assert(
+    isRecord(detachedRead) &&
+      detachedRead.ok === true &&
+      isRecord(detachedRead.value) &&
+      Array.isArray(detachedRead.value.localWorktrees)
+  );
+  assert.equal(
+    detachedRead.value.localWorktrees.length,
+    1,
+    'Detached worktree was presented as an established branch'
+  );
+  assert(
+    isRecord(detachedRead.value.localWorktrees[0]) &&
+      detachedRead.value.localWorktrees[0].branch === 'TEST-topic' &&
+      detachedRead.value.localWorktrees[0].upstream === null,
+    'Missing upstream was reported as zero unpushed commits'
+  );
+  assert.deepEqual(
+    await snapshotGitFixture(localFixture),
+    detachedWitness,
+    'Detached/no-upstream read modified repository evidence'
+  );
+  receipt.checks.push(
+    'E12: after real restart continuity, detached and missing-upstream evidence remains explicit and read-only'
   );
   if (!(await evaluate(`${inspector}.open`))) await click(`${inspector}.querySelector('summary')`);
   await click(

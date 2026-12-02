@@ -2,7 +2,7 @@ import { assemblyFor, declareModule, input } from '@get-modular/assembly';
 import { githubGroup, GitHubHost, githubModule } from '@pr-monitor/github/module';
 
 import type { PullRequestReaderWithBoard } from '@pr-monitor/core';
-import type { GitHubTransport } from '@pr-monitor/github';
+import type { GitHubHistoryStore, GitHubTransport } from '@pr-monitor/github';
 import type { GitHubCapabilities } from '@pr-monitor/github/module';
 
 const host = input<GitHubCapabilities>()(
@@ -30,7 +30,8 @@ export function createGitHubReaders() {
   return {
     get(
       transport: GitHubTransport,
-      expectedRepositoryId?: string
+      expectedRepositoryId?: string,
+      history?: GitHubHistoryStore
     ): Promise<PullRequestReaderWithBoard> {
       graph ??= prepare();
       return graph.then(async (prepared) => {
@@ -44,6 +45,7 @@ export function createGitHubReaders() {
                 transport,
                 observeDeployments: true,
                 expectedRepositoryId,
+                ...(history ? { history } : {}),
               },
             },
           },
