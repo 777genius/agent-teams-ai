@@ -248,16 +248,35 @@ export class TeamOwnerStore implements TeamStore {
           timing?.tree();
           const ownerDirectories = scanDirectoryTree(this.directory, true);
           assertOriginalOwner(ownerDirectories.find(row => row.path === this.directory));
-          const directories = [
-            ...previous.directories.filter(row => !isOwnerPath(row.path)),
-            ...ownerDirectories,
-          ];
-          return {
-            directories,
-            missingPaths: previous.missingPaths,
-            reliable: directories.every(reliableDirectoryIdentity),
-            lockHeld,
-          };
+          const outsideDirectories = previous.directories.filter(row => !isOwnerPath(row.path));
+          // The scoped owner scan can itself overlap an outside namespace change.
+          // Close that observation before reusing the pre-scan outside census.
+          const outsideCurrent = outsideDirectories.every((row) => {
+            try {
+              return sameDirectory(lstatSync(row.path, { bigint: true }), row);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+              throw new TeamOwnerError('hold');
+            }
+          }) && previous.missingPaths.every((path) => {
+            try {
+              lstatSync(path, { bigint: true });
+              return false;
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+              throw new TeamOwnerError('hold');
+            }
+          });
+          if (outsideCurrent) {
+            assertOriginalOwner(ownerDirectories.find(row => row.path === this.directory));
+            const directories = [...outsideDirectories, ...ownerDirectories];
+            return {
+              directories,
+              missingPaths: previous.missingPaths,
+              reliable: directories.every(reliableDirectoryIdentity),
+              lockHeld,
+            };
+          }
         }
       }
 

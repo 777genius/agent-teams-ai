@@ -231,7 +231,7 @@ test('prepared native Goal checks its original Runtime outside Team fences and r
     hostIncarnation: 'TEST-prepared-goal-host',
     driverFactory: { open: async config => ({ driver: session, capabilities: [...config.requiredCapabilities] }) },
     authorize: (binding, action, intent) =>
-      f.owner.authorizeMemberBinding({ ...binding, teamName: f.binding.teamName }, action) &&
+      f.owner.authorizeMemberBinding(binding, action) &&
       (!intent || f.owner.authorizeDeliveryIntent(intent, action)),
     canDispatch: () => true,
     withDispatchAuthority: (_binding, intent, claim) => f.owner.goals.withDispatchAuthority(intent, claim),

@@ -683,7 +683,9 @@ it.skipIf(process.platform === 'win32')(
         },
       })
     ).rejects.toThrow();
-    expect((await sources.lookup('TEST-original-install'))?.phase).toBe('prepared');
+    await expect(sources.lookup('TEST-original-install')).rejects.toMatchObject({
+      code: 'hold', outcome: 'unknown',
+    });
     await desktop.shutdown();
     const install = vi.fn(async (): Promise<OpenCodeRuntimeStatus> => {
       throw new Error('New acquisition forbidden');
@@ -697,6 +699,7 @@ it.skipIf(process.platform === 'win32')(
     const restartedSources = await f
       .open()
       .captureRuntimeSources('TEST-context', f.root, 'opencode');
+    expect((await restartedSources.lookup('TEST-original-install'))?.phase).toBe('prepared');
     const status = await service.install(restartedSources, { generation: 'v1' });
     expect(status).toMatchObject({ state: 'ready', version: '1.19.5' });
     expect(install).not.toHaveBeenCalled();
@@ -718,10 +721,13 @@ it.skipIf(process.platform === 'win32')(
         },
       })
     ).rejects.toThrow();
-    expect((await cs.lookup('TEST-original-install'))?.phase).toBe('prepared');
+    await expect(cs.lookup('TEST-original-install')).rejects.toMatchObject({
+      code: 'hold', outcome: 'unknown',
+    });
     await c.shutdown();
     const cold = codex.open(),
       originalSources = await cold.captureRuntimeSources('TEST-context', codex.root, 'codex');
+    expect((await originalSources.lookup('TEST-original-install'))?.phase).toBe('prepared');
     const recovered = capturedCodexInstaller();
     const request = codexRequest(originalSources, codex.original.path);
     request.resolver.resolve = vi.fn(async () => {

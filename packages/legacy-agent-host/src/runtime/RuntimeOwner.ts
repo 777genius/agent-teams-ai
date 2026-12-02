@@ -313,13 +313,13 @@ export class RuntimeOwner {
       this.authorize(intent.binding, 'control', intent);
       const record = tx.get() ?? this.empty(intent.binding);
       let input = findRuntimeInput(record, intent);
-      const unseen = !input;
+      const priorPhase = input?.phase;
       commitRuntimeInput(() => {
         if (!input) {
           input = { intent, fingerprint: deliveryFingerprint(intent), operationRef: randomUUID(), phase: 'cancelled' };
           record.inputs.push(input);
         } else if (input.phase === 'admitted') input.phase = 'cancelled';
-        tx.put(record, unseen ? 'growth' : undefined); // Retain unseen IDs against late admission.
+        if (input.phase !== priorPhase) tx.put(record, priorPhase === undefined ? 'growth' : undefined);
       }, withAuthority);
       if (!input) throw new RuntimeOwnerError('hold');
       return active(input)

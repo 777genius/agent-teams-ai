@@ -382,3 +382,54 @@ test('a pre-existing foreign Team or tasks subtree is refused before publishing 
     syncBuiltinESMExports();
   }
 });
+
+for (const [name, initiallyMissing, foreign] of [
+  ['existing-tasks-foreign', false, true],
+  ['missing-tasks-foreign', true, true],
+  ['existing-tasks-valid', false, false],
+  ['missing-tasks-valid', true, false],
+] as const) {
+  test(`a Tasks change during the lock-owned rescan is rechecked: ${name}`, (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-fence-rescan-race-')));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const store = new TeamOwnerStore(root, 'test-fence');
+    const tasks = join(root, 'tasks', 'test-fence');
+    const nested = join(tasks, 'nested');
+    const ambient = join(root, 'TEST-ambient');
+    const lock = join(store.directory, 'authority.lock');
+    mkdirSync(ambient);
+    mkdirSync(join(root, 'tasks'));
+    if (!initiallyMissing) mkdirSync(nested, { recursive: true });
+    const changed = join(initiallyMissing ? tasks : nested, 'TEST-entry');
+    const readdir = fs.readdirSync;
+    let inserted = false;
+    let entered = false;
+    let taskScansAfterChange = 0;
+    const mock = t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+      if (args[0] === store.directory && existsSync(lock) && !inserted) {
+        inserted = true;
+        if (initiallyMissing) mkdirSync(tasks);
+        if (foreign) symlinkSync(ambient, changed, process.platform === 'win32' ? 'junction' : 'dir');
+        else fs.writeFileSync(changed, '{}', { flag: 'wx' });
+      }
+      if (inserted && args[0] === tasks) taskScansAfterChange++;
+      return readdir(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      const enter = () => store.fenced(() => { entered = true; });
+      if (foreign) assert.throws(enter, { code: 'hold' });
+      else enter();
+      assert.equal(inserted, true, 'change occurred inside the locked namespace enumeration');
+      assert.equal(entered, !foreign);
+      assert.ok(taskScansAfterChange > 0, 'a complete census observes the changed Tasks subtree');
+      assert.equal(existsSync(lock), false, 'the original authority lock is released');
+      assert.equal(existsSync(changed), true);
+      if (foreign) assert.deepEqual(fs.readdirSync(ambient), []);
+      else assert.equal(fs.readFileSync(changed, 'utf8'), '{}');
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  });
+}

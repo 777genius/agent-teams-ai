@@ -10,8 +10,7 @@ import type { TeamPolicyPort, TeamStore, TeamTask } from './ports.js';
 import type { ExecuteGoalCommand, GoalAssociation, GoalCommandOrigin, GoalCommandPreparation, GoalContinuation, GoalControl, GoalInputSource, GoalProposalRequest, GoalRecord, GoalStatus } from './goalContracts.js';
 import { validateGoalControl, validateGoalOptions, validateGoalOrigin, validateGoalRecord, validateGoalSource } from './validateGoal.js';
 import { proposeGoal, reconcileGoalCandidate } from './goalCompletion.js';
-import type { GoalWorkSyncAuthorityProof } from '../work-sync/commandContracts.js';
-import type { WorkSyncCommandReceipt } from '../work-sync/commandContracts.js';
+import type { GoalWorkSyncAuthorityProof, WorkSyncCommandReceipt } from '../work-sync/commandContracts.js';
 import { inspectGoalWaits } from '../work-sync/inspectGoalWaits.js';
 import { goalContinuationCurrent } from './goalContinuationCurrent.js';
 
