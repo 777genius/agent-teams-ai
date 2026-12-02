@@ -25,17 +25,29 @@ export interface MetadataRequest {
 
 export type MetadataRead = (request: MetadataRequest) => Promise<MetadataResponse>;
 
-interface Address { readonly address: string; readonly family: number }
+interface Address {
+  readonly address: string;
+  readonly family: number;
+}
 interface MetadataNetwork {
   resolve(host: string): Promise<readonly Address[]>;
   get(request: MetadataRequest, addresses: readonly Address[]): Promise<MetadataResponse>;
 }
 
 function approvedUrl(url: URL): boolean {
-  return url.protocol === 'https:' && !url.username && !url.password && !url.hash &&
-    !url.port && url.href.length <= 2048 && url.hostname.includes('.') &&
-    !url.hostname.endsWith('.') && !url.hostname.endsWith('.local') &&
-    !isIP(url.hostname) && !url.hostname.endsWith('.localhost');
+  return (
+    url.protocol === 'https:' &&
+    !url.username &&
+    !url.password &&
+    !url.hash &&
+    !url.port &&
+    url.href.length <= 2048 &&
+    url.hostname.includes('.') &&
+    !url.hostname.endsWith('.') &&
+    !url.hostname.endsWith('.local') &&
+    !isIP(url.hostname) &&
+    !url.hostname.endsWith('.localhost')
+  );
 }
 
 function requestHeaders(input: MetadataRequest): Record<string, string> {
@@ -46,8 +58,11 @@ function requestHeaders(input: MetadataRequest): Record<string, string> {
     'Accept-Encoding': 'identity',
   };
   if (input.registryToken !== undefined) {
-    if (input.url.hostname !== 'ghcr.io' || !input.url.pathname.startsWith('/v2/') ||
-        !/^[A-Za-z0-9._~+/=-]{1,8192}$/.test(input.registryToken))
+    if (
+      input.url.hostname !== 'ghcr.io' ||
+      !input.url.pathname.startsWith('/v2/') ||
+      !/^[A-Za-z0-9._~+/=-]{1,8192}$/.test(input.registryToken)
+    )
       throw new Error('Invalid registry token scope');
     headers.Authorization = 'Bearer ' + input.registryToken;
   }
@@ -85,8 +100,11 @@ function readResponse(response: import('node:http').IncomingMessage): Promise<Me
     const encoding = response.headers['content-encoding'];
     const lengthHeader = response.headers['content-length'];
     const declared = lengthHeader === undefined ? null : Number(lengthHeader);
-    if ((encoding && encoding !== 'identity') ||
-        (declared !== null && (!Number.isSafeInteger(declared) || declared < 0 || declared > MAX_BYTES))) {
+    if (
+      (encoding && encoding !== 'identity') ||
+      (declared !== null &&
+        (!Number.isSafeInteger(declared) || declared < 0 || declared > MAX_BYTES))
+    ) {
       response.destroy();
       reject(new Error('Metadata response exceeds limits'));
       return;
@@ -106,36 +124,58 @@ function readResponse(response: import('node:http').IncomingMessage): Promise<Me
           throw new Error('Incomplete metadata response');
         const bytes = Buffer.concat(chunks);
         const body: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-        resolve({ status, headers, body, digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex') });
-      } catch { reject(new Error('Invalid metadata JSON')); }
+        resolve({
+          status,
+          headers,
+          body,
+          digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex'),
+        });
+      } catch {
+        reject(new Error('Invalid metadata JSON'));
+      }
     });
   });
 }
 
 const pinnedNetwork: MetadataNetwork = {
   resolve: (host) => lookup(host, { all: true }),
-  get: (input, addresses) => new Promise((resolve, reject) => {
-    const req = https.request(input.url, {
-      method: 'GET',
-      agent: false,
-      signal: input.signal,
-      timeout: DEADLINE_MS,
-      headers: requestHeaders(input),
-      lookup: (hostname, options, callback) => {
-        if (hostname !== input.url.hostname) {
-          callback(new Error('Untrusted DNS lookup host'), options.all ? [] : '');
-          return;
+  get: (input, addresses) =>
+    new Promise((resolve, reject) => {
+      const req = https.request(
+        input.url,
+        {
+          method: 'GET',
+          agent: false,
+          signal: input.signal,
+          timeout: DEADLINE_MS,
+          headers: requestHeaders(input),
+          lookup: (hostname, options, callback) => {
+            if (hostname !== input.url.hostname) {
+              callback(new Error('Untrusted DNS lookup host'), options.all ? [] : '');
+              return;
+            }
+            if (options.all) {
+              callback(null, [...addresses]);
+              return;
+            }
+            const address = addresses.find(
+              (item) => !options.family || options.family === item.family
+            );
+            if (!address) {
+              callback(new Error('No approved address family'), '');
+              return;
+            }
+            callback(null, address.address, address.family);
+          },
+        },
+        (response) => {
+          void readResponse(response).then(resolve, reject);
         }
-        if (options.all) { callback(null, [...addresses]); return; }
-        const address = addresses.find((item) => !options.family || options.family === item.family);
-        if (!address) { callback(new Error('No approved address family'), ''); return; }
-        callback(null, address.address, address.family);
-      },
-    }, (response) => { void readResponse(response).then(resolve, reject); });
-    req.once('error', reject);
-    req.once('timeout', () => req.destroy(new Error('Metadata timeout')));
-    req.end();
-  }),
+      );
+      req.once('error', reject);
+      req.once('timeout', () => req.destroy(new Error('Metadata timeout')));
+      req.end();
+    }),
 };
 
 /** Trusted native metadata only. DNS answers are vetted once and pinned into the TLS connection.
@@ -149,8 +189,13 @@ export function createPinnedMetadataReader(network: MetadataNetwork = pinnedNetw
     signal.throwIfAborted();
     const addresses = await abortable(network.resolve(input.url.hostname), signal);
     signal.throwIfAborted();
-    if (!addresses.length || addresses.length > 16 ||
-        addresses.some((item) => item.family !== isIP(item.address) || !isPublicInternetAddress(item.address)))
+    if (
+      !addresses.length ||
+      addresses.length > 16 ||
+      addresses.some(
+        (item) => item.family !== isIP(item.address) || !isPublicInternetAddress(item.address)
+      )
+    )
       throw new Error('Unsafe metadata destination');
     const result = await abortable(network.get({ ...input, signal }, addresses), signal);
     signal.throwIfAborted();

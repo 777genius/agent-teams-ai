@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import { ENVIRONMENT, PRODUCTION_SHA, productionTime } from './production-fixture.ts';
+import {
+  ENVIRONMENT,
+  PRODUCTION_SHA,
+  SHIPPING_PARENT_SHA,
+  productionTime,
+} from './production-fixture.ts';
+import { shippingJobsFixture, shippingRunsFixture } from './provider-shipping-fixture.ts';
 import {
   ETA_PR,
   fixtureRepository,
@@ -403,9 +409,13 @@ export function restFixture(
   const pullMatch = /^pulls\/(\d+)$/.exec(resource);
   if (pullMatch) return { body: restPull(state, repository, Number(pullMatch[1])) };
   if (resource === 'deployments' && mergedAt) {
-    assert.equal(url.searchParams.get('sha'), PRODUCTION_SHA);
+    const commit = url.searchParams.get('sha');
+    assert(commit === PRODUCTION_SHA || (state.shippingEvidence && commit === SHIPPING_PARENT_SHA));
     return {
-      body: [{ id: 61, sha: PRODUCTION_SHA, environment: ENVIRONMENT, created_at: mergedAt }],
+      body:
+        commit === PRODUCTION_SHA
+          ? [{ id: 61, sha: PRODUCTION_SHA, environment: ENVIRONMENT, created_at: mergedAt }]
+          : [],
     };
   }
   if (resource === 'deployments/61/statuses' && mergedAt)
@@ -453,6 +463,13 @@ export function restFixture(
       ],
     };
   if (resource === 'actions/runs') {
+    if (url.searchParams.get('event') === 'push') {
+      assert.equal(url.searchParams.get('branch'), 'main');
+      assert.equal(url.searchParams.get('per_page'), '100');
+      assert.equal(page, 1, 'Shipping inventory must remain one bounded page');
+      const runs = shippingRunsFixture(state, repository);
+      return { body: { total_count: runs.length, workflow_runs: runs } };
+    }
     if (url.searchParams.get('status') === 'success') {
       assert(
         /^\d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('created') ?? '')
@@ -460,6 +477,9 @@ export function restFixture(
       return { body: { total_count: history.length, workflow_runs: page === 1 ? history : [] } };
     }
     const target = url.searchParams.get('head_sha');
+    const shipping = shippingRunsFixture(state, repository).filter(
+      (run) => run.head_sha === target
+    );
     const runs =
       target === head
         ? [current]
@@ -469,12 +489,17 @@ export function restFixture(
               (target === REQUEUE_HEAD &&
                 ['queue-requeued', 'queue-succeeded'].includes(state.phase)))
           ? [groupRun(state, target === REQUEUE_HEAD)]
-          : [];
+          : shipping;
     return { body: { total_count: runs.length, workflow_runs: page === 1 ? runs : [] } };
   }
   const runMatch = /^actions\/runs\/(\d+)(?:\/attempts\/(\d+))?(\/jobs)?$/.exec(resource);
   if (runMatch) {
     const id = Number(runMatch[1]);
+    const shipping = shippingRunsFixture(state, repository).find((run) => run.id === id);
+    if (shipping) {
+      assert.equal(Number(runMatch[2] ?? shipping.run_attempt), shipping.run_attempt);
+      return { body: runMatch[3] ? shippingJobsFixture(shipping) : shipping };
+    }
     const run = fixtureRun(state, repository, id);
     assert(run, 'Unknown TEST workflow run');
     const attempt = Number(runMatch[2] ?? run.run_attempt);

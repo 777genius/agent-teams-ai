@@ -32,12 +32,14 @@ export function PrMonitorAction({ projectId }: Readonly<Props>): React.JSX.Eleme
   if (!projectId || !scope || eligible !== scope) return null;
   const open = (): void => {
     const store = useStore.getState();
-    const existing = store.getAllPaneTabs().find(
-      (tab) =>
-        tab.type === 'pr-monitor' &&
-        tab.projectId === projectId &&
-        (tab.contextId ?? contextId) === contextId
-    );
+    const existing = store
+      .getAllPaneTabs()
+      .find(
+        (tab) =>
+          tab.type === 'pr-monitor' &&
+          tab.projectId === projectId &&
+          (tab.contextId ?? contextId) === contextId
+      );
     if (existing) store.setActiveTab(existing.id);
     else store.openTab({ type: 'pr-monitor', projectId, contextId, label: 'Pull Requests' });
   };

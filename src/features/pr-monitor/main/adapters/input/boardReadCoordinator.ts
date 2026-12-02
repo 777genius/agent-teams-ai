@@ -25,27 +25,47 @@ export function createBoardReadCoordinator(read: BoardRead) {
     read(owner: number, request: BoardOperation): Promise<MonitorResponse> {
       const key = scopeKey(owner, request);
       const previous = active.get(key);
-      const signature = JSON.stringify([request.windowStart, request.includeDeployments === true, request.includeLocalSessions === true]);
+      const signature = JSON.stringify([
+        request.windowStart,
+        request.includeDeployments === true,
+        request.includeLocalSessions === true,
+      ]);
       if (previous && request.requestId !== undefined && previous.requestId === request.requestId) {
-        return previous.signature === signature ? previous.result :
-          Promise.resolve(monitorFailure('invalid_request', 'Board operation identity was reused.'));
+        return previous.signature === signature
+          ? previous.result
+          : Promise.resolve(
+              monitorFailure('invalid_request', 'Board operation identity was reused.')
+            );
       }
       if (!previous && active.size >= 16)
         return Promise.resolve(monitorFailure('unknown', 'Too many active board refreshes.'));
       previous?.controller.abort();
       const controller = new AbortController();
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
-      const entry: ActiveRead = { requestId: request.requestId, signature, controller, result: Promise.resolve(cancelled()) };
+      const entry: ActiveRead = {
+        requestId: request.requestId,
+        signature,
+        controller,
+        result: Promise.resolve(cancelled()),
+      };
       const result = new Promise<MonitorResponse>((resolve) => {
         const abort = () => resolve(cancelled());
         signal.addEventListener('abort', abort, { once: true });
-        Promise.resolve().then(() => {
-          if (signal.aborted) return cancelled();
-          return read(request, signal);
-        }).then(
-          (value) => resolve(signal.aborted ? cancelled() : value),
-          () => resolve(signal.aborted ? cancelled() : monitorFailure('unknown', 'Could not load pull requests. Try again.'))
-        ).finally(() => signal.removeEventListener('abort', abort));
+        Promise.resolve()
+          .then(() => {
+            if (signal.aborted) return cancelled();
+            return read(request, signal);
+          })
+          .then(
+            (value) => resolve(signal.aborted ? cancelled() : value),
+            () =>
+              resolve(
+                signal.aborted
+                  ? cancelled()
+                  : monitorFailure('unknown', 'Could not load pull requests. Try again.')
+              )
+          )
+          .finally(() => signal.removeEventListener('abort', abort));
       }).finally(() => {
         if (active.get(key) === entry) active.delete(key);
         controller.abort();

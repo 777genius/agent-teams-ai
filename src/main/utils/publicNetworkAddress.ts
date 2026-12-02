@@ -38,4 +38,3 @@ export function isPublicInternetAddress(address: string): boolean {
   if (family === 4) return !deniedV4.check(address, 'ipv4');
   return family === 6 && globalV6.check(address, 'ipv6') && !deniedV6.check(address, 'ipv6');
 }
-

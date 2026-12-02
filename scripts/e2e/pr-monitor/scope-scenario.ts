@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { TEST_CONTEXT_ID } from './context-fixture.ts';
+import { qualifyPendingRevocation } from './revocation-scenario.ts';
 import { boardRoot, hostButton, projectSection } from './scenario.ts';
 import { isRecord, VisualBoard } from './visual-driver.ts';
 
@@ -145,13 +146,7 @@ export async function qualifyProjectScope(
     Array.isArray(contexts) &&
       contexts.some((context: unknown) => isRecord(context) && context.id === TEST_CONTEXT_ID)
   );
-  await cdp.evaluate(
-    `window.__agentTeamsDevStore.getState().switchContext(${JSON.stringify(TEST_CONTEXT_ID)})`
-  );
-  await cdp.waitFor(
-    `window.__agentTeamsDevStore.getState().activeContextId===${JSON.stringify(TEST_CONTEXT_ID)}&&!window.__agentTeamsDevStore.getState().isContextSwitching`,
-    'actual native context switch'
-  );
+  const revocationChecks = await qualifyPendingRevocation(s, TEST_CONTEXT_ID);
   assert.equal(
     await cdp.evaluate("Boolean(document.querySelector('.inflight-board'))"),
     false,
@@ -235,5 +230,6 @@ export async function qualifyProjectScope(
   );
   return [
     'E04: actual team entries for separate projects/worktree, independent consent, same-project focus, fixed A/B identity and split-pane keyboard isolation; native test-context IPC invalidation and existing IndexedDB tab restoration with private data masked until reconnect',
+    ...revocationChecks,
   ];
 }

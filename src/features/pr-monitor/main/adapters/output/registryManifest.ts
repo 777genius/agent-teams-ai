@@ -26,7 +26,8 @@ export interface ImageManifest {
 }
 
 function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid manifest');
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Invalid manifest');
   return value as Record<string, unknown>;
 }
 
@@ -34,7 +35,8 @@ function createdAt(value: unknown): string | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const at = (value as Record<string, unknown>)['org.opencontainers.image.created'];
   return typeof at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(at) && Number.isFinite(Date.parse(at))
-    ? new Date(at).toISOString() : null;
+    ? new Date(at).toISOString()
+    : null;
 }
 
 function annotation(value: unknown, key: string): unknown {
@@ -45,7 +47,8 @@ function annotation(value: unknown, key: string): unknown {
 function revision(value: unknown): string | null {
   const candidate = annotation(value, 'org.opencontainers.image.revision');
   return typeof candidate === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate)
-    ? candidate : null;
+    ? candidate
+    : null;
 }
 
 function platform(value: unknown): string | null {
@@ -53,9 +56,19 @@ function platform(value: unknown): string | null {
   const row = record(value);
   const os = row.os;
   const arch = row.architecture;
-  if (typeof os !== 'string' || typeof arch !== 'string' || os === 'unknown' || arch === 'unknown' ||
-      !/^[a-z0-9_-]{1,32}$/.test(os) || !/^[a-z0-9_-]{1,32}$/.test(arch)) return null;
-  const variant = typeof row.variant === 'string' && /^[a-z0-9_-]{1,32}$/.test(row.variant) ? '/' + row.variant : '';
+  if (
+    typeof os !== 'string' ||
+    typeof arch !== 'string' ||
+    os === 'unknown' ||
+    arch === 'unknown' ||
+    !/^[a-z0-9_-]{1,32}$/.test(os) ||
+    !/^[a-z0-9_-]{1,32}$/.test(arch)
+  )
+    return null;
+  const variant =
+    typeof row.variant === 'string' && /^[a-z0-9_-]{1,32}$/.test(row.variant)
+      ? '/' + row.variant
+      : '';
   return os + '/' + arch + variant;
 }
 
@@ -64,8 +77,13 @@ function layerSize(layers: unknown): number | null {
   let size = 0;
   for (const value of layers) {
     const layer = record(value);
-    if (!validDigest(layer.digest) || typeof layer.size !== 'number' ||
-        !Number.isSafeInteger(layer.size) || layer.size < 0) return null;
+    if (
+      !validDigest(layer.digest) ||
+      typeof layer.size !== 'number' ||
+      !Number.isSafeInteger(layer.size) ||
+      layer.size < 0
+    )
+      return null;
     size += layer.size;
     if (!Number.isSafeInteger(size)) return null;
   }
@@ -73,19 +91,39 @@ function layerSize(layers: unknown): number | null {
 }
 
 /** Validate content-addressed metadata; never follow descriptor URLs or download layers. */
-export function parseRegistryManifest(response: MetadataResponse, expected?: string): ImageManifest {
+export function parseRegistryManifest(
+  response: MetadataResponse,
+  expected?: string
+): ImageManifest {
   const digest = response.digest;
-  if (response.status !== 200 || !validDigest(digest) ||
-      (response.headers['docker-content-digest'] && response.headers['docker-content-digest'] !== digest) ||
-      (expected && digest !== expected)) throw new Error('Registry digest mismatch');
+  if (
+    response.status !== 200 ||
+    !validDigest(digest) ||
+    (response.headers['docker-content-digest'] &&
+      response.headers['docker-content-digest'] !== digest) ||
+    (expected && digest !== expected)
+  )
+    throw new Error('Registry digest mismatch');
   const body = record(response.body);
   const headerType = response.headers['content-type']?.split(';')[0]?.trim();
   const type = typeof body.mediaType === 'string' ? body.mediaType : headerType;
-  if (body.schemaVersion !== 2 || !type || (headerType && headerType !== type)) throw new Error('Invalid manifest type');
-  const common = { digest, createdAt: createdAt(body.annotations), revision: revision(body.annotations) };
-  if (IMAGE.has(type)) return {
-    ...common, kind: 'image', platformSetComplete: true, platformDigests: [digest], platforms: [], sizeBytes: layerSize(body.layers), firstPlatformDigest: null,
+  if (body.schemaVersion !== 2 || !type || (headerType && headerType !== type))
+    throw new Error('Invalid manifest type');
+  const common = {
+    digest,
+    createdAt: createdAt(body.annotations),
+    revision: revision(body.annotations),
   };
+  if (IMAGE.has(type))
+    return {
+      ...common,
+      kind: 'image',
+      platformSetComplete: true,
+      platformDigests: [digest],
+      platforms: [],
+      sizeBytes: layerSize(body.layers),
+      firstPlatformDigest: null,
+    };
   if (!INDEX.has(type) || !Array.isArray(body.manifests) || body.manifests.length > 100)
     throw new Error('Unsupported manifest index');
   const platforms: string[] = [];
@@ -100,7 +138,11 @@ export function parseRegistryManifest(response: MetadataResponse, expected?: str
         platformSetComplete = false;
       continue;
     }
-    if (!validDigest(entry.digest) || typeof entry.mediaType !== 'string' || !IMAGE.has(entry.mediaType))
+    if (
+      !validDigest(entry.digest) ||
+      typeof entry.mediaType !== 'string' ||
+      !IMAGE.has(entry.mediaType)
+    )
       throw new Error('Invalid image descriptor');
     platforms.push(label);
     platformDigests.push(entry.digest);
@@ -120,8 +162,12 @@ export function parseRegistryManifest(response: MetadataResponse, expected?: str
  * A shared single layer/digest in an otherwise different index is not a match.
  */
 export function sameRegistryIdentity(left: ImageManifest, right: ImageManifest): boolean {
-  return left.digest === right.digest || (left.platformSetComplete && right.platformSetComplete &&
-    left.platformDigests.length > 0 &&
-    left.platformDigests.length === right.platformDigests.length &&
-    left.platformDigests.every((digest, index) => digest === right.platformDigests[index]));
+  return (
+    left.digest === right.digest ||
+    (left.platformSetComplete &&
+      right.platformSetComplete &&
+      left.platformDigests.length > 0 &&
+      left.platformDigests.length === right.platformDigests.length &&
+      left.platformDigests.every((digest, index) => digest === right.platformDigests[index]))
+  );
 }

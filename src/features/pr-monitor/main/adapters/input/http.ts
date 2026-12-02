@@ -19,7 +19,9 @@ export function registerPrMonitorHttp(app: FastifyInstance, feature: PrMonitorFe
     if (request.body.operation === 'board')
       return reply
         .code(403)
-        .send(monitorFailure('forbidden', 'This read is available in the desktop application only.'));
+        .send(
+          monitorFailure('forbidden', 'This read is available in the desktop application only.')
+        );
     // HTTP may reuse an explicit desktop grant, but cannot grant credential access.
     return feature.read(request.body);
   });

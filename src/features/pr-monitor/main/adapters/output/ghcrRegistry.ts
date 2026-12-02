@@ -1,6 +1,16 @@
 import { validRegistryImage } from '../../../contracts/productionTarget';
-import { createPinnedMetadataReader, type MetadataRead, type MetadataResponse } from './publicMetadata';
-import { MANIFEST_ACCEPT, parseRegistryManifest, sameRegistryIdentity, validDigest, type ImageManifest } from './registryManifest';
+import {
+  createPinnedMetadataReader,
+  type MetadataRead,
+  type MetadataResponse,
+} from './publicMetadata';
+import {
+  MANIFEST_ACCEPT,
+  parseRegistryManifest,
+  sameRegistryIdentity,
+  validDigest,
+  type ImageManifest,
+} from './registryManifest';
 
 const ORIGIN = 'https://ghcr.io';
 const MAX_CALLS = 12;
@@ -31,12 +41,17 @@ function challengeTokenUrl(value: string | undefined, image: string): URL {
   const pieces = rest.split(',');
   for (const piece of pieces) {
     const match = /^\s*([a-z]+)="([^"\r\n]+)"\s*$/i.exec(piece);
-    if (!match || attributes.has(match[1]!.toLowerCase())) throw new Error('Invalid registry challenge');
+    if (!match || attributes.has(match[1]!.toLowerCase()))
+      throw new Error('Invalid registry challenge');
     attributes.set(match[1]!.toLowerCase(), match[2]!);
   }
   const scope = 'repository:' + image + ':pull';
-  if (attributes.size !== 3 || attributes.get('realm') !== ORIGIN + '/token' ||
-      attributes.get('service') !== 'ghcr.io' || attributes.get('scope') !== scope)
+  if (
+    attributes.size !== 3 ||
+    attributes.get('realm') !== ORIGIN + '/token' ||
+    attributes.get('service') !== 'ghcr.io' ||
+    attributes.get('scope') !== scope
+  )
     throw new Error('Untrusted registry challenge');
   const url = new URL(ORIGIN + '/token');
   url.search = new URLSearchParams({ service: 'ghcr.io', scope }).toString();
@@ -63,7 +78,8 @@ function createImageReader(image: string, signal: AbortSignal, network: Metadata
     return network({ url, accept, signal, ...(registryToken ? { registryToken } : {}) });
   };
   return async (resource: '/tags/list' | '/manifests/', value: string, accept: string) => {
-    const url = resource === '/tags/list' ? new URL(prefix + resource) : new URL(prefix + resource + value);
+    const url =
+      resource === '/tags/list' ? new URL(prefix + resource) : new URL(prefix + resource + value);
     if (resource === '/tags/list') url.search = value;
     let response = await request(url, accept, token);
     if (response.status === 401 && !token) {
@@ -81,17 +97,27 @@ function nextTagCursor(link: string | undefined, image: string): string | null {
   const match = /^<([^>]+)>;\s*rel="next"$/.exec(link.trim());
   if (!match) throw new Error('Invalid registry pagination');
   const url = new URL(match[1]!, ORIGIN);
-  if (url.origin !== ORIGIN || url.pathname !== '/v2/' + image + '/tags/list' ||
-      url.username || url.password || url.hash || url.searchParams.get('n') !== String(TAG_PAGE) ||
-      [...url.searchParams.keys()].some((key) => key !== 'n' && key !== 'last') ||
-      url.searchParams.getAll('n').length !== 1 || url.searchParams.getAll('last').length !== 1)
+  if (
+    url.origin !== ORIGIN ||
+    url.pathname !== '/v2/' + image + '/tags/list' ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.searchParams.get('n') !== String(TAG_PAGE) ||
+    [...url.searchParams.keys()].some((key) => key !== 'n' && key !== 'last') ||
+    url.searchParams.getAll('n').length !== 1 ||
+    url.searchParams.getAll('last').length !== 1
+  )
     throw new Error('Untrusted registry pagination');
   const cursor = url.searchParams.get('last');
   if (!validTag(cursor)) throw new Error('Invalid registry cursor');
   return cursor;
 }
 
-async function listReleaseTags(image: string, read: ImageRead): Promise<{ tags: string[]; complete: boolean }> {
+async function listReleaseTags(
+  image: string,
+  read: ImageRead
+): Promise<{ tags: string[]; complete: boolean }> {
   const tags = new Set<string>();
   const seen = new Set<string>();
   let cursor: string | null = null;
@@ -101,8 +127,13 @@ async function listReleaseTags(image: string, read: ImageRead): Promise<{ tags: 
     if (response.status !== 200 || !response.body || typeof response.body !== 'object')
       return { tags: [...tags], complete: false };
     const body = response.body as Record<string, unknown>;
-    if (body.name !== image || !Array.isArray(body.tags) || body.tags.length > TAG_PAGE ||
-        body.tags.some((tag) => !validTag(tag))) return { tags: [...tags], complete: false };
+    if (
+      body.name !== image ||
+      !Array.isArray(body.tags) ||
+      body.tags.length > TAG_PAGE ||
+      body.tags.some((tag) => !validTag(tag))
+    )
+      return { tags: [...tags], complete: false };
     for (const tag of body.tags as string[]) tags.add(tag);
     if (tags.size > MAX_TAGS) return { tags: [...tags], complete: false };
     const next = nextTagCursor(response.headers.link, image);
@@ -131,7 +162,11 @@ async function readManifest(read: ImageRead, ref: string): Promise<ImageManifest
   if (child.status !== 200) return index;
   const platform = parseRegistryManifest(child, index.firstPlatformDigest);
   if (platform.kind !== 'image') throw new Error('Unexpected nested image index');
-  return { ...index, sizeBytes: platform.sizeBytes, createdAt: index.createdAt ?? platform.createdAt };
+  return {
+    ...index,
+    sizeBytes: platform.sizeBytes,
+    createdAt: index.createdAt ?? platform.createdAt,
+  };
 }
 
 /** Read only an explicitly configured public GHCR image, scoped to the requested commit.
@@ -144,10 +179,18 @@ export async function readGhcrImage(input: {
   signal: AbortSignal;
   network?: MetadataRead;
 }): Promise<RegistryImageEvidence | null> {
-  if (!validRegistryImage(input.image) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(input.commit) ||
-      !['full-sha', 'release-date-short-sha'].includes(input.tagMode)) return null;
+  if (
+    !validRegistryImage(input.image) ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(input.commit) ||
+    !['full-sha', 'release-date-short-sha'].includes(input.tagMode)
+  )
+    return null;
   const signal = AbortSignal.any([input.signal, AbortSignal.timeout(12_000)]);
-  const read = createImageReader(input.image, signal, input.network ?? createPinnedMetadataReader());
+  const read = createImageReader(
+    input.image,
+    signal,
+    input.network ?? createPinnedMetadataReader()
+  );
   let tag: string | null = null;
   let candidate: ImageManifest | null = null;
   let latest: ImageManifest | null = null;
@@ -164,11 +207,26 @@ export async function readGhcrImage(input: {
     if (signal.aborted) return null;
   }
   return {
-    image: input.image, commit: input.commit, tag, candidate, latest,
-    commitMatch: !candidate ? 'unknown' : candidate.revision === null ? 'tag-only' :
-      candidate.revision === input.commit ? 'revision-matched' : 'revision-mismatch',
-    relation: candidate && latest ? sameRegistryIdentity(candidate, latest) ? 'same-digest' :
-      candidate.platformSetComplete && latest.platformSetComplete ? 'different-digest' : 'unknown' : 'unknown',
+    image: input.image,
+    commit: input.commit,
+    tag,
+    candidate,
+    latest,
+    commitMatch: !candidate
+      ? 'unknown'
+      : candidate.revision === null
+        ? 'tag-only'
+        : candidate.revision === input.commit
+          ? 'revision-matched'
+          : 'revision-mismatch',
+    relation:
+      candidate && latest
+        ? sameRegistryIdentity(candidate, latest)
+          ? 'same-digest'
+          : candidate.platformSetComplete && latest.platformSetComplete
+            ? 'different-digest'
+            : 'unknown'
+        : 'unknown',
     coverage: candidate && latest ? 'complete' : candidate || latest ? 'partial' : 'unavailable',
   };
 }

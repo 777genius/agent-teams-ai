@@ -54,12 +54,44 @@ inputs for this visual fixture. No test hook is added to production source.
 The separate source integration scenarios retain real main/preload/provider
 reads instead of the final demo snapshot.
 
-The visual matrix captures 24 paired states: default stage/order, stale source,
+The visual matrix preserves its original 24 paired states: default stage/order, stale source,
 Need you/landed/registry/time split hovers, Display, every grouping and ordering,
 shipped history, agent detail, DAG and node hover, keyboard next/previous,
 zoom, trackpad pinch, Now, restored project preferences, light host isolation,
 real narrow split pane and narrow detail. Ongoing activity animations are
 checked with their real advancing animation clock before static capture.
+
+The complete matrix has 67 distinct paired states and 40 tooltip-family interaction
+receipts. Each family is reached through real Tab/Shift-Tab and pointer input;
+the trigger must describe a visible, unclipped tooltip, expose the same text,
+and retain focus after Escape. Existing equivalent hover pictures are reused
+instead of duplicating every focus image. The forecast rail and queue-wait bar
+have two additional trigger receipts with content equality to their same-row
+endpoint/status screenshots. The detail panel's median timing tick and all three
+row-detail branches (status, no agent, agent fixing) have separate keyboard/pointer
+receipts and strict paired images. Additional cases cover arrows, `g`,
+`+`/`-`, the original automatic initial fit, local commands/markers, cancelled
+history, closed-unmerged PRs, and waiting `bb` conversations. Two bounded callback
+cases hold the same test-only refresh HTTP response for both renderers, then
+fail and recover it. They qualify the original RefreshButton pending/error
+lifecycle; actual repository refresh progress belongs to the native source journey.
+
+The keyboard-first clipped-text correction is a separate, explicitly labeled
+two-image comparison: the untouched original requires pointer entry, while the
+embedded trigger measures after layout/resize/font loading before first focus.
+Only one added tooltip is permitted; all captured non-tooltip geometry, the title
+trigger and scroll must agree within 1 CSS pixel. Its raw pixel metrics and unmasked
+diff are recorded separately. Its ordinary hover case still uses the strict pixel
+and geometry thresholds.
+Supplemental local/agent images also record the exact observed text for the
+plan-approved device, authority/default-branch, waiting and token semantics.
+Those declarations do not remove pixels, alter thresholds, or turn a failing
+strict comparison into a parity PASS; the gallery retains the metrics for review.
+Tooltip receipts retain both raw texts. Only exact declared device, workflow-order
+and fresh Desktop source terminology changes are accepted in their named families;
+keyboard and pointer text within each renderer must still match exactly.
+Snapshot transitions use real wheel input to bring both boards to the same top
+row; their measured before/after offsets are saved in `vertical-viewports.json`.
 
 Both images use the same Electron build, board dimensions, UTC/en-US, DPR 1,
 fixed board clock, reduced motion and exact font bytes. The board is cropped
@@ -73,7 +105,10 @@ Artifacts include independent `*-original.png`, `*-embedded.png`, unmasked
 toolchain provenance, and an `index.html` comparison gallery. Differences fail
 the gate; a completed source build or structural test never counts as visual
 acceptance. The gallery must be reviewed from the actual CI run before claiming
-the plan's E10 acceptance.
+the plan's E10 acceptance. The gallery, JSON and native return share the overall
+passed, failed or incomplete decision, required/completed counts, failing cases
+and run errors. Successful completion produces 134 strict source images, 67 strict
+diff images, and the keyboard correction's two source images and one unmasked diff.
 
 ## Native evidence
 
@@ -110,6 +145,13 @@ and bounded detail batches, including an old open PR and a draft release branch.
 The native board must show all 303 rows, expose partial CI coverage, and retain
 the last page through grouping, folding and actual scroll/selection. The
 provider preflight runs those same raw fixtures through the public GitHub reader.
+The explicit native board read must make exactly five inventory-page requests,
+31 bounded detail requests and one final grant-identity inventory request, with
+at most 40 repository REST responses. The final identity request follows the board read;
+it does not replace an inventory page. Identity-only preflights use one existing
+inventory query and no REST reads. Both CLI and OAuth fixtures return the same
+immutable ID in GraphQL `repository.id` and REST `base.repo.node_id`; bound
+list, selected-PR and board readers must reject the other fixture's ID.
 
 E07 returns raw `WorkflowRun.file` nodes for the actual PR run and attempt. The
 adapter must bind the opaque node, canonical Actions URL, attempt, workflow,
@@ -148,20 +190,36 @@ prediction, survive termination and launch of a new owned app process, and stay
 single after account/project/repository revalidation and another refresh. The
 source files never supply a finished board projection or predicted endpoint.
 
+E13 uses the same configured environment and grant to observe two distinct
+authenticated GHCR images. One image's HTTP 500 retains its successful sibling
+and independent target health, while its own identity/health remain unknown.
+A later read recovers both images. Registry tags alone never establish live state.
+The shipping continuation adds two raw merged PRs and a default-branch push run.
+Only matching immutable ancestry, exact run/attempt/job node IDs and a joined
+GitHub deployment relate both PRs to that build. A newer push without inclusion
+cannot replace it. A later positively proved replacement preserves the cancelled
+historical execution, selects its own deployment stage, and moves both configured
+image candidates to that same verified commit. The negative states are retained
+in the source and screenshot witnesses.
+
 E14 changes only the existing health-source fixture: an unhealthy response and
 HTTP 500 must be distinguished from observed-live. The native board retains the
 independent PR inventory and registry evidence, then recovers after a new healthy
 observation. Provider diagnostics never become UI text.
 
-E15 uses the existing provider-outage phase. When access cannot be revalidated,
+E15 first holds the actual inventory response briefly and observes the real
+running refresh step, then its completed progress tooltip. It then uses the
+existing provider-outage phase. When access cannot be revalidated,
 the current host policy masks the private board and detail while retaining the
 connection intent. Recovery must perform actual inventory and detail reads,
 restore the selected timeline and clear the error. Optional health-source failure
 is covered separately by E14 and must not blank the independently authorized board.
+The outage witness records the safe host alert in place of a private board tooltip.
 
 These cases write `e03-device-login.json`, `e04-scope.json`, `e05-inventory.json`,
 `e06-head-transition.json`, `e08-queue-history.json`, `e09-accuracy.json`,
-`e14-health-failures.json` and `e15-offline-recovery.json` with screenshots. The workflow uploads those bounded
+`e13-multiple-images.json`, `e13-shared-shipping.json`, `e14-health-failures.json`
+and `e15-offline-recovery.json` with screenshots. The workflow uploads those bounded
 test-only witnesses together with the final native receipt.
 
 The packaged scenario runs the same native journey in an actual normal-pipeline

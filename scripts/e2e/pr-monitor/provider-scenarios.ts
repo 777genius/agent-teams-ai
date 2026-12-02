@@ -165,16 +165,30 @@ export async function qualifyInventory(s: NativeScenario): Promise<string[]> {
   assert(source.pullRequests.some((pull) => pull.number === 900 && pull.state === 'merged'));
   assert(source.pullRequests.some((pull) => pull.number === 901 && pull.state === 'closed'));
   const inventory = calls.filter((event) => event.operation === 'RepositoryBoardInventory');
+  assert.equal(
+    inventory.length,
+    6,
+    'Board inventory must use five pages plus one final grant identity check'
+  );
+  const boardInventory = inventory.slice(0, -1);
+  const identity = inventory.at(-1)!;
   assert.deepEqual(
-    inventory
+    boardInventory
       .filter((event) => Array.isArray(event.states) && event.states.includes('OPEN'))
       .map((event) => event.after),
     [null, 'TEST-open-100', 'TEST-open-200', 'TEST-open-300']
   );
-  assert.equal(inventory.length, 5, 'Inventory must page open and history separately');
+  assert.equal(boardInventory.length, 5, 'Inventory must page open and history separately');
+  assert.deepEqual(identity.states, ['OPEN']);
+  assert.equal(identity.after, null);
+  assert.equal(identity.repository, 'fixture');
   const details = calls.filter((event) => event.operation === 'RepositoryBoardPullRequestDetails');
   assert.equal(details.length, 31, 'Details must use bounded batches, not one request per PR');
   assert(details.every((event) => typeof event.nodes === 'number' && event.nodes <= 10));
+  assert(
+    calls.indexOf(identity) > calls.indexOf(details.at(-1)!),
+    'Grant identity must be revalidated after the board source read'
+  );
   const restReads = calls.filter((event) => typeof event.responseStatus === 'number');
   assert(restReads.length <= 40, 'Large inventory caused unbounded per-PR REST fanout');
   assert(source.pullRequests.some((pull) => pull.ci === undefined || pull.ci.stale === true));
@@ -240,7 +254,8 @@ export async function qualifyInventory(s: NativeScenario): Promise<string[]> {
         recentTerminal: 2,
         coverage: source.coverage,
         issues: source.issues,
-        openCursors: inventory.map((event) => event.after),
+        openCursors: boardInventory.map((event) => event.after),
+        finalIdentityCalls: 1,
         detailBatchCalls: details.length,
         restReads: restReads.length,
         actualScrollTop: scroll,

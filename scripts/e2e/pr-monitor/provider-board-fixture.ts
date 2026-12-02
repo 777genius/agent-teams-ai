@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import { PRODUCTION_HEAD, PRODUCTION_SHA, productionTime } from './production-fixture.ts';
+import {
+  PRODUCTION_HEAD,
+  PRODUCTION_SHA,
+  SHIPPING_PARENT_SHA,
+  productionTime,
+} from './production-fixture.ts';
 
 import type { FixtureState } from './fixture-state.ts';
 
@@ -192,6 +197,25 @@ export function rawPulls(state: FixtureState, repository: FixtureRepository) {
           headRefOid: PRODUCTION_HEAD,
           mergeCommit: { oid: PRODUCTION_SHA },
         },
+        ...(state.shippingEvidence
+          ? [
+              {
+                ...primary,
+                id: 'PR_node_5',
+                number: 5,
+                title: 'TEST earlier merged companion',
+                url: 'https://github.com/TEST/fixture/pull/5',
+                state: 'MERGED',
+                createdAt: fixtureTime(state, -180_000),
+                updatedAt: fixtureTime(state, -60_000),
+                closedAt: fixtureTime(state, -60_000),
+                mergedAt: fixtureTime(state, -60_000),
+                headRefName: 'TEST-companion-topic',
+                headRefOid: '5'.repeat(40),
+                mergeCommit: { oid: SHIPPING_PARENT_SHA },
+              },
+            ]
+          : []),
       ]
     : [primary];
 }

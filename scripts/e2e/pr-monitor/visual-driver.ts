@@ -2,16 +2,38 @@ import assert from 'node:assert/strict';
 import type { FixtureCdp } from './cdp.ts';
 
 export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-export interface Box { x: number; y: number; width: number; height: number }
-export interface Geometry { boxes: Record<string, Box[]>; groups: string[]; selected: string[]; style: Record<string, string>; scroll: { left: number; top: number } }
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface Geometry {
+  boxes: Record<string, Box[]>;
+  groups: string[];
+  selected: string[];
+  style: Record<string, string>;
+  scroll: { left: number; top: number };
+}
 
-export async function freezeVisualEnvironment(cdp: FixtureCdp, clock: number, pageClock = true): Promise<void> {
+export async function freezeVisualEnvironment(
+  cdp: FixtureCdp,
+  clock: number,
+  pageClock = true
+): Promise<void> {
   const script = `(() => {const NativeDate=Date,fixed=${clock};globalThis.Date=new Proxy(NativeDate,{construct(target,args){return Reflect.construct(target,args.length?args:[fixed]);},apply(){return new NativeDate(fixed).toString();},get(target,key,receiver){return key==='now'?()=>fixed:Reflect.get(target,key,receiver);}});})()`;
   if (pageClock) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setResourceTimingBufferSize(5000);' });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: 'performance.setResourceTimingBufferSize(5000);',
+  });
   await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
   await cdp.send('Emulation.setLocaleOverride', { locale: 'en-US' });
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1200, deviceScaleFactor: 1, mobile: false });
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1920,
+    height: 1200,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
   await cdp.send('Page.reload', { ignoreCache: true });
 }
 
@@ -19,41 +41,77 @@ export async function freezeVisualEnvironment(cdp: FixtureCdp, clock: number, pa
 export class VisualBoard {
   cdp: FixtureCdp;
   root: string;
-  constructor(cdp: FixtureCdp, root: string) { this.cdp = cdp; this.root = root; }
-  element(selector: string): string { return `${this.root}.querySelector(${JSON.stringify(selector)})`; }
-  button(label: string): string { return `Array.from(${this.root}.querySelectorAll('button')).find(e=>e.textContent?.trim()===${JSON.stringify(label)})`; }
+  constructor(cdp: FixtureCdp, root: string) {
+    this.cdp = cdp;
+    this.root = root;
+  }
+  element(selector: string): string {
+    return `${this.root}.querySelector(${JSON.stringify(selector)})`;
+  }
+  button(label: string): string {
+    return `Array.from(${this.root}.querySelectorAll('button')).find(e=>e.textContent?.trim()===${JSON.stringify(label)})`;
+  }
   async ready(): Promise<void> {
-    await this.cdp.waitFor(`${this.root}?.querySelectorAll('[data-pr]').length>5`, 'independent demo rows');
-    await this.cdp.waitFor(`Array.from(document.fonts).some(f=>f.family.replace(/["']/g,'')==='Allo'&&f.status==='loaded')`, 'actual original Allo font loaded');
+    await this.cdp.waitFor(
+      `${this.root}?.querySelectorAll('[data-pr]').length>5`,
+      'independent demo rows'
+    );
+    await this.cdp.waitFor(
+      `Array.from(document.fonts).some(f=>f.family.replace(/["']/g,'')==='Allo'&&f.status==='loaded')`,
+      'actual original Allo font loaded'
+    );
     await this.cdp.evaluate('document.fonts.ready.then(()=>true)');
     assert.equal(await this.cdp.evaluate('devicePixelRatio'), 1);
   }
   async fontWitness(): Promise<{ url: string; sha256: string }> {
-    const result = await this.cdp.evaluate(`(async()=>{const r=performance.getEntriesByType('resource').find(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name));if(!r||new URL(r.name).origin!==location.origin)throw new Error('Allo must load from this owned bundle');const bytes=await(await fetch(r.name)).arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return{url:r.name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};})()`);
+    const result = await this.cdp.evaluate(
+      `(async()=>{const r=performance.getEntriesByType('resource').find(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name));if(!r||new URL(r.name).origin!==location.origin)throw new Error('Allo must load from this owned bundle');const bytes=await(await fetch(r.name)).arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return{url:r.name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};})()`
+    );
     assert(isRecord(result) && typeof result.url === 'string' && typeof result.sha256 === 'string');
     return { url: result.url, sha256: result.sha256 };
   }
   async animationWitness(): Promise<unknown> {
-    await this.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await this.cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+    });
     await this.cdp.evaluate(`document.querySelector('#pr-monitor-static-capture')?.remove()`);
     const expression = `${this.root}.getAnimations({subtree:true}).filter(a=>a.effect.getComputedTiming().iterations===Infinity).map(a=>({name:a.animationName,duration:a.effect.getComputedTiming().duration,time:a.currentTime}))`;
     await this.cdp.waitFor(`${expression}.length>0`, 'original ongoing activity animation');
     const first = await this.cdp.evaluate(expression);
     await pause(120);
     const second = await this.cdp.evaluate(expression);
-    assert(Array.isArray(first) && Array.isArray(second) && isRecord(first[0]) && isRecord(second[0]));
-    assert(typeof first[0].time === 'number' && typeof second[0].time === 'number' && second[0].time > first[0].time, 'Original activity animation did not advance');
+    assert(
+      Array.isArray(first) && Array.isArray(second) && isRecord(first[0]) && isRecord(second[0])
+    );
+    assert(
+      typeof first[0].time === 'number' &&
+        typeof second[0].time === 'number' &&
+        second[0].time > first[0].time,
+      'Original activity animation did not advance'
+    );
     return { first, second };
   }
   async settle(): Promise<void> {
     // Identical reduced-motion/static settings; no pixels or elements are masked.
-    await this.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }, { name: 'prefers-color-scheme', value: 'dark' }] });
-    await this.cdp.evaluate(`(() => {if(!document.querySelector('#pr-monitor-static-capture')){const s=document.createElement('style');s.id='pr-monitor-static-capture';s.textContent='*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;caret-color:transparent!important}';document.head.append(s);}return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))));})()`);
+    await this.cdp.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'prefers-reduced-motion', value: 'reduce' },
+        { name: 'prefers-color-scheme', value: 'dark' },
+      ],
+    });
+    await this.cdp.evaluate(
+      `(() => {if(!document.querySelector('#pr-monitor-static-capture')){const s=document.createElement('style');s.id='pr-monitor-static-capture';s.textContent='*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;caret-color:transparent!important}';document.head.append(s);}return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))));})()`
+    );
     await pause(220);
   }
   async box(expression = this.root): Promise<Box> {
-    const result = await this.cdp.evaluate(`(() => {const e=${expression};if(!e)throw new Error('Visual target missing');const r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};})()`);
-    assert(isRecord(result) && ['x', 'y', 'width', 'height'].every((key) => typeof result[key] === 'number'));
+    const result = await this.cdp.evaluate(
+      `(() => {const e=${expression};if(!e)throw new Error('Visual target missing');const r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};})()`
+    );
+    assert(
+      isRecord(result) &&
+        ['x', 'y', 'width', 'height'].every((key) => typeof result[key] === 'number')
+    );
     return result as unknown as Box;
   }
   async point(expression: string, type: 'click' | 'hover'): Promise<void> {
@@ -62,29 +120,155 @@ export class VisualBoard {
     const box = await this.box(expression);
     assert(box.width > 0 && box.height > 0, 'Visual control is not displayed');
     const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    assert.equal(await this.cdp.evaluate(`(()=>{const e=${expression},hit=document.elementFromPoint(${point.x},${point.y});return hit===e||e.contains(hit);})()`), true, 'Visual interaction is occluded/outside the pane');
+    assert.equal(
+      await this.cdp.evaluate(
+        `(()=>{const e=${expression},hit=document.elementFromPoint(${point.x},${point.y});return hit===e||e.contains(hit);})()`
+      ),
+      true,
+      'Visual interaction is occluded/outside the pane'
+    );
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    if (type === 'click') for (const event of ['mousePressed', 'mouseReleased']) await this.cdp.send('Input.dispatchMouseEvent', { type: event, ...point, button: 'left', clickCount: 1 });
+    if (type === 'click')
+      for (const event of ['mousePressed', 'mouseReleased'])
+        await this.cdp.send('Input.dispatchMouseEvent', {
+          type: event,
+          ...point,
+          button: 'left',
+          clickCount: 1,
+        });
   }
-  async click(expression: string): Promise<void> { await this.point(expression, 'click'); await this.settle(); }
-  async key(key: string): Promise<void> {
-    const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
-    for (const type of ['keyDown', 'keyUp']) await this.cdp.send('Input.dispatchKeyEvent', { type, key, code, ...(key.length === 1 && type === 'keyDown' ? { text: key } : {}) });
+  async click(expression: string): Promise<void> {
+    await this.point(expression, 'click');
     await this.settle();
+  }
+  async key(key: string, modifiers = 0): Promise<void> {
+    const code =
+      key === '+' || key === '='
+        ? 'Equal'
+        : key === '-'
+          ? 'Minus'
+          : key.length === 1
+            ? `Key${key.toUpperCase()}`
+            : key;
+    for (const type of ['keyDown', 'keyUp'])
+      await this.cdp.send('Input.dispatchKeyEvent', {
+        type,
+        key,
+        code,
+        modifiers,
+        ...(key.length === 1 && type === 'keyDown' ? { text: key } : {}),
+      });
+    await this.settle();
+  }
+  /** Match a reloaded reference's vertical viewport with real wheel input. */
+  async scrollToTop(): Promise<{ before: number; after: number }> {
+    const scroller = this.element('.scroller');
+    const value = await this.cdp.evaluate(
+      `(()=>{const e=${scroller};return{top:e.scrollTop,height:e.scrollHeight};})()`
+    );
+    assert(isRecord(value) && typeof value.top === 'number' && typeof value.height === 'number');
+    const box = await this.box(scroller);
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    assert.equal(
+      await this.cdp.evaluate(
+        `(${scroller}).contains(document.elementFromPoint(${point.x},${point.y}))`
+      ),
+      true,
+      'The board viewport is occluded before its real scroll input'
+    );
+    await this.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      ...point,
+      deltaX: 0,
+      deltaY: -Math.max(1, value.height),
+    });
+    await this.cdp.waitFor(`${scroller}.scrollTop===0`, 'common top row after snapshot change');
+    await this.neutralPointer();
+    const after = await this.cdp.evaluate(`${scroller}.scrollTop`);
+    assert.equal(after, 0);
+    return { before: value.top, after };
+  }
+  /** Reach an existing focusable control using native Tab events, without forcing DOM focus. */
+  async keyboardFocus(expression: string): Promise<number> {
+    await this.neutralPointer();
+    await this.cdp.waitFor(`Boolean(${expression})`, 'keyboard interaction target');
+    assert.equal(
+      await this.cdp.evaluate(
+        `(()=>{const e=${expression};return e instanceof HTMLElement&&e.tabIndex>=0&&!e.closest('[inert]')&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0;})()`
+      ),
+      true,
+      'Tooltip/control is not in the native keyboard order'
+    );
+    let initialSteps = 0;
+    if (await this.cdp.evaluate(`document.activeElement===(${expression})`)) {
+      // A preceding mouse click may already own focus. Leave and re-enter using
+      // Tab so this witness really exercises keyboard focus-visible behavior.
+      for (const type of ['keyDown', 'keyUp'])
+        await this.cdp.send('Input.dispatchKeyEvent', {
+          type,
+          key: 'Tab',
+          code: 'Tab',
+          modifiers: 0,
+        });
+      initialSteps = 1;
+    }
+    const modifiers = await this.cdp.evaluate(
+      `(()=>{const target=${expression},active=document.activeElement;return active&&active!==document.body&&(target.compareDocumentPosition(active)&Node.DOCUMENT_POSITION_FOLLOWING)?8:0;})()`
+    );
+    assert(modifiers === 0 || modifiers === 8);
+    for (let index = 0; index < 2000; index++) {
+      if (await this.cdp.evaluate(`document.activeElement===(${expression})`)) {
+        await this.settle();
+        return index + initialSteps;
+      }
+      for (const type of ['keyDown', 'keyUp'])
+        await this.cdp.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', modifiers });
+    }
+    throw new Error('Native Tab navigation did not reach the requested board control');
+  }
+  async tooltipWitness(
+    expression: string
+  ): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
+    await this.cdp.waitFor(
+      `(()=>{const e=${expression};return(e?.getAttribute('aria-describedby')??'').split(/\\s+/).some(id=>document.getElementById(id)?.getAttribute('role')==='tooltip');})()`,
+      'tooltip is associated with its actual trigger'
+    );
+    const value = await this.cdp.evaluate(
+      `(()=>{const e=${expression},tip=(e.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).find(t=>t?.getAttribute('role')==='tooltip');if(!tip)return null;const r=tip.getBoundingClientRect();let left=0,top=0,right=innerWidth,bottom=innerHeight;for(let p=tip.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowX)){left=Math.max(left,b.left+p.clientLeft);right=Math.min(right,b.left+p.clientLeft+p.clientWidth);}if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowY)){top=Math.max(top,b.top+p.clientTop);bottom=Math.min(bottom,b.top+p.clientTop+p.clientHeight);}}return{text:tip.innerText,focused:document.activeElement===e,unclipped:r.width>0&&r.height>0&&r.left>=left-1&&r.right<=right+1&&r.top>=top-1&&r.bottom<=bottom+1};})()`
+    );
+    assert(
+      isRecord(value) &&
+        typeof value.text === 'string' &&
+        typeof value.focused === 'boolean' &&
+        typeof value.unclipped === 'boolean'
+    );
+    assert(value.text.trim(), 'Tooltip has no accessible content');
+    assert.equal(value.unclipped, true, 'Tooltip is clipped by the viewport or an ancestor');
+    return value as { text: string; focused: boolean; unclipped: boolean };
   }
   async neutralPointer(): Promise<void> {
     const box = await this.box(this.element('.corner'));
-    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + 4, y: box.y + 4 });
+    await this.cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: box.x + 4,
+      y: box.y + 4,
+    });
     await pause(250);
   }
   async choose(label: 'Grouping' | 'Ordering', choice: string): Promise<void> {
-    if (!await this.cdp.evaluate(`Boolean(document.querySelector('.display-pop'))`)) await this.click(this.button('Display'));
+    if (!(await this.cdp.evaluate(`Boolean(document.querySelector('.display-pop'))`)))
+      await this.click(this.button('Display'));
     const row = `Array.from(document.querySelectorAll('.display-row')).find(e=>e.querySelector('[data-slot="label"],label')?.textContent?.trim()===${JSON.stringify(label)})?.querySelector('button')`;
     await this.click(row);
     const menu = `document.querySelector('[role="menu"][aria-label="${label}"]')`;
     await this.cdp.waitFor(menu, label + ' choice menu');
-    await this.click(`Array.from(${menu}.querySelectorAll('[role^="menuitem"]')).find(e=>e.textContent?.trim()===${JSON.stringify(choice)})`);
-    await this.cdp.waitFor(`(${row})?.textContent?.trim()===${JSON.stringify(choice)}`, 'applied ' + choice);
+    await this.click(
+      `Array.from(${menu}.querySelectorAll('[role^="menuitem"]')).find(e=>e.textContent?.trim()===${JSON.stringify(choice)})`
+    );
+    await this.cdp.waitFor(
+      `(${row})?.textContent?.trim()===${JSON.stringify(choice)}`,
+      'applied ' + choice
+    );
     await this.key('Escape');
     await this.cdp.waitFor(`!document.querySelector('.display-pop')`, 'Display closes');
     await this.neutralPointer();
@@ -97,14 +281,35 @@ export class VisualBoard {
       let bg=root;while(bg.parentElement&&getComputedStyle(bg).backgroundColor==='rgba(0, 0, 0, 0)')bg=bg.parentElement;
       return{boxes,groups:Array.from(root.querySelectorAll('.section-name')).map(e=>e.textContent.trim()),selected:Array.from(root.querySelectorAll('.row.selected')).map(e=>e.getAttribute('data-pr')),style:{...Object.fromEntries(['fontFamily','fontSize','fontVariationSettings','lineHeight','color'].map(key=>[key,style[key]])),backgroundColor:getComputedStyle(bg).backgroundColor},scroll:{left:scroller.scrollLeft,top:scroller.scrollTop}};
     })()`);
-    assert(isRecord(result) && isRecord(result.boxes) && Array.isArray(result.groups) && Array.isArray(result.selected) && isRecord(result.style) && isRecord(result.scroll));
+    assert(
+      isRecord(result) &&
+        isRecord(result.boxes) &&
+        Array.isArray(result.groups) &&
+        Array.isArray(result.selected) &&
+        isRecord(result.style) &&
+        isRecord(result.scroll)
+    );
     return result as unknown as Geometry;
   }
   async screenshot(): Promise<Buffer> {
     const rect = await this.box();
-    const clip = { x: rect.x, y: rect.y, width: Math.round(rect.width), height: Math.round(rect.height), scale: 1 };
-    assert(clip.x >= 0 && clip.y >= 0 && clip.width > 0 && clip.height > 0, 'Board must be visible in its pane');
-    const result = await this.cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false, clip });
+    const clip = {
+      x: rect.x,
+      y: rect.y,
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      scale: 1,
+    };
+    assert(
+      clip.x >= 0 && clip.y >= 0 && clip.width > 0 && clip.height > 0,
+      'Board must be visible in its pane'
+    );
+    const result = await this.cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      fromSurface: true,
+      captureBeyondViewport: false,
+      clip,
+    });
     assert(isRecord(result) && typeof result.data === 'string');
     return Buffer.from(result.data, 'base64');
   }
@@ -112,12 +317,43 @@ export class VisualBoard {
 
 export function compareGeometry(left: Geometry, right: Geometry): string[] {
   const errors: string[] = [];
-  for (const key of ['groups', 'selected', 'style'] as const) if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) errors.push(key + ' differs');
+  for (const key of ['groups', 'selected', 'style'] as const)
+    if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) errors.push(key + ' differs');
   for (const [selector, boxes] of Object.entries(left.boxes)) {
     const actual = right.boxes[selector] ?? [];
-    if (actual.length !== boxes.length) { errors.push(`${selector}: ${boxes.length} original / ${actual.length} embedded visible elements`); continue; }
-    for (let i = 0; i < boxes.length; i++) for (const axis of ['x', 'y', 'width', 'height'] as const) if (Math.abs(boxes[i]![axis] - actual[i]![axis]) > 1) errors.push(`${selector}[${i}].${axis}: ${boxes[i]![axis]} / ${actual[i]![axis]}`);
+    if (actual.length !== boxes.length) {
+      errors.push(
+        `${selector}: ${boxes.length} original / ${actual.length} embedded visible elements`
+      );
+      continue;
+    }
+    for (let i = 0; i < boxes.length; i++)
+      for (const axis of ['x', 'y', 'width', 'height'] as const)
+        if (Math.abs(boxes[i]![axis] - actual[i]![axis]) > 1)
+          errors.push(`${selector}[${i}].${axis}: ${boxes[i]![axis]} / ${actual[i]![axis]}`);
   }
   return errors;
 }
-export function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
+
+/** Only the new first-focus tooltip may differ in the explicit accessibility correction. */
+export function compareFirstKeyboardGeometry(original: Geometry, embedded: Geometry): string[] {
+  const tooltip = '[role="tooltip"]';
+  const title = 'first-keyboard-truncated-title';
+  const errors = compareGeometry(
+    { ...original, boxes: { ...original.boxes, [tooltip]: [] } },
+    { ...embedded, boxes: { ...embedded.boxes, [tooltip]: [] } }
+  );
+  if (original.boxes[title]?.length !== 1 || embedded.boxes[title]?.length !== 1)
+    errors.push('Both first-focus states must record exactly one title trigger');
+  if ((original.boxes[tooltip]?.length ?? 0) !== 0)
+    errors.push('The original first-focus state unexpectedly contains a tooltip');
+  if ((embedded.boxes[tooltip]?.length ?? 0) !== 1)
+    errors.push('The embedded first-focus correction must add exactly one visible tooltip');
+  for (const axis of ['left', 'top'] as const)
+    if (Math.abs(original.scroll[axis] - embedded.scroll[axis]) > 1)
+      errors.push(`scroll.${axis}: ${original.scroll[axis]} / ${embedded.scroll[axis]}`);
+  return errors;
+}
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

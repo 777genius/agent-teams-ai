@@ -58,9 +58,9 @@ export function createGhTransport(
     getToken: async (signal) => {
       const credential = await authenticatedGhCredential(signal);
       if (!credential || credential.accountId !== expectedAccountId)
-        throw new Error("GitHub account could not be verified.");
+        throw new Error('GitHub account could not be verified.');
       const token = credential.env.GH_TOKEN;
-      if (!token || token.length > 4096) throw new Error("GitHub account could not be verified.");
+      if (!token || token.length > 4096) throw new Error('GitHub account could not be verified.');
       return token;
     },
   });

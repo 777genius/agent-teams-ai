@@ -27,6 +27,9 @@ import {
   qualifyWorkflowDefinition,
 } from './pr-monitor/provider-scenarios.ts';
 import { qualifyProjectScope } from './pr-monitor/scope-scenario.ts';
+import { nativeReadReceiptPlugin } from './pr-monitor/revocation-scenario.ts';
+import { qualifyMultipleImages } from './pr-monitor/production-scenarios.ts';
+import { qualifySharedShipping } from './pr-monitor/shipping-scenario.ts';
 import { boardRoot, hostButton } from './pr-monitor/scenario.ts';
 import {
   DefaultProcessLedger,
@@ -48,12 +51,14 @@ import {
   type FixturePhase,
   type FixtureState,
   parseFixtureState,
+  writeFixtureState,
 } from './pr-monitor/fixture-state.ts';
 import { assertNoAgentRuntimeLaunch } from './pr-monitor/runtime-audit.ts';
 import {
   ENVIRONMENT,
   HEALTH_HOST,
   IMAGE,
+  SECONDARY_IMAGE,
   productionMetadataBanner,
 } from './pr-monitor/production-fixture.ts';
 import {
@@ -193,7 +198,7 @@ async function setPhase(phase: FixturePhase, change: Partial<FixtureState> = {})
   const previous = await readFile(statePath, 'utf8')
     .then(parseFixtureState)
     .catch(() => ({ cliAuthenticated: !deviceFlow, oauthApproved: false }));
-  await writeFile(statePath, JSON.stringify({ ...previous, ...change, phase, productionAt }));
+  await writeFixtureState(statePath, { ...previous, ...change, phase, productionAt });
 }
 async function text(): Promise<string> {
   const value = await evaluate(`${page}.innerText`);
@@ -303,7 +308,7 @@ if(!id.replaceAll('\\\\','/').endsWith('/renderer/store/index.ts'))return;
 const marker="if (import.meta.env.DEV && typeof window !== 'undefined')";
 if(!source.includes(marker))throw new Error('Owned fixture navigation bridge changed');
 return source.replace(marker,"if (typeof window !== 'undefined')");}};
-export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture ? visualRendererPlugin(originalFixture.demoPath) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
+export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},${nativeReadReceiptPlugin(auditPath)},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture && originalServer ? visualRendererPlugin(originalFixture.demoPath, originalServer.url) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
   );
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -949,6 +954,9 @@ async function run() {
       `(() => {const input=document.querySelector('input[name="'+${JSON.stringify(name)}+'"]');if(!input)throw new Error('Missing production setting');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`
     );
   }
+  await evaluate(
+    `(()=>{const input=document.querySelector('textarea[name="production-additional-images"]');if(!input)throw new Error('Missing additional image setting');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(SECONDARY_IMAGE)});input.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`
+  );
   await click(button('Apply production target'));
   const shippedSection = `Array.from(document.querySelectorAll('.inflight-board .section-head')).find(e=>e.querySelector('.section-name')?.textContent?.trim()==='Shipped')`;
   await client().waitFor(`Boolean(${shippedSection})`, 'recent merged production group');
@@ -988,7 +996,9 @@ async function run() {
     )
   );
   await client().screenshot(path.join(output, '03-production-observed.png'));
+  receipt.checks.push(...(await qualifyMultipleImages(scenario, productionPanel)));
   receipt.checks.push(...(await qualifyHealthFailures(scenario, productionPanel)));
+  receipt.checks.push(...(await qualifySharedShipping(scenario)));
   await setPhase('rollback');
   await click(button('Refresh'));
   await client().waitFor(

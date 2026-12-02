@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, type Server, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -161,6 +161,9 @@ export async function prepareOriginalFixture(
 export interface OriginalServer {
   url: string;
   setSnapshot(snapshot: Record<string, unknown>): void;
+  holdRefresh(): void;
+  pendingRefreshCount(): number;
+  finishRefresh(status: 200 | 503): void;
   close(): Promise<void>;
 }
 
@@ -168,13 +171,24 @@ export interface OriginalServer {
 export async function serveOriginalFixture(fixture: OriginalFixture): Promise<OriginalServer> {
   const dist = await realpath(fixture.dist);
   let snapshot = JSON.stringify(fixture.demo);
+  let holdRefresh = false;
+  const pendingRefresh: ServerResponse[] = [];
   const server: Server = createServer((request, response) => {
     void (async () => {
+      const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+      if (request.method === 'POST' && pathname === '/api/refresh') {
+        // This owns only the visual fixture callback. No repository/account data
+        // are accepted, and both unchanged RefreshButtons use the same outcome.
+        response.setHeader('access-control-allow-origin', '*');
+        response.setHeader('cache-control', 'no-store');
+        if (holdRefresh) pendingRefresh.push(response);
+        else response.writeHead(200).end();
+        return;
+      }
       if (request.method !== 'GET') {
         response.writeHead(405).end();
         return;
       }
-      const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
       if (pathname === '/demo-snapshot.json') {
         response
           .writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
@@ -218,6 +232,17 @@ export async function serveOriginalFixture(fixture: OriginalFixture): Promise<Or
     setSnapshot(next) {
       snapshot = JSON.stringify(next);
     },
+    holdRefresh() {
+      assert(!holdRefresh && pendingRefresh.length === 0, 'A visual refresh is already held');
+      holdRefresh = true;
+    },
+    pendingRefreshCount() {
+      return pendingRefresh.length;
+    },
+    finishRefresh(status) {
+      holdRefresh = false;
+      for (const response of pendingRefresh.splice(0)) response.writeHead(status).end();
+    },
     async close() {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) =>
@@ -235,13 +260,14 @@ export function originalWindowBanner(url: string): string {
 }
 
 /** Fixture data only. Both boards keep their own unmodified rendering implementation. */
-export function visualRendererPlugin(demoPath: string): string {
-  const prefix = `import {useSyncExternalStore as useVisualStore} from 'react';\nimport originalDemo from ${JSON.stringify(demoPath)};\nlet visualSnapshot=originalDemo;const visualListeners=new Set();window.addEventListener('pr-monitor-visual-snapshot',event=>{visualSnapshot=event.detail;for(const listener of visualListeners)listener();});const visualSubscribe=listener=>{visualListeners.add(listener);return()=>visualListeners.delete(listener);};const useOriginalVisualSnapshot=()=>useVisualStore(visualSubscribe,()=>visualSnapshot);\n`;
+export function visualRendererPlugin(demoPath: string, originalUrl: string): string {
+  const refreshUrl = new URL('/api/refresh', originalUrl).href;
+  const prefix = `import {useSyncExternalStore as useVisualStore} from 'react';\nimport originalDemo from ${JSON.stringify(demoPath)};\nlet visualSnapshot=originalDemo;const visualListeners=new Set();window.addEventListener('pr-monitor-visual-snapshot',event=>{visualSnapshot=event.detail;for(const listener of visualListeners)listener();});const visualSubscribe=listener=>{visualListeners.add(listener);return()=>visualListeners.delete(listener);};const useOriginalVisualSnapshot=()=>useVisualStore(visualSubscribe,()=>visualSnapshot);\nconst refreshOriginalFixture=async()=>{const response=await fetch(${JSON.stringify(refreshUrl)},{method:'POST',credentials:'omit'});if(!response.ok)throw new Error('refresh failed: '+response.status);};\n`;
   return `{name:'pr-monitor-exact-original-demo',enforce:'pre',transform(source,id){
     if(!id.replaceAll('\\\\','/').endsWith('/features/pr-monitor/renderer/ui/PullRequestsPage.tsx'))return;
     const pattern=/const inflightSnapshot = useMemo\\([\\s\\S]*?\\n  const installationUrl =/;
-    if(!source.includes('projectRepositoryBoardToInflight(props.board)')||!pattern.test(source))throw new Error('Exact demo projection fixture no longer matches');
-    return ${JSON.stringify(prefix)}+source.replace(pattern,${JSON.stringify('const inflightSnapshot = useOriginalVisualSnapshot();\n  const installationUrl =')}).replace('<InflightBoard','<InflightBoard clock={Date.parse(originalDemo.generatedAt)}').replace('refresh={props.refreshProgress ?? null}','refresh={null}').replace('loadError={props.error?.message ?? null}','loadError={null}');
+    if(!source.includes('projectRepositoryBoardToInflight(props.board)')||!source.includes('onRefresh={props.onRefresh}')||!pattern.test(source))throw new Error('Exact demo projection fixture no longer matches');
+    return ${JSON.stringify(prefix)}+source.replace(pattern,${JSON.stringify('const inflightSnapshot = useOriginalVisualSnapshot();\n  const installationUrl =')}).replace('<InflightBoard','<InflightBoard clock={Date.parse(originalDemo.generatedAt)}').replace('refresh={props.refreshProgress ?? null}','refresh={null}').replace('loadError={props.error?.message ?? null}','loadError={null}').replace('onRefresh={props.onRefresh}','onRefresh={refreshOriginalFixture}');
   }}`;
 }
 

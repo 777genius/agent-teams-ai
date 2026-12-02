@@ -2,11 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 import { parseFixtureState } from './fixture-state.ts';
 import { workflowFilesFixture } from './provider-actions-fixture.ts';
 import { graphqlFixture } from './provider-board-fixture.ts';
+import { shippingGraphqlFixture } from './provider-shipping-fixture.ts';
 
 interface FixtureFiles {
   statePath: string;
@@ -15,6 +17,74 @@ interface FixtureFiles {
 }
 
 const run = promisify(execFile);
+
+/** Hold only the owned raw response, while witnessing the real native request signal.
+ * A cancelled upstream response is deliberately delivered late after explicit release;
+ * production readers and their grant must still reject publication. A transport timeout
+ * fails immediately and can never masquerade as the required context revocation.
+ */
+async function holdInventoryResponse(
+  id: string,
+  signal: AbortSignal | null | undefined,
+  files: FixtureFiles
+): Promise<void> {
+  assert(signal, 'A held native provider request must carry its actual cancellation signal');
+  const trace = (event: string, extra: Record<string, unknown> = {}) =>
+    appendFile(
+      files.auditPath,
+      JSON.stringify({
+        provider: 'held-inventory',
+        id,
+        event,
+        monotonicNs: process.hrtime.bigint().toString(),
+        ...extra,
+      }) + '\n'
+    );
+  await trace('started');
+  let recorded = Promise.resolve();
+  let abortName: string | undefined;
+  const abort = () => {
+    const reason: unknown = signal.reason;
+    abortName = reason instanceof Error ? reason.name : 'unknown';
+    recorded = recorded.then(() =>
+      trace(abortName === 'TimeoutError' ? 'timed-out' : 'aborted', { abortName })
+    );
+  };
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) abort();
+  const deadline = Date.now() + 30_000;
+  try {
+    for (;;) {
+      if (abortName === 'TimeoutError') {
+        await recorded;
+        throw signal.reason;
+      }
+      const current = parseFixtureState(await readFile(files.statePath, 'utf8'));
+      if (abortName === 'TimeoutError') {
+        await recorded;
+        throw signal.reason;
+      }
+      if (current.releaseOpenInventory === id) {
+        await recorded;
+        if (abortName === 'TimeoutError') {
+          await recorded;
+          throw signal.reason;
+        }
+        await trace('released', { aborted: signal.aborted, abortName: abortName ?? null });
+        if (abortName === 'TimeoutError') {
+          await recorded;
+          throw signal.reason;
+        }
+        return;
+      }
+      assert(Date.now() < deadline, 'Held provider response was not explicitly released');
+      await delay(10);
+    }
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 export async function githubFixtureFetch(
   url: string | URL,
   init: RequestInit | undefined,
@@ -100,6 +170,7 @@ export async function githubFixtureFetch(
       'RepositoryBoardInventory',
       'RepositoryBoardPullRequestDetails',
       'RepositoryBoardWorkflowFiles',
+      'RepositoryBoardShipping',
     ].find((name) => request.query.includes(name));
     assert(operation, 'Unexpected repository board operation');
     await appendFile(
@@ -114,12 +185,37 @@ export async function githubFixtureFetch(
         after: request.variables.after,
         repository: request.variables.name,
         nodes: Array.isArray(request.variables.ids) ? request.variables.ids.length : undefined,
+        delayed:
+          state.delayOpenInventory === true &&
+          operation === 'RepositoryBoardInventory' &&
+          Array.isArray(request.variables.states) &&
+          request.variables.states.includes('OPEN'),
       }) + '\n'
     );
+    if (
+      state.holdOpenInventory &&
+      operation === 'RepositoryBoardInventory' &&
+      request.variables.name === 'fixture' &&
+      request.variables.after === null &&
+      Array.isArray(request.variables.states) &&
+      request.variables.states.includes('OPEN')
+    ) {
+      await holdInventoryResponse(state.holdOpenInventory, init?.signal, files);
+    }
+    if (
+      state.delayOpenInventory === true &&
+      operation === 'RepositoryBoardInventory' &&
+      Array.isArray(request.variables.states) &&
+      request.variables.states.includes('OPEN')
+    ) {
+      await delay(1500, undefined, { signal: init?.signal ?? undefined });
+    }
     return json(
       operation === 'RepositoryBoardWorkflowFiles'
         ? workflowFilesFixture(state, request)
-        : graphqlFixture(state, request)
+        : operation === 'RepositoryBoardShipping'
+          ? shippingGraphqlFixture(state, request)
+          : graphqlFixture(state, request)
     );
   }
   assert.equal(method, 'GET');

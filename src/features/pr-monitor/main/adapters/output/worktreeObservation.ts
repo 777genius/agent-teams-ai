@@ -79,18 +79,35 @@ export async function observeRegisteredWorktree(
     };
     const git = async (args: readonly string[]) => {
       signal.throwIfAborted();
-      const result = await exec(executable, [
-        '-c', 'core.fsmonitor=false',
-        '-c', 'core.untrackedCache=false',
-        '-c', 'status.submoduleSummary=false',
-        ...args,
-      ], { cwd, env, signal, timeout: 4_000, maxBuffer: 1024 * 1024, windowsHide: true, encoding: 'utf8' });
+      const result = await exec(
+        executable,
+        [
+          '-c',
+          'core.fsmonitor=false',
+          '-c',
+          'core.untrackedCache=false',
+          '-c',
+          'status.submoduleSummary=false',
+          ...args,
+        ],
+        {
+          cwd,
+          env,
+          signal,
+          timeout: 4_000,
+          maxBuffer: 1024 * 1024,
+          windowsHide: true,
+          encoding: 'utf8',
+        }
+      );
       return result.stdout;
     };
     const validateRepository = async () => {
       const top = await realpath((await git(['rev-parse', '--show-toplevel'])).trimEnd());
       if (path.relative(cwd, top) !== '') return false;
-      const remote = parseGitHubRemote((await git(['config', '--get-all', 'remote.origin.url'])).trim());
+      const remote = parseGitHubRemote(
+        (await git(['config', '--get-all', 'remote.origin.url'])).trim()
+      );
       return remote !== null && sameRepository(remote, repository);
     };
     if (!(await validateRepository())) return null;
@@ -98,9 +115,16 @@ export async function observeRegisteredWorktree(
     // not execute it or silently report a modified interpretation of those files.
     const configNames = (await git(['config', '--null', '--name-only', '--list'])).split('\0');
     if (configNames.some((name) => /^filter\..*\.(?:clean|process)$/i.test(name))) return null;
-    const observation = parseStatus(await git([
-      'status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', '--ignore-submodules=all',
-    ]));
+    const observation = parseStatus(
+      await git([
+        'status',
+        '--porcelain=v2',
+        '--branch',
+        '-z',
+        '--untracked-files=all',
+        '--ignore-submodules=all',
+      ])
+    );
     if (!observation) return null;
     let upstream: RepositoryBoardWorktreeObservation['upstream'] = null;
     if (observation.upstream === `origin/${observation.branch}` && observation.ahead !== null) {
@@ -110,9 +134,16 @@ export async function observeRegisteredWorktree(
         if (!validSha(sha) || ref !== `refs/remotes/origin/${observation.branch}`) return null;
         const shallow = (await git(['rev-parse', '--is-shallow-repository'])).trim();
         // Recompute the count against the exact immutable object, not the mutable status header.
-        const ahead = Number((await git(['rev-list', '--count', `${sha}..${observation.headSha}`])).trim());
-        if (ref === `refs/remotes/origin/${observation.branch}` && validSha(sha) &&
-            shallow === 'false' && Number.isSafeInteger(ahead) && ahead >= 0) {
+        const ahead = Number(
+          (await git(['rev-list', '--count', `${sha}..${observation.headSha}`])).trim()
+        );
+        if (
+          ref === `refs/remotes/origin/${observation.branch}` &&
+          validSha(sha) &&
+          shallow === 'false' &&
+          Number.isSafeInteger(ahead) &&
+          ahead >= 0
+        ) {
           const after = (await git(['rev-parse', '--verify', '@{upstream}'])).trim();
           if (after === sha) upstream = { ref: observation.upstream, sha, ahead };
         }
@@ -129,7 +160,9 @@ export async function observeRegisteredWorktree(
         if (shallow === 'false') {
           const baseSha = (await git(['rev-parse', '--verify', '--end-of-options', ref])).trim();
           if (validSha(baseSha)) {
-            const behind = Number((await git(['rev-list', '--count', `${observation.headSha}..${baseSha}`])).trim());
+            const behind = Number(
+              (await git(['rev-list', '--count', `${observation.headSha}..${baseSha}`])).trim()
+            );
             const after = (await git(['rev-parse', '--verify', '--end-of-options', ref])).trim();
             if (after === baseSha && Number.isSafeInteger(behind) && behind >= 0)
               defaultBase = { ref: `origin/${defaultBranch}`, sha: baseSha, behind };
@@ -141,30 +174,58 @@ export async function observeRegisteredWorktree(
     }
     let conflictPreview: RepositoryBoardWorktreeObservation['conflictPreview'] = null;
     const matchingBases = expectedBases.filter((item) => item.branch === observation.branch);
-    if (defaultBase && matchingBases.length > 0 &&
-        matchingBases.every((item) => item.sha.toLowerCase() === defaultBase!.sha.toLowerCase()) &&
-        !configNames.some((name) => /^(?:merge\.|core\.attributesfile$|extensions\.partialclone$|remote\..*\.promisor$)/i.test(name))) {
+    if (
+      defaultBase &&
+      matchingBases.length > 0 &&
+      matchingBases.every((item) => item.sha.toLowerCase() === defaultBase!.sha.toLowerCase()) &&
+      !configNames.some((name) =>
+        /^(?:merge\.|core\.attributesfile$|extensions\.partialclone$|remote\..*\.promisor$)/i.test(
+          name
+        )
+      )
+    ) {
       const base = defaultBase;
       try {
-        const commonDir = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trimEnd();
+        const commonDir = (
+          await git(['rev-parse', '--path-format=absolute', '--git-common-dir'])
+        ).trimEnd();
         // No merge computation is needed when the verified base is already an ancestor.
-        const paths = base.behind === 0 ? [] : await previewCommittedMerge({
-          executable, env, commonDir, baseSha: base.sha, headSha: observation.headSha, signal,
-        });
-        if (paths !== null && (await git(['rev-parse', '--verify', '--end-of-options', `refs/remotes/${base.ref}`])).trim() === base.sha)
+        const paths =
+          base.behind === 0
+            ? []
+            : await previewCommittedMerge({
+                executable,
+                env,
+                commonDir,
+                baseSha: base.sha,
+                headSha: observation.headSha,
+                signal,
+              });
+        if (
+          paths !== null &&
+          (
+            await git(['rev-parse', '--verify', '--end-of-options', `refs/remotes/${base.ref}`])
+          ).trim() === base.sha
+        )
           conflictPreview = { headSha: observation.headSha, baseSha: base.sha, paths };
       } catch {
         // Preview failures do not invalidate other local observations.
       }
     }
     if (!(await validateRepository())) return null;
-    if ((await git(['rev-parse', '--verify', 'HEAD'])).trim() !== observation.headSha ||
-        (await git(['symbolic-ref', '--quiet', '--short', 'HEAD'])).trimEnd() !== observation.branch)
+    if (
+      (await git(['rev-parse', '--verify', 'HEAD'])).trim() !== observation.headSha ||
+      (await git(['symbolic-ref', '--quiet', '--short', 'HEAD'])).trimEnd() !== observation.branch
+    )
       return null;
     signal.throwIfAborted();
     return {
       worktreeId: worktree.id,
-      label: path.basename(cwd).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 120) || 'Worktree',
+      label:
+        path
+          .basename(cwd)
+          .replace(/[\u0000-\u001f\u007f]/g, ' ')
+          .slice(0, 120) || 'Worktree',
       branch: observation.branch,
       headSha: observation.headSha,
       upstream,

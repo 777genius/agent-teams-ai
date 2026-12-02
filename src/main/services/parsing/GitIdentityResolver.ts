@@ -124,8 +124,12 @@ class GitIdentityResolver {
 
         // Git's commondir is authoritative for linked worktrees and separate git dirs.
         try {
-          const common = (await fsp.readFile(path.join(worktreeGitDir, 'commondir'), 'utf-8')).trim();
-          mainGitDir = common ? path.resolve(worktreeGitDir, common) : this.extractMainGitDir(worktreeGitDir);
+          const common = (
+            await fsp.readFile(path.join(worktreeGitDir, 'commondir'), 'utf-8')
+          ).trim();
+          mainGitDir = common
+            ? path.resolve(worktreeGitDir, common)
+            : this.extractMainGitDir(worktreeGitDir);
         } catch {
           mainGitDir = this.extractMainGitDir(worktreeGitDir);
         }

@@ -35,10 +35,14 @@ export async function previewCommittedMerge(input: {
     if (!validSha(baseSha) || !validSha(headSha) || baseSha.length !== headSha.length) return null;
     const common = await realpath(input.commonDir);
     const objects = await realpath(path.join(common, 'objects'));
-    if (path.relative(path.join(common, 'objects'), objects) !== '' || /[\r\n\0]/.test(objects)) return null;
-    if (!(await absent(path.join(objects, 'info', 'alternates'))) ||
-        !(await absent(path.join(common, 'info', 'attributes'))) ||
-        !(await absent(path.join(common, 'info', 'grafts')))) return null;
+    if (path.relative(path.join(common, 'objects'), objects) !== '' || /[\r\n\0]/.test(objects))
+      return null;
+    if (
+      !(await absent(path.join(objects, 'info', 'alternates'))) ||
+      !(await absent(path.join(common, 'info', 'attributes'))) ||
+      !(await absent(path.join(common, 'info', 'grafts')))
+    )
+      return null;
     temporary = await mkdtemp(path.join(tmpdir(), 'pr-monitor-merge-'));
     const env = {
       ...input.env,
@@ -51,32 +55,60 @@ export async function previewCommittedMerge(input: {
       GIT_ALLOW_PROTOCOL: '',
       GIT_TERMINAL_PROMPT: '0',
     };
-    const run = (args: string[]) => exec(input.executable, args, {
-      cwd: temporary, env, signal, timeout: 4_000,
-      maxBuffer: 512 * 1024, encoding: 'utf8', windowsHide: true,
+    const run = (args: string[]) =>
+      exec(input.executable, args, {
+        cwd: temporary,
+        env,
+        signal,
+        timeout: 4_000,
+        maxBuffer: 512 * 1024,
+        encoding: 'utf8',
+        windowsHide: true,
+      });
+    await run([
+      'init',
+      '--bare',
+      '--template=',
+      '--object-format=' + (baseSha.length === 40 ? 'sha1' : 'sha256'),
+    ]);
+    await writeFile(path.join(temporary, 'objects', 'info', 'alternates'), objects + '\n', {
+      flag: 'wx',
     });
-    await run(['init', '--bare', '--template=', '--object-format=' + (baseSha.length === 40 ? 'sha1' : 'sha256')]);
-    await writeFile(path.join(temporary, 'objects', 'info', 'alternates'), objects + '\n', { flag: 'wx' });
-    const args = ['--attr-source=' + baseSha, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', baseSha, headSha];
+    const args = [
+      '--attr-source=' + baseSha,
+      'merge-tree',
+      '--write-tree',
+      '--name-only',
+      '--no-messages',
+      '-z',
+      baseSha,
+      headSha,
+    ];
     let stdout: string;
     let conflicted = false;
     try {
       stdout = (await run(args)).stdout;
     } catch (error) {
       const result = error as { code?: number | string; stdout?: string; killed?: boolean };
-      if (signal.aborted || result.killed || result.code !== 1 || typeof result.stdout !== 'string') return null;
+      if (signal.aborted || result.killed || result.code !== 1 || typeof result.stdout !== 'string')
+        return null;
       stdout = result.stdout;
       conflicted = true;
     }
     signal.throwIfAborted();
     const parts = stdout.split('\0');
     if (!validSha(parts.shift() ?? '') || parts.pop() !== '') return null;
-    if (parts.length > 200 || parts.some((name) => !name || name.length > 2048 || /[\u0000-\u001f\u007f]/.test(name))) return null;
-    if (conflicted !== (parts.length > 0)) return null;
+    if (
+      parts.length > 200 ||
+      parts.some((name) => !name || name.length > 2048 || /[\u0000-\u001f\u007f]/.test(name))
+    )
+      return null;
+    if (conflicted !== parts.length > 0) return null;
     return [...new Set(parts)];
   } catch {
     return null;
   } finally {
-    if (temporary) await rm(temporary, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+    if (temporary)
+      await rm(temporary, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
   }
 }

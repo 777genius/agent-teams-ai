@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rename, writeFile } from 'node:fs/promises';
 
 const phases = [
   'queued',
@@ -31,6 +32,11 @@ export interface FixtureState {
   oauthApproved: boolean;
   oauthSlowDown?: boolean;
   healthResponse?: 'healthy' | 'unhealthy' | 'unavailable';
+  secondaryRegistryUnavailable?: boolean;
+  delayOpenInventory?: boolean;
+  holdOpenInventory?: string;
+  releaseOpenInventory?: string;
+  shippingEvidence?: 'unproven' | 'shared' | 'replacement-unproven' | 'replacement';
   productionAt?: string;
   headSha?: string;
   baseSha?: string;
@@ -52,6 +58,33 @@ export function parseFixtureState(contents: string): FixtureState {
   const oauthSlowDown = 'oauthSlowDown' in value ? value.oauthSlowDown : undefined;
   assert(oauthSlowDown === undefined || typeof oauthSlowDown === 'boolean');
   const healthResponse = 'healthResponse' in value ? value.healthResponse : undefined;
+  const secondaryRegistryUnavailable =
+    'secondaryRegistryUnavailable' in value ? value.secondaryRegistryUnavailable : undefined;
+  assert(
+    secondaryRegistryUnavailable === undefined || typeof secondaryRegistryUnavailable === 'boolean'
+  );
+  const delayOpenInventory = 'delayOpenInventory' in value ? value.delayOpenInventory : undefined;
+  assert(delayOpenInventory === undefined || typeof delayOpenInventory === 'boolean');
+  const heldInventory: Partial<FixtureState> = {};
+  for (const key of ['holdOpenInventory', 'releaseOpenInventory'] as const) {
+    if (!(key in value)) continue;
+    const id = Reflect.get(value, key);
+    assert(typeof id === 'string' && /^TEST-[a-zA-Z0-9-]{1,100}$/.test(id));
+    heldInventory[key] = id;
+  }
+  assert(
+    heldInventory.releaseOpenInventory === undefined ||
+      heldInventory.releaseOpenInventory === heldInventory.holdOpenInventory,
+    'A release must identify the currently held inventory request'
+  );
+  const shippingEvidence = 'shippingEvidence' in value ? value.shippingEvidence : undefined;
+  assert(
+    shippingEvidence === undefined ||
+      shippingEvidence === 'unproven' ||
+      shippingEvidence === 'shared' ||
+      shippingEvidence === 'replacement-unproven' ||
+      shippingEvidence === 'replacement'
+  );
   assert(
     healthResponse === undefined ||
       healthResponse === 'healthy' ||
@@ -93,12 +126,23 @@ export function parseFixtureState(contents: string): FixtureState {
     ...(productionAt ? { productionAt } : {}),
     ...hashes,
     ...times,
+    ...heldInventory,
     phase: value.phase,
     cliAuthenticated: value.cliAuthenticated,
     oauthApproved: value.oauthApproved,
     ...(oauthSlowDown !== undefined ? { oauthSlowDown } : {}),
     ...(healthResponse !== undefined ? { healthResponse } : {}),
+    ...(secondaryRegistryUnavailable !== undefined ? { secondaryRegistryUnavailable } : {}),
+    ...(delayOpenInventory !== undefined ? { delayOpenInventory } : {}),
+    ...(shippingEvidence !== undefined ? { shippingEvidence } : {}),
   };
+}
+
+/** The native process must never observe a partially written fixture state. */
+export async function writeFixtureState(file: string, state: FixtureState): Promise<void> {
+  const next = file + '.next';
+  await writeFile(next, JSON.stringify(state), { mode: 0o600 });
+  await rename(next, file);
 }
 
 function isFixturePhase(value: unknown): value is FixturePhase {

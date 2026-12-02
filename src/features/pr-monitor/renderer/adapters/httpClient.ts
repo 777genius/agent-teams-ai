@@ -20,7 +20,10 @@ export function createPrMonitorHttpClient(
         monitorFailure('unsupported', 'Repository board reads are available in the desktop app.')
       ),
     cancelBoardRead: nativeOnly,
-    configureProduction: () => Promise.resolve(monitorFailure('unsupported', 'Configure production evidence in the desktop app.')),
+    configureProduction: () =>
+      Promise.resolve(
+        monitorFailure('unsupported', 'Configure production evidence in the desktop app.')
+      ),
     connect: () =>
       Promise.resolve(
         monitorFailure('unsupported', 'Use the desktop app to connect your GitHub CLI account.')

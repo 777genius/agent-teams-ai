@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
+
 import { ENVIRONMENT, PRODUCTION_SHA } from './production-fixture.ts';
 import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
-import { isRecord, pause } from './visual-driver.ts';
+import { isRecord, pause, VisualBoard } from './visual-driver.ts';
 
 import type { NativeScenario } from './scenario.ts';
 
@@ -127,6 +129,16 @@ export async function qualifyHealthFailures(s: NativeScenario, panel: string): P
     );
     assert.equal(source.production.health.healthy, response === 'unhealthy' ? false : null);
     assert.equal(source.production.health.commit, response === 'unhealthy' ? PRODUCTION_SHA : null);
+    const projectedImages =
+      projectRepositoryBoardToInflight(source).registry.builds[PRODUCTION_SHA];
+    assert(
+      projectedImages && projectedImages.length === 2,
+      'Health failure discarded one of the independent image builds'
+    );
+    assert(
+      projectedImages.every((image) => image.live === false),
+      'Registry tags falsely established a live image without healthy evidence'
+    );
     assert(source.pullRequests.some((pull) => pull.number === 4 && pull.state === 'merged'));
     assert.equal(
       await s.client().evaluate(`Boolean(${boardRoot()}?.querySelector('[data-pr="3"]'))`),
@@ -174,6 +186,52 @@ export async function qualifyOfflineRecovery(s: NativeScenario): Promise<string[
       `Boolean(${boardRoot()})&&Boolean(${selectedTimeline})`,
       'authorized board and selected detail before outage'
     );
+  await s.phase('passed', { delayOpenInventory: true });
+  const visual = new VisualBoard(s.client(), boardRoot());
+  const progressStart = (await s.audit()).length;
+  await visual.click(visual.button('Refresh'));
+  await s
+    .client()
+    .waitFor(
+      `${boardRoot()}?.querySelector('.refresh-tip .tip-title')?.textContent==='Refreshing from GitHub'&&${boardRoot()}?.querySelector('.refresh-step.s-running .refresh-name')?.textContent==='Read repository board'`,
+      'actual native refresh exposes the running provider step'
+    );
+  const runningProgress = await s
+    .client()
+    .evaluate(`${boardRoot()}?.querySelector('.refresh-tip')?.innerText`);
+  assert(
+    typeof runningProgress === 'string' && runningProgress.includes('Resolve repository and access')
+  );
+  await s.client().screenshot(path.join(s.output, 'e15-refresh-progress.png'));
+  await s
+    .client()
+    .waitFor(
+      `Boolean(${visual.button('Refresh')})&&(${hostButton('Refresh')})?.disabled===false`,
+      'held provider inventory completes the native refresh',
+      90_000
+    );
+  await s.phase('passed', { delayOpenInventory: false });
+  await visual.point(visual.button('Refresh'), 'hover');
+  const completedProgress = await visual.tooltipWitness(visual.button('Refresh'));
+  assert(
+    completedProgress.text.includes('Last refresh') &&
+      completedProgress.text.includes('PRs observed')
+  );
+  assert.equal(
+    await s
+      .client()
+      .evaluate(
+        `${boardRoot()}?.querySelectorAll('.refresh-step.s-running,.refresh-step.s-failed').length`
+      ),
+    0
+  );
+  assert(
+    (await s.audit())
+      .slice(progressStart)
+      .some((event) => isRecord(event) && event.delayed === true),
+    'Running feedback never reached its held raw provider boundary'
+  );
+  await visual.neutralPointer();
   const before = (await s.audit()).length;
   await s.phase('offline');
   await s.click(hostButton('Refresh'));
@@ -232,6 +290,10 @@ export async function qualifyOfflineRecovery(s: NativeScenario): Promise<string[
     JSON.stringify(
       {
         before,
+        runningProgress,
+        completedProgress: completedProgress.text,
+        refreshErrorAdaptation:
+          'An unverified provider failure unmounts the private board/tooltip and shows the existing safe host alert; it must not retain private observations just to display a tooltip.',
         failedSourceCalls: failedCalls.length,
         authoritySafeMasking: true,
         connectionIntentRetained: true,
