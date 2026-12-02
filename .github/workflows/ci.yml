@@ -1166,6 +1166,8 @@ jobs:
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.json
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.log
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.png
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/opencode-bridge/diagnostics/latest.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/opencode-bridge/diagnostics/events.ndjson
             ${{ runner.temp }}/TEST-desktop-backend-*/claude/teams/test-retained-opencode-v1/launch-failure-artifacts/**
             ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/evidence-corpus/**
             ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-donor.png

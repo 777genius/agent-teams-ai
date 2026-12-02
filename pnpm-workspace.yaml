@@ -29,6 +29,8 @@ minimumReleaseAgeExclude:
   # Exact critical security fix; retain release-age protection for other versions.
   - handlebars@4.7.10
   - tmp@0.2.6
+  # Exact fixed tar release; retain release-age protection for other versions.
+  - tar@8.0.5
 strictPeerDependencies: true
 peerDependencyRules:
   allowedVersions:
@@ -119,7 +121,9 @@ overrides:
   'source-map-js': '1.2.2'
   'srvx': '0.11.13'
   'svgo': '4.1.0'
-  'tar': '7.5.22'
+  'node-gyp@12.3.0>tar': '8.0.5'
+  '@mapbox/node-pre-gyp@2.0.3>tar': '8.0.5'
+  'app-builder-lib@26.17.0>tar': '8.0.5'
   'form-data': '4.0.6'
   'tmp': '0.2.7'
   'undici@6': '6.29.1'
@@ -171,3 +175,5 @@ patchedDependencies:
   'braces@3.0.3': 'patches/braces@3.0.3.patch'
   'http-cache-semantics@4.2.0': 'patches/http-cache-semantics@4.2.0.patch'
   'croner@10.0.1': 'patches/croner@10.0.1.patch'
+  'node-gyp@12.3.0': 'patches/node-gyp@12.3.0.patch'
+  '@mapbox/node-pre-gyp@2.0.3': 'patches/@mapbox__node-pre-gyp@2.0.3.patch'

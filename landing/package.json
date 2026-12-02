@@ -78,7 +78,9 @@
     "simple-git": "4.0.2",
     "source-map-js": "1.2.2",
     "svgo": "4.1.0",
-    "tar": "7.5.22",
+    "@mapbox/node-pre-gyp@2.0.3": {
+      "tar": "8.0.5"
+    },
     "axios": "1.18.1",
     "nanoid@3": "3.3.18",
     "devalue": "5.9.4",
