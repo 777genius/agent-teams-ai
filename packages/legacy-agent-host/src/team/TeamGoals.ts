@@ -495,8 +495,10 @@ export class TeamGoals {
         return structuredClone(prior.result);
       }
       if (Object.keys(goal.proposals ?? {}).length >= 256) throw new GoalProposalHold('proposal-capacity');
+      // Damaged command records keep their plain hold; only the wait projection names a reason.
+      const reports = this.workSyncReports(), continuations = this.continuations();
       let waits: ReturnType<typeof inspectGoalWaits>;
-      try { waits = inspectGoalWaits(this.workSyncReports(), this.continuations(), goal.deadlineAt); }
+      try { waits = inspectGoalWaits(reports, continuations, goal.deadlineAt); }
       catch (error) {
         // A retained check that cannot be understood still blocks verification, like a pending one.
         if (error instanceof TeamOwnerError && error.code === 'hold') throw new GoalProposalHold('verification-waiting');
