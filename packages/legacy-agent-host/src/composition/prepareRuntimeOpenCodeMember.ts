@@ -92,7 +92,6 @@ export function prepareRuntimeOpenCodeMember(
    * A synchronous observation proves Team authority once before and once after them instead:
    * no other Host code can run in between, and every effect still checks again outside it. */
   const observe = <T>(read: () => T): T => {
-    if (observing) return read();
     assertCurrent();
     let result: T;
     observing++;

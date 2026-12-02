@@ -579,6 +579,26 @@ test('an OpenCode observation refuses a read that continues asynchronously', { t
 });
 
 
+for (const catchInner of [false, true]) {
+  test('nested asynchronous OpenCode observations cannot be discarded or caught; catch=' + catchInner,
+    { timeout: 30000 }, async t => {
+      const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
+      const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+      assert.equal(opened.ok, true, JSON.stringify(opened));
+      const context = f.contexts[0]!, observe = context.observePreparedOpenCode;
+      assert.ok(observe);
+      assert.equal(observe(() => observe(() => true)), true);
+      assert.throws(() => observe(() => {
+        if (catchInner) assert.throws(() => observe(() => Promise.resolve(true)));
+        else void observe(() => Promise.resolve(true));
+        return true;
+      }), 'the enclosing observation must not succeed after a nested asynchronous read');
+      assert.equal(context.isCurrent(), false, 'the original member remains poisoned');
+      assert.throws(() => observe(() => true));
+    });
+}
+
+
 for (const fileVersion of [1, 2] as const)
   test('the actual Runtime restore completes selected-file checkpoint v' + fileVersion + ' before opening custody is claimed',
   { timeout: 30000 }, async t => {
