@@ -9,6 +9,7 @@ import { runtimeSourceRefusalSchema } from './runtimeSourceVerification.js';
 import { openCodeV2CredentialProgressSchema } from './openCodeV2CredentialRecord.js';
 import { openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { secretFingerprintKdfSchema } from './secretFingerprint.js';
+import { runtimeSourceIdentitySchema, validRuntimeSourceIdentityPair } from '../composition/runtimeSourceContracts.js';
 import type { SecretFingerprintKdf } from './secretFingerprint.js';
 import type { ProviderModelProbeSnapshot } from './contracts.js';
 
@@ -317,7 +318,7 @@ export const storedModelProbeSchema = z
 export type StoredModelProbe = z.infer<typeof storedModelProbeSchema>;
 
 /** Publication owns only its finite source verification; native auth fences remain separate. */
-export const storedRuntimeSourceCommandSchema = z.object({
+export const legacyStoredRuntimeSourceCommandSchema = z.object({
   ...common,
   kind: z.literal('runtime.source'),
   phase: z.enum(['prepared', 'verifying', 'verified', 'held', 'published']),
@@ -335,14 +336,26 @@ export const storedRuntimeSourceCommandSchema = z.object({
   (value.phase === 'verifying' ? value.resourceHeld : value.phase === 'held' || !value.resourceHeld) &&
   (value.phase !== 'verified' || value.nativeVersion !== undefined) &&
   (value.reason === undefined || value.phase === 'held'));
+export const protectedStoredRuntimeSourceCommandSchema = legacyStoredRuntimeSourceCommandSchema.safeExtend({
+  providerId: z.literal('opencode'),
+  selectionFingerprintKdf: secretFingerprintKdfSchema,
+  sourceIdentity: runtimeSourceIdentitySchema,
+  publicationJson: legacyStoredRuntimeSourceCommandSchema.shape.publicationJson.unwrap(),
+}).strict().refine(validRuntimeSourceIdentityPair);
+export const storedRuntimeSourceCommandSchema = z.union([
+  legacyStoredRuntimeSourceCommandSchema,
+  protectedStoredRuntimeSourceCommandSchema,
+]);
 export type StoredRuntimeSourceCommand = z.infer<typeof storedRuntimeSourceCommandSchema>;
 
-export const storedManagementCommandSchema = z.discriminatedUnion('kind', [
-  storedSkillCommandSchema,
-  storedCredentialCommandSchema,
-  storedOAuthCommandSchema,
-  storedModelProbeSchema,
-  storedExtensionCommandSchema,
+export const storedManagementCommandSchema = z.union([
+  z.discriminatedUnion('kind', [
+    storedSkillCommandSchema,
+    storedCredentialCommandSchema,
+    storedOAuthCommandSchema,
+    storedModelProbeSchema,
+    storedExtensionCommandSchema,
+  ]),
   storedRuntimeSourceCommandSchema,
 ]);
 export type StoredManagementCommand = z.infer<typeof storedManagementCommandSchema>;

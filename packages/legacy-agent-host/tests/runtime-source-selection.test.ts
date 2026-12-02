@@ -1,19 +1,37 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import crypto, { createHash } from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
-import { FileRuntimeSourceIndex } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
+import {
+  FileRuntimeSourceIndex,
+  runtimeSourceRecordSchema,
+} from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { createTestRuntimeSourceIndex } from './fixtures/protected-runtime-source-index.ts';
 import { PreparedRuntimeSourceSeed } from '../dist/composition/PreparedRuntimeSourceSeed.js';
-import { publishRuntimeSourceSchema, runtimeSourceNativeExecutableDigest, runtimeSourceSummarySchema } from '../dist/composition/runtimeSourceContracts.js';
+import {
+  publishRuntimeSourceSchema,
+  publishRuntimeSourceRequestSchema,
+  runtimeSourceNativeExecutableDigest,
+  runtimeSourceSummarySchema,
+  runtimeSourceGrantSchema,
+  runtimeSourceCandidateSchema,
+  protectedRuntimeSourceGrantSchema,
+  protectedRuntimeSourceInputSchema,
+  protectedRuntimeSourceRecordSchema,
+  runtimeSourceIdentitySchema,
+  validRuntimeSourceIdentityPair,
+} from '../dist/composition/runtimeSourceContracts.js';
 import * as sourceAuthority from '../dist/composition/runtimeSourceGrantAuthority.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { providerManagementProfileSchema } from '../dist/management/profile.js';
+import { legacyStoredRuntimeSourceCommandSchema } from '../dist/management/commandRecords.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import {
   captureRuntimeSource,
@@ -26,6 +44,7 @@ import type {
   RuntimeSourceGrant,
   RuntimeSourcePublication,
   RuntimeSourceSummary,
+  ProtectedRuntimeSourceInput,
 } from '../dist/composition/runtimeSourceContracts.js';
 import type { TeamRosterConfiguration } from '../dist/team/rosterContracts.js';
 import type { StoredRuntimeSourceCommand } from '../dist/management/commandRecords.js';
@@ -924,4 +943,733 @@ test('private Host RPC publishes and restores sources and admits existing Skills
   }), { ok: false, code: 'profile-changed' }, 'an unrelated missing target is not a retained original');
   assert.equal((await host.dispose()).cleanup, 'completed', 'settled original source owes no native cleanup');
   assert.equal(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'), originalIndex);
+});
+
+const protectedEmptyRevision = '3743a4c0574bf1ed63dfb79ccde5fd7d4d3938db94bf166b12636b5ae08a2c20';
+function protectedPublication(
+  kind: 'desktop' | 'host-profile' = 'desktop'
+): ProtectedRuntimeSourceInput {
+  const path = (name: string) => join(tmpdir(), 'TEST-protected-source-codecs', name);
+  return {
+    grant: {
+      targetId: 'a'.repeat(64),
+      ownerId: 'TEST-owner',
+      ownerRevision: 'TEST-owner-v1',
+      contextId: 'TEST-context',
+      projectPath: null,
+      runtimeId: 'opencode',
+      profileId: 'TEST-seed',
+      configRevision: 'TEST-config',
+      teamScopes: [
+        { teamId: 'TEST-team', projectId: 'TEST-project', workspaceId: 'TEST-workspace' },
+      ],
+      sourceAuthority: { version: 1, kind },
+    },
+    commandId: 'TEST-protected-publication',
+    expectedRevision: protectedEmptyRevision,
+    candidate: {
+      sourceKind: 'override',
+      executable: { path: path('bun'), sha256: '1'.repeat(64) },
+      nativeCli: {
+        executable: { path: path('opencode'), sha256: '2'.repeat(64) },
+        version: '2.1.4',
+        generation: 'v2',
+      },
+      embedded: {
+        version: '2.1.4',
+        directory: path('embedded'),
+        manifestSha256: '3'.repeat(64),
+        platform: 'linux',
+        arch: 'x64',
+      },
+      openCodeConfiguration: {
+        scope: 'project',
+        files: [{ path: path('opencode.json'), digest: '4'.repeat(64) }],
+        inlineDigest: '5'.repeat(64),
+      },
+      openCodeDefault: {
+        providerId: 'TEST-provider',
+        modelId: 'TEST-model',
+        variant: 'TEST-variant',
+      },
+      openCodePreferences: {
+        defaultModelId: 'TEST-provider/TEST-model',
+        modelLimitOverrides: {
+          'TEST-provider/TEST-model': { contextTokens: 8192, outputTokens: 1024 },
+        },
+      },
+    },
+    sourceIdentity: {
+      version: 1,
+      selectionDigest: 'd'.repeat(64),
+      fingerprintKdf: { version: 1, salt: 'c'.repeat(32) },
+      candidateFingerprint: 'e'.repeat(64),
+      seedMetadata: { nativeGeneration: 'v2', engineVersion: '2.1.4' },
+    },
+    predecessor: { kind: 'seed' },
+  };
+}
+function protectedOriginal(input = protectedPublication()) {
+  const { expectedRevision, ...body } = input;
+  const record = {
+    revision: sourceAuthority.protectedRuntimeSourceRevision(input),
+    previousRevision: expectedRevision,
+    ...structuredClone(body),
+  };
+  const receipt = {
+    schemaVersion: 1 as const,
+    kind: 'runtime.source' as const,
+    phase: 'published' as const,
+    commandId: input.commandId,
+    profileId: input.grant.profileId,
+    configRevision: input.grant.configRevision,
+    providerId: input.grant.runtimeId,
+    fingerprint: sourceAuthority.protectedRuntimeSourceFingerprint(input),
+    selectionDigest: input.sourceIdentity.selectionDigest,
+    selectionFingerprintKdf: structuredClone(input.sourceIdentity.fingerprintKdf),
+    resourceId: input.grant.targetId,
+    resourceHeld: false,
+    sourceId: input.grant.targetId,
+    revision: record.revision,
+    expectedRevision: input.expectedRevision,
+    sourceIdentity: structuredClone(input.sourceIdentity),
+    publicationJson: JSON.stringify(input),
+  };
+  return { input, record, receipt };
+}
+
+for (const kind of ['desktop', 'host-profile'] as const) {
+  test(`protected source codecs retain the complete raw ${kind} publication without issuing material`, () => {
+    const { input, record, receipt } = protectedOriginal(protectedPublication(kind));
+    assert.deepEqual(protectedRuntimeSourceInputSchema.parse(input), input);
+    assert.deepEqual(protectedRuntimeSourceRecordSchema.parse(record), record);
+    assert.deepEqual(
+      sourceAuthority.readStoredProtectedRuntimeSourcePublication(receipt, record),
+      input
+    );
+    const first = sourceAuthority.readStoredProtectedRuntimeSourcePublication(receipt, record);
+    first.candidate.openCodeConfiguration!.files[0]!.digest = '6'.repeat(64);
+    first.sourceIdentity.fingerprintKdf.salt = '7'.repeat(32);
+    assert.deepEqual(
+      sourceAuthority.readStoredProtectedRuntimeSourcePublication(receipt, record),
+      input
+    );
+  });
+}
+
+test('protected source codecs require complete strict companions and the actual containing pair', () => {
+  const { input, receipt } = protectedOriginal();
+  for (const field of ['sourceIdentity', 'predecessor'] as const) {
+    const absent = { ...input };
+    delete (absent as Partial<typeof input>)[field];
+    for (const value of [
+      absent,
+      { ...input, [field]: undefined },
+      { ...input, [field]: null },
+      { ...input, [field]: {} },
+      { ...input, [field]: { ...input[field], extra: true } },
+    ])
+      assert.equal(protectedRuntimeSourceInputSchema.safeParse(value).success, false, field);
+  }
+  for (const field of Object.keys(input.sourceIdentity)) {
+    const identity: Record<string, unknown> = { ...input.sourceIdentity };
+    delete identity[field];
+    assert.equal(runtimeSourceIdentitySchema.safeParse(identity).success, false, field);
+    assert.equal(
+      runtimeSourceIdentitySchema.safeParse({ ...input.sourceIdentity, [field]: undefined })
+        .success,
+      false,
+      field
+    );
+  }
+  for (const sourceAuthority of [
+    undefined,
+    null,
+    {},
+    { version: 1, kind: 'unknown' },
+    { version: 1, kind: 'desktop', extra: true },
+  ])
+    assert.equal(
+      protectedRuntimeSourceGrantSchema.safeParse({ ...input.grant, sourceAuthority }).success,
+      false
+    );
+  const { sourceAuthority: _marker, ...unmarked } = input.grant;
+  assert.equal(protectedRuntimeSourceGrantSchema.safeParse(unmarked).success, false);
+  for (const runtimeId of ['claude', 'codex'])
+    assert.equal(
+      protectedRuntimeSourceGrantSchema.safeParse({ ...input.grant, runtimeId }).success,
+      false
+    );
+  for (const engineVersion of ['2.1.5', 'arbitrary', undefined])
+    assert.equal(
+      runtimeSourceIdentitySchema.safeParse({
+        ...input.sourceIdentity,
+        seedMetadata: { nativeGeneration: 'v2', engineVersion },
+      }).success,
+      false
+    );
+  assert.equal(
+    runtimeSourceIdentitySchema.safeParse({
+      ...input.sourceIdentity,
+      seedMetadata: { nativeGeneration: 'v1', engineVersion: null },
+    }).success,
+    true
+  );
+  assert.equal(validRuntimeSourceIdentityPair(receipt), true);
+  for (const field of ['selectionDigest', 'selectionFingerprintKdf', 'sourceIdentity'] as const) {
+    const absent = { ...receipt };
+    delete (absent as Partial<typeof receipt>)[field];
+    for (const value of [
+      absent,
+      { ...receipt, [field]: undefined },
+      { ...receipt, [field]: null },
+    ]) {
+      assert.equal(validRuntimeSourceIdentityPair(value), false, field);
+      assert.throws(() => sourceAuthority.readStoredProtectedRuntimeSourcePublication(value), {
+        code: 'held',
+      });
+    }
+  }
+  assert.equal(
+    validRuntimeSourceIdentityPair(Object.create(receipt) as object),
+    false,
+    'inherited pairs are not original own fields'
+  );
+  assert.equal(
+    validRuntimeSourceIdentityPair({ ...receipt, selectionDigest: '0'.repeat(64) }),
+    false
+  );
+  assert.equal(
+    validRuntimeSourceIdentityPair({
+      ...receipt,
+      selectionFingerprintKdf: { version: 1, salt: '0'.repeat(32) },
+    }),
+    false
+  );
+  assert.equal(
+    protectedRuntimeSourceInputSchema.safeParse({
+      ...input,
+      candidate: {
+        ...input.candidate,
+        openCodeConfiguration: {
+          reference: input.candidate.openCodeConfiguration,
+          identity: input.sourceIdentity,
+        },
+      },
+    }).success,
+    false
+  );
+});
+
+test('protected source N F and R match independent fixed canonical vectors and preserve candidate separation', () => {
+  const input = protectedPublication();
+  assert.equal(
+    sourceAuthority.emptyRuntimeSourceRevision(input.grant.targetId),
+    protectedEmptyRevision
+  );
+  assert.equal(
+    sourceAuthority.protectedRuntimeSourceFingerprint(input),
+    '664421145f5066f29e08d801c02f03f5acb42d4649055b6fa60a338f2f86057a'
+  );
+  assert.equal(
+    sourceAuthority.protectedRuntimeSourceRevision(input),
+    'b6d152b5bd77e70c5a309a95e41d0cd2be5138c7479d254b1581fef4604386da'
+  );
+  const configured = { ...input, intent: 'configuration' as const };
+  assert.equal(
+    sourceAuthority.protectedRuntimeSourceFingerprint(configured),
+    '7d33adfdda722ac8859f0f3ef54ed91bf1b8d8f8be2451dc955401e16574d624'
+  );
+  assert.equal(
+    sourceAuthority.protectedRuntimeSourceRevision(configured),
+    '7f14949e17fb099643a2d0bcf7d5dcd28b6055226a5005a56eb7287ed2db621f'
+  );
+  const reordered = {
+    ...input,
+    grant: Object.fromEntries(Object.entries(input.grant).reverse()),
+    sourceIdentity: Object.fromEntries(Object.entries(input.sourceIdentity).reverse()),
+  };
+  assert.equal(
+    sourceAuthority.protectedRuntimeSourceFingerprint(reordered),
+    sourceAuthority.protectedRuntimeSourceFingerprint(input)
+  );
+  assert.equal(
+    sourceAuthority.protectedRuntimeSourceRevision(reordered),
+    sourceAuthority.protectedRuntimeSourceRevision(input)
+  );
+  for (const changed of [
+    { ...input, commandId: 'TEST-other-command' },
+    { ...input, expectedRevision: '0'.repeat(64) },
+    { ...input, grant: { ...input.grant, contextId: 'TEST-other-context' } },
+    { ...input, sourceIdentity: { ...input.sourceIdentity, candidateFingerprint: '0'.repeat(64) } },
+    {
+      ...input,
+      predecessor: {
+        kind: 'protected',
+        sourceId: input.grant.targetId,
+        revision: '0'.repeat(64),
+        commandId: 'TEST-parent',
+      },
+    },
+  ]) {
+    assert.notEqual(
+      sourceAuthority.protectedRuntimeSourceFingerprint(changed),
+      sourceAuthority.protectedRuntimeSourceFingerprint(input)
+    );
+    assert.notEqual(
+      sourceAuthority.protectedRuntimeSourceRevision(changed),
+      sourceAuthority.protectedRuntimeSourceRevision(input)
+    );
+  }
+  const candidate = structuredClone(input.candidate);
+  candidate.openCodeConfiguration!.inlineDigest = '0'.repeat(64);
+  assert.equal(
+    sourceAuthority.protectedRuntimeSourceFingerprint({ ...input, candidate }),
+    sourceAuthority.protectedRuntimeSourceFingerprint(input)
+  );
+  assert.equal(
+    sourceAuthority.protectedRuntimeSourceRevision({ ...input, candidate }),
+    sourceAuthority.protectedRuntimeSourceRevision(input)
+  );
+  assert.throws(() => sourceAuthority.emptyRuntimeSourceRevision('not-a-source-id'));
+});
+
+test('protected source original relation checks every raw candidate branch independently of copied F R and C', () => {
+  const { input, record, receipt } = protectedOriginal();
+  const mutations: ((candidate: RuntimeSourceCandidate) => void)[] = [
+    (value) => {
+      value.sourceKind = 'path';
+    },
+    (value) => {
+      value.executable.sha256 = '0'.repeat(64);
+    },
+    (value) => {
+      value.nativeCli!.executable.path = join(tmpdir(), 'TEST-other-native');
+    },
+    (value) => {
+      value.nativeCli!.generation = 'v1';
+    },
+    (value) => {
+      value.embedded!.manifestSha256 = '0'.repeat(64);
+    },
+    (value) => {
+      value.openCodeConfiguration!.scope = 'global';
+    },
+    (value) => {
+      value.openCodeConfiguration!.files[0]!.digest = '0'.repeat(64);
+    },
+    (value) => {
+      value.openCodeConfiguration!.inlineDigest = null;
+    },
+    (value) => {
+      value.openCodeDefault!.variant = 'TEST-other-variant';
+    },
+    (value) => {
+      value.openCodePreferences!.modelLimitOverrides['TEST-provider/TEST-model']!.outputTokens =
+        2048;
+    },
+    (value) => {
+      delete value.openCodePreferences;
+    },
+  ];
+  for (const mutate of mutations) {
+    const candidate = structuredClone(input.candidate);
+    mutate(candidate);
+    assert.equal(
+      sourceAuthority.protectedRuntimeSourceFingerprint({ ...input, candidate }),
+      receipt.fingerprint
+    );
+    assert.equal(
+      sourceAuthority.protectedRuntimeSourceRevision({ ...input, candidate }),
+      record.revision
+    );
+    assert.throws(
+      () =>
+        sourceAuthority.readStoredProtectedRuntimeSourcePublication(receipt, {
+          ...record,
+          candidate,
+        }),
+      { code: 'held' }
+    );
+    assert.throws(
+      () =>
+        sourceAuthority.readStoredProtectedRuntimeSourcePublication(
+          { ...receipt, publicationJson: JSON.stringify({ ...input, candidate }) },
+          record
+        ),
+      { code: 'held' }
+    );
+  }
+  for (const field of [
+    'profileId',
+    'configRevision',
+    'providerId',
+    'sourceId',
+    'resourceId',
+    'commandId',
+    'expectedRevision',
+    'fingerprint',
+    'revision',
+  ] as const)
+    assert.throws(
+      () =>
+        sourceAuthority.readStoredProtectedRuntimeSourcePublication(
+          { ...receipt, [field]: '0'.repeat(64) },
+          record
+        ),
+      { code: 'held' },
+      field
+    );
+  assert.throws(
+    () =>
+      sourceAuthority.readStoredProtectedRuntimeSourcePublication(receipt, {
+        ...record,
+        extra: true,
+      }),
+    { code: 'held' }
+  );
+  assert.throws(
+    () =>
+      sourceAuthority.readStoredProtectedRuntimeSourcePublication(receipt, {
+        ...record,
+        intent: undefined,
+      }),
+    { code: 'held' }
+  );
+  assert.throws(
+    () =>
+      sourceAuthority.readStoredProtectedRuntimeSourcePublication(
+        { ...receipt, publicationJson: JSON.stringify({ ...input, extra: true }) },
+        record
+      ),
+    { code: 'held' }
+  );
+});
+
+test('protected source structural reader preserves every receipt phase refinement without qualifying material', (t) => {
+  const { input, record, receipt } = protectedOriginal();
+  const scrypt = t.mock.method(crypto, 'scrypt', () =>
+    assert.fail('metadata must not derive material')
+  );
+  syncBuiltinESMExports();
+  t.after(() => {
+    scrypt.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const create = t.mock.method(PreparedRuntimeSourceSeed, 'create', () =>
+    assert.fail('metadata must not prepare a seed')
+  );
+  const header = t.mock.method(FileHostFingerprintIdentity.prototype, 'createInitial', () =>
+    assert.fail('metadata must not create a Header')
+  );
+  const read = t.mock.method(FileManagementCommandStore.prototype, 'read', () =>
+    assert.fail('pure relation has no store')
+  );
+  for (const state of [
+    { phase: 'prepared', resourceHeld: false },
+    { phase: 'verifying', resourceHeld: true },
+    { phase: 'held', resourceHeld: false, reason: 'native-outcome-unknown' },
+    { phase: 'held', resourceHeld: true },
+    { phase: 'verified', resourceHeld: false, nativeVersion: '2.1.4' },
+  ])
+    assert.deepEqual(
+      sourceAuthority.readStoredProtectedRuntimeSourcePublication({ ...receipt, ...state }, record),
+      input
+    );
+  for (const state of [
+    { phase: 'verifying', resourceHeld: false },
+    { phase: 'verified', resourceHeld: false },
+    { phase: 'prepared', resourceHeld: true },
+    { phase: 'published', resourceHeld: true },
+    { phase: 'published', reason: 'source-changed' },
+  ])
+    assert.throws(
+      () =>
+        sourceAuthority.readStoredProtectedRuntimeSourcePublication(
+          { ...receipt, ...state },
+          record
+        ),
+      { code: 'held' }
+    );
+  for (const publicationJson of [
+    undefined,
+    '',
+    '{',
+    receipt.publicationJson.padEnd(2 * 1024 * 1024 + 1),
+    receipt.publicationJson + 'é'.repeat(1024 * 1024),
+  ])
+    assert.throws(
+      () =>
+        sourceAuthority.readStoredProtectedRuntimeSourcePublication({
+          ...receipt,
+          publicationJson,
+        }),
+      { code: 'held' }
+    );
+  assert.equal(scrypt.mock.callCount(), 0);
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(header.mock.callCount(), 0);
+  assert.equal(read.mock.callCount(), 0);
+});
+
+function legacyPublication(
+  algorithm: 'raw-seed-v1' | 'protected-seed-v2',
+  publication = true,
+  commandId = 'TEST-legacy-command'
+) {
+  const { grant: marked, candidate: rawCandidate } = protectedPublication();
+  const candidate = runtimeSourceCandidateSchema.parse(rawCandidate);
+  const { sourceAuthority: _marker, ...unmarked } = marked;
+  const grant = { ...unmarked, targetId: 'b'.repeat(64) };
+  const input = { grant, commandId, expectedRevision: 'f'.repeat(64), candidate };
+  const record = {
+    previousRevision: input.expectedRevision,
+    commandId,
+    grant,
+    candidate,
+    revision: runtimeDigest({
+      previousRevision: input.expectedRevision,
+      commandId,
+      grant,
+      candidate,
+    }),
+  };
+  const receipt: StoredRuntimeSourceCommand = {
+    schemaVersion: 1,
+    kind: 'runtime.source',
+    phase: 'published',
+    commandId,
+    profileId: grant.profileId,
+    configRevision: grant.configRevision,
+    providerId: grant.runtimeId,
+    fingerprint: runtimeDigest(input),
+    selectionDigest: input.expectedRevision,
+    ...(algorithm === 'protected-seed-v2'
+      ? { selectionFingerprintKdf: { version: 1, salt: 'c'.repeat(32) } }
+      : {}),
+    resourceId: grant.targetId,
+    resourceHeld: false,
+    sourceId: grant.targetId,
+    revision: record.revision,
+    expectedRevision: input.expectedRevision,
+    ...(publication ? { publicationJson: JSON.stringify(input) } : {}),
+  };
+  return { record, receipt };
+}
+
+test('protected source predecessor relation joins exact seed and protected parents without freezing later material', () => {
+  const parent = protectedOriginal(),
+    input = parent.input;
+  sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(input);
+  assert.throws(
+    () =>
+      sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation({
+        ...input,
+        expectedRevision: '0'.repeat(64),
+      }),
+    { code: 'held' }
+  );
+  assert.throws(
+    () => sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(input, parent),
+    { code: 'held' }
+  );
+  const child: ProtectedRuntimeSourceInput = {
+    ...input,
+    commandId: 'TEST-protected-child',
+    expectedRevision: parent.record.revision,
+    predecessor: {
+      kind: 'protected',
+      sourceId: input.grant.targetId,
+      revision: parent.record.revision,
+      commandId: input.commandId,
+    },
+    sourceIdentity: {
+      ...input.sourceIdentity,
+      selectionDigest: '0'.repeat(64),
+      candidateFingerprint: '1'.repeat(64),
+    },
+  };
+  sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(child, parent);
+  assert.throws(() => sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(child), {
+    code: 'held',
+  });
+  for (const field of ['sourceId', 'revision', 'commandId'] as const)
+    assert.throws(
+      () =>
+        sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(
+          { ...child, predecessor: { ...child.predecessor, [field]: '0'.repeat(64) } },
+          parent
+        ),
+      { code: 'held' }
+    );
+  assert.throws(
+    () =>
+      sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(
+        { ...child, commandId: parent.record.commandId },
+        parent
+      ),
+    { code: 'held' }
+  );
+  assert.throws(
+    () =>
+      sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(
+        { ...child, grant: { ...child.grant, targetId: '2'.repeat(64) } },
+        parent
+      ),
+    { code: 'held' }
+  );
+  assert.throws(
+    () =>
+      sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(child, {
+        ...parent,
+        record: { ...parent.record, candidate: { ...parent.record.candidate, sourceKind: 'path' } },
+      }),
+    { code: 'held' }
+  );
+});
+
+for (const algorithm of ['raw-seed-v1', 'protected-seed-v2'] as const) {
+  test(`protected source predecessor preserves the actual ${algorithm} parent relation`, () => {
+    const parent = legacyPublication(algorithm),
+      input = protectedPublication();
+    const child: ProtectedRuntimeSourceInput = {
+      ...input,
+      expectedRevision: parent.record.revision,
+      predecessor: {
+        kind: 'legacy',
+        algorithm,
+        sourceId: parent.receipt.sourceId,
+        revision: parent.record.revision,
+        commandId: parent.record.commandId,
+      },
+    };
+    sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(child, parent);
+    assert.throws(
+      () =>
+        sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(
+          {
+            ...child,
+            predecessor: {
+              ...child.predecessor,
+              algorithm: algorithm === 'raw-seed-v1' ? 'protected-seed-v2' : 'raw-seed-v1',
+            },
+          },
+          parent
+        ),
+      { code: 'held' }
+    );
+    const { publicationJson: _publication, ...missing } = parent.receipt;
+    if (algorithm === 'raw-seed-v1')
+      sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(child, {
+        ...parent,
+        receipt: missing,
+      });
+    else
+      assert.throws(
+        () =>
+          sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(child, {
+            ...parent,
+            receipt: missing,
+          }),
+        { code: 'held' }
+      );
+    for (const receipt of [
+      { ...parent.receipt, sourceIdentity: undefined },
+      { ...parent.receipt, selectionDigest: undefined },
+      { ...parent.receipt, resourceId: '0'.repeat(64) },
+      {
+        ...parent.receipt,
+        publicationJson: JSON.stringify({ ...input, commandId: parent.record.commandId }),
+      },
+    ])
+      assert.throws(
+        () =>
+          sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(child, {
+            ...parent,
+            receipt,
+          }),
+        { code: 'held' }
+      );
+    assert.throws(
+      () =>
+        sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(child, {
+          ...parent,
+          record: {
+            ...parent.record,
+            candidate: { ...parent.record.candidate, sourceKind: 'path' },
+          },
+        }),
+      { code: 'held' }
+    );
+  });
+}
+
+test('protected source legacy predecessor retains the exact old indexed command ID grammar', () => {
+  const parent = legacyPublication('raw-seed-v1', false, 'TEST-old\0command');
+  assert.equal(runtimeSourceRecordSchema.safeParse(parent.record).success, true);
+  assert.equal(legacyStoredRuntimeSourceCommandSchema.safeParse(parent.receipt).success, true);
+  sourceAuthority.assertProtectedRuntimeSourcePredecessorRelation(
+    {
+      ...protectedPublication(),
+      expectedRevision: parent.record.revision,
+      predecessor: {
+        kind: 'legacy',
+        algorithm: 'raw-seed-v1',
+        sourceId: parent.receipt.sourceId,
+        revision: parent.record.revision,
+        commandId: parent.record.commandId,
+      },
+    },
+    parent
+  );
+  assert.equal(
+    protectedRuntimeSourceInputSchema.safeParse({
+      ...protectedPublication(),
+      commandId: parent.record.commandId,
+    }).success,
+    false
+  );
+});
+
+test('protected source additive codecs do not open legacy grant request record or version-one index grammar', (t) => {
+  const { input, record, receipt } = protectedOriginal();
+  assert.equal(runtimeSourceGrantSchema.safeParse(input.grant).success, false);
+  assert.equal(publishRuntimeSourceSchema.safeParse(input).success, false);
+  assert.equal(publishRuntimeSourceRequestSchema.safeParse(input).success, false);
+  assert.equal(runtimeSourceRecordSchema.safeParse(record).success, false);
+  assert.equal(legacyStoredRuntimeSourceCommandSchema.safeParse(receipt).success, false);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-protected-codec-v1-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const index = new FileRuntimeSourceIndex(root, () => {});
+  const legacy = legacyPublication('raw-seed-v1');
+  const legacyBody = {
+    schemaVersion: 1,
+    records: [legacy.record],
+    current: [
+      {
+        sourceId: legacy.receipt.sourceId,
+        revision: legacy.record.revision,
+        commandId: legacy.record.commandId,
+      },
+    ],
+  };
+  writeFileSync(
+    join(root, 'runtime-sources', 'index.json'),
+    JSON.stringify({ ...legacyBody, digest: runtimeDigest(legacyBody) }),
+    { mode: 0o600 }
+  );
+  assert.deepEqual(index.read(), legacyBody);
+  const markedBody = {
+    schemaVersion: 1,
+    records: [record],
+    current: [
+      { sourceId: receipt.sourceId, revision: record.revision, commandId: record.commandId },
+    ],
+  };
+  writeFileSync(
+    join(root, 'runtime-sources', 'index.json'),
+    JSON.stringify({ ...markedBody, digest: runtimeDigest(markedBody) }),
+    { mode: 0o600 }
+  );
+  assert.throws(() => new FileRuntimeSourceIndex(root, () => {}, true).read(), { code: 'held' });
 });

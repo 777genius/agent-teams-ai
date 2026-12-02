@@ -6,6 +6,7 @@ import { openCodeManagedPreferencesSchema } from './openCodeManagedPreferences.j
 export { openCodeManagedPreferencesSchema, openCodeManagedPreferencesDigest } from './openCodeManagedPreferences.js';
 export type { OpenCodeManagedPreferences } from './openCodeManagedPreferences.js';
 import { runtimeSourceRefusalSchema } from '../management/runtimeSourceVerification.js';
+import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { runtimeDigest } from '../runtime/identity.js';
 export { runtimeSourceRefusalSchema };
 export type { RuntimeSourceRefusal } from '../management/runtimeSourceVerification.js';
@@ -59,6 +60,19 @@ export const runtimeSourceGrantSchema = z
   })
   .strict();
 export type RuntimeSourceGrant = z.infer<typeof runtimeSourceGrantSchema>;
+
+/** Structural branch metadata; only an actual installed original can issue its authority. */
+export const runtimeSourceAuthoritySchema = z
+  .object({
+    version: z.literal(1),
+    kind: z.enum(['desktop', 'host-profile']),
+  })
+  .strict();
+export const protectedRuntimeSourceGrantSchema = runtimeSourceGrantSchema.extend({
+  runtimeId: z.literal('opencode'),
+  sourceAuthority: runtimeSourceAuthoritySchema,
+});
+export type ProtectedRuntimeSourceGrant = z.infer<typeof protectedRuntimeSourceGrantSchema>;
 
 /** A source reference only: accounts, credentials, environment and native session IDs stay in the seed. */
 export const runtimeSourceCandidateSchema = z
@@ -157,6 +171,90 @@ export const publishRuntimeSourceSchema = z
   })
   .strict();
 export type PublishRuntimeSource = z.infer<typeof publishRuntimeSourceSchema>;
+
+/** These values describe the actual selected strict seed; parsing does not qualify that seed. */
+export const runtimeSourceSeedMetadataSchema = z
+  .object({
+    nativeGeneration: z.enum(['v1', 'v2']),
+    engineVersion: openCodeV2EmbeddedProfileSchema.shape.version.nullable(),
+  })
+  .strict();
+export const runtimeSourceIdentitySchema = z
+  .object({
+    version: z.literal(1),
+    selectionDigest: hash,
+    fingerprintKdf: secretFingerprintKdfSchema,
+    candidateFingerprint: hash,
+    seedMetadata: runtimeSourceSeedMetadataSchema,
+  })
+  .strict();
+export type RuntimeSourceIdentity = z.infer<typeof runtimeSourceIdentitySchema>;
+export const runtimeSourcePredecessorSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('seed') }).strict(),
+  z
+    .object({
+      kind: z.literal('protected'),
+      sourceId: hash,
+      revision: hash,
+      commandId: id,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('legacy'),
+      sourceId: hash,
+      revision: hash,
+      commandId: z.string().min(1).max(256),
+      algorithm: z.enum(['raw-seed-v1', 'protected-seed-v2']),
+    })
+    .strict(),
+]);
+
+/** Private complete publication only; existing RPC request codecs remain closed. */
+export const protectedRuntimeSourceInputSchema = publishRuntimeSourceSchema.extend({
+  grant: protectedRuntimeSourceGrantSchema,
+  sourceIdentity: runtimeSourceIdentitySchema,
+  predecessor: runtimeSourcePredecessorSchema,
+});
+export type ProtectedRuntimeSourceInput = z.infer<typeof protectedRuntimeSourceInputSchema>;
+export const protectedRuntimeSourceRecordSchema = z
+  .object({
+    revision: hash,
+    previousRevision: hash,
+    commandId: id,
+    grant: protectedRuntimeSourceGrantSchema,
+    candidate: runtimeSourceCandidateSchema,
+    intent: publishRuntimeSourceSchema.shape.intent,
+    sourceIdentity: runtimeSourceIdentitySchema,
+    predecessor: runtimeSourcePredecessorSchema,
+  })
+  .strict();
+export type ProtectedRuntimeSourceRecord = z.infer<typeof protectedRuntimeSourceRecordSchema>;
+
+/** Validate the required pair on its original container, before any projection can drop a field. */
+export function validRuntimeSourceIdentityPair(value: object): boolean {
+  if (
+    !value ||
+    ['selectionDigest', 'selectionFingerprintKdf', 'sourceIdentity'].some(
+      (field) => !Object.hasOwn(value, field)
+    )
+  )
+    return false;
+  const digest = hash.safeParse(Reflect.get(value, 'selectionDigest'));
+  const descriptor = secretFingerprintKdfSchema.safeParse(
+    Reflect.get(value, 'selectionFingerprintKdf')
+  );
+  const identity = runtimeSourceIdentitySchema.safeParse(Reflect.get(value, 'sourceIdentity'));
+  return (
+    digest.success &&
+    descriptor.success &&
+    identity.success &&
+    digest.data === identity.data.selectionDigest &&
+    descriptor.data.version === identity.data.fingerprintKdf.version &&
+    descriptor.data.salt === identity.data.fingerprintKdf.salt
+  );
+}
+
 export const refreshRuntimeConfigurationSchema = z.object({
   grant: runtimeSourceGrantSchema, commandId: id, expectedRevision: hash,
   openCodePreferences: openCodeManagedPreferencesSchema.optional(),

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import childProcess from 'node:child_process';
+import crypto, { createHash } from 'node:crypto';
 import fs, { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync,
   symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -7,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { acquireProfileWriterLease, assertAcquiredProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
 import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
@@ -16,7 +18,11 @@ import { RuntimeTeamInitialization } from '../dist/composition/RuntimeTeamInitia
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { captureProfileOriginal, captureProfileOriginalAsync, CapturedProfileOriginal,
   readCapturedProfile } from '../dist/owned-process/readCapturedProfile.js';
-import { captureTeamHostProfile, readTeamHostProfile } from '../dist/composition/readProfile.js';
+import { assertInstalledRuntimeSourceAuthority, captureTeamHostProfile, installRuntimeSourceAuthority,
+  InstalledRuntimeSourceAuthority, readInstalledRuntimeSourceAuthority, readTeamHostProfile } from '../dist/composition/readProfile.js';
+import { teamHostProfileSchema } from '../dist/composition/teamHostProfile.js';
+import { ManagementCommandError } from '../dist/management/commandRecords.js';
+import type { HostSourceInstallation } from '../dist/composition/readProfile.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 
@@ -326,3 +332,403 @@ test('bounded raw observation rejects a file that changes after the actual open-
     syncBuiltinESMExports();
   }
 });
+
+function installationFixture(t: TestContext, configure?: (value: TeamHostProfile) => void) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-source-installation-')));
+  const storageRoot = join(root, 'store'), rawParent = join(root, 'raw'), descriptorParent = join(root, 'desktop');
+  for (const path of [storageRoot, rawParent, descriptorParent]) mkdirSync(path);
+  const rawProfile = profile(storageRoot);
+  rawProfile.management = ['selected', 'unselected'].map(label => ({
+    provider: 'claude', sdkRevision: '0.3.305', configNamespace: 'custom-directory',
+    profileId: 'TEST-' + label, accountBinding: 'TEST-account-' + label,
+    configRevision: 'TEST-config-' + label, cwd: storageRoot, timeoutMs: 1000,
+    executable: { path: join(storageRoot, 'TEST-no-native-execution'), sha256: 'c'.repeat(64) },
+    environment: { HOME: storageRoot, CLAUDE_CONFIG_DIR: storageRoot, PATH: '/TEST/no-native-execution' },
+  }));
+  configure?.(rawProfile);
+  const selected = structuredClone(teamHostProfileSchema.parse(rawProfile));
+  const lease = acquireProfileWriterLease(storageRoot), release = lease.release;
+  t.after(() => { release(); rmSync(root, { recursive: true, force: true }); });
+  function write(path: string, value: unknown, mode: number) {
+    const bytes = JSON.stringify(value);
+    writeFileSync(path, bytes, { mode });
+    chmodSync(path, mode);
+    return { path, sha256: createHash('sha256').update(bytes).digest('hex') };
+  }
+  const raw = write(join(rawParent, 'profile.json'), rawProfile, 0o644);
+  const ref = { ownerId: selected.owner.ownerId, revision: selected.owner.revision };
+  const descriptorValue = {
+    schemaVersion: 1 as const, defaultOwner: { ...ref },
+    owners: [{ ...ref, storageRoot, profile: {
+      profileId: 'TEST-launcher-namespace', nodeExecutable: process.execPath, nodeVersion: process.version,
+      nodeSha256: selected.owner.nodeSha256, hostEntry: join(storageRoot, 'TEST-no-Host-entry'),
+      hostEntrySha256: selected.owner.hostEntrySha256, expectedBuildId: selected.owner.buildId,
+      cwd: storageRoot, env: { HOME: storageRoot,
+        LEGACY_AGENT_HOST_PROFILE_PATH: raw.path, LEGACY_AGENT_HOST_PROFILE_SHA256: raw.sha256 },
+      startupTimeoutMs: 1000, requestTimeoutMs: 1000, writeTimeoutMs: 1000, shutdownTimeoutMs: 1000,
+    } }],
+    handles: [],
+    management: [{ runtimeId: 'claude' as const, owner: { ...ref }, contextId: 'TEST-context',
+      projectPath: null, profileId: 'TEST-selected', configRevision: 'TEST-config-selected' }],
+  };
+  const descriptorPath = join(descriptorParent, 'descriptor.json');
+  const writeDescriptor = () => write(descriptorPath, descriptorValue, 0o600);
+  const descriptor = writeDescriptor();
+  const installation = (kind: HostSourceInstallation['kind']): HostSourceInstallation =>
+    kind === 'file-desktop' ? { kind, profile: raw, descriptor } :
+      kind === 'file-host-profile' ? { kind, profile: raw } : { kind };
+  return { root, storageRoot, rawParent, descriptorParent, selected, rawProfile, lease,
+    raw, descriptor, descriptorValue, installation, write, writeDescriptor };
+}
+
+const installationHeld = (error: unknown) =>
+  error instanceof ManagementCommandError && error.code === 'held';
+
+test('installation compares the complete independently parsed raw Host profile', t => {
+  const f = installationFixture(t);
+  const mismatches = [
+    (value: TeamHostProfile) => { value.owner.profileId = 'TEST-other-raw-namespace'; },
+    (value: TeamHostProfile) => { value.principalId = 'TEST-other-principal'; },
+    (value: TeamHostProfile) => { value.management![1]!.timeoutMs++; },
+    (value: TeamHostProfile) => { value.runtime!.members[0]!.model = 'TEST-other-model'; },
+    (value: TeamHostProfile) => { value.teams[0]!.members[0]!.launchPolicy = 'skip'; },
+  ];
+  for (const mismatch of mismatches) {
+    const candidate = structuredClone(f.selected);
+    mismatch(candidate);
+    assert.throws(() => installRuntimeSourceAuthority(candidate, f.lease,
+      f.installation('file-host-profile')), installationHeld);
+  }
+  const invalid = { ...f.selected, unexpected: 'TEST-closed-profile' };
+  assert.throws(() => installRuntimeSourceAuthority(invalid, f.lease,
+    f.installation('programmatic-host-profile')), installationHeld);
+  assertInstalledRuntimeSourceAuthority(installRuntimeSourceAuthority(f.selected, f.lease,
+    f.installation('file-host-profile')), f.selected);
+});
+
+for (const mismatch of ['owner-id', 'owner-revision', 'storage-root', 'build', 'node-pin',
+  'entry-pin', 'raw-path', 'raw-pin'] as const) {
+  test('Desktop installation refuses the independent ' + mismatch + ' owner join', t => {
+    const f = installationFixture(t), owner = f.descriptorValue.owners[0]!;
+    if (mismatch === 'owner-id' || mismatch === 'owner-revision') {
+      const key = mismatch === 'owner-id' ? 'ownerId' : 'revision';
+      owner[key] = 'TEST-other-owner-coordinate';
+      f.descriptorValue.defaultOwner[key] = owner[key];
+      f.descriptorValue.management[0]!.owner[key] = owner[key];
+    }
+    if (mismatch === 'storage-root') owner.storageRoot = f.root;
+    if (mismatch === 'build') owner.profile.expectedBuildId = 'TEST-other-build';
+    if (mismatch === 'node-pin') owner.profile.nodeSha256 = 'd'.repeat(64);
+    if (mismatch === 'entry-pin') owner.profile.hostEntrySha256 = 'd'.repeat(64);
+    if (mismatch === 'raw-path') owner.profile.env.LEGACY_AGENT_HOST_PROFILE_PATH = join(f.rawParent, 'other.json');
+    if (mismatch === 'raw-pin') owner.profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256 = 'd'.repeat(64);
+    assert.throws(() => installRuntimeSourceAuthority(f.selected, f.lease,
+      { kind: 'file-desktop', profile: f.raw, descriptor: f.writeDescriptor() }), installationHeld);
+    assertAcquiredProfileWriterLease(f.lease, f.storageRoot);
+  });
+}
+
+test('actual Codex capture transforms remain idempotent across strict raw installation', t => {
+  const f = installationFixture(t, selected => {
+    const member = selected.runtime!.members[0]!;
+    assert.equal(member.provider, 'claude');
+    if (member.provider !== 'claude') return assert.fail('TEST expected the Claude fixture');
+    const { nativeTools: _nativeTools, autoAllowedTools: _autoAllowedTools, ...common } = member;
+    selected.runtime = { members: [{
+      ...common, provider: 'codex', protocolRevision: '0.162.0',
+      environment: { HOME: selected.owner.storageRoot, CODEX_HOME: selected.owner.storageRoot },
+      nativeOptions: { approvalPolicy: 'never', sandbox: 'read-only' },
+      capturedMcpCatalog: { digest: 'd'.repeat(64), servers: [{
+        name: 'TEST-unexecuted-catalog', enabled: true,
+        transport: { type: 'stdio', command: '/TEST/no-native-execution' },
+      }] },
+    }] };
+  });
+  const parsed = teamHostProfileSchema.parse(f.selected);
+  assert.deepEqual(parsed, f.selected);
+  const member = parsed.runtime!.members[0]!;
+  assert.equal(member.provider, 'codex');
+  if (member.provider !== 'codex') return assert.fail('TEST expected the Codex selection');
+  assert.ok(member.capturedMcpCatalog);
+  assert.equal(Object.isFrozen(member.capturedMcpCatalog), true);
+  assert.equal(Object.isFrozen(member.capturedMcpCatalog.servers), true);
+  const issuer = installRuntimeSourceAuthority(f.selected, f.lease, f.installation('file-desktop'));
+  assertInstalledRuntimeSourceAuthority(issuer, f.selected);
+});
+
+for (const mutation of ['owner', 'unselected-management', 'runtime'] as const) {
+  test('installed full profile loss remains sticky after restoring ' + mutation, t => {
+    const f = installationFixture(t), before = structuredClone(f.selected);
+    const issuer = installRuntimeSourceAuthority(f.selected, f.lease, f.installation('programmatic-host-profile'));
+    if (mutation === 'owner') f.selected.owner.profileId = 'TEST-changed-namespace';
+    if (mutation === 'unselected-management') f.selected.management![1]!.timeoutMs++;
+    if (mutation === 'runtime') f.selected.runtime!.members[0]!.model = 'TEST-changed-model';
+    assert.throws(() => assertInstalledRuntimeSourceAuthority(issuer, f.selected), installationHeld);
+    Object.assign(f.selected, before);
+    assert.throws(() => readInstalledRuntimeSourceAuthority(issuer, f.selected), installationHeld);
+    assertAcquiredProfileWriterLease(f.lease, f.storageRoot);
+    const fresh = installRuntimeSourceAuthority(f.selected, f.lease, f.installation('programmatic-host-profile'));
+    assertInstalledRuntimeSourceAuthority(fresh, f.selected);
+    assert.throws(() => assertInstalledRuntimeSourceAuthority(issuer, f.selected), installationHeld);
+  });
+}
+
+for (const loss of ['raw-file', 'descriptor-file', 'raw-parent', 'descriptor-parent', 'leased-root'] as const) {
+  test('installed ' + loss + ' loss cannot be healed by restoring the same original', t => {
+    const f = installationFixture(t);
+    const issuer = installRuntimeSourceAuthority(f.selected, f.lease, f.installation('file-desktop'));
+    const path = loss === 'raw-file' ? f.raw.path : loss === 'descriptor-file' ? f.descriptor.path :
+      loss === 'raw-parent' ? f.rawParent : loss === 'descriptor-parent' ? f.descriptorParent : f.storageRoot;
+    const moved = path + '-TEST-retained';
+    renameSync(path, moved);
+    try {
+      assert.throws(() => assertInstalledRuntimeSourceAuthority(issuer, f.selected), installationHeld);
+    } finally { renameSync(moved, path); }
+    assert.throws(() => readInstalledRuntimeSourceAuthority(issuer, f.selected), installationHeld);
+    // Existing cleanup still belongs to the real restored lease, not positive installation.
+    f.lease.assertCurrent();
+    if (loss === 'leased-root') {
+      assert.throws(() => installRuntimeSourceAuthority(f.selected, f.lease,
+        f.installation('file-desktop')), installationHeld);
+    } else {
+      const fresh = installRuntimeSourceAuthority(f.selected, f.lease, f.installation('file-desktop'));
+      assertInstalledRuntimeSourceAuthority(fresh, f.selected);
+    }
+    assert.throws(() => assertInstalledRuntimeSourceAuthority(issuer, f.selected), installationHeld);
+  });
+}
+
+test('released original installation cannot adopt a later acquired lease', t => {
+  const f = installationFixture(t);
+  const issuer = installRuntimeSourceAuthority(f.selected, f.lease, f.installation('file-host-profile'));
+  f.lease.release();
+  const next = acquireProfileWriterLease(f.storageRoot);
+  try {
+    assert.throws(() => assertInstalledRuntimeSourceAuthority(issuer, f.selected), installationHeld);
+    const fresh = installRuntimeSourceAuthority(f.selected, next, f.installation('file-host-profile'));
+    assertInstalledRuntimeSourceAuthority(fresh, f.selected);
+    assert.throws(() => readInstalledRuntimeSourceAuthority(issuer, f.selected), installationHeld);
+  } finally { next.release(); }
+});
+
+test('failed actual file capture still observes acquired-root loss before returning', t => {
+  const f = installationFixture(t), moved = f.storageRoot + '-TEST-moved';
+  const actualRead = fs.readSync;
+  let reads = 0;
+  fs.readSync = ((...args: Parameters<typeof fs.readSync>) => {
+    const count = actualRead(...args);
+    reads++;
+    if (reads === 1) {
+      renameSync(f.storageRoot, moved);
+      throw new Error('TEST actual file read failed after acquired-root loss');
+    }
+    return count;
+  }) as typeof fs.readSync;
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => installRuntimeSourceAuthority(f.selected, f.lease,
+      f.installation('file-host-profile')), installationHeld);
+    assert.equal(reads, 1);
+  } finally {
+    fs.readSync = actualRead;
+    syncBuiltinESMExports();
+    renameSync(moved, f.storageRoot);
+  }
+  assert.throws(() => assertAcquiredProfileWriterLease(f.lease, f.storageRoot));
+  assert.throws(() => installRuntimeSourceAuthority(f.selected, f.lease,
+    f.installation('file-host-profile')), installationHeld);
+  f.lease.assertCurrent();
+});
+
+test('file observation cannot replace the copied locators during installation', t => {
+  const f = installationFixture(t);
+  const installation: HostSourceInstallation = {
+    kind: 'file-desktop', profile: { ...f.raw }, descriptor: { ...f.descriptor },
+  };
+  const actualRead = fs.readSync;
+  let changed = false;
+  fs.readSync = ((...args: Parameters<typeof fs.readSync>) => {
+    const count = actualRead(...args);
+    if (!changed) {
+      changed = true;
+      Object.assign(installation.profile, { path: join(f.root, 'TEST-missing'), sha256: '0'.repeat(64) });
+      Object.assign(installation.descriptor, { path: join(f.root, 'TEST-missing'), sha256: '0'.repeat(64) });
+    }
+    return count;
+  }) as typeof fs.readSync;
+  syncBuiltinESMExports();
+  let issuer: InstalledRuntimeSourceAuthority;
+  try {
+    issuer = installRuntimeSourceAuthority(f.selected, f.lease, installation);
+    assert.equal(changed, true);
+  } finally { fs.readSync = actualRead; syncBuiltinESMExports(); }
+  assert.equal(readInstalledRuntimeSourceAuthority(issuer, f.selected).kind, 'desktop');
+  assertInstalledRuntimeSourceAuthority(issuer, f.selected);
+});
+
+test('installation observes a full-profile change made during the actual file read', t => {
+  const f = installationFixture(t), before = structuredClone(f.selected);
+  const actualRead = fs.readSync;
+  let changed = false;
+  fs.readSync = ((...args: Parameters<typeof fs.readSync>) => {
+    const count = actualRead(...args);
+    if (!changed) {
+      changed = true;
+      f.selected.management![1]!.timeoutMs++;
+    }
+    return count;
+  }) as typeof fs.readSync;
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => installRuntimeSourceAuthority(f.selected, f.lease,
+      f.installation('file-desktop')), installationHeld);
+    assert.equal(changed, true);
+  } finally { fs.readSync = actualRead; syncBuiltinESMExports(); }
+  Object.assign(f.selected, before);
+  assertInstalledRuntimeSourceAuthority(installRuntimeSourceAuthority(f.selected, f.lease,
+    f.installation('file-desktop')), f.selected);
+});
+
+function installationNamespace(root: string) {
+  return fs.readdirSync(root, { recursive: true }).sort().map(path => {
+    const absolute = join(root, String(path));
+    return { path, bytes: fs.statSync(absolute).isFile() ?
+      createHash('sha256').update(fs.readFileSync(absolute)).digest('hex') : null };
+  });
+}
+
+test('installation variants are closed and missing or partial locators never become programmatic authority', t => {
+  const f = installationFixture(t), before = installationNamespace(f.root);
+  const malformed: unknown[] = [
+    undefined, null, {}, { kind: undefined }, { kind: '' }, { kind: 'desktop' }, { kind: 'host-profile' },
+    { kind: 'programmatic-host-profile', profile: f.raw },
+    { kind: 'programmatic-host-profile', descriptor: undefined },
+    { kind: 'file-host-profile' }, { kind: 'file-host-profile', profile: {} },
+    { kind: 'file-host-profile', profile: { path: f.raw.path } },
+    { kind: 'file-host-profile', profile: { sha256: f.raw.sha256 } },
+    { kind: 'file-host-profile', profile: { ...f.raw, unexpected: true } },
+    { kind: 'file-host-profile', profile: { path: '', sha256: f.raw.sha256 } },
+    { kind: 'file-host-profile', profile: { path: f.raw.path, sha256: '' } },
+    { kind: 'file-host-profile', profile: f.raw, descriptor: f.descriptor },
+    { kind: 'file-desktop', profile: f.raw },
+    { kind: 'file-desktop', profile: f.raw, descriptor: { path: f.descriptor.path } },
+    { ...f.installation('file-desktop'), unexpected: true },
+  ];
+  for (const input of malformed) {
+    assert.throws(() => installRuntimeSourceAuthority(f.selected, f.lease,
+      input as HostSourceInstallation), installationHeld);
+    assertAcquiredProfileWriterLease(f.lease, f.storageRoot);
+  }
+  assert.deepEqual(installationNamespace(f.root), before);
+  assertInstalledRuntimeSourceAuthority(installRuntimeSourceAuthority(f.selected, f.lease,
+    f.installation('file-desktop')), f.selected);
+});
+
+test('only the same acquired lease can install before any file observation', t => {
+  const f = installationFixture(t), other = installationFixture(t);
+  let callbacks = 0, opens = 0;
+  const fake = { assertCurrent() { callbacks++; }, release() { callbacks++; } };
+  const proxy = new Proxy(f.lease, {
+    get() { callbacks++; throw new Error('TEST no caller property'); },
+    getPrototypeOf() { callbacks++; throw new Error('TEST no caller prototype'); },
+  });
+  const actualOpen = fs.openSync;
+  fs.openSync = ((...args: Parameters<typeof fs.openSync>) => {
+    opens++;
+    return actualOpen(...args);
+  }) as typeof fs.openSync;
+  syncBuiltinESMExports();
+  try {
+    for (const lease of [fake, { ...f.lease }, Object.create(Object.getPrototypeOf(f.lease)), proxy, other.lease])
+      assert.throws(() => installRuntimeSourceAuthority(f.selected, lease,
+        f.installation('file-desktop')), installationHeld);
+    assert.equal(opens, 0);
+    assert.equal(callbacks, 0);
+    assertAcquiredProfileWriterLease(f.lease, f.storageRoot);
+    assertAcquiredProfileWriterLease(other.lease, other.storageRoot);
+    f.lease.release();
+    assert.throws(() => installRuntimeSourceAuthority(f.selected, f.lease,
+      f.installation('file-desktop')), installationHeld);
+    assert.equal(opens, 0);
+  } finally { fs.openSync = actualOpen; syncBuiltinESMExports(); }
+});
+
+test('issuer brand and exact profile association refuse copied views and foreign callers without poisoning originals', t => {
+  const f = installationFixture(t), other = installationFixture(t);
+  const issuer = installRuntimeSourceAuthority(f.selected, f.lease, f.installation('file-desktop'));
+  const view = readInstalledRuntimeSourceAuthority(issuer, f.selected);
+  let callbacks = 0;
+  const fake = { assertCurrent() { callbacks++; }, ...view };
+  const proxy = new Proxy(issuer, {
+    get() { callbacks++; throw new Error('TEST no caller property'); },
+    getPrototypeOf() { callbacks++; throw new Error('TEST no caller prototype'); },
+  });
+  for (const invalid of [undefined, null, view, fake, { ...issuer },
+    Object.create(InstalledRuntimeSourceAuthority.prototype), proxy]) {
+    assert.throws(() => assertInstalledRuntimeSourceAuthority(invalid as InstalledRuntimeSourceAuthority,
+      f.selected), installationHeld);
+    assert.throws(() => readInstalledRuntimeSourceAuthority(invalid as InstalledRuntimeSourceAuthority,
+      f.selected), installationHeld);
+  }
+  assert.throws(() => Reflect.construct(InstalledRuntimeSourceAuthority,
+    [Symbol('TEST foreign constructor'), fake]), installationHeld);
+  for (const different of [structuredClone(f.selected), other.selected]) {
+    assert.throws(() => assertInstalledRuntimeSourceAuthority(issuer, different), installationHeld);
+    assert.throws(() => readInstalledRuntimeSourceAuthority(issuer, different), installationHeld);
+  }
+  const actualReader = InstalledRuntimeSourceAuthority.readCurrent;
+  InstalledRuntimeSourceAuthority.readCurrent = () => { callbacks++; return view; };
+  try {
+    assert.throws(() => readInstalledRuntimeSourceAuthority(fake as unknown as InstalledRuntimeSourceAuthority,
+      f.selected), installationHeld);
+    assertInstalledRuntimeSourceAuthority(issuer, f.selected);
+  } finally { InstalledRuntimeSourceAuthority.readCurrent = actualReader; }
+  assert.equal(callbacks, 0);
+  assert.equal(readInstalledRuntimeSourceAuthority(issuer, f.selected), view);
+  assertAcquiredProfileWriterLease(other.lease, other.storageRoot);
+});
+
+for (const kind of ['file-desktop', 'file-host-profile', 'programmatic-host-profile'] as const) {
+  test('actual ' + kind + ' installation retains its original without material or namespace effects', t => {
+    const f = installationFixture(t, selected => {
+      selected.teams = [];
+      delete selected.runtime;
+      delete selected.creation;
+    });
+    const before = installationNamespace(f.root), original = structuredClone(f.selected);
+    const counters = [
+      t.mock.method(crypto, 'scrypt', () => assert.fail('Installation cannot prepare material')),
+      t.mock.method(crypto, 'scryptSync', () => assert.fail('Installation cannot prepare material')),
+      t.mock.method(childProcess, 'spawn', () => assert.fail('Installation cannot launch native work')),
+      t.mock.method(childProcess, 'spawnSync', () => assert.fail('Installation cannot launch native work')),
+      t.mock.method(childProcess, 'execFile', () => assert.fail('Installation cannot launch native work')),
+      t.mock.method(childProcess, 'execFileSync', () => assert.fail('Installation cannot launch native work')),
+    ];
+    syncBuiltinESMExports();
+    try {
+      const issuer = installRuntimeSourceAuthority(f.selected, f.lease, f.installation(kind));
+      assert.equal(Object.isFrozen(issuer), true);
+      assert.deepEqual(Object.keys(issuer), []);
+      assert.equal(assertInstalledRuntimeSourceAuthority(issuer, f.selected), undefined);
+      const view = readInstalledRuntimeSourceAuthority(issuer, f.selected);
+      assert.equal(Object.isFrozen(view), true);
+      assert.equal(view.kind, kind === 'file-desktop' ? 'desktop' : 'host-profile');
+      assert.equal(readInstalledRuntimeSourceAuthority(issuer, f.selected), view);
+      if (view.kind === 'desktop') {
+        assert.equal(view.owner, view.descriptor.owners[0]);
+        assert.notEqual(view.owner.profile.profileId, f.selected.owner.profileId);
+        assert.equal(view.owner.profile.profileId, 'TEST-launcher-namespace');
+        assert.equal(Object.isFrozen(view.descriptor.owners), true);
+        assert.equal(Object.isFrozen(view.owner.profile.env), true);
+        assert.equal(Reflect.set(view.owner.profile.env, 'LEGACY_AGENT_HOST_PROFILE_PATH', 'TEST-other'), false);
+      }
+      assert.deepEqual(installationNamespace(f.root), before, 'No Header, source index or command was written');
+      assert.deepEqual(f.selected, original);
+      for (const counter of counters) assert.equal(counter.mock.callCount(), 0);
+      writeFileSync(join(f.rawParent, 'TEST-neighbor'), 'ordinary sibling');
+      writeFileSync(join(f.descriptorParent, 'TEST-neighbor'), 'ordinary sibling');
+      writeFileSync(join(f.storageRoot, 'TEST-neighbor'), 'ordinary sibling');
+      assertInstalledRuntimeSourceAuthority(issuer, f.selected);
+    } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  });
+}
