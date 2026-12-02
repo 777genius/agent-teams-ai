@@ -115,6 +115,7 @@ export default defineNuxtConfig({
       ],
       routes: [
         ...generateI18nRoutes(),
+        "/privacy",
         "/sitemap.xml",
         "/robots.txt",
         "/llms.txt"
