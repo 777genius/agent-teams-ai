@@ -14,9 +14,68 @@ changes to Review Router. The upstream source remains pinned to
 
 ## Current continuation checkpoint — 2026-12-02
 
-### Corrective source following the `6a2ffe39` run
+### Qualified producer and installed Desktop cohort
 
-This change repairs registered-worktree membership and the packaged-font witness.
+Producer
+[`da91f2d998277bdd71e5c4cd3a5c571dbe37e467`](https://github.com/777genius/pr-monitor/commit/da91f2d998277bdd71e5c4cd3a5c571dbe37e467),
+tree `0f2b605e4fde68b1a2cdad18a751e5b996716769`, is published. Its complete local
+`pnpm check` passed: clean builds, maintained strict TypeScript/dependency checks,
+typed lint, all architecture/Foundation gates, **238 package tests**, four source
+replay regressions, seven architecture regressions, clean packed-consumer
+installation and repository formatting. Actual replay against the independently
+retained original checkout also passed for **144 files**. The upstream pin is
+unchanged. The aggregate replay patch now has **139 file diffs, 292 hunks and
+695,681 bytes**; it is not described as a small automatic merge.
+
+This Desktop update consumes the three packages built and packed by that full
+local qualification from the same unchanged producer tree. It restores original
+CSS layer order within the scoped board, excludes host resets from that scope,
+keeps original root lengths and scrollbar geometry, and restores the original
+Shipped-section summary. No visual tolerance or original-source baseline changed.
+
+| Package | SHA-256 |
+| --- | --- |
+| Core | `dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb` |
+| GitHub | `fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef` |
+| React | `be6fb870077403b5a63f19c6e32a6dae8a3102668224e566214679fd016e4211` |
+
+The normal pnpm **11.22.0** lock regeneration changed only the two updated archive
+integrities. The following frozen install completed with the ordinary Desktop
+native postinstall enabled. All **835 installed archive files** matched the
+qualified tarballs byte-for-byte: 259 Core, 249 GitHub and 327 React. The installed
+feature/credential suite passed **484 tests in 46 files**, and the maintained
+raw/native preflights passed **46/46**, with no skips.
+
+The maintained feature/harness TS7 check passed using the same project and
+compiler settings with `--singleThreaded`, `GOMEMLIMIT=384MiB` and `GOMAXPROCS=1`.
+Two preceding parallel compiler attempts ended with exit 137 and are not PASS;
+the successful execution changes process resource usage only. No source scope,
+strictness, dependency declaration policy or assertion was relaxed.
+
+The native workflow-definition witness now runs after the existing explicit
+`passed` transition and completed refresh. Previously the fixture remained
+`queued`, so production correctly omitted the unstarted current interval and the
+scenario opened the failed prior attempt while requiring success. The original
+queued/304/independent-lane/stale-review/merge-readiness checks remain earlier.
+The completed current run, successful conclusion/current projected interval,
+immutable definition binding, declared jobs, dependency edge and actual UI
+success are all required. This sequence correction and both producer/host fixes
+received independent source approval.
+
+The new producer [publisher](https://github.com/777genius/pr-monitor/actions/runs/46917415567)
+and [three-platform CI](https://github.com/777genius/pr-monitor/actions/runs/46917439016)
+were queued at inspection. The archives above are **locally qualified**, not
+claimed to have a completed remote publisher receipt yet. Remote publication,
+exact-source CI and the new native/visual/packaged executions remain distinct
+required evidence before final acceptance. The retained E18 JSON below still
+identifies its actual older `6a2ffe39` execution; it is not relabelled for this
+new cohort. A current local capability probe also confirms Unix socket creation
+is denied with `EPERM`, so it cannot substitute for the CI native runner.
+
+### Published worktree/font correction at `beefb65c`
+
+Desktop [`beefb65c`](https://github.com/777genius/agent-teams-ai/commit/beefb65c17a12d3f039a29eff4c7a3509cac38b4)
+repairs registered-worktree membership and the packaged-font witness.
 The collector now intersects canonical registered paths with the selected
 repository's actual Git worktree membership, checks the common Git directory,
 keeps the selected registration first, deduplicates aliases and preserves the
@@ -39,7 +98,7 @@ and **11** packaged-font tests; those focused counts are included in the total.
 The source-file guard passed **4,175 production files**, retaining the existing
 146 frozen caps and 800-line limit. These local results are not a successful
 native, packaged or visual rerun. The original-pair style/summary corrections
-are being qualified in the producer and require a new exact package cohort.
+are in the new producer and installed cohort recorded above.
 
 ### Last completed remote checkpoint
 
@@ -91,11 +150,12 @@ not claims that Desktop runs an SSE server.
 The source manifests retain the upstream URL, commit, original Git blob IDs,
 adapted target hashes and replay patch. Fresh local verification passed for all
 144 targets. This is a traceable vendored adaptation, not six small independent
-patches: the current aggregate patch has 139 file diffs and 291 hunks.
+patches: the `8e24bed4` baseline patch has 139 file diffs and 291 hunks; the
+current `da91f2d` inventory is recorded above.
 `--sync` reconstructs the accepted pin; upgrading to another pin still requires
 review of its complete tree, source mappings and conflicts, followed by source
 replay, package qualification and the same Desktop acceptance gates. The
-[maintenance procedure](https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/upstream/inflight/README.md)
+[maintenance procedure](https://github.com/777genius/pr-monitor/blob/da91f2d998277bdd71e5c4cd3a5c571dbe37e467/upstream/inflight/README.md)
 does not promise an automatic conflict-free upstream merge.
 
 ### Actual native and packaged results at `6a2ffe39`

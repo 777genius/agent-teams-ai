@@ -52,6 +52,12 @@ export async function qualifyWorkflowDefinition(s: NativeScenario): Promise<stri
     .find((pull) => pull.number === 3)
     ?.ci?.runs.find((item) => item.id === 40 && item.attempt === 2);
   assert(run?.definition, 'Actual PR execution did not acquire its proven workflow definition');
+  assert.equal(run.status, 'completed', 'Positive workflow graph witness requires a completed run');
+  assert.equal(
+    run.conclusion,
+    'success',
+    'Positive workflow graph witness requires a successful run'
+  );
   assert.equal(run.definition.blobSha, PR_DEFINITION_BLOB);
   assert.equal(run.definition.commitSha, workflowDefinitionCommit('fixture', 40));
   assert.notEqual(
@@ -66,6 +72,7 @@ export async function qualifyWorkflowDefinition(s: NativeScenario): Promise<stri
     .prs.find((pull) => pull.number === 3)
     ?.spans.find((item) => item.kind === 'checks' && item.current === true);
   assert(span);
+  assert.equal(span.outcome, 'success', 'Current proven attempt is not a successful stage');
   assert.deepEqual(
     span.workflow?.map((job) => [job.id, job.needs]),
     [

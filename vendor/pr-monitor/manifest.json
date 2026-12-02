@@ -1,12 +1,12 @@
 {
   "sourceRepository": "https://github.com/777genius/pr-monitor",
-  "sourceRef": "8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a",
+  "sourceRef": "da91f2d998277bdd71e5c4cd3a5c571dbe37e467",
   "version": "0.2.0",
   "packages": [
     {
       "name": "@pr-monitor/core",
       "file": "pr-monitor-core-0.2.0.tgz",
-      "sha256": "0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304"
+      "sha256": "dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb"
     },
     {
       "name": "@pr-monitor/github",
@@ -16,7 +16,7 @@
     {
       "name": "@pr-monitor/react",
       "file": "pr-monitor-react-0.2.0.tgz",
-      "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
+      "sha256": "be6fb870077403b5a63f19c6e32a6dae8a3102668224e566214679fd016e4211"
     }
   ]
 }
