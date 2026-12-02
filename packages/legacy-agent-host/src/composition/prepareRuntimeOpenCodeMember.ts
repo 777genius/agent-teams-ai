@@ -81,8 +81,9 @@ export function prepareRuntimeOpenCodeMember(
       if (options.isSealed() || ![...options.entries.values()].includes(entry) ||
           entry.team !== team || team.owner !== owner || !isDeepStrictEqual(entry.profile, originalProfile) ||
           !isDeepStrictEqual(request, originalRequest)) throw new RuntimeOwnerError('hold');
-      // Inside one synchronous observation the enclosing check below already holds this exact
-      // Team authority; nested source checks must not re-enter its file fence for every read.
+      // Inside one synchronous observation `observe` has just proved this exact Team authority and
+      // proves it again right after; nested source checks must not re-enter its file fence for every
+      // read. The fence is a point-in-time probe, not a held lock.
       if (!observing) authority.assertCurrent();
     } catch (error) { lost = true; throw error; }
   };
