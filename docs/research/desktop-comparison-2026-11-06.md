@@ -56,3 +56,8 @@ On November 6, 2026, the [final Chromium CDP/Lighthouse run](https://github.com/
 
 **Limitations:** These are headless Chromium lab measurements on an isolated runner, **not** hardware iOS/Android Safari/WebView tests, production Render/CDN timings, or real-user field INP. Lighthouse and CDP LCP use different throttling/methodology and must not be interchanged. The local server uses gzip, not the production CDN's possible Brotli. The Lighthouse score is still 65: render-blocking Google Fonts and unused JS/CSS remain possible follow-up optimizations, requiring separate testing. The first draft's cache-disabled, uncompressed-server measurements were invalid as representative network baselines and are not used here.
 
+## Paradev implementation reference (2026-12-02; advisory)
+
+[Central source-pinned research dossier](https://github.com/agent-teams-ai/engineering-research/blob/bac02d07ee3bce3a0b4b2efd318ce0510c9597e7/docs/competitors/competitor-watchlist.md#paradev-targeted-source-audit-2026-12-02) (PD-02–04/08/10–13/17). Desktop/mobile/web continuity, remote host and terminal lifecycle, diff/PR review, browser/port preview, worktree UX, provider-specific chat integration and attention. This is a separate dated source reference; it does not revise the historical desktop comparison or imply released parity. Prefer a complete client journey over duplicating PR Monitor or orchestration state.
+
+Reference only: inspected source and documented claims, no executed competitor benchmark or adoption. First reconcile current owner evidence; preserve accepted decisions, existing gates, and smallest real consumer scope. Review counterexamples and independent evidence before changing any contract. No new implementation is authorized by this link.
