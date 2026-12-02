@@ -584,7 +584,7 @@ describe('native session activity', () => {
 
   it('enriches only matching Conductor workspace sessions and never trusts stale working status', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'pr-monitor-conductor-'));
-    const worktree = path.join(root, 'project');
+    const worktree = path.join(root, 'future-FU123');
     const databasePath = path.join(root, 'conductor.db');
     let database: DatabaseSync | undefined;
     try {
@@ -657,7 +657,7 @@ describe('native session activity', () => {
       expect(current.get('session-one')).toMatchObject({
         tool: 'conductor',
         title: 'Conductor title API_KEY=[redacted]',
-        folder: 'project',
+        folder: 'future-FU123',
         branch: 'feature',
         state: 'running',
         model: 'claude-sonnet',
@@ -697,6 +697,23 @@ describe('native session activity', () => {
         { databasePath, platform: 'darwin' }
       );
       expect(wrongBranch.size).toBe(0);
+
+      const controlFolder = 'future-\u0001FU123\u001f\u007f';
+      database = new DatabaseSync(databasePath);
+      database
+        .prepare('UPDATE workspaces SET directory_name = ? WHERE id = ?')
+        .run(controlFolder, 'workspace-one');
+      database.close();
+      database = undefined;
+      // The metadata adapter does not access this path; avoid creating platform-invalid filenames.
+      const sanitized = await readConductorSessionMetadata(
+        ['session-one'],
+        path.join(root, controlFolder),
+        'feature',
+        registered,
+        { databasePath, platform: 'darwin' }
+      );
+      expect(sanitized.get('session-one')?.folder).toBe('future-FU123');
     } finally {
       database?.close();
       await rm(root, { recursive: true, force: true });

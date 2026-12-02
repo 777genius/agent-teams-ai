@@ -193,7 +193,7 @@ export async function readConductorSessionMetadata(
         typeof row.directory_name === 'string' && row.directory_name.trim()
           ? path
               .basename(row.directory_name.replaceAll('\\', '/'))
-              .replace(/[\\u0000-\\u001f\\u007f]/g, '')
+              .replace(/[\u0000-\u001f\u007f]/g, '')
               .slice(0, 120)
           : '';
       const folder = folderName || path.basename(worktreeRoot);
