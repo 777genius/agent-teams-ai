@@ -27,6 +27,29 @@ export function boardRoot(repository = 'fixture'): string {
   return `(${projectSection(repository)})?.querySelector('.inflight-board')`;
 }
 
+/** Source changes can remount the uncontrolled host disclosure in its closed state. */
+export async function ensureInspectorOpen(
+  scenario: Pick<NativeScenario, 'client' | 'click'>,
+  repository = 'fixture'
+): Promise<void> {
+  const section = projectSection(repository);
+  const trigger = `Array.from((${section})?.querySelectorAll('button[aria-expanded]')??[]).find(e=>e.textContent?.includes('Detailed PR inspector'))`;
+  await scenario
+    .client()
+    .waitFor(
+      `Boolean(${boardRoot(repository)}) && (${hostButton('Refresh', repository)})?.disabled===false && Boolean(${trigger})`,
+      'current native board and detailed PR inspector disclosure'
+    );
+  if ((await scenario.client().evaluate(`(${trigger})?.getAttribute('aria-expanded')`)) !== 'true')
+    await scenario.click(trigger);
+  await scenario
+    .client()
+    .waitFor(
+      `(${trigger})?.getAttribute('aria-expanded')==='true' && Boolean((${section})?.querySelector('section[aria-label="Pull requests"]'))`,
+      'detailed PR inspector remains reachable beside the board'
+    );
+}
+
 export async function refresh(scenario: NativeScenario, visible?: string): Promise<void> {
   await scenario.click(hostButton('Refresh'));
   await scenario

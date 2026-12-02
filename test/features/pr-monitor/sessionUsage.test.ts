@@ -176,4 +176,87 @@ describe('local session usage', () => {
       'unkeyed-request',
     ]);
   });
+
+  it.each([true, false])(
+    'keeps the parent context when a later registered subagent has isSidechain=%s',
+    (isSidechain) => {
+      const childModel = 'anthropic.claude-3-5-haiku-20241022-v1:0';
+      const parentPartial = assistant('parent-partial', 90, {
+        requestId: 'parent-request',
+        usage: {
+          input_tokens: 160_000,
+          output_tokens: 5,
+          cache_read_input_tokens: 20_000,
+          cache_creation_input_tokens: 10_000,
+        },
+      });
+      const parentComplete = assistant('parent-complete', 60, {
+        requestId: 'parent-request',
+        usage: { ...parentPartial.usage!, output_tokens: 50 },
+      });
+      const parentTail = assistant('parent text without usage', 30, {
+        requestId: 'parent-request',
+      });
+      const childPartial = assistant('child-partial', 40, {
+        requestId: 'child-request',
+        isSidechain,
+        agentId: 'registered-child',
+        model: childModel,
+        usage: {
+          input_tokens: 1_000,
+          output_tokens: 1,
+          cache_read_input_tokens: 100,
+          cache_creation_input_tokens: 50,
+        },
+      });
+      const childComplete = assistant('child-complete', 20, {
+        requestId: 'child-request',
+        isSidechain,
+        agentId: 'registered-child',
+        model: childModel,
+        usage: { ...childPartial.usage!, output_tokens: 25 },
+      });
+      const summary = summarize([
+        childComplete,
+        parentComplete,
+        parentPartial,
+        childPartial,
+        parentTail,
+      ]);
+
+      expect(summary?.contextPct).toBe(95);
+      expect(summary?.model).toBe(model);
+      expect(summary?.tokens).toBe(191_225);
+      const cost =
+        calculateMessageCost(model, 160_000, 50, 20_000, 10_000) +
+        calculateMessageCost(childModel, 1_000, 25, 100, 50);
+      expect(summary?.costUsd).toBe(Math.round(cost * 10_000) / 10_000);
+      expect(summary?.recent.map((message) => message.text)).toEqual([
+        'parent-partial',
+        'parent-complete',
+        'parent text without usage',
+      ]);
+      expect(summary?.lastWords?.text).toBe('parent text without usage');
+      expect(summary?.activity).toEqual([['2026-11-30T11:58:30.000Z', '2026-11-30T11:59:40.000Z']]);
+    }
+  );
+
+  it('keeps parent context unknown when only an admitted subagent has usage', () => {
+    const summary = summarize([
+      assistant('parent without usage', 60, {}),
+      assistant('subagent usage', 20, {
+        requestId: 'child-request',
+        isSidechain: true,
+        agentId: 'registered-child',
+        usage: { input_tokens: 1_000, output_tokens: 25 },
+      }),
+    ]);
+
+    expect(summary?.contextPct).toBeNull();
+    expect(summary?.tokens).toBe(1_025);
+    expect(summary?.costUsd).toBe(
+      Math.round(calculateMessageCost(model, 1_000, 25, 0, 0) * 10_000) / 10_000
+    );
+    expect(summary?.model).toBe(model);
+  });
 });

@@ -5,7 +5,14 @@ import path from 'node:path';
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
 import { ENVIRONMENT, PRODUCTION_SHA } from './production-fixture.ts';
-import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
+import {
+  boardRoot,
+  ensureInspectorOpen,
+  hostButton,
+  projectSection,
+  readBoard,
+  refresh,
+} from './scenario.ts';
 import { isRecord, pause, VisualBoard } from './visual-driver.ts';
 
 import type { NativeScenario } from './scenario.ts';
@@ -262,10 +269,9 @@ export async function qualifyOfflineRecovery(s: NativeScenario): Promise<string[
   );
   const recoveryStart = (await s.audit()).length;
   await s.phase('passed');
-  await refresh(
-    s,
-    `${boardRoot()}?.innerText.includes('TEST deterministic pull request')&&Boolean(${selectedTimeline})`
-  );
+  await refresh(s, `${boardRoot()}?.innerText.includes('TEST deterministic pull request')`);
+  await ensureInspectorOpen(s);
+  await s.client().waitFor(selectedTimeline, 'selected timeline restored after outage recovery');
   const recoveryCalls = (await s.audit()).slice(recoveryStart);
   assert(
     recoveryCalls.some(

@@ -468,7 +468,10 @@ export function summarizeSessionMessages(
       costTotal += calculateMessageCost(message.model, input, output, cacheRead, cacheCreation);
     }
   }
-  const contextMessage = [...usageMessages].reverse().find((message) => message.model);
+  // Subagents contribute to session totals but have independent context windows.
+  const contextMessage = [...mainAssistantMessages]
+    .reverse()
+    .find((message) => message.usage && message.model);
   const contextPricing = contextMessage?.model ? getPricing(contextMessage.model) : null;
   const maxInputTokens = (contextPricing as unknown as { max_input_tokens?: unknown } | null)
     ?.max_input_tokens;

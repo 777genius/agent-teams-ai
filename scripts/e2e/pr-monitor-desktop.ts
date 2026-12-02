@@ -30,7 +30,7 @@ import { qualifyProjectScope } from './pr-monitor/scope-scenario.ts';
 import { nativeReadReceiptPlugin } from './pr-monitor/revocation-scenario.ts';
 import { qualifyMultipleImages } from './pr-monitor/production-scenarios.ts';
 import { qualifySharedShipping } from './pr-monitor/shipping-scenario.ts';
-import { boardRoot, hostButton } from './pr-monitor/scenario.ts';
+import { boardRoot, ensureInspectorOpen, hostButton } from './pr-monitor/scenario.ts';
 import {
   DefaultProcessLedger,
   stopUnregisteredApp,
@@ -633,14 +633,7 @@ async function run() {
 
   // The original board supplements the existing detailed inspector; it must not
   // strand the established PR list or the per-PR checks/reviews timeline.
-  const inspector = `Array.from(${page}.querySelectorAll('button[aria-expanded]')).find(e=>e.textContent?.includes('Detailed PR inspector'))`;
-  await client().waitFor(inspector, 'existing detailed PR inspector disclosure');
-  if ((await evaluate(`(${inspector})?.getAttribute('aria-expanded')`)) !== 'true')
-    await click(inspector);
-  await client().waitFor(
-    `(${inspector})?.getAttribute('aria-expanded')==='true' && Boolean(document.querySelector('section[aria-label="Pull requests"]'))`,
-    'detailed PR inspector remains reachable beside the board'
-  );
+  await ensureInspectorOpen(scenario);
   await click(
     `document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]')`
   );
@@ -826,6 +819,7 @@ async function run() {
       'Native OS keychain encryption, owner-only feature vault, no token in generic renderer API'
     );
   }
+  await ensureInspectorOpen(scenario);
   await click(
     `Array.from(${page}.querySelectorAll('button')).find(e=>e.textContent?.includes('TEST deterministic pull request'))`
   );
@@ -950,8 +944,7 @@ async function run() {
   receipt.checks.push(
     'E12: after real restart continuity, detached and missing-upstream evidence remains explicit and read-only'
   );
-  if ((await evaluate(`(${inspector})?.getAttribute('aria-expanded')`)) !== 'true')
-    await click(inspector);
+  await ensureInspectorOpen(scenario);
   await click(
     `document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]')`
   );
@@ -1055,6 +1048,7 @@ async function run() {
     'Configured native production: pinned DNS, health commit, anonymous GHCR manifest, deployment status, rollback and revocation'
   );
   receipt.checks.push(...(await qualifyHeadTransition(scenario)));
+  await ensureInspectorOpen(scenario);
   await until(
     async () => /Queued/.test(await text()) && (await text()).includes('ccccccc'),
     'new head SHA'
@@ -1094,6 +1088,7 @@ async function run() {
     `${page}.innerText.includes('TEST deterministic pull request')`,
     'reconnected list'
   );
+  await ensureInspectorOpen(scenario);
   await click(
     `Array.from(${page}.querySelectorAll('button')).find(e=>e.textContent?.includes('TEST deterministic pull request'))`
   );
