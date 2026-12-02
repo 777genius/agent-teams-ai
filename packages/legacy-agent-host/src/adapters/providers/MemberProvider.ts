@@ -62,6 +62,9 @@ export interface MemberProviderContext {
   /** Original preclaim proofs; native open only consumes them. */
   preparedOpenCodeAccount?: PreparedOpenCodeAccount;
   preparedOpenCodeCheckpoint?: PreparedOpenCodeV2EmbeddedCheckpoint;
+  /** One synchronous read-only observation of the prepared sources: their Team authority is
+   * checked before and after `read`, not again for each nested source check inside it. */
+  observePreparedOpenCode?<T>(read: () => T): T;
   /** Team-fenced physical capture; original Runtime input is checked by the outer MCP wrapper. */
   canCaptureRegisteredProcess?(): boolean;
   readCheckpoint(reference: string, request: OpenConfig): Promise<unknown>;

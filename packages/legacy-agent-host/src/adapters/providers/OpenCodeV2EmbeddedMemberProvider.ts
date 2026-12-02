@@ -122,9 +122,17 @@ export function createOpenCodeV2EmbeddedMemberProvider(
   )
     return unavailable();
   let fileKeyOriginal: FileKeyOriginal | undefined = readinessFileKey;
-  const current = () => {
+  const readCurrent = () => {
     if (!contextCurrent()) return false;
     try { preparedAccount.assertIdentity(); return credential.isCurrent(); }
+    catch { return false; }
+  };
+  // Each native request checks this several times; one bracketed observation keeps the
+  // nested account/credential reads from each re-entering the Team authority fence.
+  const observePrepared = context.observePreparedOpenCode;
+  const current = () => {
+    if (!observePrepared) return readCurrent();
+    try { return observePrepared(readCurrent) === true; }
     catch { return false; }
   };
   let nativeCredential: OpenCodeV2OwnedSessionSelection['credential'];
