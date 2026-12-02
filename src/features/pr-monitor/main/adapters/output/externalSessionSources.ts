@@ -171,7 +171,7 @@ export async function readConductorSessionMetadata(
     }
     for (const [id, matches] of grouped) {
       if (matches.length !== 1) continue;
-      const row = matches[0]!;
+      const row = matches[0];
       const base = registered.get(id);
       const status = typeof row.status === 'string' ? row.status.toLowerCase() : '';
       const state: RepositoryBoardSessionActivity['state'] =
@@ -431,8 +431,8 @@ export async function observeOpenCodeSessions(input: {
         branch,
         state,
         model: openCodeModel(row.model),
-        start: activity[0]![0],
-        end: activity[activity.length - 1]![1],
+        start: activity[0][0],
+        end: activity[activity.length - 1][1],
         activity,
         // OpenCode's session_v2/message schema does not provide a verified per-message branch.
         branchActivity: {},
