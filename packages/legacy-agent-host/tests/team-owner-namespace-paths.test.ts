@@ -18,16 +18,19 @@ const windows = { join: path.win32.join, parse: path.win32.parse, sep: path.win3
 const inspect = (store: TeamOwnerStore) =>
   (store as unknown as { validateNamespace(): void }).validateNamespace();
 
-// The previous directory walk is the differential oracle. The controlled tree
-// reads are empty, so both paths retain the same two final readdir observations.
+// Preserve the independent join-based ancestor walk as the differential oracle.
+// Empty controlled trees now also require bigint identity reads before and after
+// enumeration. A Tasks root not observed by the walk remains optional.
 function originalTraversal(namespace: Namespace, api: PathApi): void {
+  const observed = new Set<string>();
   const directoryPath = (target: string, required = false): void => {
     let part = api.parse(target).root;
     for (const segment of target.slice(part.length).split(api.sep)) {
       part = api.join(part, segment);
       try {
-        const stat = fs.lstatSync(part);
+        const stat = fs.lstatSync(part, { bigint: true });
         if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
+        observed.add(part);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           if (required) throw new TeamOwnerError('hold');
@@ -41,8 +44,19 @@ function originalTraversal(namespace: Namespace, api: PathApi): void {
   const tasks = api.join(namespace.root, 'tasks', namespace.teamName);
   directoryPath(namespace.directory, true);
   directoryPath(tasks);
-  fs.readdirSync(team, { withFileTypes: true });
-  fs.readdirSync(tasks, { withFileTypes: true });
+  const emptyTreeRoot = (target: string, required: boolean): void => {
+    try {
+      const stat = fs.lstatSync(target, { bigint: true });
+      if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !required) return;
+      throw error;
+    }
+    fs.readdirSync(target, { withFileTypes: true });
+    fs.lstatSync(target, { bigint: true });
+  };
+  emptyTreeRoot(team, true);
+  emptyTreeRoot(tasks, observed.has(tasks));
 }
 
 function observe(namespace: Namespace, api: PathApi, legacy: boolean, fault?: Fault) {
@@ -59,7 +73,11 @@ function observe(namespace: Namespace, api: PathApi, legacy: boolean, fault?: Fa
       const kind = fault?.target === target ? fault.kind : undefined;
       if (kind === 'missing' || kind === 'denied')
         throw Object.assign(new Error('TEST original filesystem refusal'), { code: kind === 'missing' ? 'ENOENT' : 'EACCES' });
-      return { isDirectory: () => kind !== 'file', isSymbolicLink: () => kind === 'alias' };
+      return {
+        isDirectory: () => kind !== 'file', isSymbolicLink: () => kind === 'alias',
+        dev: 1n, ino: 2n, mode: 0o40700n, nlink: 2n, size: 4096n,
+        uid: 1n, gid: 1n, mtimeNs: 10n, ctimeNs: 11n, birthtimeNs: 12n,
+      };
     }) as typeof fs.lstatSync, readdirSync: ((target: string, options?: unknown) => {
       calls.push(['readdir', target, options]); return [];
     }) as typeof fs.readdirSync });
