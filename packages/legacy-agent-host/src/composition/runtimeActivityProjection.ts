@@ -58,6 +58,8 @@ function activityState(state: RuntimeActivityState): Record<string, JsonValue> {
 // Old retained facts can predate the text normalizer. Expose a finite gap
 // instead of poisoning the entire activity page (including live approvals).
 function projectDisplayText(data: Record<string, JsonValue>): Record<string, JsonValue> {
+  if (data.kind === 'tool' && typeof data.name === 'string' && data.name.includes('\0'))
+    return { kind: 'gap', reason: 'unsupported' };
   return (data.kind === 'text' || data.kind === 'thinking') &&
     typeof data.text === 'string' && data.text.includes('\0')
     ? { kind: 'gap', reason: 'unsupported' }
