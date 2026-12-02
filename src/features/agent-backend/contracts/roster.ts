@@ -28,6 +28,7 @@ export interface BackendRosterConfiguration {
 export interface BackendRosterReceipt {
   commandId: string;
   revision: string;
+  settingsFingerprint?: string;
 }
 export interface BackendRosterReplacement {
   expectedRevision: string;
