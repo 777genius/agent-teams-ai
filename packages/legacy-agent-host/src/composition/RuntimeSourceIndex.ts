@@ -111,6 +111,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
 
   initialize(): Promise<void> { return this.preparation.initialize(); }
   initializeMetadata(): Readonly<{ assertCurrent(): void }> { return this.preparation.initializeMetadata(); }
+  observeOriginalOpenCodeSource(profileId: string, configRevision: string) { return this.preparation.observeOriginalOpenCodeSource(profileId, configRevision); }
   captureRecipeSelection(selection: RuntimeSourceRecipeSelection): RuntimeSourceRecipeOriginal {
     return this.preparation.captureRecipeSelection(selection);
   }

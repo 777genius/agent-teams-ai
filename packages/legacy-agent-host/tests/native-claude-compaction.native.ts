@@ -397,8 +397,11 @@ test(
     };
     const close = async () => {
       assert.ok(host);
-      await host.close();
-      hosts.push(host.facts());
+      try {
+        await host.close();
+      } finally {
+        hosts.push(host.facts());
+      }
       host = undefined;
     };
     const childCensus: { hostPid: number; children: ProcessFact[] }[] = [];

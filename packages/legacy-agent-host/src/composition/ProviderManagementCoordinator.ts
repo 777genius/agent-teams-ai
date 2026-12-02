@@ -106,6 +106,7 @@ export class ProviderManagementCoordinator {
       captureFingerprintIdentity?: () => CapturedHostFingerprintIdentity;
       originalFingerprintIdentity?: OriginalManagementIdentity;
       initializeProfiles?(): Promise<void>;
+      observeOriginalOpenCodeSource?: Parameters<typeof createManagementCommandReads>[0]['observeOriginalOpenCodeSource'];
     } = {}
   ) {
     this.processCustody = options.processCustody;
@@ -158,6 +159,7 @@ export class ProviderManagementCoordinator {
     });
     const originalIdentity = options.originalFingerprintIdentity ?? (options.captureFingerprintIdentity ? undefined : identity);
     const reads = createManagementCommandReads({ store, profiles: this.profiles, native: [this.claude, this.codex],
+      ...(options.observeOriginalOpenCodeSource ? { observeOriginalOpenCodeSource: options.observeOriginalOpenCodeSource } : {}),
       ...(originalIdentity ? { identity: originalIdentity } : {}),
       assertCurrent: () => this.assertCurrent(),
       prepare: (id, revision, current) => this.prepareSelection(id, revision, current),

@@ -6,6 +6,7 @@ import {
   AGENT_BACKEND_INVOKE_CHANNEL,
   AGENT_BACKEND_OPERATIONS_ROUTE,
   hostTeamSelectionKey,
+  readAutonomousGoalControl,
   readAutonomousGoalOptions,
   readAutonomousGoalStatus,
 } from '../../../src/features/agent-backend/contracts';
@@ -54,6 +55,67 @@ describe('bounded original goal transport', () => {
       expect(() => readAutonomousGoalStatus({ ...goal, disposition })).toThrow(
         'Invalid goal disposition'
       );
+  });
+
+  it('preserves UTF-16 bounds and untrimmed text in public goal fields', () => {
+    expect(readAutonomousGoalStatus({ ...goal, goalId: '😀'.repeat(128) }).goalId).toHaveLength(
+      256
+    );
+    expect(() => readAutonomousGoalStatus({ ...goal, goalId: '😀'.repeat(129) })).toThrow();
+    expect(readAutonomousGoalStatus({ ...goal, reason: '😀'.repeat(256) }).reason).toHaveLength(
+      512
+    );
+    expect(() => readAutonomousGoalStatus({ ...goal, reason: '😀'.repeat(257) })).toThrow();
+    for (const goalId of ['', ' \t ', '\uFEFF', 'TEST\0goal'])
+      expect(() => readAutonomousGoalStatus({ ...goal, goalId })).toThrow();
+    expect(readAutonomousGoalStatus({ ...goal, goalId: ' TEST-goal ' }).goalId).toBe(' TEST-goal ');
+  });
+
+  it('keeps strict own option keys and projects public status without reading private extras', () => {
+    expect(
+      readAutonomousGoalOptions(
+        Object.create({ durationHours: 12, maxAttempts: 100, privateInherited: 'TEST-private' })
+      )
+    ).toEqual({ durationHours: 12, maxAttempts: 100 });
+    expect(() =>
+      readAutonomousGoalOptions({ durationHours: 12, maxAttempts: 100, privateOwner: undefined })
+    ).toThrow();
+    const readPrivate = vi.fn(() => {
+      throw new Error('TEST private field must not be read');
+    });
+    const input = Object.defineProperty(
+      {
+        ...goal,
+        reason: undefined,
+        resultMessageId: undefined,
+        published: undefined,
+        canResume: undefined,
+      },
+      'privateOwner',
+      { enumerable: true, get: readPrivate }
+    );
+    expect(readAutonomousGoalStatus(input)).toEqual(goal);
+    expect(readPrivate).not.toHaveBeenCalled();
+    expect(Object.hasOwn(input, 'reason')).toBe(true);
+    expect(Object.hasOwn(input, 'privateOwner')).toBe(true);
+  });
+
+  it('omits undefined control limits while retaining extension and safe revision requirements', () => {
+    const request = {
+      goalId: goal.goalId,
+      expectedRevision: goal.revision,
+      action: 'stop' as const,
+    };
+    expect(
+      readAutonomousGoalControl({ ...request, deadlineAt: undefined, attemptLimit: undefined })
+    ).toEqual(request);
+    expect(() => readAutonomousGoalControl({ ...request, attemptLimit: 1 })).toThrow();
+    expect(() => readAutonomousGoalControl({ ...request, action: 'extend' })).toThrow();
+    expect(
+      readAutonomousGoalControl({ ...request, action: 'extend', deadlineAt: '2026-11-30' })
+    ).toEqual({ ...request, action: 'extend', deadlineAt: '2026-11-30' });
+    for (const expectedRevision of [NaN, Infinity, 0, 1.5, Number.MAX_SAFE_INTEGER + 1])
+      expect(() => readAutonomousGoalControl({ ...request, expectedRevision })).toThrow();
   });
 
   it.each(['ask', 'missing', 'slash'] as const)(

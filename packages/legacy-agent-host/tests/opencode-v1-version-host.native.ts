@@ -24,6 +24,26 @@ const enabled = process.env.OPENCODE_V1_VERSION_HOST_GO === '1';
 const activeUpdate = process.env.OPENCODE_V1_TEST_ACTIVE_UPDATE === '1';
 const jsonHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+const boundedObservation = (value: number) => Math.max(0, Math.min(1_000_000, value));
+function observeOriginalInput(state: Record<string, unknown>, input: Record<string, unknown> | undefined) {
+  const known = (value: unknown, allowed: readonly string[]) =>
+    typeof value === 'string' && allowed.includes(value) ? value : null;
+  const boolean = (value: unknown) => typeof value === 'boolean' ? value : null;
+  return {
+    phase: known(state.phase, ['unopened', 'opening', 'allocated', 'closing', 'closed', 'held']),
+    custody: known(state.custody, ['owned', 'released', 'unknown']),
+    sealed: boolean(state.sealed), nativeReady: boolean(state.nativeReady), attached: boolean(state.attached),
+    diagnostic: known(state.diagnostic, [
+      'open-unknown', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown',
+    ]),
+    inputFound: input !== undefined,
+    inputPhase: known(input?.phase, [
+      'admitted', 'claimed', 'consumed', 'terminal', 'cancelled', 'rejected', 'not-sent', 'unknown',
+    ]),
+    inputTerminal: known(input?.terminal, ['succeeded', 'failed', 'cancelled']),
+  };
+}
+
 async function processBirth(pid: number) {
   const text = await readFile(`/proc/${pid}/stat`, 'utf8');
   const fields = text.slice(text.lastIndexOf(') ') + 2).trim().split(/\s+/);
@@ -111,6 +131,11 @@ test('selected stable V1 executes native tools through Host and retains cold rec
   let installer: Awaited<ReturnType<typeof prepareNativeOpenCodeInstaller>> | undefined;
   let managedUpdate: Record<string, unknown> | undefined;
   let initialRuntime: Record<string, unknown> | undefined;
+  const inputProgress = {
+    readAttempts: 0, readResponses: 0, lastReadElapsedMs: 0, maxReadElapsedMs: 0,
+    pendingInteractions: 0, replyAttempts: 0, replyCompleted: 0, managedUpdateStarted: false,
+  };
+  let lastInputRead: ReturnType<typeof observeOriginalInput> | undefined;
   const hosts: ReturnType<ReturnType<typeof startHost>['facts']>[] = [];
   const diagnostics = createPassiveNativeDiagnosticCapture();
   let hostEpoch = 0;
@@ -309,10 +334,16 @@ test('selected stable V1 executes native tools through Host and retains cold rec
     const deadline = Date.now() + (activeUpdate ? 240_000 : 75_000);
     while (Date.now() < deadline) {
       assert.deepEqual(model.failures, []);
+      const readStartedAt = Date.now();
+      inputProgress.readAttempts = boundedObservation(inputProgress.readAttempts + 1);
       const result: Record<string, unknown> = await host.rpc('runtime.read', envelope('TEST-read', { memberId: 'carol-id' }));
+      inputProgress.readResponses = boundedObservation(inputProgress.readResponses + 1);
+      inputProgress.lastReadElapsedMs = boundedObservation(Date.now() - readStartedAt);
+      inputProgress.maxReadElapsedMs = Math.max(inputProgress.maxReadElapsedMs, inputProgress.lastReadElapsedMs);
       assert.equal(result.ok, true);
       const state = record(result.value);
       const pending = (state.interactions as unknown[]).map(record).filter(row => row.phase === 'pending');
+      inputProgress.pendingInteractions = boundedObservation(pending.length);
       assert.ok(pending.length <= 1);
       for (const interaction of pending) {
         assert.equal(interaction.kind, 'permission');
@@ -337,6 +368,7 @@ test('selected stable V1 executes native tools through Host and retains cold rec
           };
           const before = await snapshot(state);
           assert.deepEqual(before.native, native);
+          inputProgress.managedUpdateStarted = true;
           const updated = await installer.run('install');
           const afterRead: Record<string, unknown> = await host.rpc('runtime.read', envelope('TEST-after-update-read', { memberId: 'carol-id' }));
           assert.equal(afterRead.ok, true);
@@ -369,13 +401,16 @@ test('selected stable V1 executes native tools through Host and retains cold rec
           steps.push('managed_update_preserved_pending_native_session');
         }
         replies.add(ref);
+        inputProgress.replyAttempts = boundedObservation(inputProgress.replyAttempts + 1);
         const granted: Record<string, unknown> = await host.rpc('runtime.interaction', envelope('TEST-once', {
           memberId: 'carol-id', expectedGeneration: '1', inputId, interactionRef: ref,
           reply: { kind: 'permission', decision: 'allow' },
         }));
         assert.equal(granted.ok, true);
+        inputProgress.replyCompleted = boundedObservation(inputProgress.replyCompleted + 1);
       }
       const input = (state.inputs as unknown[]).map(record).find(row => row.inputId === inputId);
+      lastInputRead = observeOriginalInput(state, input);
       if (input?.phase === 'terminal') {
         assert.equal(input.terminal, 'succeeded'); terminal = true; break;
       }
@@ -478,6 +513,8 @@ test('selected stable V1 executes native tools through Host and retains cold rec
         } : initialRuntime } : {}),
         ...(!qualified && initialRuntimeOpen ? { initialRuntimeOpen } : {}),
         modelOrigin: 'localhost-scripted', modelRequests: model?.observations.length ?? 0,
+        ...(!qualified ? { inputProgress: { ...inputProgress, lastInputRead: lastInputRead ?? null,
+          managedUpdateCompleted: managedUpdate !== undefined } } : {}),
         coordination: coordination?.evidence ?? { status: 'unqualified', cleanup: null },
         preferencesSelection: { defaultModelId: 'TEST-local/TEST-model-B', contextTokens: 64000, outputTokens: 1024 },
         vendorAuthQualified: false, desktopQualified: false, releaseQualified: false,

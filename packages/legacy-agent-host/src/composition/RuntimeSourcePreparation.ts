@@ -5,6 +5,8 @@ export { resolveRuntimeSourceRecipe, assembleRuntimeSourcePublication, summarize
   runtimeSourceManagementProfile } from './runtimeRecipe.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { managementValuesEqual } from '../management/identity.js';
+import { observeManagementNamespace } from '../management/readLegacyManagementTarget.js';
+import { captureOpenCodeManagementCoordinates } from './captureOpenCodeManagementCoordinates.js';
 import { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeed.js';
 import {
   originalRuntimeSourceSelectionDigest, readStoredRuntimeSourcePublication,
@@ -143,6 +145,19 @@ export class RuntimeSourcePreparation {
     const history = this.captureHistory();
     this.assertSelectedCurrent();
     return Object.freeze({ assertCurrent: () => { history.assertCurrent(); } });
+  }
+
+  /** Original receipt namespace only; never prepares material or admits a runnable profile. */
+  observeOriginalOpenCodeSource(profileId: string, configRevision: string) {
+    this.assertSelectedCurrent();
+    const history = this.captureHistory();
+    const record = history.index.records.find(row => `runtime-source:${row.revision}` === profileId) ?? held();
+    const profile = selectRuntimeSourceSeed(this.options.profile, record.grant, true);
+    if (configRevision !== profileId || profile.provider !== 'opencode') return held();
+    return observeManagementNamespace(profile, () => captureOpenCodeManagementCoordinates(profile), () => {
+      this.assertSelectedCurrent();
+      history.assertCurrent();
+    });
   }
 
   private assertLeaseOriginal(): void {

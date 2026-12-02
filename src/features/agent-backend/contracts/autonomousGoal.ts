@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import type {
   AutonomousGoalOptions,
   GoalControl,
@@ -13,34 +15,56 @@ export const DEFAULT_AUTONOMOUS_GOAL_OPTIONS: Readonly<AutonomousGoalOptions> = 
   maxAttempts: 100,
 };
 
-function object(value: unknown): Record<string, unknown> {
+const integer = (min: number, max = Number.MAX_SAFE_INTEGER) => z.number().int().min(min).max(max);
+const text = (max = 256) =>
+  z.string().refine((value) => value.length <= max && !!value.trim() && !value.includes('\0'));
+const date = text(64).refine((value) => Number.isFinite(Date.parse(value)));
+const optionsSchema = z.object({
+  durationHours: integer(1, 24),
+  maxAttempts: integer(1, 1000),
+});
+const controlSchema = z
+  .object({
+    goalId: text(),
+    expectedRevision: integer(1),
+    action: z.enum(['stop', 'resume', 'extend']),
+    deadlineAt: date.optional(),
+    attemptLimit: integer(1, 1000).optional(),
+  })
+  .refine(
+    (value) => (value.action === 'extend') === Boolean(value.deadlineAt ?? value.attemptLimit),
+    'Invalid goal extension'
+  );
+const statusSchema = z
+  .object({
+    goalId: text(),
+    revision: integer(1),
+    disposition: z.enum(['active', 'finalizing', 'accepted', 'stopped'], {
+      error: 'Invalid goal disposition',
+    }),
+    startedAt: date,
+    deadlineAt: date,
+    attemptLimit: integer(1, 1000),
+    attemptsUsed: integer(0, 1000),
+    reason: text(512).optional(),
+    resultMessageId: text().optional(),
+    published: z.boolean().optional(),
+    canResume: z.boolean().optional(),
+  })
+  .refine((value) => value.attemptsUsed <= value.attemptLimit, 'Invalid goal limit');
+
+function read<S extends z.ZodRawShape>(schema: z.ZodObject<S>, value: unknown, kind = '') {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid goal');
-  return value as Record<string, unknown>;
-}
-function integer(value: unknown, min: number, max: number): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max)
-    throw new Error('Invalid goal limit');
-  return value;
-}
-function text(value: unknown, max = 256): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0'))
-    throw new Error('Invalid goal text');
-  return value;
-}
-function date(value: unknown): string {
-  const result = text(value, 64);
-  if (!Number.isFinite(Date.parse(result))) throw new Error('Invalid goal date');
+  if (kind && Object.keys(value).some((key) => !Object.hasOwn(schema.shape, key)))
+    throw new Error(`Invalid goal ${kind}`);
+  const result = schema.parse(value);
+  for (const [key, item] of Object.entries(result))
+    if (item === undefined) Reflect.deleteProperty(result, key);
   return result;
 }
 
 export function readAutonomousGoalOptions(value: unknown): AutonomousGoalOptions {
-  const source = object(value);
-  if (Object.keys(source).some((key) => !['durationHours', 'maxAttempts'].includes(key)))
-    throw new Error('Invalid goal options');
-  return {
-    durationHours: integer(source.durationHours, 1, 24),
-    maxAttempts: integer(source.maxAttempts, 1, 1000),
-  };
+  return read(optionsSchema, value, 'options');
 }
 
 /** Shared advisory validation; the Host independently validates the accepted command. */
@@ -54,62 +78,10 @@ export function isAutonomousGoalOptions(value: unknown): value is AutonomousGoal
 }
 
 export function readAutonomousGoalControl(value: unknown): AutonomousGoalControl {
-  const source = object(value);
-  if (
-    Object.keys(source).some(
-      (key) => !['goalId', 'expectedRevision', 'action', 'deadlineAt', 'attemptLimit'].includes(key)
-    )
-  )
-    throw new Error('Invalid goal control');
-  if (source.action !== 'stop' && source.action !== 'resume' && source.action !== 'extend')
-    throw new Error('Invalid goal action');
-  if (
-    source.action !== 'extend' &&
-    (source.deadlineAt !== undefined || source.attemptLimit !== undefined)
-  )
-    throw new Error('Only extension may change limits');
-  if (
-    source.action === 'extend' &&
-    source.deadlineAt === undefined &&
-    source.attemptLimit === undefined
-  )
-    throw new Error('Missing goal extension');
-  return {
-    goalId: text(source.goalId),
-    expectedRevision: integer(source.expectedRevision, 1, Number.MAX_SAFE_INTEGER),
-    action: source.action,
-    ...(source.deadlineAt === undefined ? {} : { deadlineAt: date(source.deadlineAt) }),
-    ...(source.attemptLimit === undefined
-      ? {}
-      : { attemptLimit: integer(source.attemptLimit, 1, 1000) }),
-  };
+  return read(controlSchema, value, 'control');
 }
 
 /** Project a bounded public status. Private owner fields never cross the transport. */
 export function readAutonomousGoalStatus(value: unknown): AutonomousGoalStatus {
-  const source = object(value);
-  if (
-    typeof source.disposition !== 'string' ||
-    !['active', 'finalizing', 'accepted', 'stopped'].includes(source.disposition)
-  )
-    throw new Error('Invalid goal disposition');
-  for (const key of ['published', 'canResume'])
-    if (source[key] !== undefined && typeof source[key] !== 'boolean')
-      throw new Error('Invalid goal state');
-  const attemptLimit = integer(source.attemptLimit, 1, 1000);
-  return {
-    goalId: text(source.goalId),
-    revision: integer(source.revision, 1, Number.MAX_SAFE_INTEGER),
-    disposition: source.disposition as AutonomousGoalStatus['disposition'],
-    startedAt: date(source.startedAt),
-    deadlineAt: date(source.deadlineAt),
-    attemptLimit,
-    attemptsUsed: integer(source.attemptsUsed, 0, attemptLimit),
-    ...(source.reason === undefined ? {} : { reason: text(source.reason, 512) }),
-    ...(source.resultMessageId === undefined
-      ? {}
-      : { resultMessageId: text(source.resultMessageId) }),
-    ...(source.published === undefined ? {} : { published: source.published as boolean }),
-    ...(source.canResume === undefined ? {} : { canResume: source.canResume as boolean }),
-  };
+  return read(statusSchema, value);
 }

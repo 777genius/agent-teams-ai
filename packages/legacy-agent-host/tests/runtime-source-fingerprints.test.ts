@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import crypto, { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
-import fs, { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import { FileHostFingerprintIdentity, HostFingerprintIdentityUnavailable } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
@@ -12,12 +12,18 @@ import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWrite
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { PreparedRuntimeSourceSeed, PreparedRuntimeSourceSeeds, PreparedRuntimeSourceCandidate } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
+import { createHostProviderManagementComposition } from '../dist/composition/createHostProviderManagementComposition.js';
+import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
+import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
+import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
+import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
+import { RuntimeSourceNativeVersion } from '../dist/adapters/providers/RuntimeSourceNativeVersion.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { RuntimeSourceRecipeOriginal } from '../dist/composition/RuntimeSourcePreparation.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { providerManagementProfileSchema } from '../dist/management/profile.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
-import { canonicalManagementValue } from '../dist/management/identity.js';
+import { canonicalManagementValue, managementDigest } from '../dist/management/identity.js';
 import { storedRuntimeSourceCommandSchema, legacyStoredRuntimeSourceCommandSchema,
   storedManagementCommandSchema } from '../dist/management/commandRecords.js';
 import { emptyRuntimeSourceRevision, protectedRuntimeSourceFingerprint, protectedRuntimeSourceRevision,
@@ -113,6 +119,215 @@ function selectedFixture(t: TestContext) {
     selection: { kind: 'current' as const } };
   return { ...f, recipe, selection };
 }
+
+
+async function retainedOpenCodeCredentialFixture(t: TestContext) {
+  const f = fixture(t), originalSeed = f.profile.management![0]!;
+  const directory = join(f.root, 'TEST-engine'), account = join(f.root, 'TEST-account');
+  mkdirSync(account);
+  const server = 'local-cli/node_modules/@opencode/server-v2.1.4';
+  const effect = 'local-cli/node_modules/effect';
+  const binding = `@yuuang/ffi-rs-win32-${process.arch}-msvc`;
+  const files: Record<string, string> = {
+    [`${server}/package.json`]: JSON.stringify({ name: '@opencode/server', version: '2.1.4', dependencies: { effect: '4.0.1' } }),
+    [`${server}/dist/process.js`]: 'export const TEST = true;\n',
+    [`${effect}/package.json`]: JSON.stringify({ name: 'effect', version: '4.0.1', exports: './dist/index.js' }),
+    [`${effect}/dist/index.js`]: 'export const TEST = true;\n',
+    ...(process.platform === 'win32' ? {
+      [`local-cli/node_modules/${binding}/package.json`]: JSON.stringify({ name: binding, version: '1.3.7' }),
+      [`local-cli/node_modules/${binding}/ffi-rs.win32-${process.arch}-msvc.node`]: 'TEST inert native binding; never executed',
+    } : {}),
+  };
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  for (const [name, bytes] of Object.entries(files)) {
+    mkdirSync(dirname(join(directory, name)), { recursive: true });
+    writeFileSync(join(directory, name), bytes, { mode: 0o600 });
+  }
+  const manifest = JSON.stringify({ schemaVersion: 1, platform: process.platform, arch: process.arch,
+    requiredBunVersion: process.platform === 'darwin' ? '1.4.4' : process.platform === 'win32' ? '1.4.3' : '1.3.11',
+    engineVersions: ['2.1.4'], files: Object.entries(files).map(([path, bytes]) => ({
+      path, bytes: Buffer.byteLength(bytes), sha256: hash(bytes), executable: false,
+    })) });
+  writeFileSync(join(directory, 'opencode-v2-engine-manifest.json'), manifest, { mode: 0o600 });
+  f.profile.management = [providerManagementProfileSchema.parse({
+    provider: 'opencode', nativeGeneration: 'v2', protocolRevision: '2.1.4',
+    profileId: originalSeed.profileId, configRevision: originalSeed.configRevision,
+    accountBinding: originalSeed.accountBinding, cwd: f.root, executable: originalSeed.executable,
+    environment: { HOME: f.root, XDG_CONFIG_HOME: f.root, XDG_DATA_HOME: account, XDG_CACHE_HOME: f.root },
+    endpoint: 'http://127.0.0.1:32123', timeoutMs: 1000,
+    embedded: { version: '2.1.4', directory, manifestSha256: hash(manifest),
+      platform: process.platform, arch: process.arch, externalDirectory: 'deny' },
+    nativeModel: { providerId: 'TEST-provider', modelId: 'TEST-model' },
+  })];
+  f.grant.runtimeId = 'opencode';
+  const warmSource = f.open();
+  const publication = await f.publish(warmSource, 'TEST-credential-source');
+  await warmSource.initialize();
+  const selected = warmSource.retainedManagementProfiles()[0]!;
+  assert.equal(selected.profileId, publication.selection!.profileId);
+  const store = f.commands();
+  const identity = new ManagementFingerprintIdentity(f.root,
+    { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId }, f.assertWriter, store);
+  const warm = new ProviderManagementCoordinator([selected], f.assertWriter, f.root, {
+    captureFingerprintIdentity: () => identity.capture(), originalFingerprintIdentity: identity,
+  });
+  const target = (await warm.prepareProfileTarget(selected, f.assertWriter)).target;
+  // The real owner writes the original settled receipt; this fixture supplies only its native outcome.
+  const commands = new CredentialCommandOwner({ store, assertCurrent: f.assertWriter,
+    select: () => target, perform: async () => ({ ok: true, settled: true }) });
+  const input = { profileId: selected.profileId, configRevision: selected.configRevision, providerId: 'TEST-provider' };
+  const set = { ...input, kind: 'credential.set' as const, commandId: 'TEST-original-set', key: 'TEST-original-key' };
+  const forget = { ...input, kind: 'credential.forget' as const, commandId: 'TEST-original-forget' };
+  const setReceipt = await commands.execute(set), forgetReceipt = await commands.execute(forget);
+  await commands.close();
+  await warm.close();
+  await warmSource.close();
+  const opened: ReturnType<typeof createHostProviderManagementComposition>[] = [];
+  const close = async () => {
+    for (const cold of opened) {
+      await cold.management?.close();
+      await cold.sources?.close();
+    }
+  };
+  const cold = (profile = f.profile) => {
+    const owner = createHostProviderManagementComposition(profile, f.assertWriter, () => {});
+    assert.ok(owner.management);
+    opened.push(owner);
+    return owner;
+  };
+  return { ...f, selected, account, store, set, forget, setReceipt, forgetReceipt, cold, close };
+}
+
+const openCodeSourceTuple = process.platform === 'linux' && process.arch === 'x64' ||
+  ['darwin', 'win32'].includes(process.platform) && ['x64', 'arm64'].includes(process.arch);
+
+test('cold retained OpenCode V2 credential resume checks originals before catalog or source material admission',
+  { skip: !openCodeSourceTuple }, async t => {
+    const f = await retainedOpenCodeCredentialFixture(t);
+    try {
+      const sourceMaterial = t.mock.method(PreparedRuntimeSourceSeed, 'create', () => assert.fail('TEST no new source material'));
+      const targetMaterial = t.mock.method(PreparedManagementTarget, 'create', () => assert.fail('TEST no new target material'));
+      const newHeader = t.mock.method(FileHostFingerprintIdentity.prototype, 'createInitial', () => assert.fail('TEST no new Header'));
+      const native = t.mock.method(OpenCodeV2ManagementHost.prototype, 'keyOperation', () => assert.fail('TEST no native credential replay'));
+      const sourceNative = t.mock.method(RuntimeSourceNativeVersion.prototype, 'run', () => assert.fail('TEST no source verification'));
+      const before = f.files(), cold = f.cold();
+      const management = cold.management!;
+      assert.deepEqual(await management.credentials.resume(f.set), f.setReceipt,
+        'the first cold management operation resumes the actual retained source command');
+      assert.deepEqual(await management.credentials.execute(f.set), f.setReceipt);
+      await assert.rejects(management.credentials.resume({ ...f.set, key: 'TEST-substituted-key' }), { code: 'conflict' });
+      assert.throws(() => management.assertTargetAvailable(f.selected), { code: 'held' },
+        'checking the original never clears fresh target unavailability');
+      assert.throws(() => cold.sources!.retainedManagementState(), { code: 'held' },
+        'the metadata observation is not source material admission');
+      const noKdf = t.mock.method(crypto, 'scrypt', () => assert.fail('TEST non-secret original read cannot derive material'));
+      syncBuiltinESMExports();
+      try {
+        assert.deepEqual(await management.credentials.resume(f.forget), f.forgetReceipt);
+        const lookup = { profileId: f.forget.profileId, configRevision: f.forget.configRevision, commandId: f.forget.commandId };
+        const assertOriginal = await management.prepareCredentialRead(lookup);
+        assertOriginal();
+        assert.deepEqual(management.credentials.lookup(lookup), f.forgetReceipt);
+        assert.deepEqual(await management.credentials.execute(f.forget), f.forgetReceipt);
+        assert.equal(noKdf.mock.callCount(), 0);
+      } finally {
+        noKdf.mock.restore();
+        syncBuiltinESMExports();
+      }
+      for (const spy of [sourceMaterial, targetMaterial, newHeader, native, sourceNative])
+        assert.equal(spy.mock.callCount(), 0);
+      assert.deepEqual(f.files(), before, 'cold original reads preserve Header, source index, journal and fixture bytes');
+    } finally { await f.close(); }
+  });
+
+test('cold retained credential namespace rejects missing authority and keeps observed original loss sticky',
+  { skip: !openCodeSourceTuple }, async t => {
+    const f = await retainedOpenCodeCredentialFixture(t);
+    try {
+      const noKdf = t.mock.method(crypto, 'scrypt', () => assert.fail('TEST original rejection cannot prepare material'));
+      syncBuiltinESMExports();
+      t.after(() => { noKdf.mock.restore(); syncBuiltinESMExports(); });
+      const before = f.files();
+      for (const kind of ['missing-seed', 'changed-owner', 'changed-namespace'] as const) {
+        const profile = structuredClone(f.profile);
+        if (kind === 'missing-seed') profile.management = [];
+        if (kind === 'changed-owner') profile.owner.revision = 'TEST-other-owner-revision';
+        if (kind === 'changed-namespace') profile.management![0]!.environment.XDG_DATA_HOME = f.root;
+        const cold = f.cold(profile);
+        await assert.rejects(cold.management!.credentials.resume(f.set),
+          kind === 'changed-namespace' ? { code: 'conflict' } : { code: 'held' }, kind);
+      }
+      const lookup = { profileId: f.forget.profileId, configRevision: f.forget.configRevision, commandId: f.forget.commandId };
+      for (const kind of ['parent', 'source-receipt', 'credential-receipt', 'header', 'namespace'] as const) {
+        const profile = structuredClone(f.profile), cold = f.cold(profile);
+        const assertOriginal = await cold.management!.prepareCredentialRead(lookup);
+        assertOriginal();
+        let restore: () => void;
+        if (kind === 'parent') {
+          const ownerRevision = profile.owner.revision;
+          profile.owner.revision = 'TEST-replaced-owner';
+          restore = () => { profile.owner.revision = ownerRevision; };
+        } else if (kind === 'source-receipt' || kind === 'credential-receipt') {
+          const commandId = kind === 'source-receipt' ? 'TEST-credential-source' : f.forget.commandId;
+          const row = f.store.read(commandId)!;
+          f.store.write({ ...row, phase: 'held' });
+          restore = () => f.store.write(row);
+        } else if (kind === 'header') {
+          const saved = f.headerPath + '.TEST-original';
+          renameSync(f.headerPath, saved);
+          writeFileSync(f.headerPath, readFileSync(saved), { mode: 0o600 });
+          restore = () => { rmSync(f.headerPath); renameSync(saved, f.headerPath); };
+        } else {
+          const saved = f.account + '.TEST-original';
+          renameSync(f.account, saved);
+          mkdirSync(f.account);
+          restore = () => { rmSync(f.account, { recursive: true }); renameSync(saved, f.account); };
+        }
+        try { assert.throws(assertOriginal, { code: 'held' }, kind); }
+        finally { restore(); }
+        assert.throws(assertOriginal, { code: 'held' }, kind + ' cannot heal an already observed original loss');
+      }
+      assert.equal(noKdf.mock.callCount(), 0);
+      assert.deepEqual(f.files(), before);
+    } finally { await f.close(); }
+  });
+
+test('cold original credential read cannot adopt a source added after its captured metadata frame',
+  { skip: !openCodeSourceTuple }, async t => {
+    const f = await retainedOpenCodeCredentialFixture(t), before = f.files();
+    const paths = [join(f.root, 'runtime-sources', 'index.json'),
+      join(f.root, 'management-commands', managementDigest('TEST-credential-source') + '.json')];
+    const saved = paths.map((path, index) => ({ path, held: join(f.root, `TEST-held-source-${index}`) }));
+    const restore = () => {
+      for (const file of saved) if (existsSync(file.held)) renameSync(file.held, file.path);
+    };
+    let boundary = false;
+    try {
+      for (const file of saved) renameSync(file.path, file.held);
+      const cold = f.cold(), read = FileRuntimeSourceIndex.prototype.read;
+      const observed = t.mock.method(FileRuntimeSourceIndex.prototype, 'read', function(this: FileRuntimeSourceIndex) {
+        const value = read.call(this);
+        if (!boundary) {
+          boundary = true;
+          // Restore the actual valid files only after the history frame has selected absence.
+          restore();
+        }
+        return value;
+      });
+      const noKdf = t.mock.method(crypto, 'scrypt', () => assert.fail('TEST late source cannot derive material'));
+      syncBuiltinESMExports();
+      try {
+        await assert.rejects(cold.management!.credentials.resume(f.forget), { code: 'held' });
+        assert.equal(boundary, true);
+        assert.equal(noKdf.mock.callCount(), 0);
+      } finally {
+        observed.mock.restore();
+        noKdf.mock.restore();
+        syncBuiltinESMExports();
+      }
+      assert.deepEqual(f.files(), before);
+    } finally { restore(); await f.close(); }
+  });
 
 test('cold selected metadata and genuine absence perform no KDF or Header creation', async t => {
   const f = selectedFixture(t), owner = f.open();
