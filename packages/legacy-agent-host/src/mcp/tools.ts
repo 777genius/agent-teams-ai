@@ -76,7 +76,6 @@ export function createTeamMcpTools(connection: TeamMcpConnection) {
         related: z.array(identifier).max(100).optional(),
         prompt: text.optional(),
         promptTaskRefs: refs,
-        startImmediately: z.boolean().optional(),
         descriptionTaskRefs: refs,
       }),
       ({ commandId, ...payload }) =>
