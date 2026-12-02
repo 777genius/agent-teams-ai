@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { join, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { createTeamPolicy } from '../../../dist/adapters/team/ControllerAdapter.js';
 import { TeamOwnerStore } from '../../../dist/adapters/team/TeamOwnerStore.js';
 import { normalizeBinding, runtimeDigest } from '../../../dist/runtime/identity.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../../../dist/runtime/contracts.js';
+import { TeamOwnerError } from '../../../dist/team/contracts.js';
 import type { TeamBinding } from '../../../dist/team/contracts.js';
 import type { OwnerState } from '../../../dist/team/ownerState.js';
 
@@ -22,10 +24,41 @@ export function allocationOnlyMode(value: string | undefined): boolean {
   return value === '1';
 }
 
+/**
+ * The first read runs while the live Host can still take its Team fence. The unlocked
+ * preflight census of this second store instance can then overlap a lock transition:
+ * a directory stamp changes (`hold`) or a listed lock gate directory is already gone
+ * (ENOENT inside the censused Team/Tasks namespace). Only those overlaps are re-read,
+ * a bounded number of times; every other error and every assertion below fails on
+ * the first attempt, and a persistent overlap still fails the proof.
+ */
+export const ALLOCATION_READ_OVERLAP_ATTEMPTS = 5;
+const ALLOCATION_READ_OVERLAP_BACKOFF_MS = 50;
+
+function liveCensusOverlap(error: unknown, namespaces: readonly string[]): boolean {
+  if (error instanceof TeamOwnerError) return error.code === 'hold';
+  const { code, path } = (error ?? {}) as NodeJS.ErrnoException;
+  return code === 'ENOENT' && typeof path === 'string' &&
+    namespaces.some(namespace => path === namespace || path.startsWith(namespace + sep));
+}
+
 /** Read the original TEST stores before and after the same Host closes. */
 export function readAllocationProbeTeamState(root: string, binding: TeamBinding,
   memberNames: readonly string[]): AllocationProbeTeamState {
   const store = new TeamOwnerStore(root, binding.teamName, { createNamespace: false });
+  const namespaces = [join(root, 'teams', binding.teamName), join(root, 'tasks', binding.teamName)];
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return readFencedAllocationProbeTeamState(store, root, binding, memberNames);
+    } catch (error) {
+      if (!liveCensusOverlap(error, namespaces) || attempt >= ALLOCATION_READ_OVERLAP_ATTEMPTS) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ALLOCATION_READ_OVERLAP_BACKOFF_MS * attempt);
+    }
+  }
+}
+
+function readFencedAllocationProbeTeamState(store: TeamOwnerStore, root: string, binding: TeamBinding,
+  memberNames: readonly string[]): AllocationProbeTeamState {
   return store.fenced(() => {
     const state = store.read<OwnerState>('state.json');
     assert.ok(state, 'allocation-only proof requires the original Team state');

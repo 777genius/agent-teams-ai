@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import type { RuntimeInput, RuntimeSessionRecord } from '../dist/runtime/contracts.js';
+import { TeamOwnerError } from '../dist/team/contracts.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
-import { allocationOnlyMode, readAllocationProbeTeamState, requireEmptyAllocationProof } from './fixtures/real-vendor/goal-allocation-oracle.ts';
+import { ALLOCATION_READ_OVERLAP_ATTEMPTS, allocationOnlyMode, readAllocationProbeTeamState,
+  requireEmptyAllocationProof } from './fixtures/real-vendor/goal-allocation-oracle.ts';
 import type { AllocationProbeTeamState } from './fixtures/real-vendor/goal-allocation-oracle.ts';
 
 async function allocated(t: TestContext) {
@@ -149,6 +153,40 @@ test('allocation-only proof cannot hide Goal, command, task or message facts beh
     assert.throws(() => requireEmptyAllocationProof(bindings, records(), candidate, 'allocated'), label);
   }
   requireEmptyAllocationProof(bindings, records(), team(), 'allocated');
+});
+
+test('allocation-only live Team read re-reads only a bounded census overlap with the Host fence', async t => {
+  const { f, team } = await allocated(t);
+  const expected = team();
+  const fenced = TeamOwnerStore.prototype.fenced;
+  const gone = (path: string) => () => Object.assign(new Error('TEST ENOENT'), { code: 'ENOENT', path });
+  const gate = join(f.root, 'teams', f.selected.teams[0]!.binding.teamName, '.host-owner', 'TEST.lock-transition-v2');
+  let calls = 0;
+  // team() is synchronous, so no Host callback can run while the prototype is replaced.
+  const failWith = (error: () => Error, failures: number) => {
+    t.mock.restoreAll();
+    calls = 0;
+    t.mock.method(TeamOwnerStore.prototype, 'fenced', function (this: TeamOwnerStore, action: () => unknown) {
+      if (++calls <= failures) throw error();
+      return fenced.call(this, action);
+    } as typeof fenced);
+  };
+  for (const overlap of [() => new TeamOwnerError('hold'), gone(gate)]) {
+    failWith(overlap, 1);
+    assert.deepEqual(team(), expected, 'one overlap with the live Host fence does not change the proof');
+    assert.equal(calls, 2);
+    failWith(overlap, Infinity);
+    assert.throws(team, (error: unknown) => (error as { code?: unknown }).code === (overlap() as { code?: unknown }).code);
+    assert.equal(calls, ALLOCATION_READ_OVERLAP_ATTEMPTS, 'a persistent overlap still fails the proof');
+  }
+  const refusals = [...(['invalid', 'conflict', 'forbidden'] as const).map(code => () => new TeamOwnerError(code)),
+    gone(join(f.root, 'TEST-outside-namespace')), () => new assert.AssertionError({ message: 'TEST proof' })];
+  for (const refusal of refusals) {
+    failWith(refusal, Infinity);
+    assert.throws(team);
+    assert.equal(calls, 1, 'other refusals and proof assertions are never re-read');
+  }
+  t.mock.restoreAll();
 });
 
 test('allocation-only Team read refuses malformed, unready and foreign original state', async t => {
