@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { GOAL_DIAGNOSTIC_LIMITS, goalRuntimeDiagnostics, goalTeamCommandDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
+import { GOAL_DIAGNOSTIC_LIMITS, goalProposalHoldDiagnostics, goalRuntimeDiagnostics, goalTeamCommandDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 import type { RuntimeActivityEvent } from '../dist/runtime/activityContracts.js';
 import type { TeamCommandEntry } from '../dist/team/commandEntries.js';
@@ -55,8 +55,8 @@ test('original diagnostics retain result identities while excluding model text, 
 });
 
 test('tool diagnostics keep names, refs and closed Team outcomes without copying arguments or result text', () => {
-  const failure = { isError: true, content: [{ type: 'text', text: '{"error":{"code":"hold"}}' }],
-    structuredContent: { error: { code: 'hold' } } };
+  const failure = { isError: true, content: [{ type: 'text', text: '{"error":{"code":"hold","reason":"evidence-unavailable"}}' }],
+    structuredContent: { error: { code: 'hold', reason: 'evidence-unavailable' } } };
   const held = { content: [{ type: 'text', text: JSON.stringify({ phase: 'held', command: { payload: { subject: 'TEST-RESULT-PRIVATE' } } }) }] };
   const events = [
     event(1, { kind: 'tool', messageRef: 'TEST-message', toolRef: 'TEST-call-1', name: 'mcp__team__task_create',
@@ -69,17 +69,45 @@ test('tool diagnostics keep names, refs and closed Team outcomes without copying
     event(6, { kind: 'tool', toolRef: 'TEST-call-5', name: 'TEST PRIVATE name with spaces', input: {} }),
     event(7, { kind: 'interaction', interactionRef: 'TEST-interaction',
       request: { kind: 'permission', tool: 'apply_patch', input: { patch: 'TEST-INTERACTION-PRIVATE' } } }),
+    event(8, { kind: 'tool-result', toolRef: 'TEST-call-6', isError: true,
+      content: { structuredContent: { error: { code: 'hold', reason: 'TEST-PRIVATE-REASON' } } } }),
+    event(9, { kind: 'tool-result', toolRef: 'TEST-call-7', isError: true,
+      content: { structuredContent: { error: { code: 'invalid', reason: 'tasks-incomplete' } } } }),
   ];
-  const result = goalRuntimeDiagnostics({ sequence: 7, events });
+  const result = goalRuntimeDiagnostics({ sequence: 9, events });
   assert.deepEqual(result.events.map(row => row.data), [
     { kind: 'tool', toolRef: 'TEST-call-1', name: 'mcp__team__task_create' },
-    { kind: 'tool-result', toolRef: 'TEST-call-1', isError: true, code: 'hold' },
+    { kind: 'tool-result', toolRef: 'TEST-call-1', isError: true, code: 'hold', reason: 'evidence-unavailable' },
     { kind: 'tool-result', toolRef: 'TEST-call-2', isError: true, phase: 'held' },
     { kind: 'tool-result', toolRef: 'TEST-call-3', isError: false },
     { kind: 'tool-result', toolRef: 'TEST-call-4', isError: true },
     { kind: 'interaction', requestKind: 'permission', tool: 'apply_patch' },
+    // Only a closed reason on a hold leaves; anything else keeps just the closed code.
+    { kind: 'tool-result', toolRef: 'TEST-call-6', isError: true, code: 'hold' },
+    { kind: 'tool-result', toolRef: 'TEST-call-7', isError: true, code: 'invalid' },
   ]);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
+});
+
+test('receipt keeps only closed Host goal-proposal hold reasons from the whole retained stderr', () => {
+  const line = (value: unknown) => `legacy-agent-host: goal-proposal ${JSON.stringify(value)}\n`;
+  const stderr = [
+    'legacy-agent-host: runtime-open {"phase":"TEST-PRIVATE-runtime"}\n',
+    line({ outcome: 'hold', reason: 'evidence-unavailable' }),
+    'TEST-PRIVATE unrelated stderr legacy-agent-host: goal-proposal {"outcome":"hold"}\n',
+    line({ outcome: 'hold' }),
+    line({ outcome: 'hold', reason: 'TEST-PRIVATE-REASON', text: 'TEST-PRIVATE-TEXT' }),
+    'legacy-agent-host: goal-proposal {TEST-PRIVATE-malformed\n',
+    line({ outcome: 'accepted', reason: 'tasks-incomplete' }),
+    line({ outcome: 'hold', reason: 'workspace-shared-writer' }),
+  ].join('');
+  assert.deepEqual(goalProposalHoldDiagnostics(stderr), { holds: 4, truncated: false,
+    reasons: ['evidence-unavailable', 'unspecified', 'unknown', 'workspace-shared-writer'] });
+  assert.doesNotMatch(JSON.stringify(goalProposalHoldDiagnostics(stderr)), /PRIVATE/);
+  const many = goalProposalHoldDiagnostics(line({ outcome: 'hold', reason: 'inputs-unsettled' }).repeat(65));
+  assert.equal(many.holds, 65);
+  assert.equal(many.reasons.length, 64);
+  assert.equal(many.truncated, true);
 });
 
 test('native diagnostic projection redacts held proxy values, credentials, escaped secret suffixes and configuration dumps', () => {

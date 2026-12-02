@@ -17,7 +17,7 @@ import { sanitizeRuntimeDiagnosticText } from '../dist/diagnostics/runtimeDiagno
 import { fileHash, startHost, tick, treeHash } from './fixtures/native-host.ts';
 import { Inconclusive, assertFreeDisk, classifyVendorFailure, discoverTarget } from './fixtures/real-vendor/discovery.ts';
 import { buildRealHostProfile, digest } from './fixtures/real-vendor/host-profile.ts';
-import { goalRuntimeDiagnostics, goalTeamCommandDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
+import { goalProposalHoldDiagnostics, goalRuntimeDiagnostics, goalTeamCommandDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
 import { captureGoalStopWitness, goalStopInputsSettled } from './fixtures/real-vendor/goal-stop-oracle.ts';
 import type { GoalStopWitness } from './fixtures/real-vendor/goal-stop-oracle.ts';
 import { requireSettledGoalContinuation } from './fixtures/real-vendor/goal-continuation-oracle.ts';
@@ -393,6 +393,8 @@ test('REAL autonomous goal: productive lead/member completion and a separate ori
     receipt.hostCleanupConfirmed = cleanupConfirmed;
     receipt.hostDiagnostic = sanitizeRuntimeDiagnosticText(diagnostic.join(''), 8192);
     receipt.hostDiagnosticTruncated = diagnosticBytes > 65536;
+    // Closed reasons for every held goal_propose in the retained Host stderr, not just its first 8 KiB.
+    receipt.goalProposalHolds = goalProposalHoldDiagnostics(diagnostic.join(''));
     // Observe only the original TEST stores. Missing/failed reads are explicit,
     // never proof of zero effects, released custody, or a passing model run.
     if (receipt.status !== 'pass' && capturedProfile) {

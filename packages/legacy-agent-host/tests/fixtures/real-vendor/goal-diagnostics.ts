@@ -1,6 +1,7 @@
 import { redactDiagnosticAssignments } from '../../../dist/diagnostics/redactDiagnosticAssignments.js';
 import { sanitizeRuntimeDiagnosticText } from '../../../dist/diagnostics/runtimeDiagnosticText.js';
 import { validateCommandEntry } from '../../../dist/team/commandEntries.js';
+import { GOAL_PROPOSAL_HOLD_REASONS } from '../../../dist/team/goalProposalHold.js';
 
 import type { RuntimeActivityRecord } from '../../../dist/runtime/activityContracts.js';
 import type { TeamCommandEntry } from '../../../dist/team/commandEntries.js';
@@ -40,11 +41,12 @@ const toolName = (value: unknown) => typeof value === 'string' && TOOL_NAME.test
 // Closed Team MCP refusal codes and receipt phases emitted by the Host itself.
 const TOOL_CODES = new Set(['invalid', 'conflict', 'forbidden', 'hold', 'busy', 'unsupported', 'output-limit', 'internal']);
 const TOOL_PHASES = new Set(['prepared', 'applying', 'completed', 'rejected', 'held']);
+const HOLD_REASONS: ReadonlySet<string> = new Set(GOAL_PROPOSAL_HOLD_REASONS);
 const plainObject = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
 /** Project only a Host-owned closed-list outcome from one tool result; result text never leaves. */
-function toolOutcome(content: unknown): { code?: string; phase?: string } {
+function toolOutcome(content: unknown): { code?: string; reason?: string; phase?: string } {
   let value = content;
   for (let depth = 0; depth < 4; depth++) {
     if (typeof value === 'string') {
@@ -59,16 +61,40 @@ function toolOutcome(content: unknown): { code?: string; phase?: string } {
       if (row.structuredContent !== undefined) value = row.structuredContent;
       else if (row.content !== undefined && row.error === undefined && row.phase === undefined) value = row.content;
       else {
-        const code = plainObject(row.error)?.code;
+        const { code, reason } = plainObject(row.error) ?? {};
         const phase = typeof row.phase === 'string' ? row.phase : plainObject(row.result)?.phase;
         return {
           ...(typeof code === 'string' && TOOL_CODES.has(code) ? { code } : {}),
+          ...(code === 'hold' && typeof reason === 'string' && HOLD_REASONS.has(reason) ? { reason } : {}),
           ...(typeof phase === 'string' && TOOL_PHASES.has(phase) ? { phase } : {}),
         };
       }
     }
   }
   return {};
+}
+
+const GOAL_PROPOSAL_LINE = 'legacy-agent-host: goal-proposal ';
+const GOAL_PROPOSAL_REASONS_RETAINED = 64;
+
+/**
+ * Closed hold reasons from the Host's own goal-proposal stderr lines, in order.
+ * No other Host diagnostic text is copied; a hold without a proposal reason is 'unspecified'.
+ */
+export function goalProposalHoldDiagnostics(hostStderr: string) {
+  let holds = 0;
+  const reasons: string[] = [];
+  for (const line of hostStderr.split('\n')) {
+    if (!line.startsWith(GOAL_PROPOSAL_LINE)) continue;
+    let row: Record<string, unknown> | undefined;
+    try { row = plainObject(JSON.parse(line.slice(GOAL_PROPOSAL_LINE.length))); } catch { row = undefined; }
+    if (row?.outcome !== 'hold') continue;
+    holds++;
+    if (reasons.length < GOAL_PROPOSAL_REASONS_RETAINED)
+      reasons.push(row.reason === undefined ? 'unspecified'
+        : typeof row.reason === 'string' && HOLD_REASONS.has(row.reason) ? row.reason : 'unknown');
+  }
+  return { holds, reasons, truncated: holds > reasons.length };
 }
 
 function workSyncDiagnostics(entry: Extract<TeamCommandEntry, { family: 'work-sync' }>) {
