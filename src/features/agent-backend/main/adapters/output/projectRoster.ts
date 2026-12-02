@@ -65,10 +65,17 @@ export function projectRosterConfiguration(value: unknown): BackendRosterConfigu
 export function projectRosterReceipt(
   value: unknown,
   commandId: string,
-  lookup: boolean
+  lookup: boolean,
+  settingsLookup = false
 ): BackendRosterReceipt | null {
   if (value === null && lookup) return null;
   const source = rosterRow(value);
   if (source.commandId !== commandId) throw new Error('Wrong roster intent');
-  return { commandId, revision: rosterRevision(source.revision) };
+  return {
+    commandId,
+    revision: rosterRevision(source.revision),
+    ...(lookup && settingsLookup && source.settingsFingerprint !== undefined
+      ? { settingsFingerprint: rosterRevision(source.settingsFingerprint) }
+      : {}),
+  };
 }
