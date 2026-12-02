@@ -18,6 +18,16 @@ in main or GitHub CLI. Get Modular constructs fresh readers per grant; main owns
 cancellation, identity and token refresh. Renderer hooks use the shared app API;
 UI components use props and public contracts.
 
+Optional production settings keep one selected environment per project grant.
+The validated `registry.image` and tag mapping remain compatible with existing
+settings; `registry.additionalImages` admits up to three more distinct public
+GHCR images using the same mapping. The production adapter reads at most two
+images concurrently within its shared deadline, preserving each unavailable
+image separately from successful siblings and target health. All images use the
+Core-selected proven shipping commit, with its exact merge-commit fallback.
+The existing metadata transport owns URL, DNS, redirect, credential and body-size
+checks; no image layers are downloaded.
+
 An authenticated GitHub CLI account is preferred and needs no additional App.
 The optional serverless Device Flow reuses the existing Review Router GitHub App;
 it talks directly to GitHub and does not depend on a Review Router server. This

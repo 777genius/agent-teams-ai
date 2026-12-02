@@ -99,4 +99,37 @@ describe('editing an active production target', () => {
     await submit();
     expect(apply).toHaveBeenCalledExactlyOnceWith({ ...configuration, health: null });
   });
+
+  it('adds distinct images without changing health or deployment settings and retains them after remount', async () => {
+    await mount(configuration);
+    await edit('production-additional-images', 'test/worker\ntest/web');
+    await submit();
+    const edited: ProductionTargetConfig = {
+      ...configuration,
+      registry: { ...configuration.registry!, additionalImages: ['test/worker', 'test/web'] },
+    };
+    expect(apply).toHaveBeenLastCalledWith(edited);
+    await mount(edited);
+    expect(
+      host.querySelector<HTMLTextAreaElement>('[name="production-additional-images"]')?.value
+    ).toBe('test/worker\ntest/web');
+    await edit('production-workflow', '42');
+    await submit();
+    expect(apply).toHaveBeenLastCalledWith({
+      ...edited,
+      deployment: { ...edited.deployment!, workflowId: 42 },
+    });
+    expect(apply).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects duplicate images and additional images without the primary image', async () => {
+    await mount(configuration);
+    await edit('production-additional-images', configuration.registry!.image);
+    await submit();
+    expect(apply).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('distinct GHCR images');
+    await edit('production-image', '');
+    await submit();
+    expect(apply).not.toHaveBeenCalled();
+  });
 });

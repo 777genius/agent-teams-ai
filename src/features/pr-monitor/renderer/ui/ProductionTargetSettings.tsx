@@ -24,6 +24,9 @@ export const ProductionTargetSettings = ({
 }) => {
   const [environment, setEnvironment] = useState(target?.environment ?? '');
   const [image, setImage] = useState(target?.image ?? '');
+  const [additionalImages, setAdditionalImages] = useState(
+    target?.additionalImages?.join('\n') ?? ''
+  );
   const [tagMode, setTagMode] = useState<'full-sha' | 'release-date-short-sha'>(
     target?.tagMode ?? 'full-sha'
   );
@@ -40,14 +43,15 @@ export const ProductionTargetSettings = ({
         Production target · {target?.environment ?? 'Not configured'}
       </summary>
       <p className="my-2 text-xs text-text-secondary">
-        Optional, for this project connection only. Apply explicitly to read a public GHCR image
-        and/or a public HTTPS health endpoint. No credentials or image layers are sent or
-        downloaded. A registry tag alone does not establish live production.
+        Optional, for this project connection only. Apply explicitly to read up to four public GHCR
+        images and/or a public HTTPS health endpoint. No account credentials are sent, and no image
+        layers are downloaded. A registry tag alone does not establish live production.
       </p>
       {target && (
         <p role="status" className="text-xs">
           Active: {target.environment}
           {target.image ? ' · ghcr.io/' + target.image : ''}
+          {target.additionalImages?.map((value) => ' · ghcr.io/' + value).join('')}
           {target.hasHealth ? ' · health configured' : ''}
         </p>
       )}
@@ -55,10 +59,21 @@ export const ProductionTargetSettings = ({
         className="mt-3 flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault();
+          const extraImages = additionalImages
+            .split('\n')
+            .map((value) => value.trim())
+            .filter(Boolean);
           const config = parseProductionTarget({
             version: 1,
             environment: environment.trim(),
-            registry: image.trim() ? { image: image.trim(), tagMode } : null,
+            registry:
+              image.trim() || extraImages.length
+                ? {
+                    image: image.trim(),
+                    tagMode,
+                    ...(extraImages.length ? { additionalImages: extraImages } : {}),
+                  }
+                : null,
             health: url.trim()
               ? {
                   url: url.trim(),
@@ -79,7 +94,7 @@ export const ProductionTargetSettings = ({
           });
           if (!config) {
             setError(
-              'Check the environment, image and health settings. Deployment timing needs a positive workflow ID and one to 25 distinct job names.'
+              'Check the environment, images and health settings. Use up to four distinct GHCR images. Deployment timing needs a positive workflow ID and one to 25 distinct job names.'
             );
             return;
           }
@@ -111,8 +126,21 @@ export const ProductionTargetSettings = ({
             disabled={busy}
           />
         </label>
+        <label className="grid gap-1 text-xs text-text">
+          Additional GHCR images, one per line (up to three)
+          <textarea
+            name="production-additional-images"
+            className={input}
+            placeholder="owner/worker"
+            value={additionalImages}
+            maxLength={767}
+            rows={2}
+            onChange={(e) => setAdditionalImages(e.target.value)}
+            disabled={busy}
+          />
+        </label>
         <div className="grid gap-1 text-xs">
-          <span>Tag mapping</span>
+          <span>Tag mapping for all images</span>
           <Select
             value={tagMode}
             onValueChange={(value) =>

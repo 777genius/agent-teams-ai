@@ -5,6 +5,8 @@ export interface ProductionTargetConfig {
   readonly registry: {
     readonly image: string;
     readonly tagMode: 'full-sha' | 'release-date-short-sha';
+    /** Up to three additional images using this target's tag mapping. */
+    readonly additionalImages?: readonly string[];
   } | null;
   readonly health: {
     readonly url: string;
@@ -22,6 +24,7 @@ export interface ProductionTargetSummary {
   readonly environment: string;
   readonly image: string | null;
   readonly tagMode: NonNullable<ProductionTargetConfig['registry']>['tagMode'] | null;
+  readonly additionalImages?: readonly string[];
   readonly hasHealth: boolean;
   /** Validated public settings, needed to edit one source without clearing another. */
   readonly health: ProductionTargetConfig['health'];
@@ -112,6 +115,30 @@ function parseDeployment(value: unknown): ProductionTargetConfig['deployment'] |
   return { workflowId: data.workflowId, jobNames: names };
 }
 
+function parseRegistry(value: unknown): ProductionTargetConfig['registry'] | undefined {
+  if (value === null) return null;
+  const source = record(value);
+  if (
+    !source ||
+    !validRegistryImage(source.image) ||
+    (source.tagMode !== 'full-sha' && source.tagMode !== 'release-date-short-sha')
+  )
+    return undefined;
+  const additional = source.additionalImages === undefined ? [] : source.additionalImages;
+  if (
+    !Array.isArray(additional) ||
+    additional.length > 3 ||
+    ![...additional].every(validRegistryImage) ||
+    new Set([source.image, ...additional]).size !== additional.length + 1
+  )
+    return undefined;
+  return {
+    image: source.image,
+    tagMode: source.tagMode,
+    ...(additional.length ? { additionalImages: [...additional] } : {}),
+  };
+}
+
 /** Return a fresh, allowlisted record; reject rather than silently coerce untrusted settings. */
 export function parseProductionTarget(value: unknown): ProductionTargetConfig | null | undefined {
   if (value === null) return null;
@@ -130,17 +157,8 @@ export function parseProductionTarget(value: unknown): ProductionTargetConfig | 
   if (health === undefined) return undefined;
   const deployment = parseDeployment(data.deployment);
   if (deployment === undefined) return undefined;
-  let registry: ProductionTargetConfig['registry'] = null;
-  if (data.registry !== null) {
-    const source = record(data.registry);
-    if (
-      !source ||
-      !validRegistryImage(source.image) ||
-      (source.tagMode !== 'full-sha' && source.tagMode !== 'release-date-short-sha')
-    )
-      return undefined;
-    registry = { image: source.image, tagMode: source.tagMode };
-  }
+  const registry = parseRegistry(data.registry);
+  if (registry === undefined) return undefined;
   return {
     version: 1,
     environment: data.environment,
@@ -155,6 +173,9 @@ export function summarizeProductionTarget(config: ProductionTargetConfig): Produ
     environment: config.environment,
     image: config.registry?.image ?? null,
     tagMode: config.registry?.tagMode ?? null,
+    ...(config.registry?.additionalImages?.length
+      ? { additionalImages: [...config.registry.additionalImages] }
+      : {}),
     hasHealth: config.health !== null,
     health: config.health
       ? {
