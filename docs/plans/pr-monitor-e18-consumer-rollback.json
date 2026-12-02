@@ -1,18 +1,18 @@
 {
   "scope": "E18/A38/S108 isolated packed consumer; actual Desktop source contracts and server rendering; no native or visual qualification",
   "passed": true,
-  "startedAt": "2026-12-02T13:39:45.885Z",
+  "startedAt": "2026-12-02T15:59:43.801Z",
   "runtime": {
-    "node": "v26.12.1",
+    "node": "v24.22.3",
     "platform": "linux",
     "architecture": "x64"
   },
   "stages": [
     {
       "name": "current",
-      "sourceRef": "8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a",
-      "desktopRevision": "6a2ffe39f42f6542afc1348159fa2e0f716b367b",
-      "desktopTree": "c2e1e422875a93f558058af4c7e40d6728875ea1",
+      "sourceRef": "da91f2d998277bdd71e5c4cd3a5c571dbe37e467",
+      "desktopRevision": "94c689ad1ced65ece653f343b21215e3c6d3a3df",
+      "desktopTree": "1ea65a71e32bf865dfb61a39760b0b80e04956a1",
       "sourceFiles": [
         {
           "path": "src/features/pr-monitor/main/composition/githubReaders.ts",
@@ -80,7 +80,7 @@
           "name": "@pr-monitor/core",
           "file": "pr-monitor-core-0.2.0.tgz",
           "version": "0.2.0",
-          "sha256": "0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304"
+          "sha256": "dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb"
         },
         {
           "name": "@pr-monitor/github",
@@ -92,10 +92,10 @@
           "name": "@pr-monitor/react",
           "file": "pr-monitor-react-0.2.0.tgz",
           "version": "0.2.0",
-          "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
+          "sha256": "be6fb870077403b5a63f19c6e32a6dae8a3102668224e566214679fd016e4211"
         }
       ],
-      "lockSha256": "f1855bdc535dc1ae84ed13730abddaeab93f919c8d38864c7e93231712991c0e",
+      "lockSha256": "68f805aec7946fe837b638fb933d8225aac93c0c6ba91cdf8892ea74a8a10cf4",
       "installedFiles": 835,
       "probe": {
         "passed": true,
@@ -228,10 +228,10 @@
         },
         "preferencesSha256": "ae8256bc7eca4666219e2aaa515db19cb504e7745256230f5a977843fffd341a",
         "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
-        "hostMarkupSha256": "2c095866982c76a7f8a1c8bab140cadab998ec2917cdd2b6e44eac5a04681a43",
-        "legacyMarkupSha256": "c71f73d0163947ad489664f80ee3a781cc25414b437511920b8e9d8c77f620c0",
-        "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
-        "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
+        "hostMarkupSha256": "165bcaaad36cc7717f0ec3419fd140024472990c6b3029b5d21e0fd6ec334cdf",
+        "legacyMarkupSha256": "c3a4ac6629305ea5b7f5d24a2c5096cbeeffc09da74850bee2431e801387041f",
+        "stylesheetSha256": "c0df50ee456fa71afea469791d3e46753e51c795cc6f22f8a1b3c67693952ef6",
+        "baseStylesheetSha256": "9bb0dd5e1067055b2a0b3573b488f27146fa77edb18ab67c72478fa91912e4f8",
         "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
       }
     },
@@ -451,8 +451,8 @@
         },
         "preferencesSha256": "81625c8f4b0a2d3f96274c1e585836fcb1f54ebd9854b741508b981448ceaac6",
         "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
-        "hostMarkupSha256": "f629107edda400edf00fc642be6176caecac168419670c2650710867e1a702dc",
-        "legacyMarkupSha256": "9b01ba1e6a00ccfaf043f3e5e26c4a1e1a0c2e0e55e437c891b073ba1a0d617f",
+        "hostMarkupSha256": "e7269c16c5ed5344e7e1190fb0b39aa5ed3faa9c9167374f592a38b11c9b544f",
+        "legacyMarkupSha256": "c3a4ac6629305ea5b7f5d24a2c5096cbeeffc09da74850bee2431e801387041f",
         "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
         "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
         "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
@@ -460,9 +460,9 @@
     },
     {
       "name": "recovery",
-      "sourceRef": "8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a",
-      "desktopRevision": "6a2ffe39f42f6542afc1348159fa2e0f716b367b",
-      "desktopTree": "c2e1e422875a93f558058af4c7e40d6728875ea1",
+      "sourceRef": "da91f2d998277bdd71e5c4cd3a5c571dbe37e467",
+      "desktopRevision": "94c689ad1ced65ece653f343b21215e3c6d3a3df",
+      "desktopTree": "1ea65a71e32bf865dfb61a39760b0b80e04956a1",
       "sourceFiles": [
         {
           "path": "src/features/pr-monitor/main/composition/githubReaders.ts",
@@ -530,7 +530,7 @@
           "name": "@pr-monitor/core",
           "file": "pr-monitor-core-0.2.0.tgz",
           "version": "0.2.0",
-          "sha256": "0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304"
+          "sha256": "dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb"
         },
         {
           "name": "@pr-monitor/github",
@@ -542,10 +542,10 @@
           "name": "@pr-monitor/react",
           "file": "pr-monitor-react-0.2.0.tgz",
           "version": "0.2.0",
-          "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
+          "sha256": "be6fb870077403b5a63f19c6e32a6dae8a3102668224e566214679fd016e4211"
         }
       ],
-      "lockSha256": "f1855bdc535dc1ae84ed13730abddaeab93f919c8d38864c7e93231712991c0e",
+      "lockSha256": "68f805aec7946fe837b638fb933d8225aac93c0c6ba91cdf8892ea74a8a10cf4",
       "installedFiles": 835,
       "probe": {
         "passed": true,
@@ -678,10 +678,10 @@
         },
         "preferencesSha256": "81625c8f4b0a2d3f96274c1e585836fcb1f54ebd9854b741508b981448ceaac6",
         "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
-        "hostMarkupSha256": "f427b17c5d2ef379d16afafdf572d9a825824555cbd471db0ed0cbe2b2cd9132",
-        "legacyMarkupSha256": "9b01ba1e6a00ccfaf043f3e5e26c4a1e1a0c2e0e55e437c891b073ba1a0d617f",
-        "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
-        "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
+        "hostMarkupSha256": "ad9c12db989db312ef9599ea91793c4ccf2035bb103e0abe63a39da1d8cc25fc",
+        "legacyMarkupSha256": "c3a4ac6629305ea5b7f5d24a2c5096cbeeffc09da74850bee2431e801387041f",
+        "stylesheetSha256": "c0df50ee456fa71afea469791d3e46753e51c795cc6f22f8a1b3c67693952ef6",
+        "baseStylesheetSha256": "9bb0dd5e1067055b2a0b3573b488f27146fa77edb18ab67c72478fa91912e4f8",
         "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
       }
     }
@@ -712,15 +712,15 @@
     "installation": "normal lockfile generation followed by frozen install; lifecycle scripts disabled"
   },
   "stageInProgress": null,
-  "finishedAt": "2026-12-02T13:40:08.258Z",
+  "finishedAt": "2026-12-02T16:00:20.537Z",
   "rootInputsUnchanged": true,
   "rootInputSha256": {
     "package.json": "39c1abf0d28917599bad75167ef915626ddfcfb24f40e0ece48d7407d1e65b3d",
-    "pnpm-lock.yaml": "c15ebccab5da4963432aec73f149f629d045928b9e06f75dbc95250c9fc50f4a",
+    "pnpm-lock.yaml": "d57c35158b3f73ceaf13bc581c42400fc99ea21ac9efed94b0462256f9575bc8",
     "pnpm-workspace.yaml": "ff1744031fd9e49c55fd004f8d5839f79dff26b3fe98e884f8a7c44310fb62c2",
-    "vendor/pr-monitor/manifest.json": "b9f0b864cd084dbf962b0613177a89f49832d3f4d10e46bae9467d787fd70e73",
-    "vendor/pr-monitor/pr-monitor-core-0.2.0.tgz": "0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304",
+    "vendor/pr-monitor/manifest.json": "c15285cbb0f6bc65c9111dc5383b867c6758fd8a77ecd5fdc594734f43451c78",
+    "vendor/pr-monitor/pr-monitor-core-0.2.0.tgz": "dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb",
     "vendor/pr-monitor/pr-monitor-github-0.2.0.tgz": "fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef",
-    "vendor/pr-monitor/pr-monitor-react-0.2.0.tgz": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
+    "vendor/pr-monitor/pr-monitor-react-0.2.0.tgz": "be6fb870077403b5a63f19c6e32a6dae8a3102668224e566214679fd016e4211"
   }
 }

@@ -63,14 +63,60 @@ success are all required. This sequence correction and both producer/host fixes
 received independent source approval.
 
 The new producer [publisher](https://github.com/777genius/pr-monitor/actions/runs/46917415567)
-and [three-platform CI](https://github.com/777genius/pr-monitor/actions/runs/46917439016)
-were queued at inspection. The archives above are **locally qualified**, not
-claimed to have a completed remote publisher receipt yet. Remote publication,
-exact-source CI and the new native/visual/packaged executions remain distinct
-required evidence before final acceptance. The retained E18 JSON below still
-identifies its actual older `6a2ffe39` execution; it is not relabelled for this
-new cohort. A current local capability probe also confirms Unix socket creation
-is denied with `EPERM`, so it cannot substitute for the CI native runner.
+has completed successfully for `da91f2d`. Its immutable artifact commit
+[`f3c2aa062ed7e0f54a3db38828465947dcc5b467`](https://github.com/777genius/pr-monitor/commit/f3c2aa062ed7e0f54a3db38828465947dcc5b467)
+was independently fetched and compared: all three remote archives, manifest
+hashes and checksum inventory exactly match the Desktop vendor bytes above.
+The archive sizes are 124,177 Core, 101,786 GitHub and 924,760 React bytes;
+all 835 installed archive files also match. The actual publisher log confirms
+238 passing package tests and the 144-file pinned source replay.
+The separate [three-platform CI](https://github.com/777genius/pr-monitor/actions/runs/46917439016)
+has passed Linux qualification; Windows was executing `pnpm check` and macOS
+was queued at inspection. This is not a complete three-platform PASS. At Desktop
+[`94c689ad`](https://github.com/777genius/agent-teams-ai/commit/94c689ad1ced65ece653f343b21215e3c6d3a3df),
+the [native run](https://github.com/777genius/agent-teams-ai/actions/runs/46921181143)
+and [packaged run](https://github.com/777genius/agent-teams-ai/actions/runs/46921180681)
+were pending, and [full CI](https://github.com/777genius/agent-teams-ai/actions/runs/46921181254)
+was queued at inspection. These are not PASS or reasons to restart workflows.
+A current local capability probe also confirms Unix socket creation is denied
+with `EPERM`, so this environment cannot substitute for the CI native runner.
+
+### Fresh actual isolated consumer PASS at `94c689ad`
+
+The unchanged E18/A38/S108 harness completed **current → rollback → recovery**
+on 2026-12-02 at **15:59:43.801–16:00:20.537 UTC**, using Node **24.22.3** on
+Linux x64, pnpm **11.22.0** and TypeScript **7.0.2**. The complete actual
+[30,765-byte receipt](pr-monitor-e18-consumer-rollback.json) is preserved unchanged;
+its SHA-256 is
+`90d538f6f17eee9fa67aac03c6bba8d24ea54b39642f82cad88598be7b2b1e96`.
+It records `passed:true`, `rootInputsUnchanged:true` and three successful probes.
+
+| Phase | Desktop source | Producer source | Installed archive files verified |
+| --- | --- | --- | --- |
+| Current | `94c689ad1ced65ece653f343b21215e3c6d3a3df` | `da91f2d998277bdd71e5c4cd3a5c571dbe37e467` | 835 |
+| Rollback | `cab27298860f03c78f932b6b452e87e442e78966` | `bd4f35aefdae6cb9044657cfd11f74018b189c20` | 811 |
+| Recovery | `94c689ad1ced65ece653f343b21215e3c6d3a3df` | `da91f2d998277bdd71e5c4cd3a5c571dbe37e467` | 835 |
+
+Each stage compiles and exercises **12 actual Desktop source files**. The current
+and recovered Desktop tree is `1ea65a71e32bf865dfb61a39760b0b80e04956a1`;
+the rollback tree remains `66f3e12b7b00ce21e0ad20d5ffa51efc4f6ef974`.
+The current/recovery disposable consumer lock SHA-256 is
+`68f805aec7946fe837b638fb933d8225aac93c0c6ba91cdf8892ea74a8a10cf4`;
+the rollback lock is
+`64c72cb2b9bd519621ef320f7f3077d04169b15860615764d2bb286f6328f0f1`.
+The historical rollback Desktop originally used producer `77976ef7`; the tested
+`cab27298`/`bd4f35ae` pairing is independently qualified here, not relabelled as
+that historical installation.
+
+Normal lock generation and frozen installation, strict source/Node declaration
+checks, installed-file identities, actual GitHub-module and server-renderer
+probes, public/legacy APIs, one React instance, CSS/font identities and scoped
+preferences passed. Lifecycle scripts are disabled only in this isolated
+consumer; the ordinary Desktop install above executed native postinstall.
+This result does not qualify native Electron, visual pairs or packaged platforms.
+The earlier actual `6a2ffe39` CI receipt remains available at
+[its immutable `94c689ad` record](https://github.com/777genius/agent-teams-ai/blob/94c689ad1ced65ece653f343b21215e3c6d3a3df/docs/plans/pr-monitor-e18-consumer-rollback.json)
+and retains its own source and timestamps below.
 
 ### Published worktree/font correction at `beefb65c`
 
@@ -110,8 +156,8 @@ tree `6fe141c208cb5322491ad49c7aa6610ef06730c7`. On the exact `6a2ffe39` CI chec
 feature typecheck passed, the installed feature/credential suite passed
 **462 tests in 44 files**, and all **46 maintained raw/native preflights** passed
 without skips. The actual E18 consumer **current → rollback → recovery passed**
-with the complete remote receipt now preserved below. Native Electron reached
-real project entry, consent and Device Flow before failing the multiple-worktree
+with the complete remote receipt preserved at its immutable record below.
+Native Electron reached real project entry, consent and Device Flow before failing the multiple-worktree
 assertion; the first real paired capture failed visual tolerances. Complete
 native, paired visual, packaged/platform and owner acceptance remain outstanding.
 
@@ -305,7 +351,7 @@ also checked the visual repair: fixed clock, viewport/DPR matching, pane crop,
 real surface capture, thresholds, case counts and cleanup are unchanged. These
 source and preflight results do not establish native device or visual acceptance.
 
-### Actual isolated consumer PASS at `6a2ffe39`
+### Historical actual isolated consumer PASS at `6a2ffe39`
 
 A new E18/A38/S108 run using the [current consumer harness][q-desktop-cohort-rollback-ts]
 completed **current → rollback → recovery** on 2026-12-02,
@@ -318,7 +364,9 @@ It records `passed:true`, `rootInputsUnchanged:true` and all three successful
 phase probes. Each phase compiles and exercises **12 actual Desktop source files**.
 
 **Receipt availability:** the complete actual CI receipt is preserved unchanged
-in [pr-monitor-e18-consumer-rollback.json](pr-monitor-e18-consumer-rollback.json).
+at [its immutable `94c689ad` record](https://github.com/777genius/agent-teams-ai/blob/94c689ad1ced65ece653f343b21215e3c6d3a3df/docs/plans/pr-monitor-e18-consumer-rollback.json).
+The working receipt now contains the later actual `94c689ad` local execution
+recorded in the current checkpoint.
 The historical `d201297e` receipt remains available at
 [its immutable `9bc16e8c` source](https://github.com/777genius/agent-teams-ai/blob/9bc16e8c6fc5b94b414a3b317429abbe40fb9421/docs/plans/pr-monitor-e18-consumer-rollback.json).
 No receipt has been reconstructed or relabelled as another execution.
@@ -351,8 +399,8 @@ That source-scoped result follows the failed `8082be6f` current-stage execution.
 The separate local `557d3291` run passed at **12:11:36.861–12:12:00.824 UTC**
 using Node **24.22.3**. Its 30,765-byte receipt has SHA-256
 `3988d62f6408d9d36b52b7014421beb593d25cda28bad67058b4b997ebf82e17`.
-That receipt was recovered intact when the workspace returned; the repository
-now preserves the later actual remote `6a2ffe39` execution above. These are
+That receipt was recovered intact when the workspace returned; the later actual
+remote `6a2ffe39` execution is preserved at its immutable record above. These are
 separate source-scoped results, as are the historical `d201297e` and `9bc16e8c`
 receipts.
 
@@ -838,17 +886,19 @@ it does not create a second set of 132 completion checkboxes or certify a whole
 F/S group from one assertion.
 
 Executed evidence is source-scoped in the current checkpoint above: producer
-`8e24bed4` has successful source/platform qualification; Desktop `6a2ffe39` has
-**462 installed feature/credential tests in 44 files**, **46 maintained raw/native
-preflights**, the maintained feature typecheck and a fresh actual E18 consumer
-round trip, all passed. These are shared totals, not counts per feature; focused
-runs overlap and must not be added to them. The historical local `d201297e` and
-remote `9bc16e8c` E18 passes retain their own source pins, while the actual
-`8082be6f` native run failed all four journeys. The later `6a2ffe39` native run passes E18, entry/consent and Device Flow, then fails worktree and visual assertions as recorded above. Producer
-implementation/test links are pinned to `8e24bed4`; current Desktop links are
-pinned to `557d3291`. A linked scenario is an implemented check, not a native
-PASS. Final-source native, visual/platform and authorized live-source acceptance
-remain unconfirmed. Fixture-provider evidence is distinct from live accounts.
+`da91f2d` has passed full local qualification and remote publication; Desktop
+`94c689ad` has **484 installed feature/credential tests in 46 files**, **46 maintained
+raw/native preflights**, the maintained feature typecheck and a fresh actual E18
+consumer round trip, all passed. These are shared totals, not counts per feature;
+focused runs overlap and must not be added to them. Historical E18 receipts
+retain their own source pins. The latest executed native `6a2ffe39` run passed
+E18, entry/consent and Device Flow, then failed worktree and visual assertions;
+the subsequent fixes require their own native proof. The crosswalk's baseline
+producer links remain pinned to `8e24bed4` and Desktop links to `557d3291`; current
+changes and exact source are identified above. A linked scenario is an implemented
+check, not a native PASS. Final-source native, visual/platform and authorized
+live-source acceptance remain unconfirmed. Fixture-provider evidence is distinct
+from live accounts.
 
 The producer's [complete original-file disposition](https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/upstream/inflight/source-disposition.md)
 accounts for all **102 original files** using exactly the §15.2 dispositions:
@@ -967,11 +1017,12 @@ E18 now has both the executed producer replay/tamper/conflict checks and the
 **passed actual consumer current → rollback → recovery** recorded at the current
 checkpoint. The [consumer harness][q-desktop-cohort-rollback-ts] and its
 [negative gate tests][q-desktop-cohort-rollback-test-ts] identify the tested
-source-contract boundaries. The independently verified final-source receipt
+source-contract boundaries. The independently verified `94c689ad` receipt
 metadata above records the exact three-package cohorts, Desktop source,
 regenerated/frozen locks and installed bytes. Its successful probes covered
-legacy/public API behavior and preference continuity. The full actual remote
-`6a2ffe39` receipt is now preserved in this repository. This is isolated consumer
+legacy/public API behavior and preference continuity. The full actual local
+`94c689ad` receipt is preserved in this repository, with the earlier `6a2ffe39`
+remote receipt retained at its immutable link. This is isolated consumer
 and server-rendering evidence; required final CI, actual native/visual/packaged
 runs, the owner visual checkpoint, protected merges and main-branch verification
 remain required below. No production account or live target was granted or
@@ -1137,17 +1188,17 @@ changing completion status.
 
 | Acceptance | Required evidence | Current final status |
 | --- | --- | --- |
-| E01 | Team entry, same-project tab reuse and explicit consent | `8082be6f` entry/consent recorded; final-source native qualification pending. |
-| E02 | Real CLI/main/preload/renderer path | `8082be6f` CLI journey failed its review-thread assertion; published repair awaits native evidence. |
-| E03 | Device pending/cancel, slow-down interval, success and OS credential storage | `8082be6f` keyring readiness failed before the first device code; owned-keyring repair awaits actual native evidence. |
+| E01 | Team entry, same-project tab reuse and explicit consent | `6a2ffe39` actual entry/consent passed in CLI and device journeys; final-source native qualification pending. |
+| E02 | Real CLI/main/preload/renderer path | `6a2ffe39` actual CLI journey reached worktree assertion and failed; `beefb65c` membership repair is source-tested and awaits final native evidence. |
+| E03 | Device pending/cancel, slow-down interval, success and OS credential storage | `6a2ffe39` actual pending/cancel/success and 10,004 ms slow-down passed after the keyring repair; final-source native qualification pending. |
 | E04–E06 | A/B scopes and panes, 303 PR inventory, old-head reconciliation | Final-source native qualification pending. |
 | E07–E09 | Executed PR DAG, queue transitions, comparable history, displayed forecast, completion and restart | Native qualification pending. |
-| E10/F20/F25 | 67 strict pairs, 40 tooltip families, two equivalent triggers, geometry/assets/interactions and explicit keyboard correction | `8082be6f` first capture timed out with 0/67 pairs; presented-original repair awaits complete captures and owner review. |
+| E10/F20/F25 | 67 strict pairs, 40 tooltip families, two equivalent triggers, geometry/assets/interactions and explicit keyboard correction | `6a2ffe39` captured 1/67 pairs, with 0 passes: 3.414% changed pixels and geometry drift. `da91f2d` style/summary corrections are installed at `94c689ad`; complete final-source captures and owner review remain required. |
 | E11–E12 | Owned native process/session, two real temporary worktrees and non-mutation witnesses | Native qualification pending. |
 | E13–E14 | Deployment/registry/live correlation, unhealthy and failed health source | Native qualification pending. |
 | E15–E16 | Offline/recovery, rate limits, invalidation and no late publication | Native qualification pending. |
-| E17 | Actual packaged renderer and offline assets on the required platform matrix | Five-platform `9bc16e8c` matrix failed at entry; `8082be6f` and `46df766e` runs were superseded/cancelled. Final-source packaged qualification pending. |
-| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | Producer source gates PASS; actual `557d3291` current → rollback → recovery PASS observed locally, with 30,765-byte receipt metadata independently verified before environment loss. Full receipt recovery or a fresh execution artifact remains required. Historical passes and the `8082be6f` current-stage failure retain their own sources. Required final CI pending. |
+| E17 | Actual packaged renderer and offline assets on the required platform matrix | `6a2ffe39` built and started all five packaged platforms, then failed the font Resource Timing assertion after entry/consent. The actual-response-byte font witness is corrected at `beefb65c`; full final-source packaged qualification remains pending. |
+| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | Current producer source gates PASS; actual `94c689ad`/`da91f2d` current → rollback → recovery PASS, with the complete unchanged 30,765-byte receipt and hashes preserved above. Historical passes and failures retain their own sources. Required final CI remains separate. |
 
 Final delivery requires independent technical review, the plan's owner visual
 checkpoint, successful required checks for the final commits, normal protected
