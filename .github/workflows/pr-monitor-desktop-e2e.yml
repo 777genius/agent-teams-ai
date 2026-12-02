@@ -69,7 +69,7 @@ jobs:
       - name: Check feature types and security regressions
         run: |
           pnpm typecheck:pr-monitor
-          node --test scripts/e2e/pr-monitor/local-evidence-fixture.test.ts scripts/e2e/pr-monitor/provider-fixture.test.ts scripts/e2e/pr-monitor/visual-pixels.test.ts scripts/e2e/pr-monitor/cohort-rollback.test.ts
+          node --test scripts/e2e/pr-monitor/local-evidence-fixture.test.ts scripts/e2e/pr-monitor/provider-fixture.test.ts scripts/e2e/pr-monitor/visual-pixels.test.ts scripts/e2e/pr-monitor/cohort-rollback.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts
           pnpm exec vitest run test/features/pr-monitor test/features/notification-channels/credentialIsolation.test.ts
       - name: Qualify package rollback and recovery in an isolated consumer
         id: rollback

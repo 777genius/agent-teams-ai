@@ -255,7 +255,8 @@ export async function serveOriginalFixture(fixture: OriginalFixture): Promise<Or
 export function originalWindowBanner(url: string): string {
   return `\nif(process.type==='browser' && require('node:worker_threads').isMainThread){
     const {app,BrowserWindow}=require('electron');
-    app.whenReady().then(()=>{const original=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:false}});globalThis.__prMonitorOriginalFixtureWindow=original;original.on('closed',()=>{delete globalThis.__prMonitorOriginalFixtureWindow;});original.loadURL(${JSON.stringify(url)});});
+    // CDP surface screenshots need a presented native surface, even when a hidden renderer can animate.
+    app.whenReady().then(()=>{const original=new BrowserWindow({show:true,width:1440,height:1000,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:false}});globalThis.__prMonitorOriginalFixtureWindow=original;original.on('closed',()=>{delete globalThis.__prMonitorOriginalFixtureWindow;});original.loadURL(${JSON.stringify(url)});});
   }\n`;
 }
 

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import type { FixtureCdp } from './cdp.ts';
 import { compareScreenshots, decodeScreenshot, encodeScreenshot } from './visual-pixels.ts';
 import {
   qualifyTooltipContent,
@@ -7,8 +10,81 @@ import {
   VISUAL_MATRIX,
   type TooltipFamilyReceipt,
 } from './visual-acceptance.ts';
-import { compareFirstKeyboardGeometry, type Geometry } from './visual-driver.ts';
+import { compareFirstKeyboardGeometry, type Geometry, VisualBoard } from './visual-driver.ts';
+import { originalWindowBanner } from './visual-original.ts';
 import { renderVisualGallery } from './visual-parity.ts';
+
+test('independent original window is presented after app readiness and releases its owned handle', async () => {
+  let markReady: (() => void) | undefined;
+  const ready = new Promise<void>((resolve) => {
+    markReady = resolve;
+  });
+  const windows: OwnedWindow[] = [];
+  class OwnedWindow extends EventEmitter {
+    visible: boolean;
+    url?: string;
+    constructor(options: { show?: boolean }) {
+      super();
+      this.visible = options.show !== false;
+      windows.push(this);
+    }
+    loadURL(url: string): Promise<void> {
+      this.url = url;
+      return Promise.resolve();
+    }
+  }
+  const context = {
+    process: { type: 'browser' },
+    require(name: string) {
+      if (name === 'node:worker_threads') return { isMainThread: true };
+      assert.equal(name, 'electron');
+      return { app: { whenReady: () => ready }, BrowserWindow: OwnedWindow };
+    },
+  };
+  const url = 'http://127.0.0.1:31415/TEST-original/';
+  const started: unknown = runInNewContext(originalWindowBanner(url), context);
+  assert.equal(windows.length, 0, 'Native windows must wait for app readiness');
+  assert(markReady);
+  markReady();
+  await started;
+  assert.equal(windows.length, 1);
+  const original = windows[0]!;
+  assert.equal(original.visible, true, 'A hidden native surface cannot qualify paired captures');
+  assert.equal(original.url, url);
+  assert.equal(Reflect.get(context, '__prMonitorOriginalFixtureWindow'), original);
+  original.emit('closed');
+  assert.equal(Reflect.has(context, '__prMonitorOriginalFixtureWindow'), false);
+});
+
+test('surface capture retains its exact pane clip and identifies a failing independent endpoint', async () => {
+  const png = encodeScreenshot({ width: 1, height: 1, rgba: Buffer.from([1, 2, 3, 255]) });
+  const failure = new Error('CDP command timed out: Page.captureScreenshot');
+  const cdp: FixtureCdp = {
+    evaluate: () => Promise.resolve({ x: 24, y: 315, width: 1592, height: 790 }),
+    send(method, params) {
+      assert.equal(method, 'Page.captureScreenshot');
+      assert.deepEqual(params, {
+        format: 'png',
+        fromSurface: true,
+        captureBeyondViewport: false,
+        clip: { x: 24, y: 315, width: 1592, height: 790, scale: 1 },
+      });
+      return Promise.resolve({ data: png.toString('base64') });
+    },
+    waitFor: () => Promise.resolve(),
+    screenshot: () => Promise.resolve(),
+    close: () => Promise.resolve(),
+    on() {},
+  };
+  assert.deepEqual(await new VisualBoard(cdp, 'TEST embedded board').screenshot(), png);
+  cdp.send = () => Promise.reject(failure);
+  await assert.rejects(new VisualBoard(cdp, 'TEST independent original').screenshot(), (error) => {
+    assert(error instanceof Error);
+    assert.match(error.message, /TEST independent original.*Page\.captureScreenshot/);
+    assert.equal(error.cause, failure);
+    return true;
+  });
+});
 
 test('visual gate detects one changed pixel, preserves coordinates, and rejects corrupt evidence', () => {
   const rgba = Buffer.from([0, 0, 0, 255, 255, 255, 255, 255, 60, 120, 180, 255, 20, 30, 40, 255]);

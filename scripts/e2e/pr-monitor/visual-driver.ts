@@ -304,12 +304,18 @@ export class VisualBoard {
       clip.x >= 0 && clip.y >= 0 && clip.width > 0 && clip.height > 0,
       'Board must be visible in its pane'
     );
-    const result = await this.cdp.send('Page.captureScreenshot', {
-      format: 'png',
-      fromSurface: true,
-      captureBeyondViewport: false,
-      clip,
-    });
+    const result = await this.cdp
+      .send('Page.captureScreenshot', {
+        format: 'png',
+        fromSurface: true,
+        captureBeyondViewport: false,
+        clip,
+      })
+      .catch((error: unknown) => {
+        throw new Error(`Surface screenshot failed for ${this.root}: ${String(error)}`, {
+          cause: error,
+        });
+      });
     assert(isRecord(result) && typeof result.data === 'string');
     return Buffer.from(result.data, 'base64');
   }
