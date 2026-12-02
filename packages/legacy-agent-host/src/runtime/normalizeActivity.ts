@@ -80,6 +80,7 @@ export function normalizeActivity(event: Event): RuntimeActivityEvent['data'] {
         )
           return gap('unsupported');
         if (Buffer.byteLength(event.text) > 24 * 1024) return gap('oversized');
+        if (event.text.includes('\0')) return gap('unsupported');
         return {
           kind: event.kind,
           messageRef: event.messageRef,
