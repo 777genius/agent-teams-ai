@@ -1321,8 +1321,73 @@ jobs:
               const probes = [...new FileManagementCommandStore(join(root, 'hoststore'), true).list()]
                 .filter(row => row.kind === 'model.probe');
               assert.equal(probes.length, 4); assert.equal(new Set(probes.map(row => row.commandId)).size, 4);
+              // Fresh collaboration captures use the Header-protected profile identity, not the historical raw SHA locator.
+              // Reconstruct the two original private profiles under the real TEST writer lease after Host cleanup.
+              const { captureTeamHostProfile } = await import('./packages/legacy-agent-host/dist/composition/readProfile.js');
+              const { acquireProfileWriterLease } = await import('./packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js');
+              const { FileHostFingerprintIdentity } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js');
+              const { PreparedRuntimeRecipeTemplates } = await import('./packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
+              const { compileLiveRosterMember } = await import('./packages/legacy-agent-host/dist/composition/captureLiveRosterMember.js');
+              const { teamModelProbeProfile } = await import('./packages/legacy-agent-host/dist/composition/teamLaunchModelProbe.js');
+              const { TeamOwnerStore } = await import('./packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js');
+              const { runtimeDigest } = await import('./packages/legacy-agent-host/dist/runtime/identity.js');
+              const { liveRosterValidationRecord, validateLiveRosterLaunch } = await import('./packages/legacy-agent-host/dist/team-launch/liveRosterMembership.js');
+              const { validateLaunchRecord } = await import('./packages/legacy-agent-host/dist/team-launch/validateLaunchRecord.js');
+              const { lstatSync } = await import('node:fs');
+              const { profile, original } = captureTeamHostProfile(join(root, 'host-profile.json'), receipt.pins.profileSha256);
+              assert.equal(profile.owner.storageRoot, join(root, 'hoststore'));
+              assert.equal(receipt.cleanup.capturedHostAbsent, true);
+              const lease = acquireProfileWriterLease(profile.owner.storageRoot);
+              const expectedProfileIds = new Map();
+              let originalKdf;
+              try {
+                const current = () => { lease.assertCurrent(); original.assertCurrent(); };
+                const identity = new FileHostFingerprintIdentity(profile.owner.storageRoot,
+                  { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, current).readExisting();
+                assert.ok(identity, 'original TEST Host Header must exist');
+                originalKdf = identity.value.fingerprintKdf;
+                const templates = await PreparedRuntimeRecipeTemplates.prepare({
+                  templates: profile.runtime.providerTemplates, identity, assertCurrent: current });
+                const definition = profile.teams.find(row => row.binding.teamId === proof.added.binding.teamId);
+                assert.ok(definition); assert.equal(definition.binding.teamName, 'test-desktop-backend');
+                const store = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, { createNamespace: false });
+                for (const value of [proof.added, proof.restored]) {
+                  const launchId = value.captured.launchId, name = 'launches/' + runtimeDigest(launchId) + '.json';
+                  const readOriginal = () => store.fenced(() => {
+                    const stat = lstatSync(join(store.directory, name));
+                    assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.size <= 1024 * 1024);
+                    const row = store.read(name); assert.ok(row); return row;
+                  });
+                  const launch = readOriginal(), launchDigest = runtimeDigest(launch);
+                  assert.equal(launch.definition.launchId, launchId);
+                  assert.equal(launch.fingerprint, runtimeDigest(launch.definition));
+                  validateLiveRosterLaunch(launch);
+                  validateLaunchRecord(liveRosterValidationRecord(launch), launch.fingerprint, launch.definition.members.length);
+                  const selected = launch.liveMembership.filter(row => row.intent.commandId === value.receipt.commandId);
+                  assert.equal(selected.length, 1); const retained = selected[0];
+                  assert.equal(retained.phase, 'selected');
+                  assert.equal(retained.intent.originalFingerprint, value.receipt.fingerprint);
+                  assert.deepEqual(retained.capture, value.captured);
+                  assert.equal(runtimeDigest(retained.capture), retained.captureDigest);
+                  assert.equal(retained.captureDigest, value.receipt.liveMembership.capture.captureDigest);
+                  assert.equal(retained.capture.sourceReference, undefined, 'original finite seed route');
+                  const check = () => { current(); identity.assertCurrent(); assert.equal(runtimeDigest(readOriginal()), launchDigest); };
+                  check();
+                  const compiled = store.fenced(() => compileLiveRosterMember(profile,
+                    { definition, launchId, capture: launch.definition.capture }, retained.capture, undefined, true, templates));
+                  assert.equal(runtimeDigest(compiled.expected), runtimeDigest(retained.selected));
+                  assert.equal(runtimeDigest(compiled.profile), value.captured.configurationDigest);
+                  const prepared = await teamModelProbeProfile(compiled.profile, identity, check);
+                  check();
+                  assert.equal(prepared.configRevision, prepared.profileId);
+                  expectedProfileIds.set(value.receipt.commandId, prepared.profileId);
+                }
+                assert.equal(expectedProfileIds.size, 2);
+              } finally { lease.release(); }
               for (const probe of probes) {
-                assert.match(probe.profileId, /^team-probe-[a-f0-9]{64}$/u);
+                assert.match(probe.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
+                assert.deepEqual(probe.selectionFingerprintKdf, originalKdf);
+                assert.equal(probe.profileId.split('-')[3], originalKdf.salt);
                 assert.equal(probe.configRevision, probe.profileId);
                 assert.equal(probe.phase, 'completed'); assert.equal(probe.ok, true); assert.equal(probe.resourceHeld, false);
               }
@@ -1350,7 +1415,7 @@ jobs:
                 assert.equal(scope.kind, 'team'); assert.equal(scope.rosterRevision, capture.expectedRevision);
                 assert.equal(scope.sourceRevision, capture.captureDigest); assert.equal(scope.cutoff, probe.expiresAt);
                 assert.equal(reference.mechanismDigest, scope.mechanismDigest);
-                assert.equal(probe.profileId, 'team-probe-' + value.captured.configurationDigest);
+                assert.equal(probe.profileId, expectedProfileIds.get(value.receipt.commandId));
                 assert.equal(probe.configRevision, probe.profileId);
                 assert.equal(consumer.actionId, value.receipt.commandId); assert.equal(consumer.groupCommandId, probe.commandId);
                 assert.equal(consumer.memberId, value.member.memberId); assert.deepEqual(consumer.binding, value.binding);
