@@ -1,7 +1,9 @@
 import { redactDiagnosticAssignments } from '../../../dist/diagnostics/redactDiagnosticAssignments.js';
 import { sanitizeRuntimeDiagnosticText } from '../../../dist/diagnostics/runtimeDiagnosticText.js';
+import { validateCommandEntry } from '../../../dist/team/commandEntries.js';
 
 import type { RuntimeActivityRecord } from '../../../dist/runtime/activityContracts.js';
+import type { TeamCommandEntry } from '../../../dist/team/commandEntries.js';
 
 const TRANSPORT_KEYS = [
   'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
@@ -23,6 +25,52 @@ export const GOAL_DIAGNOSTIC_LIMITS = Object.freeze({
   sourceEvents: 256, events: 32, sourceTextBytes: 32 * 1024, text: 1024, bytes: 16 * 1024,
 });
 const privateKey = (key: string) => /api[_-]?key|auth|token|secret|password|credential|cookie|private[_-]?key/i.test(key);
+const REPORT_CODES = new Set([
+  'accepted', 'team_runtime_inactive', 'member_runtime_inactive', 'superseded', 'goal_wait_unavailable',
+  'reserved_or_invalid_member', 'identity_mismatch', 'member_inactive', 'stale_fingerprint',
+  'identity_untrusted', 'invalid_report_token', 'foreign_task_id',
+  'caught_up_rejected_actionable_items_exist', 'still_working_rejected_agenda_empty',
+  'blocked_without_evidence', 'report_lease_expired',
+]);
+const identifier = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 256
+  ? sanitizeRuntimeDiagnosticText(value, 256) : undefined;
+
+function workSyncDiagnostics(entry: Extract<TeamCommandEntry, { family: 'work-sync' }>) {
+  const result = entry.operation === 'report' && entry.phase === 'completed' && entry.result &&
+    typeof entry.result === 'object' && !Array.isArray(entry.result) ? entry.result : undefined;
+  return {
+    sourceInputId: identifier(entry.nativeInput.original.inputId),
+    sourceOperationRef: identifier(entry.nativeInput.original.operationRef),
+    sourceMemberId: identifier(entry.nativeInput.team.source.memberId),
+    ...(typeof result?.accepted === 'boolean' ? { accepted: result.accepted } : {}),
+    ...(result?.code === undefined ? {} : {
+      code: typeof result.code === 'string' && REPORT_CODES.has(result.code) ? result.code : 'unknown',
+    }),
+  };
+}
+
+/** The original directory contains multiple command families, including Work Sync status/report. */
+export function goalTeamCommandDiagnostics(originals: readonly TeamCommandEntry[]) {
+  const entries = originals.map(validateCommandEntry);
+  return {
+    commandCount: entries.length,
+    commands: entries.slice(0, 128).map(entry => ({
+      commandId: entry.commandId,
+      phase: entry.phase,
+      ...('family' in entry ? {
+        family: entry.family,
+        ...(entry.family === 'work-sync' || entry.family === 'process' || entry.family === 'lifecycle'
+          ? { operation: entry.operation } : {}),
+        ...(entry.family === 'review' ? { method: entry.method } : {}),
+        ...(entry.family === 'work-sync' ? workSyncDiagnostics(entry) : {}),
+      } : {
+        family: 'product', operation: entry.command.operation,
+        inputId: entry.effects.deliveryId, memberId: entry.deliveryBinding?.memberId,
+      }),
+    })),
+    truncated: entries.length > 128,
+  };
+}
 
 /** Read after original Host cleanup under its existing Runtime fence; never a native request. */
 export function goalRuntimeDiagnostics(

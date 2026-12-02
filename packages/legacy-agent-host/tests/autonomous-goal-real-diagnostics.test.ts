@@ -1,9 +1,12 @@
-// Pure owned TEST inputs only; no native executable, account, network or model.
+// Owned TEST inputs and controlled Host only; no native executable, account or model.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { GOAL_DIAGNOSTIC_LIMITS, goalRuntimeDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
+import { GOAL_DIAGNOSTIC_LIMITS, goalRuntimeDiagnostics, goalTeamCommandDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
+import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 import type { RuntimeActivityEvent } from '../dist/runtime/activityContracts.js';
+import type { TeamCommandEntry } from '../dist/team/commandEntries.js';
+import type { MemberWorkSyncStatus } from '../dist/work-sync/policy/contracts/types.js';
 
 const event = (sequence: number, data: RuntimeActivityEvent['data']): RuntimeActivityEvent => ({
   sequence, eventId: `TEST-event-${sequence}`, observedAt: '2026-11-27T23:42:05.000Z',
@@ -91,4 +94,81 @@ test('diagnostic receipts keep the newest bounded events and disclose lost reten
   assert.ok(unicode.events.length > 0 && unicode.events.length < GOAL_DIAGNOSTIC_LIMITS.events);
   assert.ok(Buffer.byteLength(JSON.stringify(unicode)) <= GOAL_DIAGNOSTIC_LIMITS.bytes);
   assert.equal(unicode.events.at(-1)!.sequence, 40);
+});
+
+test('genuine failure diagnostics retain original product and Work Sync receipts without copying their payloads', async t => {
+  const f = await goalHost(t, { solo: true });
+  await f.open('lead');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST-PRIVATE-OBJECTIVE', actionMode: 'do',
+    autonomousGoal: { durationHours: 1, maxAttempts: 8 } } }, 'TEST-diagnostic-intake'));
+  await eventually(() => f.session().submits.length === 1, 'the original goal input is active');
+  const status = await f.tool('lead', 'member_work_sync_status', {
+    commandId: 'TEST-diagnostic-status',
+  }) as MemberWorkSyncStatus;
+  assert.ok(status.reportToken);
+  const refused = await f.tool('lead', 'member_work_sync_report', {
+    commandId: 'TEST-diagnostic-refused', state: 'blocked', taskIds: [],
+    agendaFingerprint: status.agenda.fingerprint, reportToken: status.reportToken,
+    note: 'TEST-PRIVATE-REFUSAL',
+  }) as { accepted: boolean; code: string };
+  assert.equal(refused.accepted, false);
+  assert.equal(refused.code, 'blocked_without_evidence');
+  const fresh = await f.tool('lead', 'member_work_sync_status', {
+    commandId: 'TEST-diagnostic-fresh-status',
+  }) as MemberWorkSyncStatus;
+  assert.ok(fresh.reportToken);
+  const report = await f.tool('lead', 'member_work_sync_report', {
+    commandId: 'TEST-diagnostic-report', state: 'blocked', taskIds: [],
+    agendaFingerprint: fresh.agenda.fingerprint, reportToken: fresh.reportToken,
+    note: 'TEST-PRIVATE-REPORT',
+    wait: { kind: 'ci', repository: 'TEST-owner/TEST-repository', runId: '1001',
+      expectedCommit: 'a'.repeat(40), horizonAt: new Date(Date.now() + 120_000).toISOString(), status: 'pending' },
+  }) as { accepted: boolean; code?: string; message?: string };
+  assert.equal(report.accepted, true, JSON.stringify({ code: report.code, message: report.message }));
+  const read = () => f.teamStore.fenced(() => f.teamStore.list<TeamCommandEntry>('commands'));
+  const originals = read();
+  assert.ok(originals.some(entry => 'family' in entry && entry.family === 'work-sync'));
+  assert.throws(() => originals.map(entry => (entry as { command: { operation: string } }).command.operation),
+    /Cannot read properties of undefined/, 'the frozen original diagnostic fails on real mixed receipts');
+  const result = goalTeamCommandDiagnostics(originals);
+  assert.equal(result.commandCount, originals.length);
+  assert.equal(result.truncated, false);
+  assert.deepEqual(result.commands.map(entry => entry.commandId).sort(), originals.map(entry => entry.commandId).sort());
+  assert.equal(result.commands.find(entry => entry.commandId === 'TEST-diagnostic-intake')?.family, 'product');
+  assert.equal(result.commands.find(entry => entry.commandId === 'TEST-diagnostic-status')?.operation, 'status');
+  assert.equal(result.commands.find(entry => entry.commandId === 'TEST-diagnostic-report')?.operation, 'report');
+  const acceptedRow = result.commands.find(entry => entry.commandId === 'TEST-diagnostic-report');
+  const refusedRow = result.commands.find(entry => entry.commandId === 'TEST-diagnostic-refused');
+  assert.ok(acceptedRow && acceptedRow.family === 'work-sync' && 'sourceInputId' in acceptedRow);
+  assert.ok(refusedRow && refusedRow.family === 'work-sync' && 'sourceInputId' in refusedRow);
+  assert.equal(acceptedRow.phase, 'completed');
+  assert.equal(acceptedRow.accepted, true);
+  assert.equal(acceptedRow.code, 'accepted');
+  assert.equal(refusedRow.phase, 'completed');
+  assert.equal(refusedRow.accepted, false);
+  assert.equal(refusedRow.code, 'blocked_without_evidence');
+  assert.equal(acceptedRow.sourceInputId, f.session().submits[0]!.inputId);
+  assert.equal(acceptedRow.sourceOperationRef, f.session().submits[0]!.operationRef);
+  assert.equal(acceptedRow.sourceMemberId, 'lead-id');
+  assert.doesNotMatch(JSON.stringify(result), /TEST-PRIVATE|reportToken|principalId|inputAuthority/);
+  const extra = originals.map(entry => 'family' in entry && entry.family === 'work-sync'
+    ? { ...entry, method: 'TEST-PRIVATE-EXTRA-METHOD' } : entry);
+  assert.doesNotMatch(JSON.stringify(goalTeamCommandDiagnostics(extra)), /TEST-PRIVATE|method/,
+    'known families cannot expose unrelated unvalidated extension fields');
+  const unknownCode = originals.map(entry => 'family' in entry && entry.family === 'work-sync' &&
+    entry.operation === 'report' ? { ...entry, result: { accepted: false, code: 'TEST-PRIVATE-UNKNOWN-CODE',
+      message: 'TEST-PRIVATE-MESSAGE' } } : entry);
+  const unknown = goalTeamCommandDiagnostics(unknownCode);
+  const unknownRow = unknown.commands.find(entry => entry.commandId === 'TEST-diagnostic-report');
+  assert.ok(unknownRow && unknownRow.family === 'work-sync' && 'sourceInputId' in unknownRow);
+  assert.equal(unknownRow.code, 'unknown');
+  assert.doesNotMatch(JSON.stringify(unknown), /TEST-PRIVATE/);
+  assert.deepEqual(read(), originals, 'diagnostic projection does not mutate persisted receipts');
+  const bounded = goalTeamCommandDiagnostics(Array.from({ length: 129 }, () => originals[0]!));
+  assert.equal(bounded.commandCount, 129);
+  assert.equal(bounded.commands.length, 128);
+  assert.equal(bounded.truncated, true);
+  assert.throws(() => goalTeamCommandDiagnostics([...originals, { ...originals[0]!, family: 'TEST-unknown' } as never]),
+    error => (error as { code?: string }).code === 'hold', 'unknown receipt families are not silently omitted');
 });

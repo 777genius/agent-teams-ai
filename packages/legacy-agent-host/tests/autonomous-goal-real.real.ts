@@ -10,13 +10,14 @@ import { promisify } from 'node:util';
 
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { listProductCommandReceipts } from '../dist/team/commandEntries.js';
 import { readEvidenceFileImage } from '../dist/evidence/WorkspaceSnapshot.js';
 import { runtimeProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { sanitizeRuntimeDiagnosticText } from '../dist/diagnostics/runtimeDiagnosticText.js';
 import { fileHash, startHost, tick, treeHash } from './fixtures/native-host.ts';
 import { Inconclusive, assertFreeDisk, classifyVendorFailure, discoverTarget } from './fixtures/real-vendor/discovery.ts';
 import { buildRealHostProfile, digest } from './fixtures/real-vendor/host-profile.ts';
-import { goalRuntimeDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
+import { goalRuntimeDiagnostics, goalTeamCommandDiagnostics, goalTransportEnvironment } from './fixtures/real-vendor/goal-diagnostics.ts';
 import { captureGoalStopWitness, goalStopInputsSettled } from './fixtures/real-vendor/goal-stop-oracle.ts';
 import type { GoalStopWitness } from './fixtures/real-vendor/goal-stop-oracle.ts';
 import { requireSettledGoalContinuation } from './fixtures/real-vendor/goal-continuation-oracle.ts';
@@ -24,6 +25,7 @@ import { allocationOnlyMode, readAllocationProbeTeamState, requireEmptyAllocatio
 import type { RealVendor } from './fixtures/real-vendor/discovery.ts';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { CommandReceipt } from '../dist/team/contracts.js';
+import type { TeamCommandEntry } from '../dist/team/commandEntries.js';
 import type { GoalRecord, GoalStatus } from '../dist/team/goalContracts.js';
 
 const run = promisify(execFile);
@@ -357,7 +359,7 @@ test('REAL autonomous goal: productive lead/member completion and a separate ori
         operationRef: input.operationRef, fingerprint: input.fingerprint, phase: input.phase, terminal: input.terminal })) };
     });
     const teamStore = new TeamOwnerStore(built.owner.storageRoot, profile.teams[0]!.binding.teamName);
-    const commands = teamStore.fenced(() => teamStore.list<CommandReceipt>('commands'));
+    const commands = teamStore.fenced(() => listProductCommandReceipts(teamStore));
     const continuation = commands.filter(command => command.goal?.goalId === completed.goalId && command.goal.continuation);
     assert.ok(continuation.every(command => command.phase === 'completed'));
     receipt.productiveWorkerContinuation = requireSettledGoalContinuation(
@@ -430,18 +432,16 @@ test('REAL autonomous goal: productive lead/member completion and a separate ori
         });
         if (!present) receipt.originalGoalRecords = { status: 'directory-absent' };
         else {
-          const store = new TeamOwnerStore(selected.owner.storageRoot, selected.teams[0]!.binding.teamName);
+          const store = new TeamOwnerStore(selected.owner.storageRoot, selected.teams[0]!.binding.teamName,
+            { createNamespace: false });
           receipt.originalGoalRecords = store.fenced(() => {
             const goal = store.read<{ autonomousGoal?: GoalRecord }>('state.json')?.autonomousGoal;
-            const commands = store.list<CommandReceipt>('commands');
+            const commands = goalTeamCommandDiagnostics(store.list<TeamCommandEntry>('commands'));
             return { goal: goal ? { goalId: goal.goalId, disposition: goal.disposition,
               rootCommandId: goal.rootCommandId, attemptsUsed: Object.keys(goal.debits).length,
               debits: Object.entries(goal.debits).map(([inputId, debit]) => ({ commandId: debit.commandId,
                 binding: debit.binding, inputId })) } : null,
-              commandCount: commands.length, commands: commands.slice(0, 128).map(command => ({
-                commandId: command.commandId, operation: command.command.operation, phase: command.phase,
-                inputId: command.effects.deliveryId, memberId: command.deliveryBinding?.memberId })),
-              truncated: commands.length > 128 };
+              ...commands };
           });
         }
       } catch (error) { receipt.originalGoalRecords = { status: 'unavailable', reason: safeError(error) }; }
