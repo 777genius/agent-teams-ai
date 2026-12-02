@@ -12,6 +12,7 @@ import {
 } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
+import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
 import { readOpenCodeLaunchConfig, openCodeMemberPrompt, buildOpenCodeMemberConfiguration,
   buildOpenCodeMemberEnvironment } from './nativeLaunchEnvironment.js';
 import { OwnedProcessFacade } from '../../owned-process/processFacade.js';
@@ -150,7 +151,8 @@ export function createOpenCodeMemberProvider(
     headers.set('authorization', 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64'));
     // Native V1 decodes this header once, including literal percent and Unicode paths.
     headers.set('x-opencode-directory', encodeURIComponent(profile.cwd));
-    return (options.fetchImpl ?? fetch)(new Request(request, { headers, redirect: 'error' }));
+    return fetchOpenCodeNative(options.fetchImpl ?? fetch, request, headers,
+      openCodeCallerSignal(input, init));
   };
   const client = (signal: AbortSignal, deadline: number): OpenCodeClient =>
     new OpenCodeClientFactory({ fetchImpl }).create(profile.endpoint, {

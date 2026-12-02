@@ -278,6 +278,9 @@ function fixture(
         };
       },
       async fetchImpl(input, init) {
+        // A Request argument would follow the caller's abort only weakly; keep the original signal.
+        assert.equal(typeof input, 'string');
+        assert.ok(init?.signal instanceof AbortSignal, 'every native call carries its caller abort');
         const request = new Request(input, init);
         assert.equal(new URL(request.url).origin, profile.endpoint);
         assert.equal(request.headers.get('authorization'), authorization);
