@@ -295,14 +295,21 @@ export function createHostDefinitionEdits(options: Options) {
           expectedTeamSettingsFingerprint: configuration.revision,
           baseline,
         };
-        const expected = await commit(request.teamName, original, request.commandId, members, savedSettings, {
-          ...guard,
-          targetKind: request.targetKind,
-          memberName: member.name,
-          expectedFingerprint: previousFingerprint,
-          model: next.model,
-          effort: next.effort,
-        });
+        const expected = await commit(
+          request.teamName,
+          original,
+          request.commandId,
+          members,
+          savedSettings,
+          {
+            ...guard,
+            targetKind: request.targetKind,
+            memberName: member.name,
+            expectedFingerprint: previousFingerprint,
+            model: next.model,
+            effort: next.effort,
+          }
+        );
         const response = await options.backend.invoke({
           handle: { ...original.handle },
           commandId: request.commandId,

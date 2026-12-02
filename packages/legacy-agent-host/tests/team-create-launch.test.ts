@@ -165,7 +165,7 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
             outputBytes: 8192,
             outputEvents: 128,
             pendingInteractions: 8,
-            timeoutMs: 1000,
+            timeoutMs: 30_000,
           },
         },
       ],

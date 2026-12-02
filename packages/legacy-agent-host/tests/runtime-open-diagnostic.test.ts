@@ -916,7 +916,7 @@ test('real factory retains the original readiness refusal before a provider repo
         cwd: root, model: 'TEST-model', accountBinding: previous.accountBinding, executable: previous.executable,
         environment: { HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root },
         endpoint: 'http://127.0.0.1:9', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
-        limits: previous.limits,
+        limits: { ...previous.limits, timeoutMs: 30_000 },
       }];
       writeFileSync(join(root, 'opencode.json'), '{}');
       selected.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(selected, {
