@@ -58,10 +58,20 @@ function activityState(state: RuntimeActivityState): Record<string, JsonValue> {
 // Old retained facts can predate the text normalizer. Expose a finite gap
 // instead of poisoning the entire activity page (including live approvals).
 function projectDisplayText(data: Record<string, JsonValue>): Record<string, JsonValue> {
-  return (data.kind === 'text' || data.kind === 'thinking') &&
-    typeof data.text === 'string' && data.text.includes('\0')
-    ? { kind: 'gap', reason: 'unsupported' }
-    : data;
+  const hasNul = (value: JsonValue | undefined): boolean =>
+    typeof value === 'string' && value.includes('\0');
+  // Provider fact references are opaque retained identities, not action grants.
+  // Refuse their invalid presentation without rewriting the original identity.
+  if (
+    ((data.kind === 'text' || data.kind === 'thinking') &&
+      (hasNul(data.text) || hasNul(data.messageRef))) ||
+    (data.kind === 'tool' &&
+      (hasNul(data.name) || hasNul(data.messageRef) || hasNul(data.toolRef))) ||
+    (data.kind === 'tool-result' && hasNul(data.toolRef)) ||
+    (data.kind === 'compaction' && hasNul(data.sourceRef))
+  )
+    return { kind: 'gap', reason: 'unsupported' };
+  return data;
 }
 
 function activityEvent(event: RuntimeActivityEvent): Record<string, JsonValue> {
