@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
   readFileSync,
@@ -257,6 +257,126 @@ export function patchInstalledLegacyMinimatch({
   }
 }
 
+const nodePreGypFiles = {
+  'lib/install.js': {
+    before: 'd8aa09d97ea682525b8921d9974cd668015234625a03c73b215379cc260a5ccb',
+    after: '3cb1a52fefbfc64e5141cf4273a34ba47582f66067ed3562463348c566c59948',
+  },
+  'lib/package.js': {
+    before: 'f252a3fac0dd1b36bbbb160b5fadaedefeff20b74eaeb82f496ac39c039e2d9d',
+    after: '6f87e8dbe293eeef54fc0b556020fe51219d7983c6dbdca6730e36d854447f1c',
+  },
+};
+const sourceHash = (source) => createHash('sha256').update(source).digest('hex');
+const tarCompatibilityError = (message) => new Error(`[landing postinstall] tar compatibility: ${message}`);
+
+/** Apply only this pinned file's exact-context hunks; the final digest pins the entire result. */
+export function rewritePinnedNodePreGypFile(source, filePath) {
+  const hashes = nodePreGypFiles[filePath];
+  if (!hashes) throw tarCompatibilityError(`unsupported file ${filePath}`);
+  const digest = sourceHash(source);
+  if (digest === hashes.after) return { patched: false, source };
+  if (digest !== hashes.before) throw tarCompatibilityError(`unexpected source ${filePath}`);
+  const patch = readFileSync(new URL('../../patches/@mapbox__node-pre-gyp@2.0.3.patch', import.meta.url), 'utf8');
+  const marker = `diff --git a/${filePath} b/${filePath}\n`;
+  const sections = patch.split(marker);
+  if (sections.length !== 2) throw tarCompatibilityError(`missing unique patch ${filePath}`);
+  const section = sections[1].split('\ndiff --git ')[0].replace(/\n$/u, '').split('\n');
+  if (section[0] !== `--- a/${filePath}` || section[1] !== `+++ b/${filePath}`)
+    throw tarCompatibilityError(`invalid patch headers ${filePath}`);
+  const original = source.slice(0, -1).split('\n'), result = [];
+  let position = 0, line = 2;
+  while (line < section.length) {
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(section[line++]);
+    if (!hunk) throw tarCompatibilityError(`invalid patch hunk ${filePath}`);
+    const start = Number(hunk[1]) - 1, oldCount = Number(hunk[2] ?? 1), newCount = Number(hunk[4] ?? 1);
+    if (start < position || start > original.length) throw tarCompatibilityError(`overlapping patch ${filePath}`);
+    result.push(...original.slice(position, start));
+    position = start;
+    if (result.length !== Number(hunk[3]) - 1) throw tarCompatibilityError(`invalid patched position ${filePath}`);
+    let consumed = 0, written = 0;
+    while (consumed < oldCount || written < newCount) {
+      const change = section[line++];
+      if (change === undefined || ![' ', '-', '+'].includes(change[0]))
+        throw tarCompatibilityError(`incomplete patch ${filePath}`);
+      if (change[0] !== '+') {
+        if (original[position++] !== change.slice(1)) throw tarCompatibilityError(`patch context mismatch ${filePath}`);
+        consumed += 1;
+      }
+      if (change[0] !== '-') { result.push(change.slice(1)); written += 1; }
+      if (consumed > oldCount || written > newCount) throw tarCompatibilityError(`invalid patch counts ${filePath}`);
+    }
+  }
+  const updated = [...result, ...original.slice(position)].join('\n') + '\n';
+  if (sourceHash(updated) !== hashes.after) throw tarCompatibilityError(`invalid patched digest ${filePath}`);
+  return { patched: true, source: updated };
+}
+
+/** The standalone npm install uses the same pinned patch as the root pnpm install. */
+export function findNodePreGypTargets({ installStrategy = process.env.npm_config_install_strategy, landingRoot, lockfile }) {
+  const expected = Object.entries(lockfile.packages ?? {}).filter(([path]) => path.endsWith('/@mapbox/node-pre-gyp'));
+  if (expected.some(([, metadata]) => metadata.version !== '2.0.3'))
+    throw tarCompatibilityError('unexpected locked @mapbox/node-pre-gyp version');
+  if (expected.length === 0) return [];
+  const modulesRoot = realpathSync(join(landingRoot, 'node_modules'));
+  const targets = new Set();
+  const inspect = (directory, boundary = modulesRoot) => {
+    const actual = realpathSync(directory), within = relative(boundary, actual);
+    if (within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within))
+      throw tarCompatibilityError('package escaped its install root');
+    const metadata = JSON.parse(readFileSync(join(actual, 'package.json'), 'utf8'));
+    if (metadata.name !== '@mapbox/node-pre-gyp' || metadata.version !== '2.0.3')
+      throw tarCompatibilityError(`unexpected installed metadata ${directory}`);
+    for (const filePath of Object.keys(nodePreGypFiles)) {
+      const actualFile = realpathSync(join(actual, filePath)), withinPackage = relative(actual, actualFile);
+      if (withinPackage === '..' || withinPackage.startsWith(`..${sep}`) || isAbsolute(withinPackage))
+        throw tarCompatibilityError(`file escaped its package ${filePath}`);
+    }
+    targets.add(actual);
+  };
+  const logical = expected.map(([path]) => join(landingRoot, path));
+  const existing = logical.filter(directory => existsSync(join(directory, 'package.json')));
+  const storeRoot = join(landingRoot, 'node_modules/.store');
+  const linked = installStrategy === 'linked' || installStrategy === undefined &&
+    existing.length === 0 && existsSync(storeRoot);
+  if (!linked && existing.length !== logical.length)
+    throw tarCompatibilityError(existing.length ? 'ambiguous npm install layout' : 'missing installed package');
+  for (const directory of existing) inspect(directory);
+  if (linked && !existsSync(storeRoot)) throw tarCompatibilityError('npm linked store is missing');
+  let stored = 0;
+  if (existsSync(storeRoot)) {
+    const boundary = realpathSync(storeRoot);
+    for (const entry of readdirSync(storeRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const directory = join(storeRoot, entry.name, 'node_modules/@mapbox/node-pre-gyp');
+      if (!existsSync(join(directory, 'package.json'))) continue;
+      inspect(directory, boundary);
+      stored += 1;
+    }
+  }
+  if (linked && stored === 0) throw tarCompatibilityError('missing linked package');
+  return [...targets];
+}
+
+export function patchInstalledNodePreGyp({ installStrategy, landingRoot, lockfile }) {
+  // Validate all versions and source bytes before staging or changing any installed copy.
+  const targets = findNodePreGypTargets({ installStrategy, landingRoot, lockfile });
+  const changes = targets.flatMap(directory => Object.keys(nodePreGypFiles).flatMap(filePath => {
+    const entrypointPath = join(directory, filePath);
+    const result = rewritePinnedNodePreGypFile(readFileSync(entrypointPath, 'utf8'), filePath);
+    return result.patched ? [{ entrypointPath, source: result.source }] : [];
+  }));
+  const staged = [];
+  try {
+    for (const change of changes)
+      staged.push({ ...change, temporaryPath: stageFileReplacement(change.entrypointPath, change.source) });
+    for (const { entrypointPath, temporaryPath } of staged) renameSync(temporaryPath, entrypointPath);
+    return { verifiedPackages: targets.length, patchedFiles: changes.length };
+  } finally {
+    for (const { temporaryPath } of staged) if (existsSync(temporaryPath)) unlinkSync(temporaryPath);
+  }
+}
+
 const isDirectExecution =
   process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
@@ -273,8 +393,10 @@ if (isDirectExecution) {
   );
   const landingRoot = fileURLToPath(new URL('..', import.meta.url));
   const result = patchInstalledLegacyMinimatch({ landingRoot, lockfile });
+  const tarResult = patchInstalledNodePreGyp({ landingRoot, lockfile });
 
   console.log(
     `[landing postinstall] verified ${result.verifiedLegacyCount} legacy minimatch entries, patched ${result.patchedCount}`,
   );
+  console.log(`[landing postinstall] verified ${tarResult.verifiedPackages} node-pre-gyp packages, patched ${tarResult.patchedFiles} tar consumer files`);
 }
