@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   createInstallFailureTracker,
+  frozenInstallArgs,
   isRetryableInstallFailure,
 } from '../../scripts/ci/install-dependencies-with-retry.mjs';
 
@@ -48,10 +49,30 @@ test('original frozen install retains its lockfile and selects only the explicit
     assert.equal(result.signal, null);
     assert.equal(result.status, 0, result.stderr);
   }
+  const expected = process.platform === 'win32' && process.arch === 'x64'
+    ? ['install', '--frozen-lockfile', '--package-import-method=copy']
+    : ['install', '--frozen-lockfile'];
   assert.deepEqual(fixture.rows(), [
-    ['install', '--frozen-lockfile'],
-    ['install', '--frozen-lockfile', '--child-concurrency=1'],
+    expected,
+    [...expected, '--child-concurrency=1'],
   ]);
+});
+
+test('Windows x64 imports physical copies without changing other platform tuples or accepted options', () => {
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    for (const arch of ['x64', 'arm64']) {
+      const expected = platform === 'win32' && arch === 'x64'
+        ? ['install', '--frozen-lockfile', '--package-import-method=copy']
+        : ['install', '--frozen-lockfile'];
+      assert.deepEqual(frozenInstallArgs([], platform, arch), expected);
+      assert.deepEqual(frozenInstallArgs(['--child-concurrency=1'], platform, arch),
+        [...expected, '--child-concurrency=1']);
+      assert.throws(() => frozenInstallArgs(['--no-frozen-lockfile'], platform, arch),
+        /Unsupported frozen-install option/);
+      assert.throws(() => frozenInstallArgs(['--package-import-method=hardlink'], platform, arch),
+        /Unsupported frozen-install option/);
+    }
+  }
 });
 
 test('unknown or duplicate frozen-install options refuse before any TEST installer is allocated', t => {

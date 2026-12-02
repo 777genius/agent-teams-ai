@@ -683,10 +683,30 @@ it.skipIf(process.platform === 'win32')(
         },
       })
     ).rejects.toThrow();
-    await expect(sources.lookup('TEST-original-install')).rejects.toMatchObject({
-      code: 'hold', outcome: 'unknown',
+    // An exception after the durable write loses the live owner's acknowledgement.
+    // Only a cold owner may read that original receipt; do not revive the live one.
+    const receiptPath = join(
+      f.root,
+      'management-commands',
+      digest(JSON.stringify('TEST-original-install')) + '.json'
+    );
+    const preparedBytes = await readFile(receiptPath, 'utf8');
+    expect(JSON.parse(preparedBytes)).toMatchObject({
+      commandId: 'TEST-original-install',
+      kind: 'runtime.source',
+      phase: 'prepared',
+      resourceHeld: false,
     });
-    await desktop.shutdown();
+    await expect(sources.lookup('TEST-original-install')).rejects.toMatchObject({
+      message: expect.stringContaining('Backend routing: hold'),
+      code: 'hold',
+      outcome: 'unknown',
+    });
+    expect(await readFile(receiptPath, 'utf8')).toBe(preparedBytes);
+    expect(await desktop.shutdown()).toEqual([
+      { status: 'fulfilled', value: expect.objectContaining({ childExit: 'confirmed' }) },
+    ]);
+    expect(await readFile(receiptPath, 'utf8')).toBe(preparedBytes);
     const install = vi.fn(async (): Promise<OpenCodeRuntimeStatus> => {
       throw new Error('New acquisition forbidden');
     });
@@ -699,7 +719,10 @@ it.skipIf(process.platform === 'win32')(
     const restartedSources = await f
       .open()
       .captureRuntimeSources('TEST-context', f.root, 'opencode');
-    expect((await restartedSources.lookup('TEST-original-install'))?.phase).toBe('prepared');
+    expect(await restartedSources.lookup('TEST-original-install')).toMatchObject({
+      commandId: 'TEST-original-install',
+      phase: 'prepared',
+    });
     const status = await service.install(restartedSources, { generation: 'v1' });
     expect(status).toMatchObject({ state: 'ready', version: '1.19.5' });
     expect(install).not.toHaveBeenCalled();
@@ -721,13 +744,34 @@ it.skipIf(process.platform === 'win32')(
         },
       })
     ).rejects.toThrow();
-    await expect(cs.lookup('TEST-original-install')).rejects.toMatchObject({
-      code: 'hold', outcome: 'unknown',
+    const codexReceiptPath = join(
+      codex.root,
+      'management-commands',
+      digest(JSON.stringify('TEST-original-install')) + '.json'
+    );
+    const codexPreparedBytes = await readFile(codexReceiptPath, 'utf8');
+    expect(JSON.parse(codexPreparedBytes)).toMatchObject({
+      commandId: 'TEST-original-install',
+      kind: 'runtime.source',
+      phase: 'prepared',
+      resourceHeld: false,
     });
-    await c.shutdown();
+    await expect(cs.lookup('TEST-original-install')).rejects.toMatchObject({
+      message: expect.stringContaining('Backend routing: hold'),
+      code: 'hold',
+      outcome: 'unknown',
+    });
+    expect(await readFile(codexReceiptPath, 'utf8')).toBe(codexPreparedBytes);
+    expect(await c.shutdown()).toEqual([
+      { status: 'fulfilled', value: expect.objectContaining({ childExit: 'confirmed' }) },
+    ]);
+    expect(await readFile(codexReceiptPath, 'utf8')).toBe(codexPreparedBytes);
     const cold = codex.open(),
       originalSources = await cold.captureRuntimeSources('TEST-context', codex.root, 'codex');
-    expect((await originalSources.lookup('TEST-original-install'))?.phase).toBe('prepared');
+    expect(await originalSources.lookup('TEST-original-install')).toMatchObject({
+      commandId: 'TEST-original-install',
+      phase: 'prepared',
+    });
     const recovered = capturedCodexInstaller();
     const request = codexRequest(originalSources, codex.original.path);
     request.resolver.resolve = vi.fn(async () => {

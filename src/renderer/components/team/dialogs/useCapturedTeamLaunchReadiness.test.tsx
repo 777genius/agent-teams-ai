@@ -120,13 +120,13 @@ it('refreshes the dialog at each matching observation expiry without extending p
     },
   };
 
-  function Harness({ value }: { value: Input }) {
+  const Harness = ({ value }: { value: Input }): null => {
     const readiness = useCapturedTeamLaunchReadiness(value);
     useEffect(() => {
       onReadiness(readiness);
     });
     return null;
-  }
+  };
 
   const current = (): Readiness => {
     const readiness = onReadiness.mock.lastCall?.[0];

@@ -1407,7 +1407,10 @@ jobs:
               assert.equal(probes.length, 4); assert.equal(new Set(probes.map(row => row.commandId)).size, 4);
               const { isDeepStrictEqual } = await import('node:util');
               const { lstatSync } = await import('node:fs');
-              const { readTeamHostProfile } = await import('./packages/legacy-agent-host/dist/composition/readProfile.js');
+              const { captureTeamHostProfile, readTeamHostProfile } = await import('./packages/legacy-agent-host/dist/composition/readProfile.js');
+              const { acquireProfileWriterLease } = await import('./packages/legacy-agent-host/dist/adapters/profile/ProfileWriterLease.js');
+              const { liveRosterValidationRecord, validateLiveRosterLaunch } = await import('./packages/legacy-agent-host/dist/team-launch/liveRosterMembership.js');
+              const { validateLaunchRecord } = await import('./packages/legacy-agent-host/dist/team-launch/validateLaunchRecord.js');
               const { TeamOwnerStore } = await import('./packages/legacy-agent-host/dist/adapters/team/TeamOwnerStore.js');
               const { FileHostFingerprintIdentity } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js');
               const { PreparedRuntimeRecipeTemplates } = await import('./packages/legacy-agent-host/dist/composition/PreparedRuntimeRecipeTemplates.js');
@@ -1419,11 +1422,12 @@ jobs:
               assert.equal(receipt.root, root);
               const profilePath = join(root, 'host-profile.json');
               assert.equal(receipt.paths.profile, profilePath);
-              const profile = readTeamHostProfile(profilePath, receipt.pins.profileSha256);
+              const { profile, original: profileOriginal } = captureTeamHostProfile(profilePath, receipt.pins.profileSha256);
               assert.equal(profile.owner.storageRoot, join(root, 'hoststore'));
               const definitions = profile.teams.filter(row => row.binding.teamName === 'test-desktop-backend');
               assert.equal(definitions.length, 1);
               const definition = definitions[0];
+              assert.equal(definition.binding.teamId, proof.added.binding.teamId);
               assert.equal(definition.binding.backendId, profile.owner.ownerId);
               assert.equal(definition.binding.teamId, definition.scope.teamId);
               const namespace = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, { createNamespace: false });
@@ -1440,6 +1444,8 @@ jobs:
               assert.equal(launch.definition.launchId, launchId);
               assert.equal(launch.fingerprint, runtimeDigest(launch.definition));
               runtimeCaptureSourceSchema.parse(launch.definition.capture);
+              validateLiveRosterLaunch(launch);
+              validateLaunchRecord(liveRosterValidationRecord(launch), launch.fingerprint, launch.definition.members.length);
               const originalTeam = { definition, launchId, capture: launch.definition.capture };
               const registration = runtimeCaptureRegistration(originalTeam, originalTeam.capture);
               assert.equal(registration.launchId, launchId);
@@ -1450,6 +1456,9 @@ jobs:
                 liveRuntimeCaptureSchema.parse(value.captured);
                 const retained = launch.liveMembership.filter(row => row.intent.commandId === value.receipt.commandId);
                 assert.equal(retained.length, 1);
+                assert.equal(retained[0].phase, 'selected');
+                assert.equal(retained[0].intent.originalFingerprint, value.receipt.fingerprint);
+                assert.equal(retained[0].capture.sourceReference, undefined, 'original finite seed route');
                 assert.ok(isDeepStrictEqual(retained[0].capture, value.captured));
                 liveRuntimeCaptureSchema.parse(retained[0].capture);
                 // The proof projection is schema-ordered; Runtime commits the original persisted JSON order.
@@ -1457,100 +1466,103 @@ jobs:
                 assert.equal(retained[0].captureDigest, value.receipt.liveMembership.capture.captureDigest);
                 const path = join(namespace.directory, 'launches/mcp-recipes',
                   runtimeDigest([value.captured.commandId, value.captured.member.memberId]) + '.json');
-                return { path, bytes: requiredBytes(path, 2 * 1024 * 1024), capture: retained[0].capture };
+                return { path, bytes: requiredBytes(path, 2 * 1024 * 1024), capture: retained[0].capture, selected: retained[0].selected };
               });
-              const assertBaseOriginal = () => {
-                assert.equal(realpathSync(root), root);
-                assert.ok(isDeepStrictEqual(readTeamHostProfile(profilePath, receipt.pins.profileSha256), profile));
-                const current = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, { createNamespace: false });
-                const named = lstatSync(current.directory, { bigint: true });
-                assert.ok(named.dev === namespaceIdentity.dev && named.ino === namespaceIdentity.ino);
-                assert.ok(requiredBytes(launchPath, 1024 * 1024).equals(launchBytes));
-                for (const original of originals)
-                  assert.ok(requiredBytes(original.path, 2 * 1024 * 1024).equals(original.bytes));
-                for (const pin of [...proof.fixturePins.sources, ...proof.fixturePins.executables]) {
-                  assert.equal(realpathSync(pin.path), pin.path);
-                  assert.equal(sha(pin.path), pin.sha256);
+              assert.equal(new Set([proof.added, proof.restored].map(value => value.receipt.commandId)).size, 2);
+              assert.equal(receipt.cleanup.capturedHostAbsent, true);
+              const lease = acquireProfileWriterLease(profile.owner.storageRoot);
+              try {
+                const assertBaseOriginal = () => {
+                  lease.assertCurrent(); profileOriginal.assertCurrent();
+                  assert.equal(realpathSync(root), root);
+                  assert.ok(isDeepStrictEqual(readTeamHostProfile(profilePath, receipt.pins.profileSha256), profile));
+                  const current = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, { createNamespace: false });
+                  const named = lstatSync(current.directory, { bigint: true });
+                  assert.ok(named.dev === namespaceIdentity.dev && named.ino === namespaceIdentity.ino);
+                  assert.ok(requiredBytes(launchPath, 1024 * 1024).equals(launchBytes));
+                  for (const original of originals)
+                    assert.ok(requiredBytes(original.path, 2 * 1024 * 1024).equals(original.bytes));
+                  for (const pin of [...proof.fixturePins.sources, ...proof.fixturePins.executables]) {
+                    assert.equal(realpathSync(pin.path), pin.path);
+                    assert.equal(sha(pin.path), pin.sha256);
+                  }
+                };
+                const assertOriginal = () => {
+                  assertBaseOriginal();
+                  assert.ok(isDeepStrictEqual(commandRows(), originalCommands));
+                };
+                const identity = new FileHostFingerprintIdentity(profile.owner.storageRoot, {
+                  ownerId: profile.owner.ownerId, profileId: profile.owner.profileId,
+                }, assertOriginal).readExisting();
+                assert.ok(identity);
+                const templates = await PreparedRuntimeRecipeTemplates.prepare({
+                  templates: profile.runtime.providerTemplates, identity,
+                  assertCurrent: assertOriginal, assertPreparationCurrent: assertOriginal,
+                });
+                assertOriginal();
+                for (const probe of probes) {
+                  assert.match(probe.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
+                  assert.ok(probe.profileId.startsWith('team-probe-v2-' + identity.value.fingerprintKdf.salt + '-'));
+                  assert.deepEqual(probe.selectionFingerprintKdf, identity.value.fingerprintKdf);
+                  assert.equal(probe.profileId.split('-')[3], identity.value.fingerprintKdf.salt);
+                  assert.equal(probe.configRevision, probe.profileId);
+                  assert.equal(probe.phase, 'completed'); assert.equal(probe.ok, true); assert.equal(probe.resourceHeld, false);
                 }
-              };
-              let sourceStore, sourceSnapshot, sources;
-              const assertOriginal = () => {
-                assertBaseOriginal();
-                assert.ok(isDeepStrictEqual(commandRows(), originalCommands));
-                if (sourceStore) assert.ok(isDeepStrictEqual(sourceStore.read(), sourceSnapshot));
-              };
-              const identity = new FileHostFingerprintIdentity(profile.owner.storageRoot, {
-                ownerId: profile.owner.ownerId, profileId: profile.owner.profileId,
-              }, assertOriginal).readExisting();
-              assert.ok(identity);
-              if ([proof.added, proof.restored].some(value => value.captured.sourceReference !== undefined)) {
-                const { FileRuntimeSourceIndex } = await import('./packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js');
-                const { RuntimeSourceIndex } = await import('./packages/legacy-agent-host/dist/composition/RuntimeSourceIndex.js');
-                sourceStore = new FileRuntimeSourceIndex(profile.owner.storageRoot, assertBaseOriginal, true);
-                sourceSnapshot = sourceStore.read();
+                assert.deepEqual(probes.map(row => [row.providerId, row.modelId]).sort(), [
+                  ['anthropic', 'TEST-claude-sonnet'], ['codex', 'TEST-model'], ['test-provider', 'TEST-model'], ['test-provider', 'TEST-model'],
+                ]);
+                assert.notEqual(proof.added.readiness.probe.commandId, proof.restored.readiness.probe.commandId);
+                for (const [index, value] of [proof.added, proof.restored].entries()) {
+                  const { reference, consumer, probe } = value.readiness;
+                  const selected = probes.filter(row => row.commandId === probe.commandId);
+                  assert.equal(selected.length, 1);
+                  const { readinessRetired, ...projected } = selected[0];
+                  assert.equal(readinessRetired, true); assert.deepEqual(projected, probe);
+                  for (const key of ['commandId', 'profileId', 'configRevision', 'context', 'fingerprint', 'selectionDigest', 'resourceId', 'purpose', 'expiresAt'])
+                    assert.deepEqual(reference[key], probe[key]);
+                  const origin = probe.localModelReadinessOrigin, preparation = probe.localModelReadinessPreparation;
+                  const scope = probe.readinessScope, capture = value.receipt.liveMembership.capture;
+                  assert.equal(probe.purpose, 'native-local-readiness-v1');
+                  assert.equal(probe.readiness.context, probe.context); assert.equal(probe.readiness.selectionDigest, probe.selectionDigest);
+                  assert.equal(probe.readiness.evidence.ordinary, 'confirmed'); assert.equal(probe.readiness.evidence.decision, 'allow');
+                  assert.equal(origin.commandId, value.receipt.commandId); assert.equal(preparation.commandId, origin.commandId);
+                  assert.equal(capture.commandId, origin.commandId); assert.equal(value.captured.commandId, origin.commandId);
+                  for (const key of ['ownerDigest', 'contextId', 'selectionDigest']) assert.equal(preparation[key], origin[key]);
+                  assert.equal(preparation.anchorCommandId, probe.commandId); assert.equal(preparation.expiresAt, probe.expiresAt);
+                  assert.equal(scope.kind, 'team'); assert.equal(scope.rosterRevision, capture.expectedRevision);
+                  assert.equal(scope.sourceRevision, capture.captureDigest); assert.equal(scope.cutoff, probe.expiresAt);
+                  assert.equal(reference.mechanismDigest, scope.mechanismDigest);
+                  assertOriginal();
+                  identity.assertCurrent();
+                  const compiled = namespace.fenced(() => compileLiveRosterMember(
+                    profile, originalTeam, originals[index].capture, undefined, true, templates));
+                  assert.equal(runtimeDigest(compiled.expected), runtimeDigest(originals[index].selected));
+                  assert.equal(runtimeDigest(compiled.profile), value.captured.configurationDigest);
+                  assert.equal(compiled.selection.configurationDigest, value.captured.configurationDigest);
+                  assert.equal(compiled.selection.principalId, value.selection.principalId);
+                  assert.deepEqual(compiled.selection.delivery, value.selection.delivery);
+                  const expectedProfile = await teamModelProbeProfile(compiled.profile, identity, assertOriginal);
+                  identity.assertCurrent();
+                  assertOriginal();
+                  assert.equal(expectedProfile.configRevision, expectedProfile.profileId);
+                  assert.equal(probe.profileId, expectedProfile.profileId);
+                  assert.equal(probe.configRevision, probe.profileId);
+                  assert.equal(consumer.actionId, value.receipt.commandId); assert.equal(consumer.groupCommandId, probe.commandId);
+                  assert.equal(consumer.memberId, value.member.memberId); assert.deepEqual(consumer.binding, value.binding);
+                  assert.equal(consumer.inputDigest, capture.requestDigest); assert.equal(consumer.cutoff, scope.cutoff);
+                  assert.equal(consumer.baseConfigurationDigest, value.captured.configurationDigest);
+                  assert.equal(consumer.configurationDigest, value.captured.configurationDigest);
+                  assert.equal(value.selection.configurationDigest, value.captured.configurationDigest);
+                  assert.equal(consumer.disposition, 'consumed');
+                }
+                const initialProbes = probes.filter(row => ![proof.added.readiness.probe.commandId, proof.restored.readiness.probe.commandId].includes(row.commandId));
+                assert.deepEqual(initialProbes.map(row => [row.providerId, row.modelId, row.effort]).sort(),
+                  [['anthropic', 'TEST-claude-sonnet', 'low'], ['codex', 'TEST-model', undefined]]);
+                assert.equal(proof.reload.historyRetained, true); assert.equal(proof.reload.noEffects, true);
+                assert.equal(proof.effects.some(row => row.event === 'failure'), false);
+                identity.assertCurrent();
                 assertOriginal();
-                sources = new RuntimeSourceIndex(profile, assertOriginal, { captureFingerprintIdentity: () => identity });
-                await sources.initialize();
-                assertOriginal();
-              }
-              const templates = await PreparedRuntimeRecipeTemplates.prepare({
-                templates: profile.runtime.providerTemplates, identity,
-                assertCurrent: assertOriginal, assertPreparationCurrent: assertOriginal,
-              });
-              assertOriginal();
-              for (const probe of probes) {
-                assert.match(probe.profileId, /^team-probe-v2-[a-f0-9]{32}-[a-f0-9]{64}$/u);
-                assert.ok(probe.profileId.startsWith('team-probe-v2-' + identity.value.fingerprintKdf.salt + '-'));
-                assert.deepEqual(probe.selectionFingerprintKdf, identity.value.fingerprintKdf);
-                assert.equal(probe.configRevision, probe.profileId);
-                assert.equal(probe.phase, 'completed'); assert.equal(probe.ok, true); assert.equal(probe.resourceHeld, false);
-              }
-              assert.deepEqual(probes.map(row => [row.providerId, row.modelId]).sort(), [
-                ['anthropic', 'TEST-claude-sonnet'], ['codex', 'TEST-model'], ['test-provider', 'TEST-model'], ['test-provider', 'TEST-model'],
-              ]);
-              assert.notEqual(proof.added.readiness.probe.commandId, proof.restored.readiness.probe.commandId);
-              for (const [index, value] of [proof.added, proof.restored].entries()) {
-                const { reference, consumer, probe } = value.readiness;
-                const selected = probes.filter(row => row.commandId === probe.commandId);
-                assert.equal(selected.length, 1);
-                const { readinessRetired, ...projected } = selected[0];
-                assert.equal(readinessRetired, true); assert.deepEqual(projected, probe);
-                for (const key of ['commandId', 'profileId', 'configRevision', 'context', 'fingerprint', 'selectionDigest', 'resourceId', 'purpose', 'expiresAt'])
-                  assert.deepEqual(reference[key], probe[key]);
-                const origin = probe.localModelReadinessOrigin, preparation = probe.localModelReadinessPreparation;
-                const scope = probe.readinessScope, capture = value.receipt.liveMembership.capture;
-                assert.equal(probe.purpose, 'native-local-readiness-v1');
-                assert.equal(probe.readiness.context, probe.context); assert.equal(probe.readiness.selectionDigest, probe.selectionDigest);
-                assert.equal(probe.readiness.evidence.ordinary, 'confirmed'); assert.equal(probe.readiness.evidence.decision, 'allow');
-                assert.equal(origin.commandId, value.receipt.commandId); assert.equal(preparation.commandId, origin.commandId);
-                assert.equal(capture.commandId, origin.commandId); assert.equal(value.captured.commandId, origin.commandId);
-                for (const key of ['ownerDigest', 'contextId', 'selectionDigest']) assert.equal(preparation[key], origin[key]);
-                assert.equal(preparation.anchorCommandId, probe.commandId); assert.equal(preparation.expiresAt, probe.expiresAt);
-                assert.equal(scope.kind, 'team'); assert.equal(scope.rosterRevision, capture.expectedRevision);
-                assert.equal(scope.sourceRevision, capture.captureDigest); assert.equal(scope.cutoff, probe.expiresAt);
-                assert.equal(reference.mechanismDigest, scope.mechanismDigest);
-                assertOriginal();
-                const compiled = compileLiveRosterMember(profile, originalTeam, originals[index].capture, sources, false, templates);
-                assert.equal(compiled.selection.configurationDigest, value.captured.configurationDigest);
-                assert.equal(compiled.selection.principalId, value.selection.principalId);
-                assert.deepEqual(compiled.selection.delivery, value.selection.delivery);
-                const expectedProfile = await teamModelProbeProfile(compiled.profile, identity, assertOriginal);
-                assertOriginal();
-                assert.equal(probe.profileId, expectedProfile.profileId);
-                assert.equal(probe.configRevision, probe.profileId);
-                assert.equal(consumer.actionId, value.receipt.commandId); assert.equal(consumer.groupCommandId, probe.commandId);
-                assert.equal(consumer.memberId, value.member.memberId); assert.deepEqual(consumer.binding, value.binding);
-                assert.equal(consumer.inputDigest, capture.requestDigest); assert.equal(consumer.cutoff, scope.cutoff);
-                assert.equal(consumer.baseConfigurationDigest, value.captured.configurationDigest);
-                assert.equal(consumer.configurationDigest, value.captured.configurationDigest);
-                assert.equal(value.selection.configurationDigest, value.captured.configurationDigest);
-                assert.equal(consumer.disposition, 'consumed');
-              }
-              const initialProbes = probes.filter(row => ![proof.added.readiness.probe.commandId, proof.restored.readiness.probe.commandId].includes(row.commandId));
-              assert.deepEqual(initialProbes.map(row => [row.providerId, row.modelId, row.effort]).sort(),
-                [['anthropic', 'TEST-claude-sonnet', 'low'], ['codex', 'TEST-model', undefined]]);
-              assert.equal(proof.reload.historyRetained, true); assert.equal(proof.reload.noEffects, true);
-              assert.equal(proof.effects.some(row => row.event === 'failure'), false);
+              } finally { lease.release(); }
             }
             if (extensions) {
               const selected = JSON.parse(readFileSync(join(root, 'native-extensions-selection.json'), 'utf8'));

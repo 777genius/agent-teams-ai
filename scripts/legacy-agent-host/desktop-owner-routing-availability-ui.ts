@@ -86,7 +86,9 @@ export async function assertDesktopOwnerRoutingAvailability(options: {
     await click(selector, 'original availability search');
     for (const type of ['keyDown', 'keyUp']) {
       await send('Input.dispatchKeyEvent', { type, key: 'a', code: 'KeyA',
-        windowsVirtualKeyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2 });
+        windowsVirtualKeyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2,
+        // CDP does not reliably translate the platform shortcut to an editing command.
+        ...(type === 'keyDown' ? { commands: ['selectAll'] } : {}) });
     }
     for (const type of ['keyDown', 'keyUp']) {
       await send('Input.dispatchKeyEvent', { type, key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
