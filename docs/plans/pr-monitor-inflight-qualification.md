@@ -14,7 +14,7 @@ changes to Review Router. The upstream source remains pinned to
 
 ## Current continuation checkpoint — 2026-12-02
 
-### Latest executed source checkpoint — `27cb154` / `d1d1270`
+### Latest executed source checkpoint — `7c42283` / `d1d1270`
 
 Producer `d1d127039f2d82732ad6f52179ae9d4d4024f0c2`, tree
 `2c979eb73751b10603ec200667a1fbc039379e66`, passed all Linux, Windows and
@@ -40,6 +40,63 @@ including all **2,562 supply-chain entries**, with **zero diff**.
 | Core | 124177 | `dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb` |
 | GitHub | 101786 | `fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef` |
 | React | 926005 | `aad2351c51087ad773abc58c1da627ed265d38ab6e91efaf088a1548a066f772` |
+
+The completed [native run 46980291849](https://github.com/777genius/agent-teams-ai/actions/runs/46980291849)
+at Desktop `7c42283bc9bc358659fa9cdcb60ae664a1dff5c7`, tree
+`2a1ae4491dfc0e6cab1ef19830b2b356baeb0968`, is **FAILED**. Its normal frozen
+install, maintained feature typecheck/preflights/security gate and **488 installed
+feature/credential tests in 47 files passed**. CLI, Device Flow and visual outcomes
+are failure; consumer rollback succeeded. Continued scenario step
+`conclusion: success` values do not establish scenario PASS.
+
+The actual CLI receipt has **10 completed checks** and Device Flow has **13**.
+Both preserve the entry/consent, native board/legacy inspector, worktree/process/
+session, workflow/DAG, A/B pane/tab and held-read/context-cancellation witnesses.
+Device Flow also passes pending/cancel, slow-down, fallback login and native
+keychain privacy. Each `e10-host-links.json` records **four exact native URL
+actions**: board PR #3, detail PR #3, current matrix job **202** in run **40**, and
+run **40** attempt **2**. Each has exactly one post-validation main receipt and
+unchanged host URL, active tab, PR detail and stable run identity. Stack-parent
+and shared-shipping link assertions were not reached.
+
+Both journeys pass the unchanged **303-row** and oldest-PR conditions after
+expanding sections, then the complete/unique inventory, pagination, bounded
+detail batches, identity revalidation and disclosed partial-CI checks. They next
+time out waiting for `release/TEST` in the draft detail. The actual screenshot
+already shows selected **PR #1001**, `TEST release branch draft` and Draft state:
+the expected-text predicate failed, not the selection. The full inventory
+qualifier and subsequent queue/history/forecast/production/recovery remain incomplete.
+
+The paired journey passes the actual owned-font witness: `visual/fonts.json`
+records original and embedded Allo with identical SHA-256
+`9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c`.
+It then fails `scrollToTop()`'s real-input hit test during initial vertical
+alignment: `The board viewport is occluded before its real scroll input`.
+`visual/comparison.json` is **INCOMPLETE**, with **0/67 pairs, 0/40 tooltip
+families, 0/2 equivalent triggers and 0/1 accessibility corrections**. Next Live
+activation and RunSheet focus restoration were not reached. No completed gallery
+or owner visual approval exists. Font success alone does not qualify visual parity.
+
+The [actual artifact 15660394974](https://github.com/777genius/agent-teams-ai/actions/runs/46980291849/artifacts/15660394974)
+is **2,563,786 bytes**, ZIP SHA-256
+`6feae80d37ea50797e82ff15fe643d20e15c264131c86f4eb1c312d4624cf916`.
+Its complete `cohort/e18-consumer-rollback.json` is **30,765 bytes**, SHA-256
+`29c3ca6dfdfa0489baad92091d78b51aea198bf3ff55c7aaf0043e4ab00e7616`.
+It records **current → rollback → recovery PASS** at
+**22:18:42.942–22:19:00.472 UTC** on 2026-12-02, all three probes successful and
+`rootInputsUnchanged:true`. Current/recovered stages bind Desktop `7c42283` /
+producer `d1d1270`, with **835 installed files**; rollback remains `cab27298` /
+`bd4f35ae`, with **811 installed files**.
+
+Draft-detail and viewport corrections require fresh exact-source execution.
+The remaining native actions, unchanged **67/40/2/1** visual matrix, all **five
+packaged platforms**, required final CI and owner visual checkpoint remain required.
+No tolerance, mask, buffer or original-source baseline is relaxed.
+
+### Historical executed source checkpoint — `27cb154` / `d1d1270`
+
+The following records the preceding source and its then-pending corrections;
+the `7c42283` results above supersede its current-status claims.
 
 The completed [native run 46969514599](https://github.com/777genius/agent-teams-ai/actions/runs/46969514599)
 at Desktop `27cb154ccb7bd527de1079864c5f8eac1982d5ef`, tree
@@ -1035,13 +1092,16 @@ F/S group from one assertion.
 
 Executed evidence is source-scoped in the latest checkpoint above: producer
 `d1d1270` passed full package qualification, all three platform CI jobs and remote
-publication. Desktop `27cb154` passed **488 installed feature/credential tests in
+publication. Desktop `7c42283` passed **488 installed feature/credential tests in
 47 files**, its maintained feature typecheck/preflights/security gate and an
-actual E18 consumer round trip. Its native journeys then failed at a premature
-inventory visibility assertion; the paired journey failed its font resource
-witness before any screenshot pair. The source-scoped positive native checks are
+actual E18 consumer round trip. Both native journeys passed the 303-row inventory
+and source assertions, then failed the draft-detail expected-text predicate.
+The paired journey passed the original/embedded font-hash witness, then failed
+the initial viewport hit test before any screenshot pair. Four exact native URL
+actions passed per native journey; the remaining actions were not reached.
+The source-scoped positive native checks are
 listed above. These shared totals overlap with focused runs and must not be added
-to them. Current corrections and new action assertions require their own executed
+to them. Current corrections and remaining action assertions require their own executed
 evidence. Historical E18 receipts retain their source pins. The crosswalk's
 baseline producer links remain pinned to `8e24bed4` and Desktop links to
 `557d3291`; current changes and exact source are identified above. A linked
@@ -1337,17 +1397,17 @@ changing completion status.
 
 | Acceptance | Required evidence | Current final status |
 | --- | --- | --- |
-| E01 | Team entry, same-project tab reuse and explicit consent | `27cb154` actual entry/consent and same-project reuse passed in CLI and device journeys; final-source native qualification pending. |
-| E02 | Real CLI/main/preload/renderer path | `27cb154` passed the dedicated tab, native lanes, original detail and legacy inspector, then failed the inventory visibility predicate. Its ordering correction requires final-source native evidence. |
-| E03 | Device pending/cancel, slow-down interval, success and OS credential storage | `27cb154` actual pending/cancel, slow-down, fallback login and native keychain privacy passed; final-source native qualification pending. |
-| E04–E06 | A/B scopes and panes, 303 PR inventory, old-head reconciliation | `27cb154` passed A/B scope, split panes and tab restoration; its inventory visibility predicate failed. Complete final-source qualification remains pending. |
-| E07–E09 | Executed PR DAG, queue transitions, comparable history, displayed forecast, completion and restart | `27cb154` actual executed PR workflow/DAG passed. Complete queue/history, automatic polling, forecast and restart qualification remains pending. |
-| E10/F20/F25 | 67 strict pairs, 40 tooltip families, two equivalent triggers, geometry/assets/interactions and explicit keyboard correction | Historical `6a2ffe39`: 3.414% changed pixels and geometry drift. Historical `84a9cae6`: 1/67 captured, 0 passes, 1.002% changed pixels and zero geometry differences. Latest `27cb154` reached no paired capture because its owned-font witness failed. Complete final-source gallery and owner review remain required with unchanged tolerances. |
-| E11–E12 | Owned native process/session, two real temporary worktrees and non-mutation witnesses | `27cb154` CLI and device receipts passed these witnesses. Final-source native qualification remains pending. |
+| E01 | Team entry, same-project tab reuse and explicit consent | `7c42283` actual entry/consent and same-project reuse passed in CLI and device journeys; final-source native qualification pending. |
+| E02 | Real CLI/main/preload/renderer path | `7c42283` passed the dedicated tab, native lanes, original detail and legacy inspector, then failed the draft-detail expected-text predicate. Its correction requires final-source native evidence. |
+| E03 | Device pending/cancel, slow-down interval, success and OS credential storage | `7c42283` actual pending/cancel, slow-down, fallback login and native keychain privacy passed; final-source native qualification pending. |
+| E04–E06 | A/B scopes and panes, 303 PR inventory, old-head reconciliation | `7c42283` passed A/B scope, split panes, tab restoration, 303 rows and source inventory/pagination assertions, then failed the draft-detail predicate. Complete final-source qualification remains pending. |
+| E07–E09 | Executed PR DAG, queue transitions, comparable history, displayed forecast, completion and restart | `7c42283` actual executed PR workflow/DAG and exact job/run-attempt native URL actions passed. Complete queue/history, automatic polling, forecast and restart qualification remains pending. |
+| E10/F20/F25 | 67 strict pairs, 40 tooltip families, two equivalent triggers, geometry/assets/interactions and explicit keyboard correction | Historical `6a2ffe39`: 3.414% changed pixels and geometry drift. Historical `84a9cae6`: 1/67 captured, 0 passes, 1.002% changed pixels and zero geometry differences. Latest `7c42283` passed matching owned-font hashes, then failed initial viewport alignment: 0/67 pairs. Four native URL actions passed per CLI/device journey; stack/shared-shipping, Next Live and RunSheet focus assertions were not reached. Complete final-source gallery and owner review remain required with unchanged tolerances. |
+| E11–E12 | Owned native process/session, two real temporary worktrees and non-mutation witnesses | `7c42283` CLI and device receipts passed these witnesses. Final-source native qualification remains pending. |
 | E13–E14 | Deployment/registry/live correlation, unhealthy and failed health source | Native qualification pending. |
-| E15–E16 | Offline/recovery, rate limits, invalidation and no late publication | `27cb154` passed held-read/context cancellation and absence of late private publication. Complete offline/recovery and rate-limit qualification remains pending. |
+| E15–E16 | Offline/recovery, rate limits, invalidation and no late publication | `7c42283` passed held-read/context cancellation and absence of late private publication. Complete offline/recovery and rate-limit qualification remains pending. |
 | E17 | Actual packaged renderer and offline assets on the required platform matrix | Historical `84a9cae6` packaged run `46923429962` built and launched all five platforms and passed offline font checks, then failed later inspector/layout scenarios. Full final-source qualification on all five platforms remains pending. |
-| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | Current `d1d1270` producer source gates PASS; actual `27cb154`/`d1d1270` current → rollback → recovery PASS, with its complete extracted receipt and artifact hashes recorded above. The unchanged `94c689ad`/`da91f2d` receipt remains historical. Required final CI remains separate. |
+| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | Current `d1d1270` producer source gates PASS; actual `7c42283`/`d1d1270` current → rollback → recovery PASS, with its complete extracted receipt and artifact hashes recorded above. The unchanged `27cb154`/`d1d1270` and `94c689ad`/`da91f2d` receipts remain historical. Required final CI remains separate. |
 
 Final delivery requires independent technical review, the plan's owner visual
 checkpoint, successful required checks for the final commits, normal protected

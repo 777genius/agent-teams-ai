@@ -161,7 +161,12 @@ export class VisualBoard {
     await this.settle();
   }
   /** Match a reloaded reference's vertical viewport with real wheel input. */
-  async scrollToTop(): Promise<{ before: number; after: number }> {
+  async scrollToTop(): Promise<{
+    before: number;
+    after: number;
+    viewport: Box;
+    contentHeight: number;
+  }> {
     const scroller = this.element('.scroller');
     const value = await this.cdp.evaluate(
       `(()=>{const e=${scroller};return{top:e.scrollTop,height:e.scrollHeight};})()`
@@ -174,7 +179,8 @@ export class VisualBoard {
         `(${scroller}).contains(document.elementFromPoint(${point.x},${point.y}))`
       ),
       true,
-      'The board viewport is occluded before its real scroll input'
+      'The board viewport is occluded before its real scroll input: ' +
+        JSON.stringify({ root: this.root, box, point })
     );
     await this.cdp.send('Input.dispatchMouseEvent', {
       type: 'mouseWheel',
@@ -186,7 +192,7 @@ export class VisualBoard {
     await this.neutralPointer();
     const after = await this.cdp.evaluate(`${scroller}.scrollTop`);
     assert.equal(after, 0);
-    return { before: value.top, after };
+    return { before: value.top, after, viewport: box, contentHeight: value.height };
   }
   /** Reach an existing focusable control using native Tab events, without forcing DOM focus. */
   async keyboardFocus(expression: string): Promise<number> {

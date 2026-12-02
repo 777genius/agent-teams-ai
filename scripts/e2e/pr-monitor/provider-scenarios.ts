@@ -182,11 +182,11 @@ export async function qualifyInventory(s: NativeScenario): Promise<string[]> {
       (pull) => pull.number === 1000 && pull.state === 'open' && pull.updatedAt.startsWith('2020-')
     )
   );
-  assert(
-    source.pullRequests.some(
-      (pull) => pull.number === 1001 && pull.draft && pull.baseBranch === 'release/TEST'
-    )
-  );
+  const draft = source.pullRequests.find((pull) => pull.number === 1001);
+  assert(draft?.draft);
+  assert.equal(draft.baseBranch, 'release/TEST');
+  assert.equal(draft.headBranch, 'TEST-page-1001');
+  assert.equal(draft.title, 'TEST release branch draft');
   assert(source.pullRequests.some((pull) => pull.number === 900 && pull.state === 'merged'));
   assert(source.pullRequests.some((pull) => pull.number === 901 && pull.state === 'closed'));
   const inventory = calls.filter((event) => event.operation === 'RepositoryBoardInventory');
@@ -232,8 +232,8 @@ export async function qualifyInventory(s: NativeScenario): Promise<string[]> {
   await s
     .client()
     .waitFor(
-      `${panel(1001)}?.innerText.includes('release/TEST')`,
-      'actual draft/release branch detail'
+      `${row(1001)}?.classList.contains('selected') && ${panel(1001)}?.querySelector('h2')?.textContent === ${JSON.stringify(draft.title)} && ${panel(1001)}?.querySelector('.panel-branch')?.textContent === ${JSON.stringify(draft.headBranch)} && ${panel(1001)}?.querySelector('.callout-main')?.textContent?.startsWith('Draft')`,
+      'selected draft PR detail with its actual title, head branch and Draft state'
     );
   await closeDetail(s);
   await board.choose('Ordering', 'Created');

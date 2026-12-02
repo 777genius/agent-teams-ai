@@ -254,7 +254,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
               Some source data is incomplete. The board shows the evidence currently available.
             </p>
           )}
-          <div className="relative min-h-[520px] min-w-0 flex-1 overflow-hidden rounded-lg border border-border [contain:paint]">
+          <div className="relative min-h-[520px] min-w-0 flex-1 overflow-hidden rounded-lg border border-border [contain:size_paint]">
             <InflightBoard
               key={JSON.stringify([props.contextId, props.projectId])}
               snapshot={inflightSnapshot}
