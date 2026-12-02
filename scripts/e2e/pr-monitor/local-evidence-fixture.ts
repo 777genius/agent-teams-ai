@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { devNull } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
+// Git for Windows maps /dev/null itself; Node's Win32 device path is rejected by Git.
+const gitNull = '/dev/null';
 const environment = {
   ...Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_'))
   ),
-  GIT_CONFIG_GLOBAL: devNull,
+  GIT_CONFIG_GLOBAL: gitNull,
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_TERMINAL_PROMPT: '0',
 };
@@ -29,7 +30,7 @@ export interface LocalEvidenceFixture {
 }
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await exec('git', ['-c', 'core.hooksPath=' + devNull, ...args], {
+  const { stdout } = await exec('git', ['-c', 'core.hooksPath=' + gitNull, ...args], {
     cwd,
     env: environment,
     timeout: 10_000,
@@ -151,11 +152,12 @@ export async function createLocalEvidenceFixture(input: {
   await writeFile(path.join(project, 'tracked.txt'), 'dirty tracked change\n');
   await writeFile(path.join(project, 'untracked.txt'), 'untracked change\n');
 
-  const teamName = repository === 'fixture' ? 'TEST-pr-monitor-team' : 'TEST-pr-monitor-secondary';
+  // Team IDs cross the real IPC validator, which admits lowercase slug names.
+  const teamName = repository === 'fixture' ? 'test-pr-monitor-team' : 'test-pr-monitor-secondary';
   const secondTeamName =
-    repository === 'fixture' ? 'TEST-pr-monitor-same-project' : 'TEST-pr-monitor-secondary-reuse';
+    repository === 'fixture' ? 'test-pr-monitor-same-project' : 'test-pr-monitor-secondary-reuse';
   const worktreeTeamName =
-    repository === 'fixture' ? 'TEST-pr-monitor-worktree' : 'TEST-pr-monitor-secondary-worktree';
+    repository === 'fixture' ? 'test-pr-monitor-worktree' : 'test-pr-monitor-secondary-worktree';
   const createdAt = Date.now() - 180_000;
   const profileScope = createHash('sha256')
     .update(JSON.stringify([userData, claude]))

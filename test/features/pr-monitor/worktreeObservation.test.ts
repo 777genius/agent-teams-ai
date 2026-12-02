@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { gitIdentityResolver } from '@main/services/parsing/GitIdentityResolver';
 
@@ -33,6 +33,31 @@ beforeEach(async () => {
 afterEach(async () => { await rm(cwd, { recursive: true, force: true }); });
 
 describe('native read-only worktree evidence', () => {
+  it('reads the registered repository without inherited Git configuration or redirections', async () => {
+    const foreignConfig = path.join(cwd, '.git', 'ambient-config');
+    await writeFile(foreignConfig, '[remote "origin"]\nurl = https://github.com/other/project.git\n');
+    const index = await readFile(path.join(cwd, '.git', 'index'));
+    const refs = git('show-ref');
+    try {
+      vi.stubEnv('GIT_CONFIG_GLOBAL', foreignConfig);
+      vi.stubEnv('GIT_DIR', path.join(cwd, 'missing-repository'));
+      vi.stubEnv('GIT_WORK_TREE', path.join(cwd, 'missing-worktree'));
+      vi.stubEnv('GIT_CONFIG_COUNT', '1');
+      vi.stubEnv('GIT_CONFIG_KEY_0', 'remote.origin.url');
+      vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://github.com/other/project.git');
+      expect(await observe()).toMatchObject({
+        worktreeId: 'TEST-project',
+        branch: 'topic',
+        headSha: upstream,
+        uncommitted: 0,
+        upstream: { ref: 'origin/topic', sha: upstream, ahead: 0 },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(await readFile(path.join(cwd, '.git', 'index'))).toEqual(index);
+    expect(git('show-ref')).toBe(refs);
+  });
   it('counts tracked/untracked files and verified ahead commits without writing index or refs', async () => {
     await writeFile(path.join(cwd, 'second.txt'), 'second');
     git('add', 'second.txt');

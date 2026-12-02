@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
-import { devNull } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -70,7 +69,8 @@ export async function observeRegisteredWorktree(
     );
     const env = {
       ...createManagedGitEnv(inherited, { gitCommand: true }),
-      GIT_CONFIG_GLOBAL: devNull,
+      // Git also maps this null path on Windows; Node's Win32 device path is invalid here.
+      GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_OPTIONAL_LOCKS: '0',
       GIT_NO_LAZY_FETCH: '1',

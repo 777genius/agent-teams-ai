@@ -159,6 +159,9 @@ jobs:
             fi
           done
       - name: Install frozen dependencies
+        env:
+          # Windows native tools must resolve resources beside their package, not a store blob.
+          pnpm_config_package_import_method: ${{ matrix.os == 'win32' && 'copy' || 'auto' }}
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
       - name: Verify managed Git pins and archive path safety
         run: node --test scripts/stage-managed-git.test.mjs

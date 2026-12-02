@@ -3,11 +3,12 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import { devNull } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
+// Git for Windows maps /dev/null itself; Node's Win32 device path is rejected by Git.
+const gitNull = '/dev/null';
 export const ORIGINAL_PIN = {
   repository: 'https://github.com/theexperiencecompany/inflight.git',
   commit: '55f9859add5a5e968b5af95940d7ab7524abef64',
@@ -40,7 +41,7 @@ export async function prepareOriginalFixture(
     CI: 'true',
     VITE_INFLIGHT_DEMO: '1',
     GIT_TERMINAL_PROMPT: '0',
-    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_GLOBAL: gitNull,
     GIT_CONFIG_NOSYSTEM: '1',
   };
   delete env.GH_TOKEN;
@@ -62,7 +63,7 @@ export async function prepareOriginalFixture(
       'git',
       [
         '-c',
-        'core.hooksPath=' + devNull,
+        'core.hooksPath=' + gitNull,
         'fetch',
         '--depth=1',
         ORIGINAL_PIN.repository,
@@ -72,7 +73,7 @@ export async function prepareOriginalFixture(
     );
     await run(
       'git',
-      ['-c', 'core.hooksPath=' + devNull, 'checkout', '--detach', ORIGINAL_PIN.commit],
+      ['-c', 'core.hooksPath=' + gitNull, 'checkout', '--detach', ORIGINAL_PIN.commit],
       source
     );
   }
