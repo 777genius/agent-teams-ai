@@ -11,6 +11,7 @@ import { test } from 'node:test';
 
 import { fileHash, startHost, tick, writeNativeFailureReceipt } from './fixtures/native-host.ts';
 import { createPassiveNativeDiagnosticCapture } from './fixtures/native-opencode-team/passive-diagnostics.ts';
+import { captureNativeProbeDiagnostics } from './fixtures/opencode-probe-diagnostics.ts';
 import { assertNativeV1Build, buildNativeV1Host } from './opencode-v1-version-source.ts';
 import { applyOpenCodeRuntimeSource } from '../dist/composition/applyOpenCodeRuntimeSource.js';
 import { selectOpenCodeV2ManagementModel } from '../dist/composition/openCodeV2ModelSelection.js';
@@ -109,6 +110,7 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
   const hosts: ReturnType<ReturnType<typeof startHost>['facts']>[] = [];
   // Four original Host lifetimes; each unchanged collector retains at most 257 sanitized rows.
   const passive: ReturnType<typeof createPassiveNativeDiagnosticCapture>[] = [];
+  const probeDiagnostics: ReturnType<typeof captureNativeProbeDiagnostics>[] = [];
   let hostEpoch = 0;
   const nativePids = new Set<number>();
   let host: ReturnType<typeof startHost> | undefined, originalFailure: unknown;
@@ -595,10 +597,13 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       const original: HostEpoch = { id: ++hostEpoch, pid: 0, line: '', discarded: false };
       const diagnostics = createPassiveNativeDiagnosticCapture();
       passive.push(diagnostics);
+      const timings = captureNativeProbeDiagnostics(original.id);
+      probeDiagnostics.push(timings);
       host = startHost({ node, entry, root, profile: profilePath, profileHash,
         testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
         onDiagnostic: (chunk: Buffer) => {
           diagnostics.accept(chunk, original.id);
+          timings.accept(chunk);
           diagnostic(original, chunk);
         } });
       original.pid = host.facts().pid ?? 0;
@@ -829,6 +834,7 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
         hosts: hosts.map(({ exitCode, signalCode, stdoutValid, diagnosticBytes }) =>
           ({ exitCode, signalCode, stdoutValid, diagnosticBytes })),
         passiveNativeDiagnostics: passive.flatMap(diagnostics => diagnostics.entries),
+        probeDiagnostics: probeDiagnostics.flatMap(diagnostics => diagnostics.entries),
         ...(oracleFailure ? { oracleFailure: { stage: oracleFailure.stage, category: oracleFailure.category } } : {}),
         ...(failedHost ? { closeFailure: { epoch: epoch?.id ?? null, pid: failedHost.pid ?? null,
           exitCode: failedHost.exitCode, signalCode: failedHost.signalCode,
