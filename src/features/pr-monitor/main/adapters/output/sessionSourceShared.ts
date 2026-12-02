@@ -30,23 +30,44 @@ const SECRET_PATTERNS: readonly [RegExp, string][] = [
     '[redacted private key]',
   ],
   [
-    /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|dckr_pat_[A-Za-z0-9_-]{20,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g,
+    /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,})\b/g,
     '[redacted]',
   ],
-  [/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*/gi, '[redacted authorization]'],
   [
-    /\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|CLIENT[_-]?SECRET|AUTHORIZATION)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
-    '$1[redacted]',
+    /\b(?:npm_[A-Za-z0-9]{30,}|dckr_pat_[A-Za-z0-9_-]{20,}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,})\b/g,
+    '[redacted]',
   ],
+  [/\b(?:xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/g, '[redacted]'],
+  [
+    /\b(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g,
+    '[redacted]',
+  ],
+  [/\b(?:Bearer|Basic)\s+[a-z0-9._~+/-]+=*/gi, '[redacted authorization]'],
   [/(https?:\/\/)[^/\s:@]+:[^@\s/]+@/gi, '$1[redacted]@'],
 ];
+
+function redactSecretAssignments(value: string): string {
+  const sensitiveKey =
+    /(?:TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTHORIZATION)$/i;
+  const parts: string[] = [];
+  let copiedThrough = 0;
+  for (const match of value.matchAll(/\b([A-Z0-9_-]+)\s*[:=]\s*/gi)) {
+    if (match.index < copiedThrough || !sensitiveKey.test(match[1])) continue;
+    const valueStart = match.index + match[0].length;
+    const assigned = /^(?:"[^"]*"|'[^']*'|[^\s,;]+)/.exec(value.slice(valueStart));
+    if (!assigned) continue;
+    parts.push(value.slice(copiedThrough, valueStart), '[redacted]');
+    copiedThrough = valueStart + assigned[0].length;
+  }
+  return parts.length ? parts.join('') + value.slice(copiedThrough) : value;
+}
 
 export function redactSessionPreview(value: string): string {
   let redacted = value;
   for (const [pattern, replacement] of SECRET_PATTERNS) {
     redacted = redacted.replace(pattern, replacement);
   }
-  return sanitizeDisplayContent(redacted)
+  return sanitizeDisplayContent(redactSecretAssignments(redacted))
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -59,7 +80,8 @@ export function safeBranch(value: unknown): string | null {
   if (
     !branch ||
     branch.length > 200 ||
-    /[\s~^:?*\[\]\\\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(branch) ||
+    /\s/.test(branch) ||
+    /[~^:?*\[\]\\\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(branch) ||
     branch.startsWith('/') ||
     branch.endsWith('/') ||
     branch.includes('//') ||

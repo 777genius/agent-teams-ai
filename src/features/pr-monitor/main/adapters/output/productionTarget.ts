@@ -68,7 +68,7 @@ async function readImages(
       const index = next++;
       try {
         const result = await readGhcrImage({
-          image: images[index]!,
+          image: images[index],
           tagMode: registry.tagMode,
           commit,
           signal,

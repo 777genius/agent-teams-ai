@@ -24,8 +24,9 @@ function parseStatus(output: string) {
   let ahead: number | null = null;
   let uncommitted = 0;
   const entries = output.split('\0');
-  for (let index = 0; index < entries.length; index++) {
-    const entry = entries[index]!;
+  let index = 0;
+  while (index < entries.length) {
+    const entry = entries[index++];
     if (!entry) continue;
     if (entry.startsWith('# branch.head ')) branch = entry.slice(14);
     else if (entry.startsWith('# branch.oid ')) headSha = entry.slice(13);
@@ -37,7 +38,7 @@ function parseStatus(output: string) {
       uncommitted++;
       // Porcelain v2 rename/copy has a second NUL-delimited pathname.
       if (entry.startsWith('2 ')) {
-        if (!entries[index + 1]) return null;
+        if (!entries[index]) return null;
         index++;
       }
     } else if (!entry.startsWith('# ')) return null;
@@ -177,7 +178,7 @@ export async function observeRegisteredWorktree(
     if (
       defaultBase &&
       matchingBases.length > 0 &&
-      matchingBases.every((item) => item.sha.toLowerCase() === defaultBase!.sha.toLowerCase()) &&
+      matchingBases.every((item) => item.sha.toLowerCase() === defaultBase.sha.toLowerCase()) &&
       !configNames.some((name) =>
         /^(?:merge\.|core\.attributesfile$|extensions\.partialclone$|remote\..*\.promisor$)/i.test(
           name

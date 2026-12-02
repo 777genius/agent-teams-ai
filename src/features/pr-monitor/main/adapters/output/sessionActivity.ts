@@ -203,7 +203,7 @@ function shellTokens(value: string): string[] {
 function gitSubcommandIndex(tokens: readonly string[], gitIndex: number): number {
   let cursor = gitIndex + 1;
   while (cursor < tokens.length) {
-    const token = tokens[cursor]!;
+    const token = tokens[cursor];
     if (token === '-C' || token === '-c' || token === '--git-dir' || token === '--work-tree') {
       cursor += 2;
       continue;
@@ -236,7 +236,7 @@ function branchFromCommand(value: unknown): string | null {
         const flags = command === 'checkout' ? ['-b', '-B'] : ['-c', '-C'];
         const flag = tokens
           .slice(commandIndex + 1, commandIndex + 7)
-          .findIndex((token) => flags.includes(token!));
+          .findIndex((token) => flags.includes(token));
         if (flag >= 0) return branchAt(commandIndex + 2 + flag);
       }
       if (command === 'worktree' && tokens[commandIndex + 1] === 'add') {
@@ -518,8 +518,8 @@ export function summarizeSessionMessages(
         ? lastAssistantMessage.model
         : (metadata?.model ?? null)
       )?.slice(0, 120) ?? null,
-    start: activity[0]![0],
-    end: activity[activity.length - 1]![1],
+    start: activity[0][0],
+    end: activity[activity.length - 1][1],
     activity,
     branchActivity,
     lastWords: lastAssistant,

@@ -59,7 +59,7 @@ export function projectRepositories(
         group.worktrees.some((item) => item.id === request.projectId)
       );
       if (groupMatches.length !== 1) return unavailable;
-      const group = groupMatches[0]!;
+      const group = groupMatches[0];
       const candidates = [...group.worktrees]
         .sort((left, right) =>
           left.id === request.projectId ? -1 : right.id === request.projectId ? 1 : 0
@@ -101,7 +101,7 @@ export function projectRepositories(
         .filter((item) => item.id === request.projectId);
       if (worktrees.length !== 1) return null;
       const observation = await observeRegisteredWorktree(
-        worktrees[0]!,
+        worktrees[0],
         repository,
         signal,
         defaultBranch,
@@ -128,7 +128,7 @@ export function projectRepositories(
         group.worktrees.some((item) => item.id === request.projectId)
       );
       if (matchingGroups.length !== 1) return unavailable;
-      const discovered = matchingGroups[0]!.worktrees;
+      const discovered = matchingGroups[0].worktrees;
       const output: RepositoryBoardSessionActivity[] = [];
       let completeSources = 0;
       let unavailableSources = 0;
@@ -183,7 +183,7 @@ export function projectRepositories(
         };
         try {
           result = await observeRegisteredSessions({
-            worktree: matches[0]!,
+            worktree: matches[0],
             branch: local.branch,
             resolveSessionPath: resolve,
             ...(sessionMetadata !== undefined ? { sessionMetadata } : {}),
@@ -209,7 +209,7 @@ export function projectRepositories(
         worktrees: localWorktrees.flatMap((local) => {
           const matches = discovered.filter((item) => item.id === local.worktreeId);
           return matches.length === 1
-            ? [{ id: local.worktreeId, path: matches[0]!.path, branch: local.branch }]
+            ? [{ id: local.worktreeId, path: matches[0].path, branch: local.branch }]
             : [];
         }),
         signal,
@@ -244,7 +244,7 @@ export function projectRepositories(
       // Authorization decisions must not reuse the discovery cache after origin changes.
       const identity =
         matches.length === 1
-          ? await gitIdentityResolver.resolveIdentity(matches[0]!.path, { forceRefresh: true })
+          ? await gitIdentityResolver.resolveIdentity(matches[0].path, { forceRefresh: true })
           : null;
       if (!current()) return monitorFailure('invalid_request', 'The project context changed.');
       const repository = identity?.remoteUrl ? parseGitHubRemote(identity.remoteUrl) : null;

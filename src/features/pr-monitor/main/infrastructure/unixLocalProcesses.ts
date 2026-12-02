@@ -98,10 +98,10 @@ export function parseMacProcessIdentities(value: string, uid: number): UnixIdent
   const rows: UnixIdentity[] = [];
   for (const line of value.split('\n')) {
     const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
-    if (!match || Number(match[1]) !== uid || /[ZX]/.test(match[4]!)) continue;
+    if (!match || Number(match[1]) !== uid || /[ZX]/.test(match[4])) continue;
     const pid = Number(match[2]);
     const parentPid = Number(match[3]);
-    const startedAt = Date.parse(match[5]!);
+    const startedAt = Date.parse(match[5]);
     if (
       !Number.isSafeInteger(pid) ||
       pid <= 0 ||
@@ -180,7 +180,7 @@ export async function readMacLocalProcesses(
         .split('\n')
         .filter((line) => line.startsWith('n'))
         .map((line) => line.slice(1));
-      const afterCwd = afterPaths.length === 1 ? await realpath(afterPaths[0]!) : null;
+      const afterCwd = afterPaths.length === 1 ? await realpath(afterPaths[0]) : null;
       if (!after || after.startIdentity !== before.startIdentity || afterCwd !== cwd || !command) {
         coverage = 'partial';
         continue;

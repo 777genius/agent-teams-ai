@@ -1,15 +1,16 @@
 import { validRegistryImage } from '../../../contracts/productionTarget';
+
 import {
   createPinnedMetadataReader,
   type MetadataRead,
   type MetadataResponse,
 } from './publicMetadata';
 import {
+  type ImageManifest,
   MANIFEST_ACCEPT,
   parseRegistryManifest,
   sameRegistryIdentity,
   validDigest,
-  type ImageManifest,
 } from './registryManifest';
 
 const ORIGIN = 'https://ghcr.io';
@@ -41,9 +42,9 @@ function challengeTokenUrl(value: string | undefined, image: string): URL {
   const pieces = rest.split(',');
   for (const piece of pieces) {
     const match = /^\s*([a-z]+)="([^"\r\n]+)"\s*$/i.exec(piece);
-    if (!match || attributes.has(match[1]!.toLowerCase()))
+    if (!match || attributes.has(match[1].toLowerCase()))
       throw new Error('Invalid registry challenge');
-    attributes.set(match[1]!.toLowerCase(), match[2]!);
+    attributes.set(match[1].toLowerCase(), match[2]);
   }
   const scope = 'repository:' + image + ':pull';
   if (
@@ -96,7 +97,7 @@ function nextTagCursor(link: string | undefined, image: string): string | null {
   if (!link) return null;
   const match = /^<([^>]+)>;\s*rel="next"$/.exec(link.trim());
   if (!match) throw new Error('Invalid registry pagination');
-  const url = new URL(match[1]!, ORIGIN);
+  const url = new URL(match[1], ORIGIN);
   if (
     url.origin !== ORIGIN ||
     url.pathname !== '/v2/' + image + '/tags/list' ||
@@ -149,7 +150,7 @@ export function resolveReleaseTag(tags: readonly string[], commit: string): stri
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) return null;
   const pattern = new RegExp('^\\d{4}\\.\\d{2}\\.' + commit.slice(0, 7) + '$');
   const matches = [...new Set(tags.filter((tag) => pattern.test(tag)))];
-  return matches.length === 1 ? matches[0]! : null;
+  return matches.length === 1 ? matches[0] : null;
 }
 
 async function readManifest(read: ImageRead, ref: string): Promise<ImageManifest | null> {

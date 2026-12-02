@@ -57,9 +57,7 @@ interface PullRequestsPageProps {
   onRefresh(): Promise<void>;
   onLoadMore(): void;
   onOpenUrl(url: string): void;
-  sessionActions?:
-    | { canOpen(sessionId: string): boolean; open(sessionId: string): void }
-    | undefined;
+  sessionActions?: { canOpen(sessionId: string): boolean; open(sessionId: string): void };
   sessionNavigationError?: string | null;
   onProjectionDisplayed?(observation: InflightDisplayedProjection): void;
 }
