@@ -1,9 +1,9 @@
 {
   "scope": "E18/A38/S108 isolated packed consumer; actual Desktop source contracts and server rendering; no native or visual qualification",
   "passed": true,
-  "startedAt": "2026-12-02T03:27:14.923Z",
+  "startedAt": "2026-12-02T13:39:45.885Z",
   "runtime": {
-    "node": "v24.22.3",
+    "node": "v26.12.1",
     "platform": "linux",
     "architecture": "x64"
   },
@@ -11,8 +11,8 @@
     {
       "name": "current",
       "sourceRef": "8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a",
-      "desktopRevision": "d201297e9fa635072419bd72b77beb771382549b",
-      "desktopTree": "6070497f686da62e9919dc8cb48fa55e5e2be667",
+      "desktopRevision": "6a2ffe39f42f6542afc1348159fa2e0f716b367b",
+      "desktopTree": "c2e1e422875a93f558058af4c7e40d6728875ea1",
       "sourceFiles": [
         {
           "path": "src/features/pr-monitor/main/composition/githubReaders.ts",
@@ -21,8 +21,8 @@
         },
         {
           "path": "src/features/pr-monitor/renderer/ui/PullRequestsPage.tsx",
-          "blob": "686f1bc1997ffdddfddb98f79b7ac5bade810881",
-          "sha256": "2a6a32f6d1bbb4e4f6ca83db3dc2d326974c8e9181ee0f2a959f014451431ede"
+          "blob": "5d7f2eb5352d091f0750668f76882eba2178ac19",
+          "sha256": "85ccc33b2c283e79062a50b5fe02d18ee084a3fb44515c57eef997d255e4baa4"
         },
         {
           "path": "src/features/pr-monitor/renderer/ui/GitHubLoginPanel.tsx",
@@ -31,8 +31,8 @@
         },
         {
           "path": "src/features/pr-monitor/renderer/ui/ProductionTargetSettings.tsx",
-          "blob": "a8a75a41906086bbd9f5c423524c946ecb6af111",
-          "sha256": "3b4c93de07517cb118e617d1dfb1332bc5658f2c2cf57e08c01d9d01f3f979b9"
+          "blob": "bb0bfe29e685a58e9047b767e4eae253d7489e27",
+          "sha256": "72e85c66380d7a7cba35406878e9833966214cae434a706f43ed19e9e72e80a4"
         },
         {
           "path": "src/features/pr-monitor/contracts/index.ts",
@@ -58,6 +58,11 @@
           "path": "src/renderer/components/ui/checkbox.tsx",
           "blob": "9ad642ea9550b2fc20d6d074111dfbf8bf93c9dc",
           "sha256": "4b8eac19fb527a9ccbb5cbc57772479b65f0821551b2d19d477d6042ce1bc5c7"
+        },
+        {
+          "path": "src/renderer/components/ui/collapsible.tsx",
+          "blob": "3cf31c06566691aa8fb978cef99a02844e5f11cd",
+          "sha256": "d4f388e9ff2403b018b75d05f4ae3fd93887e2a0f417cd41e7c970b5f5100f36"
         },
         {
           "path": "src/renderer/components/ui/select.tsx",
@@ -90,7 +95,7 @@
           "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
         }
       ],
-      "lockSha256": "645e3a342e65a31135d51370d6b25d3a9f107bc338b5490b794a1c9021fc9ce7",
+      "lockSha256": "f1855bdc535dc1ae84ed13730abddaeab93f919c8d38864c7e93231712991c0e",
       "installedFiles": 835,
       "probe": {
         "passed": true,
@@ -105,6 +110,7 @@
           "@get-modular/assembly": "0.8.0",
           "@radix-ui/react-select": "2.2.6",
           "@radix-ui/react-checkbox": "1.3.3",
+          "@radix-ui/react-collapsible": "1.1.12",
           "packageTailwind": "4.3.5"
         },
         "publicExports": {
@@ -222,8 +228,8 @@
         },
         "preferencesSha256": "ae8256bc7eca4666219e2aaa515db19cb504e7745256230f5a977843fffd341a",
         "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
-        "hostMarkupSha256": "15f4c3ec1e922bd122f103fecfd1f06a0e201c0c597ced99910c914371bb5c95",
-        "legacyMarkupSha256": "740c990cee0271565d533eabe9fff5c7c55bcc04d4b6217fd865d240eadcba5b",
+        "hostMarkupSha256": "2c095866982c76a7f8a1c8bab140cadab998ec2917cdd2b6e44eac5a04681a43",
+        "legacyMarkupSha256": "c71f73d0163947ad489664f80ee3a781cc25414b437511920b8e9d8c77f620c0",
         "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
         "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
         "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
@@ -281,6 +287,11 @@
           "sha256": "4b8eac19fb527a9ccbb5cbc57772479b65f0821551b2d19d477d6042ce1bc5c7"
         },
         {
+          "path": "src/renderer/components/ui/collapsible.tsx",
+          "blob": "3cf31c06566691aa8fb978cef99a02844e5f11cd",
+          "sha256": "d4f388e9ff2403b018b75d05f4ae3fd93887e2a0f417cd41e7c970b5f5100f36"
+        },
+        {
           "path": "src/renderer/components/ui/select.tsx",
           "blob": "b9765b3b30074a991c805ec605e841c6d0a55f0c",
           "sha256": "f69079148bee099058074596ef67a57536a814945e9dad85b0335821ad98d7da"
@@ -311,7 +322,7 @@
           "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
         }
       ],
-      "lockSha256": "044ba5a4c698c97bcbd8f3a6b97e975f40527ecd3e28dd19ca097a5cf5a5b44e",
+      "lockSha256": "64c72cb2b9bd519621ef320f7f3077d04169b15860615764d2bb286f6328f0f1",
       "installedFiles": 811,
       "probe": {
         "passed": true,
@@ -326,6 +337,7 @@
           "@get-modular/assembly": "0.8.0",
           "@radix-ui/react-select": "2.2.6",
           "@radix-ui/react-checkbox": "1.3.3",
+          "@radix-ui/react-collapsible": "1.1.12",
           "packageTailwind": "4.3.5"
         },
         "publicExports": {
@@ -439,8 +451,8 @@
         },
         "preferencesSha256": "81625c8f4b0a2d3f96274c1e585836fcb1f54ebd9854b741508b981448ceaac6",
         "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
-        "hostMarkupSha256": "cbce7f5c3bf3ac668859adec75073c262d752f987d1d53c875deaf3e0dce0ad0",
-        "legacyMarkupSha256": "740c990cee0271565d533eabe9fff5c7c55bcc04d4b6217fd865d240eadcba5b",
+        "hostMarkupSha256": "f629107edda400edf00fc642be6176caecac168419670c2650710867e1a702dc",
+        "legacyMarkupSha256": "9b01ba1e6a00ccfaf043f3e5e26c4a1e1a0c2e0e55e437c891b073ba1a0d617f",
         "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
         "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
         "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
@@ -449,8 +461,8 @@
     {
       "name": "recovery",
       "sourceRef": "8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a",
-      "desktopRevision": "d201297e9fa635072419bd72b77beb771382549b",
-      "desktopTree": "6070497f686da62e9919dc8cb48fa55e5e2be667",
+      "desktopRevision": "6a2ffe39f42f6542afc1348159fa2e0f716b367b",
+      "desktopTree": "c2e1e422875a93f558058af4c7e40d6728875ea1",
       "sourceFiles": [
         {
           "path": "src/features/pr-monitor/main/composition/githubReaders.ts",
@@ -459,8 +471,8 @@
         },
         {
           "path": "src/features/pr-monitor/renderer/ui/PullRequestsPage.tsx",
-          "blob": "686f1bc1997ffdddfddb98f79b7ac5bade810881",
-          "sha256": "2a6a32f6d1bbb4e4f6ca83db3dc2d326974c8e9181ee0f2a959f014451431ede"
+          "blob": "5d7f2eb5352d091f0750668f76882eba2178ac19",
+          "sha256": "85ccc33b2c283e79062a50b5fe02d18ee084a3fb44515c57eef997d255e4baa4"
         },
         {
           "path": "src/features/pr-monitor/renderer/ui/GitHubLoginPanel.tsx",
@@ -469,8 +481,8 @@
         },
         {
           "path": "src/features/pr-monitor/renderer/ui/ProductionTargetSettings.tsx",
-          "blob": "a8a75a41906086bbd9f5c423524c946ecb6af111",
-          "sha256": "3b4c93de07517cb118e617d1dfb1332bc5658f2c2cf57e08c01d9d01f3f979b9"
+          "blob": "bb0bfe29e685a58e9047b767e4eae253d7489e27",
+          "sha256": "72e85c66380d7a7cba35406878e9833966214cae434a706f43ed19e9e72e80a4"
         },
         {
           "path": "src/features/pr-monitor/contracts/index.ts",
@@ -496,6 +508,11 @@
           "path": "src/renderer/components/ui/checkbox.tsx",
           "blob": "9ad642ea9550b2fc20d6d074111dfbf8bf93c9dc",
           "sha256": "4b8eac19fb527a9ccbb5cbc57772479b65f0821551b2d19d477d6042ce1bc5c7"
+        },
+        {
+          "path": "src/renderer/components/ui/collapsible.tsx",
+          "blob": "3cf31c06566691aa8fb978cef99a02844e5f11cd",
+          "sha256": "d4f388e9ff2403b018b75d05f4ae3fd93887e2a0f417cd41e7c970b5f5100f36"
         },
         {
           "path": "src/renderer/components/ui/select.tsx",
@@ -528,7 +545,7 @@
           "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
         }
       ],
-      "lockSha256": "645e3a342e65a31135d51370d6b25d3a9f107bc338b5490b794a1c9021fc9ce7",
+      "lockSha256": "f1855bdc535dc1ae84ed13730abddaeab93f919c8d38864c7e93231712991c0e",
       "installedFiles": 835,
       "probe": {
         "passed": true,
@@ -543,6 +560,7 @@
           "@get-modular/assembly": "0.8.0",
           "@radix-ui/react-select": "2.2.6",
           "@radix-ui/react-checkbox": "1.3.3",
+          "@radix-ui/react-collapsible": "1.1.12",
           "packageTailwind": "4.3.5"
         },
         "publicExports": {
@@ -660,8 +678,8 @@
         },
         "preferencesSha256": "81625c8f4b0a2d3f96274c1e585836fcb1f54ebd9854b741508b981448ceaac6",
         "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
-        "hostMarkupSha256": "ef29d216ffa9ddd7431899a361d4c8a6ba059b1326bbc9a6d56ef7a729d98a31",
-        "legacyMarkupSha256": "740c990cee0271565d533eabe9fff5c7c55bcc04d4b6217fd865d240eadcba5b",
+        "hostMarkupSha256": "f427b17c5d2ef379d16afafdf572d9a825824555cbd471db0ed0cbe2b2cd9132",
+        "legacyMarkupSha256": "9b01ba1e6a00ccfaf043f3e5e26c4a1e1a0c2e0e55e437c891b073ba1a0d617f",
         "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
         "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
         "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
@@ -675,8 +693,8 @@
     "publisher": "https://github.com/777genius/pr-monitor/actions/runs/46787009526"
   },
   "harnessSha256": {
-    "cohort-rollback.ts": "a98da54808fdc7d168b291b697f12bc78c5ba34ca3a5a23a4f30b6b401cce458",
-    "cohort-consumer.fixture.ts.txt": "15da5a510945b425af63d58e66404e75f6ac44c587c9efd25bda9f904962662a"
+    "cohort-rollback.ts": "5ad03042a889f5b46bdf7774edd6b29746d8c0f3c5b2164f877bd2aa251af1df",
+    "cohort-consumer.fixture.ts.txt": "a214f7199925987991eab334ad8dd2f77010d3f72cb62f1f633e48e497055908"
   },
   "historicalDesktopCohort": "77976ef7dd6b558a7cf9c1a2f5bbbd5f6074e3d7",
   "previousPublisher": {
@@ -694,12 +712,12 @@
     "installation": "normal lockfile generation followed by frozen install; lifecycle scripts disabled"
   },
   "stageInProgress": null,
-  "finishedAt": "2026-12-02T03:27:41.910Z",
+  "finishedAt": "2026-12-02T13:40:08.258Z",
   "rootInputsUnchanged": true,
   "rootInputSha256": {
     "package.json": "39c1abf0d28917599bad75167ef915626ddfcfb24f40e0ece48d7407d1e65b3d",
-    "pnpm-lock.yaml": "deaed4cddf5e246dfa0f48a4229961e4446965af1d26582b3f0078c99693de47",
-    "pnpm-workspace.yaml": "cb3256074ac55a1185965689b7bf319efa129769886c619e2c29f8d423c563e1",
+    "pnpm-lock.yaml": "c15ebccab5da4963432aec73f149f629d045928b9e06f75dbc95250c9fc50f4a",
+    "pnpm-workspace.yaml": "ff1744031fd9e49c55fd004f8d5839f79dff26b3fe98e884f8a7c44310fb62c2",
     "vendor/pr-monitor/manifest.json": "b9f0b864cd084dbf962b0613177a89f49832d3f4d10e46bae9467d787fd70e73",
     "vendor/pr-monitor/pr-monitor-core-0.2.0.tgz": "0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304",
     "vendor/pr-monitor/pr-monitor-github-0.2.0.tgz": "fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef",

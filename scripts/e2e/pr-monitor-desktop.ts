@@ -39,8 +39,10 @@ import {
   buildPackagedFixture,
   selectRegisteredFixtureProject,
 } from './pr-monitor/packaged-launch.ts';
+import { observePackagedFont, type PackagedFontReceipt } from './pr-monitor/packaged-font.ts';
 import { freezeVisualEnvironment, VisualBoard } from './pr-monitor/visual-driver.ts';
 import {
+  ORIGINAL_PIN,
   originalWindowBanner,
   prepareOriginalFixture,
   serveOriginalFixture,
@@ -80,6 +82,7 @@ interface Receipt {
   output: string;
   passed: boolean;
   checks: string[];
+  packagedFont?: PackagedFontReceipt;
   error?: string;
 }
 
@@ -113,6 +116,7 @@ const receipt: Receipt = {
 };
 let app: ChildProcess | undefined;
 let cdp: FixtureCdp | undefined;
+let packagedFont: ReturnType<typeof observePackagedFont> | undefined;
 let log = '';
 let stopping = false;
 let localFixture: LocalEvidenceFixture;
@@ -453,6 +457,7 @@ async function launchApp() {
   await cdp.send('Page.enable');
   if (originalFixture) await freezeVisualEnvironment(cdp, originalFixture.clock, false);
   if (packaged) {
+    packagedFont = observePackagedFont(cdp);
     await cdp.send('Network.enable');
     await cdp.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*'] });
   }
@@ -606,13 +611,8 @@ async function run() {
       'file:',
       'Packaged scenario used a dev server'
     );
-    assert.equal(
-      await evaluate(
-        `performance.getEntriesByType('resource').filter(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name)).some(r=>r.name.startsWith('file:'))`
-      ),
-      true,
-      'Allo was not read from the actual offline bundle'
-    );
+    assert(packagedFont, 'Packaged font observer was not installed before navigation');
+    receipt.packagedFont = await packagedFont(ORIGINAL_PIN.fontSha256);
     const boardProbe = new VisualBoard(client(), "document.querySelector('.inflight-board')");
     await boardProbe.point(boardProbe.element('.tb-needs'), 'hover');
     await client().waitFor(

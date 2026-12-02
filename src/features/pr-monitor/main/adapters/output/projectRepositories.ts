@@ -4,6 +4,7 @@ import { parseGitHubRemote } from '@pr-monitor/github';
 import { monitorFailure } from '../../../contracts';
 
 import { observeLocalProcesses } from './localProcesses';
+import { registeredRepositoryWorktrees } from './registeredWorktrees';
 import { observeRegisteredSessions } from './sessionActivity';
 import { observeRegisteredWorktree } from './worktreeObservation';
 
@@ -55,16 +56,9 @@ export function projectRepositories(
         return unavailable;
       const groups = await context.projectScanner.scanWithWorktreeGrouping();
       if (!current()) return unavailable;
-      const groupMatches = groups.filter((group) =>
-        group.worktrees.some((item) => item.id === request.projectId)
-      );
-      if (groupMatches.length !== 1) return unavailable;
-      const group = groupMatches[0];
-      const candidates = [...group.worktrees]
-        .sort((left, right) =>
-          left.id === request.projectId ? -1 : right.id === request.projectId ? 1 : 0
-        )
-        .slice(0, 20);
+      const membership = await registeredRepositoryWorktrees(groups, request.projectId, signal);
+      if (!membership || !current()) return unavailable;
+      const candidates = membership.worktrees;
       const observations = await Promise.all(
         candidates.map(async (item) => {
           try {
@@ -84,7 +78,7 @@ export function projectRepositories(
       return {
         worktrees: observations.filter((item): item is NonNullable<typeof item> => item !== null),
         coverage:
-          group.worktrees.length > candidates.length || observations.some((item) => item === null)
+          membership.coverage === 'partial' || observations.some((item) => item === null)
             ? ('partial' as const)
             : ('complete' as const),
       };
@@ -124,15 +118,13 @@ export function projectRepositories(
         return unavailable;
       const groups = await context.projectScanner.scanWithWorktreeGrouping();
       if (!current()) return unavailable;
-      const matchingGroups = groups.filter((group) =>
-        group.worktrees.some((item) => item.id === request.projectId)
-      );
-      if (matchingGroups.length !== 1) return unavailable;
-      const discovered = matchingGroups[0].worktrees;
+      const membership = await registeredRepositoryWorktrees(groups, request.projectId, signal);
+      if (!membership || !current()) return unavailable;
+      const discovered = membership.worktrees;
       const output: RepositoryBoardSessionActivity[] = [];
       let completeSources = 0;
       let unavailableSources = 0;
-      let partialSources = localWorktrees.length > 12 ? 1 : 0;
+      let partialSources = membership.coverage === 'partial' || localWorktrees.length > 12 ? 1 : 0;
       // Keep the read bounded across the whole repository, not just per worktree.
       for (const local of localWorktrees.slice(0, 12)) {
         if (!resolve) {

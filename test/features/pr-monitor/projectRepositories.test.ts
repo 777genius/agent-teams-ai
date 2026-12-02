@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { projectRepositories } from '../../../src/features/pr-monitor/main/adapters/output/projectRepositories';
 
@@ -7,6 +7,7 @@ import type { RepositoryGroup } from '@main/types';
 
 const identity = vi.hoisted(() => ({ resolve: vi.fn(), branch: vi.fn() }));
 const localSources = vi.hoisted(() => ({
+  membership: vi.fn(),
   observeWorktree: vi.fn(),
   observeSessions: vi.fn(),
 }));
@@ -15,6 +16,9 @@ vi.mock('@main/services/parsing/GitIdentityResolver', () => ({
 }));
 vi.mock('../../../src/features/pr-monitor/main/adapters/output/worktreeObservation', () => ({
   observeRegisteredWorktree: localSources.observeWorktree,
+}));
+vi.mock('../../../src/features/pr-monitor/main/adapters/output/registeredWorktrees', () => ({
+  registeredRepositoryWorktrees: localSources.membership,
 }));
 vi.mock('../../../src/features/pr-monitor/main/adapters/output/sessionActivity', () => ({
   observeRegisteredSessions: localSources.observeSessions,
@@ -40,7 +44,91 @@ const groups: RepositoryGroup[] = [
   },
 ];
 
+beforeEach(() => {
+  // These collector unit fixtures supply already verified members through the internal
+  // Git membership boundary. Real singleton scanner groups are covered in the integration test.
+  localSources.membership
+    .mockReset()
+    .mockImplementation(async (input: RepositoryGroup[], projectId: string) => {
+      const members = input.find((group) =>
+        group.worktrees.some((item) => item.id === projectId)
+      )?.worktrees;
+      return members
+        ? {
+            worktrees: members.slice(0, 20),
+            coverage: members.length > 20 ? 'partial' : 'complete',
+          }
+        : null;
+    });
+});
+
 describe('repository admission scope', () => {
+  it.each(['abort', 'scope'] as const)(
+    'discards membership that completes after %s retirement',
+    async (retirement) => {
+      let scope = {};
+      const controller = new AbortController();
+      const context: ProjectContext = {
+        id: 'local',
+        type: 'local',
+        getDetailReadSource: () => scope,
+        projectScanner: { scanWithWorktreeGrouping: async () => groups },
+      };
+      localSources.observeWorktree.mockClear();
+      localSources.membership.mockImplementationOnce(async () => {
+        if (retirement === 'abort') controller.abort();
+        else scope = {};
+        return { worktrees: groups[0]!.worktrees, coverage: 'complete' };
+      });
+      expect(
+        await projectRepositories(() => context).observeWorktrees!(
+          request,
+          { provider: 'github', owner: 'TEST', repo: 'fixture' },
+          controller.signal
+        )
+      ).toEqual({ worktrees: [], coverage: 'unavailable' });
+      expect(localSources.observeWorktree).not.toHaveBeenCalled();
+    }
+  );
+
+  it('preserves incomplete membership in session coverage even when the retained session source is complete', async () => {
+    const scope = {};
+    const context: ProjectContext = {
+      id: 'local',
+      type: 'local',
+      getDetailReadSource: () => scope,
+      projectScanner: {
+        scanWithWorktreeGrouping: async () => groups,
+        resolveSessionPath: async () => null,
+        listSessionsPaginated: async () => ({ sessions: [], hasMore: false, nextCursor: null }),
+      },
+    };
+    localSources.membership.mockResolvedValueOnce({
+      worktrees: groups[0]!.worktrees,
+      coverage: 'partial',
+    });
+    localSources.observeSessions
+      .mockReset()
+      .mockResolvedValue({ sessions: [], coverage: 'complete' });
+    const result = await projectRepositories(() => context).observeSessions!(
+      request,
+      [
+        {
+          worktreeId: request.projectId,
+          label: 'TEST',
+          branch: 'feature',
+          headSha: 'a'.repeat(40),
+          upstream: null,
+          uncommitted: 0,
+          observedAt: new Date().toISOString(),
+        },
+      ],
+      new AbortController().signal
+    );
+    expect(result.sessionCoverage).toBe('partial');
+    expect(localSources.observeSessions).toHaveBeenCalledOnce();
+  });
+
   it('observes native processes without requiring a transcript and fences a late scope change', async () => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), 'TEST-pr-monitor-repository-')));
     try {
@@ -142,7 +230,7 @@ describe('repository admission scope', () => {
     }
   );
 
-  it('collects only verified worktrees in the selected repository group', async () => {
+  it('observes each worktree admitted by the Git membership boundary', async () => {
     const second = {
       id: 'TEST-worktree-2',
       path: '/TEST/second',
@@ -454,7 +542,7 @@ describe('repository admission scope', () => {
     expect(result.processes).toEqual([]);
   });
 
-  it('bounds repository worktree discovery and marks an oversized group partial', async () => {
+  it('retains the bounded membership result and its partial coverage', async () => {
     const worktrees = Array.from({ length: 21 }, (_, index) => ({
       id: index === 0 ? request.projectId : `TEST-worktree-${index}`,
       path: `/TEST/worktree-${index}`,
