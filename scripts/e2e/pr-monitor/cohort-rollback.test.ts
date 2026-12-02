@@ -156,7 +156,7 @@ function receipt(): Parameters<typeof assertRoundTrip>[0] {
     sourceRef: name === 'rollback' ? PREVIOUS_SOURCE : current.sourceRef,
     desktopRevision: name === 'rollback' ? PREVIOUS_DESKTOP : 'b'.repeat(40),
     desktopTree: 'c'.repeat(40),
-    sourceFiles: Array.from({ length: 11 }, (_, i) => ({
+    sourceFiles: Array.from({ length: 12 }, (_, i) => ({
       path: 'TEST-source-' + i,
       blob: 'b'.repeat(40),
       sha256: 'c'.repeat(64),

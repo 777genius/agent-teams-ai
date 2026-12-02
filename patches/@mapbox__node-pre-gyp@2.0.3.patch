@@ -1,0 +1,136 @@
+diff --git a/lib/install.js b/lib/install.js
+--- a/lib/install.js
++++ b/lib/install.js
+@@ -15,6 +15,7 @@
+ // for fetching binaries
+ const fetch = require('node-fetch');
+ const tar = require('tar');
++const { finished } = require('stream/promises');
+ 
+ let npgVersion = 'unknown';
+ try {
+@@ -64,14 +65,10 @@
+         log.info('install', `unpacking ${entry.path}`);
+       };
+ 
+-      dataStream.pipe(extract(targetDir, countExtractions))
+-        .on('error', (e) => {
+-          callback(e);
+-        })
+-        .on('close', () => {
+-          log.info('install', `extracted file count: ${extractions}`);
+-          callback();
+-        });
++      extract(dataStream, targetDir, countExtractions).then(() => {
++        log.info('install', `extracted file count: ${extractions}`);
++        callback();
++      }, callback);
+     });
+   } catch (e) {
+     if (e.code === 'MODULE_NOT_FOUND' && e.message.includes('aws-sdk')) {
+@@ -136,24 +133,14 @@
+       }
+       const dataStream = res.body;
+ 
+-      return new Promise((resolve, reject) => {
+-        let extractions = 0;
+-        const countExtractions = (entry) => {
+-          extractions += 1;
+-          log.info('install', `unpacking ${entry.path}`);
+-        };
+-
+-        dataStream.pipe(extract(targetDir, countExtractions))
+-          .on('error', (e) => {
+-            reject(e);
+-          });
+-        dataStream.on('end', () => {
+-          resolve(`extracted file count: ${extractions}`);
+-        });
+-        dataStream.on('error', (e) => {
+-          reject(e);
+-        });
+-      });
++      let extractions = 0;
++      const countExtractions = (entry) => {
++        extractions += 1;
++        log.info('install', `unpacking ${entry.path}`);
++      };
++
++      return extract(dataStream, targetDir, countExtractions)
++        .then(() => `extracted file count: ${extractions}`);
+     })
+     .then((text) => {
+       if (text && text.authenticated) {
+@@ -168,12 +155,23 @@
+     });
+ }
+ 
+-function extract(to, onentry) {
+-  return tar.extract({
+-    cwd: to,
+-    strip: 1,
+-    onentry
+-  });
++async function extract(input, to, onEntry) {
++  const complete = finished(input, { readable: true, writable: false, cleanup: true });
++  // Observe transport errors even while tar finishes filesystem work after its end marker.
++  void complete.catch(() => {});
++  try {
++    await tar.extract({
++      input: input.iterator({ destroyOnReturn: false }),
++      cwd: to,
++      strip: 1,
++      onEntry
++    });
++    // tar can stop before the download reaches EOF; preserve its remaining bytes and errors.
++    input.resume();
++    await complete;
++  } finally {
++    input.destroy();
++  }
+ }
+ 
+ function extract_from_local(from, targetDir, callback) {
+@@ -197,9 +195,8 @@
+     callback();
+   }
+ 
+-  fs.createReadStream(from).pipe(extract(targetDir, countExtractions))
+-    .on('close', afterExtract)
+-    .on('error', afterExtract);
++  extract(fs.createReadStream(from), targetDir, countExtractions)
++    .then(() => afterExtract(), afterExtract);
+ }
+ 
+ function do_build(gyp, argv, callback) {
+diff --git a/lib/package.js b/lib/package.js
+--- a/lib/package.js
++++ b/lib/package.js
+@@ -54,19 +54,19 @@
+       files = files.map((file) => {
+         return path.join(base, path.relative(from, file));
+       });
+-      tar.create({
++      return tar.create({
+         portable: false,
+         gzip: true,
+         filter: filter_func,
+         file: tarball,
+         cwd: path.dirname(from)
+-      }, files, (err2) => {
+-        if (err2)  console.error('[' + package_json.name + '] ' + err2.message);
+-        else log.info('package', 'Binary staged at "' + tarball + '"');
+-        return callback(err2);
+-      });
+-    }).catch((err) => {
+-      return callback(err);
++      }, files);
++    }).then(() => {
++      log.info('package', 'Binary staged at "' + tarball + '"');
++      callback();
++    }, (err) => {
++      console.error('[' + package_json.name + '] ' + err.message);
++      callback(err);
+     });
+   });
+ }

@@ -39,6 +39,7 @@ const hostDependencies = [
   'react-dom',
   '@get-modular/assembly',
   '@radix-ui/react-checkbox',
+  '@radix-ui/react-collapsible',
   '@radix-ui/react-select',
   '@radix-ui/react-slot',
   'class-variance-authority',
@@ -57,6 +58,7 @@ const sourcePaths = [
   'src/features/pr-monitor/contracts/productionTarget.ts',
   'src/renderer/components/ui/button.tsx',
   'src/renderer/components/ui/checkbox.tsx',
+  'src/renderer/components/ui/collapsible.tsx',
   'src/renderer/components/ui/select.tsx',
   'src/renderer/lib/utils.ts',
 ];
