@@ -231,7 +231,60 @@ the PR Monitor cohort and its host integration paths.
 Focused preflight (these are not native E2E results):
 
 ```sh
-node --test scripts/e2e/pr-monitor/local-evidence-fixture.test.ts scripts/e2e/pr-monitor/provider-fixture.test.ts scripts/e2e/pr-monitor/visual-pixels.test.ts
+node --test scripts/e2e/pr-monitor/local-evidence-fixture.test.ts scripts/e2e/pr-monitor/provider-fixture.test.ts scripts/e2e/pr-monitor/visual-pixels.test.ts scripts/e2e/pr-monitor/cohort-rollback.test.ts
 node --test scripts/ci/packaged-ci-policy.test.mts
 pnpm typecheck
 ```
+
+## E18 consumer-cohort rollback and recovery
+
+`cohort-rollback.ts` performs a real current → previous → current installation
+round trip in one disposable consumer outside the checkout. It uses all three
+packed Core/GitHub/React packages, validates every archive hash, and compares all
+installed package files with those archives. The previous source is
+`bd4f35aefdae6cb9044657cfd11f74018b189c20`, qualified by producer publisher
+`46787009526`; its manifest and exact archive hashes are checked again at execution.
+Rollback compiles the actual Desktop host source from
+`cab27298860f03c78f932b6b452e87e442e78966`. That revision historically pinned
+producer `77976ef7dd6b558a7cf9c1a2f5bbbd5f6074e3d7`; this proof newly qualifies
+its compatibility with the selected bd4 cohort and records both identities.
+Current and recovery compile the source from the checked-out Desktop commit.
+Every copied source file records its original Git blob and SHA-256 without
+rewriting its contents.
+
+The isolated consumer retains the host's existing dependency resolutions and
+applicable patches, using its pinned pnpm and TypeScript compiler. Normal lock
+generation precedes frozen installs, with lifecycle scripts disabled. The unchanged
+dependency graph is checked across the rollback, and recovery restores the exact
+initial consumer lock. The checkout's own manifest, archives, package configuration
+and lock remain unchanged and are hashed before and after the proof.
+
+Each installation runs in a fresh Node process. It executes the real Desktop
+Get Modular composition and the library's legacy list/get and repository-board
+APIs against raw, owned provider fixtures. Strict typechecks cover the actual
+Desktop renderer and main composition; Node dependency declarations are also
+checked strictly. Server rendering exercises the actual `PullRequestsPage` in
+legacy and Inflight modes with one runtime React. The shipped CSS/font assets
+and package-owned Tailwind 4 alongside host Tailwind 3 are checked separately.
+
+Preference compatibility uses the actual installed `loadViewPrefs` and
+`saveViewPrefs` modules with a single persistent Node Web Storage file shared by
+the three processes. Nondefault grouping, ordering, zoom and scroll settings
+must survive the downgrade; a change written by the old cohort must survive
+recovery. Another project and another context retain their independent keys.
+Malformed older data must be ignored without erasing valid preferences.
+
+Run after the normal frozen Desktop install:
+
+```sh
+git -c core.hooksPath=/dev/null fetch --no-tags --depth=1 origin cab27298860f03c78f932b6b452e87e442e78966
+PR_MONITOR_E2E_OUTPUT_DIR=/tmp/pr-monitor-cohort-evidence node scripts/e2e/pr-monitor/cohort-rollback.ts
+```
+
+The existing native workflow requires this separate consumer outcome and uploads
+`e18-consumer-rollback.json` plus one receipt for each successful transition.
+Failures preserve an explicit failed receipt. This proof qualifies packed-package
+and host-contract rollback, including persisted preference-schema compatibility.
+It does not launch Electron or certify native interactions, pixel parity,
+production deployment rollback or upstream source synchronization. Those remain
+the existing independent E01–E17 and producer source-replay gates.
