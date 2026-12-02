@@ -42,7 +42,7 @@ test('review rejection repairs the same task, re-review binds a new cycle and re
   assert.equal((await task()).reviewState, 'needsFix');
   assert.deepEqual(await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-goal-review-too-early', result: 'TEST rejected work cannot be final',
-  }), { error: { code: 'hold' } });
+  }), { error: { code: 'hold', reason: 'inputs-unsettled' } });
   f.session('worker').finish(0);
   await eventually(() => f.session('worker').submits.length === 2,
     'actual review rejection notification reaches the original owner for repair');
@@ -70,7 +70,7 @@ test('review rejection repairs the same task, re-review binds a new cycle and re
   assert.equal((await task()).reviewState, 'reviewed');
   assert.deepEqual(await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-goal-review-human-pending', result: 'TEST required human approval is still pending',
-  }), { error: { code: 'hold' } });
+  }), { error: { code: 'hold', reason: 'inputs-unsettled' } });
   f.session('worker').finish(1);
   await eventually(() => f.runtime('worker')?.inputs[1]?.terminal === 'succeeded', 'actual repair input settles');
 

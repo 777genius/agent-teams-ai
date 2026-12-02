@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
 import { TeamOwnerError } from '../team/contracts.js';
+import { GoalProposalHold } from '../team/goalProposalHold.js';
 import { McpToolFailure } from './contracts.js';
 import { createTeamMcpTools } from './tools.js';
 
@@ -34,7 +35,8 @@ function toolFailure(error: unknown): CallToolResult {
   // Do not reflect controller exceptions, paths, payloads, tokens or SDK diagnostics.
   const code =
     error instanceof McpToolFailure || error instanceof TeamOwnerError ? error.code : 'internal';
-  const value = { error: { code } };
+  // A refused goal proposal adds only its closed reason, so the lead can settle that first.
+  const value = { error: error instanceof GoalProposalHold ? { code, reason: error.reason } : { code } };
   return {
     isError: true,
     content: [{ type: 'text', text: JSON.stringify(value) }],

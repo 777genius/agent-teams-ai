@@ -165,7 +165,7 @@ test('delegated goal continues the same task for more than two verified producti
   }) as CommandReceipt).phase, 'completed');
   assert.deepEqual(await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-too-early', result: 'TEST incomplete work is not final',
-  }), { error: { code: 'hold' } });
+  }), { error: { code: 'hold', reason: 'tasks-incomplete' } });
 
   // Continue the same scoped task across distinct original native inputs.
   f.session('worker').finish(0);

@@ -117,7 +117,7 @@ for (const originalStatus of ['pending', 'failed'] as const) {
     await report('TEST-independent-ci-success', { ...wait, runId: '102', status: 'succeeded' });
     assert.deepEqual(await f.tool('lead', 'goal_propose', {
       commandId: 'TEST-independent-ci-premature', result: 'TEST both CI runs must be verified',
-    }), { error: { code: 'hold' } }, 'only the second run succeeded; the original still blocks acceptance');
+    }), { error: { code: 'hold', reason: 'verification-waiting' } }, 'only the second run succeeded; the original still blocks acceptance');
     assert.equal(f.goal()!.disposition, 'active');
     assert.equal(f.goal()!.proposal, undefined);
     assert.equal(f.goal()!.published, undefined);
@@ -213,7 +213,7 @@ test('self-consistent unsupported retained report or wait facts hold after the o
       assert.throws(() => inspectGoalWaits([retained], [], f.goal()!.deadlineAt), held, label);
       assert.deepEqual(await f.tool('lead', 'goal_propose', {
         commandId: 'TEST-unsupported-wait-proposal-' + label, result: 'TEST retained check still needs an understood outcome',
-      }), { error: { code: 'hold' } }, label);
+      }), { error: { code: 'hold', reason: 'verification-waiting' } }, label);
       assert.equal(f.goal()!.disposition, 'active');
       assert.equal(f.goal()!.proposal, undefined);
       assert.equal(f.goal()!.published, undefined);
@@ -238,7 +238,7 @@ test('explicit failed-check replacement verifies repaired work without discardin
   t.mock.timers.tick(1); await acceptedWait(f, 'TEST-replacement-green',
     { ...independent, runId: replacement.runId, status: 'succeeded' });
   assert.deepEqual(await f.tool('lead', 'goal_propose', { commandId: 'TEST-still-independent',
-    result: 'TEST independent original check must still finish' }), { error: { code: 'hold' } });
+    result: 'TEST independent original check must still finish' }), { error: { code: 'hold', reason: 'verification-waiting' } });
   assert.equal(f.goal()!.proposal, undefined);
   t.mock.timers.tick(1); await acceptedWait(f, 'TEST-late-old-pending', { ...original, status: 'pending' });
   t.mock.timers.tick(1); await acceptedWait(f, 'TEST-independent-green', { ...independent, status: 'succeeded' });
@@ -432,7 +432,7 @@ test('contradictory same-time CI observations retain the original wait until a l
   }
   assert.deepEqual(await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-ambiguous-premature', result: 'TEST conflicting checks cannot be final',
-  }), { error: { code: 'hold' } });
+  }), { error: { code: 'hold', reason: 'verification-waiting' } });
   assert.equal(f.goal()!.proposal, undefined);
   assert.equal(f.goal()!.published, undefined);
   assert.deepEqual(f.goal()!.debits, {});

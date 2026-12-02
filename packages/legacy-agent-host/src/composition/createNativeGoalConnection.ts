@@ -5,6 +5,9 @@ import type { TeamMcpConnection } from '../mcp/contracts.js';
 import type { WorkSyncTeamProof } from '../work-sync/commandContracts.js';
 import { TeamOwnerError } from '../team/contracts.js';
 import { captureGoalCompletionEvidence } from './captureGoalCompletionEvidence.js';
+import { reportGoalProposalHold } from '../diagnostics/goalProposalDiagnostic.js';
+import { GoalProposalHold } from '../team/goalProposalHold.js';
+import type { GoalProposalHoldReason } from '../team/goalProposalHold.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 
 /** Goal-only authority never becomes native helper DO authority. Captured once per tool call. */
@@ -20,6 +23,8 @@ export function createNativeGoalConnection(options: {
   readRuntime: RuntimeOwner['readCapturedSession'];
   assertCurrent(): void;
   onProgress(): void;
+  /** Composition diagnostics sink for refused proposals; defaults to the Host stderr line. */
+  reportProposalHold?(reason: GoalProposalHoldReason | undefined): void;
 }) {
   const { entry } = options, owner = entry.team.owner, principalId = entry.profile.principalId;
   const ordinary = owner.connect(principalId);
@@ -85,12 +90,18 @@ export function createNativeGoalConnection(options: {
     propose: async request => {
       const captured = captureGoal();
       if (captured.team.role !== 'lead') throw new TeamOwnerError('forbidden');
-      const evidence = await captureGoalCompletionEvidence({ team: entry.team, entries: () => options.entries.values(),
-        readRuntime: options.readRuntime, ownerStorageRoot: options.ownerStorageRoot,
-        ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
-        isCurrent: options.isCurrent, assertCurrent: captured.assertCurrent });
-      captured.assertCurrent();
-      return owner.goals.propose(principalId, captured.source, request, evidence);
+      try {
+        const evidence = await captureGoalCompletionEvidence({ team: entry.team, entries: () => options.entries.values(),
+          readRuntime: options.readRuntime, ownerStorageRoot: options.ownerStorageRoot,
+          ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
+          isCurrent: options.isCurrent, assertCurrent: captured.assertCurrent });
+        captured.assertCurrent();
+        return owner.goals.propose(principalId, captured.source, request, evidence);
+      } catch (error) {
+        if (error instanceof TeamOwnerError && error.code === 'hold')
+          (options.reportProposalHold ?? reportGoalProposalHold)(error instanceof GoalProposalHold ? error.reason : undefined);
+        throw error;
+      }
     },
   };
   return { execute, ...(executePrepared ? { executePrepared } : {}), goals, captureWorkSync, captureWorkSyncTeam };

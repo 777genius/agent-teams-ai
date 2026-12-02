@@ -1,4 +1,5 @@
 import { TeamOwnerError } from './contracts.js';
+import { GoalProposalHold } from './goalProposalHold.js';
 import { digest, effectId } from './identity.js';
 import type { TeamTask } from './ports.js';
 import type { GoalInputSource, GoalProposalRequest, GoalRecord } from './goalContracts.js';
@@ -31,7 +32,7 @@ export function proposeGoal(goal: GoalRecord, tasks: readonly TeamTask[], princi
       typeof request.result !== 'string' || !request.result.trim() || request.result.includes('\0') || request.result.length > 48000 ||
       (request.evidence !== undefined && (typeof request.evidence !== 'string' || request.evidence.length > 8192)))
     throw new TeamOwnerError('invalid');
-  if (!/^[a-f0-9]{64}$/.test(evidenceFingerprint)) throw new TeamOwnerError('hold');
+  if (!/^[a-f0-9]{64}$/.test(evidenceFingerprint)) throw new GoalProposalHold('evidence-unavailable');
   const proposal = { ...request, source: structuredClone(source), principalId, revision: goal.revision,
     authorityRevision, evidenceFingerprint,
     taskFingerprint: goalTaskFingerprint(tasks), resultMessageId: effectId('goal-result', goal.goalId, request.commandId) };
@@ -39,7 +40,8 @@ export function proposeGoal(goal: GoalRecord, tasks: readonly TeamTask[], princi
     if (digest(goal.proposal) !== digest(proposal)) throw new TeamOwnerError('conflict');
     return goal;
   }
-  if (goal.disposition !== 'active' || incomplete(tasks)) throw new TeamOwnerError('hold');
+  if (goal.disposition !== 'active') throw new GoalProposalHold('goal-not-active');
+  if (incomplete(tasks)) throw new GoalProposalHold('tasks-incomplete');
   const next = structuredClone(goal);
   next.disposition = 'finalizing'; next.proposal = proposal; delete next.reason;
   return next;

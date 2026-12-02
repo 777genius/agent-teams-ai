@@ -329,7 +329,8 @@ export function createGoalWorkSync(options: {
         evidenceFingerprint: decision.evidenceFingerprint, reason: decision.reason, sequence: decision.sequence,
         text: [`Continue the accepted objective ${goal.goalId}. Continuation ${decision.sequence}. ${decision.instruction}`,
           'Read goal_status if the original criteria are missing from context. Complete one useful step using existing authorized tools; keep scope and approvals unchanged.',
-          'Report a real wait or needed clarification through existing tools. Use goal_propose only after verifying the result.'].join('\n') });
+          'Report a real wait or needed clarification through existing tools. Use goal_propose only after verifying the result.',
+          'If goal_propose returns hold, its reason names what must settle or change first; address that or report the wait instead of resubmitting an unchanged proposal.'].join('\n') });
       try { await team.owner.resumeDeliveries(options.delivery()); }
       finally { options.onProgress(); }
     }

@@ -1,5 +1,6 @@
 import { digest, safeSegment } from '../team/identity.js';
 import { TeamOwnerError } from '../team/contracts.js';
+import { GoalEvidenceError, GoalProposalHold } from '../team/goalProposalHold.js';
 import { normalizeBinding } from '../runtime/identity.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
@@ -27,12 +28,14 @@ export async function captureGoalCompletionEvidence(options: {
   const read = () => {
     options.assertCurrent();
     const entries = [...options.entries()];
-    assertGoalWorkspaceIsolation(options.team.definition.binding.teamId, entries, options.isCurrent, options.readRuntime);
+    try {
+      assertGoalWorkspaceIsolation(options.team.definition.binding.teamId, entries, options.isCurrent, options.readRuntime);
+    } catch { throw new GoalProposalHold('workspace-isolation'); }
     const goal = options.team.owner.goals.snapshot();
-    if (!goal || !['active', 'finalizing'].includes(goal.disposition)) throw new TeamOwnerError('hold');
+    if (!goal || !['active', 'finalizing'].includes(goal.disposition)) throw new GoalProposalHold('goal-not-active');
     const root = options.team.connection.lookup(goal.rootCommandId);
     if (!root || root.goal?.goalId !== goal.goalId || !root.effects.deliveryId)
-      throw new TeamOwnerError('hold');
+      throw new GoalProposalHold('inputs-changed');
     const expected = options.team.owner.goals.inputBindings();
     const seen = new Set<string>();
     const originals = new Set<string>();
@@ -43,7 +46,7 @@ export async function captureGoalCompletionEvidence(options: {
     for (const binding of bindings.values()) {
       const record = options.readRuntime(binding).record;
       if (!record || digest(normalizeBinding(record.binding)) !== digest(normalizeBinding(binding)))
-        throw new TeamOwnerError('hold');
+        throw new GoalProposalHold('inputs-changed');
       const sources: GoalInputSource[] = [];
       for (const input of record.inputs) {
         const original = expected.get(input.intent.inputId);
@@ -53,14 +56,14 @@ export async function captureGoalCompletionEvidence(options: {
             association.goalId !== goal.goalId || association.revision !== goal.revision ||
             digest(normalizeBinding(input.intent.binding)) !== digest(normalizeBinding(binding)) ||
             digest(normalizeBinding(original)) !== digest(normalizeBinding(binding)))
-          throw new TeamOwnerError('hold');
+          throw new GoalProposalHold('inputs-changed');
         seen.add(input.intent.inputId);
         originals.add(digest({ binding: normalizeBinding(binding), inputId: input.intent.inputId }));
         // Exact not-sent/cancelled/rejected inputs have no native effect to fingerprint.
         if (['not-sent', 'cancelled', 'rejected'].includes(input.phase)) continue;
         if (!(input.phase === 'claimed' || input.phase === 'consumed' ||
             input.phase === 'terminal' && ['succeeded', 'failed', 'cancelled'].includes(input.terminal ?? '')))
-          throw new TeamOwnerError('hold');
+          throw new GoalProposalHold('inputs-unsettled');
         sources.push({ binding: input.intent.binding, inputId: input.intent.inputId,
           operationRef: input.operationRef, inputFingerprint: input.fingerprint });
       }
@@ -71,7 +74,8 @@ export async function captureGoalCompletionEvidence(options: {
         workspacePaths.add(entry.profile.cwd);
       }
     }
-    if (seen.size !== expected.size) throw new TeamOwnerError('hold');
+    // An original goal input not yet visible in its Runtime record is still being delivered.
+    if (seen.size !== expected.size) throw new GoalProposalHold('inputs-unsettled');
     // An unrelated writer matters only when it shares an actual captured workspace.
     for (const entry of entries) {
       const record = options.readRuntime(entry.binding).record;
@@ -80,7 +84,7 @@ export async function captureGoalCompletionEvidence(options: {
         !originals.has(digest({ binding: normalizeBinding(entry.binding), inputId: input.intent.inputId })))) continue;
       if (workspaceIds.has(capturedWorkspaceIdentity(entry.profile.cwd)) ||
           [...workspacePaths].some(path => overlapsGoalWorkspace(path, entry.profile.cwd)))
-        throw new TeamOwnerError('hold');
+        throw new GoalProposalHold('workspace-shared-writer');
     }
     return { groups, witness: digest({ goalId: goal.goalId, revision: goal.revision,
       disposition: goal.disposition, rootCommandId: goal.rootCommandId, debits: goal.debits, inputs: [...expected],
@@ -90,7 +94,7 @@ export async function captureGoalCompletionEvidence(options: {
   try {
     const captured = read();
     const assertCurrent = () => {
-      if (read().witness !== captured.witness) throw new TeamOwnerError('hold');
+      if (read().witness !== captured.witness) throw new GoalProposalHold('evidence-changed');
     };
     const refs: string[] = [];
     for (const { entry, sources } of captured.groups) {
@@ -102,7 +106,10 @@ export async function captureGoalCompletionEvidence(options: {
     }
     assertCurrent();
     return digest([...new Set(refs)].sort());
-  } catch { throw new TeamOwnerError('hold'); }
+  } catch (error) {
+    if (error instanceof GoalProposalHold) throw error;
+    throw new GoalProposalHold(error instanceof GoalEvidenceError ? error.reason : 'evidence-unavailable');
+  }
 }
 
 /** Restore changes only the current generation. Original closed Runtime/config remain authoritative. */
@@ -113,7 +120,7 @@ function originalEvidenceMember(team: HostedTeam, entries: readonly MemberEntry[
   const exact = candidates.filter(entry => digest(normalizeBinding(entry.binding)) === digest(normalizeBinding(binding)));
   if (exact.length === 1) return exact[0]!;
   if (exact.length || candidates.length !== 1 || !record.config || record.phase !== 'closed' ||
-      record.custody !== 'released') throw new TeamOwnerError('hold');
+      record.custody !== 'released') throw new GoalProposalHold('inputs-changed');
   const current = candidates[0]!;
   const retained = new FileTeamRuntimeBindings({
     read<T>(name: string, decode?: (text: string) => T): T {
@@ -132,7 +139,7 @@ function originalEvidenceMember(team: HostedTeam, entries: readonly MemberEntry[
   if (!retained.retained(current.delivery, binding) || record.config.generation >= current.config.generation ||
       checkpointRef !== record.restoredFrom?.reference ||
       digest({ ...config, generation: current.config.generation }) !== digest(current.config))
-    throw new TeamOwnerError('hold');
+    throw new GoalProposalHold('inputs-changed');
   // The validated original selection chain preserves this workspace/config across generations.
   // Return only evidence metadata; no provider, endpoint, grant or registry publication exists here.
   return { team: current.team, binding: normalizeBinding(binding), config: structuredClone(record.config),

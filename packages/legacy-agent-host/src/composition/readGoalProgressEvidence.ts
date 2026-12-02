@@ -4,6 +4,7 @@ import { evidenceProjectDir } from '../evidence/evidenceProjectDir.js';
 import { readEvidenceFileImage, SNAPSHOT_LIMITS } from '../evidence/WorkspaceSnapshot.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { digest } from '../team/identity.js';
+import { GoalEvidenceError } from '../team/goalProposalHold.js';
 import { resolveCapturedReviewWorkspaces } from './CapturedReviewWorkspaces.js';
 import type { MemberEntry } from './MemberEntry.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
@@ -39,7 +40,7 @@ export async function readGoalProgressEvidence(options: {
   const assertSource = () => {
     options.assertCurrent();
     if (sources.some(selected => digest(normalizeBinding(selected.binding)) !== digest(normalizeBinding(entry.binding))))
-      throw new Error('Goal progress belongs to another original member');
+      throw new GoalEvidenceError('inputs-changed', 'Goal progress belongs to another original member');
     const { record, attached } = options.readRuntime(entry.binding);
     const config = entry.selection?.restore
       ? { ...entry.config, checkpointRef: entry.selection.restore.reference } : entry.config;
@@ -47,7 +48,7 @@ export async function readGoalProgressEvidence(options: {
         (!options.allowActive && (!attached || record.phase !== 'allocated' || record.sealed || record.custody !== 'owned')) ||
         runtimeDigest(record.config) !== runtimeDigest(config) ||
         record.openFingerprint !== runtimeDigest({ profileId: record.profileId, config: record.config }))
-      throw new Error('Goal progress original Runtime is unavailable');
+      throw new GoalEvidenceError('inputs-changed', 'Goal progress original Runtime is unavailable');
     const associations = sources.map(selected => {
       const inputs = record.inputs.filter(input => input.intent.inputId === selected.inputId &&
         input.operationRef === selected.operationRef);
@@ -58,16 +59,16 @@ export async function readGoalProgressEvidence(options: {
             options.allowActive && (input.phase === 'claimed' || input.phase === 'consumed')) ||
           input.fingerprint !== selected.inputFingerprint ||
           deliveryFingerprint(input.intent) !== selected.inputFingerprint)
-        throw new Error('Goal evidence requires the original captured active or eligible settled input');
+        throw new GoalEvidenceError('inputs-unsettled', 'Goal evidence requires the original captured active or eligible settled input');
       if (!options.allowActive) return entry.team.owner.goals.assertSource(entry.profile.principalId, selected);
       if (input.phase !== 'terminal' && (!attached || record.phase !== 'allocated' || record.sealed || record.custody !== 'owned'))
-        throw new Error('Goal completion active input lost its original Runtime');
+        throw new GoalEvidenceError('inputs-changed', 'Goal completion active input lost its original Runtime');
       // Completion includes known failed/cancelled originals and their captured effects.
       // It never adopts their grants or substitutes a current generation's profile.
       const association = entry.team.owner.goals.association(input.intent);
       const goal = entry.team.owner.goals.snapshot();
       if (!association || association.goalId !== goal?.goalId || association.revision !== goal.revision)
-        throw new Error('Goal completion original association changed');
+        throw new GoalEvidenceError('inputs-changed', 'Goal completion original association changed');
       return association;
     });
     return { associations, sessionRef: record.sessionRef, hostIncarnation: record.hostIncarnation,
@@ -77,7 +78,7 @@ export async function readGoalProgressEvidence(options: {
   const roster = entry.team.connection.readRoster();
   const members = (options.allowActive ? [...roster.members, ...roster.removedMembers] : roster.members)
     .filter(member => member.memberId === source.binding.memberId);
-  if (members.length !== 1) throw new Error('Goal progress original actor is unavailable');
+  if (members.length !== 1) throw new GoalEvidenceError('inputs-changed', 'Goal progress original actor is unavailable');
   const memberName = members[0]!.name;
   const result = await new AgentChangeLedgerReader().readAgentChangesWithEvidence({
     teamName: entry.team.definition.binding.teamName,
@@ -86,13 +87,13 @@ export async function readGoalProgressEvidence(options: {
     projectDir: evidenceProjectDir(options.ownerStorageRoot, entry.team.definition.binding.teamName),
     projectPath: entry.profile.cwd,
   });
-  if (digest(assertSource()) !== digest(original)) throw new Error('Goal progress authority changed');
+  if (digest(assertSource()) !== digest(original)) throw new GoalEvidenceError('evidence-changed', 'Goal progress authority changed');
   // The reader always labels native coverage partial. Actual damaged/capped inventory,
   // however, may have dropped this input's rows and cannot prove a completion fingerprint.
   if (options.allowActive && result.changes.reviewDiagnostics?.some(diagnostic =>
       diagnostic.reviewBlocking && ['ledger_integrity_recovered', 'journal_unavailable',
         'unsafe_or_untrusted_evidence'].includes(diagnostic.code)))
-    throw new Error('Goal completion captured evidence inventory is unavailable');
+    throw new GoalEvidenceError('evidence-unavailable', 'Goal completion captured evidence inventory is unavailable');
 
   // A historical actor row, fresh event id or model report never creates progress for this input.
   const evidence = result.evidence.filter(event => {
@@ -105,7 +106,7 @@ export async function readGoalProgressEvidence(options: {
           digest(normalizeBinding(selected.binding)) ||
         cause.sessionRef !== original.sessionRef || cause.hostIncarnation !== original.hostIncarnation ||
         cause.configRevision !== original.configRevision)
-      throw new Error('Goal progress captured input identity changed');
+      throw new GoalEvidenceError('evidence-changed', 'Goal progress captured input identity changed');
     return true;
   });
   const byId = new Map(evidence.map(event => [event.eventId, event]));
@@ -115,7 +116,7 @@ export async function readGoalProgressEvidence(options: {
       if (!ledger || !byId.has(ledger.eventId)) continue;
       const unchanged = !!ledger.afterHash && ledger.afterHash === ledger.beforeHash;
       if (!unchanged && (ledger.nativeCapture !== 'qualified' || snippet.isError || !ledger.afterHash))
-        throw new Error('Goal completion contains an unqualified captured file effect');
+        throw new GoalEvidenceError('evidence-unqualified-effect', 'Goal completion contains an unqualified captured file effect');
     }
   }
   const files = result.changes.files.flatMap(file => {
@@ -132,7 +133,7 @@ export async function readGoalProgressEvidence(options: {
   // Historical completion reads use the current authorized operator. A removed actor's
   // immutable capture proves provenance, never renewed permission to execute as that actor.
   const readerPrincipalId = options.allowActive ? entry.team.operatorPrincipalId : entry.profile.principalId;
-  if (!readerPrincipalId) throw new Error('Goal completion original evidence has no authorized reader');
+  if (!readerPrincipalId) throw new GoalEvidenceError('evidence-unavailable', 'Goal completion original evidence has no authorized reader');
   const used = new Set(files.flatMap(file => file.snippets.map(snippet => snippet.ledger!.eventId)));
   const captured = resolveCapturedReviewWorkspaces({
     team: entry.team,
@@ -145,26 +146,26 @@ export async function readGoalProgressEvidence(options: {
     ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
   });
   captured.assertCurrent();
-  if (digest(assertSource()) !== digest(original)) throw new Error('Goal progress authority changed');
+  if (digest(assertSource()) !== digest(original)) throw new GoalEvidenceError('evidence-changed', 'Goal progress authority changed');
   const references = files.flatMap(file => file.snippets.map(snippet =>
     `native-artifact:${digest({ path: snippet.filePath, afterHash: snippet.ledger!.afterHash })}`));
   if (options.allowActive) {
     const paths = [...new Set(files.flatMap(file => file.snippets.map(snippet => snippet.filePath)))].sort();
-    if (paths.length > SNAPSHOT_LIMITS.files) throw new Error('Goal completion artifact count exceeds capture limits');
+    if (paths.length > SNAPSHOT_LIMITS.files) throw new GoalEvidenceError('evidence-unavailable', 'Goal completion artifact count exceeds capture limits');
     let bytes = 0;
     for (const path of paths) {
       const roots = captured.roots.filter(root => evidence.some(event =>
         used.has(event.eventId) && event.filePath === path && event.workspaceRoot === root.path));
-      if (roots.length !== 1) throw new Error('Goal completion artifact workspace is ambiguous');
+      if (roots.length !== 1) throw new GoalEvidenceError('evidence-unavailable', 'Goal completion artifact workspace is ambiguous');
       captured.assertCurrent();
       const current = await readEvidenceFileImage(roots[0]!.path, path);
       if (current.reason || current.exists === undefined ||
           current.exists && (!current.sha256 || await realpath(path) !== path))
-        throw new Error('Goal completion current artifact is unavailable');
+        throw new GoalEvidenceError('evidence-unavailable', 'Goal completion current artifact is unavailable');
       bytes += current.content?.length ?? 0;
-      if (bytes > SNAPSHOT_LIMITS.totalBytes) throw new Error('Goal completion artifact bytes exceed capture limits');
+      if (bytes > SNAPSHOT_LIMITS.totalBytes) throw new GoalEvidenceError('evidence-unavailable', 'Goal completion artifact bytes exceed capture limits');
       captured.assertCurrent();
-      if (digest(assertSource()) !== digest(original)) throw new Error('Goal completion authority changed');
+      if (digest(assertSource()) !== digest(original)) throw new GoalEvidenceError('evidence-changed', 'Goal completion authority changed');
       references.push(`current-artifact:${digest({ path, exists: current.exists, sha256: current.sha256 ?? null })}`);
     }
   }

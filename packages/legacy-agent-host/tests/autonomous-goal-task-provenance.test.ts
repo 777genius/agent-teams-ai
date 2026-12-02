@@ -223,7 +223,7 @@ test('automatic task continuation keeps later file effects in task review eviden
     commandId: 'TEST-continuation-final',
     result: 'TEST final result includes the automatic continuation artifact',
   });
-  assert.deepEqual(heldProposal, { error: { code: 'hold' } },
+  assert.deepEqual(heldProposal, { error: { code: 'hold', reason: 'inputs-unsettled' } },
     'goal evidence acceptance waits for the original admitted lead follow-up');
   f.session('lead').finish(0);
   await eventually(() => f.session('lead').submits.length === 2 &&

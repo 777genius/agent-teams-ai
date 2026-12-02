@@ -10,6 +10,7 @@ import type { TeamPolicyPort, TeamStore, TeamTask } from './ports.js';
 import type { ExecuteGoalCommand, GoalAssociation, GoalCommandOrigin, GoalCommandPreparation, GoalContinuation, GoalControl, GoalInputSource, GoalProposalRequest, GoalRecord, GoalStatus } from './goalContracts.js';
 import { validateGoalControl, validateGoalOptions, validateGoalOrigin, validateGoalRecord, validateGoalSource } from './validateGoal.js';
 import { proposeGoal, reconcileGoalCandidate } from './goalCompletion.js';
+import { GoalProposalHold } from './goalProposalHold.js';
 import type { GoalWorkSyncAuthorityProof, WorkSyncCommandReceipt } from '../work-sync/commandContracts.js';
 import { inspectGoalWaits } from '../work-sync/inspectGoalWaits.js';
 import { goalContinuationCurrent } from './goalContinuationCurrent.js';
@@ -493,9 +494,15 @@ export class TeamGoals {
         if (prior.fingerprint !== fingerprint) throw new TeamOwnerError('conflict');
         return structuredClone(prior.result);
       }
-      if (Object.keys(goal.proposals ?? {}).length >= 256) throw new TeamOwnerError('hold');
-      const waits = inspectGoalWaits(this.workSyncReports(), this.continuations(), goal.deadlineAt);
-      if (waits.some(wait => wait.pending || wait.attentionReason)) throw new TeamOwnerError('hold');
+      if (Object.keys(goal.proposals ?? {}).length >= 256) throw new GoalProposalHold('proposal-capacity');
+      let waits: ReturnType<typeof inspectGoalWaits>;
+      try { waits = inspectGoalWaits(this.workSyncReports(), this.continuations(), goal.deadlineAt); }
+      catch (error) {
+        // A retained check that cannot be understood still blocks verification, like a pending one.
+        if (error instanceof TeamOwnerError && error.code === 'hold') throw new GoalProposalHold('verification-waiting');
+        throw error;
+      }
+      if (waits.some(wait => wait.pending || wait.attentionReason)) throw new GoalProposalHold('verification-waiting');
       const grant = this.options.authorize(principalId, 'task.write');
       const next = proposeGoal(goal, this.scopedTasks(), principalId, source, request,
         grant.revision ?? 1, evidenceFingerprint);

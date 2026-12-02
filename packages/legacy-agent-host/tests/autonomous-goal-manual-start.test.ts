@@ -543,7 +543,7 @@ test('uncharged manual work holds completion and its late artifact requires fres
       commandId: 'TEST-manual-evidence-too-early',
       result: 'TEST unconsumed manual work cannot disappear',
     }),
-    { error: { code: 'hold' } }
+    { error: { code: 'hold', reason: 'inputs-unsettled' } }
   );
   f.session('worker').finish(0);
   await eventually(

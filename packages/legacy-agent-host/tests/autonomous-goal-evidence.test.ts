@@ -9,6 +9,10 @@ import type { GoalStatus } from '../dist/team/goalContracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 
 test('damaged captured inventory, capped current bytes and a symlink all hold completion until the exact original evidence is readable', async t => {
+  // The real Host composition reports each held proposal as one closed stderr line.
+  const stderr = t.mock.method(process.stderr, 'write');
+  const proposalDiagnostics = () => stderr.mock.calls.map(call => String(call.arguments[0]))
+    .filter(line => line.startsWith('legacy-agent-host: goal-proposal '));
   const f = await goalHost(t, { capture: true });
   await f.open('lead');
   await f.open('worker');
@@ -24,14 +28,14 @@ test('damaged captured inventory, capped current bytes and a symlink all hold co
   appendFileSync(journal, '{"TEST-torn-tail":');
   assert.deepEqual(await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-evidence-damaged', result: 'TEST unavailable inventory is not success',
-  }), { error: { code: 'hold' } });
+  }), { error: { code: 'hold', reason: 'evidence-unavailable' } });
   assert.equal(f.goal()!.proposal, undefined);
   writeFileSync(journal, originalJournal);
 
   writeFileSync(file, Buffer.alloc(1024 * 1024 + 1, 'x'));
   assert.deepEqual(await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-evidence-capped', result: 'TEST capped artifact is not success',
-  }), { error: { code: 'hold' } });
+  }), { error: { code: 'hold', reason: 'evidence-unavailable' } });
   writeFileSync(file, originalFile);
   const outside = join(f.root, 'TEST-outside-evidence-root.txt');
   writeFileSync(outside, 'TEST unrelated owned file must not become captured evidence\n');
@@ -39,14 +43,17 @@ test('damaged captured inventory, capped current bytes and a symlink all hold co
   symlinkSync(outside, file);
   assert.deepEqual(await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-evidence-symlink', result: 'TEST symlink is not a qualified artifact',
-  }), { error: { code: 'hold' } });
+  }), { error: { code: 'hold', reason: 'evidence-unavailable' } });
   assert.notEqual(f.goal()!.published, true);
   rmSync(file);
   writeFileSync(file, originalFile);
+  assert.deepEqual(proposalDiagnostics(), Array.from({ length: 3 },
+    () => 'legacy-agent-host: goal-proposal {"outcome":"hold","reason":"evidence-unavailable"}\n'));
 
   assert.equal((await f.tool('lead', 'goal_propose', {
     commandId: 'TEST-evidence-readable', result: 'TEST original evidence is readable and verified',
   }) as GoalStatus).disposition, 'finalizing');
+  assert.equal(proposalDiagnostics().length, 3, 'an accepted proposal reports no hold');
   assert.notEqual(f.goal()!.proposal!.evidenceFingerprint, digest([]));
   f.session().finish(0);
   await eventually(() => f.goal()?.published === true, 'restoring exact original evidence permits one final result');
@@ -71,7 +78,7 @@ for (const workerWorkspace of ['nested', 'disjoint'] as const) {
       commandId: 'TEST-writer-first-proposal', result: 'TEST current artifact candidate',
     });
     if (workerWorkspace === 'nested') {
-      assert.deepEqual(proposal, { error: { code: 'hold' } },
+      assert.deepEqual(proposal, { error: { code: 'hold', reason: 'workspace-shared-writer' } },
         'segment-overlapping cwd remains a possible writer even with a different pathname');
       f.session('worker').finish(0);
       await eventually(() => f.runtime('worker')?.inputs[0]?.terminal === 'succeeded', 'overlapping ordinary input settles');
