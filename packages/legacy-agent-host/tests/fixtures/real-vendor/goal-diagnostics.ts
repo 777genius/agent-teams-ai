@@ -34,6 +34,42 @@ const REPORT_CODES = new Set([
 ]);
 const identifier = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 256
   ? sanitizeRuntimeDiagnosticText(value, 256) : undefined;
+// Native/MCP tool names only (for example mcp__team__task_create, apply_patch); never arguments.
+const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/u;
+const toolName = (value: unknown) => typeof value === 'string' && TOOL_NAME.test(value) ? value : undefined;
+// Closed Team MCP refusal codes and receipt phases emitted by the Host itself.
+const TOOL_CODES = new Set(['invalid', 'conflict', 'forbidden', 'hold', 'busy', 'unsupported', 'output-limit', 'internal']);
+const TOOL_PHASES = new Set(['prepared', 'applying', 'completed', 'rejected', 'held']);
+const plainObject = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+
+/** Project only a Host-owned closed-list outcome from one tool result; result text never leaves. */
+function toolOutcome(content: unknown): { code?: string; phase?: string } {
+  let value = content;
+  for (let depth = 0; depth < 4; depth++) {
+    if (typeof value === 'string') {
+      if (Buffer.byteLength(value) > GOAL_DIAGNOSTIC_LIMITS.sourceTextBytes) return {};
+      try { value = JSON.parse(value); } catch { return {}; }
+    } else if (Array.isArray(value)) {
+      const first = plainObject(value[0]);
+      value = first?.type === 'text' ? first.text : undefined;
+    } else {
+      const row = plainObject(value);
+      if (!row) return {};
+      if (row.structuredContent !== undefined) value = row.structuredContent;
+      else if (row.content !== undefined && row.error === undefined && row.phase === undefined) value = row.content;
+      else {
+        const code = plainObject(row.error)?.code;
+        const phase = typeof row.phase === 'string' ? row.phase : plainObject(row.result)?.phase;
+        return {
+          ...(typeof code === 'string' && TOOL_CODES.has(code) ? { code } : {}),
+          ...(typeof phase === 'string' && TOOL_PHASES.has(phase) ? { phase } : {}),
+        };
+      }
+    }
+  }
+  return {};
+}
 
 function workSyncDiagnostics(entry: Extract<TeamCommandEntry, { family: 'work-sync' }>) {
   const result = entry.operation === 'report' && entry.phase === 'completed' && entry.result &&
@@ -106,7 +142,16 @@ export function goalRuntimeDiagnostics(
       outcome: typeof source.outcome === 'string' && ['succeeded', 'failed', 'cancelled', 'unknown'].includes(source.outcome)
         ? source.outcome : undefined };
     else if (source.kind === 'gap') data = { kind: source.kind, reason: text(source.reason, 128) };
-    else continue; // Never copy model text, tool arguments, interactions or arbitrary configuration.
+    else if (source.kind === 'tool' && toolName(source.name))
+      data = { kind: source.kind, toolRef: identifier(source.toolRef), name: source.name };
+    else if (source.kind === 'tool-result' && typeof source.isError === 'boolean')
+      data = { kind: source.kind, toolRef: identifier(source.toolRef), isError: source.isError, ...toolOutcome(source.content) };
+    else if (source.kind === 'interaction' && ['permission', 'question'].includes(String(plainObject(source.request)?.kind))) {
+      const request = plainObject(source.request)!;
+      data = { kind: source.kind, requestKind: request.kind,
+        ...(request.kind === 'permission' && toolName(request.tool) ? { tool: request.tool } : {}) };
+    }
+    else continue; // Never copy model text, tool arguments/results, interaction input or arbitrary configuration.
     const selected = { sequence: event.sequence, observedAt: text(event.observedAt, 128),
       inputId: text(event.inputId, 128), operationRef: text(event.operationRef, 128), data };
     const size = Buffer.byteLength(JSON.stringify(selected)) + 1;

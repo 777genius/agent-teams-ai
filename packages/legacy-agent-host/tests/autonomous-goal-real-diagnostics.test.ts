@@ -54,6 +54,34 @@ test('original diagnostics retain result identities while excluding model text, 
   assert.equal(goalRuntimeDiagnostics(undefined).status, 'absent');
 });
 
+test('tool diagnostics keep names, refs and closed Team outcomes without copying arguments or result text', () => {
+  const failure = { isError: true, content: [{ type: 'text', text: '{"error":{"code":"hold"}}' }],
+    structuredContent: { error: { code: 'hold' } } };
+  const held = { content: [{ type: 'text', text: JSON.stringify({ phase: 'held', command: { payload: { subject: 'TEST-RESULT-PRIVATE' } } }) }] };
+  const events = [
+    event(1, { kind: 'tool', messageRef: 'TEST-message', toolRef: 'TEST-call-1', name: 'mcp__team__task_create',
+      input: { subject: 'TEST-TOOL-PRIVATE', owner: 'worker' } }),
+    event(2, { kind: 'tool-result', toolRef: 'TEST-call-1', isError: true, content: failure }),
+    event(3, { kind: 'tool-result', toolRef: 'TEST-call-2', isError: true, content: held }),
+    event(4, { kind: 'tool-result', toolRef: 'TEST-call-3', isError: false, content: 'TEST-RESULT-PRIVATE output' }),
+    event(5, { kind: 'tool-result', toolRef: 'TEST-call-4', isError: true,
+      content: { structuredContent: { error: { code: 'TEST-PRIVATE-CODE' } } } }),
+    event(6, { kind: 'tool', toolRef: 'TEST-call-5', name: 'TEST PRIVATE name with spaces', input: {} }),
+    event(7, { kind: 'interaction', interactionRef: 'TEST-interaction',
+      request: { kind: 'permission', tool: 'apply_patch', input: { patch: 'TEST-INTERACTION-PRIVATE' } } }),
+  ];
+  const result = goalRuntimeDiagnostics({ sequence: 7, events });
+  assert.deepEqual(result.events.map(row => row.data), [
+    { kind: 'tool', toolRef: 'TEST-call-1', name: 'mcp__team__task_create' },
+    { kind: 'tool-result', toolRef: 'TEST-call-1', isError: true, code: 'hold' },
+    { kind: 'tool-result', toolRef: 'TEST-call-2', isError: true, phase: 'held' },
+    { kind: 'tool-result', toolRef: 'TEST-call-3', isError: false },
+    { kind: 'tool-result', toolRef: 'TEST-call-4', isError: true },
+    { kind: 'interaction', requestKind: 'permission', tool: 'apply_patch' },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
+});
+
 test('native diagnostic projection redacts held proxy values, credentials, escaped secret suffixes and configuration dumps', () => {
   const secret = 'TEST-held-proxy-private';
   const events = [
