@@ -263,6 +263,146 @@ export async function qualifyTooltipFamily(
   };
 }
 
+/** The Next live control must select its own offscreen PR and scroll that actual row into view. */
+export async function qualifyNextLiveActivation(
+  boards: VisualBoard[],
+  snapshot: unknown,
+  output: string
+): Promise<void> {
+  assert.equal(boards.length, 2);
+  const labels = [];
+  for (const board of boards) {
+    labels.push(
+      await board.cdp.evaluate(
+        `Array.from(${board.root}.querySelectorAll('.tb-next-item')).map(button=>button.querySelector('.num')?.textContent?.trim())`
+      )
+    );
+  }
+  assert.deepEqual(labels[1], labels[0], 'Next live controls differ from the pinned original');
+  const reference = labels[0];
+  assert(Array.isArray(reference) && typeof reference[0] === 'string');
+  const label = reference[0];
+  const expectedPr = Number(label.slice(1));
+  assert(label.startsWith('#') && Number.isSafeInteger(expectedPr) && expectedPr > 0);
+  assert(
+    isRecord(snapshot) &&
+      Array.isArray(snapshot.prs) &&
+      snapshot.prs.some((pr: unknown) => isRecord(pr) && pr.number === expectedPr),
+    'Next live target is absent from the pinned snapshot'
+  );
+  const observations = [];
+  for (const board of boards) {
+    const scroller = board.element('.scroller');
+    const row = board.element(`[data-pr="${expectedPr}"]`);
+    const target = `Array.from(${board.root}.querySelectorAll('.tb-next-item')).find(button=>button.querySelector('.num')?.textContent?.trim()===${JSON.stringify(label)})`;
+    const visible = `(()=>{const row=${row},scroller=${scroller};if(!row||!scroller)return false;const r=row.getBoundingClientRect(),v=scroller.getBoundingClientRect();return r.top>=v.top&&r.bottom<=v.bottom;})()`;
+    assert.equal(await board.cdp.evaluate(`Boolean(${board.element('.panel')})`), false);
+    await board.scrollToTop();
+    const initial = await board.cdp.evaluate(
+      `(()=>{const s=${scroller},r=${row}.getBoundingClientRect(),v=s.getBoundingClientRect();return{left:s.scrollLeft,away:r.top-v.top+s.scrollTop+r.height/2<s.scrollHeight/2?s.scrollHeight-s.clientHeight-s.scrollTop:-s.scrollTop};})()`
+    );
+    assert(
+      isRecord(initial) && typeof initial.left === 'number' && typeof initial.away === 'number'
+    );
+    const box = await board.box(scroller);
+    const wheel = (deltaX: number, deltaY: number) =>
+      board.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        deltaX,
+        deltaY,
+      });
+    await wheel(0, initial.away);
+    await board.cdp.waitFor(
+      `(()=>{const r=${row}.getBoundingClientRect(),v=${scroller}.getBoundingClientRect();return r.bottom<=v.top||r.top>=v.bottom;})()`,
+      'Next live target is outside the viewport before activation'
+    );
+    const beforeJump = await board.cdp.evaluate(`${scroller}.scrollTop`);
+    await board.click(target);
+    await board.cdp.waitFor(
+      `Boolean(${board.element(`.row.selected[data-pr="${expectedPr}"]`)})&&Boolean(${board.element(`.panel[aria-label="PR ${expectedPr}"]`)})&&(${visible})`,
+      'Next live selects its exact PR, opens its detail and reveals the offscreen row'
+    );
+    const actual = await board.cdp.evaluate(
+      `({selectedPr:${board.element('.row.selected')}?.getAttribute('data-pr'),detail:${board.element('.panel')}?.getAttribute('aria-label'),scrollTop:${scroller}.scrollTop})`
+    );
+    assert(isRecord(actual) && typeof actual.scrollTop === 'number');
+    assert.equal(actual.selectedPr, String(expectedPr));
+    assert.equal(actual.detail, `PR ${expectedPr}`);
+    assert.notEqual(actual.scrollTop, beforeJump, 'Next live did not scroll to its offscreen row');
+    observations.push({ beforeJump, ...actual });
+    await board.click(board.element('.panel [aria-label="Close"]'));
+    await board.cdp.waitFor(`!${board.element('.panel')}`, 'Next live detail closes');
+    await board.scrollToTop();
+    const left = await board.cdp.evaluate(`${scroller}.scrollLeft`);
+    assert(typeof left === 'number');
+    if (left !== initial.left) await wheel(initial.left - left, 0);
+    await board.cdp.waitFor(
+      `${scroller}.scrollTop===0&&${scroller}.scrollLeft===${initial.left}`,
+      'Next live qualification restores the common viewport'
+    );
+    await board.neutralPointer();
+  }
+  await writeFile(
+    path.join(output, 'next-live-activation.json'),
+    JSON.stringify({ expectedPr, original: observations[0], embedded: observations[1] }, null, 2)
+  );
+}
+
+/** Reopen the same graph without changing any capture, then move focus away before Escape. */
+export async function qualifyRunSheetFocusRestoration(
+  boards: VisualBoard[],
+  expectedPr: number,
+  output: string
+): Promise<void> {
+  assert.equal(boards.length, 2);
+  const observations = [];
+  for (const board of boards) {
+    const trigger = board.element(`.panel[aria-label="PR ${expectedPr}"] button.path-item`);
+    const close = board.element('.sheet [aria-label="Close run graph"]');
+    await board.keyboardFocus(trigger);
+    assert.equal(await board.cdp.evaluate(`document.activeElement===(${trigger})`), true);
+    await board.key('Enter');
+    await board.cdp.waitFor(board.element('.sheet'), 'RunSheet opens from its focused trigger');
+    await board.keyboardFocus(close);
+    const before = await board.cdp.evaluate(
+      `({inGraph:Boolean(${board.element('.sheet')}?.contains(document.activeElement)),onClose:document.activeElement===(${close}),onTrigger:document.activeElement===(${trigger})})`
+    );
+    assert(isRecord(before));
+    assert.equal(before.inGraph, true);
+    assert.equal(before.onClose, true);
+    assert.equal(before.onTrigger, false, 'RunSheet focus witness never left its opener');
+    await board.key('Escape');
+    await board.cdp.waitFor(`!${board.element('.sheet')}`, 'Escape closes only RunSheet');
+    const after = await board.cdp.evaluate(
+      `({restored:document.activeElement===(${trigger}),detail:${board.element('.panel')}?.getAttribute('aria-label'),activeTag:document.activeElement?.tagName,activeLabel:document.activeElement?.getAttribute('aria-label')})`
+    );
+    assert(isRecord(after) && typeof after.restored === 'boolean');
+    assert.equal(after.detail, `PR ${expectedPr}`, 'RunSheet Escape also closed its PR detail');
+    observations.push({ before, after });
+  }
+  await writeFile(
+    path.join(output, 'run-sheet-focus.json'),
+    JSON.stringify(
+      {
+        requirement: 'Embedded RunSheet restores the exact opener after keyboard Escape.',
+        reference:
+          'The unchanged pinned original is observed, without claiming its focus result passes the host requirement.',
+        original: observations[0],
+        embedded: observations[1],
+      },
+      null,
+      2
+    )
+  );
+  assert.equal(
+    observations[1]?.after.restored,
+    true,
+    'Embedded RunSheet did not restore focus to its actual opener'
+  );
+}
+
 export async function qualifyKeyboardRoutes(
   boards: VisualBoard[],
   capture: CapturePair,

@@ -30,7 +30,13 @@ import { qualifyProjectScope } from './pr-monitor/scope-scenario.ts';
 import { nativeReadReceiptPlugin } from './pr-monitor/revocation-scenario.ts';
 import { qualifyMultipleImages } from './pr-monitor/production-scenarios.ts';
 import { qualifySharedShipping } from './pr-monitor/shipping-scenario.ts';
-import { boardRoot, ensureInspectorOpen, hostButton } from './pr-monitor/scenario.ts';
+import {
+  assertHostLink,
+  boardRoot,
+  ensureInspectorOpen,
+  hostButton,
+  nativeExternalLinkReceiptPlugin,
+} from './pr-monitor/scenario.ts';
 import {
   DefaultProcessLedger,
   stopUnregisteredApp,
@@ -105,6 +111,7 @@ const statePath = path.join(root, 'github-state.json');
 const productionAt = new Date(Date.now() - 5 * 60_000).toISOString();
 const auditPath = path.join(root, 'github-audit.ndjson');
 const runtimeAudit = path.join(root, 'runtime-audit.ndjson');
+const externalLinkAudit = path.join(output, 'external-links.jsonl');
 const receipt: Receipt = {
   scope: deviceFlow
     ? `${process.platform}/${process.arch} ${launchMode}; real Device Flow, encrypted keychain store and fetch transport; fixture GitHub only`
@@ -257,7 +264,13 @@ async function setup() {
       path.join(root, 'context-fixture', 'todos'),
     ].map((dir) => mkdir(dir, { recursive: true }))
   );
-  await Promise.all([writeFile(auditPath, ''), writeFile(runtimeAudit, ''), setPhase('queued')]);
+  await Promise.all([
+    writeFile(auditPath, ''),
+    writeFile(runtimeAudit, ''),
+    writeFile(externalLinkAudit, ''),
+    writeFile(path.join(output, 'e10-host-links.json'), '[]\n'),
+    setPhase('queued'),
+  ]);
   if (visual) {
     originalFixture = await prepareOriginalFixture(root, (chunk) => {
       log += chunk;
@@ -348,7 +361,7 @@ if(!id.replaceAll('\\\\','/').endsWith('/renderer/store/index.ts'))return;
 const marker="if (import.meta.env.DEV && typeof window !== 'undefined')";
 if(!source.includes(marker))throw new Error('Owned fixture navigation bridge changed');
 return source.replace(marker,"if (typeof window !== 'undefined')");}};
-export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},${nativeReadReceiptPlugin(auditPath)},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture && originalServer ? visualRendererPlugin(originalFixture.demoPath, originalServer.url) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
+export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},${nativeReadReceiptPlugin(auditPath)},${nativeExternalLinkReceiptPlugin(externalLinkAudit)},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture && originalServer ? visualRendererPlugin(originalFixture.demoPath, originalServer.url) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
   );
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -664,6 +677,13 @@ async function run() {
     'Original Inflight board controls/sections missing'
   );
 
+  await assertHostLink(
+    scenario,
+    'board PR number',
+    `document.querySelector('.inflight-board [data-pr="3"] .gutter a.pr-link')`,
+    'https://github.com/test/fixture/pull/3'
+  );
+
   // The original board supplements the existing detailed inspector; it must not
   // strand the established PR list or the per-PR checks/reviews timeline.
   await ensureInspectorOpen(scenario);
@@ -726,6 +746,15 @@ async function run() {
     'fixture merge queue position in the original detail panel'
   );
   const localPanel = `document.querySelector('.inflight-board [aria-label="PR 3"]')`;
+  await assertHostLink(
+    scenario,
+    'detail GitHub link',
+    `${localPanel}?.querySelector('.panel-links a')`,
+    'https://github.com/TEST/fixture/pull/3'
+  );
+  receipt.checks.push(
+    'E10: board PR-number and detail GitHub links reach the validated native host callback with exact fixture URLs; no renderer or selection takeover'
+  );
   await client().waitFor(
     `${localPanel}?.innerText.includes('TEST local conversation for this pull request') && ${localPanel}.innerText.includes('TEST idle transcript')`,
     'sanitized real local transcript in original agent card'

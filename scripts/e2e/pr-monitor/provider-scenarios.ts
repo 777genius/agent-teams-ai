@@ -15,7 +15,7 @@ import {
   QUEUE_MERGE,
   REQUEUE_HEAD,
 } from './provider-board-fixture.ts';
-import { boardRoot, readBoard, refresh } from './scenario.ts';
+import { assertHostLink, boardRoot, readBoard, refresh } from './scenario.ts';
 import { isRecord, VisualBoard } from './visual-driver.ts';
 
 import type { FixturePhase } from './fixture-state.ts';
@@ -117,6 +117,24 @@ export async function qualifyWorkflowDefinition(s: NativeScenario): Promise<stri
     true,
     'Native graph did not render the declared dependency edge'
   );
+  // Raw fixture run 40 has attempt 2 / matrix job 202; attempt 1 uses job 201.
+  const runUrl = 'https://github.com/test/fixture/actions/runs/40/attempts/2';
+  const jobUrl = 'https://github.com/TEST/fixture/actions/runs/40/job/202';
+  assert.equal(run.url, runUrl);
+  assert.equal(run.jobs.find((job) => job.id === 202)?.url, jobUrl);
+  const graph = `${boardRoot()}?.querySelector('[aria-label="Run graph"]')`;
+  await assertHostLink(
+    s,
+    'current-attempt matrix job',
+    `Array.from((${graph})?.querySelectorAll('.node')??[]).find(e=>e.getAttribute('aria-label')?.startsWith('TEST matrix'))`,
+    jobUrl
+  );
+  await assertHostLink(
+    s,
+    'exact run attempt on GitHub',
+    `Array.from((${graph})?.querySelectorAll('button')??[]).find(e=>e.textContent?.trim()==='Open on GitHub')`,
+    runUrl
+  );
   await s.client().screenshot(path.join(s.output, 'e07-executed-pr-workflow.png'));
   await writeFile(
     path.join(s.output, 'e07-workflow-definition.json'),
@@ -132,13 +150,13 @@ export async function qualifyWorkflowDefinition(s: NativeScenario): Promise<stri
     )
   );
   return [
-    'E07: real PR execution-file GraphQL identity, immutable source revision distinct from head, matching attempt/run/head binding, declared prepare → matrix DAG and native run graph',
+    'E07: real PR execution-file GraphQL identity, immutable source revision distinct from head, matching attempt/run/head binding, declared prepare → matrix DAG; actual job and Open on GitHub clicks reach the exact current job/run/attempt through native host validation',
   ];
 }
 
 export async function qualifyInventory(s: NativeScenario): Promise<string[]> {
   await s.phase('inventory');
-  await refresh(s, `${boardRoot()}?.innerText.includes('TEST oldest open 2020')`);
+  await refresh(s);
   const board = new VisualBoard(s.client(), boardRoot());
   await board.choose('Grouping', 'No grouping');
   await board.choose('Ordering', 'PR number');
@@ -146,8 +164,8 @@ export async function qualifyInventory(s: NativeScenario): Promise<string[]> {
   await s
     .client()
     .waitFor(
-      `${boardRoot()}?.querySelectorAll('[data-pr]').length===303`,
-      'all open and recent history rows without hidden inventory loss'
+      `${boardRoot()}?.querySelectorAll('[data-pr]').length===303 && ${boardRoot()}?.innerText.includes('TEST oldest open 2020')`,
+      'all open and recent history rows, including the oldest PR, after expanding collapsed sections'
     );
   const beforeRead = (await s.audit()).length;
   const source = await readBoard(s, 'inventory-proof');
@@ -314,6 +332,13 @@ export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[
       'proven same-repository stack parent'
     );
   assert.equal(ready.snapshot.prs.find((pull) => pull.number === 6)?.stackParent, 3);
+  await assertHostLink(
+    s,
+    'stack parent PR',
+    `Array.from(${panel(6)}?.querySelectorAll('.fact-row')??[]).find(e=>e.querySelector('dt')?.textContent==='Stack')?.querySelector('a.pr-link')`,
+    'https://github.com/test/fixture/pull/3'
+  );
+
   assert.equal(
     ready.snapshot.prs.find((pull) => pull.number === 8)?.stackParent,
     null,
@@ -451,7 +476,7 @@ export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[
     )
   );
   return [
-    'E08/E09 history: actual raw ready/queued/merge-group/cancelled/ejected/requeued/merged transitions, exact provider queue commit and attempts, retained cancelled interval, same-repo stack and fork exclusion; pinned comparable successful workflow history drives nonzero original replay calibration and native tooltip/graph',
+    'E08/E09 history: actual raw ready/queued/merge-group/cancelled/ejected/requeued/merged transitions, exact provider queue commit and attempts, retained cancelled interval, same-repo stack with native parent-link activation and fork exclusion; pinned comparable successful workflow history drives nonzero original replay calibration and native tooltip/graph',
   ];
 }
 

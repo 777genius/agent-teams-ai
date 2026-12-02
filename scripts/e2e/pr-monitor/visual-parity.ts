@@ -21,7 +21,9 @@ import {
   qualifyFirstKeyboardTruncation,
   qualifyInitialFit,
   qualifyKeyboardRoutes,
+  qualifyNextLiveActivation,
   qualifyRefreshVariants,
+  qualifyRunSheetFocusRestoration,
   qualifyTooltipFamily,
   summarizeVisualRun,
   VISUAL_MATRIX,
@@ -282,6 +284,7 @@ export async function qualifyVisualParity(input: {
       await capture(name);
       await both((board) => board.neutralPointer());
     }
+    await qualifyNextLiveActivation(boards, fixture.demo, output);
     await both((board) => board.click(board.button('Display')));
     await capture('06-display-popover');
     await both((board) => board.choose('Grouping', 'Conversation'));
@@ -358,6 +361,7 @@ export async function qualifyVisualParity(input: {
     await both((board) =>
       board.cdp.waitFor(`!${board.element('.sheet')}`, 'Escape closes run graph')
     );
+    await qualifyRunSheetFocusRestoration(boards, pr.number, output);
     await both((board) => board.click(board.element('.panel [aria-label="Close"]')));
     await both((board) => board.click(board.element('.corner')));
     await both((board) => board.key('j'));

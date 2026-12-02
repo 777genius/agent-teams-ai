@@ -16,7 +16,7 @@ import {
   SHIPPING_REPLACEMENT_SHA,
 } from './production-fixture.ts';
 import { REPLACEMENT_RUN, SHIPPING_RUN } from './provider-shipping-fixture.ts';
-import { boardRoot, readBoard, refresh } from './scenario.ts';
+import { assertHostLink, boardRoot, readBoard, refresh } from './scenario.ts';
 import { isRecord } from './visual-driver.ts';
 
 import type { FixtureState } from './fixture-state.ts';
@@ -126,6 +126,14 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
             `${panel}?.innerText.includes('Deployed with') && ${panel}.innerText.includes('#5') && ${panel}.innerText.includes('observed live')`,
             'native shared-shipping and health facts for both included PRs'
           );
+        if (mode === 'shared') {
+          await assertHostLink(
+            s,
+            'shipped-with companion PR',
+            `Array.from(${panel}?.querySelectorAll('.fact-row')??[]).find(e=>e.querySelector('dt')?.textContent==='Deployed with')?.querySelector('a.pr-link')`,
+            'https://github.com/test/fixture/pull/5'
+          );
+        }
         if (mode === 'replacement') {
           await s
             .client()
@@ -176,6 +184,6 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
     `${panel}?.innerText.includes('observed live') && !${panel}.innerText.includes('Deployed with')`
   );
   return [
-    'E13/F16: raw default-branch inventory, exact run/attempt/job/deployment joins and immutable ancestry prove two PRs shipped by one build; a newer run without inclusion stays unselected, the proven replacement preserves cancelled history, and both configured images follow the selected shared commit',
+    'E13/F16: raw default-branch inventory, exact run/attempt/job/deployment joins and immutable ancestry prove two PRs shipped by one build; a newer run without inclusion stays unselected, the proven replacement preserves cancelled history, and both configured images follow the selected shared commit; the shipped-with link reaches the exact companion PR through the native host callback',
   ];
 }

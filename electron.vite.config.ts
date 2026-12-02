@@ -265,6 +265,7 @@ export default defineConfig({
         // entries together so nested CommonJS shims retain browser ESM interop.
         '@pr-monitor/react > @heroui/react',
         '@pr-monitor/react > react-aria/PortalProvider',
+        '@pr-monitor/react > @theexperiencecompany/gaia-icons/solid-rounded',
       ],
       exclude: [
         '@claude-teams/agent-graph',

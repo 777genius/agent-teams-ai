@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 
-import { isRecord } from './visual-driver.ts';
+import { isRecord, pause } from './visual-driver.ts';
 
 import type { FixtureCdp } from './cdp.ts';
 import type { FixturePhase, FixtureState } from './fixture-state.ts';
@@ -84,4 +86,92 @@ export async function readBoard(scenario: NativeScenario, label: string) {
       accuracy: InflightAccuracy;
     };
   };
+}
+
+/** Test-bundle seam at the final OS opener; the real preload, IPC and URL checks stay intact. */
+export function nativeExternalLinkReceiptPlugin(auditPath: string): string {
+  const marker = 'await shell.openExternal(parsedUrl.toString());';
+  const receipt = `prMonitorRecordExternalLink(
+    ${JSON.stringify(auditPath)},
+    JSON.stringify({
+      boundary: 'native-shell-after-validation',
+      url: parsedUrl.toString(),
+      senderId: _event.sender.id,
+      senderUrl: _event.sender.getURL(),
+    }) + '\\n'
+  );`;
+  return `(() => {let observed=false;return {name:'pr-monitor-native-external-link-receipt',enforce:'pre',transform(source,id){
+    if(!id.replaceAll('\\\\','/').endsWith('/main/ipc/utility.ts'))return;
+    const marker=${JSON.stringify(marker)};
+    if(source.split(marker).length!==2)throw new Error('Native external link receipt boundary changed');
+    observed=true;
+    return "import {appendFileSync as prMonitorRecordExternalLink} from 'node:fs';\\n"+source.replace(marker,${JSON.stringify(receipt)});
+  },buildEnd(){if(!observed)throw new Error('Native external link receipt boundary was not built');}};})()`;
+}
+
+/** Activate a genuine board control and witness its exact URL after native main validation. */
+export async function assertHostLink(
+  scenario: NativeScenario,
+  label: string,
+  expression: string,
+  expectedUrl: string
+): Promise<void> {
+  const auditPath = path.join(scenario.output, 'external-links.jsonl');
+  const evidencePath = path.join(scenario.output, 'e10-host-links.json');
+  const readLinks = async (): Promise<unknown[]> =>
+    (await readFile(auditPath, 'utf8'))
+      .split('\n')
+      .filter(Boolean)
+      .map((line): unknown => JSON.parse(line));
+  const view = `(() => {
+    const board = ${boardRoot()};
+    const graph = board?.querySelector('[aria-label="Run graph"]');
+    return {
+      location: location.href,
+      activeTabId: window.__agentTeamsDevStore.getState().activeTabId,
+      detail: board?.querySelector('aside.panel')?.getAttribute('aria-label') ?? null,
+      runGraph: graph ? {
+        pr: graph.querySelector('.sheet-pr')?.textContent?.trim() ?? null,
+        name: graph.querySelector('.sheet-name')?.textContent?.trim() ?? null,
+        outcome: graph.querySelector('.sheet-outcome')?.textContent?.trim() ?? null
+      } : null
+    };
+  })()`;
+  const before = await scenario.client().evaluate(view);
+  assert(isRecord(before));
+  assert(
+    typeof before.activeTabId === 'string' && before.activeTabId.trim().length > 0,
+    label + ': missing active host tab identity before the click'
+  );
+  const from = (await readLinks()).length;
+  await scenario.click(expression);
+  const deadline = Date.now() + 30_000;
+  let observed: unknown[] = [];
+  do {
+    observed = (await readLinks()).slice(from);
+    if (observed.length > 0) break;
+    await pause(20);
+  } while (Date.now() < deadline);
+  const after = await scenario.client().evaluate(view);
+  const evidence: unknown = JSON.parse(await readFile(evidencePath, 'utf8'));
+  assert(Array.isArray(evidence), 'Invalid owned host-link evidence file');
+  evidence.push({ label, expectedUrl, observed, before, after });
+  await writeFile(evidencePath, JSON.stringify(evidence, null, 2) + '\n');
+  assert.equal(observed.length, 1, label + ': expected exactly one native host-link action');
+  const opened = observed[0];
+  assert(isRecord(opened));
+  assert.equal(opened.boundary, 'native-shell-after-validation');
+  assert.equal(opened.url, expectedUrl, label + ': wrong repository, PR, run, attempt or job URL');
+  assert(
+    typeof opened.senderId === 'number' &&
+      Number.isSafeInteger(opened.senderId) &&
+      opened.senderId > 0,
+    label + ': missing native renderer sender identity'
+  );
+  assert.equal(opened.senderUrl, before.location, label + ': wrong renderer sent the native link');
+  assert.deepEqual(
+    after,
+    before,
+    label + ': external link changed the host tab, PR or run selection'
+  );
 }

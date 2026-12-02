@@ -65,7 +65,7 @@ export class VisualBoard {
   }
   async fontWitness(): Promise<{ url: string; sha256: string }> {
     const result = await this.cdp.evaluate(
-      `(async()=>{const r=performance.getEntriesByType('resource').find(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name));if(!r||new URL(r.name).origin!==location.origin)throw new Error('Allo must load from this owned bundle');const bytes=await(await fetch(r.name)).arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return{url:r.name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};})()`
+      `(async()=>{const resources=performance.getEntriesByType('resource');const r=resources.find(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name));if(!r||new URL(r.name).origin!==location.origin)throw new Error('Allo must load from this owned bundle: '+JSON.stringify({resources:resources.length,fontResourceFound:Boolean(r),fontOrigin:r?new URL(r.name).origin:null,locationOrigin:location.origin}));const bytes=await(await fetch(r.name)).arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return{url:r.name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};})()`
     );
     assert(isRecord(result) && typeof result.url === 'string' && typeof result.sha256 === 'string');
     return { url: result.url, sha256: result.sha256 };
