@@ -15,6 +15,7 @@ import type {
 import type { OpenCodeMemberProfile } from '../src/composition/runtimeProfile.ts';
 import type { Event } from '@agent-teams/provider-session-contracts';
 import type { PreparedOwnedProcess } from '../src/owned-process/contract.ts';
+import { collectGarbage, stalledNativeReply, within } from './stalled-native-reply.ts';
 
 // Source mode permits controlled qualification while root's prior dist proof stays frozen.
 const sourceMode = process.env.LEGACY_PROVIDER_SOURCE_TEST === '1';
@@ -153,6 +154,7 @@ function fixture(
   let catalogNames: string[] | undefined;
   let mcpReads = 0;
   let disconnected = false;
+  let stallNext: ReturnType<typeof stalledNativeReply> | undefined;
   const context: MemberProviderContext = {
     profile,
     request: {
@@ -245,7 +247,13 @@ function fixture(
     async fetchImpl(input, init) {
       // A Request argument would follow the caller's abort only weakly; keep the original signal.
       assert.equal(typeof input, 'string');
-      assert.ok(init?.signal instanceof AbortSignal, 'every native call carries its caller abort');
+      const signal = init?.signal;
+      assert.ok(signal instanceof AbortSignal, 'every native call carries its caller abort');
+      if (stallNext) {
+        const stalled = stallNext;
+        stallNext = undefined;
+        return stalled.reply(signal);
+      }
       const request = new Request(input, init);
       const url = new URL(request.url);
       if (request.method === 'GET') reads.push(url.pathname);
@@ -406,6 +414,7 @@ function fixture(
     disconnect: () => {
       disconnected = true;
     },
+    stallNextCall: () => (stallNext = stalledNativeReply()),
   };
 }
 
@@ -592,6 +601,23 @@ test('OpenCode catalog loss invalidates readiness and initial context evidence',
       f.writes.some((item) => item.path.endsWith('/prompt_async')),
       false
     );
+  } finally {
+    await driver.close();
+  }
+});
+
+test('a stalled native readiness read still ends with its driver deadline after collection', { timeout: 15_000 }, async () => {
+  const f = fixture();
+  const { driver } = await f.provider.factory.open(f.context.request);
+  try {
+    assert.ok((await driver.checkReadiness()).ok);
+    const stalled = f.stallNextCall();
+    const readiness = driver.checkReadiness();
+    await stalled.received;
+    // Only a weakly followed abort would be lost here; the caller's own signal survives.
+    await collectGarbage();
+    await within(stalled.aborted, 5_000, 'the stalled native read never observed its caller abort');
+    assert.equal((await readiness).ok, false);
   } finally {
     await driver.close();
   }

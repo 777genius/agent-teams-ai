@@ -1,9 +1,15 @@
-/** The caller's own abort signal; a Request derived from the call follows it only weakly. */
+/**
+ * The caller's own abort signal. A Request input must carry it in `init`: the Request's own
+ * signal follows its source only weakly, so passing it on could lose a timeout or close abort.
+ */
 export function openCodeCallerSignal(
   input: RequestInfo | URL,
   init?: RequestInit
 ): AbortSignal | undefined {
-  return init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  if (init?.signal) return init.signal;
+  if (input instanceof Request)
+    throw new TypeError('A native OpenCode Request call requires an explicit caller signal');
+  return undefined;
 }
 
 /**
