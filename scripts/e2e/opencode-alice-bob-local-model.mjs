@@ -360,6 +360,7 @@ async function run() {
 let peerProofComplete = false;
 try { await run(); peerProofComplete = true; }
 catch (error) {
+  process.stderr.write('Peer proof failed: ' + String(error) + '\n');
   // Capture owned product launch and bootstrap state before cleanup. A timeout
   // without these original artifacts cannot distinguish a bad model route from
   // a genuine teammate launch failure; never infer success from a healthy probe.
