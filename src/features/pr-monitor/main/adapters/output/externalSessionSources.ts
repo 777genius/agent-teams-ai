@@ -265,15 +265,7 @@ export async function observeOpenCodeSessions(input: {
 }): Promise<LocalSessionObservation> {
   if (input.signal.aborted) return emptySessionObservation('unavailable');
   const xdgHome = process.env.XDG_DATA_HOME?.trim();
-  const appDataHome = process.env.APPDATA?.trim();
-  const defaultDataHome =
-    process.platform === 'darwin'
-      ? path.join(os.homedir(), 'Library', 'Application Support')
-      : process.platform === 'win32'
-        ? appDataHome && path.isAbsolute(appDataHome)
-          ? appDataHome
-          : path.join(os.homedir(), 'AppData', 'Roaming')
-        : path.join(os.homedir(), '.local', 'share');
+  const defaultDataHome = path.join(os.homedir(), '.local', 'share');
   const configuredHome =
     input.dataHome ?? (xdgHome && path.isAbsolute(xdgHome) ? xdgHome : defaultDataHome);
   if (!path.isAbsolute(configuredHome)) return emptySessionObservation('unavailable');

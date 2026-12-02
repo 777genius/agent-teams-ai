@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 
 import { isTextContent } from '@main/types';
 import { isParsedRealUserMessage, type ParsedMessage } from '@main/types/messages';
-import { parseJsonlStream } from '@main/utils/jsonl';
+import { deduplicateByRequestId, parseJsonlStream } from '@main/utils/jsonl';
 import { checkMessagesOngoing } from '@main/utils/sessionStateDetection';
 import { sanitizeDisplayContent } from '@shared/utils/contentSanitizer';
 import { calculateMessageCost, getPricing } from '@shared/utils/pricing';
@@ -448,7 +448,9 @@ export function summarizeSessionMessages(
       .filter(([, intervals]) => intervals.length > 0)
   );
 
-  const usageMessages = assistantMessages.filter((message) => message.usage);
+  const usageMessages = deduplicateByRequestId(
+    assistantMessages.filter((message) => message.usage)
+  );
   let tokenTotal = 0;
   let costTotal = 0;
   let costComplete = usageMessages.length > 0;
