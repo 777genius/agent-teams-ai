@@ -65,7 +65,7 @@ export const liveRosterResponseSchema = z.union([
       logicalExpectedRevision: hash, logicalRequestDigest: hash, selectionDigest: hash }).strict().optional(),
   }).strict(),
   z.object({ ok: z.literal(true), liveRosterPending: liveRosterPendingViewSchema }).strict(),
-  z.object({ ok: z.literal(true), value: z.object({ commandId: id, revision: hash }).strict() }).strict(),
+  z.object({ ok: z.literal(true), value: z.object({ commandId: id, revision: hash, settingsFingerprint: hash.optional() }).strict() }).strict(),
   z.object({
     ok: z.literal(false),
     code: z.enum(['invalid', 'conflict', 'forbidden', 'hold']),

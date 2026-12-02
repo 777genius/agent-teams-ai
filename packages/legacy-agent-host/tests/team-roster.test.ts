@@ -778,7 +778,14 @@ test('verified roster lookup proves the original payload after later edits witho
   f.human.replaceRoster(f.request('TEST-newer'));
   const before = f.state(),
     config = f.config();
-  assert.deepEqual(f.human.lookupRoster(commandId, expected), receipt);
+  const originalTarget = f.state().rosterCommands!.find(row => row.commandId === commandId)!.settingsMemberId;
+  assert.equal(originalTarget, 'alice-id');
+  const settingsFingerprint = digest({ binding: f.options.binding, revision: receipt.revision, memberId: originalTarget });
+  assert.deepEqual(f.human.lookupRoster(commandId, expected), { ...receipt, settingsFingerprint });
+  assert.deepEqual(createOwner(f.options).connect('human').lookupRoster(commandId, expected),
+    { ...receipt, settingsFingerprint });
+  assert.notEqual(f.human.readRoster().members.find(row => row.memberId === originalTarget)!.settingsFingerprint,
+    settingsFingerprint);
   assert.equal(f.human.lookupRoster('TEST-absent', expected), undefined);
   assert.throws(
     () => f.human.lookupRoster(commandId, { ...expected, members: [] }),
@@ -799,3 +806,26 @@ test('verified roster lookup proves the original payload after later edits witho
   assert.deepEqual(f.state(), before);
   assert.equal(f.config(), config);
 });
+
+for (const historical of [false, true]) {
+  test(`original settings lookup survives later removal and cold restart (historical=${historical})`, t => {
+    const f = fixture(t);
+    const input = f.request('TEST-original-settings', [{ name: 'alice', role: 'Writer' }, { name: 'bob' }]);
+    input.memberSettingsRelaunch = settingsIntent(f.human.readRoster(), 'alice', null, null);
+    const receipt = f.owner.nativeRoster.replaceAuthored('human', input)!;
+    const fingerprint = f.human.readRoster().members.find(row => row.memberId === 'alice-id')!.settingsFingerprint;
+    f.human.replaceRoster(f.request('TEST-remove-later', [{ name: 'bob' }]));
+    if (historical) f.store.fenced(() => {
+      const state = f.state();
+      delete state.rosterCommands!.find(row => row.commandId === input.commandId)!.settingsMemberId;
+      f.store.write('state.json', state);
+    });
+    const { commandId, ...expected } = input;
+    const cold = createOwner(f.options).connect('human');
+    const before = f.state(), bytes = f.config();
+    assert.deepEqual(cold.lookupRoster(commandId, expected), { ...receipt, settingsFingerprint: fingerprint });
+    assert.deepEqual(cold.lookupRoster(commandId), receipt);
+    assert.equal(f.config(), bytes);
+    assert.deepEqual(f.state(), before);
+  });
+}

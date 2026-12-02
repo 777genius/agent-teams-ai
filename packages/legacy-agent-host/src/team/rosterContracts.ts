@@ -57,6 +57,8 @@ export interface ReplaceTeamRoster {
 export interface TeamRosterReceipt {
   commandId: string;
   revision: string;
+  /** Original settings target token, only on payload-verified settings lookup. */
+  settingsFingerprint?: string | undefined;
 }
 export interface TeamRosterConfiguration {
   revision: string;
@@ -80,6 +82,8 @@ export interface StoredRosterReceipt extends TeamRosterReceipt {
   principalId: string;
   fingerprint: string;
   expectedRevision?: string;
+  /** Original settings member identity, retained atomically with the roster decision. */
+  settingsMemberId?: string;
   authored?: import('./authoredRosterChanges.js').AuthoredRosterChange;
   nativeCreation?: import('./nativeMemberCreationContracts.js').NativeMemberCreationRecord;
   /** Private admin membership decision on this original receipt, never a public success flag. */
