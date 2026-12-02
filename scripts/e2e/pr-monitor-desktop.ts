@@ -194,6 +194,39 @@ async function click(expression: string) {
       clickCount: 1,
     });
 }
+async function assertBoardLayout(stage: 'detail' | 'inspector') {
+  const geometry = await evaluate(`(() => {
+    const board = ${boardRoot()};
+    const rect = e => e?.getBoundingClientRect().toJSON() ?? null;
+    const viewport = rect(board?.parentElement);
+    const bounds = rect(board);
+    const panel = rect(board?.querySelector('[aria-label="PR 3"]'));
+    const trigger = Array.from(${page}?.querySelectorAll('button[aria-expanded]') ?? [])
+      .find(e => e.textContent?.includes('Detailed PR inspector'));
+    const inspector = rect(trigger?.parentElement);
+    return {
+      viewport, board: bounds, panel, inspector,
+      minimum: Boolean(viewport && viewport.height >= 520 && bounds && bounds.width > 0 && bounds.height > 0),
+      contained: Boolean(bounds && panel && panel.width > 0 && panel.height > 0 &&
+        panel.left >= bounds.left - 1 && panel.right <= bounds.right + 1 &&
+        panel.top >= bounds.top - 1 && panel.bottom <= bounds.bottom + 1),
+      separated: Boolean(bounds && inspector && inspector.width > 0 && inspector.height > 0 &&
+        inspector.top >= bounds.bottom - 1)
+    };
+  })()`);
+  await writeFile(
+    path.join(output, `e11-${stage}-layout.json`),
+    JSON.stringify(geometry, null, 2) + '\n'
+  );
+  assert(isRecord(geometry) && geometry.minimum === true, 'Board lost its minimum usable height');
+  assert.equal(
+    stage === 'detail' ? geometry.contained : geometry.separated,
+    true,
+    stage === 'detail'
+      ? 'Original fixed detail panel escaped the board viewport into host controls'
+      : 'Detailed inspector overlaps the original board instead of following it in page scroll'
+  );
+}
 async function audit() {
   return (await readFile(auditPath, 'utf8'))
     .trim()
@@ -768,6 +801,7 @@ async function run() {
     'return to the same project and local detail'
   );
   await stopOwnedCommand(observedCommands[0]!);
+  await assertBoardLayout('detail');
   await click(button('Refresh'));
   await client().waitFor(
     `${localPanel}?.innerText.includes('TEST idle transcript') && !Array.from(${localPanel}.querySelectorAll('.local-fact-main')).some(e=>e.textContent?.includes('claude-code') && e.textContent.includes('running'))`,
@@ -807,8 +841,9 @@ async function run() {
     );
   }
   await ensureInspectorOpen(scenario);
+  await assertBoardLayout('inspector');
   await click(
-    `Array.from(${page}.querySelectorAll('button')).find(e=>e.textContent?.includes('TEST deterministic pull request'))`
+    `document.querySelector('section[aria-label="Pull requests"] button[aria-label^="Open pull request #3:"]')`
   );
   await client().waitFor(
     `document.querySelector('[aria-label="Timeline for pull request #3"]')`,

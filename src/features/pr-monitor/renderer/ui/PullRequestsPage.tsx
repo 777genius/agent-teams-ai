@@ -246,7 +246,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
         </div>
       )}
       {props.repository?.connected && inflightSnapshot && (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
           {Object.values(props.board?.coverage ?? {}).some(
             (coverage) => coverage === 'partial'
           ) && (
@@ -254,7 +254,7 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
               Some source data is incomplete. The board shows the evidence currently available.
             </p>
           )}
-          <div className="min-h-[520px] min-w-0 flex-1 overflow-hidden rounded-lg border border-border">
+          <div className="relative min-h-[520px] min-w-0 flex-1 overflow-hidden rounded-lg border border-border [contain:paint]">
             <InflightBoard
               key={JSON.stringify([props.contextId, props.projectId])}
               snapshot={inflightSnapshot}
