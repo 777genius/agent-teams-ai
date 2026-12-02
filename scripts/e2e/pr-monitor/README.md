@@ -266,6 +266,10 @@ Desktop renderer and main composition; Node dependency declarations are also
 checked strictly. Server rendering exercises the actual `PullRequestsPage` in
 legacy and Inflight modes with one runtime React. The shipped CSS/font assets
 and package-owned Tailwind 4 alongside host Tailwind 3 are checked separately.
+Every previous runtime export must remain available in the current package;
+additive APIs are allowed. Recovery must restore the exact current export set,
+including any additions. Removed or renamed exports and missing recovery exports
+fail the acceptance gate.
 
 Preference compatibility uses the actual installed `loadViewPrefs` and
 `saveViewPrefs` modules with a single persistent Node Web Storage file shared by

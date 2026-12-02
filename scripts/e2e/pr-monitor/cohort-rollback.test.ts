@@ -216,3 +216,19 @@ test('an incomplete, mixed, stale or non-restoring execution cannot receive a ro
     stages[2].probe.publicExports = {};
   });
 });
+
+test('additive APIs preserve rollback compatibility while removed or renamed exports fail', () => {
+  const stages = structuredClone(receipt());
+  stages[0].probe.publicExports = { core: ['projectSnapshot', 'newHistoryParser'] };
+  stages[2].probe.publicExports = { core: ['projectSnapshot', 'newHistoryParser'] };
+  assertRoundTrip(stages, current);
+  stages[0].probe.publicExports = { core: ['renamedSnapshot', 'newHistoryParser'] };
+  stages[2].probe.publicExports = { core: ['renamedSnapshot', 'newHistoryParser'] };
+  assert.throws(() => assertRoundTrip(stages, current), /Removed public export/);
+  stages[0].probe.publicExports = { renamedCore: ['projectSnapshot'] };
+  stages[2].probe.publicExports = { renamedCore: ['projectSnapshot'] };
+  assert.throws(() => assertRoundTrip(stages, current), /Removed public module/);
+  stages[0].probe.publicExports = { core: ['projectSnapshot', 'newHistoryParser'] };
+  stages[2].probe.publicExports = { core: ['projectSnapshot'] };
+  assert.throws(() => assertRoundTrip(stages, current), /exact current public API/);
+});

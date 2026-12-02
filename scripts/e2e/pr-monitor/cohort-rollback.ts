@@ -327,16 +327,28 @@ export function assertRoundTrip(stages: readonly Stage[], current: Cohort): void
     assert.equal(stage.probe.hostRenderer, true);
     assert.equal(stage.probe.hostGitHubModule, true);
     assert.deepEqual(
-      stage.probe.publicExports,
-      stages[0].probe.publicExports,
-      'Public API export set changed'
-    );
-    assert.deepEqual(
       stage.probe.hostVersions,
       stages[0].probe.hostVersions,
       'Unrelated host dependency changed'
     );
   }
+  const currentExports = object(stages[0].probe.publicExports);
+  const previousExports = object(stages[1].probe.publicExports);
+  assert(Object.keys(previousExports).length > 0, 'Missing previous public API witness');
+  for (const [module, previousNames] of Object.entries(previousExports)) {
+    const currentNames = currentExports[module];
+    assert(Array.isArray(previousNames) && previousNames.length > 0);
+    assert(Array.isArray(currentNames), 'Removed public module: ' + module);
+    for (const name of previousNames) {
+      assert(typeof name === 'string' && name.length > 0);
+      assert(currentNames.includes(name), 'Removed public export: ' + module + '.' + name);
+    }
+  }
+  assert.deepEqual(
+    stages[2].probe.publicExports,
+    currentExports,
+    'Recovery did not restore the exact current public API'
+  );
   assert.deepEqual(
     stages[1].probe.preferencesBefore,
     stages[0].probe.preferencesAfter,
