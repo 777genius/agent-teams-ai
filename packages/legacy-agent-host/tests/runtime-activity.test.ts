@@ -1369,3 +1369,60 @@ test('retained malformed tool names project gaps without rewriting original fact
   assert.equal(await readFile(f.path(), 'utf8'), bytes);
   assert.equal(f.sessions.length, 0);
 });
+
+test('non-action fact references with NUL cannot poison other retained activity or approvals', async (t) => {
+  const f = await setup(t), target = binding(), resource = runtimeDigest(target);
+  const badRef = 'TEST-original\0ref';
+  const bad: RuntimeActivityRecord['events'][number]['data'][] = [
+    { kind: 'text', messageRef: badRef, block: 0, text: 'TEST-text', phase: 'complete' },
+    { kind: 'thinking', messageRef: badRef, block: 0, text: 'TEST-thought', phase: 'complete' },
+    { kind: 'tool', messageRef: badRef, toolRef: 'TEST-tool', name: 'TEST-read', input: {} },
+    { kind: 'tool', messageRef: 'TEST-message', toolRef: badRef, name: 'TEST-read', input: {} },
+    { kind: 'tool-result', toolRef: badRef, content: {}, isError: false },
+    { kind: 'compaction', sourceRef: badRef, reason: 'manual' },
+  ];
+  const wrap = (fact: RuntimeActivityRecord['events'][number]['data']) => ({
+    kind: 'subagent', childId: 'child-' + 'a'.repeat(64), parentToolRef: 'tool-' + 'b'.repeat(64),
+    phase: 'fact', fact,
+  });
+  const valid: RuntimeActivityRecord['events'][number]['data'][] = [
+    { kind: 'text', messageRef: 'TEST-message', block: 0, text: 'TEST-visible', phase: 'complete' },
+    { kind: 'tool', messageRef: 'TEST-message', toolRef: 'TEST-tool', name: 'TEST-read',
+      input: { value: 'TEST\0json' } },
+    { kind: 'interaction', interactionRef: 'TEST-permission',
+      request: { kind: 'permission', tool: 'TEST-read', input: {} } },
+    { kind: 'interaction', interactionRef: 'TEST-question',
+      request: { kind: 'question', questions: [{ text: 'TEST-question' }] } },
+  ];
+  const facts = [...bad, ...bad.map(wrap), ...valid];
+  const body = {
+    schemaVersion: 1 as const, binding: target, sequence: facts.length, writerIncarnation: 'host-1',
+    stateDigest: runtimeDigest({}),
+    events: facts.map((data, index) => ({
+      sequence: index + 1, eventId: resource + ':' + (index + 1),
+      observedAt: '2026-12-02T12:00:00.000Z', inputId: 'TEST-input', operationRef: 'PRIVATE-operation', data,
+    })),
+  };
+  const retained: RuntimeActivityRecord = { ...body, digest: runtimeDigest(body) };
+  f.store.fenced(target, () => f.store.writeActivity(retained));
+  const bytes = await readFile(f.path(), 'utf8');
+  const cold = new FileRuntimeStore(f.root);
+  const read = cold.fenced(target, () => cold.readActivity(target));
+  assert.ok(read);
+  assert.deepEqual(read, retained);
+  const projected = projectRuntimeActivity({
+    memberId: target.memberId, source: {
+      binding: target, cursor: { resource, hostIncarnation: 'cold-host', sequence: facts.length },
+      retainedFrom: 1, events: read.events, hasMore: false,
+    }, nativeReady: false,
+  });
+  assert.ok(projected && typeof projected === 'object' && !Array.isArray(projected));
+  const gap = { kind: 'gap', reason: 'unsupported' };
+  const expected = [...bad.map(() => gap), ...bad.map(() => wrap(gap)), ...valid];
+  assert.deepEqual(projected.events, read.events.map((event, index) => ({
+    sequence: event.sequence, eventId: event.eventId, observedAt: event.observedAt,
+    inputId: event.inputId, data: expected[index],
+  })));
+  assert.equal(await readFile(f.path(), 'utf8'), bytes);
+  assert.equal(f.sessions.length, 0);
+});
