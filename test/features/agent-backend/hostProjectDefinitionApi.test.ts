@@ -25,13 +25,14 @@ function fixture() {
     savedSettings: { cwd: '/TEST/project', projectContextMode: 'per_project', displayName: 'TEST name', prompt: 'TEST authored' },
     members: [{ memberId: 'TEST-lead', name: 'team-lead', role: 'lead', settings: {}, settingsFingerprint: 'c'.repeat(64) },
       { memberId: 'TEST-alice', name: 'alice', role: 'member', settings: { role: 'Researcher' }, settingsFingerprint: 'd'.repeat(64) }], removedMembers: [] };
-  const receipts = new Map<string, { commandId: string; revision: string }>();
+  const receipts = new Map<string, { commandId: string; revision: string; settingsFingerprint?: string }>();
   const backend: AgentBackendApi = {
     getConnections: vi.fn(async () => ({ state: 'ready' as const, bindings })),
     invoke: vi.fn<AgentBackendApi['invoke']>(async request => {
       if (request.operation === 'team.roster.read') return { ok: true, value: structuredClone(configuration) };
       if (request.operation === 'team.roster.replace') {
-        const value = { commandId: request.commandId, revision: nextRevision }; receipts.set(request.commandId, value);
+        const value = { commandId: request.commandId, revision: nextRevision }; receipts.set(request.commandId,
+          { ...value, ...(request.payload.memberSettingsRelaunch ? { settingsFingerprint: 'e'.repeat(64) } : {}) });
         configuration.revision = nextRevision;
         configuration.members = configuration.members.map(member => ({ ...member, settingsFingerprint: 'e'.repeat(64),
           ...(member.role === 'member' ? { settings: request.payload.members.find(row => row.name === member.name)! } : {}) }));
@@ -257,7 +258,7 @@ describe('Host project definition boundary', () => {
           .filter(([row]) => row.operation === 'team.roster.replace')).toHaveLength(1);
         expect(vi.mocked(f.backend.invoke).mock.calls
           .filter(([row]) => row.operation === 'team.roster.read'))
-          .toHaveLength(stage === 'configuration' ? 3 : 2);
+          .toHaveLength(stage === 'configuration' ? 2 : 1);
       } finally {
         release();
         await pending.catch(() => {});
@@ -366,6 +367,9 @@ describe('Host project definition boundary', () => {
       expect(effects).toBe(1);
       expect(vi.mocked(f.backend.invoke).mock.calls
         .filter(([row]) => row.operation === 'team.roster.read')).toHaveLength(1);
+      // Another committed edit advances the live roster before original confirmation.
+      f.configuration.revision = 'f'.repeat(64);
+      f.configuration.members = f.configuration.members.map(member => ({ ...member, settingsFingerprint: '1'.repeat(64) }));
       vi.mocked(f.backend.getConnections).mockRejectedValue(new Error('TEST owner already captured'));
 
       const completed = await f.teams.updateMemberSettings(request);
@@ -395,11 +399,9 @@ describe('Host project definition boundary', () => {
       expect(receipts).toHaveLength(2);
       for (const receipt of receipts)
         expect(receipt).toMatchObject({ handle: rootHandle, commandId: request.commandId });
-      expect(receipts[0]!.payload).toEqual(stage === 'replace'
-        ? { expected: replacements[0]!.payload } : {});
-      expect(receipts[1]!.payload).toEqual({});
+      for (const receipt of receipts) expect(receipt.payload).toEqual({ expected: replacements[0]!.payload });
       expect(vi.mocked(f.backend.invoke).mock.calls
-        .filter(([row]) => row.operation === 'team.roster.read')).toHaveLength(2);
+        .filter(([row]) => row.operation === 'team.roster.read')).toHaveLength(1);
       expect(f.backend.getConnections).toHaveBeenCalledTimes(1);
       expect(effects).toBe(1);
 

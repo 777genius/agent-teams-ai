@@ -162,6 +162,7 @@ export class TeamRosterTransitions {
       const receipt = state.rosterCommands?.find((item) => item.commandId === commandId);
       if (receipt?.principalId !== undefined && receipt.principalId !== principalId)
         throw new TeamOwnerError('forbidden');
+      let verified: ReplaceTeamRoster | undefined;
       if (expected !== undefined) {
         const payload = replaceRosterPayloadSchema.safeParse(expected);
         if (!payload.success) throw new TeamOwnerError('invalid');
@@ -172,10 +173,26 @@ export class TeamRosterTransitions {
           receipt.fingerprint !== this.replacementFingerprint(principalId, parsed.data)
         )
           throw new TeamOwnerError('conflict');
+        verified = parsed.data;
       }
       if (receipt?.liveMembership && receipt.liveMembership.phase !== 'completed')
         throw new TeamOwnerError(receipt.liveMembership.rejection ?? 'hold');
-      return receipt ? { commandId: receipt.commandId, revision: receipt.revision } : undefined;
+      if (!receipt) return undefined;
+      const result: TeamRosterReceipt = { commandId: receipt.commandId, revision: receipt.revision };
+      const intent = verified?.memberSettingsRelaunch;
+      if (intent && verified) {
+        // The verified original payload binds the original member through its old owner-issued token.
+        // Historical receipts may lack the retained ID; require an exact unique identity witness.
+        const expectedRevision = verified.expectedRevision;
+        const ids = receipt.settingsMemberId === undefined
+          ? [...state.members, ...(state.removedMembers ?? [])].map(member => member.memberId)
+          : [receipt.settingsMemberId];
+        const matches = ids.filter(id =>
+          memberSettingsFingerprint(this.options.binding, expectedRevision, id) === intent.expectedFingerprint);
+        if (matches.length !== 1) throw new TeamOwnerError('hold');
+        result.settingsFingerprint = memberSettingsFingerprint(this.options.binding, receipt.revision, matches[0]!);
+      }
+      return result;
     });
   }
 
@@ -275,7 +292,8 @@ export class TeamRosterTransitions {
       };
       next.rosterCommands = [
         ...(state.rosterCommands ?? []),
-        { ...receipt, principalId, fingerprint, expectedRevision: input.expectedRevision },
+        { ...receipt, principalId, fingerprint, expectedRevision: input.expectedRevision,
+          ...this.settingsReceiptMember(state, input) },
       ];
       this.validate(next);
       // Decision and original receipt are one atomic Team state publication.
@@ -329,7 +347,8 @@ export class TeamRosterTransitions {
       }
       const receipt = { commandId: input.commandId, revision: teamRosterRevision(next.members, next.rosterVersion, next.savedSettings) };
       next.rosterCommands = [...(state.rosterCommands ?? []), { ...receipt, principalId, fingerprint,
-        expectedRevision: input.expectedRevision, ...(changed ? { authored: { input, beforeVersion: state.rosterVersion ?? 0,
+        expectedRevision: input.expectedRevision, ...this.settingsReceiptMember(state, input),
+        ...(changed ? { authored: { input, beforeVersion: state.rosterVersion ?? 0,
           afterVersion: next.rosterVersion!, beforeRevision: input.expectedRevision, afterRevision: receipt.revision,
           before: structuredClone(state.members), after: structuredClone(next.members),
           ...(state.savedSettings ? { beforeSettings: state.savedSettings } : {}),
@@ -337,6 +356,15 @@ export class TeamRosterTransitions {
       this.validate(next); this.options.store.write('state.json', next); this.options.invalidate(); this.recover(next);
       return receipt;
     });
+  }
+
+  private settingsReceiptMember(state: OwnerState, input: ReplaceTeamRoster): { settingsMemberId?: string } {
+    const intent = input.memberSettingsRelaunch;
+    if (!intent) return {};
+    const member = state.members.find(row => row.name === intent.memberName);
+    if (!member || memberSettingsFingerprint(this.options.binding, input.expectedRevision, member.memberId) !== intent.expectedFingerprint)
+      throw new TeamOwnerError('hold');
+    return { settingsMemberId: member.memberId };
   }
 
   private replacementFingerprint(principalId: string, input: ReplaceTeamRoster): string {
@@ -460,6 +488,9 @@ export class TeamRosterTransitions {
       if (
         !/^[a-f0-9]{64}$/.test(receipt.fingerprint) ||
         !/^[a-f0-9]{64}$/.test(receipt.revision) ||
+        (receipt.settingsMemberId !== undefined &&
+          (typeof receipt.settingsMemberId !== 'string' ||
+            !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(receipt.settingsMemberId))) ||
         typeof receipt.commandId !== 'string' ||
         !receipt.commandId ||
         receipt.commandId.length > 256 ||
