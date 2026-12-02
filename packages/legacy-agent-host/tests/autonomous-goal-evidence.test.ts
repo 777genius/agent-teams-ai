@@ -61,6 +61,34 @@ test('damaged captured inventory, capped current bytes and a symlink all hold co
   assert.equal(page.messages.filter(row => row.messageId === f.goal()!.proposal!.resultMessageId).length, 1);
 });
 
+test('a captured file effect from a failed native tool holds completion as an unqualified effect', async t => {
+  const f = await goalHost(t, { capture: true });
+  await f.open('lead');
+  await f.open('worker');
+  success(await f.rpc('team.execute', { operation: 'message.send', payload: { to: 'lead',
+    text: 'TEST a failed write still changed the artifact', actionMode: 'do',
+    autonomousGoal: { durationHours: 12, maxAttempts: 8 } } }, 'TEST-unqualified-intake'));
+  await eventually(() => f.session().submits.length === 1, 'original lead input starts');
+  const original = f.session().submits[0]!, context = f.contexts.get('lead')!;
+  await eventually(() => f.runtime('lead')?.inputs[0]?.phase === 'consumed', 'original lead input is consumed');
+  const capture = context.toolEvidence;
+  assert.ok(capture?.observeBatch);
+  const file = join(context.profile.cwd, 'lead-artifact.txt');
+  const request = { phase: 'before' as const, sessionRef: f.session().sessionRef, inputId: original.inputId,
+    operationRef: original.operationRef, toolUseId: 'TEST-failed-write', toolName: 'Write',
+    toolInput: { file_path: file, content: 'TEST partial bytes\n' }, signal: new AbortController().signal };
+  await capture.observe(request);
+  writeFileSync(file, 'TEST partial bytes\n');
+  await capture.observe({ ...request, phase: 'after', outcome: 'failed' });
+  await capture.observeBatch({ ...request, boundary: 'post-tool-use-hooks', tools: [{
+    toolUseId: request.toolUseId, toolName: request.toolName, toolInput: request.toolInput, outcome: 'failed',
+  }] });
+  assert.deepEqual(await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-unqualified-proposal', result: 'TEST a failed write is not a verified artifact',
+  }), { error: { code: 'hold', reason: 'evidence-unqualified-effect' } });
+  assert.equal(f.goal()!.proposal, undefined);
+});
+
 for (const workerWorkspace of ['nested', 'disjoint'] as const) {
   test('a live ordinary writer in a ' + workerWorkspace + ' workspace has the correct completion boundary', async t => {
     const f = await goalHost(t, { capture: true, workerWorkspace });
