@@ -1,0 +1,708 @@
+{
+  "scope": "E18/A38/S108 isolated packed consumer; actual Desktop source contracts and server rendering; no native or visual qualification",
+  "passed": true,
+  "startedAt": "2026-12-02T03:27:14.923Z",
+  "runtime": {
+    "node": "v24.22.3",
+    "platform": "linux",
+    "architecture": "x64"
+  },
+  "stages": [
+    {
+      "name": "current",
+      "sourceRef": "8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a",
+      "desktopRevision": "d201297e9fa635072419bd72b77beb771382549b",
+      "desktopTree": "6070497f686da62e9919dc8cb48fa55e5e2be667",
+      "sourceFiles": [
+        {
+          "path": "src/features/pr-monitor/main/composition/githubReaders.ts",
+          "blob": "fa5e5c3bfc712dec6c37cfa0ab87c564d5a29de5",
+          "sha256": "95e189b587fcd05a72269de2d76fcc4a36e4c702edb23ba5219e4b25f86e3db9"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/PullRequestsPage.tsx",
+          "blob": "686f1bc1997ffdddfddb98f79b7ac5bade810881",
+          "sha256": "2a6a32f6d1bbb4e4f6ca83db3dc2d326974c8e9181ee0f2a959f014451431ede"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/GitHubLoginPanel.tsx",
+          "blob": "55f316c3498ec01cd35739269b2afaf58e50fdbc",
+          "sha256": "3d6b4b106d02a0e04b8a7f9b608e44905ce15fb17ddb814fa323858edd2acde7"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/ProductionTargetSettings.tsx",
+          "blob": "a8a75a41906086bbd9f5c423524c946ecb6af111",
+          "sha256": "3b4c93de07517cb118e617d1dfb1332bc5658f2c2cf57e08c01d9d01f3f979b9"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/index.ts",
+          "blob": "d2a4dbeb55ccb236de1798b84f4f48072c4077c0",
+          "sha256": "31e969eeb0f4f9feeb5a2aca04d74d85ac511e4c58987110d311632df0243050"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/observedAccuracy.ts",
+          "blob": "03c9c461e4ab2a946e422578b93c261e5e05d4c7",
+          "sha256": "29835d26341ed90ecb8e5dc7bc4f9c652f363f60f21b3c1fcf4028da1496460f"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/productionTarget.ts",
+          "blob": "549332dba7fdd3ca594f7c23964014de0035407a",
+          "sha256": "911d36b801cc73460644065329b1d193affa55022d370c010bbe78b6ca418172"
+        },
+        {
+          "path": "src/renderer/components/ui/button.tsx",
+          "blob": "a460eed1cbaf3ec1771951fb1073393fdde86401",
+          "sha256": "e1e0fc2dcd7c792a296fd326667c7ba7fb15f89771aac433597edde401d21989"
+        },
+        {
+          "path": "src/renderer/components/ui/checkbox.tsx",
+          "blob": "9ad642ea9550b2fc20d6d074111dfbf8bf93c9dc",
+          "sha256": "4b8eac19fb527a9ccbb5cbc57772479b65f0821551b2d19d477d6042ce1bc5c7"
+        },
+        {
+          "path": "src/renderer/components/ui/select.tsx",
+          "blob": "b9765b3b30074a991c805ec605e841c6d0a55f0c",
+          "sha256": "f69079148bee099058074596ef67a57536a814945e9dad85b0335821ad98d7da"
+        },
+        {
+          "path": "src/renderer/lib/utils.ts",
+          "blob": "edac9f2d5c71d414a8a30e6c1050bac4ca6f7ffe",
+          "sha256": "d86ed37269779e6a8c3b25f89b6edbf51d752254f870a667bf9a9128bb3c594b"
+        }
+      ],
+      "packages": [
+        {
+          "name": "@pr-monitor/core",
+          "file": "pr-monitor-core-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304"
+        },
+        {
+          "name": "@pr-monitor/github",
+          "file": "pr-monitor-github-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef"
+        },
+        {
+          "name": "@pr-monitor/react",
+          "file": "pr-monitor-react-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
+        }
+      ],
+      "lockSha256": "645e3a342e65a31135d51370d6b25d3a9f107bc338b5490b794a1c9021fc9ce7",
+      "installedFiles": 835,
+      "probe": {
+        "passed": true,
+        "phase": "current",
+        "storage": "node-webstorage-file; separate process per installation",
+        "hostRenderer": true,
+        "hostGitHubModule": true,
+        "hostVersions": {
+          "react": "19.2.5",
+          "react-dom": "19.2.5",
+          "tailwindcss": "3.4.19",
+          "@get-modular/assembly": "0.8.0",
+          "@radix-ui/react-select": "2.2.6",
+          "@radix-ui/react-checkbox": "1.3.3",
+          "packageTailwind": "4.3.5"
+        },
+        "publicExports": {
+          "core": [
+            "BACKTEST_CUTS",
+            "BUCKET_FILL",
+            "BUCKET_LABEL",
+            "BUCKET_SHORT",
+            "CALIBRATED_STAGES",
+            "GROUP_LABEL",
+            "INFLIGHT_ACCURACY_ALGORITHM",
+            "INFLIGHT_GITHUB_STALE_MS",
+            "INFLIGHT_RECORD_EVERY_MS",
+            "ORDER_LABEL",
+            "SECTION_MEANING",
+            "SPLIT_WINDOW_MS",
+            "STAGE_PHRASE",
+            "SUMMARY_MEANING",
+            "TOOL_NAME",
+            "agentAbsence",
+            "agentOnBranch",
+            "buildFlow",
+            "buildInflightFlow",
+            "buildInflightRows",
+            "buildRows",
+            "calibration",
+            "comparableJobHistory",
+            "deploys",
+            "elapsedMs",
+            "emptyInflightEstimateLog",
+            "errorBand",
+            "estimateEnd",
+            "estimateInflightEnd",
+            "expireProductionObservation",
+            "failedLanes",
+            "findInflightSpan",
+            "fitInflightWindow",
+            "fitWindow",
+            "formatDuration",
+            "groupInflightRows",
+            "groupRows",
+            "historyForSpan",
+            "inflightBacktestSamples",
+            "inflightCalibrationEvidence",
+            "inflightDeploys",
+            "inflightProgressOf",
+            "inflightRemainingFor",
+            "inflightRunningSpan",
+            "inflightSpanKey",
+            "inflightStatus",
+            "inflightTimeSplit",
+            "inflightTypicalOf",
+            "lastSpanOf",
+            "leadSession",
+            "parseInflightEstimateLog",
+            "prStateLabel",
+            "progressOf",
+            "projectRepositoryBoardToInflight",
+            "projectSnapshot",
+            "remainingFor",
+            "repositoryBoardProductionCommit",
+            "runningSpan",
+            "shortJob",
+            "status",
+            "statusMeaning",
+            "summarize",
+            "summarizeInflightRows",
+            "timeSplit",
+            "trackInflightAccuracy",
+            "typicalOf",
+            "waitingOn",
+            "workingOn"
+          ],
+          "github": [
+            "GITHUB_HISTORY_MAX_AGE_MS",
+            "GITHUB_HISTORY_MAX_BYTES",
+            "GITHUB_HISTORY_MAX_POLICY_KEY_LENGTH",
+            "createFetchGraphQLTransport",
+            "createFetchTransport",
+            "createGitHubReader",
+            "createRepositoryBoardReader",
+            "isGitHubReadPath",
+            "parseGitHubHistoryCheckpoint",
+            "parseGitHubRemote"
+          ],
+          "githubModule": [
+            "GitHubHost",
+            "PullRequests",
+            "githubGroup",
+            "githubModule"
+          ],
+          "legacyReact": [
+            "PullRequestList",
+            "PullRequestTimeline"
+          ],
+          "inflightReact": [
+            "InflightBoard"
+          ]
+        },
+        "providerCalls": [
+          "/repos/TEST/cohort/pulls",
+          "/repos/TEST/cohort/pulls/7",
+          "repository-board-inventory",
+          "repository-board-inventory"
+        ],
+        "preferencesBefore": {
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-project%22%5D": null,
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-other-project%22%5D": null,
+          "inflight:view:v1:%5B%22TEST-other-context%22%2C%22TEST-project%22%5D": null
+        },
+        "preferencesAfter": {
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"conversation\",\"order\":\"created\"}",
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-other-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"stage\",\"order\":\"created\"}",
+          "inflight:view:v1:%5B%22TEST-other-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"conversation\",\"order\":\"merge\"}"
+        },
+        "preferencesSha256": "ae8256bc7eca4666219e2aaa515db19cb504e7745256230f5a977843fffd341a",
+        "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
+        "hostMarkupSha256": "15f4c3ec1e922bd122f103fecfd1f06a0e201c0c597ced99910c914371bb5c95",
+        "legacyMarkupSha256": "740c990cee0271565d533eabe9fff5c7c55bcc04d4b6217fd865d240eadcba5b",
+        "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
+        "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
+        "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
+      }
+    },
+    {
+      "name": "rollback",
+      "sourceRef": "bd4f35aefdae6cb9044657cfd11f74018b189c20",
+      "desktopRevision": "cab27298860f03c78f932b6b452e87e442e78966",
+      "desktopTree": "66f3e12b7b00ce21e0ad20d5ffa51efc4f6ef974",
+      "sourceFiles": [
+        {
+          "path": "src/features/pr-monitor/main/composition/githubReaders.ts",
+          "blob": "0c430bff545735525928268b65d60e591c9d81d2",
+          "sha256": "251ad3494e0985b4747660d1a7462e5989b129ead5172909f0affbcde0b0307e"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/PullRequestsPage.tsx",
+          "blob": "35ff1c3531389f54f6abb7eb979c174b3c1815c1",
+          "sha256": "930a0a049fe12d7e7e86b33907e8970d79929618edeacde7c1357f3a660f24a2"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/GitHubLoginPanel.tsx",
+          "blob": "55f316c3498ec01cd35739269b2afaf58e50fdbc",
+          "sha256": "3d6b4b106d02a0e04b8a7f9b608e44905ce15fb17ddb814fa323858edd2acde7"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/ProductionTargetSettings.tsx",
+          "blob": "95ce54bb4f8d816b973a2fb5e5730a1523475d68",
+          "sha256": "0d0c507eaffdfdf9bbc13c113b839561015b2a731da1960281699f2c6f2e3ad0"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/index.ts",
+          "blob": "d2a4dbeb55ccb236de1798b84f4f48072c4077c0",
+          "sha256": "31e969eeb0f4f9feeb5a2aca04d74d85ac511e4c58987110d311632df0243050"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/observedAccuracy.ts",
+          "blob": "03c9c461e4ab2a946e422578b93c261e5e05d4c7",
+          "sha256": "29835d26341ed90ecb8e5dc7bc4f9c652f363f60f21b3c1fcf4028da1496460f"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/productionTarget.ts",
+          "blob": "6f7bf3a77a74d87cc87617ac562bc6c04b0c3755",
+          "sha256": "29f712727e7e420c370354dd7b9699644f7bc5cc723d462cf1744844ec55ec88"
+        },
+        {
+          "path": "src/renderer/components/ui/button.tsx",
+          "blob": "a460eed1cbaf3ec1771951fb1073393fdde86401",
+          "sha256": "e1e0fc2dcd7c792a296fd326667c7ba7fb15f89771aac433597edde401d21989"
+        },
+        {
+          "path": "src/renderer/components/ui/checkbox.tsx",
+          "blob": "9ad642ea9550b2fc20d6d074111dfbf8bf93c9dc",
+          "sha256": "4b8eac19fb527a9ccbb5cbc57772479b65f0821551b2d19d477d6042ce1bc5c7"
+        },
+        {
+          "path": "src/renderer/components/ui/select.tsx",
+          "blob": "b9765b3b30074a991c805ec605e841c6d0a55f0c",
+          "sha256": "f69079148bee099058074596ef67a57536a814945e9dad85b0335821ad98d7da"
+        },
+        {
+          "path": "src/renderer/lib/utils.ts",
+          "blob": "edac9f2d5c71d414a8a30e6c1050bac4ca6f7ffe",
+          "sha256": "d86ed37269779e6a8c3b25f89b6edbf51d752254f870a667bf9a9128bb3c594b"
+        }
+      ],
+      "packages": [
+        {
+          "name": "@pr-monitor/core",
+          "file": "pr-monitor-core-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "3602ed10f827bfc259fe3b3669b0f8e53587b180c70d3fcbc830fdebd1d18915"
+        },
+        {
+          "name": "@pr-monitor/github",
+          "file": "pr-monitor-github-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "a39cc0173c0e254e61c1fa4b2e7776013a59a35142b35fd6dd0efdc130c38852"
+        },
+        {
+          "name": "@pr-monitor/react",
+          "file": "pr-monitor-react-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
+        }
+      ],
+      "lockSha256": "044ba5a4c698c97bcbd8f3a6b97e975f40527ecd3e28dd19ca097a5cf5a5b44e",
+      "installedFiles": 811,
+      "probe": {
+        "passed": true,
+        "phase": "rollback",
+        "storage": "node-webstorage-file; separate process per installation",
+        "hostRenderer": true,
+        "hostGitHubModule": true,
+        "hostVersions": {
+          "react": "19.2.5",
+          "react-dom": "19.2.5",
+          "tailwindcss": "3.4.19",
+          "@get-modular/assembly": "0.8.0",
+          "@radix-ui/react-select": "2.2.6",
+          "@radix-ui/react-checkbox": "1.3.3",
+          "packageTailwind": "4.3.5"
+        },
+        "publicExports": {
+          "core": [
+            "BACKTEST_CUTS",
+            "BUCKET_FILL",
+            "BUCKET_LABEL",
+            "BUCKET_SHORT",
+            "CALIBRATED_STAGES",
+            "GROUP_LABEL",
+            "INFLIGHT_ACCURACY_ALGORITHM",
+            "INFLIGHT_GITHUB_STALE_MS",
+            "INFLIGHT_RECORD_EVERY_MS",
+            "ORDER_LABEL",
+            "SECTION_MEANING",
+            "SPLIT_WINDOW_MS",
+            "STAGE_PHRASE",
+            "SUMMARY_MEANING",
+            "TOOL_NAME",
+            "agentAbsence",
+            "agentOnBranch",
+            "buildFlow",
+            "buildInflightFlow",
+            "buildInflightRows",
+            "buildRows",
+            "calibration",
+            "comparableJobHistory",
+            "deploys",
+            "elapsedMs",
+            "emptyInflightEstimateLog",
+            "errorBand",
+            "estimateEnd",
+            "estimateInflightEnd",
+            "expireProductionObservation",
+            "failedLanes",
+            "findInflightSpan",
+            "fitInflightWindow",
+            "fitWindow",
+            "formatDuration",
+            "groupInflightRows",
+            "groupRows",
+            "historyForSpan",
+            "inflightBacktestSamples",
+            "inflightCalibrationEvidence",
+            "inflightDeploys",
+            "inflightProgressOf",
+            "inflightRemainingFor",
+            "inflightRunningSpan",
+            "inflightSpanKey",
+            "inflightStatus",
+            "inflightTimeSplit",
+            "inflightTypicalOf",
+            "lastSpanOf",
+            "leadSession",
+            "parseInflightEstimateLog",
+            "prStateLabel",
+            "progressOf",
+            "projectRepositoryBoardToInflight",
+            "projectSnapshot",
+            "remainingFor",
+            "repositoryBoardProductionCommit",
+            "runningSpan",
+            "shortJob",
+            "status",
+            "statusMeaning",
+            "summarize",
+            "summarizeInflightRows",
+            "timeSplit",
+            "trackInflightAccuracy",
+            "typicalOf",
+            "waitingOn",
+            "workingOn"
+          ],
+          "github": [
+            "createFetchGraphQLTransport",
+            "createFetchTransport",
+            "createGitHubReader",
+            "createRepositoryBoardReader",
+            "isGitHubReadPath",
+            "parseGitHubRemote"
+          ],
+          "githubModule": [
+            "GitHubHost",
+            "PullRequests",
+            "githubGroup",
+            "githubModule"
+          ],
+          "legacyReact": [
+            "PullRequestList",
+            "PullRequestTimeline"
+          ],
+          "inflightReact": [
+            "InflightBoard"
+          ]
+        },
+        "providerCalls": [
+          "/repos/TEST/cohort/pulls",
+          "/repos/TEST/cohort/pulls/7",
+          "repository-board-inventory",
+          "repository-board-inventory"
+        ],
+        "preferencesBefore": {
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"conversation\",\"order\":\"created\"}",
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-other-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"stage\",\"order\":\"created\"}",
+          "inflight:view:v1:%5B%22TEST-other-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"conversation\",\"order\":\"merge\"}"
+        },
+        "preferencesAfter": {
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":7,\"leftBeforeNowMs\":2100000,\"scrollTop\":240,\"group\":\"none\",\"order\":\"number\"}",
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-other-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"stage\",\"order\":\"created\"}",
+          "inflight:view:v1:%5B%22TEST-other-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"conversation\",\"order\":\"merge\"}"
+        },
+        "preferencesSha256": "81625c8f4b0a2d3f96274c1e585836fcb1f54ebd9854b741508b981448ceaac6",
+        "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
+        "hostMarkupSha256": "cbce7f5c3bf3ac668859adec75073c262d752f987d1d53c875deaf3e0dce0ad0",
+        "legacyMarkupSha256": "740c990cee0271565d533eabe9fff5c7c55bcc04d4b6217fd865d240eadcba5b",
+        "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
+        "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
+        "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
+      }
+    },
+    {
+      "name": "recovery",
+      "sourceRef": "8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a",
+      "desktopRevision": "d201297e9fa635072419bd72b77beb771382549b",
+      "desktopTree": "6070497f686da62e9919dc8cb48fa55e5e2be667",
+      "sourceFiles": [
+        {
+          "path": "src/features/pr-monitor/main/composition/githubReaders.ts",
+          "blob": "fa5e5c3bfc712dec6c37cfa0ab87c564d5a29de5",
+          "sha256": "95e189b587fcd05a72269de2d76fcc4a36e4c702edb23ba5219e4b25f86e3db9"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/PullRequestsPage.tsx",
+          "blob": "686f1bc1997ffdddfddb98f79b7ac5bade810881",
+          "sha256": "2a6a32f6d1bbb4e4f6ca83db3dc2d326974c8e9181ee0f2a959f014451431ede"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/GitHubLoginPanel.tsx",
+          "blob": "55f316c3498ec01cd35739269b2afaf58e50fdbc",
+          "sha256": "3d6b4b106d02a0e04b8a7f9b608e44905ce15fb17ddb814fa323858edd2acde7"
+        },
+        {
+          "path": "src/features/pr-monitor/renderer/ui/ProductionTargetSettings.tsx",
+          "blob": "a8a75a41906086bbd9f5c423524c946ecb6af111",
+          "sha256": "3b4c93de07517cb118e617d1dfb1332bc5658f2c2cf57e08c01d9d01f3f979b9"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/index.ts",
+          "blob": "d2a4dbeb55ccb236de1798b84f4f48072c4077c0",
+          "sha256": "31e969eeb0f4f9feeb5a2aca04d74d85ac511e4c58987110d311632df0243050"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/observedAccuracy.ts",
+          "blob": "03c9c461e4ab2a946e422578b93c261e5e05d4c7",
+          "sha256": "29835d26341ed90ecb8e5dc7bc4f9c652f363f60f21b3c1fcf4028da1496460f"
+        },
+        {
+          "path": "src/features/pr-monitor/contracts/productionTarget.ts",
+          "blob": "549332dba7fdd3ca594f7c23964014de0035407a",
+          "sha256": "911d36b801cc73460644065329b1d193affa55022d370c010bbe78b6ca418172"
+        },
+        {
+          "path": "src/renderer/components/ui/button.tsx",
+          "blob": "a460eed1cbaf3ec1771951fb1073393fdde86401",
+          "sha256": "e1e0fc2dcd7c792a296fd326667c7ba7fb15f89771aac433597edde401d21989"
+        },
+        {
+          "path": "src/renderer/components/ui/checkbox.tsx",
+          "blob": "9ad642ea9550b2fc20d6d074111dfbf8bf93c9dc",
+          "sha256": "4b8eac19fb527a9ccbb5cbc57772479b65f0821551b2d19d477d6042ce1bc5c7"
+        },
+        {
+          "path": "src/renderer/components/ui/select.tsx",
+          "blob": "b9765b3b30074a991c805ec605e841c6d0a55f0c",
+          "sha256": "f69079148bee099058074596ef67a57536a814945e9dad85b0335821ad98d7da"
+        },
+        {
+          "path": "src/renderer/lib/utils.ts",
+          "blob": "edac9f2d5c71d414a8a30e6c1050bac4ca6f7ffe",
+          "sha256": "d86ed37269779e6a8c3b25f89b6edbf51d752254f870a667bf9a9128bb3c594b"
+        }
+      ],
+      "packages": [
+        {
+          "name": "@pr-monitor/core",
+          "file": "pr-monitor-core-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304"
+        },
+        {
+          "name": "@pr-monitor/github",
+          "file": "pr-monitor-github-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef"
+        },
+        {
+          "name": "@pr-monitor/react",
+          "file": "pr-monitor-react-0.2.0.tgz",
+          "version": "0.2.0",
+          "sha256": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
+        }
+      ],
+      "lockSha256": "645e3a342e65a31135d51370d6b25d3a9f107bc338b5490b794a1c9021fc9ce7",
+      "installedFiles": 835,
+      "probe": {
+        "passed": true,
+        "phase": "recovery",
+        "storage": "node-webstorage-file; separate process per installation",
+        "hostRenderer": true,
+        "hostGitHubModule": true,
+        "hostVersions": {
+          "react": "19.2.5",
+          "react-dom": "19.2.5",
+          "tailwindcss": "3.4.19",
+          "@get-modular/assembly": "0.8.0",
+          "@radix-ui/react-select": "2.2.6",
+          "@radix-ui/react-checkbox": "1.3.3",
+          "packageTailwind": "4.3.5"
+        },
+        "publicExports": {
+          "core": [
+            "BACKTEST_CUTS",
+            "BUCKET_FILL",
+            "BUCKET_LABEL",
+            "BUCKET_SHORT",
+            "CALIBRATED_STAGES",
+            "GROUP_LABEL",
+            "INFLIGHT_ACCURACY_ALGORITHM",
+            "INFLIGHT_GITHUB_STALE_MS",
+            "INFLIGHT_RECORD_EVERY_MS",
+            "ORDER_LABEL",
+            "SECTION_MEANING",
+            "SPLIT_WINDOW_MS",
+            "STAGE_PHRASE",
+            "SUMMARY_MEANING",
+            "TOOL_NAME",
+            "agentAbsence",
+            "agentOnBranch",
+            "buildFlow",
+            "buildInflightFlow",
+            "buildInflightRows",
+            "buildRows",
+            "calibration",
+            "comparableJobHistory",
+            "deploys",
+            "elapsedMs",
+            "emptyInflightEstimateLog",
+            "errorBand",
+            "estimateEnd",
+            "estimateInflightEnd",
+            "expireProductionObservation",
+            "failedLanes",
+            "findInflightSpan",
+            "fitInflightWindow",
+            "fitWindow",
+            "formatDuration",
+            "groupInflightRows",
+            "groupRows",
+            "historyForSpan",
+            "inflightBacktestSamples",
+            "inflightCalibrationEvidence",
+            "inflightDeploys",
+            "inflightProgressOf",
+            "inflightRemainingFor",
+            "inflightRunningSpan",
+            "inflightSpanKey",
+            "inflightStatus",
+            "inflightTimeSplit",
+            "inflightTypicalOf",
+            "lastSpanOf",
+            "leadSession",
+            "parseInflightEstimateLog",
+            "prStateLabel",
+            "progressOf",
+            "projectRepositoryBoardToInflight",
+            "projectSnapshot",
+            "remainingFor",
+            "repositoryBoardProductionCommit",
+            "runningSpan",
+            "shortJob",
+            "status",
+            "statusMeaning",
+            "summarize",
+            "summarizeInflightRows",
+            "timeSplit",
+            "trackInflightAccuracy",
+            "typicalOf",
+            "waitingOn",
+            "workingOn"
+          ],
+          "github": [
+            "GITHUB_HISTORY_MAX_AGE_MS",
+            "GITHUB_HISTORY_MAX_BYTES",
+            "GITHUB_HISTORY_MAX_POLICY_KEY_LENGTH",
+            "createFetchGraphQLTransport",
+            "createFetchTransport",
+            "createGitHubReader",
+            "createRepositoryBoardReader",
+            "isGitHubReadPath",
+            "parseGitHubHistoryCheckpoint",
+            "parseGitHubRemote"
+          ],
+          "githubModule": [
+            "GitHubHost",
+            "PullRequests",
+            "githubGroup",
+            "githubModule"
+          ],
+          "legacyReact": [
+            "PullRequestList",
+            "PullRequestTimeline"
+          ],
+          "inflightReact": [
+            "InflightBoard"
+          ]
+        },
+        "providerCalls": [
+          "/repos/TEST/cohort/pulls",
+          "/repos/TEST/cohort/pulls/7",
+          "repository-board-inventory",
+          "repository-board-inventory"
+        ],
+        "preferencesBefore": {
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":7,\"leftBeforeNowMs\":2100000,\"scrollTop\":240,\"group\":\"none\",\"order\":\"number\"}",
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-other-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"stage\",\"order\":\"created\"}",
+          "inflight:view:v1:%5B%22TEST-other-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"conversation\",\"order\":\"merge\"}"
+        },
+        "preferencesAfter": {
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":7,\"leftBeforeNowMs\":2100000,\"scrollTop\":240,\"group\":\"none\",\"order\":\"number\"}",
+          "inflight:view:v1:%5B%22TEST-context%22%2C%22TEST-other-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"stage\",\"order\":\"created\"}",
+          "inflight:view:v1:%5B%22TEST-other-context%22%2C%22TEST-project%22%5D": "{\"pxPerMin\":3.5,\"leftBeforeNowMs\":1800000,\"scrollTop\":160,\"group\":\"conversation\",\"order\":\"merge\"}"
+        },
+        "preferencesSha256": "81625c8f4b0a2d3f96274c1e585836fcb1f54ebd9854b741508b981448ceaac6",
+        "preferenceModuleSha256": "bf2ebc53728761af7ec502fc9d805ddbbc5bccc30e555dca4174d2104d1beb0b",
+        "hostMarkupSha256": "ef29d216ffa9ddd7431899a361d4c8a6ba059b1326bbc9a6d56ef7a729d98a31",
+        "legacyMarkupSha256": "740c990cee0271565d533eabe9fff5c7c55bcc04d4b6217fd865d240eadcba5b",
+        "stylesheetSha256": "4448ef95a6b0856bf1e746e70d1d8dc4a4f1b9f8dbeebfa8d4d840ae7ff7c8ee",
+        "baseStylesheetSha256": "213bc043a3de2913f91c0eb50bb0b43dc82747a1f52019cd291825796c24ded0",
+        "fontSha256": "9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c"
+      }
+    }
+  ],
+  "rollbackTarget": {
+    "source": "bd4f35aefdae6cb9044657cfd11f74018b189c20",
+    "desktopRevision": "cab27298860f03c78f932b6b452e87e442e78966",
+    "pairing": "Earlier compatible Desktop feature source with independently qualified prior producer cohort; qualification of this pairing is performed here",
+    "publisher": "https://github.com/777genius/pr-monitor/actions/runs/46787009526"
+  },
+  "harnessSha256": {
+    "cohort-rollback.ts": "a98da54808fdc7d168b291b697f12bc78c5ba34ca3a5a23a4f30b6b401cce458",
+    "cohort-consumer.fixture.ts.txt": "15da5a510945b425af63d58e66404e75f6ac44c587c9efd25bda9f904962662a"
+  },
+  "historicalDesktopCohort": "77976ef7dd6b558a7cf9c1a2f5bbbd5f6074e3d7",
+  "previousPublisher": {
+    "id": 46787009526,
+    "head_sha": "bd4f35aefdae6cb9044657cfd11f74018b189c20",
+    "conclusion": "success"
+  },
+  "previousManifestSha256": "2d260fa35fa21e36eddcae5f2098dd58a584128e95d682457e2668d111d0d0a5",
+  "toolchain": {
+    "packageManager": "11.22.0",
+    "compilerVersion": "Version 7.0.2",
+    "compilerEntrySha256": "2219f428a7e55aaf1f7ad85b9b0f0cf5078aeb76ccc9a7c6036c92d48f492ffd",
+    "hostTypes": "strict source; existing host skipLibCheck retained for browser declarations",
+    "nodeTypes": "strict source and dependency declarations",
+    "installation": "normal lockfile generation followed by frozen install; lifecycle scripts disabled"
+  },
+  "stageInProgress": null,
+  "finishedAt": "2026-12-02T03:27:41.910Z",
+  "rootInputsUnchanged": true,
+  "rootInputSha256": {
+    "package.json": "39c1abf0d28917599bad75167ef915626ddfcfb24f40e0ece48d7407d1e65b3d",
+    "pnpm-lock.yaml": "deaed4cddf5e246dfa0f48a4229961e4446965af1d26582b3f0078c99693de47",
+    "pnpm-workspace.yaml": "cb3256074ac55a1185965689b7bf319efa129769886c619e2c29f8d423c563e1",
+    "vendor/pr-monitor/manifest.json": "b9f0b864cd084dbf962b0613177a89f49832d3f4d10e46bae9467d787fd70e73",
+    "vendor/pr-monitor/pr-monitor-core-0.2.0.tgz": "0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304",
+    "vendor/pr-monitor/pr-monitor-github-0.2.0.tgz": "fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef",
+    "vendor/pr-monitor/pr-monitor-react-0.2.0.tgz": "8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab"
+  }
+}
