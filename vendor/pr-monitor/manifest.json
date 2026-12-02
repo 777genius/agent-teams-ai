@@ -1,6 +1,6 @@
 {
   "sourceRepository": "https://github.com/777genius/pr-monitor",
-  "sourceRef": "da91f2d998277bdd71e5c4cd3a5c571dbe37e467",
+  "sourceRef": "d1d127039f2d82732ad6f52179ae9d4d4024f0c2",
   "version": "0.2.0",
   "packages": [
     {
@@ -16,7 +16,7 @@
     {
       "name": "@pr-monitor/react",
       "file": "pr-monitor-react-0.2.0.tgz",
-      "sha256": "be6fb870077403b5a63f19c6e32a6dae8a3102668224e566214679fd016e4211"
+      "sha256": "aad2351c51087ad773abc58c1da627ed265d38ab6e91efaf088a1548a066f772"
     }
   ]
 }
