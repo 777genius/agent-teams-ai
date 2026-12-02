@@ -35,7 +35,10 @@ import {
   DefaultProcessLedger,
   stopUnregisteredApp,
 } from './anthropic-compatible-status/packaged-default-processes.ts';
-import { buildPackagedFixture } from './pr-monitor/packaged-launch.ts';
+import {
+  buildPackagedFixture,
+  selectRegisteredFixtureProject,
+} from './pr-monitor/packaged-launch.ts';
 import { freezeVisualEnvironment, VisualBoard } from './pr-monitor/visual-driver.ts';
 import {
   originalWindowBanner,
@@ -487,10 +490,7 @@ async function run() {
   await evaluate(
     "Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })"
   );
-  const projectId = await evaluate(
-    `(async()=>{const groups=await window.electronAPI.getRepositoryGroups();const worktree=groups.flatMap(g=>g.worktrees).find(w=>w.path===${JSON.stringify(project)});if(!worktree)throw new Error('Sandbox project missing');window.__agentTeamsDevStore.getState().selectProject(worktree.id);return worktree.id;})()`
-  );
-  assert(typeof projectId === 'string');
+  const projectId = await selectRegisteredFixtureProject(client(), project);
   await evaluate(
     `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`
   );
@@ -871,6 +871,11 @@ async function run() {
   receipt.checks.push(...(await qualifyInventory(scenario)));
   receipt.checks.push(...(await qualifyQueueAndHistory(scenario)));
   const openProject = async () => {
+    assert.equal(
+      await selectRegisteredFixtureProject(client(), project),
+      projectId,
+      'Fresh renderer resolved a different sandbox project'
+    );
     await evaluate(
       `(()=>{const s=window.__agentTeamsDevStore.getState();const old=s.getAllPaneTabs().find(t=>t.type==='pr-monitor'&&t.contextId==='local'&&t.projectId===${JSON.stringify(projectId)});if(old)s.closeTab(old.id);s.openTeamTab(${JSON.stringify(localFixture.teamName)},${JSON.stringify(project)});})()`
     );

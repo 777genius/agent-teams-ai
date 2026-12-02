@@ -3,6 +3,39 @@ import { spawn } from 'node:child_process';
 import { access, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { FixtureCdp } from './cdp.ts';
+
+/** Load the real renderer registry before using a team-owned project entry point. */
+export async function selectRegisteredFixtureProject(
+  client: Pick<FixtureCdp, 'evaluate' | 'waitFor'>,
+  project: string
+): Promise<string> {
+  const projectPath = JSON.stringify(project);
+  await client.evaluate(`(() => {
+    const state = window.__agentTeamsDevStore.getState();
+    if (state.activeContextId !== 'local') throw new Error('Sandbox project requires the local context');
+    return state.fetchRepositoryGroups();
+  })()`);
+  // The production action returns early when another load is already running.
+  // Wait for its committed registry, not merely for that action's promise.
+  await client.waitFor(`(() => {
+    const state = window.__agentTeamsDevStore.getState();
+    if (state.activeContextId !== 'local') throw new Error('Sandbox project context changed during registration');
+    if (state.repositoryGroupsError) throw new Error(state.repositoryGroupsError);
+    return state.repositoryGroupsInitialized && !state.repositoryGroupsLoading &&
+      state.repositoryGroups.some(group => group.worktrees.some(worktree => worktree.path === ${projectPath}));
+  })()`, 'sandbox project in the renderer repository registry');
+  const projectId = await client.evaluate(`(() => {
+    const state = window.__agentTeamsDevStore.getState();
+    const worktree = state.repositoryGroups.flatMap(group => group.worktrees).find(worktree => worktree.path === ${projectPath});
+    if (state.activeContextId !== 'local' || !worktree) throw new Error('Registered sandbox project is no longer available');
+    state.selectProject(worktree.id);
+    return worktree.id;
+  })()`);
+  assert(typeof projectId === 'string' && projectId.length > 0);
+  return projectId;
+}
+
 /** Build and package the same app through its normal pipeline with fixture boundaries only. */
 export async function buildPackagedFixture(input: {
   repo: string; root: string; config: string; env: NodeJS.ProcessEnv; log: (value: string) => void;
