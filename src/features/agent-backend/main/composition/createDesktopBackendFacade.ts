@@ -64,6 +64,7 @@ export function createDesktopBackendFacade(
       },
       lookup: async (handle, commandId, method, guard) =>
         (await target(handle, guard)).lookup(handle, commandId, method, guard),
+      ownerCapabilities: async (handle) => (await target(handle)).ownerCapabilities(handle),
     },
     rosterCommands,
     (request, guard) =>
