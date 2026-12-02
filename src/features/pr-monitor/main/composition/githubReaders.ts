@@ -28,7 +28,10 @@ function prepare() {
 export function createGitHubReaders() {
   let graph: ReturnType<typeof prepare> | undefined;
   return {
-    get(transport: GitHubTransport): Promise<PullRequestReaderWithBoard> {
+    get(
+      transport: GitHubTransport,
+      expectedRepositoryId?: string
+    ): Promise<PullRequestReaderWithBoard> {
       graph ??= prepare();
       return graph.then(async (prepared) => {
         if (prepared.status === 'failed')
@@ -36,7 +39,13 @@ export function createGitHubReaders() {
         const outcome = await prepared.prepared.run({
           signal: AbortSignal.timeout(5_000),
           inputs: {
-            host: { 'pr-monitor/github/host': { transport, observeDeployments: true } },
+            host: {
+              'pr-monitor/github/host': {
+                transport,
+                observeDeployments: true,
+                expectedRepositoryId,
+              },
+            },
           },
         });
         if (outcome.status !== 'succeeded')

@@ -1,6 +1,7 @@
 import { monitorFailure, summarizeProductionTarget } from '../../contracts';
 
 import type {
+  MonitorError,
   MonitorResult,
   ObservedBoardSnapshot,
   ProductionTargetConfig,
@@ -58,8 +59,13 @@ export interface ProjectRepositorySource {
 export interface MonitorAccount {
   readonly kind: 'cli' | 'device';
   readonly accountId?: string;
+  readRepositoryIdentity(
+    repository: RepositoryKey,
+    signal: AbortSignal
+  ): Promise<MonitorResult<string>>;
   createReader(
-    repository: RepositoryKey
+    repository: RepositoryKey,
+    expectedRepositoryId: string
   ): PullRequestReaderWithBoard | Promise<PullRequestReaderWithBoard>;
   isCurrent(signal: AbortSignal): Promise<boolean>;
 }
@@ -81,6 +87,8 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     readonly abort: AbortController;
     readonly account: MonitorAccount;
     readonly projectKey: string;
+    readonly repositoryId: string;
+    identityCooldown?: MonitorError;
     reader?: Promise<PullRequestReaderWithBoard>;
     production: ProductionTargetConfig | null;
     sourceAbort: AbortController;
@@ -96,7 +104,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     for (const lease of grants.values()) {
       lease.abort.abort();
       lease.accuracy?.invalidate();
-      if (forgetAccuracy) void lease.accuracy?.forget().catch(() => undefined);
+      if (forgetAccuracy) void lease.accuracy?.forget(lease.repositoryId).catch(() => undefined);
     }
     grants.clear();
     grantedScope = undefined;
@@ -117,13 +125,27 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       if (lease.projectKey === projectKey(request) && existingKey !== keep) {
         lease.abort.abort();
         lease.accuracy?.invalidate();
-        if (forgetAccuracy) void lease.accuracy?.forget().catch(() => undefined);
+        if (forgetAccuracy) void lease.accuracy?.forget(lease.repositoryId).catch(() => undefined);
         grants.delete(existingKey);
       }
     }
   };
   const changed = () =>
     monitorFailure('invalid_request', 'The project context changed. Open Pull Requests again.');
+  const retireLease = (repoKey: string, lease: Lease, forgetAccuracy = false) => {
+    if (grants.get(repoKey) !== lease) return;
+    lease.abort.abort();
+    lease.accuracy?.invalidate();
+    if (forgetAccuracy) void lease.accuracy?.forget(lease.repositoryId).catch(() => undefined);
+    grants.delete(repoKey);
+  };
+  const repositoryChanged = (repoKey: string, lease: Lease) => {
+    retireLease(repoKey, lease, true);
+    return monitorFailure(
+      'invalid_request',
+      'The GitHub repository identity changed. Connect GitHub again.'
+    );
+  };
 
   function currentScope() {
     const scope = deps.projects.currentScope();
@@ -197,12 +219,22 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       if (!current()) return changed();
       if (!result.ok) return result;
       const repoKey = key(request, result.value.repository);
-      grants.get(repoKey)?.abort.abort();
-      grants.delete(repoKey);
+      const previous = grants.get(repoKey);
+      if (previous) retireLease(repoKey, previous);
       if (enabled) {
         const connected = await deps.connectAccount(connectSignal);
         if (!current()) return changed();
         if (!connected.ok) return connected;
+        const identity = await connected.value.readRepositoryIdentity(
+          result.value.repository,
+          connectSignal
+        );
+        if (!current()) return changed();
+        if (!identity.ok) return identity;
+        if (!identity.value || identity.value.length > 256)
+          return monitorFailure('unknown', 'The GitHub repository identity could not be verified.');
+        if (previous && previous.repositoryId !== identity.value)
+          void previous.accuracy?.forget(previous.repositoryId).catch(() => undefined);
         const verified = await repository(request);
         if (!current() || !verified.ok || key(request, verified.value.repository) !== repoKey)
           return changed();
@@ -210,6 +242,7 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
           abort: new AbortController(),
           account: connected.value,
           projectKey: projectKey(request),
+          repositoryId: identity.value,
           production: null,
           sourceAbort: new AbortController(),
           ...(deps.createAccuracy && connected.value.accountId
@@ -243,7 +276,12 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     lease.accuracy?.invalidate();
     lease.sourceAbort = new AbortController();
     lease.production = null;
-    const result = await repository(request);
+    const result = await read<RepositoryKey>(
+      request,
+      AbortSignal.timeout(30_000),
+      async (_reader, repository, _signal, currentLease) =>
+        currentLease === lease ? { ok: true, value: repository } : changed()
+    );
     if (
       deps.projects.currentScope() !== scope ||
       grants.get(repoKey) !== lease ||
@@ -252,12 +290,10 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
     )
       return changed();
     if (!result.ok) return result;
-    if (result.value.scope !== scope || key(request, result.value.repository) !== repoKey)
-      return changed();
     lease.sourceAbort.abort();
     lease.sourceAbort = new AbortController();
     lease.production = configuration;
-    return status(request, result.value.repository);
+    return status(request, result.value);
   }
 
   function accessLost(response: MonitorResult<unknown>): boolean {
@@ -317,23 +353,32 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
             'The pull request read was cancelled or exceeded its time budget.'
           )
         : changed();
+    const cooldown = () => {
+      const error = lease.identityCooldown;
+      return error?.retryAt && Date.parse(error.retryAt) > Date.now()
+        ? { ok: false as const, error }
+        : null;
+    };
     if (!current()) return cancelled();
+    const initialCooldown = cooldown();
+    if (initialCooldown) return initialCooldown;
     const initialAccount = await lease.account.isCurrent(combined).catch((error: unknown) => {
       if (combined.aborted) return false;
       throw error;
     });
     if (!current()) return cancelled();
     if (!initialAccount) {
-      lease.abort.abort();
-      grants.delete(repoKey);
+      retireLease(repoKey, lease);
       return monitorFailure(
         'sign_in_required',
         'The GitHub account changed or expired. Connect GitHub again.'
       );
     }
-    lease.reader ??= Promise.resolve(lease.account.createReader(repo));
+    lease.reader ??= Promise.resolve(lease.account.createReader(repo, lease.repositoryId));
     const reader = await lease.reader;
     if (!current()) return cancelled();
+    const beforeOperation = cooldown();
+    if (beforeOperation) return beforeOperation;
     let response: MonitorResult<T>;
     try {
       response = await operation(reader, repo, combined, lease);
@@ -342,6 +387,34 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       throw error;
     }
     if (!current()) return cancelled();
+    if (!response.ok && response.error.kind === 'invalid_request')
+      return repositoryChanged(repoKey, lease);
+    if (response.ok && !accessLost(response)) {
+      const beforeIdentity = cooldown();
+      if (beforeIdentity) return beforeIdentity;
+      const identity = await lease.account.readRepositoryIdentity(repo, combined);
+      // Late probes cannot retire a new consent attempt, even for the same slug.
+      if (!current()) return cancelled();
+      if (!identity.ok) {
+        if (identity.error.kind === 'invalid_request') return repositoryChanged(repoKey, lease);
+        if (accessLost(identity)) {
+          retireLease(repoKey, lease);
+          return monitorFailure('sign_in_required', 'GitHub access changed. Connect GitHub again.');
+        }
+        if (identity.error.kind === 'rate_limited') {
+          const previousDeadline = Date.parse(lease.identityCooldown?.retryAt ?? '');
+          const nextDeadline = Date.parse(identity.error.retryAt ?? '');
+          if (!Number.isFinite(previousDeadline) || nextDeadline > previousDeadline)
+            lease.identityCooldown = identity.error;
+        }
+        return cooldown() ?? identity;
+      }
+      if (identity.value !== lease.repositoryId) return repositoryChanged(repoKey, lease);
+      // A successful older probe cannot erase a concurrent provider cooldown.
+      const afterIdentity = cooldown();
+      if (afterIdentity) return afterIdentity;
+      lease.identityCooldown = undefined;
+    }
     const finalAccount = accessLost(response)
       ? false
       : await lease.account.isCurrent(combined).catch((error: unknown) => {
@@ -350,17 +423,18 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
         });
     if (!current()) return cancelled();
     if (!finalAccount) {
-      lease.abort.abort();
-      grants.delete(repoKey);
+      retireLease(repoKey, lease);
       return monitorFailure(
         'sign_in_required',
         'GitHub access changed or expired. Check repository access, then connect GitHub again.'
       );
     }
-    // Repository identity may change while a provider request is in flight.
+    // Both immutable provider identity and the local project mapping must still be current.
     const verified = await repository(request);
     if (!current()) return cancelled();
     if (!verified.ok || key(request, verified.value.repository) !== repoKey) return changed();
+    const beforePublication = cooldown();
+    if (beforePublication) return beforePublication;
     if (response.ok && finalize) {
       const value = await finalize(response.value, lease, current, combined);
       if (!current()) return cancelled();
@@ -389,16 +463,36 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
       request: ProjectRequest & { page?: number },
       signal?: AbortSignal
     ): Promise<MonitorResult<PullRequestPage>> =>
-      read(request, signal, (reader, repo, combined) =>
-        reader.list({ repository: repo, page: request.page, signal: combined })
-      ),
+      read(request, signal, async (reader, repo, combined, lease) => {
+        const result = await reader.list({
+          repository: repo,
+          page: request.page,
+          signal: combined,
+        });
+        if (
+          result.ok &&
+          result.value.items.some((item) => item.repositoryId !== lease.repositoryId)
+        )
+          return monitorFailure('invalid_request', 'The GitHub repository identity changed.');
+        return result;
+      }),
     get: (
       request: ProjectRequest & { number: number },
       signal?: AbortSignal
     ): Promise<MonitorResult<PullRequestSnapshot>> =>
-      read(request, signal, (reader, repo, combined) =>
-        reader.get({ pullRequest: { repository: repo, number: request.number }, signal: combined })
-      ),
+      read(request, signal, async (reader, repo, combined, lease) => {
+        const result = await reader.get({
+          pullRequest: { repository: repo, number: request.number },
+          signal: combined,
+        });
+        if (
+          result.ok &&
+          !accessLost(result) &&
+          result.value.pullRequest.repositoryId !== lease.repositoryId
+        )
+          return monitorFailure('invalid_request', 'The GitHub repository identity changed.');
+        return result;
+      }),
     board: (
       request: ProjectRequest & {
         windowStart: string;
@@ -428,6 +522,11 @@ export function createProjectMonitor(deps: ProjectMonitorDependencies) {
             signal: combined,
           });
           if (!result.ok || accessLost(result) || combined.aborted) return result;
+          if (
+            result.value.repositoryId !== lease.repositoryId ||
+            key(request, result.value.repository) !== key(request, repo)
+          )
+            return monitorFailure('invalid_request', 'The GitHub repository identity changed.');
           const config = lease.production;
           const production =
             config && deps.observeProduction

@@ -48,6 +48,23 @@ function session(persistence: AccuracyPersistence, now = () => accuracyTime, sco
 }
 
 describe('observed forecast persistence', () => {
+  it('purges the revoked repository history before a restarted grant has loaded a board', async () => {
+    const storage = memoryStore();
+    const previous = session(storage);
+    const published = await previous.publish(accuracyBoard(), null, access());
+    await previous.observe(accuracyWitness(published), access());
+    expect(storage.values.size).toBe(1);
+    previous.invalidate();
+    storage.read.mockClear();
+    const restarted = session(storage);
+    await restarted.forget(accuracyBoard().repositoryId);
+    expect(storage.read).not.toHaveBeenCalled();
+    expect(storage.values.size).toBe(0);
+    expect(storage.remove).toHaveBeenCalledWith(
+      identity(JSON.stringify(['TEST-scope', accuracyBoard().repositoryId]))
+    );
+  });
+
   it('publishes without sampling, then recomputes only an acknowledged immutable visible generation', async () => {
     const storage = memoryStore();
     const service = session(storage);

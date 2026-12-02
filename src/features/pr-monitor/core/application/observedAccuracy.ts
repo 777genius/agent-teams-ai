@@ -36,7 +36,7 @@ export interface AccuracySession {
     access: AccuracyAccess
   ): Promise<InflightAccuracy | null>;
   invalidate(): void;
-  forget(): Promise<void>;
+  forget(repositoryId?: string): Promise<void>;
 }
 
 function assertCurrent(access: AccuracyAccess) {
@@ -149,9 +149,11 @@ export function createAccuracySession(options: {
       return serial(() => apply(currentFrame, access, observation));
     },
     invalidate,
-    async forget() {
+    async forget(repositoryId) {
       invalidate();
-      const previous = key;
+      const previous =
+        key ??
+        (repositoryId ? options.identity(JSON.stringify([options.scope, repositoryId])) : null);
       key = null;
       log = emptyInflightEstimateLog();
       if (previous) await options.persistence.remove(previous);

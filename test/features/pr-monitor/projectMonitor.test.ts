@@ -37,10 +37,11 @@ function fixture(observeProduction?: ProjectMonitorDependencies['observeProducti
   };
   const hasNativeAccount = vi.fn(() => true);
   const createReader = vi.fn<() => PullRequestReaderWithBoard>(() => ({ list, get }));
+  const readRepositoryIdentity = vi.fn(async () => ({ ok: true as const, value: 'TEST-repo' }));
   const isCurrent = vi.fn(async () => true);
   const connectAccount = vi.fn<ProjectMonitorDependencies['connectAccount']>(async () =>
     hasNativeAccount()
-      ? { ok: true, value: { kind: 'cli', createReader, isCurrent } }
+      ? { ok: true, value: { kind: 'cli', createReader, readRepositoryIdentity, isCurrent } }
       : { ok: false, error: { kind: 'sign_in_required', message: 'Sign in.', retryAt: null } }
   );
   return {
@@ -55,6 +56,7 @@ function fixture(observeProduction?: ProjectMonitorDependencies['observeProducti
     projects,
     hasNativeAccount,
     createReader,
+    readRepositoryIdentity,
     isCurrent,
     changeContext: () => {
       scope = {};
@@ -621,6 +623,7 @@ describe('project account boundary', () => {
       const value: PullRequestSnapshot = {
         pullRequest: {
           repository,
+          repositoryId: 'TEST-repo',
           number: 3,
           title: 'TEST private PR',
           url: 'https://github.com/TEST/fixture/pull/3',
@@ -692,7 +695,12 @@ describe('project account boundary', () => {
         await waiting;
         return {
           ok: true,
-          value: { kind: 'cli', createReader: f.createReader, isCurrent: f.isCurrent },
+          value: {
+            kind: 'cli',
+            createReader: f.createReader,
+            isCurrent: f.isCurrent,
+            readRepositoryIdentity: f.readRepositoryIdentity,
+          },
         };
       });
       const pending = f.feature.connect(request);
@@ -726,7 +734,12 @@ describe('project account boundary', () => {
         await waiting;
         return {
           ok: true,
-          value: { kind: 'cli', createReader: f.createReader, isCurrent: f.isCurrent },
+          value: {
+            kind: 'cli',
+            createReader: f.createReader,
+            isCurrent: f.isCurrent,
+            readRepositoryIdentity: f.readRepositoryIdentity,
+          },
         };
       });
       const first = f.feature.connect(request);

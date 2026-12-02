@@ -29,6 +29,9 @@ vi.mock('../../../src/features/pr-monitor/main/adapters/output/projectRepositori
 vi.mock('../../../src/features/pr-monitor/main/composition/githubReaders', () => ({
   createGitHubReaders: () => ({ get: vi.fn(), dispose: vi.fn() }),
 }));
+vi.mock('../../../src/features/pr-monitor/main/adapters/output/repositoryIdentity', () => ({
+  readRepositoryIdentity: async () => ({ ok: true, value: 'TEST-repository' }),
+}));
 vi.mock('../../../src/features/pr-monitor/main/infrastructure/ghAccount', () => ({
   authenticatedGhAccount: async () => null,
   authenticatedGhCredential: async () => null,

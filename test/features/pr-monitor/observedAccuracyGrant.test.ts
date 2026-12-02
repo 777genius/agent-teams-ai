@@ -35,7 +35,13 @@ function fixture() {
     projects,
     connectAccount: async () => ({
       ok: true,
-      value: { kind: 'cli', accountId: 'TEST-account', isCurrent, createReader: () => reader },
+      value: {
+        kind: 'cli',
+        accountId: 'TEST-account',
+        isCurrent,
+        createReader: () => reader,
+        readRepositoryIdentity: async () => ({ ok: true, value: snapshot.repositoryId }),
+      },
     }),
     createAccuracy,
   });

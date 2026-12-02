@@ -694,12 +694,11 @@ export function useProjectPullRequests(
       if (control.current !== controller || !currentEpoch()) return;
       if (result.ok) {
         setState((value) => ({ ...value, repository: result.value, error: null }));
-      } else if (!invalidateAuthority(result.error)) {
-        setState((value) => ({ ...value, error: result.error }));
+      } else {
+        withhold(result.error);
       }
     } catch {
-      if (control.current === controller && currentEpoch())
-        setState((value) => ({ ...value, error: safeError }));
+      if (control.current === controller && currentEpoch()) withhold(safeError);
     } finally {
       controller.consentBusy = false;
       if (control.current === controller && currentEpoch()) {

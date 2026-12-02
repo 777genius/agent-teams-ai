@@ -289,6 +289,58 @@ describe('project polling', () => {
       expect(latest.selectedNumber).toBeUndefined();
     }
   );
+  it('withholds observations after an unverified production update while keeping connection intent', async () => {
+    await act(async () => root.render(<Probe />));
+    await act(async () => latest.select(summary(1)));
+    let finish!: (result: MonitorResult<RepositoryStatus>) => void;
+    fixture.api.describe.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    fixture.api.configureProduction.mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'offline', message: 'TEST identity could not be verified.', retryAt: null },
+    });
+    await act(async () => latest.configureProduction(null));
+    expect(latest.repository?.connected).toBe(true);
+    expect(latest.error?.kind).toBe('offline');
+    expect(latest.items).toEqual([]);
+    expect(latest.snapshot).toBeNull();
+    expect(latest.board).toBeNull();
+    expect(latest.selectedNumber).toBe(1);
+    await act(async () => finish({ ok: true, value: { repository: repo, connected: true } }));
+    expect(latest.items).toHaveLength(2);
+    expect(latest.snapshot?.pullRequest.number).toBe(1);
+  });
+
+  it('honors production verification Retry-After before any automatic or manual refresh', async () => {
+    await act(async () => root.render(<Probe />));
+    await act(async () => latest.select(summary(1)));
+    const descriptions = fixture.api.describe.mock.calls.length;
+    const reads = fixture.api.list.mock.calls.length;
+    fixture.api.configureProduction.mockResolvedValueOnce({
+      ok: false,
+      error: {
+        kind: 'rate_limited',
+        message: 'TEST wait.',
+        retryAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+    });
+    await act(async () => latest.configureProduction(null));
+    expect(latest.repository?.connected).toBe(true);
+    expect(latest.items).toEqual([]);
+    expect(latest.snapshot).toBeNull();
+    await act(async () => latest.refresh());
+    await act(async () => vi.advanceTimersByTimeAsync(59_999));
+    expect(fixture.api.describe).toHaveBeenCalledTimes(descriptions);
+    expect(fixture.api.list).toHaveBeenCalledTimes(reads);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(fixture.api.describe).toHaveBeenCalledTimes(descriptions + 1);
+    expect(fixture.api.list).toHaveBeenCalledTimes(reads + 1);
+  });
+
   it('reports actual refresh steps and clears them when the board becomes inactive', async () => {
     await act(async () => root.render(<Probe />));
     expect(latest.refreshProgress?.trigger).toBe('startup');
