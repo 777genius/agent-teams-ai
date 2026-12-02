@@ -75,9 +75,9 @@ a fixed github.com host.
 
 ## Backendless sign-in
 
-When CLI authentication is unavailable, the existing Review Router GitHub App can
+When CLI authentication is unavailable, the shared Agent Teams Connect GitHub App can
 authorize Desktop through Device Flow. Desktop talks directly to GitHub; no
-Review Router server, callback server, custom backend or client secret is required.
+callback server, custom backend or client secret is required.
 Main requests the code, bounds polling and handles
 pending, slower polling, denial, expiration and cancellation. Only the public
 verification code, URL and expiry cross IPC. Device, access and refresh tokens
@@ -88,18 +88,18 @@ private in main while a transient identity/storage failure is retried. Terminal
 refresh rejection retires the account and exposes the sign-in action again.
 
 The default registration is
-[Review Router AI](https://github.com/apps/review-router-ai), owned by `777genius`:
-App ID `3599233`, public Client ID `Iv23li8WtgsgxmTgepcR`. Desktop reuses this
+[Agent Teams Connect](https://github.com/apps/agent-teams-connect), owned by `777genius`:
+App ID `5970965`, public Client ID `Iv23liJbw2OUhvsXiYjV`. Desktop reuses this
 owner-approved registration without environment setup or a separate Desktop App.
 The owner must enable Device Flow in its GitHub settings and verify live
 device-code initialization before releasing this fallback. Expiring user tokens
 and refresh are supported without a client secret.
 
-The existing Review Router App has broader repository and organization permissions,
-including writes. Its user token is limited by both the user's and the App's access;
-the monitor's read-only adapter does not narrow the token's granted permissions.
-The sign-in notice discloses the broader grant. An already authenticated GitHub CLI
-continues to work independently of App installation or Device Flow configuration.
+Agent Teams Connect has read-only repository permissions for Actions, checks,
+metadata, pull requests and commit statuses. Its user token is limited by both
+the user's and the App's access. The sign-in notice identifies the App and its
+read-only permissions. An already authenticated GitHub CLI continues to work
+independently of App installation or Device Flow configuration.
 
 The disconnected desktop sign-in area offers **Choose repositories on GitHub**.
 It opens the App's installation page through the existing external-link action;

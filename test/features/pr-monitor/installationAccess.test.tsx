@@ -7,7 +7,7 @@ import { PullRequestsPage } from '../../../src/features/pr-monitor/renderer/ui/P
 
 import type { ComponentProps } from 'react';
 
-const installationUrl = 'https://github.com/apps/review-router-ai/installations/new';
+const installationUrl = 'https://github.com/apps/agent-teams-connect/installations/new';
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
 
