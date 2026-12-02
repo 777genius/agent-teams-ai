@@ -28,9 +28,10 @@ export function allocationOnlyMode(value: string | undefined): boolean {
  * The first read runs while the live Host can still take its Team fence. The unlocked
  * preflight census of this second store instance can then overlap a lock transition:
  * a directory stamp changes (`hold`) or a listed lock gate directory is already gone
- * (ENOENT inside the censused Team/Tasks namespace). Only those overlaps are re-read,
- * a bounded number of times; every other error and every assertion below fails on
- * the first attempt, and a persistent overlap still fails the proof.
+ * (ENOENT inside the censused Team/Tasks namespace). Only those overlaps, and only
+ * before the fence callback starts, are re-read a bounded number of times. Any error
+ * once the fence is held, every other error and every assertion below fails on the
+ * first attempt, and a persistent overlap still fails the proof.
  */
 export const ALLOCATION_READ_OVERLAP_ATTEMPTS = 5;
 const ALLOCATION_READ_OVERLAP_BACKOFF_MS = 50;
@@ -48,18 +49,21 @@ export function readAllocationProbeTeamState(root: string, binding: TeamBinding,
   const store = new TeamOwnerStore(root, binding.teamName, { createNamespace: false });
   const namespaces = [join(root, 'teams', binding.teamName), join(root, 'tasks', binding.teamName)];
   for (let attempt = 1; ; attempt++) {
+    let entered = false;
     try {
-      return readFencedAllocationProbeTeamState(store, root, binding, memberNames);
+      return readFencedAllocationProbeTeamState(store, root, binding, memberNames, () => { entered = true; });
     } catch (error) {
-      if (!liveCensusOverlap(error, namespaces) || attempt >= ALLOCATION_READ_OVERLAP_ATTEMPTS) throw error;
+      if (entered || !liveCensusOverlap(error, namespaces) || attempt >= ALLOCATION_READ_OVERLAP_ATTEMPTS)
+        throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ALLOCATION_READ_OVERLAP_BACKOFF_MS * attempt);
     }
   }
 }
 
 function readFencedAllocationProbeTeamState(store: TeamOwnerStore, root: string, binding: TeamBinding,
-  memberNames: readonly string[]): AllocationProbeTeamState {
+  memberNames: readonly string[], onFenceHeld: () => void): AllocationProbeTeamState {
   return store.fenced(() => {
+    onFenceHeld();
     const state = store.read<OwnerState>('state.json');
     assert.ok(state, 'allocation-only proof requires the original Team state');
     assert.equal(state.schemaVersion, 1);

@@ -186,6 +186,18 @@ test('allocation-only live Team read re-reads only a bounded census overlap with
     assert.throws(team);
     assert.equal(calls, 1, 'other refusals and proof assertions are never re-read');
   }
+  // The same overlap-shaped errors after the fence is held are genuine read failures.
+  for (const inside of [() => new TeamOwnerError('hold'), gone(gate)]) {
+    t.mock.restoreAll();
+    calls = 0;
+    t.mock.method(TeamOwnerStore.prototype, 'fenced', function (this: TeamOwnerStore, action: () => unknown) {
+      calls++;
+      return fenced.call(this, action);
+    } as typeof fenced);
+    t.mock.method(TeamOwnerStore.prototype, 'read', () => { throw inside(); });
+    assert.throws(team, (error: unknown) => (error as { code?: unknown }).code === (inside() as { code?: unknown }).code);
+    assert.equal(calls, 1, 'a failure inside the held fence is never re-read');
+  }
   t.mock.restoreAll();
 });
 
