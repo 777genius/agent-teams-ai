@@ -561,6 +561,34 @@ test('bound raw readers reject the other fixture identity before returning legac
   }
 });
 
+test('raw startup and refresh details preserve the exact complete unresolved review thread', async () => {
+  const f = scenario('queued', true, repositoryIdentity('fixture').node_id);
+  for (let read = 0; read < 2; read++) {
+    const { board, view } = await f.read();
+    const pull = board.pullRequests.find((item) => item.number === 3);
+    assert(pull, 'The actual reader did not return the fixture pull request');
+    assert.equal(board.coverage.reviewThreads, 'complete');
+    assert.equal(pull.reviewThreadCount, 1);
+    assert.equal(pull.reviewThreadsComplete, true);
+    assert.equal(pull.reviewThreads.length, 1);
+    const thread = pull.reviewThreads[0]!;
+    assert.equal(thread.id, 'TEST-review-thread');
+    assert.equal(thread.isResolved, false);
+    assert.equal(thread.isOutdated, false);
+    assert.equal(thread.commentsComplete, true);
+    assert.equal(thread.comments[0]?.body, 'Please handle this edge case.');
+    const projected = view.prs.find((item) => item.number === 3);
+    assert(projected, 'The original projection omitted the fixture pull request');
+    assert.equal(projected.unresolvedThreads, 1);
+    assert.equal(projected.reviewThreadsComplete, true);
+  }
+  assert.equal(
+    f.graphqlCalls.filter((call) => call.operation === 'repository-board-details').length,
+    2,
+    'Each observation must read raw review details through the installed provider'
+  );
+});
+
 test('raw provider fixture paginates 301 open plus terminal history through the actual reader', async () => {
   const f = scenario('inventory');
   const { board } = await f.read();

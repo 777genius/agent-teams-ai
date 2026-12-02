@@ -458,6 +458,44 @@ describe('project polling', () => {
     expect(latest.includeLocalSessions).toBe(false);
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeLocalSessions');
   });
+  it('withholds the old board while a local session opt-in read is pending', async () => {
+    const board = (generation: string) => ({
+      ...accuracyBoard(),
+      repository: repo,
+      pullRequests: [],
+      projection: {
+        generation,
+        effectiveAt: accuracyTime,
+        algorithm: 'TEST-algorithm',
+        accuracy: { checks: null, live: null },
+      },
+    });
+    fixture.api.board.mockResolvedValue({ ok: true, value: board('TEST-before-opt-in') });
+    await act(async () => root.render(<Probe />));
+    expect(latest.board?.projection?.generation).toBe('TEST-before-opt-in');
+    expect(latest.loading).toBe(false);
+    let finish!: (value: unknown) => void;
+    fixture.api.board.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    await act(async () => latest.setIncludeLocalSessions(true));
+    expect(latest.includeLocalSessions).toBe(true);
+    expect(fixture.api.board.mock.calls.at(-1)?.[0]).toMatchObject({ includeLocalSessions: true });
+    expect(latest.board).toBeNull();
+    expect(latest.loading).toBe(true);
+    const pending = latest.refresh();
+    await act(async () => {
+      finish({ ok: true, value: board('TEST-after-opt-in') });
+      await pending;
+    });
+    expect(latest.includeLocalSessions).toBe(true);
+    expect(latest.board?.projection?.generation).toBe('TEST-after-opt-in');
+    expect(latest.loading).toBe(false);
+    expect(fixture.api.board).toHaveBeenCalledTimes(2);
+  });
   it('requires explicit deployment opt-in and clears it on repository change', async () => {
     await act(async () => root.render(<Probe />));
     expect(fixture.api.board.mock.calls.at(-1)?.[0]).not.toHaveProperty('includeDeployments');

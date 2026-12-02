@@ -667,6 +667,12 @@ async function run() {
   observedCommands.push(await startOwnedCommand(root, localFixture.otherWorktree));
   await click(localSessionsToggle);
   await client().waitFor(toggleChecked, 'explicit local session evidence opt-in');
+  // Opt-in retires the previous board before its replacement read completes.
+  // A checked control alone does not mean the current source set is rendered.
+  await client().waitFor(
+    `Boolean(${boardRoot()}) && (${hostButton('Refresh')})?.disabled===false`,
+    'current repository board after local session evidence opt-in'
+  );
 
   const boardAudit = await audit();
   for (const operation of ['RepositoryBoardInventory', 'RepositoryBoardPullRequestDetails']) {
@@ -683,7 +689,7 @@ async function run() {
   }
   assert.equal(
     await evaluate(
-      `Array.from(document.querySelectorAll('.inflight-board [data-pr="3"] .chip .num')).some(e=>e.textContent?.trim()==='1')`
+      `Array.from((${boardRoot()})?.querySelectorAll('[data-pr="3"] .chip .num') ?? []).some(e=>e.textContent?.trim()==='1')`
     ),
     true,
     'Fixture unresolved review thread was not rendered'

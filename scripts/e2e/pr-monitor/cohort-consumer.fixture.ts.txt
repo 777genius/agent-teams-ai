@@ -117,7 +117,8 @@ const props: React.ComponentProps<typeof PullRequestsPage> = {
   onDisconnect() {}, async onRefresh() {}, onLoadMore() {}, onOpenUrl() {},
 };
 const html = renderToStaticMarkup(React.createElement(PullRequestsPage, props));
-assert(html.includes('inflight-board') && html.includes('TEST cohort pull request'));
+assert(html.includes('inflight-board') && html.includes('Detailed PR inspector'),
+  'The host must render the original board and the detailed inspector disclosure');
 const legacyHtml = renderToStaticMarkup(React.createElement(PullRequestsPage, { ...props, board: null }));
 assert(!legacyHtml.includes('inflight-board') && legacyHtml.includes('TEST cohort pull request'));
 const cssPath = fileURLToPath(import.meta.resolve('@pr-monitor/react/inflight.css'));
@@ -138,7 +139,7 @@ for (const name of ['@pr-monitor/react', '@pr-monitor/github']) {
   assert.equal(await realpath(path.resolve(root, '..', 'core')), await realpath(path.join(process.cwd(), 'node_modules/@pr-monitor/core')), 'Mixed transitive Core cohort');
 }
 const versions: Record<string, string> = {};
-for (const name of ['react', 'react-dom', 'tailwindcss', '@get-modular/assembly', '@radix-ui/react-select', '@radix-ui/react-checkbox']) {
+for (const name of ['react', 'react-dom', 'tailwindcss', '@get-modular/assembly', '@radix-ui/react-select', '@radix-ui/react-checkbox', '@radix-ui/react-collapsible']) {
   versions[name] = JSON.parse(await readFile(path.join(process.cwd(), 'node_modules', name, 'package.json'), 'utf8')).version;
 }
 const reactRoot = await realpath(path.join(process.cwd(), 'node_modules/@pr-monitor/react'));
