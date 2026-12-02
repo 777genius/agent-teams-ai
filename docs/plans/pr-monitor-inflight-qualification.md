@@ -14,6 +14,57 @@ changes to Review Router. The upstream source remains pinned to
 
 ## Current continuation checkpoint — 2026-12-02
 
+### Latest executed source checkpoint — `adb7698` / `d1d1270`
+
+Producer `d1d127039f2d82732ad6f52179ae9d4d4024f0c2`, tree
+`2c979eb73751b10603ec200667a1fbc039379e66`, passed all Linux, Windows and
+macOS jobs and the required aggregate in
+[CI 46934649287](https://github.com/777genius/pr-monitor/actions/runs/46934649287)
+and [CI 46936774623](https://github.com/777genius/pr-monitor/actions/runs/46936774623).
+Its [publisher 46934490992](https://github.com/777genius/pr-monitor/actions/runs/46934490992)
+passed full package qualification, **238 package tests**, **144-file source replay**
+and installed public legacy/Inflight SSR and asset probes. The replay patch has
+**139 file diffs, 291 hunks and 698,044 bytes**, SHA-256
+`0cb7c8f68800a0dd2257a793dc14201f379b07c4c6f97ba670d24a0ebf802637`.
+
+The immutable published cohort is
+`c4f21d512a111d2baf24e90c4be7a4b727777ae6`. All **835 archive files** were
+compared with the qualified packages. Desktop installed that coherent cohort at
+`6ddc16bdb2d367fcaa712a9633d740850b04a519`; the ordinary
+[updater 46946514221](https://github.com/777genius/agent-teams-ai/actions/runs/46946514221)
+verified the source/hash pins and regenerated the lock with pnpm **11.22.0**,
+including all **2,562 supply-chain entries**, with **zero diff**.
+
+| Package | Archive bytes | SHA-256 |
+| --- | --- | --- |
+| Core | 124177 | `dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb` |
+| GitHub | 101786 | `fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef` |
+| React | 926005 | `aad2351c51087ad773abc58c1da627ed265d38ab6e91efaf088a1548a066f772` |
+
+The completed [native run 46955113840](https://github.com/777genius/agent-teams-ai/actions/runs/46955113840)
+at Desktop `adb7698acc3218760b2a36b9d210cf29508d522f`, tree
+`bc63e4b0454b2626a86f3712d06335ad1f1e2d0b`, is **FAILED**. Its normal frozen
+install, maintained feature typecheck/preflights/security gate and **488 installed
+feature/credential tests in 47 files passed**. The actual E18 log records
+**current → rollback → recovery PASS** at 20:37:15 UTC on 2026-12-02.
+CLI, Device Flow and visual scenarios all failed waiting for the dedicated Pull
+Requests tab; no paired gallery was reached. The aggregate correctly failed even
+though continued scenario steps expose `conclusion: success`.
+The [actual artifact 15654435274](https://github.com/777genius/agent-teams-ai/actions/runs/46955113840/artifacts/15654435274)
+is 414,357 bytes, ZIP SHA-256
+`e1e8cfde5cd47c68172e777df9081c3177e745105e2f9a221b97f3cfecde18c5`.
+The new E18 raw receipt still requires extraction from this artifact; the older
+receipt below remains unchanged and retains its own source pins.
+
+The public renderer entry at `adb7698` deferred the board graph but exported a
+lazy object to the host's existing lazy loader. This continuation preserves a
+function-valued public component around the module-level deferred board and
+updates the regression to exercise that actual host import shape. The amended
+test and final native/visual/platform runs require fresh CI; no local execution
+is claimed while the executor is unavailable. Current candidate source and
+immutable run links are tracked in [Desktop PR #1327](https://github.com/777genius/agent-teams-ai/pull/1327).
+Historical checkpoints and source-crosswalk links below do not qualify later code.
+
 ### Faster successful refresh and actual native continuation
 
 The owner requested more frequent data refresh on 2026-12-02. Successful active
@@ -53,12 +104,16 @@ click after session navigation. Screenshots show the board's fixed detail panel
 covering host controls and the board overflowing its shrunken section into the
 open inspector; these are layout defects, not reasons to force hidden clicks.
 
-The first strict visual pair now has **zero geometry differences** and **1.002%**
+At historical source `84a9cae6`, the first strict visual pair had **zero geometry differences** and **1.002%**
 changed pixels, still above the unchanged **0.5%** limit. The next keyboard
 assertion fails because the tooltip is clipped. One of 67 pairs was captured;
 zero passed, and the remaining tooltip/equivalent/accessibility matrix is
 incomplete. Actual images show missing HeroUI theme surfaces, PNG tool marks and
-dither styling. Corrections are in progress and require fresh native evidence.
+dither styling. Corrections were published in producer `d1d1270` and Desktop
+`e5cace6`/`ee5e13a` (layout and nested-CJS optimization); they require fresh native
+evidence. The historical `e5cace6` native run `46934815451` failed on the CJS
+interop boundary. The installed targeted Vite/PNG proof passed after `ee5e13a`;
+a full local optimizer attempt exited 137 and is not PASS.
 Individual step `success` values under `continue-on-error` are not scenario PASS;
 only actual receipts/log assertions and the final aggregate establish that result.
 
@@ -67,7 +122,7 @@ Producer `da91f2d` subsequently completed all three platform jobs and its
 [CI `46917439016`](https://github.com/777genius/pr-monitor/actions/runs/46917439016).
 This validates that source and does not qualify subsequent visual corrections.
 
-### Qualified producer and installed Desktop cohort
+### Historical qualified cohort — `da91f2d` / `94c689ad`
 
 Producer
 [`da91f2d998277bdd71e5c4cd3a5c571dbe37e467`](https://github.com/777genius/pr-monitor/commit/da91f2d998277bdd71e5c4cd3a5c571dbe37e467),
@@ -134,7 +189,7 @@ was queued at inspection. These are not PASS or reasons to restart workflows.
 A current local capability probe also confirms Unix socket creation is denied
 with `EPERM`, so this environment cannot substitute for the CI native runner.
 
-### Fresh actual isolated consumer PASS at `94c689ad`
+### Historical isolated consumer PASS at `94c689ad`
 
 The unchanged E18/A38/S108 harness completed **current → rollback → recovery**
 on 2026-12-02 at **15:59:43.801–16:00:20.537 UTC**, using Node **24.22.3** on
@@ -199,9 +254,9 @@ The source-file guard passed **4,175 production files**, retaining the existing
 native, packaged or visual rerun. The original-pair style/summary corrections
 are in the new producer and installed cohort recorded above.
 
-### Last completed remote checkpoint
+### Historical completed remote checkpoint — `6a2ffe39`
 
-The latest executed Desktop checkpoint is
+This historical Desktop checkpoint is
 [`6a2ffe39f42f6542afc1348159fa2e0f716b367b`](https://github.com/777genius/agent-teams-ai/commit/6a2ffe39f42f6542afc1348159fa2e0f716b367b),
 tree `c2e1e422875a93f558058af4c7e40d6728875ea1`. Its implementation source is unchanged from
 [`557d32915e0e94332d055b01bc43e25d2ca38707`](https://github.com/777genius/agent-teams-ai/commit/557d32915e0e94332d055b01bc43e25d2ca38707),
@@ -250,7 +305,7 @@ The source manifests retain the upstream URL, commit, original Git blob IDs,
 adapted target hashes and replay patch. Fresh local verification passed for all
 144 targets. This is a traceable vendored adaptation, not six small independent
 patches: the `8e24bed4` baseline patch has 139 file diffs and 291 hunks; the
-current `da91f2d` inventory is recorded above.
+current `d1d1270` inventory and patch hash are recorded above.
 `--sync` reconstructs the accepted pin; upgrading to another pin still requires
 review of its complete tree, source mappings and conflicts, followed by source
 replay, package qualification and the same Desktop acceptance gates. The
@@ -938,20 +993,19 @@ transitive path to concrete source, tests and the existing E01–E18 journeys;
 it does not create a second set of 132 completion checkboxes or certify a whole
 F/S group from one assertion.
 
-Executed evidence is source-scoped in the current checkpoint above: producer
-`da91f2d` has passed full local qualification and remote publication; Desktop
-`94c689ad` has **484 installed feature/credential tests in 46 files**, **46 maintained
-raw/native preflights**, the maintained feature typecheck and a fresh actual E18
-consumer round trip, all passed. These are shared totals, not counts per feature;
-focused runs overlap and must not be added to them. Historical E18 receipts
-retain their own source pins. The latest executed native `6a2ffe39` run passed
-E18, entry/consent and Device Flow, then failed worktree and visual assertions;
-the subsequent fixes require their own native proof. The crosswalk's baseline
-producer links remain pinned to `8e24bed4` and Desktop links to `557d3291`; current
-changes and exact source are identified above. A linked scenario is an implemented
-check, not a native PASS. Final-source native, visual/platform and authorized
-live-source acceptance remain unconfirmed. Fixture-provider evidence is distinct
-from live accounts.
+Executed evidence is source-scoped in the latest checkpoint above: producer
+`d1d1270` passed full package qualification, all three platform CI jobs and remote
+publication. Desktop `adb7698` passed **488 installed feature/credential tests in
+47 files**, its maintained feature typecheck/preflights/security gate and an
+actual E18 consumer round trip, but its CLI, device and visual scenarios failed
+before opening the PR tab. These shared totals overlap with focused runs and
+must not be added to them. The public-entry correction requires its own executed
+evidence. Historical E18 receipts retain their source pins. The crosswalk's
+baseline producer links remain pinned to `8e24bed4` and Desktop links to
+`557d3291`; current changes and exact source are identified above. A linked
+scenario is an implemented check, not a native PASS. Final-source native,
+visual/platform and authorized live-source acceptance remain unconfirmed.
+Fixture-provider evidence is distinct from live accounts.
 
 The producer's [complete original-file disposition](https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/upstream/inflight/source-disposition.md)
 accounts for all **102 original files** using exactly the §15.2 dispositions:
@@ -1242,16 +1296,16 @@ changing completion status.
 | Acceptance | Required evidence | Current final status |
 | --- | --- | --- |
 | E01 | Team entry, same-project tab reuse and explicit consent | `6a2ffe39` actual entry/consent passed in CLI and device journeys; final-source native qualification pending. |
-| E02 | Real CLI/main/preload/renderer path | `6a2ffe39` actual CLI journey reached worktree assertion and failed; `beefb65c` membership repair is source-tested and awaits final native evidence. |
+| E02 | Real CLI/main/preload/renderer path | Latest executed `adb7698` CLI journey failed waiting for the dedicated PR tab. The host-compatible lazy entry correction requires final-source native evidence. |
 | E03 | Device pending/cancel, slow-down interval, success and OS credential storage | `6a2ffe39` actual pending/cancel/success and 10,004 ms slow-down passed after the keyring repair; final-source native qualification pending. |
 | E04–E06 | A/B scopes and panes, 303 PR inventory, old-head reconciliation | Final-source native qualification pending. |
 | E07–E09 | Executed PR DAG, queue transitions, comparable history, displayed forecast, completion and restart | Native qualification pending. |
-| E10/F20/F25 | 67 strict pairs, 40 tooltip families, two equivalent triggers, geometry/assets/interactions and explicit keyboard correction | `6a2ffe39` captured 1/67 pairs, with 0 passes: 3.414% changed pixels and geometry drift. `da91f2d` style/summary corrections are installed at `94c689ad`; complete final-source captures and owner review remain required. |
-| E11–E12 | Owned native process/session, two real temporary worktrees and non-mutation witnesses | Native qualification pending. |
+| E10/F20/F25 | 67 strict pairs, 40 tooltip families, two equivalent triggers, geometry/assets/interactions and explicit keyboard correction | Historical `6a2ffe39`: 3.414% changed pixels and geometry drift. Historical `84a9cae6`: 1/67 captured, 0 passes, 1.002% changed pixels and zero geometry differences. Latest `adb7698` reached no paired capture. Complete final-source gallery and owner review remain required with unchanged tolerances. |
+| E11–E12 | Owned native process/session, two real temporary worktrees and non-mutation witnesses | Historical `84a9cae6` device receipt passed these witnesses. Final-source native qualification remains pending. |
 | E13–E14 | Deployment/registry/live correlation, unhealthy and failed health source | Native qualification pending. |
 | E15–E16 | Offline/recovery, rate limits, invalidation and no late publication | Native qualification pending. |
-| E17 | Actual packaged renderer and offline assets on the required platform matrix | `6a2ffe39` built and started all five packaged platforms, then failed the font Resource Timing assertion after entry/consent. The actual-response-byte font witness is corrected at `beefb65c`; full final-source packaged qualification remains pending. |
-| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | Current producer source gates PASS; actual `94c689ad`/`da91f2d` current → rollback → recovery PASS, with the complete unchanged 30,765-byte receipt and hashes preserved above. Historical passes and failures retain their own sources. Required final CI remains separate. |
+| E17 | Actual packaged renderer and offline assets on the required platform matrix | Historical `84a9cae6` packaged run `46923429962` built and launched all five platforms and passed offline font checks, then failed later inspector/layout scenarios. Full final-source qualification on all five platforms remains pending. |
+| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | Current `d1d1270` producer source gates PASS; actual `adb7698`/`d1d1270` current → rollback → recovery PASS in native CI logs, with its raw receipt awaiting extraction. The unchanged 30,765-byte `94c689ad`/`da91f2d` receipt remains historical. Required final CI remains separate. |
 
 Final delivery requires independent technical review, the plan's owner visual
 checkpoint, successful required checks for the final commits, normal protected

@@ -1,4 +1,4 @@
-import { act, Suspense } from 'react';
+import { act, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -25,6 +25,12 @@ vi.mock('../../../src/features/pr-monitor/renderer/PrMonitorTab', () => {
   };
 });
 
+const HostedPrMonitorTab = lazy(() =>
+  import('../../../src/features/pr-monitor/renderer').then((module) => ({
+    default: module.PrMonitorTab,
+  }))
+);
+
 const host = document.createElement('div');
 let root: ReturnType<typeof createRoot>;
 
@@ -40,9 +46,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('loads the board module only when its public tab is rendered, not for the team action', async () => {
-  const { PrMonitorAction, PrMonitorTab } =
-    await import('../../../src/features/pr-monitor/renderer');
+it('defers the board for team actions and supports the host lazy tab loader', async () => {
+  const { PrMonitorAction } = await import('../../../src/features/pr-monitor/renderer');
   expect(tabModuleLoaded).not.toHaveBeenCalled();
 
   await act(async () => root.render(<PrMonitorAction projectId="TEST-project" />));
@@ -52,7 +57,7 @@ it('loads the board module only when its public tab is rendered, not for the tea
   await act(async () => {
     root.render(
       <Suspense fallback={<div>Loading</div>}>
-        <PrMonitorTab projectId="TEST-project" contextId="TEST-context" isActive={true} />
+        <HostedPrMonitorTab projectId="TEST-project" contextId="TEST-context" isActive={true} />
       </Suspense>
     );
   });
