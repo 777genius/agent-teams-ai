@@ -36,7 +36,10 @@ export async function readDesktopMembershipFile(path: string, maximum = 1024 * 1
       if (!result.bytesRead) break; length += result.bytesRead;
     }
     assert.equal(length, before.size); assert.ok(length <= maximum);
-    await descriptorCurrent(); same(await lstat(path));
+    await descriptorCurrent();
+    const last = await lstat(path);
+    if (last.dev !== before.dev || last.ino !== before.ino) await descriptorCurrent();
+    same(last);
     const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)));
     assert.ok(value && typeof value === 'object' && !Array.isArray(value));
     return value as Row;

@@ -3351,3 +3351,37 @@ test('membership publication poll propagates ordinary read and validation failur
     await assert.rejects(readDesktopMembershipPublication(async () => { throw originalError; }), error => error === originalError);
   } finally { await fsp.rm(root, { recursive: true, force: true }); }
 });
+
+test('membership poll rechecks a descriptor retired at the final path observation', async t => {
+  for (const mode of ['publication', 'direct', 'hardlink', 'in-place'] as const) {
+    const root = await fsp.realpath(await fsp.mkdtemp(join(tmpdir(), 'TEST-membership-final-')));
+    const path = join(root, 'state.json'), next = join(root, 'next.json');
+    const before = { rosterCommands: [] }, after = { rosterCommands: [{ commandId: 'TEST-add', phase: 'completed' }] };
+    try {
+      await fsp.writeFile(path, JSON.stringify(before));
+      await fsp.writeFile(next, JSON.stringify(after));
+      const original = fsp.lstat;
+      let observations = 0;
+      const mock = t.mock.method(fsp, 'lstat', async (...args: Parameters<typeof fsp.lstat>) => {
+        if (args[0] === path && ++observations === 2) {
+          if (mode === 'in-place') await fsp.writeFile(path, JSON.stringify(after));
+          else {
+            if (mode === 'hardlink') await fsp.link(next, join(root, 'alias.json'));
+            await fsp.rename(next, path);
+          }
+        }
+        return original(...args);
+      });
+      syncBuiltinESMExports();
+      const read = () => readDesktopMembershipFile(path);
+      try {
+        if (mode === 'publication') {
+          assert.equal(await readDesktopMembershipPublication(read), undefined, 'retired bytes never qualify');
+          assert.equal(observations, 3, 'one extra path observation only for the retired descriptor');
+        } else if (mode === 'direct') await assert.rejects(read, /original file observation/);
+        else await assert.rejects(readDesktopMembershipPublication(read), { code: 'ERR_ASSERTION' });
+      } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+      if (mode === 'publication') assert.deepEqual(await readDesktopMembershipPublication(read), after);
+    } finally { await fsp.rm(root, { recursive: true, force: true }); }
+  }
+});
