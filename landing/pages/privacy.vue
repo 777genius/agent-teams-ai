@@ -9,7 +9,7 @@ const siteUrl = ((config.public.siteUrl as string) || 'https://agentteams.live')
 const canonicalUrl = `${siteUrl}/privacy`;
 const title = 'Shared sign-in privacy | Agent Teams AI';
 const description =
-  'How Agent Teams AI shared sign-in is being prepared to handle Google account information and connected product accounts.';
+  'How Agent Teams AI shared sign-in is being prepared to handle Google and GitHub account information and connected product accounts.';
 
 useSeoMeta({
   title,
@@ -35,14 +35,18 @@ useHead({
         <p class="text-overline">Agent Teams AI</p>
         <h1 id="privacy-title">Shared sign-in privacy</h1>
         <p>
-          Shared sign-in for GetTok and ReviewRouter is being prepared and is not publicly available
-          yet. This notice describes that sign-in implementation. Before public launch, we will add
-          the operating providers and the data retention and removal arrangements to this page.
+          Shared sign-in for GetTok and ReviewRouter is in prelaunch preparation. Production
+          qualification is incomplete. Each product's shared sign-in becomes available when its
+          integration is enabled.
+        </p>
+        <p>
+          Planned hosting is provided by Hetzner, with Resend for verification email. Keycloak is
+          the authentication software hosted there.
         </p>
       </header>
 
       <section aria-labelledby="privacy-google">
-        <h2 id="privacy-google">Information from Google</h2>
+        <h2 id="privacy-google">Information from sign-in providers</h2>
         <p>
           When you choose Google sign-in, Google authenticates you and sends our authentication
           service your Google account identifier, email address and its verification information,
@@ -53,6 +57,13 @@ useHead({
           The sign-in integration requests the basic <code>openid</code>, <code>email</code>, and
           <code>profile</code> permissions. These permissions do not grant access to your Gmail
           messages, Drive files, Calendar, or contacts.
+        </p>
+        <p>
+          GitHub sign-in is also being prepared. Its shared app requests your account identifier,
+          profile and email addresses. It retains read-only permissions for actions, checks,
+          repository metadata, pull requests and commit statuses for the desktop PR monitor.
+          Repository content and write-capable review integrations require separate connections and
+          permissions.
         </p>
       </section>
 
@@ -69,9 +80,8 @@ useHead({
         <p>
           Each connected product keeps its own local account and session records. GetTok
           registration can use your verified email address and a username supplied by the
-          authentication service, or a generated username. ReviewRouter creates a linked local
-          account and session. Signing in does not grant access to your code repositories;
-          connecting a repository is a separate action with its own permissions.
+          authentication service, or a generated username. ReviewRouter's linked local account and
+          session apply when its shared sign-in integration is enabled.
         </p>
         <p>
           The authentication service and participating products use cookies to maintain sign-in
@@ -81,7 +91,12 @@ useHead({
       </section>
 
       <section aria-labelledby="privacy-closure">
-        <h2 id="privacy-closure">Account closure and removal requests</h2>
+        <h2 id="privacy-closure">Retention, account closure and deletion requests</h2>
+        <p>
+          Shared sign-in logs are planned to be kept for 14 days and backups for 30 days. You can
+          request deletion through the contact below. Retained backup copies follow the planned
+          backup retention period; closing an account or signing out does not erase those copies.
+        </p>
         <p>
           Closing a shared account blocks new shared sign-ins and records closure work for connected
           products. That action does not itself delete the authentication profile or all product

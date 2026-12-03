@@ -24,9 +24,9 @@ usePageSeo("meta.homeTitle", "meta.homeDescription");
       <section aria-labelledby="shared-sign-in-title">
         <h2 id="shared-sign-in-title" class="text-h5 mb-4">Shared sign-in for connected services</h2>
         <p>
-          Agent Teams AI shared sign-in is being prepared for GetTok and ReviewRouter.
-          It uses basic Google account information to verify your identity. The desktop
-          application remains available without an Agent Teams AI account.
+          Agent Teams AI shared sign-in is being prepared for GetTok and ReviewRouter, with Google
+          and GitHub sign-in. Production qualification is incomplete. The desktop application remains
+          available without an Agent Teams AI account.
         </p>
         <NuxtLink to="/privacy">Read our shared sign-in privacy notice</NuxtLink>
       </section>
