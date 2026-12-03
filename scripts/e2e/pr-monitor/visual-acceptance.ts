@@ -221,6 +221,16 @@ export async function qualifyTooltipFamily(
   const tabSteps: number[] = [];
   for (const board of boards) {
     tabSteps.push(await board.keyboardFocus(target(board)));
+    // Focus can scroll the panel or timeline, and React Aria closes a tooltip whose
+    // ancestor scrolls; the pinned original and the embedded board both do this.
+    // Leave and re-enter with the same real keys once the viewport is stable.
+    await board.key('Tab', 8);
+    await board.key('Tab');
+    assert.equal(
+      await board.cdp.evaluate(`document.activeElement===(${target(board)})`),
+      true,
+      'Keyboard re-entry did not return to the tooltip trigger'
+    );
     const witness = await board.tooltipWitness(target(board));
     assert.equal(witness.focused, true, 'Tooltip was shown without keyboard focus');
     keyboardText.push(witness.text);
