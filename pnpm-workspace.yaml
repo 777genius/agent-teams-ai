@@ -29,15 +29,15 @@ minimumReleaseAgeExclude:
   # Exact critical security fix; retain release-age protection for other versions.
   - handlebars@4.7.10
   - tmp@0.2.6
-  # Exact fixed tar release; retain release-age protection for other versions.
-  - tar@8.0.5
+  # Exact stable security fix; retain release-age protection for other tar versions.
+  - tar@8.1.0
 strictPeerDependencies: true
 peerDependencyRules:
   allowedVersions:
     '@nuxt/schema': '3.21.11'
 
 overrides:
-  '@pr-monitor/core': 'file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz'
+  '@pr-monitor/core': 'file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz'
   '@agent-teams/provider-session-contracts': 'file:vendor/provider-migration/v2-media-aad5c2f8/agent-teams-provider-session-contracts-0.0.0.tgz'
   # Fixed Zod collections; retain the headless consumer's unchanged EventType wire API.
   '@openuidev/react-headless>@ag-ui/core': '1.0.3'
@@ -70,8 +70,7 @@ overrides:
   'brace-expansion@1': '5.0.12'
   'brace-expansion@2': '5.0.12'
   'brace-expansion@5': '5.0.12'
-  # GHSA-ghv9-86vm-4v8m: preserve the major while fixing Windows argument handling.
-  'cross-spawn@7': '7.1.0'
+  'cross-spawn@7': '7.1.2'
   'defu': '6.1.5'
   'devalue': '5.9.4'
   'dompurify': '3.4.17'
@@ -121,10 +120,7 @@ overrides:
   'source-map-js': '1.2.2'
   'srvx': '0.11.13'
   'svgo': '4.1.0'
-  # Both current high-severity advisories require tar 8; retain compatible build consumers below.
-  'node-gyp@12.3.0>tar': '8.0.5'
-  '@mapbox/node-pre-gyp@2.0.3>tar': '8.0.5'
-  'app-builder-lib@26.17.0>tar': '8.0.5'
+  'tar': '8.1.0'
   'form-data': '4.0.6'
   'tmp': '0.2.7'
   'undici@6': '6.29.1'
@@ -138,7 +134,7 @@ overrides:
   '@nuxt/vite-builder>vite': '7.3.7'
   'vue': '3.5.43'
   'vue-i18n': '11.4.16'
-  'ws': '8.23.0'
+  'ws': '8.23.1'
   'yaml': '2.9.0'
 allowBuilds:
   '@openuidev/lang-core': false

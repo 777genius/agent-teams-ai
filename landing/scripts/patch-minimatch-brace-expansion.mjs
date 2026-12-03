@@ -257,16 +257,14 @@ export function patchInstalledLegacyMinimatch({
   }
 }
 
-const nodePreGypFiles = {
-  'lib/install.js': {
-    before: 'd8aa09d97ea682525b8921d9974cd668015234625a03c73b215379cc260a5ccb',
-    after: '35fae1565acd5ae230dd5adce1b4f421001fb40f99a5f869d3d404c9647d7206',
-  },
-  'lib/package.js': {
-    before: 'f252a3fac0dd1b36bbbb160b5fadaedefeff20b74eaeb82f496ac39c039e2d9d',
-    after: '6f87e8dbe293eeef54fc0b556020fe51219d7983c6dbdca6730e36d854447f1c',
-  },
-};
+// Share exact file custody with the workspace patch and the fresh-process npm verifier.
+const nodePreGypCompatibility = JSON.parse(
+  readFileSync(new URL('../../scripts/ci/transitive-security-compatibility.json', import.meta.url), 'utf8'),
+).find(({ name, version }) => name === '@mapbox/node-pre-gyp' && version === '2.0.3');
+if (!nodePreGypCompatibility) throw new Error('Missing pinned node-pre-gyp compatibility manifest');
+const nodePreGypFiles = Object.fromEntries(
+  nodePreGypCompatibility.files.map(({ path, original, patched }) => [path, { before: original, after: patched }]),
+);
 const sourceHash = (source) => createHash('sha256').update(source).digest('hex');
 const tarCompatibilityError = (message) => new Error(`[landing postinstall] tar compatibility: ${message}`);
 

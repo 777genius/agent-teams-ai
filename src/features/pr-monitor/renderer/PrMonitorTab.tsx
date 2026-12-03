@@ -1,18 +1,30 @@
 import { api, isElectronMode } from '@renderer/api';
+import { useStore } from '@renderer/store';
 
 import { useGitHubLogin } from './hooks/useGitHubLogin';
 import { useProjectPullRequests } from './hooks/useProjectPullRequests';
+import { useSessionNavigation } from './hooks/useSessionNavigation';
 import { PullRequestsPage } from './ui/PullRequestsPage';
 
 export function PrMonitorTab({
   projectId,
+  contextId,
   isActive,
 }: Readonly<{
   projectId: string;
+  contextId?: string;
   isActive: boolean;
 }>): React.JSX.Element {
-  const state = useProjectPullRequests(projectId, isActive);
-  const login = useGitHubLogin(projectId, isActive, state.connectionChanged);
+  const activeContextId = useStore((state) => state.activeContextId);
+  const scopedContextId = contextId ?? activeContextId;
+  const state = useProjectPullRequests(projectId, isActive, scopedContextId);
+  const login = useGitHubLogin(projectId, isActive, state.connectionChanged, scopedContextId);
+  const sessions = useSessionNavigation(
+    state.board,
+    scopedContextId,
+    projectId,
+    isActive && state.repository?.connected === true && state.includeLocalSessions
+  );
   const open = (value: string): void => {
     try {
       const url = new URL(value);
@@ -20,7 +32,8 @@ export function PrMonitorTab({
         url.protocol !== 'https:' ||
         url.hostname !== 'github.com' ||
         url.username ||
-        url.password
+        url.password ||
+        url.port
       )
         return;
       if (isElectronMode()) void api.openExternal(url.href);
@@ -32,6 +45,9 @@ export function PrMonitorTab({
   return (
     <PullRequestsPage
       {...state}
+      contextId={scopedContextId}
+      projectId={projectId}
+      isActive={isActive}
       login={login.login}
       loginError={login.error}
       loginBusy={login.busy}
@@ -53,11 +69,17 @@ export function PrMonitorTab({
       onDisconnect={() => {
         void state.disconnect();
       }}
+      onIncludeDeploymentsChange={state.setIncludeDeployments}
+      onIncludeLocalSessionsChange={state.setIncludeLocalSessions}
+      onConfigureProduction={state.configureProduction}
+      onProjectionDisplayed={state.observeProjection}
       onRefresh={state.refresh}
       onLoadMore={() => {
         void state.loadMore();
       }}
       onOpenUrl={open}
+      sessionActions={sessions.actions}
+      sessionNavigationError={sessions.error}
     />
   );
 }

@@ -256,7 +256,7 @@ describe('landing minimatch brace-expansion compatibility patch', () => {
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const nodePreGypPatch = join(repositoryRoot, 'patches/@mapbox__node-pre-gyp@2.0.3.patch');
-const pinnedTarFiles = ['lib/install.js', 'lib/package.js'];
+const pinnedTarFiles = ['lib/install.js', 'lib/package.js', 'lib/testpackage.js'];
 
 function installedNodePreGyp() {
   const candidates = [join(repositoryRoot, 'landing/node_modules/@mapbox/node-pre-gyp'),
@@ -272,7 +272,7 @@ function installedNodePreGyp() {
     const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'));
     if (metadata.name !== '@mapbox/node-pre-gyp' || metadata.version !== '2.0.3') return false;
     const requireInstalled = createRequire(metadataPath);
-    return requireInstalled('tar/package.json').version === '8.0.5' && pinnedTarFiles.every(file =>
+    return requireInstalled('tar/package.json').version === '8.1.0' && pinnedTarFiles.every(file =>
       rewritePinnedNodePreGypFile(readFileSync(join(directory, file), 'utf8'), file).patched === false);
   });
   assert.ok(found, 'install the locked dependency graph before checking the actual tar consumers');
@@ -291,7 +291,7 @@ function createTarFixture(linked = false) {
   const installed = installedNodePreGyp();
   for (const file of pinnedTarFiles) writeFileSync(join(directory, file), readFileSync(join(installed, file)));
   const patched = pinnedTarFiles.map(file => !rewritePinnedNodePreGypFile(readFileSync(join(directory, file), 'utf8'), file).patched);
-  assert.equal(patched[0], patched[1], 'the installed package must be one complete pinned version');
+  assert.ok(patched.every(value => value === patched[0]), 'the installed package must be one complete pinned version');
   if (patched[0]) execFileSync('git', ['apply', '--reverse', nodePreGypPatch], { cwd: directory });
   assert.equal(createHash('sha256').update(readFileSync(join(directory, 'lib/install.js'))).digest('hex'),
     'd8aa09d97ea682525b8921d9974cd668015234625a03c73b215379cc260a5ccb');
@@ -355,28 +355,28 @@ describe('landing pinned tar consumer compatibility', () => {
   it('patches all exact files atomically, preserves mode and is byte-idempotent', () => {
     const fixture = createTarFixture();
     chmodSync(join(fixture.directory, 'lib/install.js'), 0o640);
-    assert.deepEqual(patchInstalledNodePreGyp(fixture), { verifiedPackages: 1, patchedFiles: 2 });
+    assert.deepEqual(patchInstalledNodePreGyp(fixture), { verifiedPackages: 1, patchedFiles: 3 });
     const before = pinnedTarFiles.map(file => readFileSync(join(fixture.directory, file)));
     assert.deepEqual(patchInstalledNodePreGyp(fixture), { verifiedPackages: 1, patchedFiles: 0 });
     assert.deepEqual(pinnedTarFiles.map(file => readFileSync(join(fixture.directory, file))), before);
     assert.equal(statSync(join(fixture.directory, 'lib/install.js')).mode & 0o777, 0o640);
-    assert.deepEqual(readdirSync(join(fixture.directory, 'lib')).sort(), ['install.js', 'package.js']);
+    assert.deepEqual(readdirSync(join(fixture.directory, 'lib')).sort(), ['install.js', 'package.js', 'testpackage.js']);
   });
 
   it('preflights every installed copy before changing the first one', () => {
     const fixture = createTarFixture(), second = duplicateTarFixture(fixture);
     const original = readFileSync(join(fixture.directory, 'lib/install.js'));
-    writeFileSync(join(second, 'lib/package.js'), '// unknown upstream source\n');
+    writeFileSync(join(second, 'lib/testpackage.js'), '// unknown upstream source\n');
     assert.throws(() => patchInstalledNodePreGyp(fixture), /unexpected source/);
     assert.deepEqual(readFileSync(join(fixture.directory, 'lib/install.js')), original);
-    assert.deepEqual(readdirSync(join(fixture.directory, 'lib')).sort(), ['install.js', 'package.js']);
+    assert.deepEqual(readdirSync(join(fixture.directory, 'lib')).sort(), ['install.js', 'package.js', 'testpackage.js']);
   });
 
   it('finds linked physical copies, deduplicates aliases and rejects unknown metadata', () => {
     const fixture = createTarFixture(true);
     mkdirSync(join(fixture.landingRoot, 'node_modules/@mapbox'), { recursive: true });
     symlinkSync(fixture.directory, join(fixture.landingRoot, 'node_modules/@mapbox/node-pre-gyp'), 'junction');
-    assert.deepEqual(patchInstalledNodePreGyp({ ...fixture, installStrategy: 'linked' }), { verifiedPackages: 1, patchedFiles: 2 });
+    assert.deepEqual(patchInstalledNodePreGyp({ ...fixture, installStrategy: 'linked' }), { verifiedPackages: 1, patchedFiles: 3 });
     writeFileSync(join(fixture.directory, 'package.json'), JSON.stringify({ name: '@mapbox/node-pre-gyp', version: '2.0.4' }));
     assert.throws(() => patchInstalledNodePreGyp({ ...fixture, installStrategy: 'linked' }), /unexpected installed metadata/);
   });

@@ -74,9 +74,12 @@ class GitIdentityResolver {
    * @param projectPath - The filesystem path to check
    * @returns RepositoryIdentity or null if not a git repo
    */
-  async resolveIdentity(projectPath: string): Promise<RepositoryIdentity | null> {
+  async resolveIdentity(
+    projectPath: string,
+    options?: { forceRefresh?: boolean }
+  ): Promise<RepositoryIdentity | null> {
     const cached = this.identityCache.get(projectPath);
-    if (cached && cached.expiry > Date.now()) {
+    if (!options?.forceRefresh && cached && cached.expiry > Date.now()) {
       return cached.value;
     }
 
@@ -119,7 +122,17 @@ class GitIdentityResolver {
           worktreeGitDir = path.resolve(projectPath, worktreeGitDir);
         }
 
-        mainGitDir = this.extractMainGitDir(worktreeGitDir);
+        // Git's commondir is authoritative for linked worktrees and separate git dirs.
+        try {
+          const common = (
+            await fsp.readFile(path.join(worktreeGitDir, 'commondir'), 'utf-8')
+          ).trim();
+          mainGitDir = common
+            ? path.resolve(worktreeGitDir, common)
+            : this.extractMainGitDir(worktreeGitDir);
+        } catch {
+          mainGitDir = this.extractMainGitDir(worktreeGitDir);
+        }
       } else if (stats.isDirectory()) {
         mainGitDir = gitPath;
       } else {
@@ -330,12 +343,10 @@ class GitIdentityResolver {
   private extractMainGitDir(worktreeGitDir: string): string {
     // worktreeGitDir is typically: /path/to/main/.git/worktrees/<worktree-name>
     // We need to go up two levels to get to .git
-    const parts = splitPathSegments(worktreeGitDir);
-    const worktreesIndex = parts.lastIndexOf(WORKTREES_DIR);
-
-    if (worktreesIndex > 0) {
-      // Return everything up to and including .git
-      return parts.slice(0, worktreesIndex).join(path.sep);
+    const parent = path.dirname(worktreeGitDir);
+    if (path.basename(parent) === WORKTREES_DIR) {
+      // dirname preserves POSIX roots, drive roots and UNC shares.
+      return path.dirname(parent);
     }
 
     // Fallback: try to find .git in the path
@@ -509,7 +520,7 @@ class GitIdentityResolver {
           return null;
         }
 
-        headPath = path.join(gitDirMatch[1], 'HEAD');
+        headPath = path.join(path.resolve(projectPath, gitDirMatch[1]), 'HEAD');
       } else {
         // Main repo
         headPath = path.join(gitPath, 'HEAD');

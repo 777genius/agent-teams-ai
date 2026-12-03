@@ -24,7 +24,7 @@ import {
 } from '@features/team-group-chats/main';
 import { composeOpenCodeDesktopBridge } from '@main/services/team/opencode/bridge/composeOpenCodeDesktopBridge';
 import { startCustomTeamTemplatesFeature } from './startCustomTeamTemplatesFeature';
-import { startPrMonitorFeature } from './startPrMonitorFeature';
+import { monitorOptions, startPrMonitorFeature } from './startPrMonitorFeature';
 import {
   composeExternalAgentConnection,
   refreshDesktopBridgeEnvironment,
@@ -2862,7 +2862,7 @@ async function initializeServices(): Promise<void> {
     () => contextRegistry.getActive(),
     () => mainWindow?.webContents.id,
     () => prMonitorRendererUrl,
-    getAppDataPath()
+    monitorOptions(getAppDataPath(), teamDataService, teamProvisioningService)
   );
   registerRecentProjectsIpc(ipcMain, recentProjectsFeature);
   registerUserAttentionIpc(ipcMain, userAttentionFeature);

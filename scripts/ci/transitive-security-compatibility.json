@@ -1,0 +1,30 @@
+[
+  {
+    "name": "@mapbox/node-pre-gyp",
+    "version": "2.0.3",
+    "main": "./lib/node-pre-gyp.js",
+    "patch": "patches/@mapbox__node-pre-gyp@2.0.3.patch",
+    "provenance": [
+      "https://github.com/mapbox/node-pre-gyp/pull/1032",
+      "1531bad827a4a74ff4c16ade48b383ba903dda09"
+    ],
+    "license": "BSD-3-Clause",
+    "files": [
+      {
+        "path": "lib/install.js",
+        "original": "d8aa09d97ea682525b8921d9974cd668015234625a03c73b215379cc260a5ccb",
+        "patched": "c02d5f2e9191ee94bcf53ecfa0ab06d91e433b5eb9bd7251aa35046ca08c56a5"
+      },
+      {
+        "path": "lib/package.js",
+        "original": "f252a3fac0dd1b36bbbb160b5fadaedefeff20b74eaeb82f496ac39c039e2d9d",
+        "patched": "6f87e8dbe293eeef54fc0b556020fe51219d7983c6dbdca6730e36d854447f1c"
+      },
+      {
+        "path": "lib/testpackage.js",
+        "original": "70f6f44b9b1224c7446355b866a5b6c4025f9fa6187f1cb1a882028f03022c06",
+        "patched": "28041c6c7caf55e23e2f223420694dcd9dc222d2f6cea0d1236dc605466dd5e2"
+      }
+    ]
+  }
+]

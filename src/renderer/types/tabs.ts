@@ -113,6 +113,9 @@ export interface Tab {
   /** Project ID (required when type === 'session') */
   projectId?: string;
 
+  /** Context captured when a project-scoped tab is opened; prevents retargeting after context switches. */
+  contextId?: string;
+
   /** Team name (required when type === 'team'; optional for graph/token-usage deep links) */
   teamName?: string;
 

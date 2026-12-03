@@ -1,24 +1,37 @@
 # Provider migration: двухэтапная программа
 
-## Актуальный стек — 2 декабря 2026
+## Актуальный стек — 4 декабря 2026
 
-Проверенная исходная база #982: `4c430941`. В это продолжение включён актуальный
-`main` (`6ba1704e`): фильтры уведомлений, Attention, HTTP 304 в PR Monitor и
-исправления перезапуска на Windows. Четыре открытых дочерних PR требуют
-согласования с обновившейся базой; полная приёмка текущего кода ещё не завершена.
+В продолжении #982 исправлены подтверждённые участки существующего Stage 1:
 
-- [#1315 Goal](https://github.com/777genius/agent-teams-ai/pull/1315), `9fa2ac47`: передан владельцем другому агенту; сохранить его текущую работу.
-- [#1318 originals / Cross-Team](https://github.com/777genius/agent-teams-ai/pull/1318), `aad5a285`: полностью входит в #1322 по ancestry. В #982 совпадают 17 из 23 production-файлов; остальные шесть сохраняют исправления и новые проверки. Остаток — согласование tests/scripts/docs и evidence; старые production-файлы повторно не переносить.
-- [#1321 Windows long paths](https://github.com/777genius/agent-teams-ai/pull/1321), `e047d67a`: обе настройки checkout уже есть в Goal и Family C; в Goal также есть сборка Host/ledger перед Electron. Это продолжение переносит те же prerequisites в #982, включая новый Windows restart gate из `main`. Закрывать как superseded только после оригинальной Windows-проверки.
-- [#1322 Family C](https://github.com/777genius/agent-teams-ai/pull/1322), `70326c20`: актуальный Draft с незавершённой реализацией и квалификацией. Содержит #1318 и старую Goal-историю; согласовать интеграцию с текущей #1315.
+| Commit | Исправление | Сохранённая граница |
+| --- | --- | --- |
+| `5a9afa82` | Mixed Create/Launch находят существующий icon-only «Edit as JSON» по его accessible label. Live membership выбирает исходный OpenCode management profile по grant, owner, profile/revision и template, когда у fixture есть два допустимых профиля. | Исходные scope, уникальность выбранного control/profile, assertions и deadlines сохранены. |
+| `208bf3a0` | Редактирование Launch prompt больше не сбрасывает последовательную очередь model preflight и не отменяет исходную проверку Codex запуском следующей проверки Anthropic. | Изменение настоящего provider/model/context по-прежнему прекращает устаревшую подготовку; stale-result и original-attempt guards сохранены. |
+| `8302d471` | Windows Codex recent-project discovery использует `readdir` с Dirent вместо проблемного native async `opendir`; остальные платформы сохраняют прежний путь. | Depth, selected-file/metadata-read caps и ошибки отсутствующих/недоступных каталогов сохранены. На Windows один каталог сначала материализуется целиком; прежнее streaming memory property для него не заявляется. Native Windows подтверждение ещё требуется. |
+| `0faab7e7` | Исходный V2 Review Redo ждёт восстановления pending hunk и toolbar после успешного Undo перед единственным физическим click. | Readiness, render frames и final target check укладываются в прежний click deadline. Сохранены точные history/bytes/events assertions; retry и увеличение timeout не добавлены. |
+| Текущий checkpoint | Inflight распознаёт существующий Host OpenCode V2 child через точную Bun command shape, включая исходный unquoted macOS package path с пробелами. | Это только OS observation; public runtime PID, authority и controls не добавлены. Сохранены cwd/birth/branch/ancestry checks. 28/28 наблюдений и negative cases PASS после воспроизведения исходных отказов. |
 
-#1322 содержит #1318 (96 commits ahead / 0 behind), но расходится с текущей Goal:
-133 Goal commits / 46 Family C commits. Размеры пересекающихся PR не складываются.
-Остались оригинальные Desktop/native Create/Resume, Taskboard/Cross-Team и OpenCode
-V2, обязательные проверки текущего commit и квалификация CodeQL #628. Отдельный
-regression или завершённый запуск CodeQL не заменяют полную приёмку.
-Stage 2, release, default activation и merge в `main` остаются вне этого продолжения.
-Исторические checkpoints ниже сохраняют только свои исходные границы доказательств.
+Выполнены **50 содержательных проходов ревью: 10 по CI/scope/evidence, 20 по frontend и 20 по lifecycle/parity**. Это проверка исходников, исходных failure artifacts и адресных тестов, а не 50 полных native E2E-прогонов. Reviewed baseline — `59c8aeb0`; более поздние исправления проверялись отдельно. Полное отсутствие ошибок этим числом не подтверждается.
+
+Локальные результаты до интеграции последнего main:
+
+- Frontend: 33 файла, 479 уникальных PASS; семь выборочных serialization cases уже входят в этот итог.
+- Windows discovery: 38/38 adapter tests PASS на Linux с обеими platform branches; после усиления positive maximum-depth fixture обе depth-проверки PASS отдельно. Это не запуск на Windows.
+- Изменения #1336: 147 выбранных случаев прошли суммарно; первоначальные 146/147 на Node 24.22.3 и повторение двух preflight cases на закреплённом Node 24.21.0. Исходный отказ проверял точную версию Node и исчез после исправления среды; product guard не менялся.
+- Review harness/fixture: 102 PASS в первом запуске; единственный сбой подготовки был вызван отсутствующим macOS Corepack path на Linux. Тот же case прошёл с существующим override к установленному Corepack. Все 103 выбранных case прошли суммарно за первоначальный запуск и адресную проверку среды; единый чистый 103-case run не заявляется.
+
+В #982 уже merged дочерние #1315, #1318, #1333 и #1336; последний включён merge commit `57707fdb`. #1321 закрыт как superseded, #1322 закрыт без merge. Закрытие #1322 само по себе не квалифицирует весь Family C scope. В этот checkpoint включён актуальный main `559858a314e6ade1c2350103928c19fda0a74703`: project/context-scoped Inflight, его зависимости, системный язык briefing и tar 8.1 qualification. Конфликты сохраняют Host routing, preload bundling и исходные gates вместе с изменениями main. Проверки итогового состава кода выполняются отдельно.
+
+После совмещения зависимостей с main прошли frozen pnpm install (11.22.0), guards для 5700 production-файлов, архитектуры и runtime artifacts; 5/5 реальных tar-consumer проверок без skip, включая uncached native build на Node 24.21.0; 17/17 policy/keyring, 13/13 дополнительных keyring, 16/16 pnpm-layout и 19/19 standalone landing проверок. Самостоятельный npm install и фактический postinstall тоже прошли. Полный локальный `typecheck:workspace` завершён принудительно с кодом 137 без TypeScript-диагностик; это не PASS, обязательная типизация итогового head остаётся открытой.
+
+Исходный UI CodeQL #628 на analyzed merge `60ea82aa` позволил установить все девять показанных message sources: пять в `openCodeProbeAccount.ts`, два TEST OAuth start/cancel и два synthetic retained-account fixture. Четыре показанных production flow проверены как legacy compatibility reads; свежего durable weak-fingerprint writer в них не установлено. Исторический file-witness fallback возвращает private in-memory compatibility value, поэтому весь путь не объявляется equality-only. Fresh admission сохраняет существующий scrypt и nominal Prepared account. Это source qualification прежнего analysis: alert остаётся Open до проверки итогового source; suppression/dismissal не применялись.
+
+**Текущие native/Desktop/packaged gates остаются непроверенными на итоговом source.** Старый cohort `5b366c9d` сохраняет собственные PASS/FAIL/INCOMPLETE и не переносит PASS на новый head. В оригинальном V2 Review Keep/Reject/Undo прошли, а предполагаемый Redo click попал в сместившийся span; новый harness ещё требует исходного journey. В active Quit исходное сообщение persisted, но не стало claimed/consumed; intended Quit не был достигнут. Причина завершения observer в том старом artifact не установлена, нового product fix для неё не заявляется.
+
+Остаются исходные четырёхпровайдерные Desktop/native journeys и их recovery/cold-readback, Windows packaged qualification, обязательные build/types/lint/source-cap/CI проверки итогового commit и qualification незакрытого CodeQL #628. Адресные PASS, completed CodeQL analysis и closed/merged children не заменяют общую приёмку.
+
+#982 остаётся unmerged в main. Host не включён по умолчанию. Scope — совместимость существующего Desktop с Claude Code, Codex, OpenCode V1 и V2 в Stage 1; Stage 2, новые product features, release и default activation не входят в это продолжение. Исторические checkpoints ниже сохраняют только свои исходные границы доказательств.
 
 ### План завершения общего стека, 1 декабря
 
