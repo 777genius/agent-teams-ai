@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { locale } = useI18n();
 
-usePageSeo("meta.homeTitle", "meta.homeDescription");
+usePageSeo('meta.homeTitle', 'meta.homeDescription');
 </script>
 
 <template>
@@ -22,11 +22,13 @@ usePageSeo("meta.homeTitle", "meta.homeDescription");
     <LazyFAQSection :hydrate-on-visible="{ rootMargin: '350px' }" />
     <v-container v-if="locale === 'en'" class="shared-sign-in" lang="en">
       <section aria-labelledby="shared-sign-in-title">
-        <h2 id="shared-sign-in-title" class="text-h5 mb-4">Shared sign-in for connected services</h2>
+        <h2 id="shared-sign-in-title" class="text-h5 mb-4">
+          Shared sign-in for connected services
+        </h2>
         <p>
-          Agent Teams AI shared sign-in is being prepared for GetTok and ReviewRouter, with Google
-          and GitHub sign-in. Production qualification is incomplete. The desktop application remains
-          available without an Agent Teams AI account.
+          GetTok uses Agent Teams AI shared sign-in through Google or GitHub. ReviewRouter's shared
+          sign-in applies when its integration is enabled. The desktop application remains available
+          without an Agent Teams AI account.
         </p>
         <NuxtLink to="/privacy">Read our shared sign-in privacy notice</NuxtLink>
       </section>

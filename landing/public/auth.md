@@ -9,7 +9,7 @@
 - **Free model:** an available no-login OpenCode model can be used from the desktop UI; actual availability depends on the runtime/provider.
 - **Optional model providers:** Claude Code, Codex and other runtimes may separately require their **own** API keys, subscriptions or native sign-in. Complete those steps with the provider, not on agentteams.live.
 
-These account-free requirements apply to the desktop application. Shared sign-in for hosted GetTok and ReviewRouter services is in prelaunch preparation, with Google and GitHub providers. Production qualification is incomplete. See the [shared sign-in privacy notice](https://agentteams.live/privacy).
+These account-free requirements apply to the desktop application. GetTok uses shared sign-in through Google or GitHub. ReviewRouter's shared sign-in applies when its integration is enabled. See the [shared sign-in privacy notice](https://agentteams.live/privacy).
 
 ## Can an external AI agent connect?
 

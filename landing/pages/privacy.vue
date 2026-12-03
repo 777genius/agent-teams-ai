@@ -4,12 +4,12 @@ defineI18nRoute(false);
 const config = useRuntimeConfig();
 const siteUrl = ((config.public.siteUrl as string) || 'https://agentteams.live').replace(
   /\/+$/,
-  '',
+  ''
 );
 const canonicalUrl = `${siteUrl}/privacy`;
 const title = 'Shared sign-in privacy | Agent Teams AI';
 const description =
-  'How Agent Teams AI shared sign-in is being prepared to handle Google and GitHub account information and connected product accounts.';
+  'How Agent Teams AI shared sign-in handles Google and GitHub account information and connected product accounts.';
 
 useSeoMeta({
   title,
@@ -35,13 +35,13 @@ useHead({
         <p class="text-overline">Agent Teams AI</p>
         <h1 id="privacy-title">Shared sign-in privacy</h1>
         <p>
-          Shared sign-in for GetTok and ReviewRouter is in prelaunch preparation. Production
-          qualification is incomplete. Each product's shared sign-in becomes available when its
-          integration is enabled.
+          Shared sign-in connects participating products to one account through Google or GitHub.
+          GetTok uses this service. ReviewRouter's shared sign-in applies when its integration is
+          enabled.
         </p>
         <p>
-          Planned hosting is provided by Hetzner, with Resend for verification email. Keycloak is
-          the authentication software hosted there.
+          The authentication service is hosted on Hetzner and uses Resend for verification email.
+          Keycloak is the authentication software.
         </p>
       </header>
 
@@ -59,23 +59,22 @@ useHead({
           messages, Drive files, Calendar, or contacts.
         </p>
         <p>
-          GitHub sign-in is also being prepared. Its shared app requests your account identifier,
-          profile and email addresses. It retains read-only permissions for actions, checks,
-          repository metadata, pull requests and commit statuses for the desktop PR monitor.
-          Repository content and write-capable review integrations require separate connections and
-          permissions.
+          When you choose GitHub sign-in, its shared app requests your account identifier, profile
+          and email addresses. It also has read-only permissions for actions, checks, repository
+          metadata, pull requests and commit statuses for the desktop PR monitor. Write-capable
+          review integrations require separate connections and permissions.
         </p>
       </section>
 
       <section aria-labelledby="privacy-accounts">
         <h2 id="privacy-accounts">Account and session information</h2>
         <p>
-          The authentication service handles the Google account information. The shared account
-          service keeps an internal account identifier, the connection to the authentication
-          service, connected products, account status, authentication times, session identifiers,
-          and security-event records. It also keeps delivery and coordination records for account
-          status changes and account closure. These records connect sign-in to the right account and
-          help enforce access decisions across participating products.
+          The authentication service handles information received from your sign-in provider. The
+          shared account service keeps an internal account identifier, the connection to the
+          authentication service, connected products, account status, authentication times, session
+          identifiers, and security-event records. It also keeps delivery and coordination records
+          for account status changes and account closure. These records connect sign-in to the right
+          account and help enforce access decisions across participating products.
         </p>
         <p>
           Each connected product keeps its own local account and session records. GetTok
@@ -93,9 +92,10 @@ useHead({
       <section aria-labelledby="privacy-closure">
         <h2 id="privacy-closure">Retention, account closure and deletion requests</h2>
         <p>
-          Shared sign-in logs are planned to be kept for 14 days and backups for 30 days. You can
-          request deletion through the contact below. Retained backup copies follow the planned
-          backup retention period; closing an account or signing out does not erase those copies.
+          Shared sign-in log retention is configured for 14 days. Backups use a 30-day retention
+          window. Recovery copies may be retained longer when backup creation or cleanup is
+          interrupted. You can request deletion through the contact below. Closing an account or
+          signing out does not erase those backup copies.
         </p>
         <p>
           Closing a shared account blocks new shared sign-ins and records closure work for connected
