@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
-import { TaskDragHandle } from '@features/task-folders/renderer';
+import { TaskDragHandle, useTaskFolderMode } from '@features/task-folders/renderer';
 import { Slot } from '@radix-ui/react-slot';
 import { preloadGlobalTaskDetailDialog } from '@renderer/components/layout/GlobalTaskDetailDialogSlot';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';
@@ -198,6 +198,7 @@ const SidebarTaskItemContent = ({
 
   const showTeamRow = showTeamName && !hideTeamName;
   const treeCard = cardScope === 'tree';
+  const folderMode = useTaskFolderMode();
   const unreadBackgroundClass =
     unreadCount > 0 ? (isLight ? 'bg-blue-500/[0.015]' : 'bg-blue-500/[0.025]') : '';
   const defaultDragHandle = (
@@ -314,7 +315,7 @@ const SidebarTaskItemContent = ({
                         className="mr-1 inline-block size-3 align-[-1px]"
                       />
                     )}
-                    {!treeCard && (
+                    {!treeCard && folderMode && (
                       <span aria-hidden className="mr-1 inline-block size-3 align-middle" />
                     )}
                     {unreadCount > 0 &&
