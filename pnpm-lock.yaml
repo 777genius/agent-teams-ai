@@ -118,7 +118,7 @@ patchedDependencies:
   fastmcp@3.35.0: d75d6f9f9057373a9e00809a3a4a637023626e29e47d5a03c1f299b977455809
   http-cache-semantics@4.2.0: 39b101be02f9463a5819ac4962be9f413d12a4c4d159b3976e2441ec7e6316d7
   mcp-proxy@6.4.1: 7cf3a2a315a73ab85c37769cde2848c5e0c4236b2e384c31b5937b36cbc5bfb5
-  node-gyp@12.3.0: af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f
+  node-gyp@12.3.0: 077d2ecf6a1f012ee9d657518ec1a1330a5bdbcc0bf42b7093f51f5619c0bfd5
 
 importers:
 
@@ -13361,7 +13361,7 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
       node-abi: 4.35.0
       node-api-version: 0.2.1
-      node-gyp: 12.3.0(patch_hash=af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f)
+      node-gyp: 12.3.0(patch_hash=077d2ecf6a1f012ee9d657518ec1a1330a5bdbcc0bf42b7093f51f5619c0bfd5)
       read-binary-file-arch: 1.0.6(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
@@ -22913,7 +22913,7 @@ snapshots:
 
   node-gyp-build@4.8.4: {}
 
-  node-gyp@12.3.0(patch_hash=af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f):
+  node-gyp@12.3.0(patch_hash=077d2ecf6a1f012ee9d657518ec1a1330a5bdbcc0bf42b7093f51f5619c0bfd5):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
