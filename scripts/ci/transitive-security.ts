@@ -89,13 +89,14 @@ function applyHunks(source: string, patch: string): string {
   const sourceLines = source.split('\n');
   let offset = 0;
   for (let index = 0; index < lines.length; index++) {
-    const header = /^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(lines[index]);
+    const header = /^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(lines[index] ?? '');
     if (!header) continue;
     const position = Number(header[1]) - 1 + offset;
     const before: string[] = [],
       after: string[] = [];
-    for (index++; index < lines.length && /^[ +-]/.test(lines[index]); index++) {
+    for (index++; index < lines.length && /^[ +-]/.test(lines[index] ?? ''); index++) {
       const line = lines[index];
+      if (line === undefined) break;
       if (line[0] !== '+') before.push(line.slice(1));
       if (line[0] !== '-') after.push(line.slice(1));
     }
@@ -197,6 +198,7 @@ if (process.argv[1] && resolve(process.argv[1]) === script) {
   try {
     if (process.argv[2] === '--probe' && process.argv.length === 5) {
       const [, , , name, root] = process.argv;
+      if (!name || !root) throw new Error('The probe requires a package name and directory');
       if (name === 'braces') verifyBracesBehavior(resolve(root));
       else if (name === 'http-cache-semantics') verifyCacheBehavior(resolve(root));
       else if (name === '@mapbox/node-pre-gyp') await verifyNodePreGypBehavior(resolve(root));

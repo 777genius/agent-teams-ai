@@ -14,16 +14,26 @@ import {
   installedBackportPackages,
   verifyBackport,
 } from '../../scripts/ci/transitive-security.ts';
-import { assessAuditReport } from '../../scripts/ci/audit-dependencies.mjs';
+// Keep the existing JavaScript audit helper behind its checked report contract.
+const { assessAuditReport } = (await import(
+  new URL('../../scripts/ci/audit-dependencies.mjs', import.meta.url).href
+)) as {
+  assessAuditReport(report: object, options: { backported: string[] }): { blocked: string[] };
+};
 
 const name = '@mapbox/node-pre-gyp';
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 const landing = join(repository, 'landing');
-const spec = COMPATIBILITY.find((entry) => entry.name === name);
-const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const spec = (() => {
+  const found = COMPATIBILITY.find((entry) => entry.name === name);
+  assert.ok(found, 'the exact npm compatibility specification must exist');
+  return found;
+})();
+const hash = (bytes: Uint8Array | string): string =>
+  createHash('sha256').update(bytes).digest('hex');
 
 // Each test copies one installed npm package and removes only its own directory.
-function withPackage(run) {
+function withPackage(run: (root: string) => void): void {
   const installed = installedBackportPackages(name, landing, { npm: true })[0];
   assert.ok(installed, 'npm ci must install node-pre-gyp before this test');
   const directory = mkdtempSync(join(tmpdir(), 'TEST-npm-tar-custody-'));
@@ -36,8 +46,10 @@ function withPackage(run) {
       join(directory, 'node_modules'),
       process.platform === 'win32' ? 'junction' : 'dir'
     );
-    const source = readFileSync(join(root, spec.files[0].path));
-    if (hash(source) === spec.files[0].patched) {
+    const firstFile = spec.files[0];
+    assert.ok(firstFile, 'the compatibility patch must pin runtime files');
+    const source = readFileSync(join(root, firstFile.path));
+    if (hash(source) === firstFile.patched) {
       const reverse = spawnSync('git', ['apply', '--reverse', join(repository, spec.patch)], {
         cwd: root,
         encoding: 'utf8',
@@ -88,7 +100,10 @@ test('unknown runtime bytes refuse before any other file is changed', () => {
 
 test('unknown package versions refuse and compatibility grants no audit exception', () => {
   withPackage((root) => {
-    const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<
+      string,
+      unknown
+    >;
     writeFileSync(join(root, 'package.json'), JSON.stringify({ ...metadata, version: '99.0.0' }));
     assert.throws(() => applyBackport(name, root), /Unsupported/);
   });
