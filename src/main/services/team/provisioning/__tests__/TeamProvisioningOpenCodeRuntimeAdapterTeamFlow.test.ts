@@ -138,7 +138,9 @@ function createPorts(
       calls.push(`writeMembersMeta:${names}:${options?.providerBackendId}`);
     },
     writeOpenCodeTeamConfig: async (_request, members, createdAt) => {
-      calls.push(`writeOpenCodeTeamConfig:${members.map((member) => member.name).join(',')}:${createdAt}`);
+      calls.push(
+        `writeOpenCodeTeamConfig:${members.map((member) => member.name).join(',')}:${createdAt}`
+      );
     },
     prepareOpenCodeRuntimeAdapterLaunch: async <
       TRequest extends TeamCreateRequest | TeamLaunchRequest,
