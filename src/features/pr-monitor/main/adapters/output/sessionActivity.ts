@@ -172,7 +172,24 @@ interface PendingBranch {
 }
 
 const SHELL_COMMAND_SEPARATORS = new Set([';', '&', '|', '\n', '(', ')']);
-const SHELL_COMMAND_PREFIXES = new Set(['env', 'command', 'exec', 'nohup', 'time']);
+// Words that run the command after them: wrappers and the shell's own compound keywords.
+const SHELL_COMMAND_PREFIXES = new Set([
+  'env',
+  'command',
+  'exec',
+  'nohup',
+  'time',
+  'sudo',
+  'if',
+  'then',
+  'elif',
+  'else',
+  'while',
+  'until',
+  'do',
+  '!',
+  '{',
+]);
 const NESTED_SHELLS = new Set(['sh', 'bash', 'zsh']);
 
 /**
@@ -185,7 +202,7 @@ function shellCommands(value: string): string[][] {
   let token = '';
   let quote: "'" | '"' | null = null;
   let escaped = false;
-  const endWord = () => {
+  const endWord = (): void => {
     if (token) words.push(token);
     token = '';
   };
@@ -226,7 +243,7 @@ function executedCommands(value: string, depth = 0): string[][] {
   for (const words of shellCommands(value)) {
     let start = 0;
     while (start < words.length) {
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[start])) start++;
+      if (/^[A-Za-z_]\w*=/.test(words[start])) start++;
       else if (SHELL_COMMAND_PREFIXES.has(words[start])) {
         start++;
         while (words[start]?.startsWith('-')) start++;
@@ -234,7 +251,7 @@ function executedCommands(value: string, depth = 0): string[][] {
     }
     const argv = words.slice(start);
     const script = argv.findIndex(
-      (word, index) => index > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(word)
+      (word, index) => index > 0 && /^-[A-Za-z]+$/.test(word) && word.includes('c')
     );
     if (NESTED_SHELLS.has(executableName(argv[0])) && script > 0 && argv[script + 1]) {
       if (depth < 2) executed.push(...executedCommands(argv[script + 1], depth + 1));

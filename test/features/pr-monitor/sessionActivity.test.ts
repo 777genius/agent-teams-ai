@@ -316,6 +316,7 @@ describe('native session activity', () => {
       ['git log --grep "git push"', 'log-push'],
       ['cd repo && GIT_TRACE=0 git -C . -c core.pager=cat push origin feature', 'real-push'],
       ["bash -lc 'git commit -m ship'", 'nested-commit'],
+      ['if git push origin feature; then echo pushed; fi', 'keyword-push'],
     ].flatMap(([command, id], index) => [
       parsedMessage({
         uuid: 'call-' + id,
@@ -347,6 +348,7 @@ describe('native session activity', () => {
     expect(summary?.events).toEqual([
       expect.objectContaining({ kind: 'push', label: 'git push', ok: true }),
       expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
+      expect.objectContaining({ kind: 'push', label: 'git push', ok: true }),
     ]);
   });
 
