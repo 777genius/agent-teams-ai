@@ -391,11 +391,18 @@ test('selected stable V1 executes native tools through Host and retains cold rec
             assert.equal(typeof durable.sessionRef, 'string');
             assert.equal(durable.phase, 'allocated'); assert.equal(durable.custody, 'owned');
             assert.equal(record(durable.config).sessionId, `TEST-session-${namespace}`);
-            return { proof: { native: await originalNativeIdentity(native!.pid, host!.child.pid!, binary, nativeDigest!),
+            const proof = { native: await originalNativeIdentity(native!.pid, host!.child.pid!, binary, nativeDigest!),
               binarySha256: await fileHash(binary), profileSha256: await fileHash(profilePath),
-              sessionSha256: jsonHash(durable.sessionRef), runtimeStateSha256: await fileHash(statePath),
+              sessionSha256: jsonHash(durable.sessionRef) };
+            // The durable evidence must describe the same late bytes as the strict hash.
+            const runtimeBytes = await readFile(statePath);
+            const hashedDurable = record(JSON.parse(runtimeBytes.toString('utf8')));
+            assert.equal(hashedDurable.sessionRef, durable.sessionRef);
+            assert.equal(hashedDurable.phase, 'allocated'); assert.equal(hashedDurable.custody, 'owned');
+            assert.equal(record(hashedDurable.config).sessionId, `TEST-session-${namespace}`);
+            return { proof: { ...proof, runtimeStateSha256: createHash('sha256').update(runtimeBytes).digest('hex'),
               projectionSha256: jsonHash(state), checkpointSha256: await fileHash(checkpointPath) },
-            evidence: { durable, projection: state } };
+            evidence: { durable: hashedDurable, projection: state } };
           };
           const observedBefore = await snapshot(state), before = observedBefore.proof;
           assert.deepEqual(before.native, native);
