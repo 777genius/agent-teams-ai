@@ -15,6 +15,7 @@ import type {
 import type { OpenCodeMemberProfile } from '../src/composition/runtimeProfile.ts';
 import type { Event } from '@agent-teams/provider-session-contracts';
 import type { PreparedOwnedProcess } from '../src/owned-process/contract.ts';
+import { collectGarbage, stalledNativeReply, within } from './stalled-native-reply.ts';
 
 // Source mode permits controlled qualification while root's prior dist proof stays frozen.
 const sourceMode = process.env.LEGACY_PROVIDER_SOURCE_TEST === '1';
@@ -84,6 +85,7 @@ function fixture(
     suspendedNative?: ReturnType<typeof suspendedNativeFixture>;
     cwd?: string;
     attachments?: MemberProviderContext['attachments'];
+    timeoutMs?: number;
   } = {}
 ) {
   const profile: OpenCodeMemberProfile = {
@@ -133,14 +135,15 @@ function fixture(
       outputBytes: options.nativeLimitsCwd ? 1_000_000 : 65536,
       outputEvents: 256,
       pendingInteractions: 4,
-      timeoutMs: options.nativeLimitsCwd ? 45_000 : 150,
+      timeoutMs: options.timeoutMs ?? (options.nativeLimitsCwd ? 45_000 : 150),
     },
   };
   let current = true,
     allocate = true,
     sealed = false,
     running = false,
-    cleanup = 0;
+    cleanup = 0,
+    currentChecks = 0;
   const launches: CapturedProcessLaunch[] = [];
   let captured: OpenCodeMemberProfile | undefined;
   const child = new ControlledChild();
@@ -153,6 +156,8 @@ function fixture(
   let catalogNames: string[] | undefined;
   let mcpReads = 0;
   let disconnected = false;
+  let stallNext: ReturnType<typeof stalledNativeReply> | undefined;
+  let failingReads: { path: string; forMs: number; timeout: boolean; since?: number } | undefined;
   const context: MemberProviderContext = {
     profile,
     request: {
@@ -202,7 +207,10 @@ function fixture(
     },
     ...(options.attachments ? { attachments: options.attachments } : {}),
     instructions: 'TEST fixed role/team/cwd',
-    isCurrent: () => current,
+    isCurrent: () => {
+      currentChecks++;
+      return current;
+    },
     canAllocate: () => allocate,
     readCheckpoint: async () => {
       order.push('checkpoint-read');
@@ -243,9 +251,25 @@ function fixture(
       return custody;
     },
     async fetchImpl(input, init) {
+      // A Request argument would follow the caller's abort only weakly; keep the original signal.
+      assert.equal(typeof input, 'string');
+      const signal = init?.signal;
+      assert.ok(signal instanceof AbortSignal, 'every native call carries its caller abort');
+      if (stallNext) {
+        const stalled = stallNext;
+        stallNext = undefined;
+        return stalled.reply(signal);
+      }
       const request = new Request(input, init);
       const url = new URL(request.url);
       if (request.method === 'GET') reads.push(url.pathname);
+      if (failingReads && request.method === 'GET' && url.pathname === failingReads.path) {
+        failingReads.since ??= Date.now();
+        if (Date.now() - failingReads.since < failingReads.forMs)
+          throw new Error(failingReads.timeout
+            ? `OpenCode request timed out after 15000ms for ${url.pathname}`
+            : 'TEST native read refused');
+      }
       assert.equal(url.origin, profile.endpoint);
       assert.equal(request.headers.get('x-opencode-directory'), encodeURIComponent(profile.cwd));
       assert.equal(decodeURIComponent(request.headers.get('x-opencode-directory')!), profile.cwd);
@@ -394,6 +418,7 @@ function fixture(
     },
     cleanup: () => cleanup,
     running: () => running,
+    currentChecks: () => currentChecks,
     setNativeProviders: (providers: unknown[]) => {
       nativeProviders = providers;
     },
@@ -402,6 +427,11 @@ function fixture(
     },
     disconnect: () => {
       disconnected = true;
+    },
+    stallNextCall: () => (stallNext = stalledNativeReply()),
+    // The next matching GET path fails for this long, as a client timeout or another error.
+    failReads: (path: string, forMs: number, timeout: boolean) => {
+      failingReads = { path, forMs, timeout };
     },
   };
 }
@@ -591,6 +621,69 @@ test('OpenCode catalog loss invalidates readiness and initial context evidence',
     );
   } finally {
     await driver.close();
+  }
+});
+
+test('a stalled native readiness read still ends with its driver deadline after collection', { timeout: 15_000 }, async () => {
+  const f = fixture();
+  const { driver } = await f.provider.factory.open(f.context.request);
+  try {
+    assert.ok((await driver.checkReadiness()).ok);
+    const stalled = f.stallNextCall();
+    const readiness = driver.checkReadiness();
+    await stalled.received;
+    // Only a weakly followed abort would be lost here; the caller's own signal survives.
+    await collectGarbage();
+    await within(stalled.aborted, 5_000, 'the stalled native read never observed its caller abort');
+    assert.equal((await readiness).ok, false);
+  } finally {
+    await driver.close();
+  }
+});
+
+test('a timed-out native readiness read is retried within the probe deadline', async () => {
+  const path = '/session/ses_TESTowned';
+  for (const timeout of [true, false]) {
+    const f = fixture({ timeoutMs: 5_000 });
+    const { driver } = await f.provider.factory.open(f.context.request);
+    try {
+      const before = f.reads.filter((read) => read === path).length;
+      f.failReads(path, 100, timeout);
+      assert.equal((await driver.checkReadiness()).ok, timeout);
+      const reads = f.reads.filter((read) => read === path).length - before;
+      if (timeout) assert.ok(reads > 2, 'the whole read-only proof was repeated');
+      else assert.equal(reads, 1, 'another failure is never retried');
+    } finally {
+      await driver.close();
+    }
+  }
+});
+
+test('persistent native readiness timeouts end at the probe deadline or on close without later retries', async () => {
+  const path = '/session/ses_TESTowned';
+  const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+  for (const end of ['deadline', 'close'] as const) {
+    const f = fixture({ timeoutMs: end === 'deadline' ? 300 : 60_000 });
+    const { driver } = await f.provider.factory.open(f.context.request);
+    const count = () => f.reads.filter((read) => read === path).length;
+    try {
+      f.failReads(path, Number.POSITIVE_INFINITY, true);
+      const readiness = driver.checkReadiness();
+      if (end === 'close') {
+        const since = Date.now();
+        while (count() < 3 && Date.now() - since < 5_000) await pause(5);
+        assert.ok(count() >= 3, 'the read-only proof was being retried');
+        await driver.close();
+      }
+      assert.equal((await within(readiness, 5_000, `readiness never ended on ${end}`)).ok, false);
+      // A retry first rechecks authority, even when the expired client never reaches fetch.
+      const settled = { reads: count(), checks: f.currentChecks() };
+      await pause(200);
+      assert.deepEqual({ reads: count(), checks: f.currentChecks() }, settled,
+        `no retry continues after the ${end}`);
+    } finally {
+      await driver.close();
+    }
   }
 });
 
