@@ -255,21 +255,28 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
             </p>
           )}
           <div className="relative min-h-[520px] min-w-0 flex-1 overflow-hidden rounded-lg border border-border [contain:size_paint]">
-            <InflightBoard
-              key={JSON.stringify([props.contextId, props.projectId])}
-              snapshot={inflightSnapshot}
-              refresh={props.refreshProgress ?? null}
-              loadError={props.error?.message ?? null}
-              onRefresh={props.onRefresh}
-              projectKey={JSON.stringify([props.contextId, props.projectId])}
-              isActive={props.isActive}
-              onOpenUrl={props.onOpenUrl}
-              {...(props.sessionActions ? { sessionActions: props.sessionActions } : {})}
-              {...(props.board?.projection ? { projectionGeneration: props.board.projection } : {})}
-              {...(props.onProjectionDisplayed
-                ? { onProjectionDisplayed: props.onProjectionDisplayed }
-                : {})}
-            />
+            {/* The board portals its overlays into its own root, and react-aria sizes a
+                positioned container by its border box. A borderless positioned layer keeps
+                top-placed tooltips from shifting by the frame border. */}
+            <div className="absolute inset-0">
+              <InflightBoard
+                key={JSON.stringify([props.contextId, props.projectId])}
+                snapshot={inflightSnapshot}
+                refresh={props.refreshProgress ?? null}
+                loadError={props.error?.message ?? null}
+                onRefresh={props.onRefresh}
+                projectKey={JSON.stringify([props.contextId, props.projectId])}
+                isActive={props.isActive}
+                onOpenUrl={props.onOpenUrl}
+                {...(props.sessionActions ? { sessionActions: props.sessionActions } : {})}
+                {...(props.board?.projection
+                  ? { projectionGeneration: props.board.projection }
+                  : {})}
+                {...(props.onProjectionDisplayed
+                  ? { onProjectionDisplayed: props.onProjectionDisplayed }
+                  : {})}
+              />
+            </div>
           </div>
         </div>
       )}
