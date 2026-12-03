@@ -32,6 +32,7 @@ export async function prepareManagementCommandRead(options: {
   store: ManagementCommandStore;
   assertCurrent(): void;
   captureRead: CaptureManagementCommandRead;
+  restoreOriginalSelection?(input: Parameters<CaptureManagementCommandRead>[0]): Promise<void> | undefined;
   prepare(profileId: string, revision: string, assertOriginal: () => void): Promise<void>;
 }): Promise<() => void> {
   const originalRequest = structuredClone(options.raw);
@@ -89,6 +90,15 @@ export async function prepareManagementCommandRead(options: {
     current();
     return current;
   }
+  if (options.kind === 'credential.set' && original.length &&
+      original.every(row => row.kind.startsWith('credential.') &&
+        row.profileId === input.profileId && row.configRevision === input.configRevision)) {
+    const restoring = options.restoreOriginalSelection?.(input);
+    if (restoring) {
+      await restoring;
+      current();
+    }
+  }
   const observations: OriginalManagementRead[] = [];
   for (const row of original.length ? original : [undefined]) {
     if (
@@ -121,6 +131,7 @@ export function createManagementCommandReads(options: {
     observeSelection(profileId: string, configRevision: string): ManagementNamespaceObservation;
   }[];
   identity?: OriginalManagementIdentity;
+  initializeProfiles?(): Promise<void>;
   assertCurrent(): void;
   prepare(profileId: string, revision: string, assertOriginal: () => void): Promise<void>;
   pendingCredential(raw: unknown): ProviderCredentialReceipt | null;
@@ -157,6 +168,12 @@ export function createManagementCommandReads(options: {
       assertCurrent: options.assertCurrent,
     });
   };
+  const restoreOriginalSelection = (input: Parameters<CaptureManagementCommandRead>[0]) => {
+    options.assertCurrent();
+    if (options.profiles.has(input.profileId) || options.native.some(owner => owner.has(input.profileId)))
+      return undefined;
+    return options.initializeProfiles?.();
+  };
   const prepareCommandRead = (
     raw: unknown,
     kind: CommandReadKind,
@@ -170,11 +187,13 @@ export function createManagementCommandReads(options: {
       purpose,
       store: options.store,
       captureRead,
+      restoreOriginalSelection,
       assertCurrent: options.assertCurrent,
       prepare: options.prepare,
     });
   return {
     captureRead,
+    restoreOriginalSelection,
     prepareCommandRead,
     prepareCredentialRead: (raw: unknown, pending = false) =>
       prepareCommandRead(raw, 'credential.set', pending),
