@@ -25,6 +25,28 @@ describe('session preview privacy', () => {
     expect(redactSessionPreview('before ' + secret + ' after')).toBe('before [redacted] after');
   });
 
+  it.each([
+    [
+      'Implement the board. GITHUB_TOKEN=ghp_' + 'a'.repeat(32),
+      'Implement the board. GITHUB_TOKEN=[redacted]',
+    ],
+    ['GITHUB_TOKEN=[redacted]', 'GITHUB_TOKEN=[redacted]'],
+    ['[GITHUB_TOKEN=ghp_' + 'a'.repeat(32) + ']', '[GITHUB_TOKEN=[redacted]]'],
+    ['Authorization: Bearer fixture-authorization', 'Authorization: [redacted]'],
+    [
+      'PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----',
+      'PRIVATE_KEY=[redacted]',
+    ],
+    ['API_KEY=[redacted]fixture-suffix after=visible', 'API_KEY=[redacted] after=visible'],
+    [
+      'API_KEY=fixture-prefix[redacted]fixture-suffix after=visible',
+      'API_KEY=[redacted] after=visible',
+    ],
+  ])('redacts assignments and existing markers exactly once: %s', (input, expected) => {
+    expect(redactSessionPreview(input)).toBe(expected);
+    expect(redactSessionPreview(expected)).toBe(expected);
+  });
+
   it('redacts multiple quoted assignments while preserving ordinary metadata', () => {
     expect(
       redactSessionPreview(

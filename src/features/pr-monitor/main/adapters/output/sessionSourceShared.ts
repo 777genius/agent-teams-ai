@@ -68,7 +68,10 @@ function redactSecretAssignments(value: string): string {
       }
       valueEnd = Math.min(valueEnd, value.length);
     } else {
-      const assigned = /^[^\s,;}\]]+/.exec(value.slice(valueStart));
+      // Provider-specific redactions may already have inserted a complete marker.
+      const assigned = /^(?:\[redacted(?: private key| authorization)?\]|[^\s,;}\]])+/.exec(
+        value.slice(valueStart)
+      );
       if (assigned) valueEnd += assigned[0].length;
     }
     if (valueEnd === valueStart) continue;
