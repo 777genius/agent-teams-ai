@@ -147,13 +147,17 @@ export class RuntimeSourcePreparation {
     return Object.freeze({ assertCurrent: () => { history.assertCurrent(); } });
   }
 
-  /** Original receipt namespace only; never prepares material or admits a runnable profile. */
+  /**
+   * Original receipt namespace only; never prepares material or admits a runnable profile.
+   * Returns undefined for a retained Claude/Codex source, whose readback needs cold restoration.
+   */
   observeOriginalOpenCodeSource(profileId: string, configRevision: string) {
     this.assertSelectedCurrent();
     const history = this.captureHistory();
     const record = history.index.records.find(row => `runtime-source:${row.revision}` === profileId) ?? held();
     const profile = selectRuntimeSourceSeed(this.options.profile, record.grant, true);
-    if (configRevision !== profileId || profile.provider !== 'opencode') return held();
+    if (configRevision !== profileId) return held();
+    if (profile.provider !== 'opencode') return undefined;
     return observeManagementNamespace(profile, () => captureOpenCodeManagementCoordinates(profile), () => {
       this.assertSelectedCurrent();
       history.assertCurrent();
