@@ -16,6 +16,7 @@ import {
   redactSessionPreview,
   summarizeSessionMessages,
 } from '../../../src/features/pr-monitor/main/adapters/output/sessionActivity';
+import { classifyGateCommand } from '../../../src/features/pr-monitor/main/adapters/output/sessionGateCommand';
 
 import type { ParsedMessage } from '@main/types/messages';
 
@@ -36,6 +37,62 @@ function parsedMessage(
 }
 
 describe('native session activity', () => {
+  it.each([
+    { executable: 'pnpm', args: ['--filter', 'app', 'test:e2e'], expected: 'tests' },
+    { executable: 'pnpm', args: ['lint', '--', '--secret=do-not-expose'], expected: 'quality check' },
+    { executable: 'npm', args: ['pkg', 'get', 'scripts.test'], expected: null },
+    { executable: 'npm', args: ['run'], expected: null },
+    { executable: 'npm', args: ['ci'], expected: null },
+    { executable: 'npm', args: ['run', 'ci'], expected: 'quality check' },
+    { executable: 'npm', args: ['test'], expected: 'tests' },
+    { executable: 'npm', args: ['run', 'test:unit'], expected: 'tests' },
+    { executable: 'npm', args: ['view', 'test'], expected: null },
+    { executable: 'npm', args: ['exec', '--', 'vitest', 'run'], expected: 'tests' },
+    { executable: 'pnpm', args: ['list', 'test'], expected: null },
+    { executable: 'pnpm', args: ['run', 'lint'], expected: 'quality check' },
+    { executable: 'pnpm', args: ['test'], expected: 'tests' },
+    { executable: 'pnpm', args: ['--filter=app', 'test:e2e'], expected: 'tests' },
+    { executable: 'pnpm', args: ['--filter', '--help', 'test'], expected: null },
+    { executable: 'pnpm', args: ['--dir', 'other', 'test'], expected: null },
+    { executable: 'pnpm', args: ['exec', 'vitest', 'list'], expected: null },
+    { executable: 'npx', args: ['--yes', 'vitest', 'run'], expected: 'tests' },
+    { executable: 'npx', args: ['jest', '--listTests'], expected: null },
+    { executable: 'npx', args: ['foo', 'test'], expected: null },
+    { executable: 'corepack', args: ['pnpm', 'test'], expected: 'tests' },
+    { executable: 'corepack', args: ['use', 'pnpm', 'test'], expected: null },
+    { executable: 'bun', args: ['x', 'vitest', 'run'], expected: 'tests' },
+    { executable: 'bun', args: ['run', 'test'], expected: 'tests' },
+    { executable: 'yarn', args: ['test'], expected: 'tests' },
+    { executable: 'mise', args: ['run', 'test'], expected: 'tests' },
+    { executable: 'mise', args: ['tasks', 'test'], expected: null },
+    { executable: 'just', args: ['test'], expected: 'tests' },
+    { executable: 'cargo', args: ['test'], expected: 'tests' },
+    { executable: 'cargo', args: ['test', '--no-run'], expected: null },
+    { executable: 'cargo', args: ['metadata', 'test'], expected: null },
+    { executable: 'cargo', args: ['check'], expected: 'quality check' },
+    { executable: 'go', args: ['test', './...'], expected: 'tests' },
+    { executable: 'go', args: ['test', '-list', '.'], expected: null },
+    { executable: 'go', args: ['list', 'test'], expected: null },
+    { executable: 'go', args: ['build'], expected: 'quality check' },
+    { executable: 'vitest', args: ['list'], expected: null },
+    { executable: 'vitest', args: ['run'], expected: 'tests' },
+    { executable: 'vitest', args: ['--help'], expected: null },
+    { executable: 'vitest', args: [], expected: 'tests' },
+    { executable: 'pytest', args: ['--collect-only'], expected: null },
+    { executable: 'pytest', args: ['tests'], expected: 'tests' },
+    { executable: 'pytest', args: ['--fixtures'], expected: null },
+    { executable: 'jest', args: ['--showConfig'], expected: null },
+    { executable: 'jest', args: ['--listTests'], expected: null },
+    { executable: 'jest', args: [], expected: 'tests' },
+    { executable: 'pnpm', args: ['test', '--help'], expected: null },
+    { executable: 'pnpm', args: ['run', 'docs', 'test'], expected: null },
+    { executable: 'git', args: ['test'], expected: null },
+    { executable: 'npm', args: ['test', '-v'], expected: null },
+    { executable: 'npm', args: ['run', 'test', '--if-present'], expected: null },
+  ])('recognizes executed quality gates: $executable $args', ({ executable, args, expected }) => {
+    expect(classifyGateCommand(executable, args)).toBe(expected);
+  });
+
   it('splits branch changes, unknown context, gaps and unrelated worktree events', () => {
     const root = path.resolve('registered-worktree');
     const nested = path.join(root, 'nested');
@@ -274,12 +331,15 @@ describe('native session activity', () => {
       result('commit-one', 7),
       call('push-one', 6, 'git push origin feature'),
       result('push-one', 5, true),
+      call('config-query', 5, 'npm pkg get scripts.test'),
+      result('config-query', 4),
       call('gate-one', 4, 'pnpm --filter app test:e2e'),
       result('gate-one', 3),
       call('pending-one', 1, 'pnpm lint -- --secret=do-not-expose'),
       call('pending-other', 0, 'cd ../other-project && git push'),
       call('pending-conditional', 0, 'true || git push'),
       call('pending-preview', 0, 'git push --dry-run origin feature'),
+      call('pending-gate-query', 0, 'pnpm list test'),
     ];
     const summary = summarizeSessionMessages(
       messages,
