@@ -34,6 +34,7 @@ overrides:
   brace-expansion@1: 5.0.12
   brace-expansion@2: 5.0.12
   brace-expansion@5: 5.0.12
+  cross-spawn@7: 7.1.2
   defu: 6.1.5
   devalue: 5.9.4
   dompurify: 3.4.17
@@ -81,7 +82,7 @@ overrides:
   source-map-js: 1.2.2
   srvx: 0.11.13
   svgo: 4.1.0
-  tar: 7.5.22
+  tar: 8.1.0
   form-data: 4.0.6
   tmp: 0.2.7
   undici@6: 6.29.1
@@ -94,10 +95,11 @@ overrides:
   '@nuxt/vite-builder>vite': 7.3.7
   vue: 3.5.43
   vue-i18n: 11.4.16
-  ws: 8.21.0
+  ws: 8.23.1
   yaml: 2.9.0
 
 patchedDependencies:
+  '@mapbox/node-pre-gyp@2.0.3': 0ef28c97df3ff42bad3182b4988f0da806958f05e51f435d5da4ccb0c6dd8adb
   '@radix-ui/react-checkbox@1.3.3': 80a226b85c8e8a94674990c0eedf6d3709af6649df83bbed6f3ae930783e6d7d
   '@radix-ui/react-dismissable-layer@1.1.11': c9a989c59554b1942cebb761daaaeb964304d965d236cb0bd2142c4d8f8032c3
   '@radix-ui/react-focus-scope@1.1.7': cce5af533d09e336a548ebb15555869267a2545df720cfe228aa0a98da80e829
@@ -116,23 +118,12 @@ patchedDependencies:
   fastmcp@3.35.0: d75d6f9f9057373a9e00809a3a4a637023626e29e47d5a03c1f299b977455809
   http-cache-semantics@4.2.0: 39b101be02f9463a5819ac4962be9f413d12a4c4d159b3976e2441ec7e6316d7
   mcp-proxy@6.4.1: 7cf3a2a315a73ab85c37769cde2848c5e0c4236b2e384c31b5937b36cbc5bfb5
+  node-gyp@12.3.0: af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f
 
 importers:
 
   .:
     dependencies:
-      '@get-modular/assembly':
-        specifier: 0.8.0
-        version: 0.8.0
-      '@pr-monitor/core':
-        specifier: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
-        version: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
-      '@pr-monitor/github':
-        specifier: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz
-        version: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz
-      '@pr-monitor/react':
-        specifier: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz
-        version: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz(react@19.2.5)
       '@claude-teams/agent-graph':
         specifier: workspace:*
         version: link:packages/agent-graph
@@ -241,6 +232,9 @@ importers:
       '@floating-ui/dom':
         specifier: ^1.7.6
         version: 1.7.6
+      '@get-modular/assembly':
+        specifier: 0.8.0
+        version: 0.8.0
       '@headless-tree/core':
         specifier: 1.7.0
         version: 1.7.0
@@ -259,6 +253,15 @@ importers:
       '@openuidev/react-ui':
         specifier: 0.17.0
         version: 0.17.0(@openuidev/react-headless@0.17.0(react@19.2.5)(zod@4.6.7)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.5)))(@openuidev/react-lang@0.3.2(@modelcontextprotocol/sdk@1.32.0(supports-color@10.2.2)(zod@4.6.7))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(zod@4.6.7))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(supports-color@10.2.2)(zod@4.6.7)(zustand@4.5.7(@types/react@19.2.14)(react@19.2.5))
+      '@pr-monitor/core':
+        specifier: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
+        version: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
+      '@pr-monitor/github':
+        specifier: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz
+        version: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz
+      '@pr-monitor/react':
+        specifier: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz
+        version: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz(react@19.2.5)
       '@radix-ui/react-alert-dialog':
         specifier: ^1.1.15
         version: 1.1.15(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -524,8 +527,8 @@ importers:
         specifier: ^11.0.5
         version: 11.0.5
       ws:
-        specifier: 8.21.0
-        version: 8.21.0
+        specifier: 8.23.1
+        version: 8.23.1
       yaml:
         specifier: 2.9.0
         version: 2.9.0
@@ -840,31 +843,6 @@ importers:
         version: 3.0.10
 
 packages:
-
-  '@get-modular/assembly@0.8.0':
-    resolution: {integrity: sha512-UJjGxv+sXY6BzKXm+ffGAFC9gBK1CehDKQwz24LeLthUdhKT6WkZCjRPj8/Gr8XbFVx83pxdhxNtAXAdN/G5DQ==}
-    engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
-
-  '@get-modular/core@0.8.0':
-    resolution: {integrity: sha512-c2zLxvmvSAZPtHXbURkT4LNydqVY2YGRbcoF58hc2tvNe/JzH/6cVZbpO3XEQZXJ2z4W3eBPK9vpN8U9wmXMMQ==}
-    engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
-
-  '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz':
-    resolution: {integrity: sha512-FnNT2+o3Ne9mdTkn+43Gmj9IK0WqTsGncvyeXMvcmZjhdmIw5KKAmxsPshPOFj1rk9JSFOB7IM7urx/VqFcrXQ==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz}
-    version: 0.1.0
-    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
-
-  '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz':
-    resolution: {integrity: sha512-viBRGT7KqRnMOr6TPQ8qgNRne6XU62Dxd8Q2PeGsDGcsds9ugR/4Fiy3dfC5ZcEgJmuFPTRuQt2hjlSyXCibxw==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz}
-    version: 0.1.0
-    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
-
-  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz':
-    resolution: {integrity: sha512-uZQSUsz/hb8pKA4f8nyNw+Uo/kff0a1NhMg0Gd9KbOLlDUu5FLuS/TxNsCUyLQdf01cyQnrLcwPolgfZjlYjoQ==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz}
-    version: 0.1.0
-    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
-    peerDependencies:
-      react: 19.2.5
 
   '@ag-ui/core@1.0.3':
     resolution: {integrity: sha512-HdMdZPOqworKlnzLaNktnbNYgIzOPbzt5ow6J4bPhbmHCdpWpCSZQFgkifQkn1zVHgCK1V+pmKc8xtW6FsQZKA==}
@@ -1677,6 +1655,14 @@ packages:
   '@fontsource-variable/noto-sans-sc@5.3.0':
     resolution: {integrity: sha512-lNar1dF7Ik/lHNPo/7JWG0TolXY29LtsqYgMvEysooZ5bsO9uH4shJmRrwyJ3PjyTPljhpMJEK0jDuLSU4vJ1w==}
 
+  '@get-modular/assembly@0.8.0':
+    resolution: {integrity: sha512-UJjGxv+sXY6BzKXm+ffGAFC9gBK1CehDKQwz24LeLthUdhKT6WkZCjRPj8/Gr8XbFVx83pxdhxNtAXAdN/G5DQ==}
+    engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
+
+  '@get-modular/core@0.8.0':
+    resolution: {integrity: sha512-c2zLxvmvSAZPtHXbURkT4LNydqVY2YGRbcoF58hc2tvNe/JzH/6cVZbpO3XEQZXJ2z4W3eBPK9vpN8U9wmXMMQ==}
+    engines: {node: '>=24.18.0 <25 || >=26.10.0 <27'}
+
   '@headless-tree/core@1.7.0':
     resolution: {integrity: sha512-LxcX7LNepwfOPrZcs4PNfDwCzbi326uCAX5jYBfw94jI+pZQA7ANaE/No3LW0XFgcBcQtK/G2bInbVEhLF1C/Q==}
 
@@ -1937,10 +1923,6 @@ packages:
   '@isaacs/cliui@8.0.2':
     resolution: {integrity: sha512-O8jcjabXaleOG9DQ0+ARXWZBTfnP4WNAqzuiJK7ll44AmxGKv/J2M4TPjxjY3znBCfvBXFzucm1twdyFybFqEA==}
     engines: {node: '>=12'}
-
-  '@isaacs/fs-minipass@4.0.1':
-    resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
-    engines: {node: '>=18.0.0'}
 
   '@istanbuljs/schema@0.1.6':
     resolution: {integrity: sha512-+Sg6GCR/wy1oSmQDFq4LQDAhm3ETKnorxN+y5nbLULOR3P0c14f2Wurzj3/xqPXtasLFfHd5iRFQ7AJt4KH2cw==}
@@ -3464,6 +3446,23 @@ packages:
   '@posthog/types@1.392.1':
     resolution: {integrity: sha512-Qg6Gl7/1vlr8+gPtBi5gwnLgAgiyFoKOVmTvTtDcvya9cpTwZfna7rQmkGQ4B63CunUYNNbOlqcwiUwUDyTK6w==}
 
+  '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz':
+    resolution: {integrity: sha512-FnNT2+o3Ne9mdTkn+43Gmj9IK0WqTsGncvyeXMvcmZjhdmIw5KKAmxsPshPOFj1rk9JSFOB7IM7urx/VqFcrXQ==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
+
+  '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz':
+    resolution: {integrity: sha512-viBRGT7KqRnMOr6TPQ8qgNRne6XU62Dxd8Q2PeGsDGcsds9ugR/4Fiy3dfC5ZcEgJmuFPTRuQt2hjlSyXCibxw==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
+
+  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz':
+    resolution: {integrity: sha512-uZQSUsz/hb8pKA4f8nyNw+Uo/kff0a1NhMg0Gd9KbOLlDUu5FLuS/TxNsCUyLQdf01cyQnrLcwPolgfZjlYjoQ==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
+    peerDependencies:
+      react: 19.2.5
+
   '@prisma/instrumentation@7.2.0':
     resolution: {integrity: sha512-Rh9Z4x5kEj1OdARd7U18AtVrnL6rmLSI0qYShaB4W7Wx5BKbgzndWF+QnuzMb7GLfVdlT5aYCXoPQVYuYtVu0g==}
     peerDependencies:
@@ -4901,6 +4900,10 @@ packages:
     peerDependencies:
       react: '>=19.0.0 <20'
 
+  '@thinwrap/notifications@1.2.0':
+    resolution: {integrity: sha512-O073RdFNQ9S+dFB3VPgyt4PHg2JMnRzxSGw3lwCH+rCrEA79dTq7rx5R2QCXEw8/oWl2DGWvYBthEr1Vq/PEoA==}
+    engines: {node: '>=18'}
+
   '@tiptap/core@3.30.5':
     resolution: {integrity: sha512-3O7N0FyKIfuLV+xrdWyDM3V5eUY/q2CgLjhhMwOAbM1Pu7VPp9VP+TpEYOdH8aRyB+h1vj5hX5A747D8ZrPfHA==}
     peerDependencies:
@@ -5013,10 +5016,6 @@ packages:
     resolution: {integrity: sha512-GrNNlAImfQhYRtGE95YNAjcTclUUMPHs9JeE9vMgfcoKcOmZ6GsbWUdN0hA55xqwGaUjnroOVtf77K9z1EbkJQ==}
     peerDependencies:
       '@tiptap/core': 3.30.5
-
-  '@thinwrap/notifications@1.2.0':
-    resolution: {integrity: sha512-O073RdFNQ9S+dFB3VPgyt4PHg2JMnRzxSGw3lwCH+rCrEA79dTq7rx5R2QCXEw8/oWl2DGWvYBthEr1Vq/PEoA==, tarball: https://registry.npmjs.org/@thinwrap/notifications/-/notifications-1.2.0.tgz}
-    engines: {node: '>=18'}
 
   '@tiptap/extension-placeholder@3.30.5':
     resolution: {integrity: sha512-WgkX4ImAAeV+Qe7ATJ+Gio2MmKWON1CKpCKPHWgCObaoMEaSmdoxXPmI9wXMuM+AJydJepp4n7U/V4TVts14rg==}
@@ -6522,10 +6521,6 @@ packages:
   chownr@1.1.4:
     resolution: {integrity: sha512-jJ0bqzaylmJtVnNgzTeSOs8DPavpbYgEr/b0YL8/2GO3xJEhInFmhKMUnEJQjZumK7KXGFhUy89PrsJWlakBVg==}
 
-  chownr@3.0.0:
-    resolution: {integrity: sha512-+IxzY9BZOQd/XuYPRmrvEVjF/nqj5kgT4kEq7VofrDoM1MxoRjEWkrCC3EtLi59TVawxTAn+orJwFQcrqEN1+g==}
-    engines: {node: '>=18'}
-
   chromium-pickle-js@0.2.0:
     resolution: {integrity: sha512-1R5Fho+jBq0DDydt+/vHWj5KJNJCKdARKOCwZUen84I5BreWoLqRLANH1U87eJy1tiASPtMnGqJJq0ZsLoRPOw==}
 
@@ -6764,8 +6759,8 @@ packages:
   cross-dirname@0.1.0:
     resolution: {integrity: sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crossws@0.3.5:
@@ -9536,10 +9531,6 @@ packages:
   minisearch@7.2.0:
     resolution: {integrity: sha512-dqT2XBYUOZOiC5t2HRnwADjhNS2cecp9u+TJRiJ1Qp/f5qjkeT5APcGPjHw+bz89Ms8Jp+cG4AlE+QZ/QnDglg==}
 
-  minizlib@3.1.0:
-    resolution: {integrity: sha512-KZxYo1BUkWD2TVFLr0MQoM8vUUigWD3LlD83a/75BqC+4qE0Hb1Vo5v1FgcfaNXvfXzr+5EhQ6ing/CaBijTlw==}
-    engines: {node: '>= 18'}
-
   mitt@3.0.1:
     resolution: {integrity: sha512-vKivATfr97l2/QBCYAkXYDbrIWPM2IIKEl7YPhjCvKlG3kE2gm+uBo6nEXK3M5/Ffh/FLpKExzOQ3JJoJGFKBw==}
 
@@ -11036,6 +11027,7 @@ packages:
 
   scheduler@0.27.0:
     resolution: {integrity: sha512-eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q==}
+
   scslre@0.3.0:
     resolution: {integrity: sha512-3A6sD0WYP7+QrjbfNA2FN3FsOaGGFoekCVgTyypy53gPxhbkCIjtO6YWgdrfM+n/8sI8JeXZOIxsHjMTNxQ4nQ==}
     engines: {node: ^14.0.0 || >=16.0.0}
@@ -11515,9 +11507,9 @@ packages:
   tar-stream@3.1.8:
     resolution: {integrity: sha512-U6QpVRyCGHva435KoNWy9PRoi2IFYCgtEhq9nmrPPpbRacPs9IH4aJ3gbrFC8dPcXvdSZ4XXfXT5Fshbp2MtlQ==}
 
-  tar@7.5.22:
-    resolution: {integrity: sha512-MFO/QzvtAOmJbkhOaCTvbGcFN9L9b+JunIsDwaKljSOdcLMea3NJ1k9Usz/rjdfSXTq4dfzfeS7W4p4YOAAHeA==}
-    engines: {node: '>=18'}
+  tar@8.1.0:
+    resolution: {integrity: sha512-0QsCa04wk0hddEWM4hSNMtgewhgvFTW+KzMKJzsSIGO2/snEWyaD9s72p9Is8SXHvbd6sxjInzzT39/yxOWTTw==}
+    engines: {node: '>=22'}
 
   teex@1.0.1:
     resolution: {integrity: sha512-eYE6iEI62Ni1H8oIa7KlDU6uQBtqr4Eajni3wX7rpfXD8ysFx8z0+dri+KWEPWpBsxXfxu58x/0jvTVT1ekOSg==}
@@ -12521,8 +12513,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -12585,10 +12577,6 @@ packages:
 
   yallist@4.0.0:
     resolution: {integrity: sha512-3wdGidZyq5PB084XLES5TpOSRA3wjXAlIWMhum2kRcv/41Sn2emQ0dycQW4uZXLejwKvg6EsvbdlVL+FYEct7A==}
-
-  yallist@5.0.0:
-    resolution: {integrity: sha512-YgvUTfwqyc7UXVMrB+SImsVYSmTS8X/tSrtdNZMImM+n7+QTriRXyXim0mBrTXNeqzVF0KWGgHPeiyViFFrNDw==}
-    engines: {node: '>=18'}
 
   yaml-eslint-parser@1.3.2:
     resolution: {integrity: sha512-odxVsHAkZYYglR30aPYRY4nUGJnoJ2y1ww2HDvZALo0BDETv9kWbi16J52eHs+PWRNmF4ub6nZqfVOeesOvntg==}
@@ -12684,25 +12672,6 @@ packages:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
 snapshots:
-
-  '@get-modular/assembly@0.8.0':
-    dependencies:
-      '@get-modular/core': 0.8.0
-
-  '@get-modular/core@0.8.0': {}
-
-  '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz': {}
-
-  '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz':
-    dependencies:
-      '@get-modular/assembly': 0.8.0
-      '@get-modular/core': 0.8.0
-      '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
-
-  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz(react@19.2.5)':
-    dependencies:
-      '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
-      react: 19.2.5
 
   '@ag-ui/core@1.0.3(zod@4.6.7)':
     optionalDependencies:
@@ -13392,7 +13361,7 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
       node-abi: 4.35.0
       node-api-version: 0.2.1
-      node-gyp: 12.3.0
+      node-gyp: 12.3.0(patch_hash=af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f)
       read-binary-file-arch: 1.0.6(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
@@ -13574,7 +13543,7 @@ snapshots:
       eslint: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
       h3: 1.15.11
       tinyglobby: 0.2.17
-      ws: 8.21.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -13801,6 +13770,12 @@ snapshots:
   '@floating-ui/utils@0.2.11': {}
 
   '@fontsource-variable/noto-sans-sc@5.3.0': {}
+
+  '@get-modular/assembly@0.8.0':
+    dependencies:
+      '@get-modular/core': 0.8.0
+
+  '@get-modular/core@0.8.0': {}
 
   '@headless-tree/core@1.7.0': {}
 
@@ -14056,10 +14031,6 @@ snapshots:
       wrap-ansi: 8.1.0
       wrap-ansi-cjs: wrap-ansi@7.0.0
 
-  '@isaacs/fs-minipass@4.0.1':
-    dependencies:
-      minipass: 7.1.3
-
   '@istanbuljs/schema@0.1.6': {}
 
   '@jridgewell/gen-mapping@0.3.13':
@@ -14201,7 +14172,7 @@ snapshots:
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
 
   '@malept/flatpak-bundler@0.4.0(supports-color@10.2.2)':
     dependencies:
@@ -14212,7 +14183,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mapbox/node-pre-gyp@2.0.3(encoding@0.1.13)(supports-color@10.2.2)':
+  '@mapbox/node-pre-gyp@2.0.3(patch_hash=0ef28c97df3ff42bad3182b4988f0da806958f05e51f435d5da4ccb0c6dd8adb)(encoding@0.1.13)(supports-color@10.2.2)':
     dependencies:
       consola: 3.4.2
       detect-libc: 2.1.2
@@ -14220,7 +14191,7 @@ snapshots:
       node-fetch: 2.7.0(encoding@0.1.13)
       nopt: 8.1.0
       semver: 7.8.5
-      tar: 7.5.22
+      tar: 8.1.0
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -14248,7 +14219,7 @@ snapshots:
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.0.6
       express: 5.2.1(supports-color@10.2.2)
@@ -14427,7 +14398,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.5.2(magic-string@0.30.21)(magicast@0.5.4)(oxc-parser@0.143.0)(unplugin@3.3.0(esbuild@0.28.1)(rollup@4.59.0)(vite@7.3.7(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))))(vite@7.3.7(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))
       vite-plugin-vue-tracer: 1.5.0(vite@7.3.7(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))(vue@3.5.43(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.21.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -15747,6 +15718,19 @@ snapshots:
 
   '@posthog/types@1.392.1': {}
 
+  '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz': {}
+
+  '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.1.0.tgz':
+    dependencies:
+      '@get-modular/assembly': 0.8.0
+      '@get-modular/core': 0.8.0
+      '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
+
+  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.1.0.tgz(react@19.2.5)':
+    dependencies:
+      '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.1.0.tgz
+      react: 19.2.5
+
   '@prisma/instrumentation@7.2.0(@opentelemetry/api@1.9.0)(supports-color@10.2.2)':
     dependencies:
       '@opentelemetry/api': 1.9.0
@@ -17049,6 +17033,8 @@ snapshots:
       '@tanstack/react-store': 0.11.2(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@tanstack/table-core': 9.3.1
       react: 19.2.5
+    transitivePeerDependencies:
+      - react-dom
 
   '@tanstack/react-virtual@3.13.24(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
     dependencies:
@@ -17099,7 +17085,7 @@ snapshots:
       '@terminal-platform/runtime-types': file:vendor/terminal-platform/sdk/terminal-platform-runtime-types-0.1.0.tgz
       '@terminal-platform/workspace-adapter-websocket': file:vendor/terminal-platform/sdk/terminal-platform-workspace-adapter-websocket-0.1.0.tgz
       '@terminal-platform/workspace-contracts': file:vendor/terminal-platform/sdk/terminal-platform-workspace-contracts-0.1.0.tgz
-      ws: 8.21.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -17913,7 +17899,7 @@ snapshots:
 
   '@vercel/nft@1.5.0(encoding@0.1.13)(rollup@4.59.0)(supports-color@10.2.2)':
     dependencies:
-      '@mapbox/node-pre-gyp': 2.0.3(encoding@0.1.13)(supports-color@10.2.2)
+      '@mapbox/node-pre-gyp': 2.0.3(patch_hash=0ef28c97df3ff42bad3182b4988f0da806958f05e51f435d5da4ccb0c6dd8adb)(encoding@0.1.13)(supports-color@10.2.2)
       '@rollup/pluginutils': 5.3.0(rollup@4.59.0)
       acorn: 8.16.0
       acorn-import-attributes: 1.9.5(acorn@8.16.0)
@@ -18470,7 +18456,7 @@ snapshots:
       proper-lockfile: 4.1.2
       resedit: 1.7.2
       semver: 7.7.4
-      tar: 7.5.22
+      tar: 8.1.0
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
       unzipper: 0.12.5
@@ -18834,7 +18820,7 @@ snapshots:
       '@types/debug': 4.1.12
       builder-util-runtime: 9.7.0(supports-color@10.2.2)
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       fs-extra: 10.1.0
       http-proxy-agent: 7.0.2(supports-color@10.2.2)
@@ -19012,8 +18998,6 @@ snapshots:
       readdirp: 5.0.0
 
   chownr@1.1.4: {}
-
-  chownr@3.0.0: {}
 
   chromium-pickle-js@0.2.0: {}
 
@@ -19209,7 +19193,7 @@ snapshots:
   cross-dirname@0.1.0:
     optional: true
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -20342,7 +20326,7 @@ snapshots:
       '@types/estree': 1.0.8
       ajv: 6.14.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -20383,7 +20367,7 @@ snapshots:
       '@types/estree': 1.0.8
       ajv: 6.14.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -20470,7 +20454,7 @@ snapshots:
 
   execa@7.2.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 4.3.1
       is-stream: 3.0.0
@@ -20482,7 +20466,7 @@ snapshots:
 
   execa@8.0.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 8.0.1
       human-signals: 5.0.0
       is-stream: 3.0.0
@@ -20495,7 +20479,7 @@ snapshots:
   execa@9.6.1:
     dependencies:
       '@sindresorhus/merge-streams': 4.0.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       figures: 6.1.0
       get-stream: 9.0.1
       human-signals: 8.0.1
@@ -20799,7 +20783,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   form-data@4.0.6:
@@ -21105,7 +21089,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.21.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -22715,10 +22699,6 @@ snapshots:
 
   minisearch@7.2.0: {}
 
-  minizlib@3.1.0:
-    dependencies:
-      minipass: 7.1.3
-
   mitt@3.0.1: {}
 
   mkdirp-classic@0.5.3: {}
@@ -22933,7 +22913,7 @@ snapshots:
 
   node-gyp-build@4.8.4: {}
 
-  node-gyp@12.3.0:
+  node-gyp@12.3.0(patch_hash=af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
@@ -22941,7 +22921,7 @@ snapshots:
       nopt: 9.0.0
       proc-log: 6.1.0
       semver: 7.8.5
-      tar: 7.5.22
+      tar: 8.1.0
       tinyglobby: 0.2.17
       undici: 6.29.1
       which: 6.0.1
@@ -24623,6 +24603,7 @@ snapshots:
   sax@1.6.1: {}
 
   scheduler@0.27.0: {}
+
   scslre@0.3.0:
     dependencies:
       '@eslint-community/regexpp': 4.12.2
@@ -25173,13 +25154,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  tar@7.5.22:
-    dependencies:
-      '@isaacs/fs-minipass': 4.0.1
-      chownr: 3.0.0
-      minipass: 7.1.3
-      minizlib: 3.1.0
-      yallist: 5.0.0
+  tar@8.1.0: {}
 
   teex@1.0.1:
     dependencies:
@@ -26408,7 +26383,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.21.0: {}
+  ws@8.23.1: {}
 
   wsl-utils@0.3.1:
     dependencies:
@@ -26433,8 +26408,6 @@ snapshots:
   yallist@3.1.1: {}
 
   yallist@4.0.0: {}
-
-  yallist@5.0.0: {}
 
   yaml-eslint-parser@1.3.2:
     dependencies:
