@@ -292,9 +292,15 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   }
   const children = nativeObservation?.runtime ?? processTable().filter(row => row.ppid === hosts[0]!.pid);
   assert.ok(children.length >= 1);
+  let codeModeDiagnostic: unknown;
   if (codex) proof.codeModeHost = { status: 'capture-attempted' };
-  const helper = codex ? await captureCodexCodeModeProcess(hosts[0]!.pid, codex.nativeInputs) : undefined;
-  if (helper) proof.codeModeHost = helper;
+  const helper = codex ? await captureCodexCodeModeProcess(hosts[0]!.pid, codex.nativeInputs, undefined,
+    diagnostic => {
+      codeModeDiagnostic = diagnostic;
+      proof.codeModeHost = { status: 'capture-attempted', diagnostic };
+    }) : undefined;
+  if (helper) proof.codeModeHost = Object.assign(helper,
+    codeModeDiagnostic === undefined ? {} : { diagnostic: codeModeDiagnostic });
   const screenshot = record(await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })); assert.equal(typeof screenshot.data, 'string');
   const screenshotPath = join(fixture.root, 'ui-original-resume-native.png'); await writeFile(screenshotPath, Buffer.from(String(screenshot.data), 'base64'), { mode: 0o600 });
   const stopObservations: Record<string, unknown>[] = [];
