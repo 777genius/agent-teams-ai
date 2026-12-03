@@ -1,0 +1,52 @@
+name: Native tar consumer compatibility
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/native-tar-compatibility.yml'
+      - 'patches/node-gyp@12.3.0.patch'
+      - 'patches/@mapbox__node-pre-gyp@2.0.3.patch'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'package.json'
+      - '.node-version'
+      - 'scripts/tsconfig/tsconfig.native-tar.json'
+      - 'test/scripts/nativeTarCompatibility.test.mts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-tar-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  consumers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AGENT_TEAMS_INSTALL_PROFILE: node-ci
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install frozen dependencies
+        run: node scripts/ci/install-dependencies-with-retry.mjs
+      - name: Typecheck fixtures with the pinned compiler
+        run: node node_modules/@typescript/native/bin/tsc --noEmit -p scripts/tsconfig/tsconfig.native-tar.json
+      - name: Test real tar consumers and fresh native headers
+        env:
+          NATIVE_TAR_BUILD: '1'
+        run: node --test test/scripts/nativeTarCompatibility.test.mts
