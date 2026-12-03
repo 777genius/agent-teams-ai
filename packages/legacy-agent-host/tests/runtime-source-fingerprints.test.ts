@@ -16,6 +16,7 @@ import { createHostProviderManagementComposition } from '../dist/composition/cre
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
+import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { RuntimeSourceNativeVersion } from '../dist/adapters/providers/RuntimeSourceNativeVersion.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
@@ -968,13 +969,20 @@ test('a shared source-proof waiter cannot regain an original already observed lo
   assert.equal(f.nativeChecks(), 0);
 });
 
-test('a synchronously failing seed creation still settles its published preparation slot', { timeout: 15000 }, async t => {
+test('a synchronously failing seed or target creation still settles its published preparation slot', { timeout: 15000 }, async t => {
   const f = fixture(t), cache = new PreparedRuntimeSourceSeeds(), seed = f.profile.management![0]!;
   const descriptor = { version: 1 as const, salt: '3'.repeat(32) };
   t.mock.method(PreparedRuntimeSourceSeed, 'create', () => { throw new Error('TEST synchronous creation failure'); });
   await assert.rejects(cache.prepare(seed, descriptor, () => {}, () => {}), /TEST synchronous creation failure/);
   await cache.settlePreparations();
   assert.throws(() => cache.current(seed, descriptor), { code: 'held' });
+  const identity = new FileHostFingerprintIdentity(f.root, { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {});
+  const original = identity.createInitial(() => {}), targets = new PreparedManagementTargets(() => original);
+  t.mock.method(PreparedManagementTarget, 'create', () => { throw new Error('TEST synchronous target failure'); });
+  await assert.rejects(targets.prepare(seed, () => ({ resourceId: 'TEST-resource', directories: [] }), () => {}, () => {}),
+    /TEST synchronous target failure/);
+  await targets.settlePreparations();
+  assert.throws(() => targets.current(seed), { code: 'held' });
 });
 
 test('selected seed completion joins its own actual cache finalizer, including a reentrant ready read', { timeout: 15000 }, async t => {
