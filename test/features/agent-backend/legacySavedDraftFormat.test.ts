@@ -119,7 +119,7 @@ async function stoppedOpenCodeConfig(options: { color?: string; stopped?: boolea
       mcpPolicy: { mode: 'appOnly' } }],
   };
   // These two production writer files are identical to the retained release writer.
-  await writeOpenCodeTeamConfig(request, request.members, {
+  await writeOpenCodeTeamConfig(request, request.members, Date.UTC(2026, 0, 1), {
     getTeamsBasePath: () => join(paths.root, 'claude/teams'),
     writeFileAtomic: async (path, bytes) => { writeFileSync(path, bytes); }, invalidateTeam() {},
   });
