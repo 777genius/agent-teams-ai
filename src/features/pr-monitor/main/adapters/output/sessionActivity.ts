@@ -17,6 +17,7 @@ import {
   collectWorktreeActivity,
 } from './branchActivity';
 import { observeOpenCodeSessions, readConductorSessionMetadata } from './externalSessionSources';
+import { classifyGateCommand } from './gateCommand';
 import {
   emptySessionObservation,
   MAX_SESSIONS,
@@ -388,19 +389,8 @@ function classifyLocalCommand(value: unknown): ClassifiedCommand | null {
   const gitCommands = commands.map((tokens) => tokens[gitCommandIndex(tokens)]);
   if (gitCommands.includes('commit')) return { kind: 'commit', label: 'git commit' };
   if (gitCommands.includes('push')) return { kind: 'push', label: 'git push' };
-  if (
-    /^\s*(?:env\s+)?(?:pnpm|npm|yarn|bun|mise|just|cargo|go|pytest|vitest|jest|npx|corepack)\b/i.test(
-      command
-    ) &&
-    /\b(?:test|tests|lint|typecheck|type-check|check|build|ci|pre-commit|mutation)\b/i.test(command)
-  ) {
-    return {
-      kind: 'gate',
-      label: /\b(?:test|tests|pytest|vitest|jest|cargo\s+test|go\s+test|mutation)\b/i.test(command)
-        ? 'tests'
-        : 'quality check',
-    };
-  }
+  const label = commands.map(classifyGateCommand).find((value) => value !== null);
+  if (label) return { kind: 'gate', label };
   return null;
 }
 
