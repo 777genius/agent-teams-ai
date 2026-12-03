@@ -16,8 +16,7 @@ import {
   SHIPPING_REPLACEMENT_SHA,
 } from './production-fixture.ts';
 import { REPLACEMENT_RUN, SHIPPING_RUN } from './provider-shipping-fixture.ts';
-import { assertHostLink, boardRoot, readBoard, refresh } from './scenario.ts';
-import { isRecord } from './visual-driver.ts';
+import { assertHostLink, boardRoot, readBoardWithAudit, refresh } from './scenario.ts';
 
 import type { FixtureState } from './fixture-state.ts';
 import type { NativeScenario } from './scenario.ts';
@@ -35,8 +34,7 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
   ] as const satisfies readonly NonNullable<FixtureState['shippingEvidence']>[]) {
     await s.phase('production', { shippingEvidence: mode });
     await refresh(s);
-    const before = (await s.audit()).length;
-    const source = await readBoard(s, 'shipping-' + mode);
+    const { source, calls } = await readBoardWithAudit(s, 'shipping-' + mode);
     assert(
       source.shipping && source.shipping.repositoryId === source.repositoryId,
       'Shipping proof is missing its bound repository'
@@ -46,7 +44,6 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
     const first = view.prs.find((pr) => pr.number === 4);
     const companion = view.prs.find((pr) => pr.number === 5);
     assert(first && companion);
-    const calls = (await s.audit()).slice(before).filter(isRecord);
     const proofs = calls.filter((event) => event.operation === 'RepositoryBoardShipping');
     assert(proofs.length > 0, 'Native source skipped the real shipping GraphQL adapter');
     assert(

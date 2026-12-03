@@ -572,6 +572,11 @@ export async function qualifyFirstKeyboardTruncation(
       true,
       'Escape moved focus away from the title'
     );
+    // The pinned original measures its clip on pointer entry while the tooltip is
+    // still disabled, so it opens on the next entry. Both boards receive the same
+    // real enter, leave and re-enter input before the strict hover pair.
+    await board.point(board.element(selector), 'hover');
+    await board.neutralPointer();
     await board.point(board.element(selector), 'hover');
     await board.tooltipWitness(board.element(selector));
   }

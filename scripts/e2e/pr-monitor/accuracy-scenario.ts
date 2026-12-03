@@ -379,7 +379,13 @@ export async function qualifyObservedAccuracy(
     );
   await s.client().screenshot(path.join(s.output, 'e09-after-process-restart.png'));
   await board.neutralPointer();
-  assert.equal(await s.client().evaluate(`(${hostButton('Disconnect')})?.disabled`), false);
+  // Disconnect is disabled only while a board read is in flight; a poll may be running here.
+  await s
+    .client()
+    .waitFor(
+      `(${hostButton('Disconnect')})?.disabled===false`,
+      'restored account remains connected after the native refresh settles'
+    );
   await writeFile(
     path.join(s.output, 'e09-accuracy.json'),
     JSON.stringify(

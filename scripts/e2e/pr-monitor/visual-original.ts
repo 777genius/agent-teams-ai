@@ -260,15 +260,20 @@ export function originalWindowBanner(url: string): string {
   }\n`;
 }
 
-/** Fixture data only. Both boards keep their own unmodified rendering implementation. */
+/**
+ * Fixture data only. Both boards keep their own unmodified rendering implementation.
+ * Each snapshot swap remounts the embedded board, as the paired original page
+ * reload does, so no view state (focus, strip scroll, folds) survives on one side only.
+ */
 export function visualRendererPlugin(demoPath: string, originalUrl: string): string {
   const refreshUrl = new URL('/api/refresh', originalUrl).href;
-  const prefix = `import {useSyncExternalStore as useVisualStore} from 'react';\nimport originalDemo from ${JSON.stringify(demoPath)};\nlet visualSnapshot=originalDemo;const visualListeners=new Set();window.addEventListener('pr-monitor-visual-snapshot',event=>{visualSnapshot=event.detail;for(const listener of visualListeners)listener();});const visualSubscribe=listener=>{visualListeners.add(listener);return()=>visualListeners.delete(listener);};const useOriginalVisualSnapshot=()=>useVisualStore(visualSubscribe,()=>visualSnapshot);\nconst refreshOriginalFixture=async()=>{const response=await fetch(${JSON.stringify(refreshUrl)},{method:'POST',credentials:'omit'});if(!response.ok)throw new Error('refresh failed: '+response.status);};\n`;
+  const boardKey = 'key={JSON.stringify([props.contextId, props.projectId])}';
+  const prefix = `import {useSyncExternalStore as useVisualStore} from 'react';\nimport originalDemo from ${JSON.stringify(demoPath)};\nlet visualSnapshot=originalDemo;let visualRevision=0;const visualListeners=new Set();window.addEventListener('pr-monitor-visual-snapshot',event=>{visualSnapshot=event.detail;visualRevision++;for(const listener of visualListeners)listener();});const visualSubscribe=listener=>{visualListeners.add(listener);return()=>visualListeners.delete(listener);};const useOriginalVisualSnapshot=()=>useVisualStore(visualSubscribe,()=>visualSnapshot);\nconst refreshOriginalFixture=async()=>{const response=await fetch(${JSON.stringify(refreshUrl)},{method:'POST',credentials:'omit'});if(!response.ok)throw new Error('refresh failed: '+response.status);};\n`;
   return `{name:'pr-monitor-exact-original-demo',enforce:'pre',transform(source,id){
     if(!id.replaceAll('\\\\','/').endsWith('/features/pr-monitor/renderer/ui/PullRequestsPage.tsx'))return;
     const pattern=/const inflightSnapshot = useMemo\\([\\s\\S]*?\\n  const installationUrl =/;
-    if(!source.includes('projectRepositoryBoardToInflight(props.board)')||!source.includes('onRefresh={props.onRefresh}')||!pattern.test(source))throw new Error('Exact demo projection fixture no longer matches');
-    return ${JSON.stringify(prefix)}+source.replace(pattern,${JSON.stringify('const inflightSnapshot = useOriginalVisualSnapshot();\n  const installationUrl =')}).replace('<InflightBoard','<InflightBoard clock={Date.parse(originalDemo.generatedAt)}').replace('refresh={props.refreshProgress ?? null}','refresh={null}').replace('loadError={props.error?.message ?? null}','loadError={null}').replace('onRefresh={props.onRefresh}','onRefresh={refreshOriginalFixture}');
+    if(!source.includes('projectRepositoryBoardToInflight(props.board)')||!source.includes('onRefresh={props.onRefresh}')||!source.includes(${JSON.stringify(boardKey)})||!pattern.test(source))throw new Error('Exact demo projection fixture no longer matches');
+    return ${JSON.stringify(prefix)}+source.replace(pattern,${JSON.stringify('const inflightSnapshot = useOriginalVisualSnapshot();\n  const installationUrl =')}).replace(${JSON.stringify(boardKey)},${JSON.stringify('key={JSON.stringify([props.contextId, props.projectId, visualRevision])}')}).replace('<InflightBoard','<InflightBoard clock={Date.parse(originalDemo.generatedAt)}').replace('refresh={props.refreshProgress ?? null}','refresh={null}').replace('loadError={props.error?.message ?? null}','loadError={null}').replace('onRefresh={props.onRefresh}','onRefresh={refreshOriginalFixture}');
   }}`;
 }
 

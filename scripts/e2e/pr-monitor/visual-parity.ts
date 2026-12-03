@@ -8,6 +8,7 @@ import {
   compareGeometry,
   freezeVisualEnvironment,
   isRecord,
+  reloadPage,
   VisualBoard,
 } from './visual-driver.ts';
 import {
@@ -194,8 +195,19 @@ export async function qualifyVisualParity(input: {
       deviceScaleFactor: 1,
       mobile: false,
     });
-    if (reload) await originalCdp.send('Page.reload', { ignoreCache: true });
+    if (reload) await reloadPage(originalCdp);
     await original.ready();
+  };
+  // The original reloads its page for a new snapshot; the embedded fixture remounts
+  // its board for the same swap. The extra task lets that remount commit first.
+  const showSnapshot = async (next: typeof snapshot) => {
+    snapshot = next;
+    server.setSnapshot(next);
+    await input.embedded.evaluate(
+      `(async()=>{window.dispatchEvent(new CustomEvent('pr-monitor-visual-snapshot',{detail:${JSON.stringify(next)}}));await new Promise(resolve=>setTimeout(resolve,0));return true;})()`
+    );
+    await reloadPage(originalCdp);
+    await both((board) => board.ready());
   };
   const shipped = (board: VisualBoard) =>
     `Array.from(${board.root}.querySelectorAll('.section-head')).find(e=>e.querySelector('.section-name')?.textContent?.trim()==='Shipped')`;
@@ -240,35 +252,23 @@ export async function qualifyVisualParity(input: {
 
     // Same explicit stale-source variant, independently rendered by each source tree.
     assert(isRecord(fixture.demo.sources));
-    snapshot = {
+    await showSnapshot({
       ...fixture.demo,
       sources: {
         ...fixture.demo.sources,
         githubAt: new Date(fixture.clock - 30 * 60_000).toISOString(),
         localAt: new Date(fixture.clock - 30 * 60_000).toISOString(),
       },
-    };
-    server.setSnapshot(snapshot);
-    await input.embedded.evaluate(
-      `window.dispatchEvent(new CustomEvent('pr-monitor-visual-snapshot',{detail:${JSON.stringify(snapshot)}}))`
-    );
-    await originalCdp.send('Page.reload', { ignoreCache: true });
-    await both(async (board) => {
-      await board.ready();
-      await board.cdp.waitFor(
+    });
+    await both((board) =>
+      board.cdp.waitFor(
         `${board.element('.board')}?.classList.contains('stale')`,
         'stale source dimming'
-      );
-    });
+      )
+    );
     await alignVerticalViewport('stale-source');
     await capture('02-stale-source');
-    snapshot = fixture.demo;
-    server.setSnapshot(snapshot);
-    await input.embedded.evaluate(
-      `window.dispatchEvent(new CustomEvent('pr-monitor-visual-snapshot',{detail:${JSON.stringify(snapshot)}}))`
-    );
-    await originalCdp.send('Page.reload', { ignoreCache: true });
-    await original.ready();
+    await showSnapshot(fixture.demo);
     await alignVerticalViewport('restored-fresh-source');
 
     for (const [name, selector] of [
@@ -328,6 +328,9 @@ export async function qualifyVisualParity(input: {
     await both((board) =>
       board.cdp.waitFor(board.element('.panel .convo'), 'original agent conversation detail')
     );
+    // The click leaves the pointer on a clipped title. Its first-entry tooltip differs
+    // only by the approved early measurement (pair 26 covers hover), so leave it first.
+    await both((board) => board.neutralPointer());
     await capture('13-agent-detail');
     const medianTiming = await qualifyTooltipFamily(boards, capture, '28-median-timing', (board) =>
       board.element('.panel .stage-usual')
@@ -400,7 +403,7 @@ export async function qualifyVisualParity(input: {
       isRecord(saved) && Object.keys(saved).length === 1,
       'Preference is not scoped to the single fixture project'
     );
-    await input.embedded.send('Page.reload', { ignoreCache: true });
+    await reloadPage(input.embedded);
     await embedded.ready();
     await embedded.settle();
     assert.deepEqual(
@@ -504,18 +507,13 @@ export async function qualifyVisualParity(input: {
     }
     await both((board) => board.click(shipped(board)));
 
-    snapshot = supplementalSnapshot(fixture.demo);
+    const supplemental = supplementalSnapshot(fixture.demo);
     await writeFile(
       path.join(output, 'supplemental-snapshot.json'),
-      JSON.stringify(snapshot, null, 2)
+      JSON.stringify(supplemental, null, 2)
     );
-    server.setSnapshot(snapshot);
-    await input.embedded.evaluate(
-      `window.dispatchEvent(new CustomEvent('pr-monitor-visual-snapshot',{detail:${JSON.stringify(snapshot)}}))`
-    );
-    await originalCdp.send('Page.reload', { ignoreCache: true });
+    await showSnapshot(supplemental);
     await both(async (board) => {
-      await board.ready();
       await board.cdp.waitFor(
         board.element(`[data-pr="${SUPPLEMENTAL_LOCAL_PR}"]`),
         'supplemental local row'
@@ -596,13 +594,7 @@ export async function qualifyVisualParity(input: {
     await both((board) => board.click(quiet(board)));
 
     // Restore the untouched demo before the existing narrow-pane comparison.
-    snapshot = fixture.demo;
-    server.setSnapshot(snapshot);
-    await input.embedded.evaluate(
-      `window.dispatchEvent(new CustomEvent('pr-monitor-visual-snapshot',{detail:${JSON.stringify(snapshot)}}))`
-    );
-    await originalCdp.send('Page.reload', { ignoreCache: true });
-    await original.ready();
+    await showSnapshot(fixture.demo);
     await both(async (board) => {
       await board.choose('Grouping', 'Conversation');
       await board.choose('Ordering', 'PR number');

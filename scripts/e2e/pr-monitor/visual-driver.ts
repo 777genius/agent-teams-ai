@@ -34,7 +34,42 @@ export async function freezeVisualEnvironment(
     deviceScaleFactor: 1,
     mobile: false,
   });
-  await cdp.send('Page.reload', { ignoreCache: true });
+  await reloadPage(cdp);
+}
+
+const loadWaiters = new WeakMap<FixtureCdp, Set<() => void>>();
+
+/**
+ * Page.reload returns before the old document is replaced; an evaluation sent in
+ * that window is rejected as a navigated target. Wait for the new load event.
+ * Requires Page.enable on the client.
+ */
+export async function reloadPage(cdp: FixtureCdp): Promise<void> {
+  let waiters = loadWaiters.get(cdp);
+  if (!waiters) {
+    const created = new Set<() => void>();
+    waiters = created;
+    loadWaiters.set(cdp, created);
+    cdp.on('Page.loadEventFired', () => {
+      for (const resolve of created) resolve();
+      created.clear();
+    });
+  }
+  const pending = waiters;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const loaded = new Promise<void>((resolve, reject) => {
+    pending.add(resolve);
+    timer = setTimeout(() => {
+      pending.delete(resolve);
+      reject(new Error('Reloaded page did not fire its load event'));
+    }, 90_000);
+  });
+  try {
+    await cdp.send('Page.reload', { ignoreCache: true });
+    await loaded;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Small original-board operations on the repository's existing CDP transport. */
@@ -116,16 +151,29 @@ export class VisualBoard {
   }
   async point(expression: string, type: 'click' | 'hover'): Promise<void> {
     await this.cdp.waitFor(`Boolean(${expression})`, 'visual interaction target');
+    const hit = (point: { x: number; y: number }) =>
+      this.cdp.evaluate(
+        `(()=>{const e=${expression},hit=document.elementFromPoint(${point.x},${point.y});return hit===e||e.contains(hit)?true:(hit?hit.tagName+'.'+String(hit.className).slice(0,80):'none');})()`
+      );
+    const center = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
     await this.cdp.evaluate(`(${expression}).scrollIntoView({block:'nearest',inline:'nearest'})`);
-    const box = await this.box(expression);
+    let box = await this.box(expression);
     assert(box.width > 0 && box.height > 0, 'Visual control is not displayed');
-    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    let point = center(box);
+    let result = await hit(point);
+    if (result !== true) {
+      // "nearest" can align a row under the board's sticky time axis. Both boards
+      // apply the same deterministic fallback before the real pointer input.
+      await this.cdp.evaluate(`(${expression}).scrollIntoView({block:'center',inline:'nearest'})`);
+      box = await this.box(expression);
+      point = center(box);
+      result = await hit(point);
+    }
     assert.equal(
-      await this.cdp.evaluate(
-        `(()=>{const e=${expression},hit=document.elementFromPoint(${point.x},${point.y});return hit===e||e.contains(hit);})()`
-      ),
+      result,
       true,
-      'Visual interaction is occluded/outside the pane'
+      'Visual interaction is occluded/outside the pane: ' +
+        JSON.stringify({ root: this.root, box, occludedBy: result })
     );
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
     if (type === 'click')
@@ -235,10 +283,19 @@ export class VisualBoard {
   async tooltipWitness(
     expression: string
   ): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
-    await this.cdp.waitFor(
-      `(()=>{const e=${expression};return(e?.getAttribute('aria-describedby')??'').split(/\\s+/).some(id=>document.getElementById(id)?.getAttribute('role')==='tooltip');})()`,
-      'tooltip is associated with its actual trigger'
-    );
+    try {
+      await this.cdp.waitFor(
+        `(()=>{const e=${expression};return(e?.getAttribute('aria-describedby')??'').split(/\\s+/).some(id=>document.getElementById(id)?.getAttribute('role')==='tooltip');})()`,
+        'tooltip is associated with its actual trigger in ' + this.root
+      );
+    } catch (error) {
+      const state: unknown = await this.cdp
+        .evaluate(
+          `(()=>{const e=${expression},a=document.activeElement,r=e?.getBoundingClientRect();return{target:Boolean(e),focused:a===e,active:a?a.tagName+'.'+String(a.className).slice(0,60):null,describedBy:e?.getAttribute('aria-describedby')??null,box:r?{x:r.x,y:r.y,width:r.width,height:r.height}:null,tooltips:Array.from(document.querySelectorAll('[role="tooltip"]')).map(t=>t.innerText.slice(0,60))};})()`
+        )
+        .catch((reason: unknown) => String(reason));
+      throw new Error(`${String(error)}; state ${JSON.stringify(state)}`);
+    }
     const value = await this.cdp.evaluate(
       `(()=>{const e=${expression},tip=(e.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).find(t=>t?.getAttribute('role')==='tooltip');if(!tip)return null;const r=tip.getBoundingClientRect();let left=0,top=0,right=innerWidth,bottom=innerHeight;for(let p=tip.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowX)){left=Math.max(left,b.left+p.clientLeft);right=Math.min(right,b.left+p.clientLeft+p.clientWidth);}if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowY)){top=Math.max(top,b.top+p.clientTop);bottom=Math.min(bottom,b.top+p.clientTop+p.clientHeight);}}return{text:tip.innerText,focused:document.activeElement===e,unclipped:r.width>0&&r.height>0&&r.left>=left-1&&r.right<=right+1&&r.top>=top-1&&r.bottom<=bottom+1};})()`
     );

@@ -36,6 +36,7 @@ import {
   ensureInspectorOpen,
   hostButton,
   nativeExternalLinkReceiptPlugin,
+  readBoard,
 } from './pr-monitor/scenario.ts';
 import {
   DefaultProcessLedger,
@@ -767,11 +768,9 @@ async function run() {
     `Array.from(${localPanel}.querySelectorAll('.local-fact-main')).some(e=>e.textContent?.includes('claude-code') && e.textContent.includes('running'))`,
     'native owned process observed while transcript remains idle'
   );
-  const localRead = await evaluate(
-    `window.electronAPI.prMonitor.board(${JSON.stringify({ ...request, includeLocalSessions: true, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(), requestId: 'TEST-local-witness' })})`
-  );
-  assert(isRecord(localRead) && localRead.ok === true && isRecord(localRead.value));
-  const evidence = localRead.value;
+  const evidence = (await readBoard(scenario, 'local-witness', {
+    includeLocalSessions: true,
+  })) as unknown as Record<string, unknown>;
   assert(
     Array.isArray(evidence.localWorktrees) && evidence.localWorktrees.length === 2,
     'Both registered Git worktrees must be observed'
@@ -984,24 +983,18 @@ async function run() {
   // local history. The separate detached/missing-upstream transition still runs.
   await detachOtherWorktreeAndRemoveUpstream(localFixture);
   const detachedWitness = await snapshotGitFixture(localFixture);
-  const detachedRead = await evaluate(
-    `window.electronAPI.prMonitor.board(${JSON.stringify({ ...request, includeLocalSessions: true, windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(), requestId: 'TEST-detached-witness' })})`
-  );
-  assert(
-    isRecord(detachedRead) &&
-      detachedRead.ok === true &&
-      isRecord(detachedRead.value) &&
-      Array.isArray(detachedRead.value.localWorktrees)
-  );
+  const detachedRead = await readBoard(scenario, 'detached-witness', {
+    includeLocalSessions: true,
+  });
+  assert(Array.isArray(detachedRead.localWorktrees));
   assert.equal(
-    detachedRead.value.localWorktrees.length,
+    detachedRead.localWorktrees.length,
     1,
     'Detached worktree was presented as an established branch'
   );
   assert(
-    isRecord(detachedRead.value.localWorktrees[0]) &&
-      detachedRead.value.localWorktrees[0].branch === 'TEST-topic' &&
-      detachedRead.value.localWorktrees[0].upstream === null,
+    detachedRead.localWorktrees[0]?.branch === 'TEST-topic' &&
+      detachedRead.localWorktrees[0].upstream === null,
     'Missing upstream was reported as zero unpushed commits'
   );
   assert.deepEqual(

@@ -7,12 +7,11 @@ import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
 import { snapshotGitFixture } from './local-evidence-fixture.ts';
 import { ETA_PR } from './provider-board-fixture.ts';
-import { boardRoot, hostButton, projectSection } from './scenario.ts';
+import { boardRoot, hostButton, projectSection, readBoard, unfoldHistory } from './scenario.ts';
 import { isRecord } from './visual-driver.ts';
 
 import type { LocalEvidenceFixture } from './local-evidence-fixture.ts';
 import type { NativeScenario } from './scenario.ts';
-import type { RepositoryBoardSnapshot } from '@pr-monitor/core';
 
 export interface LocalRestartInput {
   fixture: LocalEvidenceFixture;
@@ -42,20 +41,25 @@ export async function captureLocalRestartHistory(
   await s
     .client()
     .waitFor(
-      `${checked} && (${hostButton('Refresh')})?.disabled===false && ${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .agent-mark')`,
+      `${checked} && (${hostButton('Refresh')})?.disabled===false && Boolean(${boardRoot()})`,
+      'explicit local history opt-in completed'
+    );
+  // After a restart without Actions history the PR can sit in a folded history group.
+  await unfoldHistory(s);
+  // The original draws agent activity only on active rows; a history row keeps the
+  // session in its detail panel, which is asserted below for both cases.
+  const row = `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"]')`;
+  await s
+    .client()
+    .waitFor(
+      `Boolean(${row}?.querySelector('.agent-mark') || ${row}?.querySelector('.track.history'))`,
       'explicit local history opt-in completed in the native board'
     );
   const requestedAt = Date.now();
-  const response = await s.client().evaluate(
-    `window.electronAPI.prMonitor.board(${JSON.stringify({
-      ...s.request,
-      includeLocalSessions: true,
-      windowStart: new Date(requestedAt - 30 * 60 * 60_000).toISOString(),
-      requestId: `TEST-local-history-${label}-restart`,
-    })})`
-  );
-  assert(isRecord(response) && response.ok === true && isRecord(response.value));
-  const board = response.value as unknown as RepositoryBoardSnapshot;
+  const board = await readBoard(s, `local-history-${label}-restart`, {
+    includeLocalSessions: true,
+    requestedAt,
+  });
   assert(Date.parse(board.generatedAt) >= requestedAt);
   assert.notEqual(
     board.coverage.localProcesses,

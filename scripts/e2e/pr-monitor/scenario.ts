@@ -52,6 +52,23 @@ export async function ensureInspectorOpen(
     );
 }
 
+/** The original folds history groups by default; their rows mount only after opening. */
+export async function unfoldHistory(s: Pick<NativeScenario, 'client' | 'click'>): Promise<void> {
+  const collapsed = `${boardRoot()}?.querySelector('.section.collapsed .section-head')`;
+  for (let count = 0; count < 10 && (await s.client().evaluate(`Boolean(${collapsed})`)); count++) {
+    const previous = await s
+      .client()
+      .evaluate(`${boardRoot()}?.querySelectorAll('.section.collapsed').length`);
+    await s.click(collapsed);
+    await s
+      .client()
+      .waitFor(
+        `${boardRoot()}?.querySelectorAll('.section.collapsed').length<${Number(previous)}`,
+        'history disclosure opens'
+      );
+  }
+}
+
 export async function refresh(scenario: NativeScenario, visible?: string): Promise<void> {
   await scenario.click(hostButton('Refresh'));
   await scenario
@@ -63,29 +80,83 @@ export async function refresh(scenario: NativeScenario, visible?: string): Promi
     );
 }
 
-export async function readBoard(scenario: NativeScenario, label: string) {
-  const result = await scenario.client().evaluate(
-    `window.electronAPI.prMonitor.board(${JSON.stringify({
-      ...scenario.request,
-      requestId: `TEST-${label}`,
-      windowStart: new Date(Date.now() - 30 * 60 * 60_000).toISOString(),
-    })})`
-  );
-  assert(
-    isRecord(result) &&
-      result.ok === true &&
-      isRecord(result.value) &&
-      Array.isArray(result.value.pullRequests),
-    JSON.stringify(result)
-  );
-  return result.value as unknown as RepositoryBoardSnapshot & {
-    projection?: {
-      generation: string;
-      effectiveAt: number;
-      algorithm: string;
-      accuracy: InflightAccuracy;
-    };
+type WitnessBoard = RepositoryBoardSnapshot & {
+  projection?: {
+    generation: string;
+    effectiveAt: number;
+    algorithm: string;
+    accuracy: InflightAccuracy;
   };
+};
+
+/** True when every traced native board read has completed or thrown. */
+function nativeBoardReadsSettled(events: readonly unknown[]): boolean {
+  const open = new Map<string, number>();
+  for (const event of events) {
+    if (!isRecord(event) || event.provider !== 'native-board-read') continue;
+    const key = String(event.requestId);
+    open.set(key, (open.get(key) ?? 0) + (event.event === 'started' ? 1 : -1));
+  }
+  return [...open.values()].every((count) => count <= 0);
+}
+
+/** Uses the product's documented hidden-view pause; it does not change the polling interval. */
+async function setRendererVisible(scenario: NativeScenario, visible: boolean): Promise<void> {
+  await scenario
+    .client()
+    .evaluate(
+      `(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => ${String(!visible)} }); document.dispatchEvent(new Event('visibilitychange')); return true; })()`
+    );
+}
+
+/**
+ * Direct witness reads share the renderer's single cancellable board slot for this
+ * project, so an automatic poll would supersede them (and vice versa). Pause the
+ * renderer through its visibility contract and wait until no native board read is
+ * in flight before reading, then resume normal polling.
+ */
+export async function readBoardWithAudit(
+  scenario: NativeScenario,
+  label: string,
+  options: { includeLocalSessions?: boolean; requestedAt?: number } = {}
+): Promise<{ source: WitnessBoard; calls: Record<string, unknown>[] }> {
+  await setRendererVisible(scenario, false);
+  try {
+    const deadline = Date.now() + 60_000;
+    while (!nativeBoardReadsSettled(await scenario.audit())) {
+      assert(Date.now() < deadline, 'Paused renderer board read did not settle');
+      await pause(50);
+    }
+    const before = (await scenario.audit()).length;
+    const requestedAt = options.requestedAt ?? Date.now();
+    const result = await scenario.client().evaluate(
+      `window.electronAPI.prMonitor.board(${JSON.stringify({
+        ...scenario.request,
+        ...(options.includeLocalSessions ? { includeLocalSessions: true } : {}),
+        requestId: `TEST-${label}`,
+        windowStart: new Date(requestedAt - 30 * 60 * 60_000).toISOString(),
+      })})`
+    );
+    const calls = (await scenario.audit()).slice(before).filter(isRecord);
+    assert(
+      isRecord(result) &&
+        result.ok === true &&
+        isRecord(result.value) &&
+        Array.isArray(result.value.pullRequests),
+      JSON.stringify(result)
+    );
+    return { source: result.value as unknown as WitnessBoard, calls };
+  } finally {
+    await setRendererVisible(scenario, true);
+  }
+}
+
+export async function readBoard(
+  scenario: NativeScenario,
+  label: string,
+  options?: { includeLocalSessions?: boolean; requestedAt?: number }
+): Promise<WitnessBoard> {
+  return (await readBoardWithAudit(scenario, label, options)).source;
 }
 
 /** Test-bundle seam at the final OS opener; the real preload, IPC and URL checks stay intact. */

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
+import { buildInflightRows, projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
 import {
   DEFINITION_BLOB,
@@ -15,7 +15,14 @@ import {
   QUEUE_MERGE,
   REQUEUE_HEAD,
 } from './provider-board-fixture.ts';
-import { assertHostLink, boardRoot, readBoard, refresh } from './scenario.ts';
+import {
+  assertHostLink,
+  boardRoot,
+  readBoard,
+  readBoardWithAudit,
+  refresh,
+  unfoldHistory,
+} from './scenario.ts';
 import { isRecord, VisualBoard } from './visual-driver.ts';
 
 import type { FixturePhase } from './fixture-state.ts';
@@ -29,25 +36,8 @@ async function closeDetail(s: NativeScenario): Promise<void> {
   if (await s.client().evaluate(`Boolean(${close})`)) await s.click(close);
 }
 
-async function unfoldHistory(s: NativeScenario): Promise<void> {
-  const collapsed = `${boardRoot()}?.querySelector('.section.collapsed .section-head')`;
-  for (let count = 0; count < 10 && (await s.client().evaluate(`Boolean(${collapsed})`)); count++) {
-    const previous = await s
-      .client()
-      .evaluate(`${boardRoot()}?.querySelectorAll('.section.collapsed').length`);
-    await s.click(collapsed);
-    await s
-      .client()
-      .waitFor(
-        `${boardRoot()}?.querySelectorAll('.section.collapsed').length<${Number(previous)}`,
-        'history disclosure opens'
-      );
-  }
-}
-
 export async function qualifyWorkflowDefinition(s: NativeScenario): Promise<string[]> {
-  const before = (await s.audit()).length;
-  const source = await readBoard(s, 'executed-pr-workflow');
+  const { source, calls } = await readBoardWithAudit(s, 'executed-pr-workflow');
   const run = source.pullRequests
     .find((pull) => pull.number === 3)
     ?.ci?.runs.find((item) => item.id === 40 && item.attempt === 2);
@@ -80,10 +70,7 @@ export async function qualifyWorkflowDefinition(s: NativeScenario): Promise<stri
       ['matrix', ['prepare']],
     ]
   );
-  const proofCalls = (await s.audit())
-    .slice(before)
-    .filter(isRecord)
-    .filter((event) => event.operation === 'RepositoryBoardWorkflowFiles');
+  const proofCalls = calls.filter((event) => event.operation === 'RepositoryBoardWorkflowFiles');
   assert(
     proofCalls.length > 0,
     'Native board read did not traverse the workflow-file GraphQL adapter'
@@ -167,9 +154,7 @@ export async function qualifyInventory(s: NativeScenario): Promise<string[]> {
       `${boardRoot()}?.querySelectorAll('[data-pr]').length===303 && ${boardRoot()}?.innerText.includes('TEST oldest open 2020')`,
       'all open and recent history rows, including the oldest PR, after expanding collapsed sections'
     );
-  const beforeRead = (await s.audit()).length;
-  const source = await readBoard(s, 'inventory-proof');
-  const calls = (await s.audit()).slice(beforeRead).filter(isRecord);
+  const { source, calls } = await readBoardWithAudit(s, 'inventory-proof');
   assert.equal(
     source.pullRequests.filter((pull) => pull.state === 'open').length,
     INVENTORY_OPEN_COUNT
@@ -377,17 +362,23 @@ export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[
     'Comparable completed jobs did not feed original replay calibration'
   );
   assert(queueSpan.calibration.errorBandSeconds !== null);
-  const board = new VisualBoard(s.client(), boardRoot());
-  const forecast = `${row(3)}?.querySelector('.proj-end')`;
-  await s.client().waitFor(forecast, 'running merge group has an actual forecast');
-  await board.point(forecast, 'hover');
-  await s
-    .client()
-    .waitFor(
-      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('replay samples')`,
-      'original forecast tooltip exposes actual calibration sample evidence'
-    );
-  await board.neutralPointer();
+  // The provider reports #3 at position 2 with no observed position 1 and no
+  // shipping history. The engine's queue rule then must not infer a predecessor
+  // or merge time; calibrated forecast tooltips are witnessed in E09.
+  const runningRow = buildInflightRows(running.snapshot, Date.now()).find(
+    (item) => item.pr.number === 3
+  );
+  assert(runningRow, 'Running merge group row is missing');
+  assert.deepEqual(
+    runningRow.forecast.segments,
+    [],
+    'Queue forecast inferred an unobserved predecessor or shipping history'
+  );
+  assert.equal(
+    await s.client().evaluate(`Boolean(${row(3)}?.querySelector('.proj-end'))`),
+    false,
+    'Board rendered a queue forecast without a known contiguous provider prefix'
+  );
   await s.click(`${row(3)}?.querySelector('.gutter .title')`);
   const graph = `Array.from(${panel(3)}?.querySelectorAll('button.path-item')??[]).find(e=>e.textContent?.includes('TEST Merge group 1'))`;
   await s.click(graph);
@@ -476,7 +467,7 @@ export async function qualifyQueueAndHistory(s: NativeScenario): Promise<string[
     )
   );
   return [
-    'E08/E09 history: actual raw ready/queued/merge-group/cancelled/ejected/requeued/merged transitions, exact provider queue commit and attempts, retained cancelled interval, same-repo stack with native parent-link activation and fork exclusion; pinned comparable successful workflow history drives nonzero original replay calibration and native tooltip/graph',
+    'E08/E09 history: actual raw ready/queued/merge-group/cancelled/ejected/requeued/merged transitions, exact provider queue commit and attempts, retained cancelled interval, same-repo stack with native parent-link activation and fork exclusion; pinned comparable successful workflow history drives nonzero original replay calibration and the native graph, while an unobserved queue predecessor yields no inferred merge forecast',
   ];
 }
 

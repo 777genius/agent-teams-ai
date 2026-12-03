@@ -6,7 +6,7 @@ import path from 'node:path';
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
 import { ETA_PR } from './provider-board-fixture.ts';
-import { boardRoot } from './scenario.ts';
+import { boardRoot, unfoldHistory } from './scenario.ts';
 import { isRecord, pause } from './visual-driver.ts';
 
 import type { NativeScenario } from './scenario.ts';
@@ -250,6 +250,8 @@ export async function captureNativeHistoryGraph(
     .filter((span) => (span.lanes?.length ?? 0) > 0);
   const index = paths.findIndex((span) => span.id === runKey);
   assert(index >= 0);
+  // Restored partial history can place the PR in a folded history group.
+  await unfoldHistory(s);
   await s.click(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .gutter .title')`);
   const panel = `${boardRoot()}?.querySelector('[aria-label="PR ${ETA_PR}"]')`;
   await s
