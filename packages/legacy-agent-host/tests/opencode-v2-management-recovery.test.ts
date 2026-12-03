@@ -518,3 +518,62 @@ for (const cleanup of ['confirmed', 'unknown', 'rejected'] as const) {
     }
   });
 }
+
+test('cold retained credential controls restore only the original derived source before readback', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-cold-credential-read-')));
+  const seed = testProfile(root), id = 'runtime-source:' + 'e'.repeat(64);
+  const selected = { ...seed, profileId: id, configRevision: id };
+  const store = new FileManagementCommandStore(root);
+  const warm = new ProviderManagementCoordinator([selected], () => {}, root);
+  try {
+    const prepared = await warm.prepareProfileTarget(selected, () => {});
+    const command = { kind: 'credential.set' as const, commandId: 'TEST-cold-original',
+      profileId: id, configRevision: id, providerId: 'TEST-provider', key: 'TEST-original-key' };
+    const originalOwner = new CredentialCommandOwner({ store, assertCurrent() {},
+      select: () => prepared.target, async perform() { return { ok: true, settled: true }; } });
+    const receipt = await originalOwner.execute(command);
+    await originalOwner.close();
+    const original = store.read(command.commandId);
+    assert.ok(original);
+    assert.equal(receipt.phase, 'completed');
+    const lookup = { profileId: id, configRevision: id, commandId: command.commandId };
+    for (const scenario of ['resume', 'replay', 'lookup', 'missing', 'sealed', 'changed-row', 'absent-command'] as const) {
+      let initialization: Promise<void> | undefined, restorations = 0;
+      const cold = new ProviderManagementCoordinator([seed], () => {}, root, {
+        initializeProfiles: () => initialization ??= Promise.resolve().then(() => {
+          restorations++;
+          if (scenario === 'sealed') cold.seal();
+          else if (scenario !== 'missing') cold.admitRuntimeSourceProfile(selected);
+          if (scenario === 'changed-row') {
+            assert.equal(original.kind, 'credential.set');
+            if (original.kind !== 'credential.set') throw new Error('TEST original credential required');
+            store.write({ ...original, finishedAtMs: (original.finishedAtMs ?? 0) + 1 });
+          }
+        }),
+        createProcess: () => { throw new Error('TEST readback must not allocate a native process'); },
+      });
+      try {
+        assert.throws(() => cold.assertTargetAvailable(lookup), { code: 'held' });
+        if (scenario === 'resume') assert.deepEqual(await cold.credentials.resume(command), receipt);
+        else if (scenario === 'replay') assert.deepEqual(await cold.credentials.execute(command), receipt);
+        else if (scenario === 'lookup') {
+          const assertOriginal = await cold.prepareCredentialRead(lookup);
+          assertOriginal();
+          assert.deepEqual(cold.credentials.lookup(lookup), receipt);
+        } else if (scenario === 'absent-command') {
+          await assert.rejects(cold.credentials.resume({ ...command, commandId: 'TEST-absent' }), { code: 'conflict' });
+        } else {
+          await assert.rejects(cold.credentials.resume(command));
+        }
+        assert.equal(restorations, scenario === 'absent-command' ? 0 : 1);
+        if (scenario === 'changed-row') {
+          assert.equal(original.kind, 'credential.set');
+          if (original.kind !== 'credential.set') throw new Error('TEST original credential required');
+          assert.deepEqual(store.read(command.commandId), { ...original, finishedAtMs: (original.finishedAtMs ?? 0) + 1 });
+          store.write(original);
+        }
+        assert.deepEqual([...store.list()], [original], 'retained controls never claim or rewrite a command');
+      } finally { await cold.close(); }
+    }
+  } finally { await warm.close(); rmSync(root, { recursive: true, force: true }); }
+});

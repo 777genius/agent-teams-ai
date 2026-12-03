@@ -15,6 +15,7 @@ import { desktopBackendEnvironment } from './desktop-runtime-source-fixture.ts';
 import { desktopFiniteHeapNodeOptions, desktopInstallerSourceMapEnvironment, normalizeDesktopDevNodeOptions } from '../lib/desktop-finite-node-options.ts';
 import { observeDesktopEmulatedRuntimeChildren, readDesktopEmulatedPeerRefusal } from './desktop-emulated-runtime-fixture.ts';
 import { createDesktopProcessRootOracle } from './desktop-process-root-oracle.ts';
+import { readDesktopMembershipFile, readDesktopMembershipPublication } from './desktop-live-membership-file.ts';
 import { waitForDesktopOpenCodePreflight } from './desktop-launch-ui-smoke.ts';
 import { FileManagementCommandStore } from '../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
@@ -3289,5 +3290,98 @@ test('actual new mode gates leave success unrelated modes and pre-existing statu
       { receiptPath: '/TEST/receipt.json', mode, mixedMode: false }),
     { status: 'INCOMPLETE', receipt: '/TEST/receipt.json', failureSource: primary });
     assert.equal(reads, 2, 'diagnostic gate adds no status getter invocation');
+  }
+});
+
+test('membership poll discards a retired observation and reads the complete next publication', async t => {
+  const root = await fsp.realpath(await fsp.mkdtemp(join(tmpdir(), 'TEST-membership-publication-')));
+  const path = join(root, 'state.json'), next = join(root, 'next.json');
+  const before = { rosterCommands: [] }, after = { rosterCommands: [{ commandId: 'TEST-add', phase: 'completed' }] };
+  try {
+    await fsp.writeFile(path, JSON.stringify(before));
+    assert.deepEqual(await readDesktopMembershipFile(path), before);
+    await fsp.writeFile(next, JSON.stringify(after));
+    const original = fsp.open;
+    let opens = 0;
+    const mock = t.mock.method(fsp, 'open', async (...args: Parameters<typeof fsp.open>) => {
+      const handle = await original(...args);
+      opens++;
+      if (opens === 1) await fsp.rename(next, path);
+      return handle;
+    });
+    syncBuiltinESMExports();
+    try {
+      const read = () => readDesktopMembershipFile(path);
+      assert.equal(await readDesktopMembershipPublication(read), undefined, 'retired bytes are not proof');
+      assert.equal(opens, 1, 'the observation does not retry itself');
+      assert.deepEqual(await readDesktopMembershipPublication(read), after);
+      assert.equal(opens, 2, 'the next independent observation reads the current file');
+    } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+  } finally { await fsp.rm(root, { recursive: true, force: true }); }
+});
+
+test('direct membership evidence still refuses an observation retired during publication', async t => {
+  const root = await fsp.realpath(await fsp.mkdtemp(join(tmpdir(), 'TEST-membership-direct-')));
+  const path = join(root, 'state.json'), next = join(root, 'next.json');
+  try {
+    await fsp.writeFile(path, '{}'); await fsp.writeFile(next, '{"new":true}');
+    const original = fsp.open;
+    const mock = t.mock.method(fsp, 'open', async (...args: Parameters<typeof fsp.open>) => {
+      const handle = await original(...args);
+      await fsp.rename(next, path);
+      return handle;
+    });
+    syncBuiltinESMExports();
+    try { await assert.rejects(readDesktopMembershipFile(path), /original file observation/); }
+    finally { mock.mock.restore(); syncBuiltinESMExports(); }
+  } finally { await fsp.rm(root, { recursive: true, force: true }); }
+});
+
+test('membership publication poll propagates ordinary read and validation failures unchanged', async () => {
+  const root = await fsp.realpath(await fsp.mkdtemp(join(tmpdir(), 'TEST-membership-invalid-')));
+  const path = join(root, 'state.json');
+  try {
+    const read = () => readDesktopMembershipFile(path);
+    await assert.rejects(readDesktopMembershipPublication(read), { code: 'ENOENT' });
+    await fsp.writeFile(path, '[]');
+    await assert.rejects(readDesktopMembershipPublication(read), { code: 'ERR_ASSERTION' });
+    await fsp.writeFile(path, '{');
+    await assert.rejects(readDesktopMembershipPublication(read), SyntaxError);
+    const originalError = new Error('TEST original refusal');
+    await assert.rejects(readDesktopMembershipPublication(async () => { throw originalError; }), error => error === originalError);
+  } finally { await fsp.rm(root, { recursive: true, force: true }); }
+});
+
+test('membership poll rechecks a descriptor retired at the final path observation', async t => {
+  for (const mode of ['publication', 'direct', 'hardlink', 'in-place'] as const) {
+    const root = await fsp.realpath(await fsp.mkdtemp(join(tmpdir(), 'TEST-membership-final-')));
+    const path = join(root, 'state.json'), next = join(root, 'next.json');
+    const before = { rosterCommands: [] }, after = { rosterCommands: [{ commandId: 'TEST-add', phase: 'completed' }] };
+    try {
+      await fsp.writeFile(path, JSON.stringify(before));
+      await fsp.writeFile(next, JSON.stringify(after));
+      const original = fsp.lstat;
+      let observations = 0;
+      const mock = t.mock.method(fsp, 'lstat', async (...args: Parameters<typeof fsp.lstat>) => {
+        if (args[0] === path && ++observations === 2) {
+          if (mode === 'in-place') await fsp.writeFile(path, JSON.stringify(after));
+          else {
+            if (mode === 'hardlink') await fsp.link(next, join(root, 'alias.json'));
+            await fsp.rename(next, path);
+          }
+        }
+        return original(...args);
+      });
+      syncBuiltinESMExports();
+      const read = () => readDesktopMembershipFile(path);
+      try {
+        if (mode === 'publication') {
+          assert.equal(await readDesktopMembershipPublication(read), undefined, 'retired bytes never qualify');
+          assert.equal(observations, 3, 'one extra path observation only for the retired descriptor');
+        } else if (mode === 'direct') await assert.rejects(read, /original file observation/);
+        else await assert.rejects(readDesktopMembershipPublication(read), { code: 'ERR_ASSERTION' });
+      } finally { mock.mock.restore(); syncBuiltinESMExports(); }
+      if (mode === 'publication') assert.deepEqual(await readDesktopMembershipPublication(read), after);
+    } finally { await fsp.rm(root, { recursive: true, force: true }); }
   }
 });

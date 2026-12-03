@@ -160,7 +160,7 @@ export class ProviderManagementCoordinator {
     const originalIdentity = options.originalFingerprintIdentity ?? (options.captureFingerprintIdentity ? undefined : identity);
     const reads = createManagementCommandReads({ store, profiles: this.profiles, native: [this.claude, this.codex],
       ...(options.observeOriginalOpenCodeSource ? { observeOriginalOpenCodeSource: options.observeOriginalOpenCodeSource } : {}),
-      ...(originalIdentity ? { identity: originalIdentity } : {}),
+      ...(originalIdentity ? { identity: originalIdentity } : {}), ...(this.initializeProfiles ? { initializeProfiles: this.initializeProfiles } : {}),
       assertCurrent: () => this.assertCurrent(),
       prepare: (id, revision, current) => this.prepareSelection(id, revision, current),
       pendingCredential: raw => this.credentials.pending(raw) });
@@ -185,7 +185,7 @@ export class ProviderManagementCoordinator {
       store,
       fence,
       assertCurrent: () => this.assertCurrent(),
-      captureRead: reads.captureRead,
+      captureRead: reads.captureRead, restoreOriginalSelection: reads.restoreOriginalSelection,
       select: (profileId, configRevision, original) => this.target(profileId, configRevision, original),
       prepareSelection: (input, current, original) =>
         this.prepareSelection(input.profileId, input.configRevision, current, original),
