@@ -90,6 +90,9 @@ export function lookupCapturedTeamCommand(
     if (teamCommandFingerprint({ binding: options.binding, principalId, command: expected,
       deliveryBinding: selection.deliveryBinding, taskRecipients: selection.taskRecipients,
       messageRecipientRole: selection.messageRecipientRole, taskStartLeadName: selection.taskStartLeadName,
+      ...(receipt.crossTeam ? { crossTeam: receipt.crossTeam } : {}),
+      ...(receipt.group ? { group: receipt.group } : {}),
+      ...(receipt.goal ? { goal: receipt.goal } : {}),
       ...(receipt.hostCommand ? { hostCommand: receipt.hostCommand } : {}),
       ...(receipt.workSyncNudge ? { workSyncNudge: receipt.workSyncNudge } : {}) }) !== receipt.fingerprint)
       throw new TeamOwnerError('conflict');
@@ -99,4 +102,25 @@ export function lookupCapturedTeamCommand(
     validateCommandAttachments(expected, options.policy.attachments);
     return receipt;
   });
+}
+
+/** Original task recovery authority, called within the existing owner fence. */
+export function capturedTaskAuthorityCurrent(
+  options: Parameters<typeof lookupCapturedTeamCommand>[0], receipt: CommandReceipt
+): boolean {
+  try {
+    const grant = options.authorize(receipt.principalId, 'task.write');
+    const current = lookupCapturedTeamCommand(options, receipt.principalId, receipt.commandId, receipt.command);
+    return (
+      receipt.command.operation !== 'message.send' &&
+      receipt.phase !== 'rejected' &&
+      receipt.authorityRevision === (grant.revision ?? 1) &&
+      !!current &&
+      current.fingerprint === receipt.fingerprint &&
+      current.authorityRevision === receipt.authorityRevision &&
+      receipt.fingerprint === teamCommandFingerprint(receipt)
+    );
+  } catch {
+    return false;
+  }
 }

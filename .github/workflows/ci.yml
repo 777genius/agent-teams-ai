@@ -277,7 +277,7 @@ jobs:
         if: matrix.shard == 1
         run: |
           set -o pipefail
-          node --test test/scripts/auditDependencies.test.mjs test/scripts/installDependenciesWithRetry.test.mjs test/scripts/proveOpenCode*.test.mjs test/scripts/opencodeProofVitest.integration.test.mjs 2>&1 | tail -20
+          node --test test/scripts/auditDependencies.test.mjs test/scripts/installDependenciesWithRetry.test.mjs test/scripts/proveOpenCode*.test.mjs test/scripts/opencodeProofVitest.integration.test.mjs scripts/e2e/native-prompt-suggestions-real/local-goal-check.test.mjs 2>&1 | tail -20
 
       - name: Build MCP server for root integration tests
         run: pnpm --filter agent-teams-mcp build
@@ -1166,6 +1166,8 @@ jobs:
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.json
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.log
             ${{ runner.temp }}/TEST-desktop-backend-*/coexistence-*.png
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/opencode-bridge/diagnostics/latest.json
+            ${{ runner.temp }}/TEST-desktop-backend-*/userData/opencode-bridge/diagnostics/events.ndjson
             ${{ runner.temp }}/TEST-desktop-backend-*/claude/teams/test-retained-opencode-v1/launch-failure-artifacts/**
             ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/evidence-corpus/**
             ${{ runner.temp }}/TEST-desktop-backend-*/donor-history/donor-history-donor.png
@@ -2663,6 +2665,7 @@ jobs:
         env:
           LEGACY_NATIVE_MIXED_HOST_GO: '1'
           LEGACY_NATIVE_MIXED_RESTORE_GO: '1'
+          LEGACY_NATIVE_MIXED_GOALS_GO: '1'
         run: |
           set -euo pipefail
           unset LEGACY_NATIVE_MIXED_PEERS_GO LEGACY_NATIVE_MIXED_CROSS_TEAM_GO
@@ -2703,8 +2706,45 @@ jobs:
           assert.equal(receipt.artifacts.dist, process.env.LEGACY_NATIVE_HOST_DIST_SHA256);
           assert.equal(receipt.artifacts.executables.opencode.sha256, '417af53923f3d529759ab85ce3e8dd09116f742efcd332de591d2da6ebae696b');
           assert.ok(receipt.excluded.includes('Desktop controls'));
+          const goalMatches = [...log.matchAll(/TEST native goal receipt: (\/private\/tmp\/TEST-native-goal-matrix-[^/\s]+\/receipt\.json)/g)];
+          assert.equal(goalMatches.length, 1, 'one separately bounded native goal attempt after baseline');
+          const goalPath = realpathSync(goalMatches[0][1]);
+          const goals = JSON.parse(readFileSync(goalPath, 'utf8'));
+          assert.equal(goals.status, 'PASS');
+          assert.equal(goals.platform, 'darwin'); assert.equal(goals.arch, 'arm64');
+          assert.equal(goals.scriptedInference, true);
+          assert.equal(goals.genuineModelInference, false); assert.equal(goals.overnightQualification, false);
+          assert.equal(goals.baselineReceipt, path);
+          for (const key of ['source', 'dist', 'entry', 'providerSha256', 'executables'])
+            assert.deepEqual(goals.artifacts[key], receipt.artifacts[key], 'same original native inputs: ' + key);
+          assert.deepEqual(goals.rows.map(row => row.leadProvider + ':' + row.actionMode).sort(),
+            ['claude:delegate', 'claude:do', 'codex:delegate', 'codex:do', 'opencode:delegate', 'opencode:do']);
+          for (const row of goals.rows) {
+            assert.equal(row.status, 'PASS'); assert.equal(row.cleanupConfirmed, true);
+            assert.equal(row.happy.status, 'PASS');
+            assert.equal(row.happy.goal.disposition, 'accepted'); assert.equal(row.happy.goal.published, true);
+            assert.equal(row.happy.goal.attemptLimit, 24);
+            assert.ok(row.happy.goal.attemptsUsed > 0 && row.happy.goal.attemptsUsed < row.happy.goal.attemptLimit);
+            assert.equal(row.happy.originalIntake.command.payload.actionMode, row.actionMode);
+            assert.equal(row.stop.status, 'PASS'); assert.equal(row.stop.goal.disposition, 'stopped');
+            assert.notEqual(row.happy.goal.goalId, row.stop.goal.goalId);
+            assert.equal(row.stop.originalIntake.command.payload.actionMode, row.actionMode);
+            assert.equal(row.stop.noFinalPublication, true);
+            assert.equal(row.stop.automaticAttemptsUnchanged, true); assert.equal(row.stop.nativeRequestsUnchanged, true);
+            assert.ok(row.stop.originalInputs.length > 0 &&
+              row.stop.originalInputs.every(input => ['claimed', 'consumed'].includes(input.phase) && input.operationRef));
+            if (row.leadProvider === 'claude' && row.actionMode === 'delegate')
+              assert.deepEqual(row.stop.originalInputs.map(input => input.actor).sort(), ['alice', 'bob', 'carol']);
+            assert.equal(row.coldReadback.status, 'PASS'); assert.equal(row.coldReadback.noNativeReplay, true);
+            assert.ok(row.modelFailures.length === 3 && row.modelFailures.every(failures => failures.length === 0));
+          }
+          const { fileHash } = await import('./packages/legacy-agent-host/tests/fixtures/native-host.ts');
+          assert.equal(Object.keys(goals.helpers).length, 6);
+          for (const [helper, sha256] of Object.entries(goals.helpers))
+            assert.equal(await fileHash(helper), sha256, 'exact native goal test helper: ' + helper);
           writeFileSync(join(process.env.RUNNER_TEMP, 'stage1-native-restore-inputs.json'), JSON.stringify({
-            receipt: path, providerScope: 'Claude/Codex/OpenCode V1 1.19.4 native history only; Desktop controls separate',
+            receipt: path, goalReceipt: goalPath,
+            providerScope: 'Original Claude/Codex/OpenCode V1 1.19.4 native history plus separate six-row Do/Delegate goal happy and Stop wiring; finite inference; Desktop and genuine model qualification separate',
             sourceSha256: process.env.LEGACY_NATIVE_HOST_SOURCE_SHA256,
             distSha256: process.env.LEGACY_NATIVE_HOST_DIST_SHA256,
             artifacts: receipt.artifacts,
@@ -2774,6 +2814,8 @@ jobs:
             /private/tmp/TEST-desktop-backend-*/native-codex/config/sessions/**
             /private/tmp/TEST-desktop-backend-*/providers/opencode/data/opencode/log/opencode.log
             /private/tmp/TEST-native-mixed-host-*/**
+            /private/tmp/TEST-native-goal-matrix-*/receipt.json
+            /private/tmp/TEST-native-goal-matrix-*/*/receipt.json
 
   stage1-process-diagnostic:
     name: Stage 1 process tuple diagnostic (unqualified)
@@ -2937,6 +2979,28 @@ jobs:
             /private/tmp/TEST-stage1-p7-*/tmp/TEST-desktop-backend-*/workspace/**
             /private/tmp/TEST-stage1-p7-*/tmp/TEST-desktop-backend-*/userData/agent-backend/bindings/**
             /private/tmp/TEST-stage1-p7-*/tmp/TEST-desktop-backend-*/native-claude/config/projects/**/*.jsonl
+      - name: Archive exact Host dependency closures without expanding their internal links
+        if: always()
+        id: archive_host_closures
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          closure_roots=(
+            /private/tmp/TEST-stage1-p7-*/candidate/legacy-agent-host/host
+            /private/tmp/TEST-stage1-p7-*/candidate/packed/mac-arm64/*.app/Contents/Resources/legacy-agent-host/host
+          )
+          if ((${#closure_roots[@]})); then
+            archive="$RUNNER_TEMP/stage1-process-qualification-host-closures.tar"
+            tar -cf "$archive.partial" -C / "${closure_roots[@]#/}"
+            tar -tf "$archive.partial" > "$archive.entries"
+            mv "$archive.partial" "$archive"
+            shasum -a 256 "$archive" > "$archive.sha256"
+            {
+              echo 'excludes<<HOST_CLOSURE_EXCLUDES'
+              printf '!%s/**\n' "${closure_roots[@]}"
+              echo HOST_CLOSURE_EXCLUDES
+            } >> "$GITHUB_OUTPUT"
+          fi
       - name: Preserve exact TEST inputs, original receipts and incomplete custody
         if: always()
         uses: actions/upload-artifact@v4
@@ -2950,6 +3014,10 @@ jobs:
           path: |
             ${{ runner.temp }}/stage1-process-qualification*.log
             /private/tmp/TEST-stage1-p7-*/**
+            ${{ runner.temp }}/stage1-process-qualification-host-closures.tar
+            ${{ runner.temp }}/stage1-process-qualification-host-closures.tar.entries
+            ${{ runner.temp }}/stage1-process-qualification-host-closures.tar.sha256
+            ${{ steps.archive_host_closures.outputs.excludes }}
 
   # Required by branch protection. Keep the name static for every event: on
   # PR #985 an edited-event run that reported another name left the required

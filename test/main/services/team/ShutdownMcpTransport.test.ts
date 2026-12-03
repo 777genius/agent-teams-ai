@@ -524,6 +524,7 @@ describe('shutdown MCP transport authority', () => {
         expect(stopContinuityScan).toHaveBeenCalledExactlyOnceWith();
         return await step();
       },
+      startupTimers: new Set<ReturnType<typeof setTimeout>>(),
       clearStartupTimers: noOp,
       clearInboxNotifyTimers: noOp,
       rendererRecoveryController: null,
@@ -750,6 +751,7 @@ describe('shutdown MCP transport authority', () => {
         rendererRecoveryController: null,
         openCodePromptDeliveryContinuityScan: null,
         stopPeriodicOpenCodeHostStartupLockPurge: null,
+        startupTimers: new Set<ReturnType<typeof setTimeout>>(),
         clearStartupTimers: vi.fn(),
         clearInboxNotifyTimers: vi.fn(),
         runShutdownStep: (label: string, step: () => unknown, timeoutMs?: number) =>
@@ -897,6 +899,7 @@ describe('shutdown MCP transport authority', () => {
       removeExternalAgentConnectionIpc: vi.fn(),
       ipcMain: {},
       openCodeLifecycleBridge: null,
+      startupTimers: new Set<ReturnType<typeof setTimeout>>(),
       clearStartupTimers: () => order.push('startup-timers-cleared'),
       clearInboxNotifyTimers: () => order.push('inbox-timers-cleared'),
       stopPeriodicOpenCodeHostStartupLockPurge: () => order.push('purge-stopped'),

@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { NativeCoordinationFixture } from './fixtures/native-opencode-team/coordination-probe.ts';
 import { record } from './fixtures/native-claude-team/model.ts';
-import { fileHash, nativeHostEnvironment, startHost, tick, treeHash, writeNativeFailureReceipt } from './fixtures/native-host.ts';
+import { fileHash, nativeHostEnvironment, startHost, treeHash, writeNativeFailureReceipt } from './fixtures/native-host.ts';
 import { CONTEXT_MARKER, startOpenCodeModel } from './fixtures/native-opencode-team/model.ts';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { assertNativeV1Build, buildNativeV1Host } from './opencode-v1-version-source.ts';
@@ -23,6 +23,9 @@ async function endpoint(): Promise<string> {
   await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done()));
   return `http://127.0.0.1:${address.port}`;
 }
+
+// Runtime reads are full store-fenced session projections; keep observation load bounded.
+const pollNativeInput = () => new Promise<void>(resolve => setTimeout(resolve, 250));
 
 /** Failure evidence is finite public state only: no inputs, IDs, paths or native error text. */
 function nativeInputProgress(value: Record<string, unknown>) {
@@ -368,7 +371,7 @@ export async function runOpenCodeV2EmbeddedHostNative(packaged?: PackagedNativeH
         observation.assertCurrent();
         assert.equal(input.terminal, 'succeeded', JSON.stringify(state)); terminal = true; break;
       }
-      await tick();
+      await pollNativeInput();
       observation.assertCurrent();
     }
     assert.equal(terminal, true, 'Original native input observation did not complete within captured functional ceiling');

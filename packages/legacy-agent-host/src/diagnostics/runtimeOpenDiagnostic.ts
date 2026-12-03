@@ -1,5 +1,5 @@
-import { Console } from 'node:console';
 import { runtimeDigest } from '../runtime/identity.js';
+import { writeHostDiagnosticLine } from './writeHostDiagnosticLine.js';
 
 export type RuntimeOpenSource = 'factory' | 'runtime';
 export type RuntimeOpenPhase =
@@ -37,18 +37,11 @@ function category(error: unknown): RuntimeOpenCategory {
   const name = ownString(error, 'name');
   return name === 'AbortError' ? 'aborted' : name === 'TimeoutError' ? 'deadline' : 'unknown';
 }
-function writeDefault(line: string): void {
-  // A private Console owns this write's error handling; no lasting stderr policy is installed.
-  const sink = new Console({
-    stdout: process.stderr, stderr: process.stderr, ignoreErrors: true, colorMode: false,
-  });
-  sink.error(line.slice(0, -1));
-}
 
 /** One private refusal observation. Hashing adds bounded work; it grants no execution authority. */
 export function createRuntimeOpenDiagnostic(
   selected: { profileId: string; configuration: unknown; source: RuntimeOpenSource },
-  write: (line: string) => unknown = writeDefault,
+  write: (line: string) => unknown = writeHostDiagnosticLine,
   now: () => number = Date.now
 ): (phase: RuntimeOpenPhase, error: unknown) => void {
   let profileHash: string | undefined, configurationHash: string | undefined;

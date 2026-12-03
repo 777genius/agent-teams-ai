@@ -150,6 +150,7 @@ export function createHostProviderManagementComposition(
   const management: ProviderManagementCoordinator | undefined = required
     ? new ProviderManagementCoordinator(profile.management ?? [], assertWriter, profile.owner.storageRoot, {
         onOAuthProgress, captureFingerprintIdentity, initializeProfiles: initialize,
+        ...(sources ? { observeOriginalOpenCodeSource: (id, revision) => sources.observeOriginalOpenCodeSource(id, revision) } : {}),
         originalFingerprintIdentity: {
           observeExistingHeader: descriptor => {
             if (!identity) throw new ManagementCommandError('held');

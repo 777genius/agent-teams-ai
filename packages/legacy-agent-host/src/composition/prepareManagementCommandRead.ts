@@ -131,6 +131,7 @@ export function createManagementCommandReads(options: {
     observeSelection(profileId: string, configRevision: string): ManagementNamespaceObservation;
   }[];
   identity?: OriginalManagementIdentity;
+  observeOriginalOpenCodeSource?(profileId: string, configRevision: string): ManagementNamespaceObservation;
   initializeProfiles?(): Promise<void>;
   assertCurrent(): void;
   prepare(profileId: string, revision: string, assertOriginal: () => void): Promise<void>;
@@ -148,6 +149,9 @@ export function createManagementCommandReads(options: {
     const owner = options.native.find((value) => value.has(input.profileId));
     let namespace: ManagementNamespaceObservation;
     if (owner) namespace = owner.observeSelection(input.profileId, input.configRevision);
+    else if (original?.selectionFingerprintKdf && original.kind.startsWith('credential.') &&
+        !options.profiles.has(input.profileId) && options.observeOriginalOpenCodeSource)
+      namespace = options.observeOriginalOpenCodeSource(input.profileId, input.configRevision);
     else {
       const profile = select(input.profileId, input.configRevision);
       namespace = observeManagementNamespace(

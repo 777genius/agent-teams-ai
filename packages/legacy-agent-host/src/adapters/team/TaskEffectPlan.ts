@@ -276,9 +276,19 @@ export class TaskEffectPlan implements TaskMutationPort {
             ? '' : receipt.command.payload.taskId;
         const taskHash = digest(receipt.command.operation === 'task.board.order' ||
           receipt.command.operation === 'task.board.review-flow' ? board.getKanbanState() : board.getTask(taskId));
-        const notifications = this.notifications(source, target);
+        const notifications = this.notifications(source, target, !!receipt.goal);
         for (const path of Object.keys(source)) if (!target[path]) throw new TeamOwnerError('hold');
-        outcome = { rejected: false, mutation: { result, taskHash, ...notifications } };
+        let reassignedTaskId: string | undefined;
+        if (receipt.goal && receipt.command.operation === 'task.assign') {
+          const task = board.getTask(receipt.command.payload.taskId);
+          const before = source[`tasks/${this.teamName}/${safeSegment(task.id)}.json`];
+          if (!before) throw new TeamOwnerError('hold');
+          const original = JSON.parse(before.bytes) as { owner?: unknown };
+          const owner = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : '';
+          if (owner(original.owner) !== owner(task.owner)) reassignedTaskId = task.id;
+        }
+        outcome = { rejected: false, mutation: { result, taskHash, ...notifications,
+          ...(reassignedTaskId ? { reassignedTaskId } : {}) } };
       }
       const capture = Object.freeze({}) as ProvisionalTaskMutation;
       const state: TaskCapture = {
@@ -379,7 +389,8 @@ export class TaskEffectPlan implements TaskMutationPort {
 
   private notifications(
     source: Record<string, SourceFile>,
-    target: Record<string, SourceFile>
+    target: Record<string, SourceFile>,
+    requireTask: boolean
   ): Pick<Plan, 'notifications' | 'removedMessageIds'> {
     const notifications: Plan['notifications'] = [];
     const removedMessageIds: string[] = [];
@@ -397,10 +408,20 @@ export class TaskEffectPlan implements TaskMutationPort {
           typeof row.text !== 'string'
         )
           throw new TeamOwnerError('hold');
+        const primary = Array.isArray(row.taskRefs) ? row.taskRefs[0] as unknown : undefined;
+        let taskId: string | undefined;
+        if (primary && typeof primary === 'object' && !Array.isArray(primary) &&
+            'taskId' in primary && typeof primary.taskId === 'string' &&
+            'teamName' in primary && primary.teamName === this.teamName) {
+          const task = target[`tasks/${this.teamName}/${safeSegment(primary.taskId)}.json`];
+          if (task && (JSON.parse(task.bytes) as { id?: unknown }).id === primary.taskId) taskId = primary.taskId;
+        }
+        if (requireTask && !taskId) throw new TeamOwnerError('hold');
         notifications.push({
           member: path.slice(path.lastIndexOf('/') + 1, -5),
           messageId: row.messageId,
           content: row.text,
+          ...(taskId ? { taskId } : {}),
         });
       }
       const remaining = new Set(after.map((row: Record<string, unknown>) => row.messageId));

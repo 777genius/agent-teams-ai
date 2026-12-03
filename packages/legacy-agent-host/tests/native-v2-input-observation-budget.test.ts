@@ -18,7 +18,7 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
   ? value as Record<string, unknown> : {};
 type Read = { cost: number; terminal?: 'succeeded' | 'failed' | 'cancelled'; permissions?: string[] };
 
-/** Execute the actual scenario loop/helper/receipt field with only its I/O and clock replaced. */
+/** Test deadline control flow in the actual loop/helper/receipt with controlled I/O and clock, not native polling cadence. */
 function fixture(input: {
   ceilingMs?: number; ackMs?: number; reads: Read[]; grantCosts?: number[]; readFailure?: Error;
   grantFailure?: Error; beforeReadMs?: number; inputs?: number;
@@ -37,7 +37,7 @@ function fixture(input: {
     elapsedMs: () => { now += input.beforeReadMs ?? 0; return now; },
     nativeInputProgress: (value: unknown) => value,
     envelope: (commandId: string, payload: unknown) => ({ commandId, payload }),
-    tick: async () => { delays.push(25); now += 25; },
+    pollNativeInput: async () => { delays.push(25); now += 25; },
     host: { async rpc(method: string, params: Record<string, unknown>) {
       calls.push({ method, atMs: now, ...(typeof params.commandId === 'string' ? { commandId: params.commandId } : {}) });
       if (method === 'team.execute') {

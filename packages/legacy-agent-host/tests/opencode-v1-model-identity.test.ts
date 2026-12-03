@@ -21,7 +21,7 @@ import { teamModelProbeProfile, teamModelProbeMechanism } from '../dist/composit
 import { applyTeamModelProbeSelection } from '../dist/composition/teamModelProbeRecipe.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
-import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
+import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import { modelReadinessMechanismDigest } from '../dist/team-launch/launchReadiness.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { opencodeV2ModelProbeProfile } from './fixtures/opencode-v2-model-probe-profile.ts';
@@ -243,13 +243,22 @@ test(`V1 private readiness refuses ${invalid} for capture and native Restart`, a
   } finally { await probes.close(); }
 });
 
-for (const available of [true, false])
-test(`native-member V1 nested preflight ${available ? 'uses the captured private factory' : 'refuses unavailable private preparation'}`, async t => {
+for (const preparation of ['available', 'admission-unavailable', 'header-unavailable'] as const)
+test(`native-member V1 nested preflight ${preparation === 'available'
+  ? 'uses the captured private factory' : preparation === 'admission-unavailable'
+    ? 'refuses unavailable private preparation' : 'refuses a lost fingerprint Header before private admission'}`, async t => {
+  const available = preparation === 'available';
   const f = fixture(t), storage = join(f.root, 'store'); mkdirSync(storage);
   const identity = fingerprintIdentity(storage);
   const coordinator = new ProviderManagementCoordinator([], () => {}, storage,
     { captureFingerprintIdentity: () => identity });
-  if (!available) rmSync(join(storage, '.host-fingerprint-identity.json'));
+  if (preparation === 'header-unavailable') rmSync(join(storage, '.host-fingerprint-identity.json'));
+  const prepareAdmission = coordinator.prepareTeamProbeAdmission.bind(coordinator);
+  const admission = t.mock.method(coordinator, 'prepareTeamProbeAdmission',
+    async (...args: Parameters<typeof prepareAdmission>) => {
+      if (preparation === 'admission-unavailable') throw new ManagementCommandError('held');
+      return prepareAdmission(...args);
+    });
   const management = coordinator;
   let probe: NativeModelProbe | undefined;
   const stop = new Error('TEST stop before durable admission or native execution');
@@ -274,9 +283,102 @@ test(`native-member V1 nested preflight ${available ? 'uses the captured private
         team: { principalId: 'TEST-lead', authorityRevision: 1, actorId: 'TEST-lead', memberName: 'lead',
           role: 'lead', source: binding, original, mode: 'do', fingerprint: runtimeDigest('TEST-team-authority'),
           cause: { ...original, binding, messageCommandId: 'TEST-message-command' } } },
-    }), available ? error => error === stop : { code: 'held' });
+    }), available ? error => error === stop
+      : preparation === 'header-unavailable'
+        ? (error: unknown) => error instanceof ManagementCommandError && error.code === 'held'
+        : { code: 'held' });
+    assert.equal(admission.mock.callCount(), preparation === 'header-unavailable' ? 0 : 1,
+      'only an intact Header and target may reach the private admission boundary');
     assert.equal(start.mock.callCount(), available ? 1 : 0);
     assert.deepEqual([...new FileManagementCommandStore(storage).list()], []);
     if (probe) assert.equal(await probe.close(), true);
   } finally { await probe?.close(); await coordinator.close(); }
+});
+
+test('protected native-member context reuses its original receipt and refuses changed authority', async t => {
+  const f = fixture(t), storage = join(f.root, 'store'); mkdirSync(storage);
+  const identity = fingerprintIdentity(storage);
+  let processFactories = 0, nativeLaunches = 0;
+  const owner = new ProviderManagementCoordinator([], () => {}, storage, {
+    captureFingerprintIdentity: () => { identity.assertCurrent(); return identity; },
+    createProcess: (_profile, current) => {
+      processFactories++;
+      assert.equal(current(), true);
+      return {
+        launch: () => { nativeLaunches++; assert.fail('TEST native process must never start'); },
+        seal() {}, isRunning: () => false, confirmStopped: async () => true,
+      };
+    },
+  });
+  const probe = t.mock.method(OpenCodeManagementHost.prototype, 'probeModel', async (
+    input: Parameters<OpenCodeManagementHost['probeModel']>[0],
+    _signal: AbortSignal, _timeout: number, current?: () => boolean
+  ) => {
+    assert.equal(current?.(), true);
+    assert.deepEqual(input, { providerId, modelId: providerId + '/' + nestedModel, variant: 'high' });
+    return true;
+  });
+  const originalStart = owner.probes.startPrepared;
+  const start = t.mock.method(owner.probes, 'startPrepared', function (
+    this: ModelProbeOwner, ...args: Parameters<ModelProbeOwner['startPrepared']>
+  ) {
+    return originalStart.apply(this, args);
+  });
+  const binding = { backendId: 'TEST-backend', teamId: 'TEST-team', runId: 'TEST-run',
+    memberId: 'TEST-lead', generation: '1' };
+  const originalInput = { inputId: 'TEST-input', deliveryId: 'TEST-delivery', messageId: 'TEST-message' };
+  const options: Parameters<typeof preflightNativeMemberModel>[0] = {
+    management: owner, profile: f.member, teamBindingDigest: runtimeDigest('TEST-team-binding'),
+    assertCurrent: identity.assertCurrent,
+    input: { commandId: 'TEST-create', expectedRosterRevision: runtimeDigest('TEST-roster'),
+      member: { name: 'TEST-new-member', role: 'member', workflow: 'auto', providerId: 'opencode' } },
+    source: {
+      fingerprint: runtimeDigest('TEST-native-authority'),
+      assertCurrent: identity.assertCurrent, assertTeamCurrent: identity.assertCurrent,
+      team: { principalId: 'TEST-lead', authorityRevision: 1, actorId: 'TEST-lead', memberName: 'lead',
+        role: 'lead', source: binding, original: originalInput, mode: 'do',
+        fingerprint: runtimeDigest('TEST-team-authority'),
+        cause: { ...originalInput, binding, messageCommandId: 'TEST-message-command' } },
+    },
+  };
+  const store = new FileManagementCommandStore(storage);
+  const namespaces = readdirSync(f.root).sort();
+  try {
+    assert.deepEqual([...store.list()], []);
+    const first = await preflightNativeMemberModel(options);
+    assert.ok(first);
+    first.assertCurrent();
+    const records = [...store.list()];
+    assert.equal(records.length, 1);
+    const original = storedModelProbeSchema.parse(records[0]);
+    assert.equal(original.phase, 'completed');
+    assert.equal(original.ok, true);
+    assert.equal(original.resourceHeld, false);
+    assert.equal(original.purpose, undefined);
+    assert.equal(original.readinessScope?.kind, 'native');
+    assert.equal(original.modelId, nestedModel);
+    assert.match(original.context ?? '', /^[a-f0-9]{64}$/u);
+    assert.deepEqual(original.selectionFingerprintKdf, identity.value.fingerprintKdf);
+    assert.equal(first.prepared.reference.context, original.context);
+    assert.equal(start.mock.callCount(), 1);
+    assert.equal(probe.mock.callCount(), 1);
+    assert.equal(processFactories, 1);
+    assert.equal(nativeLaunches, 0);
+
+    const replay = await preflightNativeMemberModel(options);
+    assert.ok(replay);
+    replay.assertCurrent();
+    assert.deepEqual(replay.prepared.reference, first.prepared.reference);
+    assert.deepEqual([...store.list()], records);
+    await assert.rejects(preflightNativeMemberModel({
+      ...options, source: { ...options.source, fingerprint: runtimeDigest('TEST-other-authority') },
+    }), { code: 'hold', reason: 'native-member-model-preflight' });
+    assert.deepEqual([...store.list()], records, 'replay and refusal preserve the original receipt');
+    assert.equal(start.mock.callCount(), 1);
+    assert.equal(probe.mock.callCount(), 1);
+    assert.equal(processFactories, 1);
+    assert.equal(nativeLaunches, 0);
+    assert.deepEqual(readdirSync(f.root).sort(), namespaces, 'no native namespace was allocated');
+    assert.deepEqual(f.member, f.before);
+  } finally { await owner.close(); }
 });

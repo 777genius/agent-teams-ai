@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { Server } from 'node:http';
@@ -19,6 +20,8 @@ import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
+import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
+import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 
 import type { MemberProvider, MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 import type { MemberEntry } from '../dist/composition/MemberEntry.js';
@@ -841,6 +844,58 @@ function profile(root: string): TeamHostProfile {
 }
 
 
+function observeOriginalReadiness(t: TestContext, selectedDigest: () => string | undefined) {
+  const records: Record<string, string | number | boolean | null>[] = [];
+  const consumers = new Set<string>();
+  const append = (record: Record<string, string | number | boolean | null>) => {
+    try { if (records.length < 64) records.push(record); } catch { /* Observation only. */ }
+  };
+  const refusals = channel('agent-teams.legacy-host.first-refusal');
+  const onRefusal = (event: unknown) => {
+    try {
+      if (!event || typeof event !== 'object' || !('consumerId' in event) ||
+          typeof event.consumerId !== 'string' || !consumers.has(event.consumerId)) return;
+      const phase = 'phase' in event && typeof event.phase === 'string' && /^[a-z-]{1,64}$/u.test(event.phase)
+        ? event.phase : null;
+      const reason = 'reason' in event && typeof event.reason === 'string' && /^[a-z-]{1,64}$/u.test(event.reason)
+        ? event.reason : null;
+      append({ kind: 'first-refusal', phase, reason,
+        cutoff: 'cutoff' in event && typeof event.cutoff === 'number' ? event.cutoff : null,
+        at: 'observedAt' in event && typeof event.observedAt === 'number' ? event.observedAt : null });
+    } catch { /* A subscriber must never schedule a diagnostic throw. */ }
+  };
+  refusals.subscribe(onRefusal);
+  const original = TeamLaunchOwner.prototype.readModelReadiness;
+  const mock = t.mock.method(TeamLaunchOwner.prototype, 'readModelReadiness', function (
+    this: TeamLaunchOwner, ...args: Parameters<typeof original>
+  ) {
+    let selected = false;
+    try { selected = selectedDigest() === args[0].configurationDigest; } catch { /* Observation only. */ }
+    try {
+      const value = original.apply(this, args);
+      if (selected) try {
+        if (records.length < 64) {
+          consumers.add(value.consumer.consumerId);
+          append({ kind: 'readiness', at: Date.now(), claimed: value.attempt.claimed,
+            noAllocation: value.attempt.noAllocation, startedAt: value.attempt.startedAtMs,
+            deadline: value.attempt.deadlineMs, status: value.attempt.status,
+            disposition: value.consumer.disposition, cutoff: value.consumer.cutoff ?? null });
+        }
+      } catch { /* Return the exact original value even if observation fails. */ }
+      return value;
+    } catch (error) {
+      if (selected) try {
+        const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' &&
+          ['hold', 'held', 'invalid', 'conflict', 'forbidden', 'busy'].includes(error.code) ? error.code : null;
+        append({ kind: 'readiness-throw', at: Date.now(), code });
+      } catch { /* Preserve the exact original throw. */ }
+      throw error;
+    }
+  });
+  t.after(() => { mock.mock.restore(); refusals.unsubscribe(onRefusal); });
+  return () => records.slice();
+}
+
 async function composedHost(t: TestContext, action: (context: MemberProviderContext) => Promise<Awaited<ReturnType<DriverFactory['open']>>>,
   configure?: (selected: TeamHostProfile) => void | Promise<void>) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-factory-open-diagnostic-')));
@@ -901,6 +956,8 @@ async function composedHost(t: TestContext, action: (context: MemberProviderCont
 test('real factory retains the original readiness refusal before a provider reports generic unavailability',
   { timeout: 30_000 }, async t => {
     const records = capture(t), original = Error('PRIVATE-generic-provider-unavailable');
+    let readinessConfiguration: string | undefined;
+    const readiness = observeOriginalReadiness(t, () => readinessConfiguration);
     const f = await composedHost(t, async context => {
       assert.equal(context.canAllocate(), true, 'the original captured readiness still admits allocation');
       writeFileSync(join(context.profile.cwd, 'opencode.json'), '{"TEST":"changed-source"}');
@@ -923,9 +980,10 @@ test('real factory retains the original readiness refusal before a provider repo
         method: 'runtime.open', teamId: previous.teamId, commandId: 'TEST-original-open',
         payload: { memberId: previous.memberId },
       }, () => t.signal.throwIfAborted())];
+      readinessConfiguration = runtimeDigest(runtimeMemberProfileSchema.parse(selected.runtime!.members[0]!));
     });
-    await f.open();
-    assert.equal(f.providerCalls(), 1);
+    const response = await f.open();
+    assert.equal(f.providerCalls(), 1, JSON.stringify({ response, records, readiness: readiness() }));
     assert.deepEqual(records.map(({ source, phase, category }) => ({ source, phase, category })), [
       { source: 'factory', phase: 'model-readiness', category: 'held' },
       { source: 'runtime', phase: 'driver-open', category: 'unknown' },

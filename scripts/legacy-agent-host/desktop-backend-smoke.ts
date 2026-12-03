@@ -191,6 +191,7 @@ async function main(): Promise<DesktopOwnerRoutingContinuation | undefined> {
   const oversizedCommentSeed = mode === 'task-board-cross-team-ui'
     ? await prepareDesktopOversizedCommentUiFixture(fixture, fixture.uiSeed!)
     : undefined;
+  if (mode === 'task-board-cross-team-ui') assert.ok(oversizedCommentSeed);
   if (startupDiagnosticMode || mixedMode) Object.assign(fixture.appEnvironment, { LEGACY_DESKTOP_STARTUP_DIAGNOSTICS: '1' });
   const activitySource = baseFixture.activitySource;
   const checkpointUpgrade = baseFixture.claudeCheckpointUpgrade;

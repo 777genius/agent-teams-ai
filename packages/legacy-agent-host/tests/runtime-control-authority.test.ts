@@ -19,7 +19,8 @@ test('runtime control checks share one real Team lock and reread grant, binding 
   const entry = [...f.entries.values()].find(value => value.binding.memberId === 'A')!;
   const writer = acquireProfileWriterLease(f.root);
   const lock = join(f.store.directory, 'authority.lock');
-  let writerChecks = 0, publications = 0, namespaceTraversals = 0;
+  const team = join(f.root, 'teams', entry.team.definition.binding.teamName);
+  let writerChecks = 0, publications = 0, namespaceReads = 0, fullCensuses = 0;
   const tokens: string[] = [];
   const current = captureRuntimeControlAuthority({ entry, principalId: entry.profile.principalId,
     assertWriter() {
@@ -27,20 +28,21 @@ test('runtime control checks share one real Team lock and reread grant, binding 
       assert.equal(fs.existsSync(lock), false, 'writer fence must precede the Team lock');
       writer.assertCurrent();
     }, isSealed: () => false });
-  const link = fs.linkSync;
+  const link = fs.linkSync, directories = fs.readdirSync;
   const read = TeamOwnerStore.prototype.read;
+  const namespaceStore = TeamOwnerStore.prototype as unknown as { validateNamespace(...args: unknown[]): unknown };
+  const validateNamespace = namespaceStore.validateNamespace;
   t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
     if (args[1] === lock) publications++;
     return link(...args);
   });
-  const namespace = TeamOwnerStore.prototype as unknown as {
-    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
-  };
-  const validate = namespace.validateNamespace;
-  t.mock.method(namespace, 'validateNamespace', function(this: TeamOwnerStore,
-    ...args: Parameters<typeof validate>) {
-    if (this.directory === f.store.directory) namespaceTraversals++;
-    return validate.call(this, ...args);
+  t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
+    if (this.directory === f.store.directory) namespaceReads++;
+    return validateNamespace.apply(this, args);
+  });
+  t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+    if (args[0] === team) fullCensuses++;
+    return directories(...args);
   });
   t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore, name: string): T | undefined {
     if (this.directory === f.store.directory && name === 'state.json') {
@@ -59,7 +61,8 @@ test('runtime control checks share one real Team lock and reread grant, binding 
     assert.equal(publications, 1, 'grant revision and current control share one physical lock publication');
     assert.equal(tokens.length, 3, 'both original grant reads and original binding state read remain fresh');
     assert.equal(new Set(tokens).size, 1, 'all original reads retain the same canonical lock token');
-    assert.equal(namespaceTraversals, 3, 'nested control still validates the original namespace');
+    assert.equal(namespaceReads, 3, 'nested control still validates the original namespace');
+    assert.equal(fullCensuses, 1, 'the original fence starts with a complete namespace census');
     assert.equal(fs.existsSync(lock), false);
     const previous = tokens[0]; tokens.length = 0;
     await Promise.resolve();
@@ -68,7 +71,8 @@ test('runtime control checks share one real Team lock and reread grant, binding 
     assert.equal(tokens.length, 3);
     assert.equal(new Set(tokens).size, 1);
     assert.notEqual(tokens[0], previous, 'a later check acquires a new original lock');
-    assert.equal(namespaceTraversals, 6);
+    assert.equal(namespaceReads, 6);
+    assert.equal(fullCensuses, 2, 'a later original fence performs a new complete census');
     assert.equal(fs.existsSync(lock), false);
     f.store.fenced(() => {
       const state = f.store.read<OwnerState>('state.json')!;
@@ -158,21 +162,22 @@ async function defaultLaunch(t: TestContext) {
 
 function observeDefaultAuthority(t: TestContext, f: Awaited<ReturnType<typeof defaultLaunch>>) {
   let observing = false, afterExecution: (() => void) | undefined;
-  const observed = { publications: [] as string[], tokens: [] as string[], namespaceReads: 0, checks: [] as string[] };
-  const link = fs.linkSync, read = TeamOwnerStore.prototype.read;
+  const observed = { publications: [] as string[], tokens: [] as string[], namespaceReads: 0, fullCensuses: 0, checks: [] as string[] };
+  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const namespaceStore = TeamOwnerStore.prototype as unknown as { validateNamespace(...args: unknown[]): unknown };
+  const validateNamespace = namespaceStore.validateNamespace;
   const execution = f.owner.assertExecutionAllowed, control = f.owner.authorizeRuntimeAccess;
   t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
     if (observing && String(args[1]).endsWith('authority.lock')) observed.publications.push(String(args[1]));
     return link(...args);
   });
-  const namespace = TeamOwnerStore.prototype as unknown as {
-    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
-  };
-  const validate = namespace.validateNamespace;
-  t.mock.method(namespace, 'validateNamespace', function(this: TeamOwnerStore,
-    ...args: Parameters<typeof validate>) {
+  t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
     if (observing && this.directory === f.store.directory) observed.namespaceReads++;
-    return validate.call(this, ...args);
+    return validateNamespace.apply(this, args);
+  });
+  t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+    if (observing && args[0] === join(f.root, 'teams', f.team.definition.binding.teamName)) observed.fullCensuses++;
+    return directories(...args);
   });
   t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore, name: string): T | undefined {
     if (observing && this.directory === f.store.directory && name === 'state.json') {
@@ -196,7 +201,7 @@ function observeDefaultAuthority(t: TestContext, f: Awaited<ReturnType<typeof de
   return {
     afterExecution: (effect: (() => void) | undefined) => { afterExecution = effect; },
     measure(action: () => void) {
-      observed.publications.length = 0; observed.tokens.length = 0; observed.checks.length = 0; observed.namespaceReads = 0;
+      observed.publications.length = 0; observed.tokens.length = 0; observed.checks.length = 0; observed.namespaceReads = 0; observed.fullCensuses = 0;
       observing = true;
       try { action(); return structuredClone(observed); }
       finally { observing = false; assert.equal(fs.existsSync(f.lock), false, 'original lock must be released'); }
@@ -216,6 +221,8 @@ test('default launch authority shares one original Team token while keeping both
     assert.equal(before.tokens.length, 5);
     assert.equal(current.tokens.length, before.tokens.length + 1, 'all five original reads plus the outer grant read');
     assert.equal(current.namespaceReads, before.namespaceReads, 'nested namespace checks are not removed');
+    assert.equal(before.fullCensuses, 2);
+    assert.equal(current.fullCensuses, 1, 'the shared fence retains its complete original preflight census');
     await Promise.resolve();
     const later = observe.measure(f.current);
     assert.deepEqual(later.publications, [f.lock]);

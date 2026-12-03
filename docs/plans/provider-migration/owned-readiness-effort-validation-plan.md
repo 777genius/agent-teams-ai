@@ -228,3 +228,37 @@ R1, independent R2 and root approve a narrow correction in prepareTeamModelReadi
 Keep the original saved-file negative unchanged. Add one bounded manual/absent pair of genuine markerless V2 originals to the existing prepared-model-reference-snapshot fixture at initial construction, never by stripping a protected record's marker. The manual-file case requires exact held; the absent-key case must still issue the original reference without a file capability. This positive is necessary because the existing absent-credential tests contain an account digest and do not exercise the new branch. Both cases require unchanged journal filenames and bytes and a released Team lock; the original fixture still rejects Header access, target preparation and native allocation. The seven original V1 scenarios remain unchanged. Scope: one existing production file, this one focused regression file, the already-reviewed saved fixture corrections and this existing plan; about 15 production and 60 regression lines, complexity 3/10, source confidence 9/10 and reliability target 9/10 after execution.
 
 Run the new metadata regression against the current build before applying the production correction, then build the full canonical ledger/Host graph. Qualify the complete saved and Runtime files, retained-account, metadata-snapshot and source-lifetime companions, and complete strict Host test types. Preserve source-size limits and normal commit hooks. Current root typing was terminated by SIGKILL; a separate temporary factory-current diagnostic also terminated by SIGKILL before producing measurements and its Runtime source was restored byte-for-byte. Neither attempt is a PASS; Desktop/native/security and independent GitHub approval remain separate gates.
+
+## PR #1315 integration acceptance boundary — 29 November 2026
+
+The current PR #1315 union retains the original 1000 ms mixed-member budget and
+its exact deadline assertion. Each selected authority/source fault is exercised
+on its own original controlled Runtime fixture. After restoration, that same
+allocation callback still refuses. The original pending Open promise is awaited;
+the controlled provider opens once, its original session closes once, and the
+actual record is sealed, closed and custody-released. The measured post-restoration
+refusal retains one Runtime currentness read and no provider observation pair.
+The inherited 15-second positive and sentinel/zero-Open unknown-custody results
+above describe their historical source and scope; they do not qualify this
+union's original one-second and actual-session cleanup acceptance conditions.
+
+The historical absent-key fixture retains its existing structural seeder through
+real `ModelProbeOwner` and `FileManagementCommandStore` instances. Its controlled
+TEST mechanism produces the actual completed, successful, resource-released
+record before the nominal readonly retained reference is captured. The original
+seed-run count, historical field absence, journal identity, authority checks and
+cutoffs remain required. This is preparation of the authored historical fixture;
+it is not evidence of a native provider/model execution or a new allocation grant.
+
+All qualification of the newly reconciled union remains pending. Static reviews,
+exact postimage comparisons and the production-size census do not replace its
+canonical build, complete strict types, original complete test suites or required
+native/Desktop acceptance. Earlier failed and incomplete runs retain their exact
+source attribution and results; no new execution PASS is recorded by this addendum.
+
+`opencode-retained-account.test.ts` also seeds only the authored historical
+`{ encoded, scopeDigest }` record data and retains the fresh accepted file's
+required `accepted.encoded` refusal. The nominal retained proof is obtained only
+by `original.prepare()` after the actual successful, completed, resource-released
+original record exists; the structural seeder is neither a retained capability
+nor an allocation grant.

@@ -32,7 +32,7 @@ import { readinessOriginDigest } from '../../../src/features/agent-backend/main/
 import { CapturedTeamRegistry } from '../../../src/features/agent-backend/main/infrastructure/CapturedTeamRegistry';
 import { loadRetainedDesktopBackendDescriptor } from '../../../src/features/agent-backend/main/infrastructure/loadDesktopBackendDescriptor';
 import { captureHostProfile } from '../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
-import { JsonLocalProviderPrivateNetworkApprovalStore } from '../../../src/features/runtime-provider-management/main';
+import { JsonLocalProviderPrivateNetworkApprovalStore } from '../../../src/features/runtime-provider-management/main/readiness';
 import { setAppDataBasePath } from '../../../src/main/utils/pathDecoder';
 import { clearShellEnvCache } from '../../../src/main/utils/shellEnv';
 import { addLogSink } from '../../../src/shared/utils/logger';

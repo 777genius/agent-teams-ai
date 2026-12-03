@@ -494,8 +494,12 @@ test("existing MCP create and owner-clear expose canonical payload and exact con
         teamName: f.binding.teamName,
       },
     ],
-    startImmediately: false,
   };
+  const create = tools.list().find((tool) => tool.name === "task_create")!;
+  assert.equal(Object.hasOwn(create.inputSchema.properties ?? {}, "startImmediately"), false,
+    "native members cannot create-and-start, so the human-only option is not advertised");
+  assert.throws(() => tools.call("task_create", { commandId: "TEST-agent-immediate", subject: "Immediate",
+    owner: "bob", startImmediately: true }), (error) => (error as { code?: string }).code === "invalid");
   const second = value(tools.call("task_create", secondArgs)) as {
     effects: { taskId: string };
     phase: string;

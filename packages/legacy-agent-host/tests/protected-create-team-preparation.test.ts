@@ -74,7 +74,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const common = { teamId: 'TEST-template', memberId: 'TEST-template', principalId: 'TEST-template',
     sessionId: 'TEST-template', generation: 0, configRevision: 'TEST-template', accountBinding: 'TEST-account',
     model: 'TEST-first', cwd, executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
-    environment: { HOME: home, PATH: root, CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
+    environment: { HOME: home, PATH: dirname(realpathSync(process.execPath)), CLAUDE_CONFIG_DIR: config, XDG_CONFIG_HOME: config,
       XDG_DATA_HOME: config, XDG_CACHE_HOME: config, TEST_PRIVATE_KEY: 'TEST-original-private-key' },
     limits: { queuedInputs: 8, inputBytes: 4096, outputBytes: 8192, outputEvents: 128,
       pendingInteractions: 8, timeoutMs: 1000 },
@@ -82,7 +82,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   const template = runtimeMemberProfileSchema.parse(provider === 'claude'
     ? { ...common, provider, nativeTools: [], autoAllowedTools: [] }
     : { ...common, provider, nativeGeneration: 'v2', protocolRevision: '2.1.4',
-        endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'test-provider', agent: 'build' },
+        endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'test-provider', agent: 'build', instructions: '' },
         embedded: { version: '2.1.4', directory: root, manifestSha256: 'b'.repeat(64),
           platform: process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux',
           arch: process.arch === 'arm64' ? 'arm64' : 'x64', externalDirectory: 'deny' } });
@@ -95,7 +95,8 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
     contextId: 'TEST-context', teamName: 'TEST-created',
     savedSettings: { cwd, providerId: provider === 'claude' ? 'anthropic' : 'opencode',
       model: provider === 'claude' ? 'TEST-first' : 'test-provider/TEST-first', prompt: 'TEST prompt' },
-    members: [{ name: 'worker', memberSettings: { role: 'TEST worker' } }],
+    // The OpenCode shared group has identical private instructions after compilation.
+    members: [{ name: 'worker', memberSettings: provider === 'claude' ? { role: 'TEST worker' } : {} }],
   } });
   const configPath = join(cwd, 'opencode.json');
   if (provider === 'opencode') writeFileSync(configPath, JSON.stringify({ provider: {
@@ -353,7 +354,6 @@ test('pending Create cancellation refuses a changed draft and settles the same o
 
 test('the first Create cutoff survives identical retries with a shorter remaining budget', options, async t => {
   const f = await fixture(t, 'opencode'), admittedAt = Date.now();
-  delete f.input.draft.members[0]!.memberSettings.role;
   let now = admittedAt;
   t.mock.method(Date, 'now', () => now);
   const entered = Promise.withResolvers<void>();
@@ -494,7 +494,6 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
 
 test('exact historical Create proof remains readable and replayable without a fingerprint Header', options, async t => {
   const f = await fixture(t, 'opencode');
-  delete f.input.draft.members[0]!.memberSettings.role;
   const { original, draftDigest } = await seedLegacy(f);
   const before = JSON.stringify(f.rows()), reads = f.counts().headerReads, writes = f.counts().writes;
   f.initialize(async () => { assert.fail('TEST retained original must not initialize fresh templates'); });

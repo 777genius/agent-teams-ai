@@ -458,7 +458,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
   const lock = join(ownerDirectory, 'authority.lock'), statePath = join(ownerDirectory, 'state.json');
   const originalState = readFileSync(statePath), before = files(f.root), expected = (await f.view());
   const order = ['NS1', 'NS2', 'stateA', 'NS3', 'NS4', 'stateB', 'stateC'];
-  let observing = false, namespaces = 0, states = 0, publications = 0;
+  let observing = false, namespaces = 0, fullCensuses = 0, states = 0, publications = 0;
   let trace: string[] = [], tokens: string[] = [], boundaries: string[] = [];
   let failAt: string | undefined, afterA: (() => void) | undefined;
   const fault = new Error('TEST original saved-source failure');
@@ -467,7 +467,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
     assert.equal(fs.existsSync(lock), false, name + ' must remain outside Team authority');
     boundaries.push(name); if (failAt === name) throw fault;
   };
-  const link = fs.linkSync, read = TeamOwnerStore.prototype.read;
+  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
   const mocks = [
@@ -476,6 +476,10 @@ test('saved source shares only adjacent Team reads while retaining every origina
     }),
     observeTeamNamespaceValidation(t, ownerDirectory, () => {
       if (observing) point('NS' + ++namespaces);
+    }),
+    t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+      if (observing && args[0] === directory) fullCensuses++;
+      return directories(...args);
     }),
     t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore,
       name: string, decode?: (text: string) => T): T | undefined {
@@ -508,10 +512,10 @@ test('saved source shares only adjacent Team reads while retaining every origina
     return { authority, hasCaptures: f.owner.runtimeCaptures(principal).length > 0 };
   };
   const measure = async (action: () => unknown, failure?: string, mutate?: () => void) => {
-    trace = []; tokens = []; boundaries = []; namespaces = states = publications = 0;
+    trace = []; tokens = []; boundaries = []; namespaces = fullCensuses = states = publications = 0;
     failAt = failure; afterA = mutate; observing = true;
-    try { return { value: await action(), error: undefined, trace, tokens, boundaries, publications }; }
-    catch (error) { return { value: undefined, error, trace, tokens, boundaries, publications }; }
+    try { return { value: await action(), error: undefined, trace, tokens, boundaries, publications, fullCensuses }; }
+    catch (error) { return { value: undefined, error, trace, tokens, boundaries, publications, fullCensuses }; }
     finally { observing = false; failAt = undefined; afterA = undefined;
       assert.equal(fs.existsSync(lock), false, 'original synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
@@ -520,6 +524,8 @@ test('saved source shares only adjacent Team reads while retaining every origina
     assert.equal(old.error, undefined); assert.equal(joined.error, undefined); assert.deepEqual(joined.value, expected);
     assert.deepEqual(old.trace, order); assert.deepEqual(joined.trace, order);
     assert.equal(old.publications, 2); assert.equal(joined.publications, 1);
+    assert.equal(old.fullCensuses, 2); assert.equal(joined.fullCensuses, 1,
+      'each original physical fence retains a complete namespace preflight');
     assert.notEqual(old.tokens[0], old.tokens[1]); assert.equal(old.tokens[1], old.tokens[2]);
     assert.equal(new Set(joined.tokens).size, 1); assert.equal(joined.tokens.length, 3);
     assert.deepEqual(joined.boundaries.slice(0, 3), ['current', 'history', 'roster']);
@@ -574,7 +580,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   const lock = join(ownerDirectory, 'authority.lock'), statePath = join(ownerDirectory, 'state.json');
   const originalState = readFileSync(statePath), before = files(f.root);
   const order = ['NS1', 'NS2', 'stateA', 'current', 'NS3', 'NS4', 'stateB', 'NS5', 'NS6', 'stateC', 'stateD'];
-  let observing = false, namespaces = 0, states = 0, publications = 0, ownerCurrent = true;
+  let observing = false, namespaces = 0, fullCensuses = 0, states = 0, publications = 0, ownerCurrent = true;
   let trace: string[] = [], tokens: string[] = [], outsideCalls: string[] = [];
   let failAt: string | undefined, afterA: (() => void) | undefined;
   const fault = new Error('TEST original currentness failure');
@@ -591,7 +597,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   const captures = [];
   for (const action of ['start', 'read'] as const)
     captures.push({ action, captured: await captureSavedTeamModelProbe({ ...options, input, action }) });
-  const link = fs.linkSync, read = TeamOwnerStore.prototype.read;
+  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
   const mocks = [
@@ -600,6 +606,10 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
     }),
     observeTeamNamespaceValidation(t, ownerDirectory, () => {
       if (observing) point('NS' + ++namespaces);
+    }),
+    t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+      if (observing && args[0] === directory) fullCensuses++;
+      return directories(...args);
     }),
     t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore,
       name: string, decode?: (text: string) => T): T | undefined {
@@ -625,10 +635,10 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   ];
   syncBuiltinESMExports();
   const measure = (action: () => unknown, failure?: string, mutate?: () => void) => {
-    trace = []; tokens = []; outsideCalls = []; namespaces = states = publications = 0;
+    trace = []; tokens = []; outsideCalls = []; namespaces = fullCensuses = states = publications = 0;
     failAt = failure; afterA = mutate; observing = true;
-    try { return { value: action(), trace, tokens, outsideCalls, publications }; }
-    catch { return { value: false, trace, tokens, outsideCalls, publications }; }
+    try { return { value: action(), trace, tokens, outsideCalls, publications, fullCensuses }; }
+    catch { return { value: false, trace, tokens, outsideCalls, publications, fullCensuses }; }
     finally { observing = false; failAt = undefined; afterA = undefined; ownerCurrent = true;
       assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
@@ -683,6 +693,8 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
       assert.equal(old.value, true); assert.equal(joined.value, true);
       assert.deepEqual(old.trace, order); assert.deepEqual(joined.trace, order);
       assert.equal(old.publications, 2); assert.equal(joined.publications, 1);
+      assert.equal(old.fullCensuses, 2); assert.equal(joined.fullCensuses, 1,
+        'joining authority preserves the original complete namespace census');
       assert.notEqual(old.tokens[0], old.tokens[1]);
       assert.equal(new Set(joined.tokens).size, 1); assert.equal(joined.tokens.length, 4);
       for (const boundary of ['history', 'roster', 'source', 'recipe']) assert.ok(joined.outsideCalls.includes(boundary));
@@ -1141,12 +1153,12 @@ test('Team probe read rejects completed evidence after physical config-directory
     environment: {
       ...captured.profile.environment,
       HOME: home,
-      CLAUDE_CONFIG_DIR: config,
       PATH: f.root,
+      CLAUDE_CONFIG_DIR: config,
     },
   };
   const claude = new ClaudeManagementCoordinator([profile], () => {}, f.targets);
-  await claude.prepareTarget(profile, () => {});
+  const preparedTarget = await claude.prepareTarget(profile, () => {});
   const store = new FileManagementCommandStore(f.root);
   let runs = 0;
   const probes = new ModelProbeOwner({
@@ -1177,10 +1189,23 @@ test('Team probe read rejects completed evidence after physical config-directory
   for (let attempts = 0; attempts < 20 && probes.read(identity)?.phase === 'running'; attempts++)
     await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(probes.readCurrent(identity)?.ok, true);
+  const originalProbe = store.read(identity.commandId);
+  assert.ok(originalProbe);
+  const isHeld = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
   renameSync(config, `${config}-original`);
   mkdirSync(config);
   // The retained protected target refuses physical replacement before the saved/current comparison.
-  assert.throws(() => probes.readCurrent(identity), { code: 'held' });
+  assert.throws(() => probes.readCurrent(identity), isHeld);
+  assert.equal(
+    (await probes.cancelContextual(identity.commandId, captured.context)).phase,
+    'completed'
+  );
+  assert.deepEqual(store.read(identity.commandId), originalProbe);
+  rmSync(config, { recursive: true });
+  renameSync(`${config}-original`, config);
+  assert.throws(() => preparedTarget.assertCurrent(), isHeld);
+  assert.throws(() => probes.readCurrent(identity), isHeld);
+  assert.deepEqual(store.read(identity.commandId), originalProbe);
   assert.equal(
     (await probes.cancelContextual(identity.commandId, captured.context)).phase,
     'completed'
@@ -2208,14 +2233,15 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
       assert.deepEqual(read(), pending, 'readonly inspection leaves consumption to its existing owner');
       inspected.assertCurrent();
       if (change === 'unchanged') {
+        const isHeld = (error: unknown) => error instanceof ManagementCommandError && error.code === 'held';
         const originalCheck = inspection.assertCurrent, failure = Error('TEST exact original current refusal');
         const successfulAuthorityCalls = authorityCalls;
         inspection.assertCurrent = () => { diagnosticNow += 11; throw failure; };
         try {
           assert.throws(inspected.assertCurrent, error => error === failure);
-          assert.throws(inspected.assertCurrent, { code: 'held' });
+          assert.throws(inspected.assertCurrent, isHeld);
         } finally { inspection.assertCurrent = originalCheck; }
-        assert.throws(inspected.assertCurrent, { code: 'held' }, 'an observed inspector cannot revive after authority returns');
+        assert.throws(inspected.assertCurrent, isHeld, 'an observed inspector cannot revive after authority returns');
         assert.equal(observations.length, 1, 'only the first failure of this actual inspector is observed');
         const observed = observations[0] as Record<string, unknown>;
         assert.equal(observed.kind, 'consumer'); assert.equal(observed.phase, 'initial-authority');
@@ -2291,9 +2317,13 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
           assert.equal(authorityCalls - previousAuthorityCalls, 11,
             'all eight account callbacks and the three surrounding checks still run');
           assert.equal(Object.hasOwn(authorityTiming, 'observe'), false, 'the original synchronous account interval releases its observer');
+          const originalTimedCheck = timedInspection.assertCurrent;
           timedInspection.assertCurrent = () => { diagnosticNow += 11; throw failure; };
-          assert.throws(original.assertCurrent, error => error === failure);
-          assert.throws(original.assertCurrent, { code: 'held' });
+          try {
+            assert.throws(original.assertCurrent, error => error === failure);
+            assert.throws(original.assertCurrent, isHeld);
+          } finally { timedInspection.assertCurrent = originalTimedCheck; }
+          assert.throws(original.assertCurrent, isHeld);
           assert.equal(parts.length, 1, 'the existing first-refusal latch is unchanged');
           const observed = parts[0] as { currentCalls: { count: number; truncated: boolean; regions: Record<string, number> } };
           assert.equal(observed.currentCalls.count, 2); assert.equal(observed.currentCalls.truncated, false);
