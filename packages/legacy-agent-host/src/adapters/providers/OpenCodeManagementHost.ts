@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { OpenCodeClientFactory } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
+import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
 import { buildOpenCodeManagementEnvironment } from './nativeLaunchEnvironment.js';
 import { runOpenCodeModelProbe } from './runOpenCodeModelProbe.js';
 import { closeCoordinationByDeadline } from './OpenCodeCoordinationEndpoint.js';
@@ -157,11 +158,10 @@ export class OpenCodeManagementHost {
         const deadline = this.coordination?.deadline ?? this.admittedDeadline;
         if (deadline !== undefined) assertCoordinationDeadline(deadline, this.abort.signal,
           this.coordination?.isCurrent ?? (() => this.authority.isCurrent()));
-        const signal = deadline !== undefined ? AbortSignal.any([request.signal, this.abort.signal,
-          AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : request.signal;
-        const response = await (options.fetchImpl ?? fetch)(
-          new Request(request, { headers, redirect: 'error', signal })
-        );
+        const caller = openCodeCallerSignal(input, init);
+        const signal = deadline !== undefined ? AbortSignal.any([...(caller ? [caller] : []),
+          this.abort.signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]) : caller;
+        const response = await fetchOpenCodeNative(options.fetchImpl ?? fetch, request, headers, signal);
         try {
           this.assertCurrent();
         } catch (error) {

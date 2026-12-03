@@ -118,8 +118,12 @@ async function stoppedOpenCodeConfig(options: { color?: string; stopped?: boolea
     members: [{ name: 'worker', role: 'developer', providerId: 'opencode', model: 'TEST-model',
       mcpPolicy: { mode: 'appOnly' } }],
   };
-  // These two production writer files are identical to the retained release writer.
-  await writeOpenCodeTeamConfig(request, request.members, {
+  // Use the persisted creation timestamp, as the original production flow does.
+  const createdAt = f.meta.createdAt;
+  if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)) {
+    throw new Error('TEST real writer did not persist creation timestamp');
+  }
+  await writeOpenCodeTeamConfig(request, request.members, createdAt, {
     getTeamsBasePath: () => join(paths.root, 'claude/teams'),
     writeFileAtomic: async (path, bytes) => { writeFileSync(path, bytes); }, invalidateTeam() {},
   });
@@ -138,6 +142,7 @@ async function stoppedOpenCodeConfig(options: { color?: string; stopped?: boolea
   const config = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown> & {
     members: Record<string, unknown>[];
   };
+  expect(config.createdAt).toBe(createdAt);
   return { ...f, config, configPath };
 }
 

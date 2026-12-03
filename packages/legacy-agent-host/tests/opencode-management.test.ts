@@ -15,6 +15,7 @@ import { ProviderManagementCoordinator } from '../dist/composition/ProviderManag
 import type { OpenCodeManagementClient } from '../src/adapters/providers/OpenCodeManagementHost.ts';
 import type { OpenCodeManagementProfile } from '../src/adapters/providers/OpenCodeManagementHost.ts';
 import type { CapturedProcessLaunch } from '../src/adapters/providers/CapturedProcess.ts';
+import { collectGarbage, stalledNativeReply, within } from './stalled-native-reply.ts';
 
 class ControlledChild extends ChildProcess {
   override stdin = new PassThrough();
@@ -242,6 +243,7 @@ function fixture(
   const calls: { path: string; method: string; body: string }[] = [];
   const launches: CapturedProcessLaunch[] = [];
   let beforeReply = () => {};
+  let stallNext: ReturnType<typeof stalledNativeReply> | undefined;
   let fail = false;
   const host = new OpenCodeManagementHost(
     profile,
@@ -278,6 +280,15 @@ function fixture(
         };
       },
       async fetchImpl(input, init) {
+        // A Request argument would follow the caller's abort only weakly; keep the original signal.
+        assert.equal(typeof input, 'string');
+        const signal = init?.signal;
+        assert.ok(signal instanceof AbortSignal, 'every native call carries its caller abort');
+        if (stallNext) {
+          const stalled = stallNext;
+          stallNext = undefined;
+          return stalled.reply(signal);
+        }
         const request = new Request(input, init);
         assert.equal(new URL(request.url).origin, profile.endpoint);
         assert.equal(request.headers.get('authorization'), authorization);
@@ -345,6 +356,7 @@ function fixture(
     failRequests: () => {
       fail = true;
     },
+    stallNextCall: () => (stallNext = stalledNativeReply()),
     replaceDataDirectory() {
       renameSync(env.XDG_DATA_HOME!, join(root, 'old-data'));
       mkdirSync(env.XDG_DATA_HOME!);
@@ -501,6 +513,22 @@ test('late response after authority revocation is refused and errors never expos
       return true;
     }
   );
+});
+
+test('a stalled native management call still ends with its client timeout after collection', { timeout: 15_000 }, async (t) => {
+  const f = fixture();
+  t.after(() => f.cleanup());
+  await f.host.start();
+  const stalled = f.stallNextCall();
+  const started = Date.now();
+  const call = f.host.run((client) => client.getProviders());
+  void call.catch(() => {});
+  await stalled.received;
+  // Only a weakly followed abort would be lost here; the caller's own signal survives.
+  await collectGarbage();
+  await within(stalled.aborted, 5_000, 'the stalled native call never observed its caller abort');
+  await assert.rejects(call, { code: 'unavailable' });
+  assert.ok(Date.now() - started < 5_000, 'the profile timeout bounds a stalled native call');
 });
 
 test('official native catalog may omit custom npm/options; effective config still establishes the local route without exposing config', async (t) => {
