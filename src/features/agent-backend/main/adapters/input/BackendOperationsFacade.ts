@@ -3,6 +3,7 @@ import {
   BackendRoutingError,
   captureBackendPayload,
 } from '../../application/backendBinding';
+import { requestHostProjectContext } from '../../application/requestHostProjectContext';
 import { HostClientError } from '../../infrastructure/selectedHostProfile';
 import { projectBackendResult } from '../output/projectBackendResult';
 
@@ -16,7 +17,7 @@ import type {
   BackendOperationResult,
 } from '../../../contracts/operations';
 import type { BackendRequestGuard } from '../../application/backendBinding';
-import type { BackendOwnerRouter } from '../../application/BackendOwnerRouter';
+import type { BackendOwnerRouter, BoundBackendCommand } from '../../application/BackendOwnerRouter';
 import type {
   CapturedRuntimeReadinessTarget,
   LocalModelReadinessContext,
@@ -28,7 +29,7 @@ import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 export class BackendOperationsFacade {
   constructor(
     private readonly router: Pick<BackendOwnerRouter, 'request' | 'lookup'> &
-      Partial<Pick<BackendOwnerRouter, 'requestPair'>>,
+      Partial<Pick<BackendOwnerRouter, 'requestPair' | 'ownerCapabilities'>>,
     private readonly rosterCommands?: CapturedRosterCommands,
     private readonly recoverHost?: (
       request: BackendHostRecoveryRequest,
@@ -169,7 +170,7 @@ export class BackendOperationsFacade {
                         ? 'team.task.get'
                         : 'team.tasks.list'
                     : 'team.execute';
-        raw = await this.router.request(request.handle, {
+        const command: BoundBackendCommand = {
           commandId: request.commandId,
           method,
           payload: (goal ||
@@ -217,7 +218,11 @@ export class BackendOperationsFacade {
           ...(guard ? { guard } : {}),
           ...(readiness ? { localModelReadinessContext: readiness } : {}),
           ...(target ? { localModelReadinessTarget: structuredClone(target) } : {}),
-        });
+        };
+        raw =
+          request.operation === 'team.project-context.read'
+            ? await requestHostProjectContext(this.router, request.handle, command)
+            : await this.router.request(request.handle, command);
       }
       assertBackendRequestGuard(guard, 'unknown');
       return projectBackendResult(request, raw);

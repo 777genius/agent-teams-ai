@@ -7,6 +7,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, readlink, realpath,
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
@@ -42,6 +43,35 @@ function observeOriginalInput(state: Record<string, unknown>, input: Record<stri
     ]),
     inputTerminal: known(input?.terminal, ['succeeded', 'failed', 'cancelled']),
   };
+}
+
+// Failure-message evidence only; the receipt keeps the original whole-value digests.
+// Enum, flag and counter leaves stay readable, every other value is reduced to a digest.
+const readableEvidence = new Set(['phase', 'sealed', 'custody', 'nativeReady', 'attached', 'diagnostic', 'kind',
+  'terminal', 'status', 'expiresAt', 'activitySequence', 'closeClaimed', 'schemaVersion']);
+const opaqueEvidence = new Set(['binding', 'config', 'conversation', 'contextEpochs', 'preparation', 'restoredFrom']);
+function evidenceLeaves(value: unknown, path: string, key: string, leaves: Map<string, unknown>) {
+  if (value !== null && typeof value === 'object' && !opaqueEvidence.has(key)) {
+    const children = Array.isArray(value) ? value.map((item, index) => [`${path}[${index}]`, key, item] as const)
+      : Object.entries(value).map(([name, item]) => [`${path}.${name}`, name, item] as const);
+    if (children.length === 0) leaves.set(path, Array.isArray(value) ? '[]' : '{}');
+    for (const [childPath, childKey, item] of children) evidenceLeaves(item, childPath, childKey, leaves);
+  } else leaves.set(path, readableEvidence.has(key) && (value === null || typeof value !== 'object')
+    ? value : 'sha256:' + jsonHash(value ?? null).slice(0, 12));
+  return leaves;
+}
+function evidenceChanges(before: unknown, after: unknown) {
+  const left = evidenceLeaves(before, '', '', new Map()), right = evidenceLeaves(after, '', '', new Map());
+  return [...new Set([...left.keys(), ...right.keys()])].sort()
+    .filter(path => !isDeepStrictEqual(left.get(path), right.get(path))).slice(0, 32)
+    .map(path => ({ path, before: left.has(path) ? left.get(path) : 'absent', after: right.has(path) ? right.get(path) : 'absent' }));
+}
+function activityKinds(value: unknown, afterSequence: number) {
+  const events = Array.isArray(record(value).events) ? record(value).events as unknown[] : [];
+  return events.map(record).filter(row => typeof row.sequence === 'number' && row.sequence > afterSequence).slice(-32)
+    .map(row => Object.fromEntries([['sequence', row.sequence], ...Object.entries(record(row.data)).filter(([name, item]) =>
+      ['kind', 'reason', 'outcome', 'code', 'status', 'phase', 'isError'].includes(name) &&
+      (typeof item === 'boolean' || typeof item === 'string' && item.length <= 64))]));
 }
 
 async function processBirth(pid: number) {
@@ -361,19 +391,30 @@ test('selected stable V1 executes native tools through Host and retains cold rec
             assert.equal(typeof durable.sessionRef, 'string');
             assert.equal(durable.phase, 'allocated'); assert.equal(durable.custody, 'owned');
             assert.equal(record(durable.config).sessionId, `TEST-session-${namespace}`);
-            return { native: await originalNativeIdentity(native!.pid, host!.child.pid!, binary, nativeDigest!),
+            return { proof: { native: await originalNativeIdentity(native!.pid, host!.child.pid!, binary, nativeDigest!),
               binarySha256: await fileHash(binary), profileSha256: await fileHash(profilePath),
               sessionSha256: jsonHash(durable.sessionRef), runtimeStateSha256: await fileHash(statePath),
-              projectionSha256: jsonHash(state), checkpointSha256: await fileHash(checkpointPath) };
+              projectionSha256: jsonHash(state), checkpointSha256: await fileHash(checkpointPath) },
+            evidence: { durable, projection: state } };
           };
-          const before = await snapshot(state);
+          const observedBefore = await snapshot(state), before = observedBefore.proof;
           assert.deepEqual(before.native, native);
           inputProgress.managedUpdateStarted = true;
           const updated = await installer.run('install');
           const afterRead: Record<string, unknown> = await host.rpc('runtime.read', envelope('TEST-after-update-read', { memberId: 'carol-id' }));
           assert.equal(afterRead.ok, true);
-          const after = await snapshot(record(afterRead.value));
-          assert.deepEqual(after, before, 'explicit managed update cannot replace the admitted native session or pending input');
+          const observedAfter = await snapshot(record(afterRead.value)), after = observedAfter.proof;
+          let changed = '';
+          if (!isDeepStrictEqual(after, before)) {
+            // Name the changed fields and the native events behind them; the proof itself stays whole-value.
+            const sequence = Number(observedBefore.evidence.durable.activitySequence ?? 0);
+            const activity = await host.rpc('runtime.activity.snapshot', envelope('TEST-after-update-activity', { memberId: 'carol-id' }))
+              .then(result => result.ok === true ? activityKinds(result.value, sequence)
+                : JSON.stringify(result.error ?? null).slice(0, 256), (error: unknown) => String(error).slice(0, 256));
+            changed = '; changed ' + JSON.stringify(evidenceChanges(observedBefore.evidence, observedAfter.evidence)) +
+              '; activity ' + JSON.stringify(activity);
+          }
+          assert.deepEqual(after, before, 'explicit managed update cannot replace the admitted native session or pending input' + changed);
           const kept: Record<string, unknown> = await host.rpc('runtime.checkpoint', envelope('TEST-before-update-checkpoint', {
             memberId: 'carol-id', checkpointId: 'TEST-before-update',
           }));

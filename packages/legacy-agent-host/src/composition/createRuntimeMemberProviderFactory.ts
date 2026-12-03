@@ -413,6 +413,7 @@ export function createRuntimeMemberProviderFactory(options: {
           )({
             profile: entry.profile,
             ...(prepared ? { preparedOpenCodeAccount: prepared.account,
+              observePreparedOpenCode: prepared.observe,
               ...(prepared.checkpoint ? { preparedOpenCodeCheckpoint: prepared.checkpoint } : {}) } : {}),
             ...(processOrigin ? { processOrigin } : {}),
             request,

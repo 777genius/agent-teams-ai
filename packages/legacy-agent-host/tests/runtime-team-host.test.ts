@@ -593,6 +593,36 @@ test('the actual Runtime factory preserves its bound OpenCode account after Save
   });
 
 
+test('a synchronous OpenCode observation proves authority around its nested reads and cannot be healed',
+  { timeout: 30000 }, async t => {
+    const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
+    const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    const context = f.contexts[0]!, observe = context.observePreparedOpenCode, account = context.preparedOpenCodeAccount;
+    assert.ok(observe && account);
+    assert.equal(observe(() => account.runtimeCurrent()), true, 'nested source checks run inside the observation');
+    const revision = context.profile.configRevision;
+    try {
+      assert.throws(() => observe(() => {
+        context.profile.configRevision = 'TEST-replaced-original';
+        return account.runtimeCurrent();
+      }), 'authority lost inside the observation is proved by the check after it');
+    } finally { context.profile.configRevision = revision; }
+    assert.equal(context.isCurrent(), false, 'observed original authority loss cannot heal');
+    assert.throws(() => observe(() => true), 'a lost member cannot start another observation');
+  });
+
+test('an OpenCode observation refuses a read that continues asynchronously', { timeout: 30000 }, async t => {
+  const f = await openCodeInitialFixture(t, { key: 'TEST-original-key' });
+  const opened = await f.rpc('runtime.open', f.target, f.command) as { ok: boolean };
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const context = f.contexts[0]!, observe = context.observePreparedOpenCode;
+  assert.ok(observe);
+  assert.throws(() => observe(() => Promise.resolve(true)), 'only a synchronous read may skip nested checks');
+  assert.equal(context.isCurrent(), false, 'an asynchronous observation poisons the member');
+});
+
+
 for (const fileVersion of [1, 2] as const)
   test('the actual Runtime restore completes selected-file checkpoint v' + fileVersion + ' before opening custody is claimed',
   { timeout: 30000 }, async t => {

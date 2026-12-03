@@ -28,6 +28,8 @@ export interface PreparedRuntimeMemberProvider {
   readonly readinessFileKey?: PreparedModelFileKey;
   assertCurrent(): void;
   assertRuntimeCurrent(): void;
+  /** One synchronous read-only observation of this member's prepared sources; see `observe` below. */
+  observe<T>(read: () => T): T;
 }
 
 interface PreparationOptions {
@@ -72,17 +74,37 @@ export function prepareRuntimeOpenCodeMember(
       assertProviderAuthority: (onCurrent?: CapturedProviderCurrent) => options.assertProviderAuthority!(entry, onCurrent),
     } : {}),
   });
-  let lost = false;
+  let lost = false, observing = 0;
   const assertCurrent = () => {
     if (lost) throw new RuntimeOwnerError('hold');
     try {
       if (options.isSealed() || ![...options.entries.values()].includes(entry) ||
           entry.team !== team || team.owner !== owner || !isDeepStrictEqual(entry.profile, originalProfile) ||
           !isDeepStrictEqual(request, originalRequest)) throw new RuntimeOwnerError('hold');
-      authority.assertCurrent();
+      // Inside one synchronous observation `observe` has just proved this exact Team authority and
+      // proves it again right after; nested source checks must not re-enter its file fence for every
+      // read. The fence is a point-in-time probe, not a held lock.
+      if (!observing) authority.assertCurrent();
     } catch (error) { lost = true; throw error; }
   };
   const current = () => { try { assertCurrent(); return true; } catch { return false; } };
+  /** The prepared account, credential and file sources call `current` for each nested read.
+   * A synchronous observation proves Team authority once before and once after them instead:
+   * no other Host code can run in between, and every effect still checks again outside it. */
+  const observe = <T>(read: () => T): T => {
+    if (observing) return read();
+    assertCurrent();
+    let result: T;
+    observing++;
+    try { result = read(); } finally { observing--; }
+    if (result !== null && (typeof result === 'object' || typeof result === 'function') &&
+        typeof (result as { then?: unknown }).then === 'function') {
+      lost = true;
+      throw new RuntimeOwnerError('hold');
+    }
+    assertCurrent();
+    return result;
+  };
   let assertReadinessOriginal = () => {};
   const assertPreparationCurrent = () => { assertCurrent(); assertReadinessOriginal(); preparation.assertCurrent(); };
   return (async () => {
@@ -149,18 +171,16 @@ export function prepareRuntimeOpenCodeMember(
         knownFileKey === checkpointFileKey ? checkpoint : undefined);
       assertPreparationCurrent();
     }
-    const assertPrepared = () => {
-      assertCurrent();
+    const assertPrepared = () => observe(() => {
       account.assertCurrent();
       checkpoint?.assertMatches(request, account);
-    };
+    });
     const assertRuntimeCurrent = () => {
-      assertCurrent();
-      if (!account.runtimeCurrent()) throw new RuntimeOwnerError('hold');
+      if (!observe(() => account.runtimeCurrent())) throw new RuntimeOwnerError('hold');
     };
     const captured: PreparedRuntimeMemberProvider = Object.freeze({
       entry, account, ...(checkpoint ? { checkpoint } : {}), ...(readinessFileKey ? { readinessFileKey } : {}),
-      assertCurrent: assertPrepared, assertRuntimeCurrent,
+      assertCurrent: assertPrepared, assertRuntimeCurrent, observe,
     });
     assertPrepared();
     return Object.freeze({

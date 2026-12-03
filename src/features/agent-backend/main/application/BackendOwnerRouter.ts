@@ -165,6 +165,14 @@ export class BackendOwnerRouter {
     return this.requireOwner(ownerKey(owner)).client.start();
   }
 
+  /** Handshake capabilities of the Host bound to this handle; callers start that Host first. */
+  async ownerCapabilities(handle: BackendHandle): Promise<readonly string[]> {
+    this.requireAdmission();
+    const binding = await this.readBinding(handle.handleId);
+    if (!binding) throw new BackendRoutingError('hold');
+    return [...(await this.resolveOwner(binding).client.start()).capabilities];
+  }
+
   ownerBinding(owner: BackendOwnerRef): BackendOwnerBinding {
     return this.requireOwner(ownerKey(owner)).binding;
   }

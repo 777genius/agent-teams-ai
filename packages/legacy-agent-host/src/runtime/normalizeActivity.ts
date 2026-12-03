@@ -89,7 +89,12 @@ export function normalizeActivity(event: Event): RuntimeActivityEvent['data'] {
           phase: event.phase,
         };
       case 'tool':
-        if (!id(event.messageRef) || !id(event.toolRef) || !id(event.name))
+        if (
+          !id(event.messageRef) ||
+          !id(event.toolRef) ||
+          !id(event.name) ||
+          event.name.includes('\0')
+        )
           return gap('unsupported');
         return {
           kind: 'tool',
