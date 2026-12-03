@@ -85,7 +85,15 @@ export function classifyGateCommand(
     // Vitest's default command also accepts a positional test-file filter.
     return command !== undefined && ['list', 'init', 'bench'].includes(command) ? null : 'tests';
   }
-  if (executable === 'pytest' || executable === 'jest') return 'tests';
+  if (executable === 'pytest') {
+    // Older pytest versions also exit on combined short version/help flags.
+    // Only recognize known valueless prefixes; e.g. -kV is a keyword filter.
+    if ([command, ...args].some((arg) => arg !== undefined && /^-[vqslx]*[Vh]/.test(arg))) {
+      return null;
+    }
+    return 'tests';
+  }
+  if (executable === 'jest') return 'tests';
   if (managers.includes(executable)) {
     if (command === 'run' || command === 'run-script') command = args.shift();
     else if (executable === 'npm' && command !== 'test') return null;
