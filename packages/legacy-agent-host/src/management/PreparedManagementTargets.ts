@@ -99,8 +99,13 @@ export class PreparedManagementTargets {
       pending = { profile: capturedProfile, result: completion.promise, settled: settlement.promise, waiters };
       this.pending.set(profile.profileId, pending);
       const originalPending = pending;
-      void PreparedManagementTarget.create(capturedProfile, originalCoordinates,
-        identity.value.fingerprintKdf, lifetimeCurrent, preparationCurrent).then(value => {
+      // A synchronous throw must still settle the published slot, or settlePreparations() waits forever.
+      let creation: Promise<PreparedManagementTarget>;
+      try {
+        creation = PreparedManagementTarget.create(capturedProfile, originalCoordinates,
+          identity.value.fingerprintKdf, lifetimeCurrent, preparationCurrent);
+      } catch (error) { creation = Promise.reject(error); }
+      void creation.then(value => {
         value.assertCurrent();
         preparationCurrent();
         if (this.pending.get(profile.profileId) === originalPending)

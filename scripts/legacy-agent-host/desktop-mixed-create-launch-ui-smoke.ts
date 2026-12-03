@@ -211,8 +211,8 @@ export async function runDesktopMixedCreateLaunchUiSmoke(
     `document.querySelector('[data-testid="create-team-page"] #sync-models-with-lead')?.getAttribute('data-state')==='unchecked'`,
     'original independent provider settings retained'
   );
-  await ui.scrollTo('[data-testid="create-team-page"] button', 'existing member JSON editor', 'Edit as JSON');
-  await ui.click('[data-testid="create-team-page"] button', 'open existing member JSON editor', 'Edit as JSON');
+  await ui.scrollTo('[data-testid="create-team-page"] button[aria-label="Edit as JSON"]', 'existing member JSON editor');
+  await ui.click('[data-testid="create-team-page"] button[aria-label="Edit as JSON"]', 'open existing member JSON editor');
   await ui.scrollTo('[data-testid="create-team-page"] .cm-editor', 'original member JSON input');
   await ui.click(
     '[data-testid="create-team-page"] .cm-editor .cm-content .cm-line:first-child',

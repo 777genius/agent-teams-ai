@@ -58,7 +58,8 @@ export class CredentialCommandOwner {
       store: CredentialCommandStore;
       assertCurrent(): void;
       captureRead?: CaptureManagementCommandRead;
-      restoreOriginalSelection?(input: Pick<ManagementTarget, 'profileId' | 'configRevision'>): Promise<void> | undefined;
+      restoreOriginalSelection?(input: Pick<ManagementTarget, 'profileId' | 'configRevision'>,
+        originals: readonly StoredManagementCommand[]): Promise<void> | undefined;
       select(profileId: string, configRevision: string, original?: ManagementTarget): CredentialTarget;
       prepareSelection?(input: { profileId: string; configRevision: string },
         assertOriginal: () => void, original?: StoredManagementCommand): Promise<void>;
@@ -165,7 +166,7 @@ export class CredentialCommandOwner {
         original.configRevision === command.configRevision && original.kind === command.kind &&
         original.providerId === command.providerId) {
       const retained = structuredClone(original);
-      const restoring = this.options.restoreOriginalSelection(command);
+      const restoring = this.options.restoreOriginalSelection(command, [original]);
       if (restoring) {
         await restoring;
         this.assertCurrent();

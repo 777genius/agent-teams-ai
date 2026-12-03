@@ -158,6 +158,10 @@ test('real namespace reads still refuse missing directories, files and a late ne
   finally { fs.rmSync(tasks); }
   const outside = native.join(root, 'TEST-outside'), alias = native.join(root, 'teams', 'TEST-team', 'TEST-late-alias');
   fs.mkdirSync(outside);
+  // The rename above can share a coarse Linux (<6.13) clock tick with the late alias, leaving the
+  // Team directory stamps unchanged. Backdate mtime so the alias is observable by the recheck.
+  const past = new Date(Date.now() - 60_000);
+  fs.utimesSync(native.join(root, 'teams', 'TEST-team'), past, past);
   store.fenced(() => {
     fs.symlinkSync(outside, alias, process.platform === 'win32' ? 'junction' : 'dir');
     try { assert.throws(() => store.fenced(() => { callbacks++; }), { code: 'hold' }); }

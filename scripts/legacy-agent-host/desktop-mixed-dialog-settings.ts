@@ -255,8 +255,8 @@ export async function assertMixedLaunchHydration(
     ),
     'Off'
   );
-  await ui.scrollTo('[role="dialog"] button', 'original hydrated roster JSON', 'Edit as JSON');
-  await ui.click('[role="dialog"] button', 'read original hydrated roster JSON', 'Edit as JSON');
+  await ui.scrollTo('[role="dialog"] button[aria-label="Edit as JSON"]', 'original hydrated roster JSON');
+  await ui.click('[role="dialog"] button[aria-label="Edit as JSON"]', 'read original hydrated roster JSON');
   const text = await ui.waitRead(
     `document.querySelector('[role="dialog"] .cm-editor .cm-content')?.textContent`,
     'original roster JSON value'
