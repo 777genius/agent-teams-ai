@@ -1,0 +1,151 @@
+name: Refresh vendored PR Monitor package cohort
+
+on:
+  push:
+    branches:
+      - feat/inflight-board-desktop
+    paths:
+      - package.json
+      - pnpm-workspace.yaml
+      - pnpm-lock.yaml
+      - vendor/pr-monitor/**
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref_type == 'branch' && github.event.repository.default_branch != '' && github.ref_name != github.event.repository.default_branch && !startsWith(github.ref_name, 'release/') }}
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - run: npm install --global pnpm@11.25.0 --ignore-scripts
+      - name: Rebase the cohort update before dependency resolution
+        run: |
+          set -euo pipefail
+          git fetch origin feat/inflight-board-desktop
+          git rebase origin/feat/inflight-board-desktop
+      - name: Download and verify the source-pinned qualified package cohort
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_sha="$(node -e "process.stdout.write(JSON.parse(require('node:fs').readFileSync('vendor/pr-monitor/manifest.json', 'utf8')).sourceRef)")"
+          if ! [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "vendor/pr-monitor/manifest.json must pin a full producer commit SHA" >&2
+            exit 1
+          fi
+          temporary="$(mktemp -d)"
+          trap 'rm -rf "$temporary"' EXIT
+          api="https://api.github.com/repos/777genius/pr-monitor/contents/packages"
+          ref="consumer-artifacts%2F${source_sha}"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+            -H "Accept: application/vnd.github.raw+json" \
+            "$api/manifest.json?ref=$ref" -o "$temporary/manifest.json"
+          node - "$temporary/manifest.json" "$source_sha" <<'NODE'
+          const fs = require('node:fs');
+          const manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const sourceSha = process.argv[3];
+          const expected = ['@pr-monitor/core', '@pr-monitor/github', '@pr-monitor/react'];
+          if (manifest.sourceRepository !== 'https://github.com/777genius/pr-monitor' ||
+              manifest.sourceSha !== sourceSha ||
+              !Array.isArray(manifest.packages) ||
+              manifest.packages.length !== expected.length) {
+            throw new Error('Producer artifact manifest does not match the pinned source.');
+          }
+          const names = new Set();
+          for (const item of manifest.packages) {
+            if (!expected.includes(item.name) || names.has(item.name) ||
+                typeof item.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(item.version) ||
+                typeof item.file !== 'string' || !/^[A-Za-z0-9._-]+\.tgz$/.test(item.file) ||
+                typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)) {
+              throw new Error('Producer artifact manifest contains an invalid package entry.');
+            }
+            names.add(item.name);
+          }
+          if (expected.some((name) => !names.has(name))) {
+            throw new Error('Producer artifact cohort is incomplete.');
+          }
+          NODE
+          while IFS=$'\t' read -r file hash; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+              -H "Accept: application/vnd.github.raw+json" \
+              "$api/$file?ref=$ref" -o "$temporary/$file"
+            printf '%s  %s\n' "$hash" "$temporary/$file" | sha256sum --check --status
+          done < <(node -e "for (const p of JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).packages) console.log(p.file + '\t' + p.sha256)" "$temporary/manifest.json")
+          mkdir -p vendor/pr-monitor
+          node - "$temporary/manifest.json" "$temporary" <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { execFileSync } = require('node:child_process');
+          const manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const temporary = process.argv[3];
+          const packages = manifest.packages;
+          const versions = new Set();
+          for (const item of packages) {
+            const archive = path.join(temporary, item.file);
+            const pkg = JSON.parse(execFileSync('tar', ['-xOf', archive, 'package/package.json'], { encoding: 'utf8' }));
+            if (pkg.name !== item.name || pkg.version !== item.version) {
+              throw new Error('Packed archive metadata does not match the producer manifest: ' + item.file);
+            }
+            versions.add(item.version);
+            fs.copyFileSync(archive, path.join('vendor/pr-monitor', item.file));
+          }
+          if (versions.size !== 1) throw new Error('The consumer cohort must use one shared package version.');
+          const keep = new Set(packages.map((item) => item.file));
+          for (const file of fs.readdirSync('vendor/pr-monitor')) {
+            if (file.endsWith('.tgz') && !keep.has(file)) fs.rmSync(path.join('vendor/pr-monitor', file));
+          }
+          const localManifest = {
+            sourceRepository: manifest.sourceRepository,
+            sourceRef: manifest.sourceSha,
+            version: [...versions][0],
+            packages: packages.map(({ name, file, sha256 }) => ({ name, file, sha256 })),
+          };
+          fs.writeFileSync('vendor/pr-monitor/manifest.json', JSON.stringify(localManifest, null, 2) + '\n');
+          const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          for (const item of packages) {
+            if (!packageJson.dependencies || !Object.hasOwn(packageJson.dependencies, item.name)) {
+              throw new Error('Missing direct consumer dependency: ' + item.name);
+            }
+            packageJson.dependencies[item.name] = 'file:vendor/pr-monitor/' + item.file;
+          }
+          fs.writeFileSync('package.json', JSON.stringify(packageJson, null, 2) + '\n');
+          const workspacePath = 'pnpm-workspace.yaml';
+          const workspace = fs.readFileSync(workspacePath, 'utf8');
+          const core = packages.find((item) => item.name === '@pr-monitor/core');
+          const prefix = "  '@pr-monitor/core': 'file:vendor/pr-monitor/";
+          const overrideLines = workspace.split('\n').filter((line) => line.startsWith(prefix) && line.endsWith("'"));
+          if (!core || overrideLines.length !== 1) throw new Error('Missing unique pinned core workspace override.');
+          fs.writeFileSync(workspacePath, workspace.replace(
+            overrideLines[0],
+            "  '@pr-monitor/core': 'file:vendor/pr-monitor/" + core.file + "'",
+          ));
+          NODE
+      - name: Regenerate the frozen consumer lock after the verified cohort update
+        run: pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
+      - name: Commit the verified package cohort and lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor; then
+            echo "Vendored PR Monitor cohort and lockfile already match the pinned producer artifacts."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json pnpm-workspace.yaml pnpm-lock.yaml vendor/pr-monitor
+          git commit -m "chore: refresh qualified PR Monitor consumer cohort"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/feat/inflight-board-desktop"

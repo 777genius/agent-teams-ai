@@ -7,6 +7,7 @@ import {
   createDeviceAuthorization,
   GitHubAuthorizationError,
 } from '../../core/application/deviceAuthorization';
+import { readRepositoryIdentity } from '../adapters/output/repositoryIdentity';
 import { authenticatedGhAccount } from '../infrastructure/ghAccount';
 import { createGhTransport } from '../infrastructure/ghTransport';
 import { createGitHubDeviceIssuer } from '../infrastructure/githubOAuth';
@@ -133,8 +134,19 @@ export function createGitHubAccounts(options: {
           ok: true,
           value: {
             kind: 'cli',
-            createReader: (repository) =>
-              options.readers.get(createGhTransport(repository, identity)),
+            accountId: identity,
+            readRepositoryIdentity: (repository, checkSignal) =>
+              readRepositoryIdentity(
+                createGhTransport(repository, identity),
+                repository,
+                checkSignal
+              ),
+            createReader: (repository, expectedRepositoryId, history) =>
+              options.readers.get(
+                createGhTransport(repository, identity),
+                expectedRepositoryId,
+                history
+              ),
             isCurrent: async (checkSignal) =>
               !checkSignal.aborted && (await cliAccount(checkSignal)) === identity,
           },
@@ -150,16 +162,18 @@ export function createGitHubAccounts(options: {
           throw new GitHubAuthorizationError('GitHub account changed.');
         if (signal.aborted || connection !== authority || connection.signal.aborted)
           throw new Error('GitHub disconnected.');
+        const transport = createFetchTransport({
+          getToken: async () => (await token(connection, credential.accountId)).accessToken,
+        });
         return {
           ok: true,
           value: {
             kind: 'device',
-            createReader: () =>
-              options.readers.get(
-                createFetchTransport({
-                  getToken: async () => (await token(connection, credential.accountId)).accessToken,
-                })
-              ),
+            accountId: credential.accountId,
+            readRepositoryIdentity: (repository, checkSignal) =>
+              readRepositoryIdentity(transport, repository, checkSignal),
+            createReader: (_repository, expectedRepositoryId, history) =>
+              options.readers.get(transport, expectedRepositoryId, history),
             isCurrent: async (checkSignal) =>
               !checkSignal.aborted &&
               connection === authority &&

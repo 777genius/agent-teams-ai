@@ -39,6 +39,7 @@ export const RUN_SUPERSESSION_POLICY = {
     'provider-real-runtime-e2e',
     'project-scoped-team-history-desktop-e2e',
     'prepare-updater-native-inputs',
+    'refresh-pr-monitor-vendor-lock',
     'runtime-bootstrap-smoke',
     'sentry-owned-process-native',
     'teams-create-page-desktop-e2e',

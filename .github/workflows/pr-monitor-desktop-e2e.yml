@@ -15,6 +15,8 @@ on:
       - 'src/shared/types/api.ts'
       - 'src/renderer/api/**'
       - 'src/renderer/components/layout/**'
+      - 'src/renderer/components/team/TeamDetailView.tsx'
+      - 'src/renderer/components/team/ProjectScopedTeamDetailView.tsx'
       - 'src/renderer/types/tabs.ts'
       - 'scripts/e2e/pr-monitor*'
       - 'scripts/e2e/pr-monitor/**'
@@ -67,7 +69,16 @@ jobs:
       - name: Check feature types and security regressions
         run: |
           pnpm typecheck:pr-monitor
+          node --test scripts/e2e/pr-monitor/local-evidence-fixture.test.ts scripts/e2e/pr-monitor/provider-fixture.test.ts scripts/e2e/pr-monitor/visual-pixels.test.ts scripts/e2e/pr-monitor/cohort-rollback.test.ts scripts/e2e/pr-monitor/keyring-readiness.test.ts
           pnpm exec vitest run test/features/pr-monitor test/features/notification-channels/credentialIsolation.test.ts
+      - name: Qualify package rollback and recovery in an isolated consumer
+        id: rollback
+        continue-on-error: true
+        env:
+          PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-evidence/cohort
+        run: |
+          git -c core.hooksPath=/dev/null fetch --no-tags --depth=1 origin cab27298860f03c78f932b6b452e87e442e78966
+          node scripts/e2e/pr-monitor/cohort-rollback.ts
       - name: Exercise existing GitHub CLI account
         id: cli
         continue-on-error: true
@@ -80,7 +91,13 @@ jobs:
         env:
           PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-evidence/device
         run: dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --device-flow
-      - name: Upload sanitized native receipts
+      - name: Compare pinned original demo and embedded board
+        id: visual
+        continue-on-error: true
+        env:
+          PR_MONITOR_E2E_OUTPUT_DIR: ${{ runner.temp }}/pr-monitor-evidence/paired
+        run: dbus-run-session -- node scripts/e2e/pr-monitor/linux-session.ts --visual
+      - name: Upload sanitized qualification receipts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -90,11 +107,20 @@ jobs:
           path: |
             ${{ runner.temp }}/pr-monitor-evidence/*/*.png
             ${{ runner.temp }}/pr-monitor-evidence/*/receipt.json
-      - name: Require both native scenarios
+            ${{ runner.temp }}/pr-monitor-evidence/*/e0*.json
+            ${{ runner.temp }}/pr-monitor-evidence/*/e1*.json
+            ${{ runner.temp }}/pr-monitor-evidence/paired/visual/*.png
+            ${{ runner.temp }}/pr-monitor-evidence/paired/visual/*.json
+            ${{ runner.temp }}/pr-monitor-evidence/paired/visual/*.html
+      - name: Require native, paired visual and consumer rollback scenarios
         if: always()
         env:
           CLI_OUTCOME: ${{ steps.cli.outcome }}
           DEVICE_OUTCOME: ${{ steps.device.outcome }}
+          VISUAL_OUTCOME: ${{ steps.visual.outcome }}
+          ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
         run: |
           test "$CLI_OUTCOME" = success
           test "$DEVICE_OUTCOME" = success
+          test "$VISUAL_OUTCOME" = success
+          test "$ROLLBACK_OUTCOME" = success

@@ -13,6 +13,7 @@ import {
 } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { PrMonitorAction } from '@features/pr-monitor/renderer';
 import {
   type TaskDetailFileLinkIntent,
   type TaskDetailIdentity,
@@ -1231,6 +1232,7 @@ export const TeamDetailView = memo(function TeamDetailView({
   const { t } = useAppTranslation('team');
   const { isLight } = useTheme();
   const teamStopControl = useTeamStopControl();
+  const isStoppingTeam = teamStopControl.isStopping(teamName);
   const reviewLifecycleHostId = useId();
   const [requestChangesTaskId, setRequestChangesTaskId] = useState<string | null>(null);
   const [selectedMember, setSelectedMember] = useState<ResolvedTeamMember | null>(null);
@@ -2913,6 +2915,7 @@ export const TeamDetailView = memo(function TeamDetailView({
                   </div>
 
                   <div ref={teamHeaderActionsRef} className="flex shrink-0 items-center gap-1">
+                    <PrMonitorAction projectId={projectId} />
                     {data.isAlive && (
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -2920,22 +2923,17 @@ export const TeamDetailView = memo(function TeamDetailView({
                             variant="ghost"
                             size="sm"
                             className="h-7 gap-1 rounded-md border border-red-500/25 px-2 text-xs text-red-400 hover:bg-red-500/10 hover:text-red-300"
-                            disabled={teamStopControl.isStopping(teamName)}
-                            aria-busy={teamStopControl.isStopping(teamName)}
+                            disabled={isStoppingTeam}
+                            aria-busy={isStoppingTeam}
                             aria-label={
-                              teamStopControl.isStopping(teamName)
+                              isStoppingTeam
                                 ? t('detail.actions.stopping')
                                 : t('detail.actions.stop')
                             }
                             onClick={() => void handleStopTeam()}
                           >
-                            <Square
-                              size={12}
-                              className={
-                                teamStopControl.isStopping(teamName) ? 'animate-pulse' : ''
-                              }
-                            />
-                            {teamStopControl.isStopping(teamName)
+                            <Square size={12} className={isStoppingTeam ? 'animate-pulse' : ''} />
+                            {isStoppingTeam
                               ? t('detail.actions.stopping')
                               : t('detail.actions.stop')}
                           </Button>
