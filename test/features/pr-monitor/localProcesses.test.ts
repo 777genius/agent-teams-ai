@@ -104,6 +104,28 @@ describe('scoped native process observations', () => {
     expect(result.coverage).toBe('partial');
   });
 
+  it('keeps independent agents that run an identical command', async () => {
+    const f = await fixture();
+    f.read.mockResolvedValue({
+      coverage: 'complete',
+      processes: [
+        f.record(),
+        f.record({ pid: 223, startIdentity: 'birth:223' }),
+        f.record({ pid: 224, parentPid: 123, command: 'pnpm test', cwd: path.join(f.root, 'src') }),
+        f.record({ pid: 225, parentPid: 223, command: 'pnpm test', cwd: path.join(f.root, 'src') }),
+      ],
+    });
+    const result = await observeLocalProcesses(f.input);
+    expect(result.processes.map((item) => [item.pid, item.command])).toEqual([
+      [123, 'claude --model sonnet'],
+      [223, 'claude --model sonnet'],
+      [224, 'pnpm test'],
+      [225, 'pnpm test'],
+    ]);
+    expect(new Set(result.processes.map((item) => item.id)).size).toBe(4);
+    expect(result.coverage).toBe('complete');
+  });
+
   it('prefers current strong Agent Teams evidence but verifies native cwd and process identity', async () => {
     const f = await fixture();
     f.read.mockResolvedValue({

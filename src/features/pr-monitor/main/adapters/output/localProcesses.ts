@@ -10,7 +10,10 @@ import { nativeLocalProcesses } from '../../infrastructure/nativeLocalProcesses'
 
 import { redactSessionPreview } from './sessionSourceShared';
 
-import type { LocalProcessSource } from '../../infrastructure/localProcessTypes';
+import type {
+  LocalProcessRecord,
+  LocalProcessSource,
+} from '../../infrastructure/localProcessTypes';
 import type {
   RepositoryBoardLocalProcessObservation,
   RepositoryBoardLocalProcessTool,
@@ -31,6 +34,15 @@ export interface ProcessWorktree {
 export interface LocalProcessObservation {
   readonly processes: RepositoryBoardLocalProcessObservation[];
   readonly coverage: 'complete' | 'partial' | 'unavailable';
+}
+
+interface AdmittedProcess {
+  readonly record: LocalProcessRecord;
+  readonly root: string;
+  readonly worktree: ProcessWorktree;
+  readonly tool: RepositoryBoardLocalProcessTool;
+  readonly source: RepositoryBoardLocalProcessObservation['source'];
+  readonly command: string;
 }
 
 const TOOLS: Readonly<Record<string, RepositoryBoardLocalProcessTool>> = {
@@ -177,8 +189,7 @@ export async function observeLocalProcesses(input: {
   }
   if (input.signal.aborted) return unavailable();
   const records = new Map(native.processes.map((record) => [record.pid, record]));
-  const processes: RepositoryBoardLocalProcessObservation[] = [];
-  const seen = new Set<string>();
+  const admitted = new Map<number, AdmittedProcess>();
   for (const record of records.values()) {
     const root = containingProcessRoot(record.cwd, [...roots.keys()]);
     const worktree = root ? roots.get(root) : undefined;
@@ -218,10 +229,22 @@ export async function observeLocalProcesses(input: {
     if (!tool) continue;
     const command = localProcessCommand(record.command);
     if (!command) continue;
-    // A shell wrapper and its child can expose the identical command.
-    const key = JSON.stringify([worktree.id, tool, command]);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    admitted.set(record.pid, { record, root, worktree, tool, source, command });
+  }
+  const processes: RepositoryBoardLocalProcessObservation[] = [];
+  for (const { record, root, worktree, tool, source, command } of admitted.values()) {
+    // A shell wrapper and its direct child can expose the identical command; only
+    // that verified parent/child chain is one observation. Independent agents
+    // running the same command keep their own process identities.
+    const parent = admitted.get(record.parentPid);
+    if (
+      parent &&
+      parent.worktree.id === worktree.id &&
+      parent.tool === tool &&
+      parent.command === command &&
+      parent.record.startedAt <= record.startedAt
+    )
+      continue;
     processes.push({
       id: createHash('sha256')
         .update(JSON.stringify([worktree.id, record.pid, record.startIdentity]))
