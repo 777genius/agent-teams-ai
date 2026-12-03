@@ -311,7 +311,7 @@ export function createOpenCodeMemberProvider(
     const api = client(scoped, deadline);
     // Every attempt repeats the whole read-only proof; only a request timeout is retried.
     for (;;) {
-      if (!current()) return false;
+      if (!current() || !capturedMcpSourceCurrent(profile)) return false;
       try {
         configurationAccepted = await qualifyNative(api, sessionId);
         return configurationAccepted;

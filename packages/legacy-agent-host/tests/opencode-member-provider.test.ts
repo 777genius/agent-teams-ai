@@ -142,7 +142,8 @@ function fixture(
     allocate = true,
     sealed = false,
     running = false,
-    cleanup = 0;
+    cleanup = 0,
+    currentChecks = 0;
   const launches: CapturedProcessLaunch[] = [];
   let captured: OpenCodeMemberProfile | undefined;
   const child = new ControlledChild();
@@ -206,7 +207,10 @@ function fixture(
     },
     ...(options.attachments ? { attachments: options.attachments } : {}),
     instructions: 'TEST fixed role/team/cwd',
-    isCurrent: () => current,
+    isCurrent: () => {
+      currentChecks++;
+      return current;
+    },
     canAllocate: () => allocate,
     readCheckpoint: async () => {
       order.push('checkpoint-read');
@@ -414,6 +418,7 @@ function fixture(
     },
     cleanup: () => cleanup,
     running: () => running,
+    currentChecks: () => currentChecks,
     setNativeProviders: (providers: unknown[]) => {
       nativeProviders = providers;
     },
@@ -648,6 +653,34 @@ test('a timed-out native readiness read is retried within the probe deadline', a
       const reads = f.reads.filter((read) => read === path).length - before;
       if (timeout) assert.ok(reads > 2, 'the whole read-only proof was repeated');
       else assert.equal(reads, 1, 'another failure is never retried');
+    } finally {
+      await driver.close();
+    }
+  }
+});
+
+test('persistent native readiness timeouts end at the probe deadline or on close without later retries', async () => {
+  const path = '/session/ses_TESTowned';
+  const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+  for (const end of ['deadline', 'close'] as const) {
+    const f = fixture({ timeoutMs: end === 'deadline' ? 300 : 60_000 });
+    const { driver } = await f.provider.factory.open(f.context.request);
+    const count = () => f.reads.filter((read) => read === path).length;
+    try {
+      f.failReads(path, Number.POSITIVE_INFINITY, true);
+      const readiness = driver.checkReadiness();
+      if (end === 'close') {
+        const since = Date.now();
+        while (count() < 3 && Date.now() - since < 5_000) await pause(5);
+        assert.ok(count() >= 3, 'the read-only proof was being retried');
+        await driver.close();
+      }
+      assert.equal((await within(readiness, 5_000, `readiness never ended on ${end}`)).ok, false);
+      // A retry first rechecks authority, even when the expired client never reaches fetch.
+      const settled = { reads: count(), checks: f.currentChecks() };
+      await pause(200);
+      assert.deepEqual({ reads: count(), checks: f.currentChecks() }, settled,
+        `no retry continues after the ${end}`);
     } finally {
       await driver.close();
     }
