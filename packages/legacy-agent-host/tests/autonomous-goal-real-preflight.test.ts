@@ -64,6 +64,8 @@ test('actual goal preflight refuses unsupported Linux 0.169 before account probi
   await run(process.execPath, ['--test-reporter=spec',
     resolve(import.meta.dirname, 'autonomous-goal-real.real.ts')], {
     cwd: resolve(import.meta.dirname, '..'), timeout: 15_000, env: { ...f.env,
+      // An inherited runner context replaces the requested spec report with binary v8 frames.
+      NODE_TEST_CONTEXT: undefined,
       REAL_GOAL_GO: '1', REAL_GOAL_PREFLIGHT_ONLY: '1', REAL_VENDOR: 'codex',
       REAL_RECEIPT: receipt, REAL_WORK_DIR: f.work },
   });
