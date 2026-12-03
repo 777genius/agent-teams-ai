@@ -1,7 +1,6 @@
 /** Separate explicit TEST case; all mutations use the original visible product controls. */
 import assert from 'node:assert/strict';
-import { constants } from 'node:fs';
-import { lstat, open, readdir, realpath, writeFile } from 'node:fs/promises';
+import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
@@ -22,6 +21,7 @@ import type { DesktopLiveMemberSelection, DesktopMixedModels } from './desktop-m
 import { readDesktopFiniteMembershipPeers, desktopFiniteMembershipProcesses } from './desktop-live-membership-controlled.ts';
 import type { DesktopFiniteMembership } from './desktop-live-membership-controlled.ts';
 import { readDesktopLiveMembershipPayload } from './desktop-live-membership-selection.ts';
+import { readDesktopMembershipFile as read, readDesktopMembershipPublication } from './desktop-live-membership-file.ts';
 import { assertDesktopMembershipCensus, captureDesktopMembershipCensus, captureDesktopMembershipRuntimes } from './desktop-live-membership-census.ts';
 import type { DesktopMembershipCensus, DesktopMembershipRuntimeSelection } from './desktop-live-membership-census.ts';
 import { createDesktopLinuxMetadataBirthReader, createDesktopMetadataBirthCensus } from './desktop-metadata-birth-census.ts';
@@ -45,29 +45,6 @@ const rows = (value: unknown, maximum = 1024): Row[] => {
   assert.ok(Array.isArray(value) && value.length <= maximum); return value.map(record);
 };
 const text = (value: unknown): string => { assert.ok(typeof value === 'string' && value); return value; };
-
-/** One bounded regular-file observation, without opening a production store or recovering work. */
-async function read(path: string, maximum = 1024 * 1024): Promise<Row> {
-  const before = await lstat(path);
-  assert.ok(before.isFile() && !before.isSymbolicLink() && before.nlink === 1 && before.size <= maximum);
-  assert.equal(await realpath(path), path);
-  const same = (after: typeof before) => {
-    assert.ok(after.isFile() && !after.isSymbolicLink());
-    for (const key of ['dev', 'ino', 'size', 'mode', 'nlink', 'mtimeMs', 'ctimeMs'] as const)
-      assert.equal(after[key], before[key], 'original file observation is current');
-  };
-  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  try {
-    same(await file.stat()); const bytes = Buffer.alloc(maximum + 1); let length = 0;
-    while (length < bytes.length) {
-      const result = await file.read(bytes, length, bytes.length - length, length);
-      if (!result.bytesRead) break; length += result.bytesRead;
-    }
-    assert.equal(length, before.size); assert.ok(length <= maximum);
-    same(await file.stat()); same(await lstat(path));
-    return record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length))));
-  } finally { await file.close(); }
-}
 
 export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
   fixture: Awaited<ReturnType<typeof prepareDesktopBackendFixture>> & {
@@ -455,8 +432,10 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     };
     const commandAfter = async (before: Row, kind: 'add' | 'remove' | 'restore') => {
       const prior = rows(before.rosterCommands ?? []).map(row => row.commandId);
-      const state = await poll(owner, value => rows(value.rosterCommands ?? []).some(row =>
-        !prior.includes(row.commandId) && row.liveMembership !== undefined && record(row.liveMembership).phase === 'completed'), 'original ' + kind + ' completes');
+      const state = await poll(() => readDesktopMembershipPublication(owner), value => value !== undefined &&
+        rows(value.rosterCommands ?? []).some(row => !prior.includes(row.commandId) && row.liveMembership !== undefined &&
+          record(row.liveMembership).phase === 'completed'), 'original ' + kind + ' completes');
+      assert.ok(state);
       const commands = rows(state.rosterCommands).filter(row => !prior.includes(row.commandId));
       assert.equal(commands.length, 1); const command = commands[0]!, decision = record(command.liveMembership);
       assert.equal(decision.phase, 'completed'); assert.equal(record(decision.delta).kind, kind);
