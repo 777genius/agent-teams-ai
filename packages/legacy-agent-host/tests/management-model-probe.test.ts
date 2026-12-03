@@ -844,6 +844,7 @@ async function syntheticLocalReadiness(mode: LocalReadinessMode, diagnostic: (me
         let running = false, sealed = false, nativeConfig: unknown;
         const host = new OpenCodeManagementHost(profile, { canAllocate: current, isCurrent: current }, {
           createProcess(captured, canAllocate) {
+            assert.equal(captured.environment.npm_config_audit, 'false');
             nativeConfig = { ...JSON.parse(captured.environment.OPENCODE_CONFIG_CONTENT!), provider: configuredProviders };
             return { launch() {
               assert.equal(canAllocate() && !sealed, true); assert.equal(running, false);

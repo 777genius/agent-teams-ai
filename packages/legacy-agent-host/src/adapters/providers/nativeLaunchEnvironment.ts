@@ -18,6 +18,13 @@ const record = (value: unknown): RecordValue => {
   return value as RecordValue;
 };
 
+/**
+ * OpenCode installs its plugin dependencies into a fresh config directory with in-process npm.
+ * The npm audit of that install keeps the OpenCode server from answering HTTP for about 45-60 s.
+ * Nothing reads that audit report, so every Host launch of OpenCode (member and management) skips it.
+ */
+const openCodeDependencyInstallEnvironment = { npm_config_audit: 'false' } as const;
+
 /** Assembly only. Endpoint creation, secrets, file identities and guards stay with each owner. */
 export function buildCodexMemberEnvironment(environment: Environment, token: string) {
   return { ...environment, [codexTeamTokenEnvironment]: token };
@@ -88,6 +95,7 @@ export function buildOpenCodeMemberEnvironment(environment: Environment, nativeC
   password: string, policy?: { nonce: string; serverName: string }) {
   return {
     ...environment,
+    ...openCodeDependencyInstallEnvironment,
     OPENCODE_CONFIG_CONTENT: JSON.stringify(nativeConfig),
     ...(policy ? {
       LEGACY_AGENT_HOST_MCP_POLICY_NONCE: policy.nonce,
@@ -102,6 +110,7 @@ export function buildOpenCodeManagementEnvironment(environment: Environment, con
   const agents = config.agent === undefined ? {} : record(config.agent);
   return {
     ...environment,
+    ...openCodeDependencyInstallEnvironment,
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
       ...config,
       // Management model probes deny tools; the coordination challenge has its own finite policy.

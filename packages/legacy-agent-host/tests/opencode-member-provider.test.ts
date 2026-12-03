@@ -474,6 +474,8 @@ test(
       );
       assert.deepEqual(config.plugin, ['TEST-plugin']);
       assert.deepEqual(config.permission, { bash: 'ask' });
+      assert.equal(f.captured().environment.npm_config_audit, 'false',
+        'npm audit of the plugin install would block OpenCode for about a minute');
       const agent = record(record(config.agent).build);
       assert.equal(
         agent.prompt,
