@@ -223,6 +223,12 @@ export async function runDesktopV2ManagementUi(cdp: UiCdpPort, options: {
   await replace(cdp, ui, input, desktopV2SelectedKey, 'replacement TEST key');
   await originalStep('connect-key', `${directoryRow} form button[type="submit"]`, 'submit replacement TEST key once');
   await ui.waitRead(`!document.querySelector('${directoryRow} form')&&document.querySelector('${directoryRow}')?.textContent.includes('Connected')`, 'original successful connection visible', 150_000);
+  // The row shows Connected before the credential write settles. The original Models tab stays disabled
+  // until the write is released, so a slow runner must not spend the click's 30s read budget waiting for it.
+  const modelsTabSelector = `${dialog} [role="tab"][id$="-trigger-models"]`;
+  await ui.waitRead(`(() => { const tab = document.querySelector(${desktopJsLiteral(modelsTabSelector)});
+    return Boolean(tab) && !tab.matches(':disabled') && !document.querySelector('${directoryRow} button .animate-spin'); })()`,
+    'original credential write settled', 150_000);
   assert.deepEqual(await privateJson(fixture.v2Management.authPath), { [desktopV2ProviderId]: { type: 'api', key: desktopV2SelectedKey } });
   const authSha256 = await fileDigest(fixture.v2Management.authPath);
   assert.equal(await cdp.evaluate(`document.body.innerText.includes(${desktopJsLiteral(desktopV2SelectedKey)})`), false);
