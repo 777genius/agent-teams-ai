@@ -173,7 +173,35 @@ export async function runDesktopOpenCodeV2ReviewUiSmoke(cdp: UiCdpPort, options:
   await review.waitHistory(2, 0); assert.equal(await readFile(seed.filePath, 'utf8'), seed.mixed);
   await ui.click('button', 'Undo original V2 hunk rejection', 'Undo'); await review.waitHistory(1, 1);
   assert.equal(await readFile(seed.filePath, 'utf8'), seed.after);
-  await ui.click('button', 'Redo original V2 hunk rejection', 'Redo'); await review.waitHistory(2, 0);
+  // The saved Undo journal can precede the restored hunk and its pending-action
+  // toolbar. Their refresh moves Redo; qualify them inside the original click
+  // deadline, then frame-gate the same target before its single physical click.
+  await ui.clickExpression(`(() => {
+    const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;};
+    const headings=[...document.querySelectorAll('h2')].filter(e=>visible(e)&&e.textContent.includes(${desktopJsLiteral(V2_REVIEW_SUBJECT)}));
+    const history=[...document.querySelectorAll(${desktopJsLiteral(review.historySelector)})];
+    const stats=[...document.querySelectorAll('[data-testid="review-change-stats"]')];
+    if(headings.length!==1||history.length!==1||stats.length!==1||
+      history[0].getAttribute('aria-label')!=='Review history: 1 undo, 1 redo; saved')return null;
+    const toolbar=stats[0].parentElement;
+    if(!toolbar||!toolbar.contains(history[0])||document.fonts.status!=='loaded')return null;
+    const restored=[...document.querySelectorAll('.cm-line')].filter(e=>visible(e)&&e.textContent==='const last = 2;');
+    const removed=[...document.querySelectorAll('.cm-deletedChunk > .cm-deletedLine')].filter(e=>visible(e)&&e.textContent==='const last = 1;');
+    if(restored.length!==1||removed.length!==1||!restored[0].closest('.cm-editor')||
+      restored[0].closest('.cm-editor')!==removed[0].closest('.cm-editor'))return null;
+    const pending=[...toolbar.querySelectorAll('span')].filter(e=>visible(e)&&e.textContent.trim()==='1 pending');
+    const buttons=[...toolbar.querySelectorAll('button')].filter(visible);
+    if(pending.length!==1||!['Accept All','Reject All','Redo'].every(text=>{
+      const rows=buttons.filter(e=>e.textContent.trim()===text);return rows.length===1&&!rows[0].disabled;
+    })||toolbar.getAnimations({subtree:true}).some(a=>a.playState==='running'||a.pending))return null;
+    const e=buttons.find(e=>e.textContent.trim()==='Redo'),r=e.getBoundingClientRect();
+    const x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
+    if(!hit||!(hit===e||e.contains(hit)))return null;
+    return {x,y,text:'Redo',tag:e.tagName,geometry:{targetRect:[r.x,r.y,r.width,r.height],
+      targetAnimations:0,fonts:document.fonts.status}};
+  })()`, 'Redo original V2 hunk rejection', 'button', 'Redo',
+  { waitForFinalReadiness: true, waitForRenderFrames: true });
+  await review.waitHistory(2, 0);
   assert.equal(await readFile(seed.filePath, 'utf8'), seed.mixed);
   await ui.click(review.historySelector, 'open original V2 Review History');
   await ui.waitRead(`/undo stack/i.test(document.body.innerText)`, 'original V2 History visible');
