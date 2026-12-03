@@ -17,7 +17,7 @@ export function classifyGateCommand(
   if (
     args.some(
       (arg) =>
-        /^(?:-h|-V|--(?:help|version|dry-run|list(?:Tests)?|showConfig|collect-only|co|fixtures(?:-per-test)?|markers|setup-plan|setup-only|no-run|clearCache|init|if-present))(?:=|$)/.test(
+        /^(?:-h|-V|--(?:help|version|dry-run|list(?:Tests|-tests)?|showConfig|show-config|collect-only|collectonly|co|fixtures(?:-per-test)?|markers|setup-plan|setup-only|no-run|clearCache|clear-cache|init|if-present))(?:=|$)/.test(
           arg
         ) ||
         /^-list(?:=|$)/.test(arg) ||
@@ -25,7 +25,6 @@ export function classifyGateCommand(
     )
   )
     return null;
-  if (managers.includes(executable) && args.includes('-v')) return null;
   if (executable === 'pnpm') {
     while (args.length > 0) {
       if (args[0] === '--filter' || args[0] === '-F') {
@@ -53,12 +52,30 @@ export function classifyGateCommand(
     executable = command;
     command = args.shift();
   }
+  // Resolve wrapper commands first: -v is informational for Jest and Vitest,
+  // but pytest uses it to increase verbosity while running tests.
+  if (
+    (managers.includes(executable) || executable === 'vitest' || executable === 'jest') &&
+    (command === '-v' || args.includes('-v'))
+  )
+    return null;
   if (executable === 'vitest') {
-    return command === undefined ||
-      command.startsWith('-') ||
-      ['run', 'watch', 'dev', 'related'].includes(command)
-      ? 'tests'
-      : null;
+    // A leading option may precede a non-running subcommand. Consume only known
+    // option shapes; withhold ambiguous forms rather than invent test evidence.
+    while (command?.startsWith('-')) {
+      if (/^(?:-c|-r|-t|--(?:config|root|dir|project|mode|environment|reporter|testNamePattern))$/.test(command)) {
+        const value = args.shift();
+        if (value === undefined || value.startsWith('-')) return null;
+      } else if (
+        !/^--(?:config|root|dir|project|mode|environment|reporter|testNamePattern)=.+$/.test(command) &&
+        !['--run', '--watch', '--no-watch', '--silent', '--passWithNoTests'].includes(command)
+      ) {
+        return null;
+      }
+      command = args.shift();
+    }
+    // Vitest's default command also accepts a positional test-file filter.
+    return command !== undefined && ['list', 'init', 'bench'].includes(command) ? null : 'tests';
   }
   if (executable === 'pytest' || executable === 'jest') return 'tests';
   if (managers.includes(executable)) {
@@ -69,6 +86,7 @@ export function classifyGateCommand(
     command = args.shift();
   } else if (!['just', 'cargo', 'go'].includes(executable)) return null;
   if (command === undefined) return null;
+  if (executable === 'go' && args.some((arg) => /^--?n(?:=|$)/.test(arg))) return null;
   if (/^(?:test|tests|mutation)(?::[\w.-]+)*$/.test(command)) return 'tests';
   if (/^(?:lint|typecheck|type-check|check|build|ci|pre-commit)(?::[\w.-]+)*$/.test(command)) {
     return 'quality check';
