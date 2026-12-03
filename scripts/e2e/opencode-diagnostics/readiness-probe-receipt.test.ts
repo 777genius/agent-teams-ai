@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
 import {
+  projectLocalProviderOwnerReceipt,
   projectReadinessProbeReceipt,
+  readLocalProviderOwnerReceipt,
+  readLocalProviderOwnerTarget,
   readReadinessProbeReceipts,
 } from './readiness-probe-receipt.ts';
 
@@ -212,6 +215,146 @@ test('disk capture reads the separate probe binding and refuses a symlinked name
       (await readReadinessProbeReceipts(root, dataRoot, model)).observation,
       'unavailable'
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const teamTarget = {
+  teamId: 'opencode-local-provider-restart-1795955512320',
+  runId: 'b1629a43-8c1c-4e03-83e7-e2bfa0a46c9c',
+};
+const teamBinding = {
+  ...binding,
+  ...teamTarget,
+  controllerInstanceId: 'opencode:commandStatus:lease:TEST-fixture',
+};
+const teamMetadata = {
+  control: {
+    schema: 1,
+    protocol: 1,
+    binding: teamBinding,
+    process: { pid: 1234, startTicks: '9876:2', executablePath: 'DO_NOT_COPY_SECRET' },
+    challenge: 'DO_NOT_COPY_SECRET',
+  },
+  state: { binding: teamBinding, state: 'active', members: [{ prompt: 'DO_NOT_COPY_SECRET' }] },
+  stop: {
+    binding: teamBinding,
+    receipt: {
+      state: 'stopped',
+      members: [
+        {
+          memberId: 'bob',
+          cleanup: {
+            scopeClosed: true,
+            processRetired: true,
+            descendantsRetired: true,
+            token: 'DO_NOT_COPY_SECRET',
+          },
+        },
+      ],
+    },
+  },
+  tombstone: { binding: teamBinding, token: 'DO_NOT_COPY_SECRET' },
+  failure: {
+    binding: teamBinding,
+    failure: { category: 'run_process_unknown', config: 'DO_NOT_COPY_SECRET' },
+  },
+};
+
+test('team owner capture projects only closed fields and never turns metadata into stop authority', () => {
+  const receipt = projectLocalProviderOwnerReceipt(
+    { ...teamTarget, secret: 'DO_NOT_COPY_SECRET' } as typeof teamTarget,
+    teamMetadata
+  );
+  assert.equal(receipt.observation, 'read');
+  if (receipt.observation !== 'read') throw new Error('Expected owned observation');
+  assert.equal(receipt.authority, 'observation_only');
+  assert.deepEqual(receipt.target, teamTarget);
+  assert.deepEqual(receipt.owner, { pid: 1234, startTicks: '9876:2' });
+  assert.equal(receipt.runState, 'active');
+  assert.equal(receipt.stopState, 'stopped');
+  assert.equal(receipt.failureCategory, 'run_process_unknown');
+  assert(!JSON.stringify(receipt).includes('DO_NOT_COPY_SECRET'));
+  assert(!Object.hasOwn(receipt, 'stopped'));
+  const unknown = projectLocalProviderOwnerReceipt(teamTarget, {
+    ...teamMetadata,
+    failure: { binding: teamBinding, failure: { category: 'DO_NOT_COPY_SECRET' } },
+  });
+  assert(!JSON.stringify(unknown).includes('DO_NOT_COPY_SECRET'));
+});
+
+test('team owner capture rejects a foreign run or owner in every metadata record', () => {
+  for (const key of ['control', 'state', 'stop', 'tombstone', 'failure'] as const) {
+    for (const foreign of [
+      { ...teamBinding, runId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+      { ...teamBinding, teamId: 'other-team' },
+      { ...teamBinding, ownerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+    ]) {
+      // The control record establishes the same-run owner; other records must agree with it.
+      const changed = { ...teamMetadata, [key]: { ...teamMetadata[key], binding: foreign } };
+      assert.equal(projectLocalProviderOwnerReceipt(teamTarget, changed).observation, 'foreign');
+    }
+  }
+});
+
+test('disk owner capture retains the original run across manifest removal and refuses unsafe metadata', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'TEST-oc-team-owner-')));
+  const dataRoot = path.join(root, 'runtime-data'),
+    teams = path.join(root, 'teams');
+  const primary = path.join(teams, teamTarget.teamId, '.opencode-runtime/lanes/primary');
+  const key = createHash('sha256')
+    .update(JSON.stringify({ runId: teamTarget.runId, teamId: teamTarget.teamId }))
+    .digest('hex')
+    .slice(0, 32);
+  const directory = path.join(dataRoot, 'opencode/v2/runs', key);
+  try {
+    await mkdir(primary, { recursive: true });
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      path.join(primary, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        data: { schemaVersion: 1, teamName: teamTarget.teamId, activeRunId: teamTarget.runId },
+      })
+    );
+    for (const [name, value] of Object.entries({
+      'control.json': teamMetadata.control,
+      'state.json': teamMetadata.state,
+      'stop.json': teamMetadata.stop,
+      'tombstone.json': teamMetadata.tombstone,
+      'owner-failure.json': teamMetadata.failure,
+    }))
+      await writeFile(path.join(directory, name), JSON.stringify(value));
+    const pinned = await readLocalProviderOwnerTarget(teams, teamTarget.teamId);
+    assert.deepEqual(pinned, teamTarget);
+    const before = await readLocalProviderOwnerReceipt(dataRoot, pinned!);
+    assert.equal(before.observation, 'read');
+    await rm(primary, { recursive: true });
+    await writeFile(
+      path.join(directory, 'state.json'),
+      JSON.stringify({ ...teamMetadata.state, state: 'stopped' })
+    );
+    assert.equal(await readLocalProviderOwnerTarget(teams, teamTarget.teamId), null);
+    const after = await readLocalProviderOwnerReceipt(dataRoot, pinned!);
+    assert.equal(after.observation, 'read');
+    if (after.observation !== 'read') throw new Error('Expected retained original target');
+    assert.equal(after.runState, 'stopped');
+    assert.deepEqual(after.target, teamTarget);
+    await writeFile(path.join(directory, 'control.json'), 'x'.repeat(512 * 1024 + 1));
+    assert.equal(
+      (await readLocalProviderOwnerReceipt(dataRoot, pinned!)).observation,
+      'unavailable'
+    );
+    await rm(path.join(directory, 'control.json'));
+    await symlink(path.join(directory, 'state.json'), path.join(directory, 'control.json'));
+    assert.equal(
+      (await readLocalProviderOwnerReceipt(dataRoot, pinned!)).observation,
+      'unavailable'
+    );
+    const alias = path.join(root, 'runtime-alias');
+    await symlink(dataRoot, alias, 'junction');
+    assert.equal((await readLocalProviderOwnerReceipt(alias, pinned!)).observation, 'unavailable');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

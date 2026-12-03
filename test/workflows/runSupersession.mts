@@ -35,6 +35,7 @@ export const RUN_SUPERSESSION_POLICY = {
     'opencode-desktop-e2e',
     'opencode-local-provider-app-launch',
     'opencode-v2-cold-dashboard-e2e',
+    'pr-monitor-desktop-e2e',
     'provider-real-runtime-e2e',
     'project-scoped-team-history-desktop-e2e',
     'prepare-updater-native-inputs',
@@ -47,6 +48,7 @@ export const RUN_SUPERSESSION_POLICY = {
     'updater-windows-ota',
     'user-attention-e2e',
     'windows-backfill-diagnostic',
+    'windows-product-teammate-console-e2e',
     'windows-teammate-console-native',
   ],
   // Canonical group plus isolated PR edits for the required check.

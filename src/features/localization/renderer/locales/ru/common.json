@@ -826,7 +826,21 @@
       "total_other": "{{count}} всего"
     },
     "filters": {
-      "other": "Другое"
+      "other": "Другое",
+      "search": "Поиск уведомлений",
+      "unreadOnly": "Непрочитанные",
+      "removeFilter": "Убрать фильтр: {{name}}",
+      "title": "Фильтры",
+      "description": "Выберите, какие уведомления показывать.",
+      "type": "Тип",
+      "project": "Команда или проект",
+      "period": "Время",
+      "allTypes": "Все типы",
+      "allProjects": "Все команды и проекты",
+      "anyTime": "За всё время",
+      "lastDay": "За 24 часа",
+      "lastWeek": "За 7 дней",
+      "lastMonth": "За 30 дней"
     },
     "empty": {
       "noMatching": "Подходящих уведомлений нет",

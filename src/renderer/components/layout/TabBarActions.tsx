@@ -7,8 +7,10 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
+import { PrMonitorAction } from '@features/pr-monitor/renderer';
 import { useAttentionInbox } from '@features/user-attention/renderer';
 import { isElectronMode } from '@renderer/api';
+import { Badge } from '@renderer/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip';
 import { useStore } from '@renderer/store';
 import { AlertCircle, Bell, Inbox, Loader2, MessageCircle, PanelRight } from 'lucide-react';
@@ -98,6 +100,7 @@ export const TabBarActions = (): React.JSX.Element => {
       className="ml-2 flex shrink-0 items-center gap-1"
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
+      <PrMonitorAction />
       {/* Update app button — compact header action so tabs stay usable */}
       {(updateStatus === 'error' ||
         updateStatus === 'available' ||
@@ -148,14 +151,14 @@ export const TabBarActions = (): React.JSX.Element => {
         <TooltipTrigger asChild>
           <button
             onClick={openNotificationsTab}
-            className="relative rounded-md p-2 text-info transition-colors hover:bg-surface-raised"
+            className="relative rounded-md p-2 text-text-muted transition-colors hover:bg-surface-raised hover:text-text"
             aria-label={t('notifications.title')}
           >
             <Bell className="size-4" />
             {unreadCount > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-medium text-white">
+              <Badge className="absolute -right-0.5 -top-0.5 h-4 min-w-4 justify-center rounded-full px-1 py-0 text-[10px] leading-none dark:bg-[var(--color-text-secondary)]">
                 {unreadCount > 99 ? '99+' : unreadCount}
-              </span>
+              </Badge>
             )}
           </button>
         </TooltipTrigger>
@@ -200,10 +203,10 @@ export const TabBarActions = (): React.JSX.Element => {
                     </span>
                   )}
                   {attentionModel.chatCount > 0 && (
-                    <span className="inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-full bg-red-600 px-1.5 text-xs text-white">
+                    <Badge className="h-6 min-w-6 justify-center gap-1 rounded-full px-1.5 text-xs">
                       <MessageCircle size={12} />
                       {attentionModel.chatCount > 99 ? '99+' : attentionModel.chatCount}
-                    </span>
+                    </Badge>
                   )}
                 </span>
               )}

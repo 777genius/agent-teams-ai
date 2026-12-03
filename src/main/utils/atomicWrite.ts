@@ -23,6 +23,11 @@ export interface AtomicWriteOptions {
    * partially-written target.
    */
   beforeCommit?: () => Promise<void>;
+  /**
+   * Cancellation is checked immediately before a synchronous publish attempt.
+   * Once rename succeeds, later cancellation cannot undo or reject the commit.
+   */
+  signal?: AbortSignal;
 }
 
 export interface AtomicCreateResult {
@@ -178,12 +183,19 @@ function sleepSync(ms: number): void {
 async function renameWithRetry(
   src: string,
   dest: string,
-  beforeAttempt?: () => Promise<void>
+  beforeAttempt?: () => Promise<void>,
+  signal?: AbortSignal
 ): Promise<void> {
   for (let attempt = 1; attempt <= RENAME_PUBLISH_RETRY.maxAttempts; attempt++) {
     await beforeAttempt?.();
+    // No event-loop turn can cancel between this check and synchronous publication.
+    signal?.throwIfAborted();
     try {
-      await fs.promises.rename(src, dest);
+      if (signal) {
+        fs.renameSync(src, dest);
+      } else {
+        await fs.promises.rename(src, dest);
+      }
       return;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
@@ -281,7 +293,7 @@ export async function atomicWriteAsync(
     });
 
     await syncFile(tmpPath, options.durability === 'strict');
-    await renameWithRetry(tmpPath, targetPath, options.beforeCommit);
+    await renameWithRetry(tmpPath, targetPath, options.beforeCommit, options.signal);
     if (options.syncDirectory) {
       await syncDirectory(dir, options.durability === 'strict');
     }
