@@ -100,9 +100,19 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
   const recipe = (provider: Provider) => {
     const selected = templates.filter(row => row.provider === provider); assert.equal(selected.length, 1); return selected[0]!;
   };
-  const management = rows(profile.management).filter(row => row.provider === 'opencode');
+  // The fixture also retains a workspace-other profile. Select the original
+  // global grant before matching its complete management identity.
+  const metadataGrants = rows(descriptor.management).filter(row => row.runtimeId === 'opencode' &&
+    row.contextId === 'local' && row.projectPath === null);
+  assert.equal(metadataGrants.length, 1); const metadataGrant = metadataGrants[0]!;
+  assert.deepEqual(metadataGrant.owner, { ownerId: originalOwner.ownerId, revision: originalOwner.revision });
+  const management = rows(profile.management).filter(row => row.provider === 'opencode' &&
+    row.profileId === metadataGrant.profileId && row.configRevision === metadataGrant.configRevision);
   assert.equal(management.length, 1); const metadataProfile = management[0]!;
   const openCodeExecutable = record(recipe('opencode').executable);
+  assert.equal(metadataProfile.cwd, workspace);
+  assert.equal(metadataProfile.accountBinding, recipe('opencode').accountBinding);
+  assert.deepEqual(metadataProfile.executable, openCodeExecutable);
   const v2 = models.openCodeGeneration === 'v2';
   const embeddedEntry = v2 ? await realpath(join(dirname(fixture.hostEntry), 'adapters/providers/OpenCodeV2EmbeddedChild.js')) : undefined;
   const engine = v2 ? record(recipe('opencode').embedded) : undefined;
