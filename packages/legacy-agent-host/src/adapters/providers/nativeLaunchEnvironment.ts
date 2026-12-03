@@ -18,6 +18,21 @@ const record = (value: unknown): RecordValue => {
   return value as RecordValue;
 };
 
+/**
+ * OpenCode installs its plugin dependencies into a fresh config directory with in-process npm.
+ * The npm audit of that install keeps the OpenCode server from answering HTTP for about 45-60 s.
+ * Nothing reads that audit report, so every Host launch of OpenCode (member and management) skips it.
+ * The variable only turns off npm's advisory audit and never changes which packages get installed.
+ * Every process OpenCode starts (the agent's bash, MCP and LSP servers) inherits it as well.
+ * A user's own npm_config_audit in any letter case is kept as is: Windows reads environment names
+ * case-insensitively, so a second spelling would make the launch environment ambiguous.
+ */
+function withoutOpenCodeDependencyAudit(environment: Environment): Environment {
+  return Object.keys(environment).some((key) => key.toUpperCase() === 'NPM_CONFIG_AUDIT')
+    ? environment
+    : { ...environment, npm_config_audit: 'false' };
+}
+
 /** Assembly only. Endpoint creation, secrets, file identities and guards stay with each owner. */
 export function buildCodexMemberEnvironment(environment: Environment, token: string) {
   return { ...environment, [codexTeamTokenEnvironment]: token };
@@ -87,7 +102,7 @@ export function buildOpenCodeMemberConfiguration(profile: OpenCodeMemberProfile,
 export function buildOpenCodeMemberEnvironment(environment: Environment, nativeConfig: RecordValue,
   password: string, policy?: { nonce: string; serverName: string }) {
   return {
-    ...environment,
+    ...withoutOpenCodeDependencyAudit(environment),
     OPENCODE_CONFIG_CONTENT: JSON.stringify(nativeConfig),
     ...(policy ? {
       LEGACY_AGENT_HOST_MCP_POLICY_NONCE: policy.nonce,
@@ -101,7 +116,7 @@ export function buildOpenCodeManagementEnvironment(environment: Environment, con
   input: { password: string; witnessAgent: string; witness: string; coordination: boolean }) {
   const agents = config.agent === undefined ? {} : record(config.agent);
   return {
-    ...environment,
+    ...withoutOpenCodeDependencyAudit(environment),
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
       ...config,
       // Management model probes deny tools; the coordination challenge has its own finite policy.

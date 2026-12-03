@@ -127,8 +127,10 @@ function readSource(path: string) {
   };
   try {
     const original = locate();
+    // An absent document contributes no configuration. OpenCode creates its own config
+    // directory on startup, so absence must not depend on which ancestors exist yet.
     if (!original.target || !original.file)
-      return { digest: managementDigest(original.identity), bytes: undefined };
+      return { digest: managementDigest({ path, missing: path }), bytes: undefined };
     const identity = managementDigest(original.identity);
     // Follow the captured config reference once, then open only its canonical file.
     fd = openSync(original.target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));

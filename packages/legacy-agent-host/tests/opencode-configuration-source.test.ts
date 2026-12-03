@@ -113,6 +113,20 @@ test('synchronous OpenCode configuration observation preserves clone isolation a
   assert.equal(observed, false, 'original owner authority precedes configuration observation');
 });
 
+test('OpenCode creating its own config directory keeps an absent configuration current', (t) => {
+  const f = fixture(t);
+  const input = { cwd: f.project, environment: { HOME: f.home, XDG_CONFIG_HOME: f.xdg } };
+  const captured = captureOpenCodeConfigurationSource(input);
+  // Native startup creates XDG_CONFIG_HOME/opencode before the first member can be proved ready.
+  mkdirSync(join(f.xdg, 'opencode'));
+  writeFileSync(join(f.xdg, 'opencode/.gitignore'), 'node_modules\n');
+  mkdirSync(join(f.home, '.config'));
+  assert.equal(captured.isCurrent(), true, 'documents that are still absent remain the same configuration');
+  assert.equal(captureOpenCodeConfigurationSource(input, captured.reference).digest, captured.digest);
+  f.write(join(f.xdg, 'opencode/opencode.json'), { model: 'TEST-local/TEST-model' });
+  assert.equal(captured.isCurrent(), false, 'a document that appears is still a configuration change');
+});
+
 test('captured OpenCode config keeps donor precedence and stores only original source identities', async (t) => {
   const f = fixture(t);
   f.write(join(f.home, '.config/opencode/opencode.json'), {

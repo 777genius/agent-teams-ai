@@ -179,7 +179,6 @@ async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean 
   const progressed = Promise.withResolvers<void>();
   const denied = new Set<string>(), contexts: MemberProviderContext[] = [], drivers: Driver[] = [];
   const events: string[] = [];
-  let launch!: TeamLaunchOwner, runtime!: RuntimeOwner;
   const assertWriter = () => { if (!writer) throw new Error('TEST writer revoked'); };
   const assertCurrent = (entry: MemberEntry) => {
     assertWriter(); if (sealed || denied.has(entry.profile.memberId)) throw new Error('TEST original unavailable');
@@ -195,13 +194,34 @@ async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean 
       return { factory: { open: async () => ({ driver, capabilities: ['tools'] }) }, isReady: () => true,
         seal() {}, cleanup: async () => true };
     } });
-  runtime = new RuntimeOwner({ store: new FileRuntimeStore(root), profileId: 'TEST-profile', hostIncarnation: 'TEST-host',
-    authorize: (selected, action, intent) => intent ? owner.authorizeDeliveryIntent(intent, action) : owner.authorizeMemberBinding(selected, action),
-    canDispatch: () => true, driverFactory: factory });
-  launch = createRuntimeTeamLaunch({ root, team, entries: [...entries.values()], principalId: 'TEST-human',
-    hostIncarnation: 'TEST-host', runtime, modelReadiness: management, isCurrent: entry => !denied.has(entry.profile.memberId),
-    isSealed: () => sealed, assertWriter, trackOpening: pending => pending,
-    onProgress: () => { progress++; progressed.resolve(); } });
+  const runtime: RuntimeOwner = new RuntimeOwner({
+    store: new FileRuntimeStore(root),
+    profileId: 'TEST-profile',
+    hostIncarnation: 'TEST-host',
+    authorize: (selected, action, intent) =>
+      intent
+        ? owner.authorizeDeliveryIntent(intent, action)
+        : owner.authorizeMemberBinding(selected, action),
+    canDispatch: () => true,
+    driverFactory: factory,
+  });
+  const launch: TeamLaunchOwner = createRuntimeTeamLaunch({
+    root,
+    team,
+    entries: [...entries.values()],
+    principalId: 'TEST-human',
+    hostIncarnation: 'TEST-host',
+    runtime,
+    modelReadiness: management,
+    isCurrent: (entry) => !denied.has(entry.profile.memberId),
+    isSealed: () => sealed,
+    assertWriter,
+    trackOpening: (pending) => pending,
+    onProgress: () => {
+      progress++;
+      progressed.resolve();
+    },
+  });
   t.after(async () => {
     sealed = true; launch.seal();
     for (const entry of entries.values()) {
