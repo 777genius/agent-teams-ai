@@ -66,9 +66,17 @@ export function classifyGateCommand(
       if (/^(?:-c|-r|-t|--(?:config|root|dir|project|mode|environment|reporter|testNamePattern))$/.test(command)) {
         const value = args.shift();
         if (value === undefined || value.startsWith('-')) return null;
+      } else if (command === '--silent') {
+        // Vitest accepts an optional value; never mistake it for a file filter.
+        const value = args[0];
+        if (value !== undefined && !value.startsWith('-')) {
+          if (!['true', 'false', 'yes', 'no', 'passed-only'].includes(value)) return null;
+          args.shift();
+        }
       } else if (
         !/^--(?:config|root|dir|project|mode|environment|reporter|testNamePattern)=.+$/.test(command) &&
-        !['--run', '--watch', '--no-watch', '--silent', '--passWithNoTests'].includes(command)
+        !/^--silent=(?:true|false|yes|no|passed-only)$/.test(command) &&
+        !['--run', '--watch', '--no-watch', '--passWithNoTests'].includes(command)
       ) {
         return null;
       }
