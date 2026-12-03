@@ -91,7 +91,8 @@ export function classifyGateCommand(
     if (
       [command, ...args].some(
         (arg) =>
-          arg !== undefined && (/^-[vqslx]*[Vh]/.test(arg) || /^--cache-show(?:=|$)/.test(arg))
+          arg !== undefined &&
+          (/^-[vqslx]*[Vh]/.test(arg) || /^--(?:cache-show|funcargs)(?:=|$)/.test(arg))
       )
     ) {
       return null;
