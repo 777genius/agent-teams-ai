@@ -1043,6 +1043,7 @@ describe('LaunchTeamDialog', () => {
     'close',
     'staggered',
     'new-draft',
+    'prompt-during-codex',
     'unmount-reopen',
     'close-unmount-reopen',
   ] as const)(
@@ -1175,6 +1176,35 @@ describe('LaunchTeamDialog', () => {
             expect(vi.mocked(runProviderPrepareDiagnostics).mock.calls).toHaveLength(1);
             expect(effects).toEqual(['start:anthropic']);
           }
+        }
+        if (mode === 'prompt-during-codex') {
+          await finish();
+          expect(effects).toEqual(['start:anthropic', 'finish:anthropic', 'start:codex']);
+          await act(async () => {
+            const prompt = host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!;
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+              prompt,
+              'TEST edited launch prompt'
+            );
+            prompt.dispatchEvent(new Event('input', { bubbles: true }));
+            await flush();
+          });
+          await settle();
+          // Prompt editing cannot admit another provider while the unchanged Codex
+          // intent is active: Main would cancel it and retain the cancelled receipt.
+          const startedBeforeOriginalSettled = vi.mocked(runProviderPrepareDiagnostics).mock.calls
+            .length;
+          await finish();
+          expect(effects).toContain('finish:codex');
+          expect(startedBeforeOriginalSettled).toBe(2);
+          expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
+          for (let i = 0; i < 3; i++) await finish();
+          expect(effects.some((effect) => effect.startsWith('superseded:'))).toBe(false);
+          expect(host.querySelector<HTMLTextAreaElement>('#dialog-prompt')!.value).toBe(
+            'TEST edited launch prompt'
+          );
+          expect(host.textContent).toContain('All selected providers are ready.');
+          return;
         }
         if (mode === 'close')
           await act(async () => {

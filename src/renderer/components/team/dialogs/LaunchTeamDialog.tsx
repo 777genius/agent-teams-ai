@@ -1589,7 +1589,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     openCodePreparationEvidence,
     capturedReadiness
   );
-  const { draftSignature: readinessSignature, qualifyPlan, runPreflight } = capturedReadiness;
+  const { draftSignature, queueKey, qualifyPlan, runPreflight } = capturedReadiness;
   const launchAuthorityBlockers = launchGuard.blockers(isLaunchMode);
   const launchAuthorityBlocked = launchAuthorityBlockers.length > 0;
   useEffect(() => {
@@ -1752,9 +1752,8 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       prepareRequestSeqRef.current === generation &&
       lastPrepareProviderSignatureByIdRef.current.get(plan.providerId) === plan.requestSignature &&
       prepareProviderRequestSeqByIdRef.current.get(plan.providerId) === plan.requestSeq;
-
-    if (prepareQueueRef.current.key !== readinessSignature)
-      prepareQueueRef.current = { key: readinessSignature, tail: Promise.resolve() };
+    if (prepareQueueRef.current.key !== queueKey)
+      prepareQueueRef.current = { key: queueKey, tail: Promise.resolve() };
     const capturedQueue = prepareQueueRef.current;
     void (async () => {
       await Promise.all(
@@ -1867,7 +1866,8 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     effectiveTeamName,
     effectiveAnthropicRuntimeLimitContext,
     prepareProviderInvalidationEpochById,
-    readinessSignature,
+    draftSignature,
+    queueKey,
     qualifyPlan,
     runPreflight,
     runtimeProviderLoadingById,

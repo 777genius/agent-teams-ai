@@ -43,7 +43,7 @@ export function useCapturedTeamLaunchReadiness(input: {
   const [observedAt, setObservedAt] = useState(() => Date.now());
   const selectionSignature = capturedTeamSelectionSignature(input);
   const capturedTeam = isHostTeamSelectionKey(input.teamName);
-  const draftScope = capturedTeam
+  const preparationScope = capturedTeam
     ? JSON.stringify([
         input.open,
         input.teamName,
@@ -51,9 +51,9 @@ export function useCapturedTeamLaunchReadiness(input: {
         sourceContext,
         sourceRevision,
         selectionSignature,
-        input.draft,
       ])
     : '';
+  const draftScope = capturedTeam ? JSON.stringify([preparationScope, input.draft]) : '';
   // Returning to the same values does not revive a previously retired observation.
   const observation = useRef({ scope: draftScope, generation: 0 });
   if (observation.current.scope !== draftScope)
@@ -141,6 +141,8 @@ export function useCapturedTeamLaunchReadiness(input: {
       now
     );
   return {
+    // Prompt edits retire readiness, but must not cancel an unchanged active model check.
+    queueKey: preparationScope,
     draftSignature,
     qualifyPlan,
     runPreflight,
