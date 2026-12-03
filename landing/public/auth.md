@@ -9,6 +9,8 @@
 - **Free model:** an available no-login OpenCode model can be used from the desktop UI; actual availability depends on the runtime/provider.
 - **Optional model providers:** Claude Code, Codex and other runtimes may separately require their **own** API keys, subscriptions or native sign-in. Complete those steps with the provider, not on agentteams.live.
 
+These account-free requirements apply to the desktop application. GetTok uses shared sign-in through Google or GitHub. ReviewRouter's shared sign-in applies when its integration is enabled. See the [shared sign-in privacy notice](https://agentteams.live/privacy).
+
 ## Can an external AI agent connect?
 
 The running desktop app exposes a **local** MCP endpoint, discoverable under **Settings → External agent connection**. Local Claude Code and Codex clients can use the app-generated command under **Manage teams with a prompt** to register the endpoint and verify the app identity before modifying drafts.
@@ -17,6 +19,6 @@ The running desktop app exposes a **local** MCP endpoint, discoverable under **S
 - **MCP overview:** https://docs.agentteams.live/guide/mcp-integration
 - **Privacy:** https://docs.agentteams.live/reference/privacy-local-data
 
-This site does **not** offer a public hosted REST API, OAuth authorization server, signup endpoint or internet-accessible MCP server. A cloud-only agent cannot call a local loopback endpoint without a local executor.
+This desktop connection is not a public hosted REST API or an internet-accessible MCP server. A cloud-only agent cannot call a local loopback endpoint without a local executor.
 
 Do not publish local connection details, access tokens or provider credentials.
