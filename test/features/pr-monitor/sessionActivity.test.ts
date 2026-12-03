@@ -278,6 +278,7 @@ describe('native session activity', () => {
       result('gate-one', 3),
       call('pending-one', 1, 'pnpm lint -- --secret=do-not-expose'),
       call('pending-other', 0, 'cd ../other-project && git push'),
+      call('pending-conditional', 0, 'true || git push'),
     ];
     const summary = summarizeSessionMessages(
       messages,
@@ -330,12 +331,28 @@ describe('native session activity', () => {
       ['GIT_TRACE=0 git -C . -c core.pager=cat push origin feature', 'real-push'],
       ['sudo git commit -m fixture', 'sudo-commit'],
       ["bash -lc 'git commit -m ship'", 'nested-commit'],
+      ['git commit -m "ship; feature"', 'quoted-separator'],
       ['if git push origin feature; then echo pushed; fi', 'keyword-push'],
+      ['true || git push', 'short-circuit'],
+      ['false && git push', 'skipped-push'],
+      ['git push || true', 'masked-failure'],
+      ['git push; true', 'last-status'],
+      ['git push | cat', 'pipeline-status'],
+      ['git push &', 'background-status'],
+      ['! git push', 'negated-status'],
+      ['{ git push; }', 'compound-status'],
+      ['(git push)', 'subshell-status'],
+      ['git push\ntrue', 'newline-status'],
+      ["bash -lc 'true || git push'", 'nested-conditional'],
+      ["bash -n -c 'git push'", 'syntax-only'],
+      ['git push > out', 'redirect'],
+      ['git push "$(echo feature)"', 'substitution'],
+      ["'' git push", 'empty-executable'],
     ].flatMap(([command, id], index) => [
       parsedMessage({
         uuid: 'call-' + id,
         type: 'assistant',
-        timestamp: new Date(now - (60 - index * 2) * 60_000),
+        timestamp: new Date(now - (120 - index * 2) * 60_000),
         content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
         toolCalls: [{ id, name: 'Bash', input: { command }, isTask: false }],
         cwd: root,
@@ -344,7 +361,7 @@ describe('native session activity', () => {
       parsedMessage({
         uuid: 'result-' + id,
         type: 'user',
-        timestamp: new Date(now - (59 - index * 2) * 60_000),
+        timestamp: new Date(now - (119 - index * 2) * 60_000),
         content: [{ type: 'tool_result', tool_use_id: id, content: 'output' }],
         toolResults: [{ toolUseId: id, content: 'output', isError: false }],
         isMeta: true,
@@ -363,7 +380,7 @@ describe('native session activity', () => {
       expect.objectContaining({ kind: 'push', label: 'git push', ok: true }),
       expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
       expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
-      expect.objectContaining({ kind: 'push', label: 'git push', ok: true }),
+      expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
     ]);
   });
 
@@ -417,6 +434,8 @@ describe('native session activity', () => {
         result('push-head', 1),
         call('cross-worktree', 2, 'cd ../other-project && git checkout -b cross-worktree'),
         result('cross-worktree', 1),
+        call('skipped-branch', 2, 'true || git checkout -b skipped-feature'),
+        result('skipped-branch', 1),
         call('failed', 1, 'git switch -c failed-feature'),
         result('failed', 0, true),
         subagent,
@@ -441,6 +460,7 @@ describe('native session activity', () => {
     expect(summary?.branchActivity['pushed-feature']).toHaveLength(1);
     expect(summary?.branchActivity['failed-feature']).toBeUndefined();
     expect(summary?.branchActivity['cross-worktree']).toBeUndefined();
+    expect(summary?.branchActivity['skipped-feature']).toBeUndefined();
     expect(summary?.branchActivity['subagent-branch']).toHaveLength(1);
     expect(summary?.recent).toEqual([]);
     expect(JSON.stringify(summary)).not.toContain('private subagent conversation');

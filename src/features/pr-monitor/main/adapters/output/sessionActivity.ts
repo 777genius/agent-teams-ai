@@ -171,25 +171,8 @@ interface PendingBranch {
   readonly cwd: string;
 }
 
-const SHELL_COMMAND_SEPARATORS = new Set([';', '&', '|', '\n', '(', ')']);
-// Words that run the command after them: wrappers and the shell's own compound keywords.
-const SHELL_COMMAND_PREFIXES = new Set([
-  'env',
-  'command',
-  'exec',
-  'nohup',
-  'time',
-  'sudo',
-  'if',
-  'then',
-  'elif',
-  'else',
-  'while',
-  'until',
-  'do',
-  '!',
-  '{',
-]);
+const SHELL_COMMAND_SEPARATORS = new Set([';', '&', '|', '\n', '\r', '(', ')', '<', '>', '{', '}']);
+const SHELL_COMMAND_PREFIXES = new Set(['env', 'command', 'exec', 'nohup', 'time', 'sudo']);
 const NESTED_SHELLS = new Set(['sh', 'bash', 'zsh']);
 const CONTEXT_CHANGING_COMMANDS = new Set([
   'cd',
@@ -208,44 +191,54 @@ const CONTEXT_ENVIRONMENT =
 const MAX_COMMAND_CHARS = 2_048;
 
 /**
- * Tokenize only enough shell syntax to find simple commands. Quoted and escaped text stays
- * inside one word, so a search such as `rg 'git push'` never becomes a Git invocation.
+ * Only a single simple invocation can be attributed to the tool result. Compound
+ * syntax, redirects and expansions can conceal execution or replace its exit status.
+ * Quoted and escaped literal arguments remain inside their original word.
  */
-function shellCommands(value: string): string[][] | null {
-  const commands: string[][] = [];
-  let words: string[] = [];
+function shellCommands(value: string): string[] | null {
+  const words: string[] = [];
   let token = '';
+  let started = false;
   let quote: "'" | '"' | null = null;
   let escaped = false;
   const endWord = (): void => {
-    if (token) words.push(token);
+    if (started) words.push(token);
     token = '';
+    started = false;
   };
-  for (const character of value) {
+  for (const character of value.trim()) {
     if (escaped) {
+      if (character === '\n' || character === '\r') return null;
+      if (quote === '"' && !['\\', '"', '$', '`'].includes(character)) return null;
       token += character;
       escaped = false;
     } else if (character === '\\' && quote !== "'") {
+      started = true;
       escaped = true;
     } else if (quote) {
       if (character === quote) quote = null;
+      else if (quote === '"' && (character === '$' || character === '`')) return null;
       else token += character;
     } else if (character === "'" || character === '"') {
+      started = true;
       quote = character;
-    } else if (SHELL_COMMAND_SEPARATORS.has(character)) {
-      endWord();
-      if (words.length) commands.push(words);
-      words = [];
+    } else if (
+      SHELL_COMMAND_SEPARATORS.has(character) ||
+      character === '$' ||
+      character === '`' ||
+      (character === '#' && !started)
+    ) {
+      return null;
     } else if (/\s/.test(character)) {
       endWord();
     } else {
+      started = true;
       token += character;
     }
   }
   if (escaped || quote !== null) return null;
   endWord();
-  if (words.length) commands.push(words);
-  return commands;
+  return words;
 }
 
 function executableName(word: string | undefined): string {
@@ -258,44 +251,27 @@ function executableName(word: string | undefined): string {
  */
 function executedCommands(value: string, depth = 0): string[][] | null {
   if (value.length > MAX_COMMAND_CHARS) return null;
-  const groups = shellCommands(value);
-  if (groups === null) return null;
-  const executed: string[][] = [];
-  for (const words of groups) {
-    let start = 0;
-    while (start < words.length) {
-      if (/^[A-Za-z_]\w*=/.test(words[start])) {
-        if (CONTEXT_ENVIRONMENT.test(words[start])) return null;
-        start++;
-      } else if (SHELL_COMMAND_PREFIXES.has(words[start])) {
-        start++;
-        if (words[start]?.startsWith('-')) return null;
-      } else break;
-    }
-    const argv = words.slice(start);
-    const executable = executableName(argv[0]);
-    if (CONTEXT_CHANGING_COMMANDS.has(executable.toLowerCase())) return null;
-    if (executable === 'git' && !hasKnownGitContext(argv)) return null;
-    const script = argv.findIndex(
-      (word, index) => index > 0 && /^-[A-Za-z]+$/.test(word) && word.includes('c')
-    );
-    if (NESTED_SHELLS.has(executable)) {
-      if (depth >= 2 || script < 1 || !argv[script + 1]) return null;
-      const nested = executedCommands(argv[script + 1], depth + 1);
-      if (nested === null) return null;
-      executed.push(...nested);
-    } else if (argv.length) {
-      executed.push(argv);
-    }
+  const words = shellCommands(value);
+  if (words === null) return null;
+  let start = 0;
+  while (start < words.length) {
+    if (/^[A-Za-z_]\w*=/.test(words[start])) {
+      if (CONTEXT_ENVIRONMENT.test(words[start])) return null;
+      start++;
+    } else if (SHELL_COMMAND_PREFIXES.has(words[start])) {
+      start++;
+      if (words[start]?.startsWith('-')) return null;
+    } else break;
   }
-  if (
-    executed.length > 1 &&
-    executed.some((tokens) =>
-      ['checkout', 'switch', 'worktree', 'branch'].includes(tokens[gitCommandIndex(tokens)] ?? '')
-    )
-  )
-    return null;
-  return executed;
+  const argv = words.slice(start);
+  const executable = executableName(argv[0]);
+  if (CONTEXT_CHANGING_COMMANDS.has(executable.toLowerCase())) return null;
+  if (executable === 'git' && !hasKnownGitContext(argv)) return null;
+  if (NESTED_SHELLS.has(executable)) {
+    if (depth >= 2 || argv.length !== 3 || !['-c', '-lc'].includes(argv[1])) return null;
+    return executedCommands(argv[2], depth + 1);
+  }
+  return argv.length ? [argv] : [];
 }
 
 function gitSubcommandIndex(tokens: readonly string[], gitIndex: number): number {
