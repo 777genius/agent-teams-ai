@@ -88,7 +88,12 @@ export function classifyGateCommand(
   if (executable === 'pytest') {
     // Older pytest versions also exit on combined short version/help flags.
     // Only recognize known valueless prefixes; e.g. -kV is a keyword filter.
-    if ([command, ...args].some((arg) => arg !== undefined && /^-[vqslx]*[Vh]/.test(arg))) {
+    if (
+      [command, ...args].some(
+        (arg) =>
+          arg !== undefined && (/^-[vqslx]*[Vh]/.test(arg) || /^--cache-show(?:=|$)/.test(arg))
+      )
+    ) {
       return null;
     }
     return 'tests';
