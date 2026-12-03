@@ -17,7 +17,7 @@ export function classifyGateCommand(
   if (
     args.some(
       (arg) =>
-        /^(?:-h|-V|--(?:help|version|dry-run|list(?:Tests|-tests)?|showConfig|show-config|collect-only|collectonly|co|fixtures(?:-per-test)?|markers|setup-plan|setup-only|no-run|clearCache|clear-cache|init|if-present))(?:=|$)/.test(
+        /^(?:-h|-V+|--(?:help|version|dry-run|list(?:Tests|-tests)?|showConfig|show-config|collect-only|collectonly|co|fixtures(?:-per-test)?|markers|setup-plan|setup-only|no-run|clearCache|clear-cache|init|if-present))(?:=|$)/.test(
           arg
         ) ||
         /^-list(?:=|$)/.test(arg) ||
