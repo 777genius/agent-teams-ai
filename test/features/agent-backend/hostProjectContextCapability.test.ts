@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { hostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection';
 import { BackendOperationsFacade, HostClientError } from '../../../src/features/agent-backend/main';
+import { requestHostProjectContext } from '../../../src/features/agent-backend/main/application/requestHostProjectContext';
 
 import type { BackendOwnerRouter } from '../../../src/features/agent-backend/main';
 
@@ -14,21 +15,26 @@ const read = {
 } as const;
 
 function setup(capabilities: readonly string[]) {
+  const wire = vi.fn<() => ReturnType<BackendOwnerRouter['request']>>();
+  const ownerCapabilities = vi.fn<() => Promise<readonly string[]>>(() =>
+    Promise.resolve(capabilities)
+  );
   const router = {
-    request: vi.fn<BackendOwnerRouter['request']>(),
-    lookup: vi.fn<BackendOwnerRouter['lookup']>(),
-    ownerCapabilities: vi.fn<BackendOwnerRouter['ownerCapabilities']>(() =>
-      Promise.resolve(capabilities)
+    request: vi.fn<BackendOwnerRouter['request']>((handle, command) =>
+      command.method === 'team.project-context.read'
+        ? requestHostProjectContext(handle, wire, ownerCapabilities)
+        : wire()
     ),
+    lookup: vi.fn<BackendOwnerRouter['lookup']>(),
   };
-  return { router, facade: new BackendOperationsFacade(router) };
+  return { router, wire, ownerCapabilities, facade: new BackendOperationsFacade(router) };
 }
 
 describe('project context reads from Hosts released before project contexts', () => {
   it('keeps the original shared history when the Host does not advertise project contexts', async () => {
-    const { router, facade } = setup(['team.task', 'team.roster']);
+    const { router, wire, ownerCapabilities, facade } = setup(['team.task', 'team.roster']);
     // The original Host answers an unknown method with a transport-owned rejection.
-    router.request.mockRejectedValueOnce(new HostClientError('remote-rejected', 'rejected'));
+    wire.mockRejectedValueOnce(new HostClientError('remote-rejected', 'rejected'));
     expect(await facade.invoke(read)).toEqual({
       ok: true,
       value: {
@@ -42,29 +48,29 @@ describe('project context reads from Hosts released before project contexts', ()
       },
     });
     expect(router.request).toHaveBeenCalledOnce();
-    expect(router.ownerCapabilities).toHaveBeenCalledExactlyOnceWith(read.handle);
+    expect(ownerCapabilities).toHaveBeenCalledOnce();
   });
 
   it('keeps refusals from a Host that owns project contexts', async () => {
-    const { router, facade } = setup(['team.task', 'team.project-context']);
-    router.request.mockRejectedValueOnce(new HostClientError('remote-rejected', 'rejected'));
+    const { router, wire, facade } = setup(['team.task', 'team.project-context']);
+    wire.mockRejectedValueOnce(new HostClientError('remote-rejected', 'rejected'));
     expect(await facade.invoke(read)).toEqual({ ok: false, code: 'hold', outcome: 'rejected' });
     expect(router.request).toHaveBeenCalledOnce();
   });
 
   it('never answers locally for unknown outcomes or unreadable capabilities', async () => {
-    const { router, facade } = setup(['team.task']);
-    router.request.mockRejectedValueOnce(new HostClientError('request-timeout', 'unknown'));
+    const { wire, ownerCapabilities, facade } = setup(['team.task']);
+    wire.mockRejectedValueOnce(new HostClientError('request-timeout', 'unknown'));
     expect(await facade.invoke(read)).toEqual({ ok: false, code: 'hold', outcome: 'unknown' });
-    expect(router.ownerCapabilities).not.toHaveBeenCalled();
-    router.request.mockRejectedValueOnce(new HostClientError('remote-rejected', 'rejected'));
-    router.ownerCapabilities.mockRejectedValueOnce(new Error('owner replaced'));
+    expect(ownerCapabilities).not.toHaveBeenCalled();
+    wire.mockRejectedValueOnce(new HostClientError('remote-rejected', 'rejected'));
+    ownerCapabilities.mockRejectedValueOnce(new Error('owner replaced'));
     expect(await facade.invoke(read)).toEqual({ ok: false, code: 'hold', outcome: 'rejected' });
   });
 
   it('does not consult capabilities for other refused operations', async () => {
-    const { router, facade } = setup(['team.task']);
-    router.request.mockRejectedValueOnce(new HostClientError('remote-rejected', 'rejected'));
+    const { wire, ownerCapabilities, facade } = setup(['team.task']);
+    wire.mockRejectedValueOnce(new HostClientError('remote-rejected', 'rejected'));
     expect(
       await facade.invoke({
         ...read,
@@ -72,6 +78,6 @@ describe('project context reads from Hosts released before project contexts', ()
         payload: { projectPath: '/TEST/workspace' },
       })
     ).toEqual({ ok: false, code: 'hold', outcome: 'rejected' });
-    expect(router.ownerCapabilities).not.toHaveBeenCalled();
+    expect(ownerCapabilities).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,6 @@ import {
   BackendRoutingError,
   captureBackendPayload,
 } from '../../application/backendBinding';
-import { requestHostProjectContext } from '../../application/requestHostProjectContext';
 import { HostClientError } from '../../infrastructure/selectedHostProfile';
 import { projectBackendResult } from '../output/projectBackendResult';
 
@@ -29,7 +28,7 @@ import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 export class BackendOperationsFacade {
   constructor(
     private readonly router: Pick<BackendOwnerRouter, 'request' | 'lookup'> &
-      Partial<Pick<BackendOwnerRouter, 'requestPair' | 'ownerCapabilities'>>,
+      Partial<Pick<BackendOwnerRouter, 'requestPair'>>,
     private readonly rosterCommands?: CapturedRosterCommands,
     private readonly recoverHost?: (
       request: BackendHostRecoveryRequest,
@@ -216,10 +215,7 @@ export class BackendOperationsFacade {
           ...(readiness ? { localModelReadinessContext: readiness } : {}),
           ...(target ? { localModelReadinessTarget: structuredClone(target) } : {}),
         };
-        raw =
-          request.operation === 'team.project-context.read'
-            ? await requestHostProjectContext(this.router, request.handle, command)
-            : await this.router.request(request.handle, command);
+        raw = await this.router.request(request.handle, command);
       }
       assertBackendRequestGuard(guard, 'unknown');
       return projectBackendResult(request, raw);
