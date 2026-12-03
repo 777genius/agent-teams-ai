@@ -1,4 +1,4 @@
-import { captureManagedProviderRuntimePreferences } from '@features/runtime-provider-management/main';
+import { captureManagedProviderRuntimePreferences } from '@features/runtime-provider-management/main/readiness';
 
 import {
   assertBackendRequestGuard,

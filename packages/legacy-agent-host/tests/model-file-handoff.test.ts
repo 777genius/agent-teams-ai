@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ZodError } from 'zod';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -11,6 +11,7 @@ import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFi
 import type { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
+import { PreparedModelReadinessSource } from '../dist/composition/PreparedModelReadinessSource.js';
 import type { ReadinessManagement } from '../dist/composition/PreparedModelReadinessSource.js';
 import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
 import { AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
@@ -275,6 +276,147 @@ test('queued opening retains its original proof when an equal competing continua
   assert.equal(f.runtime.readCapturedSession(entry.binding).record?.phase, 'allocated');
   assert.equal(f.progress, 1);
 });
+
+test('historical native Restart permits own retirement but never renews the original readiness', async t => {
+  const f = await fixture(t), entry = f.entries.get('A')!;
+  f.install(entry);
+  const opening = f.launch.startMember('A'); assert.ok(opening); await opening;
+  const selected = f.selected(entry), before = f.launch.readModelReadinessSource(selected);
+  assert.equal(before?.consumer.disposition, 'consumed');
+  const assertCurrent = f.options(entry).assertCurrent;
+  const isCurrent = () => { try { assertCurrent(); return true; } catch { return false; } };
+  const options = { management: f.management, launch: f.launch, entry, isCurrent, cutoff: Date.now() + 30000 };
+  const reference = f.prepared.get('A')!.reference;
+  const originalProbe = f.records.read(reference.commandId);
+  assert.ok(originalProbe?.kind === 'model.probe');
+  const freshSource = PreparedModelReadinessSource.read(f.management, entry.profile, originalProbe);
+  const nativeSource = await captureNativeRestartReadiness(options);
+  const consumerRollbackSource = await captureNativeRestartReadiness(options);
+  assert.equal(PreparedModelReadinessSource.read(f.management, entry.profile, originalProbe), freshSource,
+    'historical capture never replaces the fresh allocation cache');
+  assert.equal(originalProbe.readinessRetired, undefined);
+  captureActionModelReadiness({ management: f.management, launch: f.launch,
+    targets: [{ entry, profile: entry.profile, binding: entry.binding }], commandId: 'TEST-original-restart',
+    payload: { memberId: 'A' }, actorDigest: digest('TEST-native'), nativeSource, assertCurrent });
+  assert.deepEqual(f.launch.readModelReadinessSource(selected), {
+    ...before, consumer: { ...before!.consumer, disposition: 'retired' },
+  });
+  assert.doesNotThrow(nativeSource.assertCurrent, 'the original consumer may become historical');
+  await f.management.probes.cancelRetained(nativeSource.reference.commandId, nativeSource.reference.context);
+  const retiredProbe = f.records.read(nativeSource.reference.commandId);
+  assert.ok(retiredProbe?.kind === 'model.probe');
+  assert.deepEqual(retiredProbe, { ...originalProbe, readinessRetired: true });
+  assert.doesNotThrow(nativeSource.assertCurrent, 'physical cleanup may retire the original probe');
+  assert.doesNotThrow(consumerRollbackSource.assertCurrent);
+  await assert.rejects(capturePreparedModelReference({ management: f.management, profile: entry.profile,
+    commandId: nativeSource.reference.commandId, context: nativeSource.reference.context,
+    kind: 'native', isCurrent }), { code: 'held' });
+  const retiredSource = await captureNativeRestartReadiness(options);
+  assert.doesNotThrow(retiredSource.assertCurrent);
+  assert.equal(PreparedModelReadinessSource.read(f.management, entry.profile, originalProbe), freshSource);
+  assert.throws(() => PreparedModelReadinessSource.read(f.management, entry.profile, retiredProbe), { code: 'held' });
+
+  await t.test('other selected consumer metadata permanently holds its captured proof after retirement', async t => {
+    const rejected = await captureNativeRestartReadiness(options);
+    const read = f.launch.readModelReadinessSource.bind(f.launch);
+    const changed = t.mock.method(f.launch, 'readModelReadinessSource',
+      (input: Parameters<TeamLaunchOwner['readModelReadinessSource']>[0]) => {
+        const source = read(input); assert.ok(source);
+        return { ...source, consumer: { ...source.consumer, actorDigest: digest('TEST-other-actor') } };
+      });
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
+    finally { changed.mock.restore(); }
+    assert.throws(rejected.assertCurrent, { code: 'held' }, 'restoring original bytes cannot revive a lost proof');
+  });
+  await t.test('an originally retired consumer cannot become active again', async t => {
+    const rejected = await captureNativeRestartReadiness(options);
+    const read = f.launch.readModelReadinessSource.bind(f.launch);
+    const changed = t.mock.method(f.launch, 'readModelReadinessSource',
+      (input: Parameters<TeamLaunchOwner['readModelReadinessSource']>[0]) => {
+        const source = read(input); assert.ok(source);
+        return { ...source, consumer: { ...source.consumer, disposition: 'consumed' as const } };
+      });
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
+    finally { changed.mock.restore(); }
+    assert.throws(rejected.assertCurrent, { code: 'held' }, 'restoring original bytes cannot revive a lost proof');
+  });
+  await t.test('an originally retired probe cannot lose its retirement flag', async () => {
+    const rejected = await captureNativeRestartReadiness(options);
+    const { readinessRetired: _retired, ...active } = retiredProbe;
+    f.records.write(active);
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
+    finally { f.records.write(retiredProbe); }
+    assert.throws(rejected.assertCurrent, { code: 'held' }, 'restoring original bytes cannot revive a lost proof');
+  });
+  await t.test('a consumer observed retiring after capture cannot roll back to the captured active row', t => {
+    const read = f.launch.readModelReadinessSource.bind(f.launch);
+    const changed = t.mock.method(f.launch, 'readModelReadinessSource',
+      (input: Parameters<TeamLaunchOwner['readModelReadinessSource']>[0]) => {
+        const source = read(input); assert.ok(source);
+        return { ...source, consumer: { ...source.consumer, disposition: 'consumed' as const } };
+      });
+    try { assert.throws(consumerRollbackSource.assertCurrent, { code: 'held' }); }
+    finally { changed.mock.restore(); }
+    assert.throws(consumerRollbackSource.assertCurrent, { code: 'held' });
+  });
+  await t.test('owner admission loss cannot be undone for a captured historical source', async () => {
+    const rejected = await captureNativeRestartReadiness(options);
+    f.denied.add('A');
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
+    finally { f.denied.delete('A'); }
+    assert.throws(rejected.assertCurrent, { code: 'held' });
+  });
+  await t.test('runtime profile replacement permanently holds only the observing source', async () => {
+    const rejected = await captureNativeRestartReadiness(options), profile = entry.profile;
+    entry.profile = { ...profile, configRevision: 'TEST-replaced-revision' };
+    try { assert.throws(rejected.assertCurrent, { code: 'held' }); }
+    finally { entry.profile = profile; }
+    assert.throws(rejected.assertCurrent, { code: 'held' });
+  });
+  assert.doesNotThrow(nativeSource.assertCurrent, 'the separate positive proof never observed a foreign source');
+  assert.doesNotThrow(retiredSource.assertCurrent, 'the separate already-retired proof remains valid');
+  assert.equal(f.contexts.length, 1, 'historical inspections never allocate another provider');
+  assert.equal([...f.records.list()].length, 2, 'historical inspections never create another probe');
+});
+
+for (const loss of ['account', 'selected-file'] as const) {
+  test('historical native Restart keeps protected ' + loss + ' refusal after restoration', async t => {
+    const f = await fixture(t), entry = f.entries.get('A')!;
+    f.install(entry);
+    const opening = f.launch.startMember('A'); assert.ok(opening); await opening;
+    const assertCurrent = f.options(entry).assertCurrent;
+    const isCurrent = () => { try { assertCurrent(); return true; } catch { return false; } };
+    const options = { management: f.management, launch: f.launch, entry, isCurrent, cutoff: Date.now() + 30000 };
+    const nativeSource = await captureNativeRestartReadiness(options);
+    captureActionModelReadiness({ management: f.management, launch: f.launch,
+      targets: [{ entry, profile: entry.profile, binding: entry.binding }], commandId: 'TEST-retired-source-loss',
+      payload: { memberId: 'A' }, actorDigest: digest('TEST-native'), nativeSource, assertCurrent });
+    await f.management.probes.cancelRetained(nativeSource.reference.commandId, nativeSource.reference.context);
+    assert.doesNotThrow(nativeSource.assertCurrent);
+    const originalProbe = f.records.read(nativeSource.reference.commandId);
+    const directory = join(f.root, 'data', 'opencode'), existed = existsSync(directory);
+    const path = loss === 'account' ? join(directory, 'auth.json') : join(f.root, 'TEST-selected.key');
+    const originalBytes = existsSync(path) ? readFileSync(path) : undefined;
+    if (loss === 'account' && !existed) mkdirSync(directory);
+    writeFileSync(path, loss === 'account'
+      ? JSON.stringify({ 'test-local': { type: 'api', key: 'TEST-replaced-account-key' } })
+      : 'TEST-replaced-selected-file', { mode: 0o600 });
+    try { assert.throws(nativeSource.assertCurrent, { code: 'held' }); }
+    finally {
+      if (originalBytes) writeFileSync(path, originalBytes, { mode: 0o600 });
+      else rmSync(path);
+      if (loss === 'account' && !existed) rmSync(directory, { recursive: true });
+    }
+    assert.throws(nativeSource.assertCurrent, { code: 'held' });
+    if (loss === 'account') {
+      const recaptured = await captureNativeRestartReadiness(options);
+      assert.doesNotThrow(recaptured.assertCurrent, 'the restored account is valid only for a separately captured source');
+    }
+    assert.deepEqual(f.records.read(nativeSource.reference.commandId), originalProbe);
+    assert.equal(f.contexts.length, 1);
+    assert.equal([...f.records.list()].length, 2);
+  });
+}
 
 test('all-target reservation refuses before changing an earlier member and never overwrites equal proof', async t => {
   const f = await fixture(t), a = f.entries.get('A')!, b = f.entries.get('B')!;

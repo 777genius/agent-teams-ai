@@ -260,7 +260,7 @@ export function patchInstalledLegacyMinimatch({
 const nodePreGypFiles = {
   'lib/install.js': {
     before: 'd8aa09d97ea682525b8921d9974cd668015234625a03c73b215379cc260a5ccb',
-    after: '3cb1a52fefbfc64e5141cf4273a34ba47582f66067ed3562463348c566c59948',
+    after: '35fae1565acd5ae230dd5adce1b4f421001fb40f99a5f869d3d404c9647d7206',
   },
   'lib/package.js': {
     before: 'f252a3fac0dd1b36bbbb160b5fadaedefeff20b74eaeb82f496ac39c039e2d9d',

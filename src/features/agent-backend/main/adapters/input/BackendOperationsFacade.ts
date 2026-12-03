@@ -16,7 +16,7 @@ import type {
   BackendOperationResult,
 } from '../../../contracts/operations';
 import type { BackendRequestGuard } from '../../application/backendBinding';
-import type { BackendOwnerRouter } from '../../application/BackendOwnerRouter';
+import type { BackendOwnerRouter, BoundBackendCommand } from '../../application/BackendOwnerRouter';
 import type {
   CapturedRuntimeReadinessTarget,
   LocalModelReadinessContext,
@@ -120,6 +120,7 @@ export class BackendOperationsFacade {
           ...(guard ? [guard] : [])
         );
       } else {
+        const goal = request.operation === 'goal.control';
         const group = request.operation.startsWith('group.');
         const process = request.operation.startsWith('process.');
         const crossTeam = request.operation.startsWith('crossTeam.');
@@ -151,7 +152,7 @@ export class BackendOperationsFacade {
           request.operation === 'team.snapshot' ||
           request.operation === 'team.messages.page';
         const method =
-          group || process || crossTeam
+          goal || group || process || crossTeam
             ? `team.${request.operation}`
             : attachment
               ? `team.${request.operation}`
@@ -168,10 +169,11 @@ export class BackendOperationsFacade {
                         ? 'team.task.get'
                         : 'team.tasks.list'
                     : 'team.execute';
-        raw = await this.router.request(request.handle, {
+        const command: BoundBackendCommand = {
           commandId: request.commandId,
           method,
-          payload: (group ||
+          payload: (goal ||
+          group ||
           crossTeam ||
           process ||
           review ||
@@ -186,6 +188,7 @@ export class BackendOperationsFacade {
             ? request.payload
             : { operation: request.operation, payload: request.payload }) as JsonValue,
           control:
+            goal ||
             (group &&
               ['group.list', 'group.reaction.read', 'group.lookup'].includes(request.operation)) ||
             (memberAction && request.operation !== 'team.member.action.execute') ||
@@ -214,7 +217,8 @@ export class BackendOperationsFacade {
           ...(guard ? { guard } : {}),
           ...(readiness ? { localModelReadinessContext: readiness } : {}),
           ...(target ? { localModelReadinessTarget: structuredClone(target) } : {}),
-        });
+        };
+        raw = await this.router.request(request.handle, command);
       }
       assertBackendRequestGuard(guard, 'unknown');
       return projectBackendResult(request, raw);

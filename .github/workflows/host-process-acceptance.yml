@@ -107,6 +107,9 @@ jobs:
           mkdir process-acceptance-evidence
           git rev-parse HEAD > process-acceptance-evidence/source-head.txt
       - name: Install frozen workspace without Desktop postinstall
+        # Windows x64 native TypeScript resolves hard links into the store without its lib.d.ts.
+        env:
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ matrix.platform == 'win32-x64' && 'copy' || 'auto' }}
         run: node scripts/ci/install-dependencies-with-retry.mjs
       - name: Build existing controller and Host
         run: |

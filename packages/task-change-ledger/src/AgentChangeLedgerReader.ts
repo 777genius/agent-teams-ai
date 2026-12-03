@@ -84,8 +84,10 @@ export class AgentChangeLedgerReader {
       bytes += info.size;
       if (bytes > LIMIT.journalBytes) throw new Error('Agent ledger byte budget exceeded');
       const validate = (row: Record<string, unknown>) => {
-        if (!id(row.agentId) || !id(row.toolUseId) || typeof row.timestamp !== 'string')
-          return false;
+        if (!id(row.agentId) || typeof row.timestamp !== 'string') return false;
+        // Every event names its tool. A notice may describe a whole native input window
+        // (Codex/OpenCode capture), so its optional toolUseId is validated only when present.
+        if ((kind === 'events' || row.toolUseId !== undefined) && !id(row.toolUseId)) return false;
         if (
           generic
             ? row.artifactKind !== 'agent-input' ||

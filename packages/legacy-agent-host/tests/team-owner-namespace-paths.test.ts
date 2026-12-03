@@ -18,36 +18,30 @@ const windows = { join: path.win32.join, parse: path.win32.parse, sep: path.win3
 const inspect = (store: TeamOwnerStore) =>
   (store as unknown as { validateNamespace(): void }).validateNamespace();
 
-// Preserve the independent join-based ancestor walk as the differential oracle.
-// Empty controlled trees now also require bigint identity reads before and after
-// enumeration. A Tasks root not observed by the walk remains optional.
+// Keep the independent segment/join walk as the path oracle. Stable empty trees
+// also require BigInt observations and stamps around each final directory read.
 function originalTraversal(namespace: Namespace, api: PathApi): void {
-  const observed = new Set<string>();
-  const directoryPath = (target: string, required = false): void => {
+  const directoryPath = (target: string, required = false): boolean => {
     let part = api.parse(target).root;
     for (const segment of target.slice(part.length).split(api.sep)) {
       part = api.join(part, segment);
       try {
         const stat = fs.lstatSync(part, { bigint: true });
         if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
-        observed.add(part);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           if (required) throw new TeamOwnerError('hold');
-          return;
+          return false;
         }
         throw error;
       }
     }
+    return true;
   };
-  const team = api.join(namespace.root, 'teams', namespace.teamName);
-  const tasks = api.join(namespace.root, 'tasks', namespace.teamName);
-  directoryPath(namespace.directory, true);
-  directoryPath(tasks);
-  const emptyTreeRoot = (target: string, required: boolean): void => {
+  const emptyTree = (target: string, required: boolean): void => {
     try {
-      const stat = fs.lstatSync(target, { bigint: true });
-      if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TeamOwnerError('hold');
+      const before = fs.lstatSync(target, { bigint: true });
+      if (!before.isDirectory() || before.isSymbolicLink()) throw new TeamOwnerError('hold');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !required) return;
       throw error;
@@ -55,14 +49,19 @@ function originalTraversal(namespace: Namespace, api: PathApi): void {
     fs.readdirSync(target, { withFileTypes: true });
     fs.lstatSync(target, { bigint: true });
   };
-  emptyTreeRoot(team, true);
-  emptyTreeRoot(tasks, observed.has(tasks));
+  const team = api.join(namespace.root, 'teams', namespace.teamName);
+  const tasks = api.join(namespace.root, 'tasks', namespace.teamName);
+  directoryPath(namespace.directory, true);
+  const tasksPresent = directoryPath(tasks);
+  emptyTree(team, true);
+  emptyTree(tasks, tasksPresent);
 }
 
 function observe(namespace: Namespace, api: PathApi, legacy: boolean, fault?: Fault) {
   const saved = { lstat: fs.lstatSync, readdir: fs.readdirSync,
     join: path.join, parse: path.parse, sep: path.sep };
   const calls: Observation[] = [];
+  const inodes = new Map<string, bigint>();
   let joins = 0, error: unknown;
   const selected = { ...api, join: (...parts: string[]) => { joins++; return api.join(...parts); } };
   try {
@@ -73,11 +72,12 @@ function observe(namespace: Namespace, api: PathApi, legacy: boolean, fault?: Fa
       const kind = fault?.target === target ? fault.kind : undefined;
       if (kind === 'missing' || kind === 'denied')
         throw Object.assign(new Error('TEST original filesystem refusal'), { code: kind === 'missing' ? 'ENOENT' : 'EACCES' });
-      return {
-        isDirectory: () => kind !== 'file', isSymbolicLink: () => kind === 'alias',
-        dev: 1n, ino: 2n, mode: 0o40700n, nlink: 2n, size: 4096n,
-        uid: 1n, gid: 1n, mtimeNs: 10n, ctimeNs: 11n, birthtimeNs: 12n,
-      };
+      if (!inodes.has(target)) inodes.set(target, BigInt(inodes.size + 1));
+      return { dev: 1n, ino: inodes.get(target)!,
+        mode: kind === 'file' ? 0o100600n : kind === 'alias' ? 0o120777n : 0o40700n,
+        nlink: 2n, size: 4096n, uid: 1n, gid: 1n,
+        mtimeNs: 1000000n, ctimeNs: 1000000n, birthtimeNs: 1000000n,
+        isDirectory: () => kind !== 'file' && kind !== 'alias', isSymbolicLink: () => kind === 'alias' };
     }) as typeof fs.lstatSync, readdirSync: ((target: string, options?: unknown) => {
       calls.push(['readdir', target, options]); return [];
     }) as typeof fs.readdirSync });

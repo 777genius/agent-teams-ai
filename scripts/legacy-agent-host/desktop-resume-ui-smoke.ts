@@ -191,7 +191,7 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   try {
   await ui.click('[role="dialog"] button', 'original Resume submit exactly once', 'Resume selected checkpoints');
   await waitForDesktopResumeReadyUi(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step });
-  const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned'), 'one new technical Runtime generation');
+  const restored = await poll(sessions, values => values.length === 2 && values.some(row => row.phase === 'allocated' && row.custody === 'owned' && row.nativeReady === true), 'one new technical Runtime generation');
   const old = restored.find(row => record(row.binding).generation === sourceBinding.generation)!;
   const active = restored.find(row => record(row.binding).generation !== sourceBinding.generation)!;
   assert.ok(old && active); assert.deepEqual(old, source, 'original source including checkpoint remains immutable');
@@ -292,9 +292,15 @@ export async function runDesktopResumeUiSmoke(cdp: UiCdpPort, options: {
   }
   const children = nativeObservation?.runtime ?? processTable().filter(row => row.ppid === hosts[0]!.pid);
   assert.ok(children.length >= 1);
+  let codeModeDiagnostic: unknown;
   if (codex) proof.codeModeHost = { status: 'capture-attempted' };
-  const helper = codex ? await captureCodexCodeModeProcess(hosts[0]!.pid, codex.nativeInputs) : undefined;
-  if (helper) proof.codeModeHost = helper;
+  const helper = codex ? await captureCodexCodeModeProcess(hosts[0]!.pid, codex.nativeInputs, undefined,
+    diagnostic => {
+      codeModeDiagnostic = diagnostic;
+      proof.codeModeHost = { status: 'capture-attempted', diagnostic };
+    }) : undefined;
+  if (helper) proof.codeModeHost = Object.assign(helper,
+    codeModeDiagnostic === undefined ? {} : { diagnostic: codeModeDiagnostic });
   const screenshot = record(await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })); assert.equal(typeof screenshot.data, 'string');
   const screenshotPath = join(fixture.root, 'ui-original-resume-native.png'); await writeFile(screenshotPath, Buffer.from(String(screenshot.data), 'base64'), { mode: 0o600 });
   const stopObservations: Record<string, unknown>[] = [];

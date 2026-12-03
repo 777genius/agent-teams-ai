@@ -20,6 +20,7 @@ import {
   captureStoredBinding,
   ownerKey,
 } from './backendBinding';
+import { requestHostProjectContext } from './requestHostProjectContext';
 
 import type {
   BackendHostRecoveryRequest,
@@ -492,26 +493,51 @@ export class BackendOwnerRouter {
     // No await may separate this guard from the captured client's synchronous wire send.
     assertBackendRequestGuard(guard);
     try {
-      const response = await owner.client.request(
-        method,
-        {
-          commandId,
-          binding: binding as unknown as JsonValue,
-          payload,
-          ...(origin ? { localModelReadinessOrigin: origin as unknown as JsonValue } : {}),
-          ...(transfer
-            ? {
-                localModelReadinessTransfer: {
-                  ...transfer,
-                  remainingMs: remainingMs!,
-                } as unknown as JsonValue,
-              }
-            : {}),
-          ...(capture ? { localModelReadinessCapture: capture as unknown as JsonValue } : {}),
-          ...(privateRoster ? { liveRoster: privateRoster as unknown as JsonValue } : {}),
-        },
-        { control, ...(budget ? { remainingMs: budget.remainingMs.bind(budget) } : {}) }
-      );
+      const send = () =>
+        owner.client.request(
+          method,
+          {
+            commandId,
+            binding: binding as unknown as JsonValue,
+            payload,
+            ...(origin ? { localModelReadinessOrigin: origin as unknown as JsonValue } : {}),
+            ...(transfer
+              ? {
+                  localModelReadinessTransfer: {
+                    ...transfer,
+                    remainingMs: remainingMs!,
+                  } as unknown as JsonValue,
+                }
+              : {}),
+            ...(capture ? { localModelReadinessCapture: capture as unknown as JsonValue } : {}),
+            ...(privateRoster ? { liveRoster: privateRoster as unknown as JsonValue } : {}),
+          },
+          { control, ...(budget ? { remainingMs: budget.remainingMs.bind(budget) } : {}) }
+        );
+      // Legacy project-context compatibility belongs to this exact captured request owner.
+      // Never select another Host to interpret the original Host's rejection.
+      const assertOriginal = () => {
+        assertBackendRequestGuard(guard, 'unknown');
+        try {
+          if (this.resolveOwner(binding) !== owner) throw new BackendRoutingError('hold');
+        } catch {
+          throw new BackendRoutingError('hold', 'unknown');
+        }
+      };
+      const projectContext = method === 'team.project-context.read';
+      const response = projectContext
+        ? await requestHostProjectContext({ handleId: binding.handleId }, send, async () => {
+            assertOriginal();
+            const capabilities = [...(await owner.client.start()).capabilities];
+            assertOriginal();
+            const current = await this.readBinding(binding.handleId);
+            assertOriginal();
+            if (JSON.stringify(current) !== JSON.stringify(binding))
+              throw new BackendRoutingError('hold', 'unknown');
+            return capabilities;
+          })
+        : await send();
+      if (projectContext) assertOriginal();
       assertBackendRequestGuard(guard, 'unknown');
       if (budget) readinessRemaining(budget, 'unknown');
       return response;

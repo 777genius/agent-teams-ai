@@ -11,6 +11,7 @@ import type {
   NativeAttachmentDeliveryEnvelope,
   NativeMemberCapability,
 } from '@features/agent-attachments/contracts';
+import type * as AgentBackendContracts from '@features/agent-backend/contracts';
 import type { GroupChatEnvelope } from '@features/team-group-chats/contracts';
 import type { TeamManagementCommittedChange } from '@features/team-prompt-management/contracts';
 
@@ -601,6 +602,7 @@ export interface InboxMessage extends GroupChatEnvelope {
 export type AgentActionMode = 'do' | 'ask' | 'delegate';
 
 export interface SendMessageRequest extends GroupChatEnvelope {
+  autonomousGoal?: AgentBackendContracts.AutonomousGoalOptions;
   member: string;
   text: string;
   taskRefs?: TaskRef[];
@@ -891,6 +893,8 @@ export interface TeamGetDataOptions {
 }
 
 export interface TeamViewSnapshot {
+  autonomousGoal?: AgentBackendContracts.AutonomousGoalStatus;
+  autonomousGoalAvailable?: boolean;
   teamName: string;
   config: TeamConfig;
   tasks: TeamTaskWithKanban[];

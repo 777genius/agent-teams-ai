@@ -272,7 +272,7 @@ function installedNodePreGyp() {
     const metadata = JSON.parse(readFileSync(metadataPath, 'utf8'));
     if (metadata.name !== '@mapbox/node-pre-gyp' || metadata.version !== '2.0.3') return false;
     const requireInstalled = createRequire(metadataPath);
-    return requireInstalled('tar/package.json').version === '8.0.2' && pinnedTarFiles.every(file =>
+    return requireInstalled('tar/package.json').version === '8.0.5' && pinnedTarFiles.every(file =>
       rewritePinnedNodePreGypFile(readFileSync(join(directory, file), 'utf8'), file).patched === false);
   });
   assert.ok(found, 'install the locked dependency graph before checking the actual tar consumers');

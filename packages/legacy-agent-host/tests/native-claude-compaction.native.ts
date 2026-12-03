@@ -397,8 +397,11 @@ test(
     };
     const close = async () => {
       assert.ok(host);
-      await host.close();
-      hosts.push(host.facts());
+      try {
+        await host.close();
+      } finally {
+        hosts.push(host.facts());
+      }
       host = undefined;
     };
     const childCensus: { hostPid: number; children: ProcessFact[] }[] = [];
@@ -515,6 +518,7 @@ test(
     };
     try {
       await start();
+      await rpc('runtime.read', 'TEST-m10-initial-read', { memberId: initialBinding.memberId });
       const launch = record((await rpc('team.launch.read', 'TEST-m10-launch-read', {})).value);
       await rpc('team.launch.start', 'TEST-m10-launch-start', {
         launchId: launch.launchId,
@@ -675,6 +679,7 @@ test(
       await start();
       assert.equal(state().contextEpochs?.[0]?.epochId, epoch.epochId);
       assert.equal(state().contextEpochs?.[0]?.represented, undefined);
+      await rpc('runtime.read', 'TEST-m10-cold-read', { memberId: initialBinding.memberId });
       const before = record((await rpc('team.roster.read', 'TEST-m10-roster-before', {})).value);
       const rosterCommandId = 'TEST-m10-current-roster';
       const roster = await rpc('team.roster.replace', rosterCommandId, {
@@ -840,11 +845,20 @@ test(
         nativeTeamReplies: 1,
         nativeRequests: 3,
       };
+      const stoppedPublicRuntime = new Map<string, Record<string, unknown>>();
       for (const member of currentMembers) {
         const result = await rpc('runtime.stop', 'TEST-m10-stop-current', {
           memberId: member.memberId,
         });
-        assert.equal(record(result.value).custody, 'released');
+        const stopped = record(result.value);
+        assert.equal(stopped.memberId, member.memberId);
+        assert.equal(typeof stopped.generation, 'string');
+        assert.equal(stopped.phase, 'closed');
+        assert.equal(stopped.sealed, true);
+        assert.equal(stopped.custody, 'released');
+        assert.equal(stopped.nativeReady, false);
+        assert.equal(stopped.attached, false);
+        stoppedPublicRuntime.set(member.memberId, structuredClone(stopped));
       }
       await close();
       proofs.finalPhysicalCleanup = assertAbsent();
@@ -863,6 +877,13 @@ test(
           }),
           original.receipt
         );
+      }
+      for (const [memberId, stopped] of stoppedPublicRuntime) {
+        const restored = await rpc('runtime.read', `TEST-m10-cold-read-${memberId}`, {
+          memberId,
+          expectedGeneration: stopped.generation,
+        });
+        assert.deepEqual(restored.value, stopped, 'cold Runtime preserves the exact stopped public state');
       }
       assert.deepEqual(runtime().inputs[0]!.preparation, preparationBeforeCold);
       assert.deepEqual(

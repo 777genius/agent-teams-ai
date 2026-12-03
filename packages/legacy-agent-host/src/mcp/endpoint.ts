@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
 import { TeamOwnerError } from '../team/contracts.js';
+import { GOAL_PROPOSAL_HOLD_REASONS, GoalProposalHold } from '../team/goalProposalHold.js';
 import { McpToolFailure } from './contracts.js';
 import { createTeamMcpTools } from './tools.js';
 
@@ -34,7 +35,10 @@ function toolFailure(error: unknown): CallToolResult {
   // Do not reflect controller exceptions, paths, payloads, tokens or SDK diagnostics.
   const code =
     error instanceof McpToolFailure || error instanceof TeamOwnerError ? error.code : 'internal';
-  const value = { error: { code } };
+  // A refused goal proposal adds only its closed reason, so the lead can settle that first.
+  const reason = error instanceof GoalProposalHold && GOAL_PROPOSAL_HOLD_REASONS.includes(error.reason)
+    ? error.reason : undefined;
+  const value = { error: reason ? { code, reason } : { code } };
   return {
     isError: true,
     content: [{ type: 'text', text: JSON.stringify(value) }],
@@ -123,8 +127,10 @@ export async function startTeamMcpEndpoint(
   const nativeMemberCreation = options.connection.nativeMemberCreation;
   const nativeMemberActions = options.connection.nativeMemberActions;
   const workSync = options.connection.workSync;
+  const goals = options.connection.goals;
   const prepared = options.connection.executePrepared?.bind(options.connection);
   const connection = Object.freeze({
+    ...(goals ? { goals: Object.freeze({ status: goals.status.bind(goals), propose: goals.propose.bind(goals) }) } : {}),
     ...(prepared ? { executePrepared: async (...args: Parameters<NonNullable<typeof prepared>>) => {
       const [command, context = {}] = args, original = context.assertCurrent;
       const guard = () => {

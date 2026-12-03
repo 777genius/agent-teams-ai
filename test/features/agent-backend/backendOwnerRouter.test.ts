@@ -11,10 +11,12 @@ import { RetainedWindowsCustody } from '@agent-teams/legacy-agent-host/owned-pro
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
 import {
+  BackendOperationsFacade,
   BackendOwnerRouter,
   CapturedHostClient,
   createCapturedHostClient,
   FileHandleBindingStore,
+  HostClientError,
 } from '../../../src/features/agent-backend/main';
 import { capturedHostProfileDigest } from '../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
 
@@ -830,4 +832,58 @@ it('rechecks captured context after a delayed binding read immediately before an
     expect(expired.counts.created).toBe(0);
   } finally { clock.mockRestore(); }
 
+});
+
+it('answers the actual legacy Host project-context refusal without another wire request', async () => {
+  const { router, a } = await setup();
+  const handle = await router.createHandle('TEST-legacy-context', scope, a);
+  const handshake = await a.client.start();
+  expect(handshake.capabilities).not.toContain('team.project-context');
+  const request = vi.spyOn(a.client, 'request');
+  await expect(
+    router.request(handle, {
+      commandId: 'TEST-legacy-context-read',
+      method: 'team.project-context.read',
+      payload: {},
+      control: true,
+    })
+  ).resolves.toEqual({
+    ok: true,
+    value: {
+      kind: 'team-project-context',
+      histories: [],
+      view: { mode: 'shared', state: 'ready', executionHandleId: handle.handleId },
+    },
+  });
+  expect(request).toHaveBeenCalledOnce();
+  expect(await effects(a)).toEqual([]);
+});
+
+it('does not present shared project history from an owner retired during capability observation', async () => {
+  const { router, a } = await setup();
+  const handle = await router.createHandle('TEST-retired-context', scope, a);
+  const original = await a.client.start();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<typeof original>();
+  const rejection = new HostClientError('remote-rejected', 'rejected');
+  const request = vi.spyOn(a.client, 'request').mockRejectedValueOnce(rejection);
+  vi.spyOn(a.client, 'start').mockImplementationOnce(() => {
+    entered.resolve();
+    return release.promise;
+  });
+  const flight = new BackendOperationsFacade(router).invoke({
+    handle,
+    commandId: 'TEST-retired-context-read',
+    operation: 'team.project-context.read',
+    payload: {},
+  });
+  await entered.promise;
+  try {
+    await router.shutdownOwner(a);
+  } finally {
+    release.resolve(original);
+  }
+  expect(await flight).toEqual({ ok: false, code: 'hold', outcome: 'rejected' });
+  expect(request).toHaveBeenCalledOnce();
+  expect(await effects(a)).toEqual([]);
 });

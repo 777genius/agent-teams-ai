@@ -58,6 +58,7 @@ export class CredentialCommandOwner {
       store: CredentialCommandStore;
       assertCurrent(): void;
       captureRead?: CaptureManagementCommandRead;
+      restoreOriginalSelection?(input: Pick<ManagementTarget, 'profileId' | 'configRevision'>): Promise<void> | undefined;
       select(profileId: string, configRevision: string, original?: ManagementTarget): CredentialTarget;
       prepareSelection?(input: { profileId: string; configRevision: string },
         assertOriginal: () => void, original?: StoredManagementCommand): Promise<void>;
@@ -154,6 +155,25 @@ export class CredentialCommandOwner {
     this.assertCurrent();
     const original = this.options.store.read(command.commandId);
     if (!original) throw new ManagementCommandError('conflict');
+    return this.replayOriginal(command, original);
+  }
+
+  private async replayOriginal(command: CredentialCommand, original: StoredManagementCommand): Promise<CredentialCommandReceipt> {
+    // A cold derived source may not yet be registered. Join only its existing restoration,
+    // while retaining the exact journal row. This does not prepare a fresh credential target.
+    if (this.options.restoreOriginalSelection && original.profileId === command.profileId &&
+        original.configRevision === command.configRevision && original.kind === command.kind &&
+        original.providerId === command.providerId) {
+      const retained = structuredClone(original);
+      const restoring = this.options.restoreOriginalSelection(command);
+      if (restoring) {
+        await restoring;
+        this.assertCurrent();
+        if (!managementValuesEqual(original, retained) ||
+            !managementValuesEqual(this.options.store.read(command.commandId) ?? null, retained))
+          throw new ManagementCommandError('held');
+      }
+    }
     const read = this.observeRead(command, original);
     if (read) return this.replay(command, original, { read });
     if (this.options.prepareSelection) await this.prepareSelection(command, original);
@@ -169,11 +189,9 @@ export class CredentialCommandOwner {
     const command = credentialCommandSchema.parse(raw);
     this.assertCurrent();
     const previous = this.options.store.read(command.commandId);
-    const read = previous && this.observeRead(command, previous);
-    if (read) return this.replay(command, previous, { read });
-    if (this.options.prepareSelection) await this.prepareSelection(command, previous);
-    const target = { ...this.options.select(command.profileId, command.configRevision, previous) };
-    if (previous) return this.replay(command, previous, { target });
+    if (previous) return this.replayOriginal(command, previous);
+    if (this.options.prepareSelection) await this.prepareSelection(command);
+    const target = { ...this.options.select(command.profileId, command.configRevision) };
     let preparationLost = false;
     const assertUnclaimed = () => {
       if (preparationLost) throw new ManagementCommandError('held');

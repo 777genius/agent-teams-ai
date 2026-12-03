@@ -118,7 +118,7 @@ test("canonical task and member briefings retain bounded previews and all rules 
   for (let index = 0; index < 60; index++) {
     if (index === 49) {
       const response = createTeamMcpTools(f.user).call("task_create", {
-        commandId: "TEST-admitted-preview", subject, description, owner: "alice", startImmediately: false,
+        commandId: "TEST-admitted-preview", subject, description, owner: "alice",
       });
       const taskId = (response.structuredContent?.result as { effects: { taskId: string } }).effects.taskId;
       assert.equal(typeof taskId, "string");

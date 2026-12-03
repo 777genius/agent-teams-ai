@@ -697,7 +697,11 @@ it.skipIf(process.platform === 'win32')(
       phase: 'prepared',
       resourceHeld: false,
     });
-    await expect(sources.lookup('TEST-original-install')).rejects.toThrow('Backend routing: hold');
+    await expect(sources.lookup('TEST-original-install')).rejects.toMatchObject({
+      message: expect.stringContaining('Backend routing: hold'),
+      code: 'hold',
+      outcome: 'unknown',
+    });
     expect(await readFile(receiptPath, 'utf8')).toBe(preparedBytes);
     expect(await desktop.shutdown()).toEqual([
       { status: 'fulfilled', value: expect.objectContaining({ childExit: 'confirmed' }) },
@@ -752,7 +756,11 @@ it.skipIf(process.platform === 'win32')(
       phase: 'prepared',
       resourceHeld: false,
     });
-    await expect(cs.lookup('TEST-original-install')).rejects.toThrow('Backend routing: hold');
+    await expect(cs.lookup('TEST-original-install')).rejects.toMatchObject({
+      message: expect.stringContaining('Backend routing: hold'),
+      code: 'hold',
+      outcome: 'unknown',
+    });
     expect(await readFile(codexReceiptPath, 'utf8')).toBe(codexPreparedBytes);
     expect(await c.shutdown()).toEqual([
       { status: 'fulfilled', value: expect.objectContaining({ childExit: 'confirmed' }) },

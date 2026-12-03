@@ -14,26 +14,28 @@ test('one synchronous account inspection shares its Team token while every sourc
   const f = await fixture(t), entry = f.entries.values().next().value!;
   const writer = acquireProfileWriterLease(f.root);
   const lock = join(f.store.directory, 'authority.lock');
+  const team = join(f.root, 'teams', entry.team.definition.binding.teamName);
   const credential = join(f.root, 'TEST-account.json');
   fs.writeFileSync(credential, 'TEST-account-A');
   const current = captureRuntimeControlAuthority({ entry, principalId: 'profile-admin',
     assertWriter: () => writer.assertCurrent(), isSealed: () => false });
   const account = captureTeamAccountRead({ entry, principalId: 'profile-admin', assertCurrent: current });
-  let publications = 0, namespaceReads = 0, reading = false;
+  let publications = 0, namespaceReads = 0, fullCensuses = 0, reading = false;
   const tokens: string[] = [], observedFiles: string[] = [];
-  const link = fs.linkSync, read = TeamOwnerStore.prototype.read;
+  const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
+  const namespaceStore = TeamOwnerStore.prototype as unknown as { validateNamespace(...args: unknown[]): unknown };
+  const validateNamespace = namespaceStore.validateNamespace;
   t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
     if (args[1] === lock) publications++;
     return link(...args);
   });
-  const namespace = TeamOwnerStore.prototype as unknown as {
-    validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown;
-  };
-  const validate = namespace.validateNamespace;
-  t.mock.method(namespace, 'validateNamespace', function(this: TeamOwnerStore,
-    ...args: Parameters<typeof validate>) {
+  t.mock.method(namespaceStore, 'validateNamespace', function(this: TeamOwnerStore, ...args: unknown[]) {
     if (this.directory === f.store.directory) namespaceReads++;
-    return validate.call(this, ...args);
+    return validateNamespace.apply(this, args);
+  });
+  t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof fs.readdirSync>) => {
+    if (args[0] === team) fullCensuses++;
+    return directories(...args);
   });
   t.mock.method(TeamOwnerStore.prototype, 'read', function<T>(this: TeamOwnerStore, name: string): T | undefined {
     if (reading && this.directory === f.store.directory && name === 'state.json') {
@@ -60,13 +62,15 @@ test('one synchronous account inspection shares its Team token while every sourc
     inspect();
     const baselineReads = namespaceReads, baselineGrants = tokens.length;
     assert.equal(publications, 6);
+    assert.equal(fullCensuses, 6);
     assert.equal(new Set(tokens).size, 6);
-    publications = 0; namespaceReads = 0; tokens.length = 0; observedFiles.length = 0;
+    publications = 0; namespaceReads = 0; fullCensuses = 0; tokens.length = 0; observedFiles.length = 0;
     assert.equal(account(inspect), 'TEST-account-A');
     assert.equal(publications, 2, 'one original prelude fence and one held account fence replace repeated lock publication');
     assert.equal(tokens.length, baselineGrants, 'all original inner state/grant reads remain');
     assert.equal(new Set(tokens).size, 1, 'every nested authority read retains the exact same physical lock');
     assert.ok(namespaceReads > baselineReads, 'nested namespace validation remains, including outer boundary checks');
+    assert.equal(fullCensuses, 2, 'both the original prelude and held account fence retain a complete census');
     assert.equal(observedFiles.length, 6, 'no account read is memoized');
     const previous = tokens[0];
     assert.equal(fs.existsSync(lock), false, 'the account fence ends before returning');

@@ -118,6 +118,9 @@ jobs:
       - name: Verify selected provider archives against frozen lock before install
         run: node scripts/ci/packaged-ci-provider-integrity.ts
       - name: Install frozen dependencies
+        # Windows x64 native TypeScript resolves hard links into the store without its lib.d.ts.
+        env:
+          PNPM_CONFIG_PACKAGE_IMPORT_METHOD: ${{ matrix.platform == 'win32-x64' && 'copy' || 'auto' }}
         run: node ./scripts/ci/install-dependencies-with-retry.mjs
       - name: Verify managed Git pins and archive path safety
         run: node --test scripts/stage-managed-git.test.mjs

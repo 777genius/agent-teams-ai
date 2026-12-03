@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -24,14 +23,11 @@ import {
 } from '@preload/constants/ipcChannels';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { FileHostFingerprintIdentity } from '../packages/legacy-agent-host/src/adapters/profile/FileHostFingerprintIdentity';
 import { FileManagementCommandStore } from '../packages/legacy-agent-host/src/adapters/providers/FileManagementCommandStore';
 import { OpenCodeManagementError } from '../packages/legacy-agent-host/src/adapters/providers/OpenCodeManagementHost';
 import { createProviderManagementMethods } from '../packages/legacy-agent-host/src/composition/createProviderManagementMethods';
 import { ProviderManagementCoordinator } from '../packages/legacy-agent-host/src/composition/ProviderManagementCoordinator';
-import { managementDigest } from '../packages/legacy-agent-host/src/management/identity';
 import { ManagementResourceFence } from '../packages/legacy-agent-host/src/management/ManagementResourceFence';
-import { PreparedManagementTarget } from '../packages/legacy-agent-host/src/management/PreparedManagementTarget';
 import { captureSkillRoots } from '../packages/legacy-agent-host/src/skills/CapturedSkillRoots';
 import { SkillCoordinator } from '../packages/legacy-agent-host/src/skills/SkillCoordinator';
 import { captureSkillImportGrant } from '../packages/legacy-agent-host/src/skills/SkillImportGrant';
@@ -58,8 +54,13 @@ import type { SkillsMutationService } from '../src/main/services/extensions/skil
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+const preparations: ProviderManagementCoordinator[] = [];
+afterEach(async () => {
+  try {
+    await Promise.all(preparations.splice(0).map((owner) => owner.close()));
+  } finally {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  }
 });
 const md = (name = 'demo') => `---\nname: ${name}\ndescription: TEST skill\n---\nTEST body\n`;
 async function fixture(
@@ -102,42 +103,11 @@ async function fixture(
       store.write(record);
     },
   };
-  const identity = new FileHostFingerprintIdentity(
-    root,
-    { ownerId: 'TEST-skills-owner', profileId: 'TEST-skills-host' },
-    assertCurrent
-  ).createInitial(() => {});
-  const prepareTarget = async (selected: ClaudeManagementProfile | CodexManagementProfile) => {
-    const selectedHome = selected.environment.HOME;
-    const selectedConfig =
-      selected.provider === 'claude'
-        ? selected.environment.CLAUDE_CONFIG_DIR
-        : selected.environment.CODEX_HOME;
-    assert.ok(selectedHome && selectedConfig);
-    const directories = [selectedHome, selectedConfig, selected.cwd].map(
-      (path): [string, { dev: number; ino: number }] => {
-        const { dev, ino } = lstatSync(path);
-        return [path, { dev, ino }];
-      }
-    );
-    return PreparedManagementTarget.create(
-      selected,
-      {
-        resourceId: managementDigest({
-          account: selected.accountBinding,
-          home: selectedHome,
-          config: selectedConfig,
-        }),
-        directories,
-      },
-      { ...identity.value.fingerprintKdf },
-      () => {
-        assertCurrent();
-        identity.assertCurrent();
-      }
-    );
-  };
-  const prepared = await prepareTarget(profile);
+  const preparationRoot = join(root, 'preparation');
+  mkdirSync(preparationRoot, { mode: 0o700 });
+  const preparation = new ProviderManagementCoordinator([profile], assertCurrent, preparationRoot);
+  preparations.push(preparation);
+  const prepared = await preparation.prepareProfileTarget(profile, assertCurrent);
   const target = prepared.target;
   const fence = new ManagementResourceFence(store.list());
   const coordinator = new SkillCoordinator([profile], {
@@ -226,7 +196,8 @@ async function fixture(
     store,
     target,
     prepared,
-    prepareTarget,
+    preparation,
+    assertCurrent,
     capture,
     payload,
     owner,
@@ -333,13 +304,15 @@ test('four existing rootKinds use explicit matching profile/config and exact pro
   assert.equal(f.capture('user', 'agents').rootPath, join(f.home, '.agents/skills'));
   assert.equal(f.capture('user', 'cursor').rootPath, join(f.home, '.cursor/skills'));
   assert.equal(f.capture('project', 'agents').rootPath, join(f.cwd, '.agents/skills'));
-  assert.throws(() =>
-    captureSkillRoots(
-      f.profile,
-      { scope: 'user', rootKind: 'codex' },
-      () => f.prepared.assertMatches(f.profile),
-      { target: f.target }
-    )
+  assert.throws(
+    () =>
+      captureSkillRoots(
+        f.profile,
+        { scope: 'user', rootKind: 'codex' },
+        () => f.prepared.assertMatches(f.profile),
+        { target: f.target }
+      ),
+    { code: 'invalid' }
   );
   const codexHome = join(f.root, 'codex-home');
   mkdirSync(codexHome);
@@ -354,13 +327,13 @@ test('four existing rootKinds use explicit matching profile/config and exact pro
     environment: { HOME: f.home, CODEX_HOME: codexHome },
     executable: f.profile.executable,
   };
-  const preparedCodex = await f.prepareTarget(codex);
+  const prepared = await f.preparation.prepareProfileTarget(codex, f.assertCurrent);
   assert.equal(
     captureSkillRoots(
       codex,
       { scope: 'user', rootKind: 'codex' },
-      () => preparedCodex.assertMatches(codex),
-      { target: preparedCodex.target }
+      () => prepared.assertMatches(codex),
+      { target: prepared.target }
     ).rootPath,
     join(codexHome, 'skills')
   );

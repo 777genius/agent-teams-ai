@@ -7,6 +7,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, readlink, realpath,
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
@@ -23,6 +24,55 @@ import { applyLaunchConfiguration } from '../dist/composition/launchConfiguratio
 const enabled = process.env.OPENCODE_V1_VERSION_HOST_GO === '1';
 const activeUpdate = process.env.OPENCODE_V1_TEST_ACTIVE_UPDATE === '1';
 const jsonHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+const boundedObservation = (value: number) => Math.max(0, Math.min(1_000_000, value));
+function observeOriginalInput(state: Record<string, unknown>, input: Record<string, unknown> | undefined) {
+  const known = (value: unknown, allowed: readonly string[]) =>
+    typeof value === 'string' && allowed.includes(value) ? value : null;
+  const boolean = (value: unknown) => typeof value === 'boolean' ? value : null;
+  return {
+    phase: known(state.phase, ['unopened', 'opening', 'allocated', 'closing', 'closed', 'held']),
+    custody: known(state.custody, ['owned', 'released', 'unknown']),
+    sealed: boolean(state.sealed), nativeReady: boolean(state.nativeReady), attached: boolean(state.attached),
+    diagnostic: known(state.diagnostic, [
+      'open-unknown', 'observe-ended', 'observe-failed', 'readiness-unavailable', 'close-unknown',
+    ]),
+    inputFound: input !== undefined,
+    inputPhase: known(input?.phase, [
+      'admitted', 'claimed', 'consumed', 'terminal', 'cancelled', 'rejected', 'not-sent', 'unknown',
+    ]),
+    inputTerminal: known(input?.terminal, ['succeeded', 'failed', 'cancelled']),
+  };
+}
+
+// Failure-message evidence only; the receipt keeps the original whole-value digests.
+// Enum, flag and counter leaves stay readable, every other value is reduced to a digest.
+const readableEvidence = new Set(['phase', 'sealed', 'custody', 'nativeReady', 'attached', 'diagnostic', 'kind',
+  'terminal', 'status', 'expiresAt', 'activitySequence', 'closeClaimed', 'schemaVersion']);
+const opaqueEvidence = new Set(['binding', 'config', 'conversation', 'contextEpochs', 'preparation', 'restoredFrom']);
+function evidenceLeaves(value: unknown, path: string, key: string, leaves: Map<string, unknown>) {
+  if (value !== null && typeof value === 'object' && !opaqueEvidence.has(key)) {
+    const children = Array.isArray(value) ? value.map((item, index) => [`${path}[${index}]`, key, item] as const)
+      : Object.entries(value).map(([name, item]) => [`${path}.${name}`, name, item] as const);
+    if (children.length === 0) leaves.set(path, Array.isArray(value) ? '[]' : '{}');
+    for (const [childPath, childKey, item] of children) evidenceLeaves(item, childPath, childKey, leaves);
+  } else leaves.set(path, readableEvidence.has(key) && (value === null || typeof value !== 'object')
+    ? value : 'sha256:' + jsonHash(value ?? null).slice(0, 12));
+  return leaves;
+}
+function evidenceChanges(before: unknown, after: unknown) {
+  const left = evidenceLeaves(before, '', '', new Map()), right = evidenceLeaves(after, '', '', new Map());
+  return [...new Set([...left.keys(), ...right.keys()])].sort()
+    .filter(path => !isDeepStrictEqual(left.get(path), right.get(path))).slice(0, 32)
+    .map(path => ({ path, before: left.has(path) ? left.get(path) : 'absent', after: right.has(path) ? right.get(path) : 'absent' }));
+}
+function activityKinds(value: unknown, afterSequence: number) {
+  const events = Array.isArray(record(value).events) ? record(value).events as unknown[] : [];
+  return events.map(record).filter(row => typeof row.sequence === 'number' && row.sequence > afterSequence).slice(-32)
+    .map(row => Object.fromEntries([['sequence', row.sequence], ...Object.entries(record(row.data)).filter(([name, item]) =>
+      ['kind', 'reason', 'outcome', 'code', 'status', 'phase', 'isError'].includes(name) &&
+      (typeof item === 'boolean' || typeof item === 'string' && item.length <= 64))]));
+}
 
 async function processBirth(pid: number) {
   const text = await readFile(`/proc/${pid}/stat`, 'utf8');
@@ -111,6 +161,11 @@ test('selected stable V1 executes native tools through Host and retains cold rec
   let installer: Awaited<ReturnType<typeof prepareNativeOpenCodeInstaller>> | undefined;
   let managedUpdate: Record<string, unknown> | undefined;
   let initialRuntime: Record<string, unknown> | undefined;
+  const inputProgress = {
+    readAttempts: 0, readResponses: 0, lastReadElapsedMs: 0, maxReadElapsedMs: 0,
+    pendingInteractions: 0, replyAttempts: 0, replyCompleted: 0, managedUpdateStarted: false,
+  };
+  let lastInputRead: ReturnType<typeof observeOriginalInput> | undefined;
   const hosts: ReturnType<ReturnType<typeof startHost>['facts']>[] = [];
   const diagnostics = createPassiveNativeDiagnosticCapture();
   let hostEpoch = 0;
@@ -309,10 +364,16 @@ test('selected stable V1 executes native tools through Host and retains cold rec
     const deadline = Date.now() + (activeUpdate ? 240_000 : 75_000);
     while (Date.now() < deadline) {
       assert.deepEqual(model.failures, []);
+      const readStartedAt = Date.now();
+      inputProgress.readAttempts = boundedObservation(inputProgress.readAttempts + 1);
       const result: Record<string, unknown> = await host.rpc('runtime.read', envelope('TEST-read', { memberId: 'carol-id' }));
+      inputProgress.readResponses = boundedObservation(inputProgress.readResponses + 1);
+      inputProgress.lastReadElapsedMs = boundedObservation(Date.now() - readStartedAt);
+      inputProgress.maxReadElapsedMs = Math.max(inputProgress.maxReadElapsedMs, inputProgress.lastReadElapsedMs);
       assert.equal(result.ok, true);
       const state = record(result.value);
       const pending = (state.interactions as unknown[]).map(record).filter(row => row.phase === 'pending');
+      inputProgress.pendingInteractions = boundedObservation(pending.length);
       assert.ok(pending.length <= 1);
       for (const interaction of pending) {
         assert.equal(interaction.kind, 'permission');
@@ -330,18 +391,30 @@ test('selected stable V1 executes native tools through Host and retains cold rec
             assert.equal(typeof durable.sessionRef, 'string');
             assert.equal(durable.phase, 'allocated'); assert.equal(durable.custody, 'owned');
             assert.equal(record(durable.config).sessionId, `TEST-session-${namespace}`);
-            return { native: await originalNativeIdentity(native!.pid, host!.child.pid!, binary, nativeDigest!),
+            return { proof: { native: await originalNativeIdentity(native!.pid, host!.child.pid!, binary, nativeDigest!),
               binarySha256: await fileHash(binary), profileSha256: await fileHash(profilePath),
               sessionSha256: jsonHash(durable.sessionRef), runtimeStateSha256: await fileHash(statePath),
-              projectionSha256: jsonHash(state), checkpointSha256: await fileHash(checkpointPath) };
+              projectionSha256: jsonHash(state), checkpointSha256: await fileHash(checkpointPath) },
+            evidence: { durable, projection: state } };
           };
-          const before = await snapshot(state);
+          const observedBefore = await snapshot(state), before = observedBefore.proof;
           assert.deepEqual(before.native, native);
+          inputProgress.managedUpdateStarted = true;
           const updated = await installer.run('install');
           const afterRead: Record<string, unknown> = await host.rpc('runtime.read', envelope('TEST-after-update-read', { memberId: 'carol-id' }));
           assert.equal(afterRead.ok, true);
-          const after = await snapshot(record(afterRead.value));
-          assert.deepEqual(after, before, 'explicit managed update cannot replace the admitted native session or pending input');
+          const observedAfter = await snapshot(record(afterRead.value)), after = observedAfter.proof;
+          let changed = '';
+          if (!isDeepStrictEqual(after, before)) {
+            // Name the changed fields and the native events behind them; the proof itself stays whole-value.
+            const sequence = Number(observedBefore.evidence.durable.activitySequence ?? 0);
+            const activity = await host.rpc('runtime.activity.snapshot', envelope('TEST-after-update-activity', { memberId: 'carol-id' }))
+              .then(result => result.ok === true ? activityKinds(result.value, sequence)
+                : JSON.stringify(result.error ?? null).slice(0, 256), (error: unknown) => String(error).slice(0, 256));
+            changed = '; changed ' + JSON.stringify(evidenceChanges(observedBefore.evidence, observedAfter.evidence)) +
+              '; activity ' + JSON.stringify(activity);
+          }
+          assert.deepEqual(after, before, 'explicit managed update cannot replace the admitted native session or pending input' + changed);
           const kept: Record<string, unknown> = await host.rpc('runtime.checkpoint', envelope('TEST-before-update-checkpoint', {
             memberId: 'carol-id', checkpointId: 'TEST-before-update',
           }));
@@ -369,13 +442,16 @@ test('selected stable V1 executes native tools through Host and retains cold rec
           steps.push('managed_update_preserved_pending_native_session');
         }
         replies.add(ref);
+        inputProgress.replyAttempts = boundedObservation(inputProgress.replyAttempts + 1);
         const granted: Record<string, unknown> = await host.rpc('runtime.interaction', envelope('TEST-once', {
           memberId: 'carol-id', expectedGeneration: '1', inputId, interactionRef: ref,
           reply: { kind: 'permission', decision: 'allow' },
         }));
         assert.equal(granted.ok, true);
+        inputProgress.replyCompleted = boundedObservation(inputProgress.replyCompleted + 1);
       }
       const input = (state.inputs as unknown[]).map(record).find(row => row.inputId === inputId);
+      lastInputRead = observeOriginalInput(state, input);
       if (input?.phase === 'terminal') {
         assert.equal(input.terminal, 'succeeded'); terminal = true; break;
       }
@@ -455,6 +531,7 @@ test('selected stable V1 executes native tools through Host and retains cold rec
     if (coordination?.evidence.status === 'INCOMPLETE' && coordination.evidence.cleanup !== true)
       cleanupErrors.push(new Error('Original coordination cleanup unconfirmed'));
     cleanup = cleanupErrors.length === 0;
+    const qualified = passed && cleanup && !failure;
     const runtimeOpenFailure = diagnostics.entries.find(row =>
       row.epoch === 1 && row.event === 'runtime-open-failed');
     const initialRuntimeOpen = runtimeOpenFailure ? {
@@ -465,15 +542,20 @@ test('selected stable V1 executes native tools through Host and retains cold rec
     try {
       await writeFile(receiptPath, JSON.stringify({
         kind: 'TEST_NATIVE_V1_VERSION_HOST', sourceHead, platform: `${process.platform}-${process.arch}`,
-        status: passed && cleanup && !failure ? 'PASS' : 'INCOMPLETE', cleanup,
+        status: qualified ? 'PASS' : 'INCOMPLETE', cleanup,
         selectedCliVersion: version, nativeVersion, nativeDigest, nativeIntegrity,
         wireProtocolRevision: '1.19.4', nodeVersion: process.version, nodeDigest,
         providerDigest, hostSourceDigest, hostDistDigest, steps,
         hosts: hosts.map(({ exitCode, signalCode, stdoutValid, diagnosticBytes }) =>
           ({ exitCode, signalCode, stdoutValid, diagnosticBytes })),
-        ...(initialRuntime ? { initialRuntime } : {}),
-        ...(initialRuntimeOpen ? { initialRuntimeOpen } : {}),
+        ...(initialRuntime ? { initialRuntime: qualified ? {
+          phase: initialRuntime.phase, sealed: initialRuntime.sealed, custody: initialRuntime.custody,
+          nativeReady: initialRuntime.nativeReady, attached: initialRuntime.attached,
+        } : initialRuntime } : {}),
+        ...(!qualified && initialRuntimeOpen ? { initialRuntimeOpen } : {}),
         modelOrigin: 'localhost-scripted', modelRequests: model?.observations.length ?? 0,
+        ...(!qualified ? { inputProgress: { ...inputProgress, lastInputRead: lastInputRead ?? null,
+          managedUpdateCompleted: managedUpdate !== undefined } } : {}),
         coordination: coordination?.evidence ?? { status: 'unqualified', cleanup: null },
         preferencesSelection: { defaultModelId: 'TEST-local/TEST-model-B', contextTokens: 64000, outputTokens: 1024 },
         vendorAuthQualified: false, desktopQualified: false, releaseQualified: false,

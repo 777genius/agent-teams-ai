@@ -642,13 +642,16 @@ stream_max_retries = 0
     } as const]),
   ];
   for (const item of management) {
-    profile.management!.push(item);
     for (const projectPath of item.provider === 'opencode'
       ? [null, join(base.root, 'workspace'), join(base.root, 'workspace-other')] : [null]) {
+      const profileId = projectPath !== null && projectPath !== item.cwd
+        ? `${item.profileId}:${basename(projectPath)}` : item.profileId;
+      if (projectPath !== item.cwd)
+        profile.management!.push({ ...item, profileId, cwd: projectPath ?? item.cwd });
       descriptor.management.push({
         ...selected,
         runtimeId: item.provider,
-        profileId: item.profileId,
+        profileId,
         configRevision: item.configRevision,
         projectPath,
         ...(item.provider === 'opencode' ? {

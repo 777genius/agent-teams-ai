@@ -11,13 +11,13 @@ import { test } from 'node:test';
 
 import { fileHash, startHost, tick, writeNativeFailureReceipt } from './fixtures/native-host.ts';
 import { createPassiveNativeDiagnosticCapture } from './fixtures/native-opencode-team/passive-diagnostics.ts';
+import { captureNativeProbeDiagnostics } from './fixtures/opencode-probe-diagnostics.ts';
 import { assertNativeV1Build, buildNativeV1Host } from './opencode-v1-version-source.ts';
 import { applyOpenCodeRuntimeSource } from '../dist/composition/applyOpenCodeRuntimeSource.js';
 import { selectOpenCodeV2ManagementModel } from '../dist/composition/openCodeV2ModelSelection.js';
 import { managementDigest } from '../dist/management/identity.js';
-import { assertManagementTarget, storedCredentialCommandSchema } from '../dist/management/commandRecords.js';
+import { assertManagementTarget, storedCredentialCommandSchema, storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
-import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { deriveProtectedMaterialFingerprint } from '../dist/management/deriveProtectedMaterialFingerprint.js';
 import { deriveSecretFingerprint, secretFingerprintsEqual } from '../dist/management/secretFingerprint.js';
@@ -69,19 +69,21 @@ interface CatalogOwner {
 interface ProbeIntent {
   epoch: HostEpoch;
   commandId: string;
-  originalCommandId: string;
-  kind: 'connect' | 'check';
-  providerId: string;
-  target: Readonly<ManagementTarget>;
-  assertCurrent(): void;
   requestIndex: number;
   catalogs: readonly CatalogOwner[];
+  kind: 'connect' | 'check';
+  original: Readonly<{ commandId: string; profileId: string; configRevision: string; providerId: string }>;
+  modelId: string;
+  target: Readonly<ManagementTarget>;
+  assertCurrent(): void;
   namespacePrefix: string;
   dataRoot: string;
   configRoot: string;
   native?: NativeBirth;
   directories?: Readonly<{ data: string; config: string }>;
 }
+
+type OracleStage = 'request-validation' | 'original-journal' | 'native-birth' | 'namespace' | 'post-observation';
 
 test('native V2 rejects a wrong key, accepts its explicit correction and retains unknown intents without replay', {
   skip: process.env.OPENCODE_V2_CREDENTIAL_GO !== '1', timeout: 240000,
@@ -103,10 +105,12 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
   assert.equal(digests.manifest, process.env.OPENCODE_V2_EMBEDDED_MANIFEST_SHA256);
   const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-native-v2-credentials-')));
   const steps: string[] = [], failures: string[] = [];
+  let oracleFailure: { stage: OracleStage; modelStage: string; category: 'assertion' | 'invalid-data' | 'other'; error: unknown } | undefined;
   const requests: { authorizationMatched: boolean; tools: number; promptMatched: boolean; outcome: string }[] = [];
   const hosts: ReturnType<ReturnType<typeof startHost>['facts']>[] = [];
   // Four original Host lifetimes; each unchanged collector retains at most 257 sanitized rows.
   const passive: ReturnType<typeof createPassiveNativeDiagnosticCapture>[] = [];
+  const probeDiagnostics: ReturnType<typeof captureNativeProbeDiagnostics>[] = [];
   let hostEpoch = 0;
   const nativePids = new Set<number>();
   let host: ReturnType<typeof startHost> | undefined, originalFailure: unknown;
@@ -158,6 +162,71 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     }
   }
 
+  async function readOriginalJournal(commandId: string) {
+    const file = await open(join(root, 'store/management-commands',
+      managementDigest(commandId) + '.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const before = await file.stat({ bigint: true });
+      assert.ok(before.isFile() && before.size <= 65536n && (before.mode & 0o077n) === 0n);
+      const buffer = Buffer.alloc(65537);
+      let length = 0, count = 0;
+      do {
+        count = (await file.read(buffer, length, buffer.length - length, null)).bytesRead;
+        length += count;
+      } while (count && length < buffer.length);
+      const after = await file.stat({ bigint: true });
+      assert.ok(length <= 65536 && BigInt(length) === before.size && before.dev === after.dev &&
+        before.ino === after.ino && before.size === after.size &&
+        before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs);
+      const named = await lstat(join(root, 'store/management-commands', managementDigest(commandId) + '.json'), { bigint: true });
+      assert.ok(named.isFile() && before.dev === named.dev && before.ino === named.ino &&
+        before.size === named.size && before.mtimeNs === named.mtimeNs && before.ctimeNs === named.ctimeNs);
+      const bytes = buffer.subarray(0, length);
+      const raw: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      assert.ok(raw && typeof raw === 'object' && !Array.isArray(raw));
+      const { digest, ...body } = raw as Record<string, unknown>;
+      assert.equal(digest, managementDigest(body));
+      return { body, bytes, identity: { dev: before.dev, ino: before.ino, size: before.size,
+        mtimeNs: before.mtimeNs, ctimeNs: before.ctimeNs, mode: before.mode } };
+    } finally { await file.close(); }
+  }
+  async function readProbeJournal(intent: ProbeIntent) {
+    intent.assertCurrent();
+    assert.ok(activeProbe === intent && epoch === intent.epoch, 'TEST original probe journal owner');
+    const snapshot = await readOriginalJournal(intent.original.commandId);
+    const retained = intent.kind === 'connect'
+      ? storedCredentialCommandSchema.parse(snapshot.body) : storedModelProbeSchema.parse(snapshot.body);
+    for (const key of ['commandId', 'profileId', 'configRevision', 'providerId'] as const)
+      assert.equal(retained[key], intent.original[key]);
+    assert.equal(retained.resourceHeld, true);
+    assertManagementTarget(retained, intent.target);
+    assert.ok(retained.selectionFingerprintKdf, 'TEST protected original probe selection');
+    if (retained.kind === 'model.probe') {
+      assert.equal(intent.kind, 'check');
+      assert.equal(retained.phase, 'running');
+      assert.equal(retained.modelId, intent.modelId);
+      assert.equal(retained.purpose, undefined);
+      assert.equal(retained.readinessScope, undefined);
+      assert.ok(retained.expiresAt > Date.now(), 'TEST original probe deadline remains current');
+    } else {
+      assert.equal(intent.kind, 'connect');
+      assert.equal(retained.kind, 'credential.set');
+      assert.ok(retained.fingerprintKdf);
+      assert.equal(retained.phase, 'claimed');
+      assert.equal(retained.openCodeV2?.phase, 'probe-intent');
+      assert.equal(retained.openCodeV2?.authWitnessVersion, 2);
+      assert.ok(retained.openCodeV2?.authWitnessKdf);
+      assert.deepEqual(retained.openCodeV2?.verification,
+        { commandId: intent.commandId, modelId: intent.modelId });
+    }
+    intent.assertCurrent();
+    const captured = managementDigest({ kind: 'opencode-model-probe-v2',
+      selectionDigest: retained.selectionDigest, commandId: intent.commandId });
+    const namespacePrefix = `agent-teams-v2-probe-${captured.slice(0, 16)}-`;
+    assert.equal(namespacePrefix, intent.namespacePrefix, 'TEST journal namespace equals independently derived protected target');
+    return { ...snapshot, namespacePrefix };
+  }
+
   async function inspectTimeoutIntent() {
     if (!timeoutIntent) return { status: 'not-reached' as const };
     if (!failedHost || failedHost.exitCode === null && failedHost.signalCode === null)
@@ -191,6 +260,12 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
         const proof = await deriveSecretFingerprint(credentialCommandSchema.parse(original), retained.fingerprintKdf);
         assert.ok(secretFingerprintsEqual(retained.fingerprint, proof.fingerprint),
           'TEST exact original protected credential intent');
+        const reread = await readOriginalJournal(original.commandId);
+        assert.deepEqual(reread.identity, { dev: before.dev, ino: before.ino, size: before.size,
+          mtimeNs: before.mtimeNs, ctimeNs: before.ctimeNs, mode: before.mode },
+        'TEST original timeout journal file remains current');
+        assert.ok(reread.bytes.equals(buffer.subarray(0, length)),
+          'TEST original timeout journal bytes remain current');
         const current = await file.stat({ bigint: true });
         const named = await lstat(join(root, 'store/management-commands',
           managementDigest(original.commandId) + '.json'), { bigint: true });
@@ -274,7 +349,8 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     return found;
   }
   const children = async () => (await nativeChildren()).map(child => child.pid);
-  async function probeNamespace(child: NativeBirth, intent: ProbeIntent): Promise<{ data: string; config: string }> {
+  async function probeNamespace(child: NativeBirth, intent: ProbeIntent,
+    namespacePrefix: string): Promise<{ data: string; config: string }> {
     const fd = await open(`/proc/${child.pid}/environ`, 'r');
     const bytes = Buffer.alloc(64 * 1024 + 1);
     let length = 0;
@@ -303,8 +379,8 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     assert.ok(data && config, 'TEST native probe XDG pair missing');
     for (const [directory, parent] of [[data, intent.dataRoot], [config, intent.configRoot]]) {
       const name = basename(directory!);
-      assert.ok(dirname(directory!) === parent && name.startsWith(intent.namespacePrefix) &&
-        /^[A-Za-z0-9]+$/.test(name.slice(intent.namespacePrefix.length)) &&
+      assert.ok(dirname(directory!) === parent && name.startsWith(namespacePrefix) &&
+        /^[A-Za-z0-9]+$/.test(name.slice(namespacePrefix.length)) &&
         await realpath(directory!) === directory, 'TEST original probe namespace refused');
     }
     return { data, config };
@@ -320,7 +396,9 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       wanted.every(row => actual.some(child => row.pid === child.pid && row.startIdentity === child.startIdentity)),
     'TEST Host owns exactly its original catalogs and current finite probe');
   }
-  async function observeNative(expected: readonly CatalogOwner[], intent?: ProbeIntent): Promise<NativeBirth[]> {
+  async function observeNative(expected: readonly CatalogOwner[], intent?: ProbeIntent,
+    stage?: (next: OracleStage) => void): Promise<NativeBirth[]> {
+    stage?.('native-birth');
     const observed = await metadataReady(expected), original = epoch!;
     const actual = await nativeChildren();
     for (const child of actual) {
@@ -333,29 +411,21 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
     if (intent) {
       assert.ok(activeProbe === intent && intent.epoch === original && requests.length === intent.requestIndex,
         'TEST model request has its original intent');
-      intent.assertCurrent();
-      const saved = new FileManagementCommandStore(join(root, 'store'), true).read(intent.originalCommandId);
-      assert.ok(saved && saved.providerId === intent.providerId && saved.resourceHeld,
-        'TEST original durable probe intent');
-      assertManagementTarget(saved, intent.target);
-      if (intent.kind === 'connect') {
-        assert.ok(saved.kind === 'credential.set' && saved.phase === 'claimed' &&
-          saved.fingerprintKdf && saved.openCodeV2?.phase === 'probe-intent' &&
-          saved.openCodeV2.verification?.commandId === intent.commandId &&
-          saved.openCodeV2.verification.modelId === intent.providerId + '/TEST-model',
-          'TEST original credential verification intent');
-      } else {
-        assert.ok(saved.kind === 'model.probe' && saved.phase === 'running' &&
-          saved.commandId === intent.commandId && saved.modelId === intent.providerId + '/TEST-model',
-          'TEST original explicit model probe');
-      }
       const unmatched = actual.filter(child => !observed.some(row => row.pid === child.pid && row.startIdentity === child.startIdentity));
       assert.ok(unmatched.length === 1, 'TEST exactly one original verification probe');
       probe = unmatched[0]!;
+      stage?.('original-journal');
+      const journal = await readProbeJournal(intent);
+      stage?.('namespace');
       assert.ok(sameBirth(probe, await readBirth(probe.pid, original)), 'TEST probe birth before namespace read');
-      const directories = await probeNamespace(probe, intent);
-      intent.assertCurrent();
+      const directories = await probeNamespace(probe, intent, journal.namespacePrefix);
       assert.ok(sameBirth(probe, await readBirth(probe.pid, original)), 'TEST probe birth after namespace read');
+      stage?.('original-journal');
+      const after = await readOriginalJournal(intent.original.commandId);
+      assert.deepEqual(after.identity, journal.identity, 'TEST original probe journal file remains current');
+      assert.ok(after.bytes.equals(journal.bytes), 'TEST original probe journal bytes remain current');
+      intent.assertCurrent();
+      stage?.('post-observation');
       assert.ok(!intent.native && !births.has(probe.pid) && !probeDirectories.has(directories.data) &&
         !probeDirectories.has(directories.config), 'TEST original probe may be captured only once');
       births.set(probe.pid, probe.startIdentity);
@@ -397,30 +467,32 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       profileId: base.profileId, configRevision: base.configRevision, resourceId: coordinates.resourceId,
       selectionDigest: proof.fingerprint, selectionFingerprintKdf: proof.fingerprintKdf,
     };
-    const selected = selectOpenCodeV2ManagementModel(base,
-      { providerId: input.providerId, modelId: 'TEST-local/TEST-model' });
+    const modelId = 'TEST-local/TEST-model';
+    const selected = selectOpenCodeV2ManagementModel(base, { providerId: input.providerId, modelId });
     const commandId = kind === 'connect'
       ? 'connect-verify-' + managementDigest(input.commandId).slice(0, 48) : input.commandId;
     const captured = managementDigest({ kind: 'opencode-model-probe-v2',
       selectionDigest: target.selectionDigest, commandId });
     assert.ok(selected.environment.XDG_DATA_HOME && selected.environment.XDG_CONFIG_HOME);
-    activeProbe = { epoch: original, commandId, originalCommandId: input.commandId, kind,
-      providerId: input.providerId, target, assertCurrent, requestIndex: requests.length, catalogs: expected,
+    activeProbe = { epoch: original, commandId, kind, modelId,
+      original: Object.freeze({ commandId: input.commandId, profileId: input.profileId,
+        configRevision: input.configRevision, providerId: input.providerId }),
+      target, assertCurrent, requestIndex: requests.length, catalogs: expected,
       namespacePrefix: `agent-teams-v2-probe-${captured.slice(0, 16)}-`,
       dataRoot: selected.environment.XDG_DATA_HOME, configRoot: selected.environment.XDG_CONFIG_HOME };
     probes.push(activeProbe);
   }
   // Count arrivals even when the TEST-only model oracle rejects a request.
   let modelHttpRequests = 0;
-  let firstModelOracleFailureStage: string | undefined;
   const model = createServer((request, response) => {
     modelHttpRequests += 1;
-    let stage = 'request-shape';
+    let modelStage = 'request-shape';
+    let stage: OracleStage = 'request-validation';
     void (async () => {
       assert.equal(failures.length, 0);
       assert.equal(request.method, 'POST');
       assert.equal(request.url, '/v1/chat/completions');
-      stage = 'request-body';
+      modelStage = 'request-body';
       const chunks: Buffer[] = [];
       let bytes = 0;
       for await (const chunk of request) {
@@ -431,12 +503,12 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       }
       const text = Buffer.concat(chunks).toString('utf8');
       const body = JSON.parse(text) as Record<string, unknown>;
-      stage = 'model-configuration';
+      modelStage = 'model-configuration';
       assert.equal(body.model, 'TEST-model');
       assert.equal(body.reasoning_effort, undefined, 'verification fallback does not inherit the captured variant');
       assert.ok(body.tools === undefined || Array.isArray(body.tools) && body.tools.length === 0);
       const refused = requests.length === 0, timedOut = requests.length === 3;
-      stage = 'credential-and-prompt';
+      modelStage = 'credential-and-prompt';
       const authorizationMatched = request.headers.authorization === 'Bearer ' + (refused ? rejectedKey : selectedKey);
       const promptMatched = JSON.stringify(body.messages).includes(
         'Reply only OK. Do not use tools, access files or run commands.');
@@ -445,12 +517,13 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       for (const privateValue of [selectedKey, rejectedKey, foreignKey, 'agentTeamsCredential', 'scopeDigest', 'credentialId'])
         assert.equal(text.includes(privateValue), false, 'credential witnesses never enter model context');
       assert.ok(requests.length < 4, 'readback/reconnect cannot cause native inference replay');
-      stage = 'original-intent';
+      modelStage = 'original-intent';
       const intent = activeProbe;
       assert.ok(intent, 'TEST model request has an original finite intent');
-      stage = 'native-ownership';
-      await observeNative(intent.catalogs, intent);
-      stage = 'model-response';
+      modelStage = 'native-ownership';
+      await observeNative(intent.catalogs, intent, next => { stage = next; });
+      modelStage = 'model-response';
+      stage = 'post-observation';
       requests.push({ authorizationMatched, tools: 0, promptMatched,
         outcome: refused ? 'refused' : timedOut ? 'timeout' : 'OK' });
       if (refused) {
@@ -473,8 +546,9 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       response.write(`data: ${JSON.stringify(event({ role: 'assistant', content: 'OK' }, null))}\n\n`);
       response.write(`data: ${JSON.stringify(event({}, 'stop'))}\n\n`);
       response.end('data: [DONE]\n\n');
-    })().catch(() => {
-      firstModelOracleFailureStage ??= stage;
+    })().catch(error => {
+      oracleFailure ??= { stage, modelStage, category: error instanceof assert.AssertionError ? 'assertion'
+        : error instanceof SyntaxError || error instanceof TypeError ? 'invalid-data' : 'other', error };
       failures.push('TEST_native_key_model_request_refused');
       if (!response.headersSent) response.writeHead(400);
       response.end('TEST native key oracle refused request');
@@ -523,10 +597,13 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       const original: HostEpoch = { id: ++hostEpoch, pid: 0, line: '', discarded: false };
       const diagnostics = createPassiveNativeDiagnosticCapture();
       passive.push(diagnostics);
+      const timings = captureNativeProbeDiagnostics(original.id);
+      probeDiagnostics.push(timings);
       host = startHost({ node, entry, root, profile: profilePath, profileHash,
         testImports: [new URL('./fixtures/native-opencode-team/passive-diagnostics.ts', import.meta.url).href],
         onDiagnostic: (chunk: Buffer) => {
           diagnostics.accept(chunk, original.id);
+          timings.accept(chunk);
           diagnostic(original, chunk);
         } });
       original.pid = host.facts().pid ?? 0;
@@ -757,6 +834,8 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
         hosts: hosts.map(({ exitCode, signalCode, stdoutValid, diagnosticBytes }) =>
           ({ exitCode, signalCode, stdoutValid, diagnosticBytes })),
         passiveNativeDiagnostics: passive.flatMap(diagnostics => diagnostics.entries),
+        probeDiagnostics: probeDiagnostics.flatMap(diagnostics => diagnostics.entries),
+        ...(oracleFailure ? { oracleFailure: { stage: oracleFailure.stage, category: oracleFailure.category } } : {}),
         ...(failedHost ? { closeFailure: { epoch: epoch?.id ?? null, pid: failedHost.pid ?? null,
           exitCode: failedHost.exitCode, signalCode: failedHost.signalCode,
           stdoutValid: failedHost.stdoutValid, diagnosticBytes: failedHost.diagnosticBytes }, timeoutJournal } : {}),
@@ -768,7 +847,7 @@ test('native V2 rejects a wrong key, accepts its explicit correction and retains
       await writeNativeFailureReceipt({ kind: 'TEST_NATIVE_V2_CREDENTIAL_FAILURE_RECEIPT',
         sourceHead, platform: `${process.platform}-${process.arch}`, serialized,
         details: { receiptWritten, modelHttpRequests, modelOracleRejections: failures.length,
-          firstModelOracleFailureStage: firstModelOracleFailureStage ?? null,
+          firstModelOracleFailureStage: oracleFailure?.modelStage ?? null,
           frames: failedHost?.frames.slice(-16) ?? [] } });
     }
   }

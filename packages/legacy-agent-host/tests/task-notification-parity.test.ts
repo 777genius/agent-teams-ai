@@ -16,17 +16,25 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { TaskEffectPlan } from '../dist/adapters/team/TaskEffectPlan.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { AttachmentArtifactStore } from '../dist/attachments/AttachmentArtifactStore.js';
+import { createMemberEntry } from '../dist/composition/createMemberEntry.js';
+import { createNativeGoalConnection } from '../dist/composition/createNativeGoalConnection.js';
 import { createTeamMcpTools } from '../dist/mcp/tools.js';
+import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
 import { digest } from '../dist/team/identity.js';
 import { deliveryFingerprint } from '../dist/runtime/identity.js';
 import type { FilesystemTeamOwnerOptions } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import type { HostedTeam } from '../dist/composition/MemberEntry.js';
+import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
+import type { RuntimeBinding, RuntimeTransaction } from '../dist/runtime/contracts.js';
 import type { CommandReceipt, DeliveryAdmission, DeliveryIntent, TeamCommand, TeamRuntimeDeliveryPort } from '../dist/team/contracts.js';
 import type { TeamInputPreflight, TeamInputPreparation, TaskMutationPort, ProvisionalTaskMutation } from '../dist/team/ports.js';
 import type { TestContext } from 'node:test';
+import { eventually, GoalSession } from './fixtures/autonomous-goal-host.ts';
 
 class InterruptedStore extends TeamOwnerStore {
   failPhase: CommandReceipt['phase'] | undefined;
@@ -187,6 +195,128 @@ test('prepared Task retains one actual policy decision and exact notification wh
   assert.equal(f.applies(), 1);
   assert.deepEqual(await f.human.executePrepared!(f.edit), receipt);
   assert.equal(f.calls.length, 1, 'terminal replay performs no new selected preparation');
+});
+
+test('prepared native Goal checks its original Runtime outside Team fences and refuses source loss across await', async t => {
+  const f = preparedFixture(t);
+  const team: HostedTeam = {
+    owner: f.owner, connection: f.human,
+    definition: { binding: f.binding, members: f.options.members, grants: f.options.grants,
+      scope: { projectId: 'TEST-project', workspaceId: 'TEST-workspace', teamId: f.binding.teamId,
+        runId: 'TEST-run', memberId: 'user', generation: '1' } },
+  };
+  const profile: RuntimeMemberProfile = {
+    provider: 'claude', teamId: f.binding.teamId, memberId: 'Lead-id', principalId: 'Lead',
+    sessionId: 'TEST-prepared-goal-session', generation: 1, configRevision: 'TEST-config',
+    cwd: f.root, model: 'TEST-controlled-model', accountBinding: 'TEST-controlled-account',
+    environment: { HOME: f.root, CLAUDE_CONFIG_DIR: f.root },
+    executable: { path: join(f.root, 'TEST-never-executed'), sha256: 'a'.repeat(64) },
+    nativeTools: [], autoAllowedTools: [],
+    limits: { queuedInputs: 8, inputBytes: 65536, outputBytes: 65536,
+      outputEvents: 256, pendingInteractions: 8, timeoutMs: 1000 },
+  };
+  const entry = createMemberEntry({ root: f.root, ownerId: f.binding.backendId, team, baseProfile: profile });
+  const intake = f.owner.executeGoalCommand('user', {
+    commandId: 'TEST-prepared-goal-intake', operation: 'message.send', payload: {
+      to: 'Lead', text: 'TEST original bounded task work', actionMode: 'do',
+      autonomousGoal: { durationHours: 1, maxAttempts: 3 },
+    },
+  }, { intake: { binding: entry.delivery } });
+  assert.equal(intake.phase, 'completed');
+  const original = f.human.pendingDeliveries().find(input => input.commandId === intake.commandId);
+  assert.ok(original);
+  const session = new GoalSession('TEST-prepared-goal-native', () => {});
+  const runtimeStore = new FileRuntimeStore(f.root);
+  const runtime = new RuntimeOwner({ store: runtimeStore, profileId: 'TEST-prepared-goal-profile',
+    hostIncarnation: 'TEST-prepared-goal-host',
+    driverFactory: { open: async config => ({ driver: session, capabilities: [...config.requiredCapabilities] }) },
+    authorize: (binding, action, intent) =>
+      f.owner.authorizeMemberBinding(binding, action) &&
+      (!intent || f.owner.authorizeDeliveryIntent(intent, action)),
+    canDispatch: () => true,
+    withDispatchAuthority: (_binding, intent, claim) => f.owner.goals.withDispatchAuthority(intent, claim),
+  });
+  let teamDepth = 0, runtimeDepth = 0, runtimeReads = 0, proofChecks = 0;
+  const teamFence = f.store.fenced.bind(f.store), runtimeFence = runtimeStore.fenced.bind(runtimeStore);
+  t.mock.method(f.store, 'fenced', function<T>(action: () => T): T {
+    return teamFence(() => { teamDepth++; try { return action(); } finally { teamDepth--; } });
+  });
+  t.mock.method(runtimeStore, 'fenced', function<T>(binding: RuntimeBinding,
+    action: (transaction: RuntimeTransaction) => T): T {
+    return runtimeFence(binding, transaction => {
+      runtimeDepth++; try { return action(transaction); } finally { runtimeDepth--; }
+    });
+  });
+  const connection = createNativeGoalConnection({ entry, profileId: 'TEST-prepared-goal-profile',
+    hostIncarnation: 'TEST-prepared-goal-host', config: entry.config,
+    entries: new Map([['Lead', entry]]), ownerStorageRoot: f.root,
+    isCurrent: selected => selected === entry,
+    assertCurrent: () => f.owner.assertExecutionAllowed('Lead'), onProgress: () => {},
+    readRuntime: binding => {
+      assert.equal(teamDepth, 0, 'the full original Runtime read must precede the Team fence');
+      assert.equal(runtimeDepth, 0, 'a retained preparation callback must not re-enter a Runtime fence');
+      runtimeReads++;
+      return runtime.readCapturedSession(binding);
+    },
+  });
+  assert.ok(connection.executePrepared);
+  const pending: Promise<CommandReceipt>[] = [];
+  try {
+    await runtime.openSession({ binding: entry.binding, config: entry.config });
+    await runtime.admitDelivery(original);
+    await runtime.dispatchNext(entry.binding);
+    assert.equal(runtime.readCapturedSession(entry.binding).record?.inputs[0]?.phase, 'consumed');
+    const create: TeamCommand = { commandId: 'TEST-prepared-goal-task', operation: 'task.create',
+      payload: { subject: 'TEST original prepared Goal task', owner: 'bob' } };
+    const accepted = connection.executePrepared(create);
+    pending.push(accepted);
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls[0]!.input.binding.memberId, 'bob-id');
+    assert.equal(f.human.lookup(create.commandId), undefined);
+    const first = f.calls[0]!;
+    runtimeStore.fenced(entry.binding, () => first.original());
+    first.result.resolve({ assertCurrent() {
+      assert.ok(teamDepth > 0, 'the selected proof retains the final Team commit fence');
+      proofChecks++; first.original();
+    } });
+    first.settlement.resolve({ confirmed: true });
+    const receipt = await accepted;
+    await f.owner.settlePreparedCommands();
+    assert.equal(receipt.phase, 'completed');
+    assert.equal(receipt.goal?.source?.inputId, original.inputId);
+    assert.equal(proofChecks, 1);
+    assert.equal(f.applies(), 1);
+    const command: TeamCommand = { ...create, commandId: 'TEST-prepared-goal-source-lost',
+      payload: { subject: 'TEST must remain unpublished', owner: 'bob' } };
+    const before = f.store.productFingerprint(f.binding.teamName), task = f.human.getTask(receipt.effects.taskId);
+    const outbox = f.store.list('outbox'), plans = f.store.list('task-plans');
+    const refused = connection.executePrepared(command);
+    pending.push(refused);
+    const rejection = assert.rejects(refused, hold);
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.applies(), 2, 'each original command runs its real Task policy once');
+    session.finish(0);
+    await eventually(() => runtime.readCapturedSession(entry.binding).record?.inputs[0]?.phase === 'terminal',
+      'the controlled provider settles the original source during selected preparation');
+    assert.equal(f.store.productFingerprint(f.binding.teamName), before,
+      'only Runtime changed; Team authority and the private Task preimage remain current');
+    f.release(1);
+    await rejection;
+    await f.owner.settlePreparedCommands();
+    assert.equal(f.human.lookup(command.commandId), undefined);
+    assert.deepEqual(f.human.getTask(receipt.effects.taskId), task);
+    assert.throws(() => f.human.getTask(f.captured[1]!.effects.taskId));
+    assert.equal(f.store.productFingerprint(f.binding.teamName), before);
+    assert.deepEqual(f.store.list('outbox'), outbox);
+    assert.deepEqual(f.store.list('task-plans'), plans);
+    assert.equal(session.submits.length, 1);
+    assert.ok(runtimeReads > 0);
+  } finally {
+    f.calls.forEach((_call, index) => f.release(index));
+    await Promise.allSettled(pending);
+    try { await f.owner.settlePreparedCommands(); }
+    finally { assert.equal((await runtime.stopCapturedSession(entry.binding)).custody, 'released'); }
+  }
 });
 
 test('a second Task is held before apply while independent prepared messages may proceed', async t => {

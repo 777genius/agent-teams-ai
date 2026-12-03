@@ -1,13 +1,34 @@
 diff --git a/lib/install.js b/lib/install.js
 --- a/lib/install.js
 +++ b/lib/install.js
-@@ -231,7 +231,8 @@
+@@ -231,12 +231,24 @@
                  contentShasums[filename] = checksum
                  log.verbose('content checksum', filename, checksum)
                }),
 -              tar.extract({
-+              (source) => tar.extract({
-+                input: source,
-                 strip: 1,
-                 cwd: tarExtractDir,
-                 filter: isValid,
+-                strip: 1,
+-                cwd: tarExtractDir,
+-                filter: isValid,
+-                onwarn
+-              })
++              async input => {
++                const source = input[Symbol.asyncIterator]()
++                // tar can stop at its terminator before transport EOF. Keep the
++                // original stream open and hash every downloaded byte.
++                const archive = {
++                  [Symbol.asyncIterator]: () => ({ next: () => source.next() })
++                }
++                await tar.extract({
++                  input: archive,
++                  strip: 1,
++                  cwd: tarExtractDir,
++                  filter: isValid,
++                  onwarn
++                })
++                while (!(await source.next()).done) {
++                  // The checksum includes bytes after the archive terminator.
++                }
++              }
+             )
+           } catch (err) {
+           // something went wrong downloading the tarball?

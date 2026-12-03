@@ -1,12 +1,14 @@
 import { settledRuntimeAdmission } from './settledRuntimeAdmission.js';
-import { listProductCommandReceipts } from './commandEntries.js';
+import { listProductCommandReceipts, readProductCommand } from './commandEntries.js';
 import { TeamOwnerError } from './contracts.js';
 import { TaskPolicyRejected } from './ports.js';
 import { isUserTaskStartIntent } from './taskStartIntent.js';
-import { classifyProof, deliveryIdentity } from './DeliveryRecovery.js';
+import { classifyProof, deliveryIdentity, memberBinding } from './DeliveryRecovery.js';
+import { deliveryFingerprint } from '../runtime/identity.js';
 import { digest, effectId } from './identity.js';
 import { safeSegment } from './identity.js';
 import type { TaskStartCause } from './TaskStartCause.js';
+import type { GoalTaskInputCause } from './lookupEvidenceCause.js';
 
 import type { JsonValue } from '../contracts.js';
 import type {
@@ -29,6 +31,7 @@ import type {
 
 interface Retraction {
   intent: DeliveryIntent;
+  cause?: 'goal-reassignment';
   proof?: DeliveryAdmission;
   /** Captured from the official Runtime fingerprint function when the proof is checked. */
   fingerprint?: string;
@@ -188,6 +191,13 @@ export class TaskRecovery {
           .filter((intent) => plan.removedMessageIds.includes(intent.messageId))
           .map((intent) => ({ intent })),
       };
+      if (receipt.goal && receipt.command.operation === 'task.assign' && plan.reassignedTaskId) {
+        for (const intent of this.goalReassignmentInputs(receipt, plan.reassignedTaskId)) {
+          const prior = obligations.retractions.find(row => row.intent.inputId === intent.inputId);
+          if (prior) prior.cause = 'goal-reassignment';
+          else obligations.retractions.push({ intent, cause: 'goal-reassignment' });
+        }
+      }
       this.store.write(this.key(receipt), obligations);
     }
     // A cancellation proof must be durable before any product file is published.
@@ -234,34 +244,77 @@ export class TaskRecovery {
     );
   }
 
+  /** One original notification proof shared by TaskStart authority and evidence-only goal attribution. */
+  private originalTaskNotification(intent: DeliveryIntent, receipt: CommandReceipt) {
+    const plan = this.mutations.load(receipt);
+    const deliveries = this.obligations(receipt)?.deliveries.filter(entry =>
+      digest(deliveryIdentity(entry)) === digest(deliveryIdentity(intent)) &&
+      entry.commandId === receipt.commandId && entry.principalId === receipt.principalId &&
+      entry.authorityRevision === receipt.authorityRevision);
+    const member = receipt.taskRecipients?.find(row => row.delivery &&
+      digest(memberBinding(row.delivery)) === digest(memberBinding(intent.binding)));
+    const notifications = Array.isArray(plan?.notifications) ? plan.notifications.filter(row =>
+      row.member === member?.name && row.messageId === intent.messageId && row.content === intent.content) : [];
+    if (receipt.phase !== 'completed' || !plan || deliveries?.length !== 1 || notifications.length !== 1 ||
+        receipt.taskHash !== plan.taskHash || digest(receipt.result) !== digest(plan.result) ||
+        intent.commandId !== receipt.commandId || intent.principalId !== receipt.principalId ||
+        intent.authorityRevision !== receipt.authorityRevision || intent.inputId !== intent.deliveryId ||
+        intent.deliveryId !== effectId('task-notification', receipt.binding.backendId, receipt.binding.teamId,
+          receipt.commandId, intent.messageId))
+      throw new TeamOwnerError('hold');
+    return { plan, notification: notifications[0]! };
+  }
+
+  /** Evidence-only cause: exact original canonical notification, including dependency/review fan-out. */
+  lookupGoalTaskCause(intent: DeliveryIntent, receipt: CommandReceipt): GoalTaskInputCause | null {
+    if (!receipt.goal || !receipt.command.operation.startsWith('task.')) return null;
+    const { notification } = this.originalTaskNotification(intent, receipt);
+    if (!notification.taskId) throw new TeamOwnerError('hold');
+    safeSegment(notification.taskId);
+    return Object.freeze({ goalTaskCommandId: receipt.commandId, goalTaskId: notification.taskId,
+      messageId: intent.messageId, deliveryId: intent.deliveryId, inputId: intent.inputId,
+      binding: Object.freeze(memberBinding(intent.binding)) });
+  }
+
+  goalTaskScope(intent: DeliveryIntent, receipt: CommandReceipt, seen = new Set<string>()): string | undefined {
+    if (!receipt.goal) return undefined;
+    if (seen.has(intent.inputId) || seen.size >= 1000) throw new TeamOwnerError('hold');
+    seen.add(intent.inputId);
+    const continuation = receipt.goal.continuation;
+    if (continuation?.obligationKey.startsWith('task:')) {
+      if (digest(memberBinding(continuation.target)) !== digest(memberBinding(intent.binding)))
+        throw new TeamOwnerError('hold');
+      return safeSegment(continuation.obligationKey.split(':')[1]!);
+    }
+    if (receipt.command.operation !== 'message.send') return this.lookupGoalTaskCause(intent, receipt)?.goalTaskId;
+    const source = receipt.goal.source;
+    if (!source) return undefined;
+    const original = this.store.read<DeliveryIntent>(`outbox/${safeSegment(source.inputId)}.json`);
+    const cause = original && readProductCommand(this.store, original.commandId);
+    if (!original || !cause || deliveryFingerprint(original) !== source.inputFingerprint ||
+        digest(memberBinding(original.binding)) !== digest(memberBinding(source.binding)) ||
+        cause.goal?.goalId !== receipt.goal.goalId || cause.goal?.revision !== receipt.goal.revision)
+      throw new TeamOwnerError('hold');
+    return this.goalTaskScope(original, cause, seen);
+  }
+
+  private goalReassignmentInputs(receipt: CommandReceipt, taskId: string): DeliveryIntent[] {
+    safeSegment(taskId);
+    return this.store.list<DeliveryIntent>('outbox').filter(intent => {
+      if (intent.commandId === receipt.commandId) return false;
+      const original = readProductCommand(this.store, intent.commandId);
+      if (!original?.goal || original.goal.goalId !== receipt.goal!.goalId ||
+          original.goal.revision !== receipt.goal!.revision) return false;
+      return this.goalTaskScope(intent, original) === taskId;
+    });
+  }
+
   /** Called only under Team's fence, using an exact persisted input/outbox identity. */
   lookupTaskStartCause(intent: DeliveryIntent, receipt: CommandReceipt, mode: 'current' | 'historical' = 'current'): TaskStartCause | null {
     if (!isUserTaskStartIntent(receipt.command)) return null;
     const created = receipt.command.operation === 'task.create';
-    if (receipt.phase !== 'completed' || (mode === 'current' && !this.current(receipt))) throw new TeamOwnerError('hold');
-    const obligations = this.obligations(receipt);
-    const plan = this.mutations.load(receipt);
-    const matching = obligations?.deliveries.filter(
-      (entry) =>
-        digest(deliveryIdentity(entry)) === digest(deliveryIdentity(intent)) &&
-        entry.commandId === receipt.commandId &&
-        entry.principalId === receipt.principalId &&
-        entry.authorityRevision === receipt.authorityRevision
-    );
-    if (!plan || !matching || matching.length !== 1 || !Array.isArray(plan.notifications))
-      throw new TeamOwnerError('hold');
-    const recipient = receipt.taskRecipients?.find(
-      (entry) =>
-        entry.delivery &&
-        digest(deliveryIdentity({ ...intent, binding: entry.delivery })) ===
-          digest(deliveryIdentity(intent))
-    );
-    const notifications = plan.notifications.filter(
-      (entry) =>
-        entry.member === recipient?.name &&
-        entry.messageId === intent.messageId &&
-        entry.content === intent.content
-    );
+    if (mode === 'current' && !this.current(receipt)) throw new TeamOwnerError('hold');
+    const { plan } = this.originalTaskNotification(intent, receipt);
     const result = plan.result;
     if (!result || typeof result !== 'object' || Array.isArray(result))
       throw new TeamOwnerError('hold');
@@ -273,19 +326,7 @@ export class TaskRecovery {
       typeof task.id !== 'string' ||
       (!created && result.notifiedOwner !== true) ||
       (created && (task.id !== receipt.effects.taskId || task.status !== 'in_progress')) ||
-      notifications.length !== 1 ||
-      digest(receipt.result) !== digest(plan.result) ||
-      receipt.taskHash !== plan.taskHash ||
-      intent.messageId !== receipt.effects.messageId ||
-      intent.inputId !== intent.deliveryId ||
-      intent.deliveryId !==
-        effectId(
-          'task-notification',
-          receipt.binding.backendId,
-          receipt.binding.teamId,
-          receipt.commandId,
-          intent.messageId
-        )
+      intent.messageId !== receipt.effects.messageId
     )
       throw new TeamOwnerError('hold');
     safeSegment(task.id);
@@ -308,14 +349,28 @@ export class TaskRecovery {
     return outcome === 'not_admitted' || (outcome === 'admitted' && settledRuntimeAdmission(entry.proof));
   }
 
-  retracting(raw: ImmutableDelivery): boolean {
-    return this.store
+  retracting(raw: ImmutableDelivery, mode: 'delivery' | 'evidence' = 'delivery'): boolean {
+    const original = this.store
       .list<Obligations>('task-obligations')
       .some((obligations) =>
         obligations.retractions.some(
-          ({ intent }) => digest(deliveryIdentity(intent)) === digest(deliveryIdentity(raw))
+          (entry) => digest(deliveryIdentity(entry.intent)) === digest(deliveryIdentity(raw)) &&
+            !(mode === 'evidence' && entry.cause === 'goal-reassignment')
         )
       );
+    if (original || mode === 'evidence') return original;
+    const intent = this.store.read<DeliveryIntent>(`outbox/${safeSegment(raw.deliveryId)}.json`);
+    if (!intent || digest(deliveryIdentity(intent)) !== digest(deliveryIdentity(raw))) return false;
+    const receipt = readProductCommand(this.store, intent.commandId);
+    if (!receipt?.goal) return false;
+    const pending = listProductCommandReceipts(this.store).filter(row =>
+      !['completed', 'rejected'].includes(row.phase) && row.command.operation === 'task.assign' &&
+      row.goal?.goalId === receipt.goal!.goalId && row.goal?.revision === receipt.goal!.revision);
+    if (!pending.length) return false;
+    const taskId = this.goalTaskScope(intent, receipt);
+    if (!taskId) return false;
+    // Close this task's admission while original cancellation proofs are being collected outside Team's fence.
+    return pending.some(row => this.mutations.load(row)?.reassignedTaskId === taskId);
   }
 
   /** Cancellation is authorized by the current deleting Task principal, not a revoked prior sender. */

@@ -11,6 +11,7 @@ import type { CapturedReviewEvidence as PrivateEvidence } from '@agent-teams/tas
 import type { CommandReceipt, DeliveryIntent } from '../team/contracts.js';
 import type { RuntimeSessionRecord } from '../runtime/contracts.js';
 import { runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
+import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { validateRestoreJournal } from '../team-launch/validateRestoreJournal.js';
 import { validateLaunchPreparation } from '../team-launch/launchPreparation.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
@@ -79,6 +80,12 @@ export function resolveCapturedReviewWorkspaces(options: {
     sources.set(file, { value: before.value, data });
     return data;
   };
+  const runtimeBindings = new FileTeamRuntimeBindings({
+    read<T>(name: string, decode?: (text: string) => T): T {
+      const value = read(join(ownerRoot, name));
+      return decode ? decode(JSON.stringify(value)) : value as T;
+    },
+  });
   const add = (path: string, identity: string) => {
     if (roots.has(path) && roots.get(path) !== identity) throw new Error('Conflicting historical workspace identities');
     if (roots.size >= 64 && !roots.has(path)) throw new Error('Captured review workspace limit');
@@ -96,9 +103,31 @@ export function resolveCapturedReviewWorkspaces(options: {
       // the only fallback; current saved cwd/member name never substitutes for it.
       const profiles = (options.initialRuntimeMembers ?? []).filter(profile =>
         profile.teamId === binding.teamId && profile.memberId === binding.memberId &&
-        profile.sessionId === runtime.config?.sessionId && profile.generation === runtime.config.generation &&
-        profile.configRevision === runtime.config.configRevision);
+        profile.sessionId === runtime.config?.sessionId);
       if (profiles.length !== 1 || profiles[0]!.cwd !== path) throw new Error('Original workspace source unavailable');
+      const profile = profiles[0]!;
+      if (profile.generation !== runtime.config!.generation || profile.configRevision !== runtime.config!.configRevision) {
+        // A real retained selection proves the successor's numeric generation and captured
+        // configuration. Never invent a newer initial profile or use a current saved path.
+        const launch = read(join(ownerRoot, 'launches', `${runtimeDigest(binding.runId)}.json`)) as unknown as TeamLaunchRecord;
+        if (launch.schemaVersion !== 1 || launch.definition?.launchId !== binding.runId ||
+            runtimeDigest(launch.definition) !== launch.fingerprint) throw new Error('Captured launch changed');
+        validateRestoreJournal(launch);
+        validateLaunchPreparation(launch);
+        const selected = runtimeBindings.current(binding);
+        if (!selected || selected.baseConfigurationDigest !== runtimeDigest(profile) ||
+            (runtimeDigest(selected.binding) !== runtimeDigest(binding) &&
+              !runtimeBindings.retained(selected.binding, binding)))
+          throw new Error('Original workspace successor is unavailable');
+        const witnesses = [...launch.definition.members, ...(launch.restorations ?? []).map(value => value.member),
+          ...(launch.memberActions ?? []).filter(value => value.phase === 'selected').flatMap(value => [value.source, value.selected])]
+          .filter(member => member.memberId === binding.memberId && member.binding &&
+            runtimeDigest(normalizeBinding(member.binding)) === runtimeDigest(binding));
+        if (!witnesses.length || witnesses.some(member =>
+            member.baseConfigurationDigest !== runtimeDigest(profile) ||
+            member.runtimeGeneration !== runtime.config!.generation || member.configRevision !== runtime.config!.configRevision))
+          throw new Error('Original workspace successor configuration changed');
+      }
       const known = team.definition.members.filter(member => member.memberId === binding.memberId);
       if (known.length !== 1) throw new Error('Original actor label unavailable');
       return known[0]!.name;
@@ -143,7 +172,7 @@ export function resolveCapturedReviewWorkspaces(options: {
     if (binding.backendId !== team.definition.binding.backendId || binding.teamId !== team.definition.binding.teamId ||
       binding.memberId !== event.actorId || event.toolUseId !== cause.toolUseId || event.sessionId !== cause.sessionRef)
       throw new Error('Foreign captured review binding');
-    if (origin.taskId ? cause.taskId !== origin.taskId || event.taskId !== origin.taskId : binding.memberId !== options.actorId)
+    if (origin.taskId ? (cause.taskId ?? cause.goalTaskId) !== origin.taskId || event.taskId !== origin.taskId : binding.memberId !== options.actorId)
       throw new Error('Captured review origin mismatch');
     const path = text(workspace.path), identity = text(workspace.identity);
     if (event.workspaceRoot !== path || !inside(path, event.filePath)) throw new Error('Captured review path mismatch');
@@ -170,18 +199,38 @@ export function resolveCapturedReviewWorkspaces(options: {
     const commandPath = teamCommandPath(outbox.commandId);
     const command = validateCommandEntry(read(join(ownerRoot, commandPath)) as unknown as CommandReceipt);
     if ('family' in command || command.phase !== 'completed' || command.commandId !== outbox.commandId ||
-      command.effects.messageId !== outbox.messageId || command.binding.backendId !== binding.backendId || command.binding.teamId !== binding.teamId)
+      command.principalId !== outbox.principalId || command.binding.backendId !== binding.backendId ||
+      command.binding.teamId !== binding.teamId ||
+      command.command.operation === 'message.send' &&
+        (command.effects.messageId !== outbox.messageId || command.effects.deliveryId !== outbox.deliveryId))
       throw new Error('Captured owner command mismatch');
+    if (command.command.operation !== 'message.send') {
+      const obligations = read(join(ownerRoot, commandPath.replace('commands/', 'task-obligations/')));
+      if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== command.fingerprint ||
+        obligations.deliveries.filter(value => digest(deliveryIdentity(value as DeliveryIntent)) === digest(deliveryIdentity(outbox))).length !== 1)
+        throw new Error('Captured Task notification mismatch');
+    }
     if (cause.taskId !== undefined) {
       if (cause.taskStartCommandId !== command.commandId ||
         !(command.command.operation === 'task.start' && command.command.payload.taskId === cause.taskId ||
           command.command.operation === 'task.create' && command.command.payload.startImmediately === true && command.effects.taskId === cause.taskId))
         throw new Error('Captured Task cause mismatch');
-      const obligations = read(join(ownerRoot, commandPath.replace('commands/', 'task-obligations/')));
-      if (!Array.isArray(obligations.deliveries) || obligations.fingerprint !== command.fingerprint ||
-        obligations.deliveries.filter(value => digest(deliveryIdentity(value as DeliveryIntent)) === digest(deliveryIdentity(outbox))).length !== 1)
-        throw new Error('Captured Task notification mismatch');
-    } else if (command.command.operation !== 'message.send' || command.commandId !== cause.messageCommandId || command.effects.deliveryId !== outbox.deliveryId)
+    } else if (cause.goalTaskId !== undefined) {
+      const goalTaskId = text(cause.goalTaskId);
+      const goal = command.goal;
+      if (!goal || cause.goalTaskCommandId !== command.commandId ||
+          team.owner.lookupGoalInputTaskScope(options.principalId, outbox, goal.goalId, goal.revision) !== goalTaskId)
+        throw new Error('Captured goal Task cause mismatch');
+      if (command.command.operation === 'message.send') {
+        if (goal.kind !== 'continuation' || !goal.continuation || command.command.payload.to !== label ||
+            !goal.continuation.obligationKey.startsWith('task:')) throw new Error('Captured goal continuation mismatch');
+        const source = goal.source;
+        if (!source || source.inputId === outbox.inputId)
+          throw new Error('Captured goal continuation source mismatch');
+        const sourceIntent = read(join(ownerRoot, 'outbox', `${safeSegment(source.inputId)}.json`)) as unknown as DeliveryIntent;
+        team.owner.lookupGoalInputTaskScope(options.principalId, sourceIntent, goal.goalId, goal.revision, source);
+      }
+    } else if (command.command.operation !== 'message.send' || command.commandId !== cause.messageCommandId)
       throw new Error('Captured message cause mismatch');
     add(path, identity);
   }
