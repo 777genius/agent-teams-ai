@@ -254,11 +254,11 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
               Some source data is incomplete. The board shows the evidence currently available.
             </p>
           )}
-          <div className="relative min-h-[520px] min-w-0 flex-1 overflow-hidden rounded-lg border border-border [contain:size_paint]">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border">
             {/* The board portals its overlays into its own root, and react-aria sizes a
-                positioned container by its border box. A borderless positioned layer keeps
-                top-placed tooltips from shifting by the frame border. */}
-            <div className="absolute inset-0">
+                positioned container by its border box. Keeping the positioned viewport
+                borderless stops top-placed tooltips from shifting by the frame border. */}
+            <div className="relative min-h-[520px] min-w-0 flex-1 [contain:size_paint]">
               <InflightBoard
                 key={JSON.stringify([props.contextId, props.projectId])}
                 snapshot={inflightSnapshot}
