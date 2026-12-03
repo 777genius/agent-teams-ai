@@ -968,6 +968,15 @@ test('a shared source-proof waiter cannot regain an original already observed lo
   assert.equal(f.nativeChecks(), 0);
 });
 
+test('a synchronously failing seed creation still settles its published preparation slot', { timeout: 15000 }, async t => {
+  const f = fixture(t), cache = new PreparedRuntimeSourceSeeds(), seed = f.profile.management![0]!;
+  const descriptor = { version: 1 as const, salt: '3'.repeat(32) };
+  t.mock.method(PreparedRuntimeSourceSeed, 'create', () => { throw new Error('TEST synchronous creation failure'); });
+  await assert.rejects(cache.prepare(seed, descriptor, () => {}, () => {}), /TEST synchronous creation failure/);
+  await cache.settlePreparations();
+  assert.throws(() => cache.current(seed, descriptor), { code: 'held' });
+});
+
 test('selected seed completion joins its own actual cache finalizer, including a reentrant ready read', { timeout: 15000 }, async t => {
   const f = fixture(t), cache = new PreparedRuntimeSourceSeeds(), seed = f.profile.management![0]!;
   const other = { ...structuredClone(seed), profileId: 'TEST-unrelated-source' };
