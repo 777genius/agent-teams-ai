@@ -33,3 +33,10 @@ export async function fetchOpenCodeNative(
     ...(signal ? { signal } : {}),
   });
 }
+
+/** The pinned OpenCode client's own per-request timeout, never a caller abort or transport error. */
+export function isOpenCodeRequestTimeout(error: unknown): boolean {
+  return (
+    error instanceof Error && /^OpenCode request timed out after \d+ms for \//u.test(error.message)
+  );
+}

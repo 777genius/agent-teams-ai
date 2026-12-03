@@ -12,7 +12,11 @@ import {
 } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
-import { fetchOpenCodeNative, openCodeCallerSignal } from './fetchOpenCodeNative.js';
+import {
+  fetchOpenCodeNative,
+  isOpenCodeRequestTimeout,
+  openCodeCallerSignal,
+} from './fetchOpenCodeNative.js';
 import { readOpenCodeLaunchConfig, openCodeMemberPrompt, buildOpenCodeMemberConfiguration,
   buildOpenCodeMemberEnvironment } from './nativeLaunchEnvironment.js';
 import { OwnedProcessFacade } from '../../owned-process/processFacade.js';
@@ -299,13 +303,25 @@ export function createOpenCodeMemberProvider(
     configurationAccepted = false;
     if (sealed || !context.isCurrent() || !nativeSessionId || !capturedMcpSourceCurrent(profile))
       return false;
+    const sessionId = nativeSessionId;
     await startServer();
     openingStage = 'driver-readiness';
-    if (!current()) return false;
-    const api = client(
-      AbortSignal.any([signal, abort.signal]),
-      Date.now() + profile.limits.timeoutMs
-    );
+    const deadline = Date.now() + profile.limits.timeoutMs;
+    const scoped = AbortSignal.any([signal, abort.signal]);
+    const api = client(scoped, deadline);
+    // Every attempt repeats the whole read-only proof; only a request timeout is retried.
+    for (;;) {
+      if (!current()) return false;
+      try {
+        configurationAccepted = await qualifyNative(api, sessionId);
+        return configurationAccepted;
+      } catch (error) {
+        if (!isOpenCodeRequestTimeout(error) || scoped.aborted || Date.now() >= deadline) throw error;
+      }
+      await delay(Math.min(25, Math.max(1, deadline - Date.now())), undefined, { signal: scoped });
+    }
+  };
+  const qualifyNative = async (api: OpenCodeClient, nativeSessionId: string): Promise<boolean> => {
     const before = await api.getSession(nativeSessionId);
     if (
       before.id !== nativeSessionId ||
@@ -328,15 +344,15 @@ export function createOpenCodeMemberProvider(
     const after = await api.getSession(nativeSessionId);
     const finalStatus = await api.getMcp();
     const finalCatalog = context.endpoint.getCatalogReceipt?.();
-    configurationAccepted =
+    return (
       after.id === before.id &&
       after.directory === before.directory &&
       finalStatus[serverName]?.status === 'connected' &&
       (!capturedPolicy || exactOpenCodeMcpStatus(finalStatus, expectedMcp)) &&
       validCatalogReceipt(finalCatalog) &&
       finalCatalog!.sequence >= catalog!.sequence &&
-      current();
-    return configurationAccepted;
+      current()
+    );
   };
   const native = createOpenCodeV1DriverFactory({
     capabilities,

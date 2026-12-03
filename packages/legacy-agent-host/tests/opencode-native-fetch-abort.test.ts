@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 
+import { OpenCodeClientFactory } from '@agent-teams/provider-implementations/opencode';
+
 import {
   fetchOpenCodeNative,
+  isOpenCodeRequestTimeout,
   openCodeCallerSignal,
 } from '../dist/adapters/providers/fetchOpenCodeNative.js';
 import { collectGarbage } from './stalled-native-reply.ts';
@@ -60,4 +63,36 @@ test('only an explicit caller signal is passed on, never a Request-derived one',
     explicit.signal
   );
   assert.equal(openCodeCallerSignal('http://127.0.0.1:9/TEST'), undefined);
+});
+
+/** The pinned client's own error for one native read, with the given native behavior. */
+async function nativeReadError(
+  fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+  signal = new AbortController().signal
+): Promise<unknown> {
+  const client = new OpenCodeClientFactory({ fetchImpl }).create('http://127.0.0.1:9', {
+    signal,
+    remainingMs: () => 50,
+  });
+  return client.getSession('ses_TEST').then(
+    () => assert.fail('the TEST read must fail'),
+    (error: unknown) => error
+  );
+}
+
+test('only the pinned client request timeout counts as a retryable timeout', async () => {
+  const hanging = (_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) =>
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true })
+    );
+  assert.equal(isOpenCodeRequestTimeout(await nativeReadError(hanging)), true);
+  const caller = new AbortController();
+  const closed = nativeReadError(hanging, caller.signal);
+  caller.abort(new Error('TEST close'));
+  assert.equal(isOpenCodeRequestTimeout(await closed), false, 'a caller abort is not retried');
+  const refused = await nativeReadError(async () => {
+    throw new TypeError('TEST transport refused');
+  });
+  assert.equal(isOpenCodeRequestTimeout(refused), false);
+  assert.equal(isOpenCodeRequestTimeout('OpenCode request timed out after 1ms for /x'), false);
 });
