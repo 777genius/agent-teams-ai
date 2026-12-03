@@ -31,6 +31,7 @@ export const RUN_SUPERSESSION_POLICY = {
     'electron-dev-profile-cross-platform',
     'kanban-table-desktop-e2e',
     'landing-hetzner-release',
+    'native-tar-compatibility',
     'notification-channels-desktop-e2e',
     'opencode-desktop-e2e',
     'opencode-local-provider-app-launch',
