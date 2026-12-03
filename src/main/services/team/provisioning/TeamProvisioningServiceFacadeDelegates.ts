@@ -126,9 +126,10 @@ export abstract class TeamProvisioningServiceFacadeDelegates extends TeamProvisi
 
   protected writeOpenCodeTeamConfig(
     launchRequest: Parameters<typeof writeOpenCodeTeamConfig>[0],
-    members: Parameters<typeof writeOpenCodeTeamConfig>[1]
+    members: Parameters<typeof writeOpenCodeTeamConfig>[1],
+    createdAt: number
   ): ReturnType<typeof writeOpenCodeTeamConfig> {
-    return writeOpenCodeTeamConfig(launchRequest, members);
+    return writeOpenCodeTeamConfig(launchRequest, members, createdAt);
   }
 
   protected async respondToTeammatePermission(
