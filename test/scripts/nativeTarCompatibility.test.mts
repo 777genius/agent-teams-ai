@@ -18,9 +18,10 @@ const gypRequire = createRequire(gypPackage);
 const builderRequire = createRequire(require.resolve('electron-builder'));
 const appBuilderRequire = createRequire(builderRequire.resolve('app-builder-lib'));
 const landingRequire = createRequire(join(process.cwd(), 'landing/package.json'));
-const nuxtRequire = createRequire(landingRequire.resolve('nuxt'));
-const nitroRequire = createRequire(nuxtRequire.resolve('nitropack'));
-const nftRequire = createRequire(nitroRequire.resolve('@vercel/nft'));
+// Resolve framework metadata through the exported package.json paths.
+const nuxtRequire = createRequire(landingRequire.resolve('nuxt/package.json'));
+const nitroRequire = createRequire(nuxtRequire.resolve('nitropack/package.json'));
+const nftRequire = createRequire(nitroRequire.resolve('@vercel/nft/package.json'));
 const preGypPackage = nftRequire.resolve('@mapbox/node-pre-gyp/package.json');
 const preGypRequire = createRequire(preGypPackage);
 
