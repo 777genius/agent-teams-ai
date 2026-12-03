@@ -51,13 +51,29 @@ function redactSecretAssignments(value: string): string {
     /(?:TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|AUTHORIZATION)$/i;
   const parts: string[] = [];
   let copiedThrough = 0;
-  for (const match of value.matchAll(/\b([A-Z0-9_-]+)\s*[:=]\s*/gi)) {
-    if (match.index < copiedThrough || !sensitiveKey.test(match[1])) continue;
+  for (const match of value.matchAll(
+    /(?:"([A-Z0-9_-]+)"|'([A-Z0-9_-]+)'|\b([A-Z0-9_-]+))\s*[:=]\s*/gi
+  )) {
+    const key = match[1] ?? match[2] ?? match[3];
+    if (match.index < copiedThrough || key === undefined || !sensitiveKey.test(key)) continue;
     const valueStart = match.index + match[0].length;
-    const assigned = /^(?:"[^"]*"|'[^']*'|[^\s,;]+)/.exec(value.slice(valueStart));
-    if (!assigned) continue;
+    const quote = value[valueStart];
+    let valueEnd = valueStart;
+    if (quote === '"' || quote === "'") {
+      valueEnd++;
+      while (valueEnd < value.length) {
+        const character = value[valueEnd++];
+        if (character === '\\') valueEnd++;
+        else if (character === quote) break;
+      }
+      valueEnd = Math.min(valueEnd, value.length);
+    } else {
+      const assigned = /^[^\s,;}\]]+/.exec(value.slice(valueStart));
+      if (assigned) valueEnd += assigned[0].length;
+    }
+    if (valueEnd === valueStart) continue;
     parts.push(value.slice(copiedThrough, valueStart), '[redacted]');
-    copiedThrough = valueStart + assigned[0].length;
+    copiedThrough = valueEnd;
   }
   return parts.length ? parts.join('') + value.slice(copiedThrough) : value;
 }

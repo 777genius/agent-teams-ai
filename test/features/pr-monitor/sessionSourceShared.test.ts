@@ -37,6 +37,22 @@ describe('session preview privacy', () => {
     );
   });
 
+  it.each([
+    JSON.stringify({ password: 'fixture-only', status: 'ready' }),
+    JSON.stringify({ API_KEY: 'fixture-only "quoted"', status: 'ready' }),
+    "{'password':'fixture-only','status':'ready'}",
+  ])('redacts quoted assignment keys and complete quoted values', (text) => {
+    const preview = redactSessionPreview(text);
+    expect(preview).toContain('[redacted]');
+    expect(preview).toContain('ready');
+    expect(preview).not.toContain('fixture-only');
+    expect(preview).not.toContain('quoted');
+  });
+
+  it('redacts the remainder of an unterminated quoted sensitive value', () => {
+    expect(redactSessionPreview('{"password":"fixture-only')).toBe('{"password":[redacted]');
+  });
+
   it('finds a secret assignment inside an ordinary quoted message', () => {
     const preview = redactSessionPreview('message="API_KEY=inner-secret" status=done');
     expect(preview).not.toContain('inner-secret');

@@ -191,12 +191,27 @@ const SHELL_COMMAND_PREFIXES = new Set([
   '{',
 ]);
 const NESTED_SHELLS = new Set(['sh', 'bash', 'zsh']);
+const CONTEXT_CHANGING_COMMANDS = new Set([
+  'cd',
+  'pushd',
+  'popd',
+  'chdir',
+  'set-location',
+  'eval',
+  'source',
+  '.',
+  'export',
+  'unset',
+]);
+const CONTEXT_ENVIRONMENT =
+  /^(?:GIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFIG(?:_[A-Z0-9_]+)?|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)|GH_REPO|GH_HOST|CDPATH|BASH_ENV|ENV)=/i;
+const MAX_COMMAND_CHARS = 2_048;
 
 /**
  * Tokenize only enough shell syntax to find simple commands. Quoted and escaped text stays
  * inside one word, so a search such as `rg 'git push'` never becomes a Git invocation.
  */
-function shellCommands(value: string): string[][] {
+function shellCommands(value: string): string[][] | null {
   const commands: string[][] = [];
   let words: string[] = [];
   let token = '';
@@ -227,7 +242,7 @@ function shellCommands(value: string): string[][] {
       token += character;
     }
   }
-  if (escaped) token += '\\';
+  if (escaped || quote !== null) return null;
   endWord();
   if (words.length) commands.push(words);
   return commands;
@@ -237,28 +252,49 @@ function executableName(word: string | undefined): string {
   return (word ?? '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
 }
 
-/** Words of each command the shell would execute, after assignments, prefixes and `sh -c`. */
-function executedCommands(value: string, depth = 0): string[][] {
+/**
+ * Resolve simple executed commands only while the transcript's worktree and branch
+ * remain attributable. Never guess a new working directory or Git context.
+ */
+function executedCommands(value: string, depth = 0): string[][] | null {
+  if (value.length > MAX_COMMAND_CHARS) return null;
+  const groups = shellCommands(value);
+  if (groups === null) return null;
   const executed: string[][] = [];
-  for (const words of shellCommands(value)) {
+  for (const words of groups) {
     let start = 0;
     while (start < words.length) {
-      if (/^[A-Za-z_]\w*=/.test(words[start])) start++;
-      else if (SHELL_COMMAND_PREFIXES.has(words[start])) {
+      if (/^[A-Za-z_]\w*=/.test(words[start])) {
+        if (CONTEXT_ENVIRONMENT.test(words[start])) return null;
         start++;
-        while (words[start]?.startsWith('-')) start++;
+      } else if (SHELL_COMMAND_PREFIXES.has(words[start])) {
+        start++;
+        if (words[start]?.startsWith('-')) return null;
       } else break;
     }
     const argv = words.slice(start);
+    const executable = executableName(argv[0]);
+    if (CONTEXT_CHANGING_COMMANDS.has(executable.toLowerCase())) return null;
+    if (executable === 'git' && !hasKnownGitContext(argv)) return null;
     const script = argv.findIndex(
       (word, index) => index > 0 && /^-[A-Za-z]+$/.test(word) && word.includes('c')
     );
-    if (NESTED_SHELLS.has(executableName(argv[0])) && script > 0 && argv[script + 1]) {
-      if (depth < 2) executed.push(...executedCommands(argv[script + 1], depth + 1));
+    if (NESTED_SHELLS.has(executable)) {
+      if (depth >= 2 || script < 1 || !argv[script + 1]) return null;
+      const nested = executedCommands(argv[script + 1], depth + 1);
+      if (nested === null) return null;
+      executed.push(...nested);
     } else if (argv.length) {
       executed.push(argv);
     }
   }
+  if (
+    executed.length > 1 &&
+    executed.some((tokens) =>
+      ['checkout', 'switch', 'worktree', 'branch'].includes(tokens[gitCommandIndex(tokens)] ?? '')
+    )
+  )
+    return null;
   return executed;
 }
 
@@ -284,9 +320,24 @@ function gitCommandIndex(tokens: readonly string[]): number {
   return executableName(tokens[0]) === 'git' ? gitSubcommandIndex(tokens, 0) : -1;
 }
 
+/** Git options that preserve the already-observed working directory and repository. */
+function hasKnownGitContext(tokens: readonly string[]): boolean {
+  const index = gitCommandIndex(tokens);
+  if (index < 0) return false;
+  for (let cursor = 1; cursor < index; cursor++) {
+    const flag = tokens[cursor];
+    if (flag === '-C' && tokens[cursor + 1] === '.') cursor++;
+    else if (flag === '-c' && tokens[cursor + 1]?.startsWith('core.pager=')) cursor++;
+    else if (flag !== '--no-pager' && flag !== '--paginate') return false;
+  }
+  return true;
+}
+
 function branchFromCommand(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  for (const tokens of executedCommands(value.slice(0, 2_048))) {
+  const commands = executedCommands(value);
+  if (commands === null) return null;
+  for (const tokens of commands) {
     const branchAt = (index: number): string | null => {
       const value = tokens[index];
       if (!value) return null;
@@ -338,9 +389,11 @@ function branchFromCommand(value: unknown): string | null {
 }
 function classifyLocalCommand(value: unknown): ClassifiedCommand | null {
   if (typeof value !== 'string') return null;
-  const command = value.trim().slice(0, 2_048);
+  const command = value.trim();
   if (!command) return null;
-  const gitCommands = executedCommands(command).map((tokens) => tokens[gitCommandIndex(tokens)]);
+  const commands = executedCommands(command);
+  if (commands === null) return null;
+  const gitCommands = commands.map((tokens) => tokens[gitCommandIndex(tokens)]);
   if (gitCommands.includes('commit')) return { kind: 'commit', label: 'git commit' };
   if (gitCommands.includes('push')) return { kind: 'push', label: 'git push' };
   if (
