@@ -1,45 +1,38 @@
 diff --git a/lib/install.js b/lib/install.js
 --- a/lib/install.js
 +++ b/lib/install.js
-@@ -5,7 +5,7 @@
- const { backOff } = require('exponential-backoff')
- const tar = require('tar')
- const path = require('path')
--const { Transform, promises: { pipeline } } = require('stream')
-+const { Readable, Transform, promises: { finished, pipeline } } = require('stream')
- const crypto = require('crypto')
- const log = require('./log')
- const semver = require('semver')
-@@ -231,12 +231,26 @@
+@@ -231,7 +231,9 @@
                  contentShasums[filename] = checksum
                  log.verbose('content checksum', filename, checksum)
                }),
 -              tar.extract({
--                strip: 1,
--                cwd: tarExtractDir,
--                filter: isValid,
--                onwarn
--              })
-+              async (source) => {
-+                const input = Readable.from(source, { objectMode: false })
-+                const complete = finished(input, { readable: true, writable: false, cleanup: true })
-+                // Keep transport failures observed while tar finishes filesystem work.
-+                void complete.catch(() => {})
-+                try {
-+                  await tar.extract({
-+                    input: input.iterator({ destroyOnReturn: false }),
-+                    strip: 1,
-+                    cwd: tarExtractDir,
-+                    filter: isValid,
-+                    onwarn
-+                  })
-+                  // tar can stop at its terminator; the checksum must cover transport EOF.
-+                  input.resume()
-+                  await complete
-+                } finally {
-+                  input.destroy()
-+                }
-+              }
-             )
-           } catch (err) {
-           // something went wrong downloading the tarball?
++              // tar 8 consumes an async iterable and returns a Promise, not a Writable.
++              async input => tar.extract({
++                input,
+                 strip: 1,
+                 cwd: tarExtractDir,
+                 filter: isValid,
+diff --git a/gyp/pylib/gyp/generator/make.py b/gyp/pylib/gyp/generator/make.py
+--- a/gyp/pylib/gyp/generator/make.py
++++ b/gyp/pylib/gyp/generator/make.py
+@@ -2384,12 +2384,19 @@
+     root_makefile.write(
+         "quiet_cmd_regen_makefile = ACTION Regenerating $@\n"
+         "cmd_regen_makefile = cd $(srcdir); %(cmd)s\n"
++        "gyp_regen_equal := =\n"
+         "%(makefile_name)s: %(deps)s\n"
+         "\t$(call do_cmd,regen_makefile)\n\n"
+         % {
+             "makefile_name": makefile_name,
++            # Delay '=' until expansion so GNU make parses prerequisites.
+             "deps": replace_sep(
+-                " ".join(sorted(SourceifyAndQuoteSpaces(bf) for bf in build_files))
++                " ".join(
++                    sorted(
++                        SourceifyAndQuoteSpaces(bf).replace("=", "$(gyp_regen_equal)")
++                        for bf in build_files
++                    )
++                )
+             ),
+             "cmd": replace_sep(
+                 gyp.common.EncodePOSIXShellList(

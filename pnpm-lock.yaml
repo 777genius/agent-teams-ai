@@ -9,9 +9,6 @@ overrides:
   '@openuidev/react-headless>@ag-ui/core': 1.0.3
   zod@4: 4.6.7
   '@modelcontextprotocol/sdk': 1.32.0
-  '@mapbox/node-pre-gyp@2.0.3>tar': 8.0.2
-  app-builder-lib@26.17.0>tar: 8.0.2
-  node-gyp@12.3.0>tar: 8.0.2
   '@terminal-platform/design-tokens': file:vendor/terminal-platform/sdk/terminal-platform-design-tokens-0.1.0.tgz
   '@terminal-platform/foundation': file:vendor/terminal-platform/sdk/terminal-platform-foundation-0.1.0.tgz
   '@terminal-platform/runtime-types': file:vendor/terminal-platform/sdk/terminal-platform-runtime-types-0.1.0.tgz
@@ -37,7 +34,7 @@ overrides:
   brace-expansion@1: 5.0.12
   brace-expansion@2: 5.0.12
   brace-expansion@5: 5.0.12
-  cross-spawn@7: 7.1.0
+  cross-spawn@7: 7.1.2
   defu: 6.1.5
   devalue: 5.9.4
   dompurify: 3.4.17
@@ -85,6 +82,7 @@ overrides:
   source-map-js: 1.2.2
   srvx: 0.11.13
   svgo: 4.1.0
+  tar: 8.1.0
   form-data: 4.0.6
   tmp: 0.2.7
   undici@6: 6.29.1
@@ -97,11 +95,11 @@ overrides:
   '@nuxt/vite-builder>vite': 7.3.7
   vue: 3.5.43
   vue-i18n: 11.4.16
-  ws: 8.23.0
+  ws: 8.23.1
   yaml: 2.9.0
 
 patchedDependencies:
-  '@mapbox/node-pre-gyp@2.0.3': 63d57dfdaecc45a3fd54f62fb31d261961fb6717a7f9e340832236777f61b28f
+  '@mapbox/node-pre-gyp@2.0.3': 0ef28c97df3ff42bad3182b4988f0da806958f05e51f435d5da4ccb0c6dd8adb
   '@radix-ui/react-checkbox@1.3.3': 80a226b85c8e8a94674990c0eedf6d3709af6649df83bbed6f3ae930783e6d7d
   '@radix-ui/react-dismissable-layer@1.1.11': c9a989c59554b1942cebb761daaaeb964304d965d236cb0bd2142c4d8f8032c3
   '@radix-ui/react-focus-scope@1.1.7': cce5af533d09e336a548ebb15555869267a2545df720cfe228aa0a98da80e829
@@ -120,7 +118,7 @@ patchedDependencies:
   fastmcp@3.35.0: d75d6f9f9057373a9e00809a3a4a637023626e29e47d5a03c1f299b977455809
   http-cache-semantics@4.2.0: 39b101be02f9463a5819ac4962be9f413d12a4c4d159b3976e2441ec7e6316d7
   mcp-proxy@6.4.1: 7cf3a2a315a73ab85c37769cde2848c5e0c4236b2e384c31b5937b36cbc5bfb5
-  node-gyp@12.3.0: 409005082064819942d94ffe6078d93e4f36da17fe7fb7acd343f9dfd4a8298a
+  node-gyp@12.3.0: af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f
 
 importers:
 
@@ -529,8 +527,8 @@ importers:
         specifier: ^11.0.5
         version: 11.0.5
       ws:
-        specifier: 8.23.0
-        version: 8.23.0
+        specifier: 8.23.1
+        version: 8.23.1
       yaml:
         specifier: 2.9.0
         version: 2.9.0
@@ -1033,10 +1031,6 @@ packages:
     engines: {node: '>=6.9.0'}
     peerDependencies:
       '@babel/core': 7.29.7
-
-  '@babel/runtime@7.29.16':
-    resolution: {integrity: sha512-LKBjGopxrQE0aFucNL69OyyyF143MOWUULEOftU3oCgyD35Sy84UUpVnt/sNvTb7ZmCyALSt7om+fojlW35zYQ==}
-    engines: {node: '>=6.9.0'}
 
   '@babel/runtime@7.29.2':
     resolution: {integrity: sha512-JiDShH45zKHWyGe4ZNVRrCjBz8Nh9TMmZG1kh4QTK8hCBTWBi8Da+i7s1fJw7/lYpM4ccepSNfqzZ/QvABBi5g==}
@@ -6945,8 +6939,8 @@ packages:
   cross-dirname@0.1.0:
     resolution: {integrity: sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q==}
 
-  cross-spawn@7.1.0:
-    resolution: {integrity: sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crossws@0.3.5:
@@ -7002,9 +6996,6 @@ packages:
 
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
-
-  csstype@3.2.4:
-    resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
   custom-media-element@1.4.6:
     resolution: {integrity: sha512-/HRYqJOa1ob5ik4q7FIJVYxTJCFs/FL3+cQPAJjUf2uiqrDEzbTgB315gQ2rG8oK3w094W9m5tcB8S5Qah+caA==}
@@ -11742,8 +11733,8 @@ packages:
   tar-stream@3.1.8:
     resolution: {integrity: sha512-U6QpVRyCGHva435KoNWy9PRoi2IFYCgtEhq9nmrPPpbRacPs9IH4aJ3gbrFC8dPcXvdSZ4XXfXT5Fshbp2MtlQ==}
 
-  tar@8.0.2:
-    resolution: {integrity: sha512-1keL/dBVXwzliTinVjILeV/qZ2K3NNVFpg4JM1h3REOUJFamSLZmzVbCJXS6mF91//NwSaCbQ0gqmNwzE+ExCA==}
+  tar@8.1.0:
+    resolution: {integrity: sha512-0QsCa04wk0hddEWM4hSNMtgewhgvFTW+KzMKJzsSIGO2/snEWyaD9s72p9Is8SXHvbd6sxjInzzT39/yxOWTTw==}
     engines: {node: '>=22'}
 
   teex@1.0.1:
@@ -12363,11 +12354,6 @@ packages:
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  use-sync-external-store@1.7.0:
-    resolution: {integrity: sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A==}
-    peerDependencies:
-      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-
   utf8-byte-length@1.0.5:
     resolution: {integrity: sha512-Xn0w3MtiQ6zoz2vFyUVruaCL53O/DwUvkEeOvj+uulMm0BkUGYWmBYVyElqZaSLhY6ZD0ulfU3aBra2aVT4xfA==}
 
@@ -12756,8 +12742,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -12941,7 +12927,7 @@ snapshots:
       react-dom: 19.2.5(react@19.2.5)
       react-stately: 3.51.0(react@19.2.5)
       react-transition-group: 4.4.5(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-      use-sync-external-store: 1.7.0(react@19.2.5)
+      use-sync-external-store: 1.6.0(react@19.2.5)
 
   '@ag-ui/core@1.0.3(zod@4.6.7)':
     optionalDependencies:
@@ -13136,8 +13122,6 @@ snapshots:
       '@babel/plugin-syntax-typescript': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))
     transitivePeerDependencies:
       - supports-color
-
-  '@babel/runtime@7.29.16': {}
 
   '@babel/runtime@7.29.2': {}
 
@@ -13633,7 +13617,7 @@ snapshots:
       debug: 4.4.3(supports-color@10.2.2)
       node-abi: 4.35.0
       node-api-version: 0.2.1
-      node-gyp: 12.3.0(patch_hash=409005082064819942d94ffe6078d93e4f36da17fe7fb7acd343f9dfd4a8298a)
+      node-gyp: 12.3.0(patch_hash=af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f)
       read-binary-file-arch: 1.0.6(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
@@ -13815,7 +13799,7 @@ snapshots:
       eslint: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
       h3: 1.15.11
       tinyglobby: 0.2.17
-      ws: 8.23.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -14484,7 +14468,7 @@ snapshots:
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
 
   '@malept/flatpak-bundler@0.4.0(supports-color@10.2.2)':
     dependencies:
@@ -14495,7 +14479,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mapbox/node-pre-gyp@2.0.3(patch_hash=63d57dfdaecc45a3fd54f62fb31d261961fb6717a7f9e340832236777f61b28f)(encoding@0.1.13)(supports-color@10.2.2)':
+  '@mapbox/node-pre-gyp@2.0.3(patch_hash=0ef28c97df3ff42bad3182b4988f0da806958f05e51f435d5da4ccb0c6dd8adb)(encoding@0.1.13)(supports-color@10.2.2)':
     dependencies:
       consola: 3.4.2
       detect-libc: 2.1.2
@@ -14503,7 +14487,7 @@ snapshots:
       node-fetch: 2.7.0(encoding@0.1.13)
       nopt: 8.1.0
       semver: 7.8.5
-      tar: 8.0.2
+      tar: 8.1.0
     transitivePeerDependencies:
       - encoding
       - supports-color
@@ -14531,7 +14515,7 @@ snapshots:
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.0.6
       express: 5.2.1(supports-color@10.2.2)
@@ -14710,7 +14694,7 @@ snapshots:
       vite-plugin-inspect: 11.4.1(@nuxt/kit@4.5.2(magic-string@0.30.21)(magicast@0.5.4)(oxc-parser@0.143.0)(unplugin@3.3.0(esbuild@0.28.1)(rollup@4.59.0)(vite@7.3.7(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))))(vite@7.3.7(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))
       vite-plugin-vue-tracer: 1.5.0(vite@7.3.7(@types/node@24.12.4)(jiti@2.7.0)(sass@1.98.0)(terser@5.46.0)(tsx@4.23.15)(yaml@2.9.0))(vue@3.5.43(typescript@5.9.3))
       which: 6.0.1
-      ws: 8.23.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -17364,7 +17348,7 @@ snapshots:
     dependencies:
       '@adobe/react-spectrum': 3.47.7(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@adobe/react-spectrum-ui': 1.2.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
-      '@babel/runtime': 7.29.16
+      '@babel/runtime': 7.29.2
       '@swc/helpers': 0.5.24
       react: 19.2.5
       react-dom: 19.2.5(react@19.2.5)
@@ -17544,7 +17528,7 @@ snapshots:
       '@terminal-platform/runtime-types': file:vendor/terminal-platform/sdk/terminal-platform-runtime-types-0.1.0.tgz
       '@terminal-platform/workspace-adapter-websocket': file:vendor/terminal-platform/sdk/terminal-platform-workspace-adapter-websocket-0.1.0.tgz
       '@terminal-platform/workspace-contracts': file:vendor/terminal-platform/sdk/terminal-platform-workspace-contracts-0.1.0.tgz
-      ws: 8.23.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -18362,7 +18346,7 @@ snapshots:
 
   '@vercel/nft@1.5.0(encoding@0.1.13)(rollup@4.59.0)(supports-color@10.2.2)':
     dependencies:
-      '@mapbox/node-pre-gyp': 2.0.3(patch_hash=63d57dfdaecc45a3fd54f62fb31d261961fb6717a7f9e340832236777f61b28f)(encoding@0.1.13)(supports-color@10.2.2)
+      '@mapbox/node-pre-gyp': 2.0.3(patch_hash=0ef28c97df3ff42bad3182b4988f0da806958f05e51f435d5da4ccb0c6dd8adb)(encoding@0.1.13)(supports-color@10.2.2)
       '@rollup/pluginutils': 5.3.0(rollup@4.59.0)
       acorn: 8.16.0
       acorn-import-attributes: 1.9.5(acorn@8.16.0)
@@ -18919,7 +18903,7 @@ snapshots:
       proper-lockfile: 4.1.2
       resedit: 1.7.2
       semver: 7.7.4
-      tar: 8.0.2
+      tar: 8.1.0
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
       unzipper: 0.12.5
@@ -19283,7 +19267,7 @@ snapshots:
       '@types/debug': 4.1.12
       builder-util-runtime: 9.7.0(supports-color@10.2.2)
       chalk: 4.1.2
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       fs-extra: 10.1.0
       http-proxy-agent: 7.0.2(supports-color@10.2.2)
@@ -19658,7 +19642,7 @@ snapshots:
   cross-dirname@0.1.0:
     optional: true
 
-  cross-spawn@7.1.0:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -19743,8 +19727,6 @@ snapshots:
       css-tree: 2.2.1
 
   csstype@3.2.3: {}
-
-  csstype@3.2.4: {}
 
   custom-media-element@1.4.6: {}
 
@@ -20084,8 +20066,8 @@ snapshots:
 
   dom-helpers@5.2.1:
     dependencies:
-      '@babel/runtime': 7.29.16
-      csstype: 3.2.4
+      '@babel/runtime': 7.29.2
+      csstype: 3.2.3
 
   dom-serializer@2.0.0:
     dependencies:
@@ -20798,7 +20780,7 @@ snapshots:
       '@types/estree': 1.0.8
       ajv: 6.14.0
       chalk: 4.1.2
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -20839,7 +20821,7 @@ snapshots:
       '@types/estree': 1.0.8
       ajv: 6.14.0
       chalk: 4.1.2
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@10.2.2)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -20926,7 +20908,7 @@ snapshots:
 
   execa@7.2.0:
     dependencies:
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 4.3.1
       is-stream: 3.0.0
@@ -20938,7 +20920,7 @@ snapshots:
 
   execa@8.0.1:
     dependencies:
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       get-stream: 8.0.1
       human-signals: 5.0.0
       is-stream: 3.0.0
@@ -20951,7 +20933,7 @@ snapshots:
   execa@9.6.1:
     dependencies:
       '@sindresorhus/merge-streams': 4.0.0
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       figures: 6.1.0
       get-stream: 9.0.1
       human-signals: 8.0.1
@@ -21255,7 +21237,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   form-data@4.0.6:
@@ -21561,7 +21543,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.23.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -23390,7 +23372,7 @@ snapshots:
 
   node-gyp-build@4.8.4: {}
 
-  node-gyp@12.3.0(patch_hash=409005082064819942d94ffe6078d93e4f36da17fe7fb7acd343f9dfd4a8298a):
+  node-gyp@12.3.0(patch_hash=af37f735fc251830205698542c77e4cabcb41fe8141356586e5a7eae32be001f):
     dependencies:
       env-paths: 2.2.1
       exponential-backoff: 3.1.3
@@ -23398,7 +23380,7 @@ snapshots:
       nopt: 9.0.0
       proc-log: 6.1.0
       semver: 7.8.5
-      tar: 8.0.2
+      tar: 8.1.0
       tinyglobby: 0.2.17
       undici: 6.29.1
       which: 6.0.1
@@ -24537,7 +24519,7 @@ snapshots:
       react-aria: 3.53.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       react-dom: 19.2.5(react@19.2.5)
       react-stately: 3.51.0(react@19.2.5)
-      use-sync-external-store: 1.7.0(react@19.2.5)
+      use-sync-external-store: 1.6.0(react@19.2.5)
 
   react-aria@3.53.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5):
     dependencies:
@@ -24551,7 +24533,7 @@ snapshots:
       react: 19.2.5
       react-dom: 19.2.5(react@19.2.5)
       react-stately: 3.51.0(react@19.2.5)
-      use-sync-external-store: 1.7.0(react@19.2.5)
+      use-sync-external-store: 1.6.0(react@19.2.5)
 
   react-day-picker@10.0.1(@types/react@19.2.14)(react@19.2.5):
     dependencies:
@@ -24678,7 +24660,7 @@ snapshots:
       '@react-types/shared': 3.37.0(react@19.2.5)
       '@swc/helpers': 0.5.24
       react: 19.2.5
-      use-sync-external-store: 1.7.0(react@19.2.5)
+      use-sync-external-store: 1.6.0(react@19.2.5)
 
   react-style-singleton@2.2.3(@types/react@19.2.14)(react@19.2.5):
     dependencies:
@@ -24700,7 +24682,7 @@ snapshots:
 
   react-transition-group@4.4.5(react-dom@19.2.5(react@19.2.5))(react@19.2.5):
     dependencies:
-      '@babel/runtime': 7.29.16
+      '@babel/runtime': 7.29.2
       dom-helpers: 5.2.1
       loose-envify: 1.4.0
       prop-types: 15.8.1
@@ -25685,7 +25667,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  tar@8.0.2: {}
+  tar@8.1.0: {}
 
   teex@1.0.1:
     dependencies:
@@ -26372,10 +26354,6 @@ snapshots:
     dependencies:
       react: 19.2.6
 
-  use-sync-external-store@1.7.0(react@19.2.5):
-    dependencies:
-      react: 19.2.5
-
   utf8-byte-length@1.0.5: {}
 
   utif@3.1.0:
@@ -26920,7 +26898,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.23.0: {}
+  ws@8.23.1: {}
 
   wsl-utils@0.3.1:
     dependencies:
