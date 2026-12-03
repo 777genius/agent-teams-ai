@@ -12,3 +12,22 @@ diff --git a/lib/install.js b/lib/install.js
                  strip: 1,
                  cwd: tarExtractDir,
                  filter: isValid,
+diff --git a/gyp/pylib/gyp/generator/make.py b/gyp/pylib/gyp/generator/make.py
+--- a/gyp/pylib/gyp/generator/make.py
++++ b/gyp/pylib/gyp/generator/make.py
+@@ -2388,8 +2388,14 @@
+         "\t$(call do_cmd,regen_makefile)\n\n"
+         % {
+             "makefile_name": makefile_name,
++            # pnpm patch_hash= paths must remain prerequisites, not assignments.
+             "deps": replace_sep(
+-                " ".join(sorted(SourceifyAndQuoteSpaces(bf) for bf in build_files))
++                " ".join(
++                    sorted(
++                        SourceifyAndQuoteSpaces(bf).replace("=", r"\=")
++                        for bf in build_files
++                    )
++                )
+             ),
+             "cmd": replace_sep(
+                 gyp.common.EncodePOSIXShellList(
