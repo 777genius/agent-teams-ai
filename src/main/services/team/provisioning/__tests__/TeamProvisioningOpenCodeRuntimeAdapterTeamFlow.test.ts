@@ -137,8 +137,8 @@ function createPorts(
       const names = members.map((member) => member.name).join(',');
       calls.push(`writeMembersMeta:${names}:${options?.providerBackendId}`);
     },
-    writeOpenCodeTeamConfig: async (_request, members) => {
-      calls.push(`writeOpenCodeTeamConfig:${members.map((member) => member.name).join(',')}`);
+    writeOpenCodeTeamConfig: async (_request, members, createdAt) => {
+      calls.push(`writeOpenCodeTeamConfig:${members.map((member) => member.name).join(',')}:${createdAt}`);
     },
     prepareOpenCodeRuntimeAdapterLaunch: async <
       TRequest extends TeamCreateRequest | TeamLaunchRequest,
@@ -392,7 +392,7 @@ describe('OpenCode runtime adapter team flow', () => {
       'claimCreatedTeam:alpha',
       'writeTeamMeta:123:/repo',
       'writeMembersMeta:alice:adapter',
-      'writeOpenCodeTeamConfig:alice',
+      'writeOpenCodeTeamConfig:alice:123',
       'runRuntimeAdapter:team-lead,alice:build it:none',
     ]);
   });

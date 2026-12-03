@@ -2,13 +2,14 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { TeamMessageFeedService } from '../../TeamMessageFeedService';
 import {
   buildOpenCodeTeamConfig,
   writeOpenCodeTeamConfig,
   type WriteOpenCodeTeamConfigPorts,
 } from '../TeamProvisioningOpenCodeTeamConfigWriter';
 
-import type { TeamCreateRequest } from '@shared/types';
+import type { TeamConfig, TeamCreateRequest } from '@shared/types';
 
 function buildRequest(overrides: Partial<TeamCreateRequest> = {}): TeamCreateRequest {
   return {
@@ -62,11 +63,12 @@ describe('TeamProvisioningOpenCodeTeamConfigWriter', () => {
       },
     ];
 
-    expect(buildOpenCodeTeamConfig(request, members)).toEqual({
+    expect(buildOpenCodeTeamConfig(request, members, 123)).toEqual({
       name: 'Runtime Team',
       description: 'Build runtime features',
       color: '#336699',
       projectPath: '/repo',
+      createdAt: 123,
       members: [
         {
           name: 'team-lead',
@@ -127,6 +129,7 @@ describe('TeamProvisioningOpenCodeTeamConfigWriter', () => {
         members: [{ name: 'Builder', role: 'Implement', providerId: 'codex' }],
       }),
       [{ name: 'Builder', role: 'Implement', providerId: 'codex' }],
+      123,
       ports
     );
 
@@ -139,6 +142,7 @@ describe('TeamProvisioningOpenCodeTeamConfigWriter', () => {
             description: 'Build runtime features',
             color: '#336699',
             projectPath: '/repo',
+            createdAt: 123,
             members: [
               {
                 name: 'team-lead',
@@ -165,5 +169,20 @@ describe('TeamProvisioningOpenCodeTeamConfigWriter', () => {
       `write:${path.join('/teams', 'runtime-team', 'config.json')}`,
       'invalidate:runtime-team',
     ]);
+
+    // A new app process has no in-memory synthetic bootstrap timestamp cache.
+    const createFeed = () =>
+      new TeamMessageFeedService({
+        getConfig: async () => JSON.parse(writes[0]?.contents ?? '{}') as TeamConfig,
+        getInboxMessages: async () => [],
+        getLeadSessionMessages: async () => [],
+        getSentMessages: async () => [],
+      });
+    const before = await createFeed().getFeed('runtime-team');
+    const after = await createFeed().getFeed('runtime-team');
+    expect(before.messages).toHaveLength(1);
+    expect(before.messages[0]?.timestamp).toBe(new Date(123).toISOString());
+    expect(after.messages).toEqual(before.messages);
+    expect(after.feedRevision).toBe(before.feedRevision);
   });
 });
