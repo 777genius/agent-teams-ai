@@ -16,9 +16,11 @@ import { createHostProviderManagementComposition } from '../dist/composition/cre
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
 import { PreparedManagementTarget } from '../dist/management/PreparedManagementTarget.js';
+import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { OpenCodeV2ManagementHost } from '../dist/adapters/providers/OpenCodeV2ManagementHost.js';
 import { RuntimeSourceNativeVersion } from '../dist/adapters/providers/RuntimeSourceNativeVersion.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
+import { createManagementCommandReads } from '../dist/composition/prepareManagementCommandRead.js';
 import { RuntimeSourceRecipeOriginal } from '../dist/composition/RuntimeSourcePreparation.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { providerManagementProfileSchema } from '../dist/management/profile.js';
@@ -36,7 +38,8 @@ import type { TestContext } from 'node:test';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { RuntimeSourceGrant, ProtectedRuntimeSourceGrant, RuntimeSourceCandidate,
   ProtectedRuntimeSourceInput, ProtectedRuntimeSourceRecord, RuntimeSourceIdentity } from '../dist/composition/runtimeSourceContracts.js';
-import type { StoredRuntimeSourceCommand } from '../dist/management/commandRecords.js';
+import type { StoredManagementCommand, StoredRuntimeSourceCommand } from '../dist/management/commandRecords.js';
+import type { ManagementNamespaceObservation } from '../dist/management/readLegacyManagementTarget.js';
 
 function fixture(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-protected-source-')));
@@ -328,6 +331,37 @@ test('cold original credential read cannot adopt a source added after its captur
       assert.deepEqual(f.files(), before);
     } finally { restore(); await f.close(); }
   });
+
+test('a retained non-OpenCode source has no original-only read and keeps its cold restoration', async t => {
+  const f = fixture(t), warm = f.open();
+  const id = (await f.publish(warm, 'TEST-codex-source')).selection!.profileId;
+  await warm.close();
+  const noKdf = t.mock.method(crypto, 'scrypt', () => assert.fail('TEST classification cannot derive material'));
+  syncBuiltinESMExports();
+  try {
+    const cold = f.open();
+    try { assert.equal(cold.observeOriginalOpenCodeSource(id, id), undefined, 'a Codex source has no original-only read'); }
+    finally { await cold.close(); }
+    assert.equal(noKdf.mock.callCount(), 0);
+  } finally { noKdf.mock.restore(); syncBuiltinESMExports(); }
+  let restorations = 0;
+  const observation = { TEST: 'original OpenCode namespace' } as unknown as ManagementNamespaceObservation;
+  const reads = (source: ManagementNamespaceObservation | undefined) => createManagementCommandReads({
+    store: f.commands(), profiles: new Map(), native: [], assertCurrent() {},
+    observeOriginalOpenCodeSource: () => source,
+    initializeProfiles: async () => { restorations++; },
+    prepare: async () => assert.fail('TEST no fresh preparation'), pendingCredential: () => null,
+  });
+  const kdf = { version: 1 as const, salt: '3'.repeat(32) };
+  const row = (selectionFingerprintKdf?: typeof kdf) =>
+    ({ kind: 'credential.set', ...(selectionFingerprintKdf ? { selectionFingerprintKdf } : {}) }) as unknown as StoredManagementCommand;
+  const input = { profileId: id, configRevision: id };
+  assert.equal(reads(observation).restoreOriginalSelection(input, [row(kdf)]), undefined,
+    'an original OpenCode source read needs neither material nor a runnable profile');
+  await reads(undefined).restoreOriginalSelection(input, [row(kdf)]);
+  await reads(observation).restoreOriginalSelection(input, [row(kdf), row()]);
+  assert.equal(restorations, 2, 'a Codex source and a legacy original row keep the cold restoration');
+});
 
 test('cold selected metadata and genuine absence perform no KDF or Header creation', async t => {
   const f = selectedFixture(t), owner = f.open();
@@ -966,6 +1000,22 @@ test('a shared source-proof waiter cannot regain an original already observed lo
   const retained = await b;
   assert.equal(cache.current(seed, originalDescriptor), retained);
   assert.equal(f.nativeChecks(), 0);
+});
+
+test('a synchronously failing seed or target creation still settles its published preparation slot', { timeout: 15000 }, async t => {
+  const f = fixture(t), cache = new PreparedRuntimeSourceSeeds(), seed = f.profile.management![0]!;
+  const descriptor = { version: 1 as const, salt: '3'.repeat(32) };
+  t.mock.method(PreparedRuntimeSourceSeed, 'create', () => { throw new Error('TEST synchronous creation failure'); });
+  await assert.rejects(cache.prepare(seed, descriptor, () => {}, () => {}), /TEST synchronous creation failure/);
+  await cache.settlePreparations();
+  assert.throws(() => cache.current(seed, descriptor), { code: 'held' });
+  const identity = new FileHostFingerprintIdentity(f.root, { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {});
+  const original = identity.createInitial(() => {}), targets = new PreparedManagementTargets(() => original);
+  t.mock.method(PreparedManagementTarget, 'create', () => { throw new Error('TEST synchronous target failure'); });
+  await assert.rejects(targets.prepare(seed, () => ({ resourceId: 'TEST-resource', directories: [] }), () => {}, () => {}),
+    /TEST synchronous target failure/);
+  await targets.settlePreparations();
+  assert.throws(() => targets.current(seed), { code: 'held' });
 });
 
 test('selected seed completion joins its own actual cache finalizer, including a reentrant ready read', { timeout: 15000 }, async t => {

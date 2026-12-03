@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import crypto, { createHash } from 'node:crypto';
 import fs, { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync,
-  symlinkSync, writeFileSync } from 'node:fs';
+  symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -311,6 +311,10 @@ test('bounded raw observation rejects a file that changes after the actual open-
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const path = join(root, 'profile.json'), bytes = JSON.stringify({ value: 'TEST-original' });
   writeFileSync(path, bytes, { mode: 0o600 });
+  // The same-size rewrite below can land in the coarse Linux (<6.13) clock tick of this write,
+  // leaving mtime/ctime unchanged. Backdate mtime so the rewrite is observable by its stamps.
+  const past = new Date(Date.now() - 60_000);
+  utimesSync(path, past, past);
   const selection = { path, sha256: createHash('sha256').update(bytes).digest('hex'),
     role: 'host-profile' as const };
   const actualRead = fs.readSync;

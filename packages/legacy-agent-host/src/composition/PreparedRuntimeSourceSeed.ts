@@ -248,8 +248,11 @@ export class PreparedRuntimeSourceSeeds {
       this.pending.set(key, pending);
       const originalPending = pending;
       // Publish the pending slot before a caller guard can reenter preparation.
-      void PreparedRuntimeSourceSeed.create(seed, originalDescriptor, assertOriginal,
-        preparationCurrent).then(value => {
+      // A synchronous throw must still settle the slot, or settlePreparations() waits forever.
+      let creation: Promise<PreparedRuntimeSourceSeed>;
+      try { creation = PreparedRuntimeSourceSeed.create(seed, originalDescriptor, assertOriginal, preparationCurrent); }
+      catch (error) { creation = Promise.reject(error); }
+      void creation.then(value => {
         value.assertMatches(seed, originalDescriptor);
         preparationCurrent();
         if (this.pending.get(key) !== originalPending) held();

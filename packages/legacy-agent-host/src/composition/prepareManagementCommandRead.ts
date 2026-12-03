@@ -32,7 +32,10 @@ export async function prepareManagementCommandRead(options: {
   store: ManagementCommandStore;
   assertCurrent(): void;
   captureRead: CaptureManagementCommandRead;
-  restoreOriginalSelection?(input: Parameters<CaptureManagementCommandRead>[0]): Promise<void> | undefined;
+  restoreOriginalSelection?(
+    input: Parameters<CaptureManagementCommandRead>[0],
+    originals: readonly StoredManagementCommand[]
+  ): Promise<void> | undefined;
   prepare(profileId: string, revision: string, assertOriginal: () => void): Promise<void>;
 }): Promise<() => void> {
   const originalRequest = structuredClone(options.raw);
@@ -93,7 +96,7 @@ export async function prepareManagementCommandRead(options: {
   if (options.kind === 'credential.set' && original.length &&
       original.every(row => row.kind.startsWith('credential.') &&
         row.profileId === input.profileId && row.configRevision === input.configRevision)) {
-    const restoring = options.restoreOriginalSelection?.(input);
+    const restoring = options.restoreOriginalSelection?.(input, original);
     if (restoring) {
       await restoring;
       current();
@@ -131,7 +134,10 @@ export function createManagementCommandReads(options: {
     observeSelection(profileId: string, configRevision: string): ManagementNamespaceObservation;
   }[];
   identity?: OriginalManagementIdentity;
-  observeOriginalOpenCodeSource?(profileId: string, configRevision: string): ManagementNamespaceObservation;
+  observeOriginalOpenCodeSource?(
+    profileId: string,
+    configRevision: string
+  ): ManagementNamespaceObservation | undefined;
   initializeProfiles?(): Promise<void>;
   assertCurrent(): void;
   prepare(profileId: string, revision: string, assertOriginal: () => void): Promise<void>;
@@ -144,14 +150,22 @@ export function createManagementCommandReads(options: {
       throw new ManagementCommandError('held');
     return profile;
   };
+  /** A protected credential of an unregistered OpenCode source reads only its captured history frame. */
+  const observeOriginalSource = (
+    input: Parameters<CaptureManagementCommandRead>[0],
+    original?: StoredManagementCommand
+  ) =>
+    original?.selectionFingerprintKdf && original.kind.startsWith('credential.') &&
+    !options.profiles.has(input.profileId) && options.observeOriginalOpenCodeSource
+      ? options.observeOriginalOpenCodeSource(input.profileId, input.configRevision)
+      : undefined;
   const captureRead: CaptureManagementCommandRead = (input, original) => {
     options.assertCurrent();
     const owner = options.native.find((value) => value.has(input.profileId));
+    const originalSource = owner ? undefined : observeOriginalSource(input, original);
     let namespace: ManagementNamespaceObservation;
     if (owner) namespace = owner.observeSelection(input.profileId, input.configRevision);
-    else if (original?.selectionFingerprintKdf && original.kind.startsWith('credential.') &&
-        !options.profiles.has(input.profileId) && options.observeOriginalOpenCodeSource)
-      namespace = options.observeOriginalOpenCodeSource(input.profileId, input.configRevision);
+    else if (originalSource) namespace = originalSource;
     else {
       const profile = select(input.profileId, input.configRevision);
       namespace = observeManagementNamespace(
@@ -172,9 +186,16 @@ export function createManagementCommandReads(options: {
       assertCurrent: options.assertCurrent,
     });
   };
-  const restoreOriginalSelection = (input: Parameters<CaptureManagementCommandRead>[0]) => {
+  const restoreOriginalSelection = (
+    input: Parameters<CaptureManagementCommandRead>[0],
+    originals: readonly StoredManagementCommand[]
+  ) => {
     options.assertCurrent();
     if (options.profiles.has(input.profileId) || options.native.some(owner => owner.has(input.profileId)))
+      return undefined;
+    // Cold restoration derives seed material and admits a runnable profile. An original
+    // OpenCode source read needs neither, so it never joins that restoration.
+    if (originals.length && originals.every(row => observeOriginalSource(input, row) !== undefined))
       return undefined;
     return options.initializeProfiles?.();
   };

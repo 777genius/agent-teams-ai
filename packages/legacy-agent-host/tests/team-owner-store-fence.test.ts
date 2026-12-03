@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+
+// Linux before 6.13 stamps directory changes from the coarse clock. An entry added in the same
+// tick as the fixture's own setup leaves mtime/ctime equal, so no stamp comparison can see it.
+// Backdating mtime keeps the late change observable, which is what these rechecks rely on.
+const backdate = (path: string) => {
+  const past = new Date(Date.now() - 60_000);
+  utimesSync(path, past, past);
+};
 
 test('nested synchronous same-store Team guards and cause reads retain outer authority lock', (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-team-nested-fence-')));
@@ -212,6 +220,7 @@ test('a foreign symlink inserted after preflight is caught by the locked snapsho
   const team = join(root, 'teams', 'test-fence');
   const ambient = join(root, 'TEST-ambient');
   mkdirSync(ambient);
+  backdate(team);
   const alias = join(team, 'TEST-foreign');
   const seam = store as unknown as { validateNamespace(snapshot?: unknown, lockHeld?: boolean): unknown };
   const validate = seam.validateNamespace.bind(store);
@@ -399,7 +408,10 @@ for (const [name, initiallyMissing, foreign] of [
     const lock = join(store.directory, 'authority.lock');
     mkdirSync(ambient);
     mkdirSync(join(root, 'tasks'));
-    if (!initiallyMissing) mkdirSync(nested, { recursive: true });
+    if (!initiallyMissing) {
+      mkdirSync(nested, { recursive: true });
+      backdate(nested);
+    }
     const changed = join(initiallyMissing ? tasks : nested, 'TEST-entry');
     const readdir = fs.readdirSync;
     let inserted = false;
