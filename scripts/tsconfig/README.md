@@ -7,7 +7,7 @@ configs are relative to this directory.
 - `e2e-base.json` shares the strict React/Node options used by desktop E2E,
   Sentry UI E2E, and the focused message-history gate.
 - `tsconfig.desktop-e2e.json` groups external-agent connection, shared-root,
-  team-prompt management, and OpenCode recovery scenarios in one compiler run.
+  team-prompt management, OpenCode recovery, and PR Monitor scenarios in one compiler run.
 - `tsconfig.sentry-e2e.json` groups tab-identity and inbox-provenance scenarios
   with the additional erasable-syntax restriction.
 - SDK envelope main, preload, and renderer checks stay separate to preserve

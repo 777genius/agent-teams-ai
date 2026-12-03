@@ -122,7 +122,7 @@ describe('AttentionInboxPanel renderer', () => {
   });
 
 
-  it('shows up to eight older decisions and eight recent chats independently', async () => {
+  it('shows up to eight older decisions and four recent chats independently', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const rootEl = document.createElement('div');
     document.body.append(rootEl);
@@ -143,7 +143,7 @@ describe('AttentionInboxPanel renderer', () => {
         onOpenFull={onOpenFull} onRetry={onRetry} />
     ));
     expect(rootEl.querySelectorAll('[aria-label^="attention.openTask"]')).toHaveLength(8);
-    expect(rootEl.querySelectorAll('[data-testid="chat-row"]')).toHaveLength(8);
+    expect(rootEl.querySelectorAll('[data-testid="chat-row"]')).toHaveLength(4);
     expect(rootEl.querySelector('.overflow-y-auto')).toBeNull();
     const sections = rootEl.querySelector('[data-testid="attention-sections"]');
     expect(sections?.className).toContain('grid-cols-1');
@@ -164,6 +164,8 @@ describe('AttentionInboxPanel renderer', () => {
     expect(onOpenChat).toHaveBeenCalledWith(chats[0], chats[0].scope);
     await act(async () => taskMore.click());
     expect(rootEl.querySelectorAll('[aria-label^="attention.openTask"]')).toHaveLength(10);
+    expect(rootEl.querySelectorAll('[data-testid="chat-row"]')).toHaveLength(4);
+    await act(async () => chatMore.click());
     expect(rootEl.querySelectorAll('[data-testid="chat-row"]')).toHaveLength(8);
     await act(async () => chatMore.click());
     expect(rootEl.querySelectorAll('[data-testid="chat-row"]')).toHaveLength(10);

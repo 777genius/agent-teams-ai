@@ -818,7 +818,21 @@
       "total_other": "{{count}} загалом"
     },
     "filters": {
-      "other": "Інше"
+      "other": "Інше",
+      "search": "Пошук сповіщень",
+      "unreadOnly": "Непрочитані",
+      "removeFilter": "Прибрати фільтр: {{name}}",
+      "title": "Фільтри",
+      "description": "Виберіть, які сповіщення показувати.",
+      "type": "Тип",
+      "project": "Команда або проєкт",
+      "period": "Час",
+      "allTypes": "Усі типи",
+      "allProjects": "Усі команди й проєкти",
+      "anyTime": "За весь час",
+      "lastDay": "За 24 години",
+      "lastWeek": "За 7 днів",
+      "lastMonth": "За 30 днів"
     },
     "empty": {
       "noMatching": "Немає відповідних сповіщень",
