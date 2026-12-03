@@ -376,6 +376,8 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
     if ((platform !== 'linux' && platform !== 'darwin' && platform !== 'win32') ||
         (arch !== 'x64' && arch !== 'arm64')) assert.fail();
     member.cwd = root; member.protocolRevision = '2.1.4';
+    // Protected source preparation uses this member's positive-case budget, distinct from probe defaults.
+    member.limits = { ...member.limits, timeoutMs: 15000 };
     member.environment = { HOME: join(root, 'home'), XDG_CONFIG_HOME: join(root, 'config'),
       XDG_DATA_HOME: join(root, 'data'), XDG_CACHE_HOME: join(root, 'cache') };
     for (const directory of Object.values(member.environment)) mkdirSync(directory);
@@ -439,7 +441,7 @@ test('mixed Host boots V2 Session SPI profile without invoking V1 management reg
   assert.equal(consumer.cutoff, undefined); assert.equal(consumer.groupCommandId, undefined);
   assert.deepEqual(retained.readiness!.groups, [], 'ordinary initial provenance is not a fabricated successful probe');
   const attempt = retained.members.find(row => row.memberId === target.memberId)!.attempts[0]!;
-  assert.equal(attempt.deadlineMs - attempt.startedAtMs, 1000, 'the sole clock is the original business claim');
+  assert.equal(attempt.deadlineMs - attempt.startedAtMs, 15000, 'the sole clock is the original business claim');
   assert.equal((await initial.rpc('runtime.open', target, command) as { ok: boolean }).ok, true);
   assert.equal(initial.opens(), 1, 'same original Open does not allocate twice');
   const firstMessage = await initial.rpc('team.execute', {
