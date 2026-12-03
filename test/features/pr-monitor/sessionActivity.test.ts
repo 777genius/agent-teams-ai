@@ -279,6 +279,7 @@ describe('native session activity', () => {
       call('pending-one', 1, 'pnpm lint -- --secret=do-not-expose'),
       call('pending-other', 0, 'cd ../other-project && git push'),
       call('pending-conditional', 0, 'true || git push'),
+      call('pending-preview', 0, 'git push --dry-run origin feature'),
     ];
     const summary = summarizeSessionMessages(
       messages,
@@ -348,6 +349,20 @@ describe('native session activity', () => {
       ['git push > out', 'redirect'],
       ['git push "$(echo feature)"', 'substitution'],
       ["'' git push", 'empty-executable'],
+      ['git push --dry-run origin feature', 'push-preview'],
+      ['git push -n origin feature', 'short-push-preview'],
+      ['git push -fn origin feature', 'clustered-push-preview'],
+      ['git push --dry origin feature', 'abbreviated-push-preview'],
+      ['git commit --dry-run -m fixture', 'commit-preview'],
+      ['git commit --dry -m fixture', 'abbreviated-commit-preview'],
+      ['git commit --short', 'short-status-preview'],
+      ['git commit --porcelain', 'porcelain-status-preview'],
+      ['git commit --long', 'long-status-preview'],
+      ['git commit -az', 'nul-status-preview'],
+      ["bash -lc 'git push -n'", 'wrapped-preview'],
+      ['git push --porcelain origin feature', 'porcelain-push'],
+      ['git commit -n -m fixture', 'no-verify-commit'],
+      ['git commit -m "ship --dry-run"', 'literal-message'],
     ].flatMap(([command, id], index) => [
       parsedMessage({
         uuid: 'call-' + id,
@@ -379,6 +394,9 @@ describe('native session activity', () => {
     expect(summary?.events).toEqual([
       expect.objectContaining({ kind: 'push', label: 'git push', ok: true }),
       expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
+      expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
+      expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
+      expect.objectContaining({ kind: 'push', label: 'git push', ok: true }),
       expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
       expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
     ]);
@@ -432,6 +450,8 @@ describe('native session activity', () => {
         result('gh-pr', 2),
         call('push-head', 1, 'git push origin HEAD:refs/heads/pushed-feature'),
         result('push-head', 1),
+        call('preview-head', 1, 'git push -n origin HEAD:refs/heads/preview-feature'),
+        result('preview-head', 1),
         call('cross-worktree', 2, 'cd ../other-project && git checkout -b cross-worktree'),
         result('cross-worktree', 1),
         call('skipped-branch', 2, 'true || git checkout -b skipped-feature'),
@@ -458,6 +478,7 @@ describe('native session activity', () => {
     expect(summary?.branchActivity['worktree-feature']).toHaveLength(1);
     expect(summary?.branchActivity['pull-request-feature']).toHaveLength(1);
     expect(summary?.branchActivity['pushed-feature']).toHaveLength(1);
+    expect(summary?.branchActivity['preview-feature']).toBeUndefined();
     expect(summary?.branchActivity['failed-feature']).toBeUndefined();
     expect(summary?.branchActivity['cross-worktree']).toBeUndefined();
     expect(summary?.branchActivity['skipped-feature']).toBeUndefined();

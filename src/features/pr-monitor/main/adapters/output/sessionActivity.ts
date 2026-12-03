@@ -266,7 +266,8 @@ function executedCommands(value: string, depth = 0): string[][] | null {
   const argv = words.slice(start);
   const executable = executableName(argv[0]);
   if (CONTEXT_CHANGING_COMMANDS.has(executable.toLowerCase())) return null;
-  if (executable === 'git' && !hasKnownGitContext(argv)) return null;
+  if (executable === 'git' && (!hasKnownGitContext(argv) || isGitMutationPreview(argv)))
+    return null;
   if (NESTED_SHELLS.has(executable)) {
     if (depth >= 2 || argv.length !== 3 || !['-c', '-lc'].includes(argv[1])) return null;
     return executedCommands(argv[2], depth + 1);
@@ -307,6 +308,21 @@ function hasKnownGitContext(tokens: readonly string[]): boolean {
     else if (flag !== '--no-pager' && flag !== '--paginate') return false;
   }
   return true;
+}
+
+/** Withhold mutation evidence if an argument could request a non-mutating preview. */
+function isGitMutationPreview(tokens: readonly string[]): boolean {
+  const index = gitCommandIndex(tokens);
+  const command = tokens[index];
+  if (command !== 'commit' && command !== 'push') return false;
+  const previews =
+    command === 'commit' ? ['--dry-run', '--short', '--porcelain', '--long'] : ['--dry-run'];
+  // Conservatively withhold ambiguous operands rather than report a mutation that never ran.
+  return tokens.slice(index + 1).some((arg) => {
+    if (arg.startsWith('--'))
+      return arg.length > 2 && previews.some((preview) => preview.startsWith(arg));
+    return command === 'push' ? /^-[^-o]*n/.test(arg) : /^-[^-mFcCtuS]*z/.test(arg);
+  });
 }
 
 function branchFromCommand(value: unknown): string | null {
