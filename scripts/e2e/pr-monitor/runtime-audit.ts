@@ -13,6 +13,8 @@ const passiveCommands: readonly (readonly string[])[] = [
   ...['anthropic', 'codex', 'gemini', 'opencode'].flatMap((provider) => [
     ['runtime', 'status', '--json', '--provider', provider],
     ['runtime', 'status', '--json', '--provider', provider, '--summary'],
+    // Team provider diagnostics/preflight order for the same read-only summary.
+    ['runtime', 'status', '--json', '--summary', '--provider', provider],
   ]),
   ...['all', 'connected'].map((filter) => [
     'runtime',
