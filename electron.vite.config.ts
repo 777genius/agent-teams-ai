@@ -262,11 +262,19 @@ export default defineConfig({
       esbuildOptions: {
         target: rendererDependencyEsbuildTarget,
       },
-      // Lazy Task dialogs use floating-ui. Discovering it after navigation would
-      // force a full dev reload and discard the current in-memory tabs.
-      include: ['@codemirror/language-data', '@floating-ui/dom'],
+      include: [
+        '@codemirror/language-data',
+        '@floating-ui/dom',
+        // The asset-bearing package stays external; bundle its shared React Aria
+        // entries together so nested CommonJS shims retain browser ESM interop.
+        '@pr-monitor/react > @heroui/react',
+        '@pr-monitor/react > react-aria/PortalProvider',
+        '@pr-monitor/react > @theexperiencecompany/gaia-icons/solid-rounded',
+      ],
       exclude: [
         '@claude-teams/agent-graph',
+        // Preserve the package-relative import.meta.url paths of the Inflight PNG marks.
+        '@pr-monitor/react',
         '@terminal-platform/design-tokens',
         '@terminal-platform/foundation',
         '@terminal-platform/runtime-types',

@@ -1,0 +1,1415 @@
+# Inflight implementation qualification
+
+This record accompanies the [approved full-parity plan](pr-monitor-inflight-full-parity.md).
+The plan describes acceptance; this file records executed evidence and remaining work.
+
+## Scope and delivery
+
+The implementation remains in [PR Monitor #3](https://github.com/777genius/pr-monitor/pull/3)
+and [Desktop #1327](https://github.com/777genius/agent-teams-ai/pull/1327).
+The original Inflight UI and pure engine are shared packages. This increment integrates
+Agent Teams Desktop; it does not add hosted Web, GitLab, a public package release or
+changes to Review Router. The upstream source remains pinned to
+`55f9859add5a5e968b5af95940d7ab7524abef64`.
+
+## Current continuation checkpoint — 2026-12-02
+
+### Latest executed source checkpoint — `7c42283` / `d1d1270`
+
+Producer `d1d127039f2d82732ad6f52179ae9d4d4024f0c2`, tree
+`2c979eb73751b10603ec200667a1fbc039379e66`, passed all Linux, Windows and
+macOS jobs and the required aggregate in
+[CI 46934649287](https://github.com/777genius/pr-monitor/actions/runs/46934649287)
+and [CI 46936774623](https://github.com/777genius/pr-monitor/actions/runs/46936774623).
+Its [publisher 46934490992](https://github.com/777genius/pr-monitor/actions/runs/46934490992)
+passed full package qualification, **238 package tests**, **144-file source replay**
+and installed public legacy/Inflight SSR and asset probes. The replay patch has
+**139 file diffs, 291 hunks and 698,044 bytes**, SHA-256
+`0cb7c8f68800a0dd2257a793dc14201f379b07c4c6f97ba670d24a0ebf802637`.
+
+The immutable published cohort is
+`c4f21d512a111d2baf24e90c4be7a4b727777ae6`. All **835 archive files** were
+compared with the qualified packages. Desktop installed that coherent cohort at
+`6ddc16bdb2d367fcaa712a9633d740850b04a519`; the ordinary
+[updater 46946514221](https://github.com/777genius/agent-teams-ai/actions/runs/46946514221)
+verified the source/hash pins and regenerated the lock with pnpm **11.22.0**,
+including all **2,562 supply-chain entries**, with **zero diff**.
+
+| Package | Archive bytes | SHA-256 |
+| --- | --- | --- |
+| Core | 124177 | `dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb` |
+| GitHub | 101786 | `fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef` |
+| React | 926005 | `aad2351c51087ad773abc58c1da627ed265d38ab6e91efaf088a1548a066f772` |
+
+The completed [native run 46980291849](https://github.com/777genius/agent-teams-ai/actions/runs/46980291849)
+at Desktop `7c42283bc9bc358659fa9cdcb60ae664a1dff5c7`, tree
+`2a1ae4491dfc0e6cab1ef19830b2b356baeb0968`, is **FAILED**. Its normal frozen
+install, maintained feature typecheck/preflights/security gate and **488 installed
+feature/credential tests in 47 files passed**. CLI, Device Flow and visual outcomes
+are failure; consumer rollback succeeded. Continued scenario step
+`conclusion: success` values do not establish scenario PASS.
+
+The actual CLI receipt has **10 completed checks** and Device Flow has **13**.
+Both preserve the entry/consent, native board/legacy inspector, worktree/process/
+session, workflow/DAG, A/B pane/tab and held-read/context-cancellation witnesses.
+Device Flow also passes pending/cancel, slow-down, fallback login and native
+keychain privacy. Each `e10-host-links.json` records **four exact native URL
+actions**: board PR #3, detail PR #3, current matrix job **202** in run **40**, and
+run **40** attempt **2**. Each has exactly one post-validation main receipt and
+unchanged host URL, active tab, PR detail and stable run identity. Stack-parent
+and shared-shipping link assertions were not reached.
+
+Both journeys pass the unchanged **303-row** and oldest-PR conditions after
+expanding sections, then the complete/unique inventory, pagination, bounded
+detail batches, identity revalidation and disclosed partial-CI checks. They next
+time out waiting for `release/TEST` in the draft detail. The actual screenshot
+already shows selected **PR #1001**, `TEST release branch draft` and Draft state:
+the expected-text predicate failed, not the selection. The full inventory
+qualifier and subsequent queue/history/forecast/production/recovery remain incomplete.
+
+The paired journey passes the actual owned-font witness: `visual/fonts.json`
+records original and embedded Allo with identical SHA-256
+`9fcf83756500769576e7253bc6dac94ddfa16769468faa8edecf416a60b12d8c`.
+It then fails `scrollToTop()`'s real-input hit test during initial vertical
+alignment: `The board viewport is occluded before its real scroll input`.
+`visual/comparison.json` is **INCOMPLETE**, with **0/67 pairs, 0/40 tooltip
+families, 0/2 equivalent triggers and 0/1 accessibility corrections**. Next Live
+activation and RunSheet focus restoration were not reached. No completed gallery
+or owner visual approval exists. Font success alone does not qualify visual parity.
+
+The [actual artifact 15660394974](https://github.com/777genius/agent-teams-ai/actions/runs/46980291849/artifacts/15660394974)
+is **2,563,786 bytes**, ZIP SHA-256
+`6feae80d37ea50797e82ff15fe643d20e15c264131c86f4eb1c312d4624cf916`.
+Its complete `cohort/e18-consumer-rollback.json` is **30,765 bytes**, SHA-256
+`29c3ca6dfdfa0489baad92091d78b51aea198bf3ff55c7aaf0043e4ab00e7616`.
+It records **current → rollback → recovery PASS** at
+**22:18:42.942–22:19:00.472 UTC** on 2026-12-02, all three probes successful and
+`rootInputsUnchanged:true`. Current/recovered stages bind Desktop `7c42283` /
+producer `d1d1270`, with **835 installed files**; rollback remains `cab27298` /
+`bd4f35ae`, with **811 installed files**.
+
+Draft-detail and viewport corrections require fresh exact-source execution.
+The remaining native actions, unchanged **67/40/2/1** visual matrix, all **five
+packaged platforms**, required final CI and owner visual checkpoint remain required.
+No tolerance, mask, buffer or original-source baseline is relaxed.
+
+### Historical executed source checkpoint — `27cb154` / `d1d1270`
+
+The following records the preceding source and its then-pending corrections;
+the `7c42283` results above supersede its current-status claims.
+
+The completed [native run 46969514599](https://github.com/777genius/agent-teams-ai/actions/runs/46969514599)
+at Desktop `27cb154ccb7bd527de1079864c5f8eac1982d5ef`, tree
+`08a7fabcd8932cbb85cc02e09956b91633ec9ee7`, is **FAILED**. Its normal frozen
+install, maintained feature typecheck/preflights/security gate and **488 installed
+feature/credential tests in 47 files passed**. The public tab now opens through
+the host's existing lazy loader; its amended behavior regression and architecture
+suite also passed locally (**12 tests**) on that exact source.
+
+The CLI receipt has **9 completed checks** and Device Flow has **12**. They passed
+entry/consent, the original board and legacy inspector, registered worktrees and
+owned process/session witnesses, executed workflow/DAG identity, independent A/B
+panes and restored tabs, plus held-read/context cancellation without late private
+publication. Device Flow additionally passed pending/cancel, slow-down, fallback
+login and native keychain privacy. Both journeys then failed in the inventory
+refresh predicate, which demanded the oldest PR's text before opening its collapsed
+section. Actual screenshots show enabled Refresh and **Drafts 1 / Shipped 1 /
+Quiet 301**. This continuation moves the same oldest-PR assertion after the existing
+disclosures, conjunctively with the unchanged exact **303-row** check; it does not
+increase either timeout or remove the provider/pagination/batch assertions.
+
+The paired visual journey reached loaded Allo FontFaces, then failed the owned-font
+Resource Timing witness before its first capture. It produced **0/67 paired
+captures**. No visual tolerance, mask or original-source baseline is changed.
+The installed Vite **6.4.4** proof confirmed that the nested Gaia icon barrel
+otherwise exposes **5,253 separate imports**. Explicitly optimizing that existing
+barrel produces **one ESM entry with all 5,253 exports**, no external imports and
+the same installed source identity; the asset-bearing parent stays excluded.
+This bounds that module request fanout without changing the **5,000-entry**
+Resource Timing buffer or font criterion. It is a strong explanation of the
+missing resource entry, not a completed browser/font PASS. The existing failure
+message now records resource count, match presence and both origins to distinguish
+any remaining failure. The exact-source native visual run remains required.
+
+The [actual artifact 15657501850](https://github.com/777genius/agent-teams-ai/actions/runs/46969514599/artifacts/15657501850)
+is **2,487,295 bytes**, ZIP SHA-256
+`5e6477b85efa5b7fa9483c387213dd1148a61d73b74dfc1d08afbc5586f10fab`.
+Its complete extracted `cohort/e18-consumer-rollback.json` is **30,765 bytes**,
+SHA-256 `965055dac803e0ed395f2152c4f255548121bced43de968380452bdc6d338ce4`.
+That actual receipt records **current → rollback → recovery PASS** at
+**21:21:07.429–21:21:32.956 UTC** on 2026-12-02, all three probes successful,
+`rootInputsUnchanged:true`, current/recovered Desktop `27cb154` with producer
+`d1d1270` and **835 installed files**. The separately pinned rollback remains
+`cab27298` / `bd4f35ae`, with **811 installed files**. The older receipt below
+retains its own historical pins and is not substituted for this artifact.
+
+The preceding `adb7698` run
+[46955113840](https://github.com/777genius/agent-teams-ai/actions/runs/46955113840)
+failed opening the PR tab because the public entry returned another lazy object
+to the host's lazy resolver. The function-valued public entry at `27cb154` corrected
+that boundary. Continued scenario step `conclusion: success` values still do not
+establish scenario PASS; actual receipts and the final aggregate are authoritative.
+
+This continuation also closes specific action-coverage gaps in existing qualifiers:
+Next Live must reveal its exact offscreen PR and open its detail; RunSheet must
+restore its actual keyboard opener; six real clicks must reach the native main
+URL-validation boundary with the exact PR/job/run/stack/shared-shipping targets.
+The fixture replaces only the final OS opener with a receipt, keeping the real
+renderer, preload, IPC and main validation path. The unchanged original's focus
+result is recorded separately from the embedded host requirement. These new
+assertions require fresh native/visual/platform execution. Current candidate source
+and immutable run links are tracked in
+[Desktop PR #1327](https://github.com/777genius/agent-teams-ai/pull/1327).
+Historical checkpoints and source-crosswalk links below do not qualify later code.
+
+### Faster successful refresh and actual native continuation
+
+The owner requested more frequent data refresh on 2026-12-02. Successful active
+Desktop reads now schedule the next read after **15 seconds**, replacing 30 seconds.
+The error policy remains unchanged: normally 60, 120, 240 and 480 seconds for
+successive failures, with longer server Retry-After/reset deadlines respected.
+Hidden/inactive views still pause, reads do not overlap, and concurrent manual
+refreshes share the existing request. This changes the existing scheduler only.
+Each board refresh rereads GraphQL inventory and PR details, while REST uses
+conditional revalidation; 15 seconds increases refresh opportunities twofold
+without the threefold request frequency of 10 seconds.
+
+All **38 focused polling tests passed**, including the actual hook's 15-second
+boundary, completion-based rescheduling after a held read, coalescing, hidden and
+inactive views, unchanged failure/recovery delays, server deadlines and timer cap.
+Focused lint/format checks passed. Two maintained TS7 project executions with
+unchanged strict settings and bounded single-threaded execution terminated with
+exit 137 before diagnostics; neither is PASS. Exact-source CI must qualify this
+change. The native E09 scenario still waits for the actual automatic refresh.
+
+Desktop's existing renderer optimizer now excludes the ESM `@pr-monitor/react`
+package. The installed Vite asset transform proved that prebundling moved its
+static asset-relative `import.meta.url` paths into a cache directory without the
+Conductor/OpenCode PNG files; processing the original package module resolves
+both existing assets correctly. The package's generic ESM/SSR syntax is unchanged.
+The actual installed transform proof and config load, syntax and scoped lint
+checks passed; native image rendering still requires the next actual run.
+
+The completed [native run at `84a9cae6`](https://github.com/777genius/agent-teams-ai/actions/runs/46923429468)
+is **FAILED**. Its [actual artifact `15632012646`](https://github.com/777genius/agent-teams-ai/actions/runs/46923429468/artifacts/15632012646)
+has ZIP SHA-256
+`b0cdab54cbc14721600757b24d739521d8e739aba130c10781bc706b7c5c71f1`.
+E18 passed. The device receipt passed E03, native OS credential storage and the
+E11/E12 registered-worktree/process/session/non-mutation witnesses, then failed
+at the legacy inspector row click. The CLI receipt failed at the host Refresh
+click after session navigation. Screenshots show the board's fixed detail panel
+covering host controls and the board overflowing its shrunken section into the
+open inspector; these are layout defects, not reasons to force hidden clicks.
+
+At historical source `84a9cae6`, the first strict visual pair had **zero geometry differences** and **1.002%**
+changed pixels, still above the unchanged **0.5%** limit. The next keyboard
+assertion fails because the tooltip is clipped. One of 67 pairs was captured;
+zero passed, and the remaining tooltip/equivalent/accessibility matrix is
+incomplete. Actual images show missing HeroUI theme surfaces, PNG tool marks and
+dither styling. Corrections were published in producer `d1d1270` and Desktop
+`e5cace6`/`ee5e13a` (layout and nested-CJS optimization); they require fresh native
+evidence. The historical `e5cace6` native run `46934815451` failed on the CJS
+interop boundary. The installed targeted Vite/PNG proof passed after `ee5e13a`;
+a full local optimizer attempt exited 137 and is not PASS.
+Individual step `success` values under `continue-on-error` are not scenario PASS;
+only actual receipts/log assertions and the final aggregate establish that result.
+
+Producer `da91f2d` subsequently completed all three platform jobs and its
+`Required checks` aggregate successfully in
+[CI `46917439016`](https://github.com/777genius/pr-monitor/actions/runs/46917439016).
+This validates that source and does not qualify subsequent visual corrections.
+
+### Historical qualified cohort — `da91f2d` / `94c689ad`
+
+Producer
+[`da91f2d998277bdd71e5c4cd3a5c571dbe37e467`](https://github.com/777genius/pr-monitor/commit/da91f2d998277bdd71e5c4cd3a5c571dbe37e467),
+tree `0f2b605e4fde68b1a2cdad18a751e5b996716769`, is published. Its complete local
+`pnpm check` passed: clean builds, maintained strict TypeScript/dependency checks,
+typed lint, all architecture/Foundation gates, **238 package tests**, four source
+replay regressions, seven architecture regressions, clean packed-consumer
+installation and repository formatting. Actual replay against the independently
+retained original checkout also passed for **144 files**. The upstream pin is
+unchanged. The aggregate replay patch now has **139 file diffs, 292 hunks and
+695,681 bytes**; it is not described as a small automatic merge.
+
+This Desktop update consumes the three packages built and packed by that full
+local qualification from the same unchanged producer tree. It restores original
+CSS layer order within the scoped board, excludes host resets from that scope,
+keeps original root lengths and scrollbar geometry, and restores the original
+Shipped-section summary. No visual tolerance or original-source baseline changed.
+
+| Package | SHA-256 |
+| --- | --- |
+| Core | `dbc2acabd5dcb62689364b1de73e98b1f5adf7169658b6762efb58433d0e38cb` |
+| GitHub | `fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef` |
+| React | `be6fb870077403b5a63f19c6e32a6dae8a3102668224e566214679fd016e4211` |
+
+The normal pnpm **11.22.0** lock regeneration changed only the two updated archive
+integrities. The following frozen install completed with the ordinary Desktop
+native postinstall enabled. All **835 installed archive files** matched the
+qualified tarballs byte-for-byte: 259 Core, 249 GitHub and 327 React. The installed
+feature/credential suite passed **484 tests in 46 files**, and the maintained
+raw/native preflights passed **46/46**, with no skips.
+
+The maintained feature/harness TS7 check passed using the same project and
+compiler settings with `--singleThreaded`, `GOMEMLIMIT=384MiB` and `GOMAXPROCS=1`.
+Two preceding parallel compiler attempts ended with exit 137 and are not PASS;
+the successful execution changes process resource usage only. No source scope,
+strictness, dependency declaration policy or assertion was relaxed.
+
+The native workflow-definition witness now runs after the existing explicit
+`passed` transition and completed refresh. Previously the fixture remained
+`queued`, so production correctly omitted the unstarted current interval and the
+scenario opened the failed prior attempt while requiring success. The original
+queued/304/independent-lane/stale-review/merge-readiness checks remain earlier.
+The completed current run, successful conclusion/current projected interval,
+immutable definition binding, declared jobs, dependency edge and actual UI
+success are all required. This sequence correction and both producer/host fixes
+received independent source approval.
+
+The new producer [publisher](https://github.com/777genius/pr-monitor/actions/runs/46917415567)
+has completed successfully for `da91f2d`. Its immutable artifact commit
+[`f3c2aa062ed7e0f54a3db38828465947dcc5b467`](https://github.com/777genius/pr-monitor/commit/f3c2aa062ed7e0f54a3db38828465947dcc5b467)
+was independently fetched and compared: all three remote archives, manifest
+hashes and checksum inventory exactly match the Desktop vendor bytes above.
+The archive sizes are 124,177 Core, 101,786 GitHub and 924,760 React bytes;
+all 835 installed archive files also match. The actual publisher log confirms
+238 passing package tests and the 144-file pinned source replay.
+The separate [three-platform CI](https://github.com/777genius/pr-monitor/actions/runs/46917439016)
+has passed Linux qualification; Windows was executing `pnpm check` and macOS
+was queued at inspection. This is not a complete three-platform PASS. At Desktop
+[`94c689ad`](https://github.com/777genius/agent-teams-ai/commit/94c689ad1ced65ece653f343b21215e3c6d3a3df),
+the [native run](https://github.com/777genius/agent-teams-ai/actions/runs/46921181143)
+and [packaged run](https://github.com/777genius/agent-teams-ai/actions/runs/46921180681)
+were pending, and [full CI](https://github.com/777genius/agent-teams-ai/actions/runs/46921181254)
+was queued at inspection. These are not PASS or reasons to restart workflows.
+A current local capability probe also confirms Unix socket creation is denied
+with `EPERM`, so this environment cannot substitute for the CI native runner.
+
+### Historical isolated consumer PASS at `94c689ad`
+
+The unchanged E18/A38/S108 harness completed **current → rollback → recovery**
+on 2026-12-02 at **15:59:43.801–16:00:20.537 UTC**, using Node **24.22.3** on
+Linux x64, pnpm **11.22.0** and TypeScript **7.0.2**. The complete actual
+[30,765-byte receipt](pr-monitor-e18-consumer-rollback.json) is preserved unchanged;
+its SHA-256 is
+`90d538f6f17eee9fa67aac03c6bba8d24ea54b39642f82cad88598be7b2b1e96`.
+It records `passed:true`, `rootInputsUnchanged:true` and three successful probes.
+
+| Phase | Desktop source | Producer source | Installed archive files verified |
+| --- | --- | --- | --- |
+| Current | `94c689ad1ced65ece653f343b21215e3c6d3a3df` | `da91f2d998277bdd71e5c4cd3a5c571dbe37e467` | 835 |
+| Rollback | `cab27298860f03c78f932b6b452e87e442e78966` | `bd4f35aefdae6cb9044657cfd11f74018b189c20` | 811 |
+| Recovery | `94c689ad1ced65ece653f343b21215e3c6d3a3df` | `da91f2d998277bdd71e5c4cd3a5c571dbe37e467` | 835 |
+
+Each stage compiles and exercises **12 actual Desktop source files**. The current
+and recovered Desktop tree is `1ea65a71e32bf865dfb61a39760b0b80e04956a1`;
+the rollback tree remains `66f3e12b7b00ce21e0ad20d5ffa51efc4f6ef974`.
+The current/recovery disposable consumer lock SHA-256 is
+`68f805aec7946fe837b638fb933d8225aac93c0c6ba91cdf8892ea74a8a10cf4`;
+the rollback lock is
+`64c72cb2b9bd519621ef320f7f3077d04169b15860615764d2bb286f6328f0f1`.
+The historical rollback Desktop originally used producer `77976ef7`; the tested
+`cab27298`/`bd4f35ae` pairing is independently qualified here, not relabelled as
+that historical installation.
+
+Normal lock generation and frozen installation, strict source/Node declaration
+checks, installed-file identities, actual GitHub-module and server-renderer
+probes, public/legacy APIs, one React instance, CSS/font identities and scoped
+preferences passed. Lifecycle scripts are disabled only in this isolated
+consumer; the ordinary Desktop install above executed native postinstall.
+This result does not qualify native Electron, visual pairs or packaged platforms.
+The earlier actual `6a2ffe39` CI receipt remains available at
+[its immutable `94c689ad` record](https://github.com/777genius/agent-teams-ai/blob/94c689ad1ced65ece653f343b21215e3c6d3a3df/docs/plans/pr-monitor-e18-consumer-rollback.json)
+and retains its own source and timestamps below.
+
+### Published worktree/font correction at `beefb65c`
+
+Desktop [`beefb65c`](https://github.com/777genius/agent-teams-ai/commit/beefb65c17a12d3f039a29eff4c7a3509cac38b4)
+repairs registered-worktree membership and the packaged-font witness.
+The collector now intersects canonical registered paths with the selected
+repository's actual Git worktree membership, checks the common Git directory,
+keeps the selected registration first, deduplicates aliases and preserves the
+20-worktree cap and partial coverage. Sessions use the same admitted membership.
+The original failure was reproduced through the real singleton ProjectScanner;
+the regression now observes both worktrees and both actual fixture transcripts.
+Read-only witnesses verify that repository/index/refs/object bytes are unchanged.
+
+The packaged probe now observes a completed CDP Font response from the current
+main frame's actual `file://` bundle and hashes its loaded response bytes against
+the pinned original Allo asset. It retains offline HTTP(S) blocking, computed
+font/loaded FontFace checks and records the witness in the uploaded receipt.
+It no longer relies on Resource Timing entries that Chromium excludes for file
+loads, and does not substitute a separately read on-disk asset for browser bytes.
+
+The combined maintained TS7 feature/harness check passed with unchanged settings
+and the existing execution resource limits. The installed feature/credential
+suite passed **484 tests in 46 files**, including **22** membership/collector
+and **11** packaged-font tests; those focused counts are included in the total.
+The source-file guard passed **4,175 production files**, retaining the existing
+146 frozen caps and 800-line limit. These local results are not a successful
+native, packaged or visual rerun. The original-pair style/summary corrections
+are in the new producer and installed cohort recorded above.
+
+### Historical completed remote checkpoint — `6a2ffe39`
+
+This historical Desktop checkpoint is
+[`6a2ffe39f42f6542afc1348159fa2e0f716b367b`](https://github.com/777genius/agent-teams-ai/commit/6a2ffe39f42f6542afc1348159fa2e0f716b367b),
+tree `c2e1e422875a93f558058af4c7e40d6728875ea1`. Its implementation source is unchanged from
+[`557d32915e0e94332d055b01bc43e25d2ca38707`](https://github.com/777genius/agent-teams-ai/commit/557d32915e0e94332d055b01bc43e25d2ca38707),
+tree `6fe141c208cb5322491ad49c7aa6610ef06730c7`. On the exact `6a2ffe39` CI checkout the maintained
+feature typecheck passed, the installed feature/credential suite passed
+**462 tests in 44 files**, and all **46 maintained raw/native preflights** passed
+without skips. The actual E18 consumer **current → rollback → recovery passed**
+with the complete remote receipt preserved at its immutable record below.
+Native Electron reached real project entry, consent and Device Flow before failing the multiple-worktree
+assertion; the first real paired capture failed visual tolerances. Complete
+native, paired visual, packaged/platform and owner acceptance remain outstanding.
+
+### Accepted transport and latest upstream review
+
+On 2026-12-02 the owner accepted the existing polling path for this delivery and
+asked to preserve future live-update options and the upstream connection.
+A37/S114 therefore requires the next active successful poll plus bounded read
+latency, honest freshness/progress/error states, visibility handling and one
+authorized refresh coordinator. Native nine-event payload patches, event
+debounce and upstream SSE latency are deferred, not implemented or claimed.
+No GitHub App, webhook, tunnel or additional server is required. A future trusted
+event source must use the same authorized read and retain one follow-up when an
+event arrives during an active read, rather than creating a second data engine.
+
+The latest reviewed upstream head is
+[`7ae8a6a32e8afa643016fd66988decf9820e6a0b`](https://github.com/theexperiencecompany/inflight/commit/7ae8a6a32e8afa643016fd66988decf9820e6a0b),
+dated 2026-12-02 13:28:37 UTC. The
+[comparison from the accepted pin](https://github.com/theexperiencecompany/inflight/compare/55f9859add5a5e968b5af95940d7ab7524abef64...7ae8a6a32e8afa643016fd66988decf9820e6a0b)
+contains four commits and seven changed files: icon assets, HTML icon links,
+an icon-generation script and its package script. All 53 `src` files, 15 collector
+files, seven deploy files, two fonts, two brand assets and the demo snapshot are
+unchanged. There is no functional UI or collector update to adopt during this
+qualification; the accepted pin remains `55f9859`.
+
+The original live path remains GitHub webhook → local collector → SSE
+notification → browser snapshot reread. The SSE message announces `generatedAt`,
+not the complete board. Known job/nonterminal run events may patch existing
+state; other relevant events schedule a 1.5-second debounced API reread. Broadcast
+is limited to once per second, with a five-minute GitHub reconciliation poll,
+20-second heartbeat and separate ten-second local upload. These are properties
+of [upstream live-plugin.ts](https://github.com/theexperiencecompany/inflight/blob/7ae8a6a32e8afa643016fd66988decf9820e6a0b/collector/live-plugin.ts)
+and [live.ts](https://github.com/theexperiencecompany/inflight/blob/7ae8a6a32e8afa643016fd66988decf9820e6a0b/src/lib/live.ts),
+not claims that Desktop runs an SSE server.
+
+The source manifests retain the upstream URL, commit, original Git blob IDs,
+adapted target hashes and replay patch. Fresh local verification passed for all
+144 targets. This is a traceable vendored adaptation, not six small independent
+patches: the `8e24bed4` baseline patch has 139 file diffs and 291 hunks; the
+current `d1d1270` inventory and patch hash are recorded above.
+`--sync` reconstructs the accepted pin; upgrading to another pin still requires
+review of its complete tree, source mappings and conflicts, followed by source
+replay, package qualification and the same Desktop acceptance gates. The
+[maintenance procedure](https://github.com/777genius/pr-monitor/blob/da91f2d998277bdd71e5c4cd3a5c571dbe37e467/upstream/inflight/README.md)
+does not promise an automatic conflict-free upstream merge.
+
+### Actual native and packaged results at `6a2ffe39`
+
+The [completed native run](https://github.com/777genius/agent-teams-ai/actions/runs/46881716714/job/143462251645)
+is **FAILED**, with these source-scoped results:
+
+| Boundary                                                     | Actual result                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Feature TS7, installed regressions and raw/native preflights | PASS: 462 tests in 44 files and 46 preflights.                                                                                                                                                                                                                                                                                                                                                  |
+| E18 isolated consumer                                        | PASS: current → rollback → recovery, exact receipt below.                                                                                                                                                                                                                                                                                                                                       |
+| E04/E01 project action and explicit consent                  | PASS in both CLI and device journeys.                                                                                                                                                                                                                                                                                                                                                           |
+| E03 real Device Flow                                         | PASS for pending, cancel without late polling, successful connection and actual `slow_down` interval of 10,004 ms.                                                                                                                                                                                                                                                                              |
+| CLI/device continuation                                      | Both fail `Both registered Git worktrees must be observed`. The actual ProjectScanner supplies singleton groups; the collector incorrectly relied on pregrouped worktrees.                                                                                                                                                                                                                      |
+| Paired visual                                                | The first real pair `01-stage-merge-default` captures successfully but fails: 3.414% changed pixels versus 0.5% allowed, with 14px position and 16.65625px canvas-width differences. The keyboard accessibility correction then fails. Matrix remains INCOMPLETE: one of 67 strict pairs captured, zero passed; zero of 40 tooltip families and zero of two equivalent-trigger cases completed. |
+
+The [actual artifact `15611726656`](https://github.com/777genius/agent-teams-ai/actions/runs/46881716714/artifacts/15611726656)
+contains the receipts, independent original witness and captured images. Its ZIP
+SHA-256 is `c6b993c7ae20e805d277a8f1162b7a5c4b45f22a546aa0b4e0811524d498e2cc`.
+The source review identifies host scrollbar/cascade/rem differences and a Shipped
+summary mismatch; these are genuine visual/semantic defects, not a reason to
+increase tolerances or mask regions.
+
+In the [packaged matrix](https://github.com/777genius/agent-teams-ai/actions/runs/46881718312),
+all five macOS/Windows/Linux architecture lanes pass package build
+and startup smoke, then pass E04/E01 and fail `Allo was not read from the actual
+offline bundle`. The loaded FontFace and computed Allo family had already passed;
+the failing probe wrongly expected Resource Timing entries for Chromium `file://`
+loads. The correction must verify the actual loaded bundle font bytes, not
+remove offline or font-identity assertions. The Linux x64 job reached the same font assertion; its artifact is
+[`15620262788`](https://github.com/777genius/agent-teams-ai/actions/runs/46881718312/artifacts/15620262788).
+These partial results are not full five-platform acceptance.
+
+Producer source
+[`8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a`](https://github.com/777genius/pr-monitor/commit/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a)
+now has successful
+[Windows/macOS/Linux CI and Required checks](https://github.com/777genius/pr-monitor/actions/runs/46801773268)
+and a successful
+[qualified-artifact publisher](https://github.com/777genius/pr-monitor/actions/runs/46801765990).
+The CI merge commit `eedc8ea2afa87f84ba6856fc363045e334a91963` and producer head
+have the same tree, `34cd90e5433c656387403f6e4be7e21889043e98`. Each platform
+completed the full source gate: 236 package tests, 11 provenance/architecture
+regressions, strict packed-consumer validation and the 144-file original replay.
+Windows reports the existing toolchain fallback from unavailable `tsrs` to a
+successful Bun typecheck; its compile steps also passed.
+
+The immutable
+[published artifact commit `493de558`](https://github.com/777genius/pr-monitor/commit/493de558ae7c8aeefd584b2af86ffe92552479b1)
+records the exact producer source. A bounded fetch verified all three remote
+archive bytes against Desktop's vendor manifest and archives, then compared all
+**835 installed archive files**: 259 Core, 249 GitHub and 327 React. This comparison
+used Desktop `9bc16e8c6fc5b94b414a3b317429abbe40fb9421` before the subsequent
+dependency refresh. Package-manager dependency shims are outside the archive
+inventory. The archive SHA-256 values remain:
+
+| Package | SHA-256 |
+| --- | --- |
+| Core | `0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304` |
+| GitHub | `fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef` |
+| React | `8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab` |
+
+Desktop's historical [native job at `9bc16e8c`](https://github.com/777genius/agent-teams-ai/actions/runs/46803514409/job/143195654861)
+checked out that exact source and successfully executed the E18 current → rollback
+→ recovery consumer at 03:45:07 UTC. Its later CLI/device/paired-visual journeys
+failed waiting for the registered sandbox team's Pull Requests action. The
+[packaged matrix at the same PR head](https://github.com/777genius/agent-teams-ai/actions/runs/46803514567)
+failed at the same entry checkpoint on Linux x64, macOS x64/arm64 and Windows
+x64/arm64; those jobs checked merge `55b5be2f8cdba53baf17bcf6e8f76d084efb3739`.
+These failures do not provide downstream native or pixel evidence. The separate
+[metadata-only packaged run](https://github.com/777genius/agent-teams-ai/actions/runs/46803616523)
+was successful with packaged smoke skipped, so it is not platform qualification.
+
+The later [native job at exact Desktop `8082be6f`](https://github.com/777genius/agent-teams-ai/actions/runs/46872105282/job/143428683558)
+passed its feature preflight (**457 tests in 44 files**) and reached the real
+project action, fixed project tab and explicit-consent boundary. Its CLI, device
+and paired-visual receipts each record E04 and E01. All four qualification
+scenarios then failed, for different reasons:
+
+| Scenario | Actual `8082be6f` result |
+| --- | --- |
+| E18 current → rollback → recovery consumer | Failed in the **current** stage before any successful stage. Strict compilation reported TS2307 for `@renderer/components/ui/collapsible` in `ProductionTargetSettings.tsx` and `PullRequestsPage.tsx`: the isolated consumer had not copied the shared host dependency. The receipt has `passed:false`, `stages:[]` and `stageInProgress:"current"`. |
+| CLI journey | Failed at `pr-monitor-desktop.ts:684`: `Fixture unresolved review thread was not rendered`. This is downstream of successful entry, not the historical missing-action timeout. |
+| Device authorization | Failed waiting for the first real device code. At 11:42:34 UTC, readiness `Peer.Ping` auto-activated another Secret Service before the owned daemon registered. The owned daemon reported another service running; the activated daemon later could not open a display for `SystemPrompter`. The renderer correctly displayed the system-keychain unlock refusal. |
+| Paired visual journey | Failed on the first `Page.captureScreenshot`. `comparison.json` is **INCOMPLETE**, with **0/67** strict pairs, **0/40** tooltip families, **0/2** equivalent-trigger cases and **0/1** accessibility corrections. The independent original window was created with `show:false`; the later repair presents that native surface and labels capture errors by endpoint. This diagnosis and source repair are not a successful paired-capture result. |
+
+The [native artifact `15597619659`](https://github.com/777genius/agent-teams-ai/actions/runs/46872105282/artifacts/15597619659)
+was downloaded and inspected at `/tmp/inflight-native-8082`. It contains failed
+receipts and real renderer screenshots, plus original provenance, font, animation
+and initial-scroll witnesses. The visual HTML is an incomplete gallery with no
+captured pairs. The earlier `9bc16e8c` E18 PASS remains valid for its own source
+and must not be reused as an E18 PASS for `8082be6f` or a later revision.
+
+Eight repairs are published:
+
+| Commit | Correction |
+| --- | --- |
+| [`1d8993ac`](https://github.com/777genius/agent-teams-ai/commit/1d8993ac14ec90f8cd1447e948b46cd39cd06a7d) | Classify the vendor-refresh workflow's supersession behavior. |
+| [`ef47b982`](https://github.com/777genius/agent-teams-ai/commit/ef47b9826e3fa355f294526a337bc1b83d4d0bf4) | Populate the existing repository-group store and await the registered worktree before opening the native project action. |
+| [`29bac543`](https://github.com/777genius/agent-teams-ai/commit/29bac5433dbed2040c8e19cc70b483ab27257d6e) | Use accessible host disclosures, retain selected inspector/settings state, update native selectors and repair the malformed PR selection expression. |
+| [`8082be6f`](https://github.com/777genius/agent-teams-ai/commit/8082be6f41da5e4ee4faf30c3c2815d69189ede2) | Deduplicate cumulative streamed usage without losing the last observed counts when a later entry has no usage; resolve OpenCode's cross-platform XDG data directory. |
+| [`46df766e`](https://github.com/777genius/agent-teams-ai/commit/46df766e62f9695e03cea122103d2007626fc4d2) | Refresh scoped audited dependencies, adapt the two tar consumers to tar 8 while retaining transport completion/checksums, add maintained consumer regressions, and copy the shared collapsible into the isolated E18 consumer. |
+| [`65e5ba23`](https://github.com/777genius/agent-teams-ai/commit/65e5ba23963c0c5c1049c3ba9f5f6f4a5d81443a) | Await the refreshed board before inspecting review-thread evidence and update the isolated consumer's disclosure assertion. Published tree: `4137f87c594520be02364e9896cd9e634d9572c5`. |
+| [`ce9958d4`](https://github.com/777genius/agent-teams-ai/commit/ce9958d4373c4a23f441ac841b22ec5029b145b5) | Check a non-activating, owned-PID, unlocked keyring before launching Electron; present the independent original window for native surface capture and retain endpoint-labelled capture failures. Published tree: `458b0a6d3695296682490d97941eb6b81a3024d3`. |
+| [`557d3291`](https://github.com/777genius/agent-teams-ai/commit/557d32915e0e94332d055b01bc43e25d2ca38707) | Reopen the actual host inspector after current-board reads and remounts while retaining selection/revalidation assertions; use parent-thread usage for parent context while keeping admitted subagent totals. Published tree: `6fe141c208cb5322491ad49c7aa6610ef06730c7`. |
+
+The complete maintained feature TS7 check includes all harness files and passed
+with unchanged TypeScript settings. Only execution resource bounds changed:
+`GOMEMLIMIT=768MiB`, `GOMAXPROCS=2`. The installed Vitest suite used
+`maxWorkers=1`; assertions, test configuration and timeouts were unchanged.
+The 462-test installed suite and 46 preflights
+are the final-source local results; the preflights do not execute the complete
+native journeys. Focused usage/activity and inspector tests are included in the
+broader evidence and must not be added to its total.
+
+Earlier host/session verification passed **455 tests in 43 files**, followed by
+an overlapping **17-test** focused run after the missing-usage correction. Its
+feature typecheck and fast lint passed, the latter with zero errors and four
+existing warnings. A typed-lint attempt ended with exit 137 and is not a PASS.
+Those earlier results precede the final dependency refresh. The keyring/visual
+source files passed fast lint before `ce9958d4`; the context/inspector follow-up
+passed fast lint before `557d3291`.
+
+The tar migration received independent source review and a **17/17** private
+Node 24.22.3 compatibility proof, including a real native package → child-load
+round trip. Benign delayed-footer and late-error cases exposed early prebuilt
+installation success; normal TAR padding exposed an aborted node-gyp checksum
+stream. The corrected adapters await filesystem work and transport EOF, retaining
+checksums, source errors and bounded streaming. The
+[maintained compatibility regressions][q-desktop-tar8-consumer-compatibility-test-ts]
+use installed consumer source and actual tar with native loading and external
+transport/compression boundaries explicitly substituted. The private proof does
+not certify the Desktop packaged matrix.
+
+After the dependency refresh at `46df766e`, the normal **pnpm 11.22 frozen
+install passed in 72.7 seconds**, including native postinstall; lifecycle scripts
+were not suppressed. Against that actual installation, the maintained tar
+compatibility suite passed **17/17**. The dependency audit reported **zero high**
+and **zero critical** findings, with **16 low** and **63 moderate** findings
+remaining. Those install, compatibility and audit results are separate from the
+private native-consumer proof and the final 462-test feature suite.
+
+The [keyring readiness tests][q-desktop-keyring-readiness-test-ts] exercise the
+gdbus process boundary: [readiness][q-desktop-keyring-readiness-ts] checks a
+non-activating service owner, its owned daemon PID and an unlocked default
+collection. Their six cases are included in the 46 preflights. Independent review
+also checked the visual repair: fixed clock, viewport/DPR matching, pane crop,
+real surface capture, thresholds, case counts and cleanup are unchanged. These
+source and preflight results do not establish native device or visual acceptance.
+
+### Historical actual isolated consumer PASS at `6a2ffe39`
+
+A new E18/A38/S108 run using the [current consumer harness][q-desktop-cohort-rollback-ts]
+completed **current → rollback → recovery** on 2026-12-02,
+**13:39:45.885–13:40:08.258 UTC**, using Node **26.12.1** on Linux x64,
+pnpm **11.22.0** and TypeScript **7.0.2**. The exact remote **30,765-byte receipt**
+was downloaded from native artifact `15611726656`, independently read and hashed.
+Its verified SHA-256 is
+`9290eacbb2fc9ff9f0fac4562f73af5e7a5b646aa5b98bd45a53cf52038c14c3`.
+It records `passed:true`, `rootInputsUnchanged:true` and all three successful
+phase probes. Each phase compiles and exercises **12 actual Desktop source files**.
+
+**Receipt availability:** the complete actual CI receipt is preserved unchanged
+at [its immutable `94c689ad` record](https://github.com/777genius/agent-teams-ai/blob/94c689ad1ced65ece653f343b21215e3c6d3a3df/docs/plans/pr-monitor-e18-consumer-rollback.json).
+The working receipt now contains the later actual `94c689ad` local execution
+recorded in the current checkpoint.
+The historical `d201297e` receipt remains available at
+[its immutable `9bc16e8c` source](https://github.com/777genius/agent-teams-ai/blob/9bc16e8c6fc5b94b414a3b317429abbe40fb9421/docs/plans/pr-monitor-e18-consumer-rollback.json).
+No receipt has been reconstructed or relabelled as another execution.
+
+| Phase | Desktop source | Producer source | Installed archive files verified |
+| --- | --- | --- | --- |
+| Current  | `6a2ffe39f42f6542afc1348159fa2e0f716b367b` | `8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a` | 835                              |
+| Rollback | `cab27298860f03c78f932b6b452e87e442e78966` | `bd4f35aefdae6cb9044657cfd11f74018b189c20` | 811 |
+| Recovery | `6a2ffe39f42f6542afc1348159fa2e0f716b367b` | `8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a` | 835                              |
+
+The current/recovery Desktop tree is `c2e1e422875a93f558058af4c7e40d6728875ea1`;
+the rollback tree is `66f3e12b7b00ce21e0ad20d5ffa51efc4f6ef974`. The separately
+qualified rollback producer is the tested pairing; the historical `cab27298`
+installation originally pinned `77976ef7` and is not rewritten as using
+`bd4f35ae` at that time. Normal generated/frozen disposable consumer locks have
+SHA-256 `f1855bdc535dc1ae84ed13730abddaeab93f919c8d38864c7e93231712991c0e`
+for current/recovery and
+`64c72cb2b9bd519621ef320f7f3077d04169b15860615764d2bb286f6328f0f1`
+for rollback. Lifecycle scripts are disabled only in this isolated consumer.
+Strict source checks retain the existing browser `skipLibCheck` policy and the
+separate strict Node dependency-declaration check. The receipt records actual
+GitHub-module and server-renderer probes, public APIs, a single React instance,
+CSS/font identity and scoped preference continuity across separate processes.
+Its explicit scope excludes native and visual qualification.
+
+An earlier actual E18 run at `ce9958d4373c4a23f441ac841b22ec5029b145b5`
+passed at **12:02:36.449–12:03:07.853 UTC**, with its own 30,765-byte receipt,
+SHA-256 `3558f1af4cfa3598a5be292b9d09dc20c447a2eb0226e86a658c34916f2955dd`.
+That source-scoped result follows the failed `8082be6f` current-stage execution.
+The separate local `557d3291` run passed at **12:11:36.861–12:12:00.824 UTC**
+using Node **24.22.3**. Its 30,765-byte receipt has SHA-256
+`3988d62f6408d9d36b52b7014421beb593d25cda28bad67058b4b997ebf82e17`.
+That receipt was recovered intact when the workspace returned; the later actual
+remote `6a2ffe39` execution is preserved at its immutable record above. These are
+separate source-scoped results, as are the historical `d201297e` and `9bc16e8c`
+receipts.
+
+### CI and acceptance boundary
+
+At `6a2ffe39`, [full CI](https://github.com/777genius/agent-teams-ai/actions/runs/46881716934)
+completed validation, all three lint jobs, all four test shards and the Windows
+task-ledger smoke successfully. Its final `Full qualification` aggregate was
+still queued at inspection. This source result does not qualify later changes,
+and a queued aggregate is not a reason to restart its workflow.
+
+The earlier [full CI at `9bc16e8c`](https://github.com/777genius/agent-teams-ai/actions/runs/46803514570)
+failed dependency audit and root test shard 2/4. The `8082be6f` full-CI run
+`46872105652` and packaged run `46872105370` were superseded and cancelled;
+cancellation is not a platform PASS. All inspected PR-triggered `46df766e` runs
+were also superseded and cancelled, including native `46875486607`, packaged
+`46875486410` and full CI `46875486388`. The `8082be6f` four-scenario failure is
+historical; the completed exact `6a2ffe39` execution is recorded above.
+
+At the recorded `557d3291` workflow snapshot,
+[native run `46878474739`](https://github.com/777genius/agent-teams-ai/actions/runs/46878474739)
+was queued,
+[packaged run `46878474701`](https://github.com/777genius/agent-teams-ai/actions/runs/46878474701)
+was pending and
+[full-CI run `46878474829`](https://github.com/777genius/agent-teams-ai/actions/runs/46878474829)
+was queued. These are historical queue snapshots, not reasons to rerun jobs.
+Final-source required CI, actual native/packaged journeys and a complete visual
+gallery require their own successful evidence. The owner's 2026-12-02 polling
+decision closes the A37/S114 transport choice without claiming native event
+patching or SSE latency. The **67 strict visual pairs**, **40 tooltip families**, **two
+equivalent-trigger cases**, **one accessibility correction** and owner visual
+review remain unchanged acceptance requirements. Protected merges and resulting
+main-branch verification are also outstanding.
+
+## Historical S132 implementation and local E18 checkpoint
+
+The S132 producer source is
+[`8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a`](https://github.com/777genius/pr-monitor/commit/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a),
+tree `34cd90e5433c656387403f6e4be7e21889043e98`. Its unchanged full local
+`pnpm check` passed, including the package builds, native TS7, maintained typed
+lint, architecture/topology, Foundation capabilities, formatting and strict
+packed-consumer validation. The executed result includes **236 package tests**,
+**11 provenance/architecture regressions** and replay of all **144 source files**
+against the pinned original. The review corrections prevent a non-PR workflow
+binding from admitting the wrong definition revision and prevent restored stage
+samples from becoming freshly observed before their run/job evidence is read.
+
+Desktop commit
+[`d201297e9fa635072419bd72b77beb771382549b`](https://github.com/777genius/agent-teams-ai/commit/d201297e9fa635072419bd72b77beb771382549b),
+tree `6070497f686da62e9919dc8cb48fa55e5e2be667`, publishes the runtime,
+native scenarios and coherent Core/GitHub/React 0.2.0 cohort recorded in the
+[vendor manifest](https://github.com/777genius/agent-teams-ai/blob/d201297e9fa635072419bd72b77beb771382549b/vendor/pr-monitor/manifest.json):
+
+| Package | SHA-256                                                            |
+| ------- | ------------------------------------------------------------------ |
+| Core    | `0cbfc93fe2d7a14a4cfa4dcdab155b61d258ab01a215f4ebdc547840e8ef3304` |
+| GitHub  | `fcc8b66effa78edf84a5f2125eca23c3cb38f50fab6c7cdb1fe4a7c91f4ac6ef` |
+| React   | `8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab` |
+
+The normal pinned **pnpm 11.22** frozen Desktop install passed, including native
+postinstall. The regenerated lock changed only the two updated archive
+integrities. All **835 package-archive files** matched their installed copies
+byte for byte: 259 Core, 249 GitHub and 327 React files. Generated dependency
+shims are outside that archive inventory. The installed-cohort host suite
+passed **442 tests in 40 files**, including notification credential isolation;
+`pnpm typecheck:pr-monitor` also passed. The maintained command
+`pnpm lint:ci:files src/features/pr-monitor src/main/startPrMonitorFeature.ts`
+passed with **0 errors and 204 warnings** under the unchanged warning policy;
+the prior baseline was 188 warnings. Changed TypeScript/JSON formatting and
+`git diff --check` passed. The source-size guard checked **4,174 production
+files** under the unchanged 800-line default and existing frozen legacy
+exceptions, and the provisioning-architecture
+guard passed.
+
+The **37 raw provider/local fixture, pixel-gate and E18 preflights** passed on
+the installed cohort. The host total includes **21 new history-store/grant/
+sign-out cases** and a production local-history reconstruction regression.
+These tests exercise actual atomic files, two independent instances, fresh
+consent, original terminal timestamps, corruption/unsupported-version rejection,
+supported missing-field migration, large configured source policies and
+revocation/successor races. The raw provider
+preflights also cover separate-reader restoration with Actions unavailable.
+The focused results are included in their enclosing suite totals and must not
+be added as independent native results.
+
+The actual [E18 packed-consumer round trip](https://github.com/777genius/agent-teams-ai/blob/d201297e9fa635072419bd72b77beb771382549b/scripts/e2e/pr-monitor/cohort-rollback.ts)
+**passed with exit 0** on the published Desktop source. Its
+[historical 29,910-byte receipt](https://github.com/777genius/agent-teams-ai/blob/9bc16e8c6fc5b94b414a3b317429abbe40fb9421/docs/plans/pr-monitor-e18-consumer-rollback.json) has SHA-256
+`f7881f7adf936ccf54a48bb8421e817f52b3138689f68af254912d6542e91f13` and
+records `2026-12-02T03:27:14.923Z`–`2026-12-02T03:27:41.910Z` (about 27 seconds).
+Each phase compiled and exercised **11 actual Desktop source files**, with these
+whole package/source selections:
+
+| Phase    | Producer source                                                                                       | Desktop source                                                                                            | Installed archive files verified |
+| -------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| Current  | [`8e24bed4`](https://github.com/777genius/pr-monitor/commit/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a) | [`d201297e`](https://github.com/777genius/agent-teams-ai/commit/d201297e9fa635072419bd72b77beb771382549b) | 835                              |
+| Rollback | [`bd4f35ae`](https://github.com/777genius/pr-monitor/commit/bd4f35aefdae6cb9044657cfd11f74018b189c20) | [`cab27298`](https://github.com/777genius/agent-teams-ai/commit/cab27298860f03c78f932b6b452e87e442e78966) | 811                              |
+| Recovery | [`8e24bed4`](https://github.com/777genius/pr-monitor/commit/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a) | [`d201297e`](https://github.com/777genius/agent-teams-ai/commit/d201297e9fa635072419bd72b77beb771382549b) | 835                              |
+
+The rollback producer was independently qualified by
+[publisher 46787009526](https://github.com/777genius/pr-monitor/actions/runs/46787009526).
+This execution qualifies the tested `cab27298` + `bd4f35ae` pairing. The historical
+`cab27298` installation pinned `77976ef7`; it is not rewritten as having used
+`bd4f35ae` at that time.
+
+All three isolated installs checked TS7 source types and Node dependency
+declarations, the actual GitHub module, legacy and Inflight server rendering,
+retained public APIs, a single React instance, CSS/font identity and scoped
+file-backed preferences across separate processes. Browser declarations retain
+the host's existing `skipLibCheck` policy; the separate Node declaration check
+remains strict. Preferences survived rollback and recovery, unrelated dependency
+resolution stayed unchanged and the receipt confirms unchanged root inputs.
+The current/recovery consumer lock SHA-256 is
+`645e3a342e65a31135d51370d6b25d3a9f107bc338b5490b794a1c9021fc9ce7`;
+the rollback lock SHA-256 is
+`044ba5a4c698c97bcbd8f3a6b97e975f40527ecd3e28dd19ca097a5cf5a5b44e`.
+Lifecycle scripts were disabled only in this disposable consumer. The normal
+Desktop install above ran its native postinstall successfully. E18's source/
+packed-consumer result does not establish Electron, pixel or packaged-launch
+acceptance.
+
+S132 runtime restoration and the E09/E11/E12 restart scenarios are implemented
+as detailed in the traceability section below. Native Electron, the paired visual
+gallery and its owner review, packaged/offline assets, the required platform/live
+observations, final CI and protected merges remain separate acceptance gates.
+The local executor's recorded Unix-socket restriction produced no native PASS;
+the historical broader build/workspace limits below remain recorded and are not
+overridden by these focused source and installed-cohort results.
+
+At this checkpoint the producer's
+[platform CI 46801773268](https://github.com/777genius/pr-monitor/actions/runs/46801773268)
+was pending and its
+[publisher 46801765990](https://github.com/777genius/pr-monitor/actions/runs/46801765990)
+was queued. Desktop's exact-source
+[Full qualification 46802565408](https://github.com/777genius/agent-teams-ai/actions/runs/46802565408),
+[native qualification 46802565380](https://github.com/777genius/agent-teams-ai/actions/runs/46802565380)
+and [packaged qualification 46802565147](https://github.com/777genius/agent-teams-ai/actions/runs/46802565147)
+were queued at that historical snapshot and were subsequently superseded/cancelled.
+Both linked PRs were ready, open and unmerged at that checkpoint. The local receipts
+do not replace those required results, the owner visual checkpoint or protected
+merge/main-branch verification.
+
+## Historical 939 installed-cohort checkpoint
+
+The producer source at this earlier checkpoint was
+[`939c10e8542a68232449f4678afe2145fd3cd697`](https://github.com/777genius/pr-monitor/commit/939c10e8542a68232449f4678afe2145fd3cd697),
+tree `7dc210153112bfbdcfae486b9b9033da399ee56c`. Its unchanged full local
+`pnpm check` passed: all three package builds, native TS7, typed lint,
+architecture/topology, all seven Foundation capabilities, formatting, strict
+clean packed-consumer validation, **221 package tests** and **11 provenance/
+architecture regressions**. Replay verified the complete **144-file** import
+and adaptation manifest against the pinned original. Independent technical
+review covered the final deployment-history change and its regressions.
+
+The new deployment-status reader preserves a prior successful completion after
+GitHub marks a deployment inactive only when bounded native history proves the
+exact job start, attempt and environment. It retains the original completion
+time; inactivity does not imply cancellation or current production health.
+Malformed or missing proof stays unavailable, while pagination and the status
+history retention boundary remain explicitly partial. The React package now
+owns its exact Tailwind 4 dependency; the strict packed consumer uses host
+Tailwind 3 without relaxing peer checks.
+
+Desktop commit
+[`15a12baad29bb2fdb0320cf4e15ff7b0bc9dd83e`](https://github.com/777genius/agent-teams-ai/commit/15a12baad29bb2fdb0320cf4e15ff7b0bc9dd83e)
+pins the coherent three-package cohort and normally regenerated lockfile:
+
+| Package | SHA-256                                                            |
+| ------- | ------------------------------------------------------------------ |
+| Core    | `29ab576a9d3c4e9e4f33420046a9be9308150b38309a2537e78a14d81090e721` |
+| GitHub  | `c9c1c0e469fdd41bbe7e9c710c0a440d9189e94ec3ecefcf2ae524c41cfe98b2` |
+| React   | `8a2057745e27189170a8007a5b6f870085a7a6373533febe15c2511c6a7e56ab` |
+
+The normal frozen Desktop install, including native postinstall, passed. All
+**811 installed package files** matched those archives byte for byte. Actual
+resolution keeps host Tailwind **3.4.19** and package-owned Tailwind **4.3.5**.
+The installed-cohort feature suite passed **395 tests in 35 files**, including
+notification credential isolation, and `pnpm typecheck:pr-monitor` passed.
+The multiple-image settings correction in
+[`a4ff0c8be41a6a7f778e756c1539bd41e329941d`](https://github.com/777genius/agent-teams-ai/commit/a4ff0c8be41a6a7f778e756c1539bd41e329941d)
+also demonstrated its sparse-array regression failing before the fix; the final
+two affected suites passed **12 tests**. Source-size and provisioning-architecture
+guards passed. The completed native fixture and visual-gate preflight passed
+**29 tests**, including both CLI/device held-response release, revocation and
+timeout paths. The added deterministic race regression expires the real signal
+during the awaited state read and release-receipt write; both boundaries reject
+a timeout after the correction. The maintained feature typecheck passed after
+the final E16 correction. These checks ran on the recovered working tree
+containing the remaining native/visual harness changes; final exact-tree receipts
+remain required.
+
+The final-source [publisher](https://github.com/777genius/pr-monitor/actions/runs/46789317143)
+and [three-platform CI](https://github.com/777genius/pr-monitor/actions/runs/46789324599)
+were still pending at this checkpoint. The local archives are fully qualified by
+the exact-source local gate; remote publication, its byte comparison and the
+required platform matrix are separate outstanding checks.
+
+The local native attempt was blocked before qualification because this executor
+denied the Unix sockets required by the Linux display/keyring session. It produced
+no native PASS. The maintained GitHub native and packaged workflows must provide
+the actual Electron evidence. The full workspace typecheck was killed with exit
+137 without a compiler diagnostic, both normally and with a bounded Go allocator;
+this is an unresolved execution result, not a typecheck pass.
+
+The normal local build also stopped at the `tsx` CLI's denied Unix IPC socket.
+Executing the same build steps with Node's `--import tsx` entry preserved the
+prebuild checks and built the controller, MCP, Electron main and preload, but the
+renderer build was then killed with exit 137. Neither attempt qualifies the full
+host build or the packaged renderer. The pricing refresh produced during that
+attempt was restored and is not part of the change.
+
+The broad workspace test attempt exposed the missing Node-only SQLite binding
+in this recovered desktop installation. After installing that existing pinned
+alias's native binary and verifying its in-memory query, all **225 tests in the
+eight affected suites passed**. The initial broad run was interrupted after this
+diagnosis; it is not a full workspace test pass. These local limits do not waive
+the unchanged Full qualification or platform/native gates below.
+
+## Recovered checkpoint
+
+The previous producer source `1a671b4459f44d7586c0310a5b876b3b095f68b2` completed
+the full local check (161 tests, packed consumer and formatting) and the
+[qualified artifact publisher](https://github.com/777genius/pr-monitor/actions/runs/46747195551).
+These are historical results. They do not certify subsequent fixes or Desktop.
+
+The handoff contained unpublished Desktop accuracy, source configuration and native
+scenarios. Those changes and the approved plan were recovered without discarding
+the previous implementation. Final qualification must use a coherent, source-pinned
+0.2.0 package cohort and its actual installed artifacts.
+
+## Review corrections in this continuation
+
+- Pane navigation uses the actual string returned by `getPaneForTab`.
+- Accuracy reloads durable state after a committed write whose view generation
+  retires before acknowledgement; it cannot lose an already stored estimate.
+- Queue forecasts require a known, unique, contiguous position prefix. Unknown,
+  missing and duplicate positions cannot invent a predecessor or an immediate merge.
+- Ordinary PR workflow definitions use GitHub's executed `WorkflowRun.file` with
+  immutable revision and run identity proof. PR head YAML is not substituted for
+  the executed definition. Opaque node IDs and canonical run URLs support large IDs.
+- Workflow proof reads preserve inventory capacity and the final queue-verification
+  reserve within the existing total request budget.
+- The icon dependency is selected within the host's unchanged release-age policy.
+- A forecast is acknowledged only when its row intersects the window and every
+  clipping ancestor, including the Desktop page's outer scroller.
+- Production-settings authority failures immediately clear old private payloads,
+  before a delayed follow-up authority read can finish.
+- Sign-out and cancellation revoke native authority without resolving a possibly
+  missing worktree or origin; an older pending login cannot resume after revocation.
+- An unsupported repository after saving production settings immediately clears
+  the old repository, list, inspector and selection, while the explicit legacy
+  board-to-list compatibility path remains available.
+- Consent now requires an immutable repository ID witnessed under the selected
+  account. A fresh reader is bound to that ID; a repository-ID mismatch is rejected
+  before local or production sources and publication. Detection retires the
+  current lease, purges its accuracy history and requires reconnect.
+- Accuracy revocation can purge durable history before a restarted session loads
+  its first board. Late reads and connect attempts cannot retire a successor grant.
+- Acknowledgements and production configuration revalidate repository identity.
+  The lease retains the greatest concurrent identity `Retry-After`; an older
+  successful probe cannot clear a newer cooldown or proceed to publication.
+- Transient production-configuration failures withhold unverified private payloads
+  while preserving connection intent. Automatic and manual refresh respect the
+  provider's `Retry-After`.
+- Default-branch shipping uses bounded same-response repository/run/attempt proof,
+  positive immutable ancestry and exact job/deployment joins. Shared PR groups,
+  target selection, registry candidates and outcome scoring use one selector.
+  Replaced failures and cancelled builds remain historical; unrelated failures
+  and unknown or unstarted verification jobs retain their meaning.
+- A single production target can configure up to four distinct images. Each keeps
+  its own digest, revision and manifest platforms. A failed image cannot inherit
+  commit identity or healthy/current status from a successful sibling.
+- Clipped text is measured after layout, resize and font loading so the original
+  tooltip is available on first keyboard focus, with unchanged DOM geometry.
+
+## Historical 022d source candidate
+
+Producer [commit 022d153](https://github.com/777genius/pr-monitor/commit/022d153118c1e8d531bf48efae519d0c57e3817d)
+has tree `32443ee1fc2cbe697ea1dd70ac6d3c8957fe3009`. The initial 30-file Core/GitHub
+source/test review manifest is
+`55b4074aaed4c3f30877b6e227b7847221f960663523e415b6b5d897fa70ee53`.
+Its independent review approved the exact bytes, including the final type-only
+fixture annotations; production behavior and assertions were unchanged by those
+annotations. React's keyboard correction was separately reviewed.
+The final 34-file source/provenance manifest, including the subsequent reviewed
+selection-helper extraction, is
+`eb573d4d5a21799f91d3f43513432e815550d6c73d95021cb9c4def29b489d85`.
+
+Executed local checks for this source:
+
+- Core and GitHub package compilation passed in the unchanged full-check route.
+- The entire maintained `tsconfig.tests.json` compiled with the pinned native TS7
+  executable and unchanged project configuration; all **212 package tests passed**.
+- All **11 architecture/provenance regressions passed**, including reproducible
+  replay, source/patch tampering, conflicts and reconstruction of a prior receipt.
+- Source architecture, topology and the normal formatter check passed; formatting
+  covered 317 files. The source replay verified all **144 tracked import/adapter
+  files** against the pinned original. The only new lock entries are the three
+  explicitly local shipping adapters.
+- The complete local `pnpm check` did not pass: after Core/GitHub compilation,
+  React compilation was killed with exit 137 without compiler diagnostics.
+  `pnpm check:changed` was also killed without a diagnostic. These local execution
+  limits do not waive either the full source gate or final consumer qualification.
+
+The preceding `37d456e` [publisher](https://github.com/777genius/pr-monitor/actions/runs/46778668158)
+completed full package builds, architecture and typechecking, then reported one
+typed-lint diagnostic: selection-function complexity 21 exceeded the unchanged
+limit of 20. The current commit extracts the existing replacement block into a
+private typed helper. Independent review confirmed identical selection semantics;
+the exact-config targeted typed lint, fresh Core build, full test-project compile
+and all 212 package tests passed after that change. Provenance was regenerated and
+the complete 144-file replay passed again. The failed earlier publisher is not
+treated as qualification or as an available artifact cohort.
+
+The exact-head [publisher](https://github.com/777genius/pr-monitor/actions/runs/46779664080)
+and [platform CI](https://github.com/777genius/pr-monitor/actions/runs/46779670300)
+are pending. The final consumer must install and qualify a coherent three-package
+cohort from this source after the publisher succeeds.
+
+The 19-file native harness review manifest is
+`5d2dc1d666526bb90ea5a6b4b27086b235f8220e9cc176c541ccc6f718955b6a`.
+Independent review approved its raw shipping/multiple-image journeys, real
+lowercase team registration, native keyboard/focus assertions and symmetric
+wheel-based viewport resets. It specifies 67 strict pairs, 40 tooltip families,
+two additional equivalent-trigger receipts, and a separately documented
+two-image keyboard-first accessibility correction. These are required scenarios,
+not executed native PASS results.
+
+## Historical f70 installed-cohort preflight
+
+The identity-review checkpoint used producer source
+`f70d6dd54e6bacd3a0944c9bb096c1008de3fcce`, with a coherent local
+Core/GitHub/React 0.2.0 cohort. These results precede the shared-shipping,
+multiple-image and keyboard-first tooltip corrections:
+
+- **Producer tests and packed consumer:** all 185 maintained tests and `pack:check`
+  passed. The repeated pack produced identical archive bytes. The full local
+  source check did not complete: typed lint was killed without a diagnostic.
+- **Actual Desktop installation:** frozen install and the unchanged policy check
+  for 2,566 lock entries passed. All 783 installed package files matched their
+  exact-source local archives byte for byte.
+- **Desktop tests:** normal Vitest configuration on the installed cohort, without
+  source aliases, passed 384 tests in 34 files: 383 PR Monitor tests and one
+  notification credential-isolation regression.
+- **Raw preflights:** all 16 cases across `local-evidence-fixture`,
+  `provider-fixture` and `visual-pixels` passed on the installed cohort without aliases.
+- **Native harness TypeScript:** the maintained
+  `scripts/tsconfig/tsconfig.desktop-e2e.json` check passed on this cohort.
+- **Broader feature TypeScript:** `tsconfig.pr-monitor.json` was attempted again
+  and killed with exit 137 without a diagnostic. The check remains unresolved.
+- **Independent technical review:** the final 14-file application, adapter,
+  persistence, hook and regression-test manifest was approved, including the
+  monotonic-cooldown race fix. Its SHA-256 is
+  `d8067c4aef254d9de414b6e4b831be48fc8860935873f52e46cd2c1e39889c22`.
+
+Local receipts are `/tmp/pr-monitor-desktop-a25-all-tests.log`,
+`/tmp/pr-monitor-desktop-a25-all-raw.log` and
+`/tmp/pr-monitor-desktop-a25-harness-types.log`; the feature typecheck log
+`/tmp/pr-monitor-desktop-a25-all-types.log` is empty after the killed process.
+
+The exact-source
+[artifact publisher](https://github.com/777genius/pr-monitor/actions/runs/46763282909)
+failed at typed lint: the repository-binding regression used a nullable boolean
+assertion. The ordinary follow-up commit
+`ef6a28a86c000139989815a6ec9807918dd29ad6` corrects that assertion. No qualified
+artifact cohort exists for `f70d6dd`; local tests and package checks did not qualify
+that source for final consumption. Subsequent changes require a new exact-source
+publisher result and three-archive byte comparison. The harness typecheck and raw
+fixtures do not constitute native execution.
+
+The corrected source `ef6a28a86c000139989815a6ec9807918dd29ad6` subsequently passed
+[publisher 46768615716](https://github.com/777genius/pr-monitor/actions/runs/46768615716),
+including the unchanged full source gate and pinned-source replay. The three
+independently fetched archives at artifact commit
+`7e7d7f4ebc7f6a3523aaef2794e2c8a65515ab69` matched the earlier local runtime
+archives byte for byte: Core SHA-256
+`25d25c592cf3c28e14bd8e9c630cf82a0d970a27b0c0a594eac29f1e068d67f5`,
+GitHub `1247cbcabe2985f59fc8f431d1e63ab0dd163b4ed1eb5a87e87a38d010b3b450`,
+and React `d8d9582967d7eae8e59993d8071a6da8013e8fd421c541741e6d5ab8a16b20d9`.
+The source-only assertion correction did not change shipped package bytes. This
+establishes a qualified prior archive cohort, not final qualification of the later
+shared-shipping, multiple-image or accessibility changes, nor a platform-matrix pass.
+
+The account-bound identity witness uses one existing capped inventory request.
+A successful board adds one final identity inventory request. The native E05 audit
+requires exactly six inventory and 31 detail requests, with its REST ceiling unchanged.
+Acknowledgement and configuration each use one identity request outside cooldown.
+
+### Repository identity proof boundary
+
+The new repository-wide reader checks the trusted expected repository ID before
+mapping inventory and admitting board/cache data. Legacy list/get PRs carry the ID
+from the same REST PR response; selected detail checks initial and final PR identity.
+A returned PR without that proof is withheld. An empty legacy list carries no PR
+identity evidence.
+
+The existing legacy checks/statuses/reviews child envelopes do not carry repository
+identity. The initial/final PR checks therefore do not establish a complete ABA
+guarantee for those child responses when an owner/name is reused. No such guarantee
+is claimed. The correction covers the approved new repository-wide cache/endpoints
+and strengthens the selected-PR boundary without rewriting legacy transport or
+adding an authentication service.
+
+## Historical 77976 cohort qualification
+
+The preceding producer source was `77976ef7dd6b558a7cf9c1a2f5bbbd5f6074e3d7`.
+Its local build, typecheck, all 175 maintained package tests, and packed public
+entrypoints in an isolated clean consumer passed. The complete local command did
+not pass: the environment killed the typed-lint subprocess without a diagnostic.
+The exact-commit [qualified artifact publisher](https://github.com/777genius/pr-monitor/actions/runs/46755891110)
+subsequently passed its full source gate and original-source replay. The required
+three-platform CI matrix is tracked separately and is not implied by this Linux
+publisher result.
+
+Desktop's frozen install of all three locally built 0.2.0 archives passed, including
+the unchanged supply-chain policy check for 2,566 lock entries. On these installed
+packages, the 31 feature/credential-isolation test files passed all 342 tests, and
+all 12 raw provider/local-evidence/pixel-gate preflights passed. These results precede
+the repository-identity correction and final qualification. The subsequent
+revocation composition suite passed 16 cases, and all 32 polling tests passed after
+adding the unsupported-repository regression.
+The maintained `scripts/tsconfig/tsconfig.desktop-e2e.json` native TypeScript check
+also passed at that checkpoint. The broader feature typecheck was killed by this
+environment without a diagnostic. These historical checks do not certify the
+subsequent identity and cooldown corrections.
+
+At that checkpoint the local native environment rejected both filesystem and
+abstract Unix socket listeners (`EPERM`). Private D-Bus and the exact Xvfb invocation
+failed before Electron started. Native, keychain, paired-gallery and packaged evidence
+must come from the existing suitable CI runners; no native PASS is claimed here.
+All three local archive byte streams matched the independently downloaded,
+SHA-256-verified source-pinned CI cohort for `77976ef7dd6b558a7cf9c1a2f5bbbd5f6074e3d7`.
+
+The earlier Desktop native run
+[46739632765](https://github.com/777genius/agent-teams-ai/actions/runs/46739632765)
+failed at TypeScript before launching Electron because the installed 0.1.0 cohort
+lacked the Inflight contracts, board entrypoint and GraphQL transport. The current
+0.2.0 installed-file comparison and feature tests address that dependency gap;
+they do not retroactively turn the earlier native run into a pass.
+
+## Executed native checkpoint and corrections
+
+Desktop checkpoint `9e25875fb94e28745c736c8cf3f9146889f37ec9` reached the actual
+Electron runner in
+[run 46762348589](https://github.com/777genius/agent-teams-ai/actions/runs/46762348589).
+Frozen installation, sandbox setup, feature TypeScript and feature/security tests
+passed. CLI, device and paired-visual journeys each failed before the first
+acceptance assertion. Their screenshots show the production team validator's
+`teamName contains invalid characters` error: generated team IDs used uppercase
+`TEST-` prefixes.
+
+All six fixture team IDs now use valid lowercase slugs. A maintained test invokes
+the actual production validator, reproduced the exact failure before the change,
+and passed both fixture tests after the correction. The production validator,
+registered team/header entry path and timeouts remain unchanged. This resolves
+the identified fixture defect; the corrected native journeys still require a new
+successful run.
+
+The checkpoint's Notification Channels workflow stopped at the changed-production
+formatting check, before native execution. Normal formatting of the task-owned
+production files resolves the reported style differences. The independently
+reviewed identity/cooldown and multiple-image application files were already
+canonical and retained their approved hashes.
+
+## Error and recovery interpretation
+
+The plan's retained-board behavior applies when the host can still establish the
+board's authority. An optional health-source failure preserves the independently
+authorized PR and registry evidence, while clearing the unsupported live claim.
+If the repository/account authority cannot be revalidated, private board/detail
+payloads are masked. Connection intent remains; recovery performs fresh inventory
+and detail reads. This preserves the plan's authority and revocation invariants.
+The native E14 and E15 scenarios check these two distinct cases.
+
+## Feature-to-evidence traceability
+
+The existing [§16.12 F→S→T crosswalk](pr-monitor-inflight-full-parity.md#1612-f01f25-acceptance-crosswalk--exact-work-and-proof)
+remains the authoritative mapping of F01–F25 to S001–S108 and the planned test
+suites. The [§18 source refinements S109–S132](pr-monitor-inflight-full-parity.md#18-additional-24-source-specific-implementation-steps-s109s132)
+are attached to the affected rows below. This gives feature implementation steps a
+transitive path to concrete source, tests and the existing E01–E18 journeys;
+it does not create a second set of 132 completion checkboxes or certify a whole
+F/S group from one assertion.
+
+Executed evidence is source-scoped in the latest checkpoint above: producer
+`d1d1270` passed full package qualification, all three platform CI jobs and remote
+publication. Desktop `7c42283` passed **488 installed feature/credential tests in
+47 files**, its maintained feature typecheck/preflights/security gate and an
+actual E18 consumer round trip. Both native journeys passed the 303-row inventory
+and source assertions, then failed the draft-detail expected-text predicate.
+The paired journey passed the original/embedded font-hash witness, then failed
+the initial viewport hit test before any screenshot pair. Four exact native URL
+actions passed per native journey; the remaining actions were not reached.
+The source-scoped positive native checks are
+listed above. These shared totals overlap with focused runs and must not be added
+to them. Current corrections and remaining action assertions require their own executed
+evidence. Historical E18 receipts retain their source pins. The crosswalk's
+baseline producer links remain pinned to `8e24bed4` and Desktop links to
+`557d3291`; current changes and exact source are identified above. A linked
+scenario is an implemented check, not a native PASS. Final-source native,
+visual/platform and authorized live-source acceptance remain unconfirmed.
+Fixture-provider evidence is distinct from live accounts.
+
+The producer's [complete original-file disposition](https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/upstream/inflight/source-disposition.md)
+accounts for all **102 original files** using exactly the §15.2 dispositions:
+4 imported unchanged, 54 imported with explicit patch, 35 standalone infrastructure
+intentionally replaced and 9 dev-only fixture/reference files; none is additionally
+claimed as reused pure behavior through an existing host adapter. Original Git
+blobs and concrete host replacement paths are included.
+The 144-file replay closure maps 58 original paths plus extracted/new targets;
+its successful replay does not by itself account for every standalone collector
+or establish behavioral, visual, native or live parity.
+
+### Board, lifecycle presentation and interaction
+
+| Feature / source refinement                   | Implementation                                                                                                                                                                                                              | Executed local evidence and limits                                                                                                                                                                                                                                                                                                  | Native / visual evidence                                                                                                                                                                                                                                                       | Live evidence / remaining boundary                                                                                         |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| **F01 Board/axis**; S109–S110                 | [InflightBoard][q-producer-inflightboard-tsx], [Timeline][q-producer-timeline-tsx] and [repository projection][q-producer-repository-board-projection-ts] retain the board and source time coordinates.                     | [source replay tests][q-producer-inflight-source-test-ts], [projection tests][q-producer-repository-board-projection-test-ts] and [raw provider preflights][q-desktop-provider-fixture-test-ts] cover retained source and the 303-row raw inventory. This is not a pixel/geometry result.                                           | Pending E05/E10: [native provider journey][q-desktop-provider-scenarios-ts] and [paired visual journey][q-desktop-visual-parity-ts].                                                                                                                                           | Authorized real-repository row/time receipt pending; fixture inventory is not a live-account run.                          |
+| **F02 Sections/folds**                        | [section derivation][q-producer-sections-ts] and [board state][q-producer-board-state-ts] retain section precedence and folding.                                                                                            | [source replay tests][q-producer-inflight-source-test-ts] and [projection tests][q-producer-repository-board-projection-test-ts] cover source/projection behavior. Executed local evidence does not prove all disclosure interactions.                                                                                              | Pending E05/E10: [native provider journey][q-desktop-provider-scenarios-ts], [paired visual journey][q-desktop-visual-parity-ts] and [supplemental visual cases][q-desktop-visual-supplemental-ts].                                                                            | Presentation has no separate live transport gate; current-source section state still depends on qualified provider reads.  |
+| **F03 Group/order**; S112                     | [group derivation][q-producer-groups-ts], [view preferences][q-producer-view-prefs-ts] and [stack projection][q-producer-repository-board-stacks-ts].                                                                       | [source replay tests][q-producer-inflight-source-test-ts], [projection tests][q-producer-repository-board-projection-test-ts] and raw queue/stack cases in [raw provider preflights][q-desktop-provider-fixture-test-ts]; pointer, keyboard and saved ordering remain native proof.                                                 | Pending E08/E10: [native provider journey][q-desktop-provider-scenarios-ts] and [paired visual journey][q-desktop-visual-parity-ts].                                                                                                                                           | No separate live gate for view order; verified stack/queue association requires authorized source evidence.                |
+| **F04 Stages/CI spans**; S111, S115–S119      | [CI reader][q-producer-board-ci-ts], [run reconciliation][q-producer-board-ci-reconciliation-ts] and [workflow projection][q-producer-repository-board-workflows-ts] retain exact head/run/attempt history.                 | [CI tests][q-producer-repository-board-ci-test-ts], [reconciliation tests][q-producer-repository-board-reconciliation-test-ts], [workflow projection tests][q-producer-repository-board-workflows-test-ts] and [raw provider preflights][q-desktop-provider-fixture-test-ts].                                                       | Pending E06/E07: [native provider journey][q-desktop-provider-scenarios-ts] must observe running, changed head, retry and historical cancellation.                                                                                                                             | Authorized real workflow transition receipt pending; successful fixture polling is not an event-delivery claim.            |
+| **F05 Markers**; S112–S113, S125–S126, S130   | [marker projection][q-producer-repository-board-markers-ts], [local spans][q-producer-repository-board-local-spans-ts] and [session events][q-desktop-sessionactivity-ts] distinguish source-backed Git/queue/deploy facts. | [projection tests][q-producer-repository-board-projection-test-ts], [local-span tests][q-producer-repository-board-local-spans-test-ts], [session regressions][q-desktop-sessionactivity-test-ts] and [raw provider preflights][q-desktop-provider-fixture-test-ts].                                                                | Pending E08/E11–E13 and marker tooltips: [native Desktop entry][q-desktop-pr-monitor-desktop-ts], [shipping journey][q-desktop-shipping-scenario-ts] and [supplemental visual cases][q-desktop-visual-supplemental-ts].                                                        | Real authorized commit/push/gate and deployment observations pending; no synthetic marker is accepted as live proof.       |
+| **F06 Forecast/progress**; S119–S123          | [shared forecast engine][q-producer-derive-ts], [calibration projection][q-producer-calibration-projection-ts], [forecast rail][q-producer-trackforecast-tsx] and [progress pill][q-producer-progresspill-tsx].             | [engine/DAG tests][q-producer-inflight-projection-test-ts], [forecast presentation tests][q-producer-forecast-evidence-test-tsx] and [raw provider preflights][q-desktop-provider-fixture-test-ts] cover calibrated and missing-definition/fallback evidence.                                                                       | Pending E08–E10: [native provider journey][q-desktop-provider-scenarios-ts], [accuracy journey][q-desktop-accuracy-scenario-ts] and [paired visual journey][q-desktop-visual-parity-ts].                                                                                       | Comparable real run history and observed forecast receipt pending; uncalibrated fallback is not measured accuracy.         |
+| **F07 Queue/stack**; S112, S122               | [queue reader][q-producer-board-ci-queue-ts], [stack projection][q-producer-repository-board-stacks-ts] and [repository projection][q-producer-repository-board-projection-ts].                                             | [projection tests][q-producer-repository-board-projection-test-ts], [queue revalidation tests][q-producer-queue-revalidation-test-ts] and [raw provider preflights][q-desktop-provider-fixture-test-ts] exercise provider positions, ejection/requeue, gaps, duplicate slots and fork ambiguity.                                    | Pending E08: [native provider journey][q-desktop-provider-scenarios-ts] must retain cancelled history and use the new provider entry/head on requeue.                                                                                                                          | Authorized real queue transitions pending; unknown capacity/position stays unknown.                                        |
+| **F08 All tooltips**; S118                    | [Tips][q-producer-tips-tsx], [clipped Text][q-producer-text-tsx] and [run tooltips][q-producer-runtips-tsx] retain original content/portals with the explicit keyboard-first correction.                                    | [source replay tests][q-producer-inflight-source-test-ts] and [pixel/acceptance preflights][q-desktop-visual-pixels-test-ts] check custody and gate failure behavior. They do not execute the tooltip interaction matrix.                                                                                                           | Pending E10/T12: [paired visual journey][q-desktop-visual-parity-ts], [supplemental visual cases][q-desktop-visual-supplemental-ts] and [whole-gallery acceptance][q-desktop-visual-acceptance-ts]; 40 families, two equivalent triggers and the declared keyboard correction. | No separate live gate for tooltip geometry; source claims within tooltips require their corresponding source evidence.     |
+| **F09 PR detail**; S110, S125–S128, S130–S131 | [DetailPanel][q-producer-detailpanel-tsx], [DetailPath][q-producer-detailpath-tsx] and [detail reader][q-producer-board-details-ts].                                                                                        | [repository reader tests][q-producer-repository-board-test-ts], [projection tests][q-producer-repository-board-projection-test-ts], [project integration tests][q-desktop-projectmonitor-test-ts] and [raw provider preflights][q-desktop-provider-fixture-test-ts] cover counters, partial review evidence and source binding.     | Pending E05/E07/E10–E14: [native provider journey][q-desktop-provider-scenarios-ts], [paired visual journey][q-desktop-visual-parity-ts] and [native Desktop entry][q-desktop-pr-monitor-desktop-ts].                                                                          | Real authorized PR/review/local/production detail receipt pending; partial connections remain explicit.                    |
+| **F10 Run graph**; S115–S119                  | [executed-file reader][q-producer-workflow-run-file-ts], [definition parser][q-producer-workflow-definition-ts], [shared flow engine][q-producer-flow-ts] and [RunSheet][q-producer-runsheet-tsx].                          | [executed-file tests][q-producer-workflow-run-file-test-ts], [definition tests][q-producer-workflow-definition-test-ts], [engine/DAG tests][q-producer-inflight-projection-test-ts] and [raw provider preflights][q-desktop-provider-fixture-test-ts] cover exact attempts, a real dependency diamond and unknown/ambiguous graphs. | Pending E07/E10: [native provider journey][q-desktop-provider-scenarios-ts] and [paired visual journey][q-desktop-visual-parity-ts] must prove native lineage, exact job links and focus restoration.                                                                          | Real executed workflow definition/job history receipt pending; PR-head YAML is not interchangeable with the executed file. |
+
+### Local evidence, metrics and production
+
+| Feature / source refinement                  | Implementation                                                                                                                                                                                                                                     | Executed local evidence and limits                                                                                                                                                                                                                                                                                                                                                                               | Native / visual evidence                                                                                                                                                                                                                                                   | Live evidence / remaining boundary                                                                                                                                  |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **F11 Agent rail/state**; S125–S129          | [branch activity][q-desktop-branchactivity-ts], [native process probe][q-desktop-nativelocalprocesses-ts] and [session projection][q-producer-repository-board-sessions-ts].                                                                       | [session regressions][q-desktop-sessionactivity-test-ts], [native-process regressions][q-desktop-nativelocalprocesses-test-ts], [process projection tests][q-producer-repository-board-processes-test-ts] and [owned local fixture preflight][q-desktop-local-evidence-fixture-test-ts].                                                                                                                         | Pending E11 on the required native platforms through [native Desktop entry][q-desktop-pr-monitor-desktop-ts]; fixture-owned process existence is not Electron execution.                                                                                                   | Authorized real client/process observation pending where available. Transcript activity alone never proves a running process.                                       |
+| **F12 Agent details**; S125–S128             | [session reader][q-desktop-sessionactivity-ts], [external client readers][q-desktop-externalsessionsources-ts], [session navigation][q-desktop-usesessionnavigation-ts] and [PanelCards][q-producer-panelcards-tsx].                               | [session regressions][q-desktop-sessionactivity-test-ts], [usage/request and parent-context tests][q-desktop-sessionusage-test-ts], [OpenCode path tests][q-desktop-externalsessionpaths-test-ts], [navigation tests][q-desktop-sessionnavigation-test-ts] and [session projection tests][q-producer-repository-board-sessions-test-ts] cover Claude/Conductor/OpenCode/bb, branch attribution, redaction and nullable usage.                                                                                                                             | Pending E10/E11: [native Desktop entry][q-desktop-pr-monitor-desktop-ts] and [supplemental visual cases][q-desktop-visual-supplemental-ts] must prove details and allowed session navigation.                                                                              | Real authorized client/schema observations pending; positive fixtures do not claim all installed client versions or account access.                                 |
+| **F13 Local Git**; S130                      | [worktree reader][q-desktop-worktreeobservation-ts], [conflict preview][q-desktop-conflictpreview-ts] and [local projection][q-producer-repository-board-local-ts].                                                                                | [worktree tests][q-desktop-worktreeobservation-test-ts], [local projection tests][q-producer-repository-board-local-test-ts] and [real disposable Git fixture][q-desktop-local-evidence-fixture-test-ts] cover two worktrees, dirty/untracked/behind/unpushed and missing upstream.                                                                                                                              | Pending E12 via [native Desktop entry][q-desktop-pr-monitor-desktop-ts]: before/after HEAD/index/refs/object/worktree witnesses and detached/missing-upstream phase.                                                                                                       | Authorized project observation pending; read-only fixture proof does not authorize a user repository mutation.                                                      |
+| **F14 TopBar metrics**; S120–S124, S131–S132 | [TopBarStats][q-producer-topbarstats-tsx], [summary engine][q-producer-summary-ts] and [repository projection][q-producer-repository-board-projection-ts].                                                                                         | [projection tests][q-producer-repository-board-projection-test-ts] covers 24-hour overlapping workflow buckets; [engine/DAG tests][q-producer-inflight-projection-test-ts] and [shipping/accuracy tests][q-producer-inflight-shipping-accuracy-test-ts] cover forecast/outcome semantics.                                                                                                                        | Pending E09/E10/E13/E15: [accuracy journey][q-desktop-accuracy-scenario-ts], [paired visual journey][q-desktop-visual-parity-ts] and [shipping journey][q-desktop-shipping-scenario-ts].                                                                                   | Authorized history/live-source metrics pending; merged, shipped and observed-live counts remain distinct.                                                           |
+| **F15 ETA accuracy**; S119–S124, S132        | [shared backtest][q-producer-backtest-ts], [accuracy engine][q-producer-accuracy-ts], [host scoring][q-desktop-observedaccuracy-ts], [atomic ledger store][q-desktop-accuracystore-ts] and [historical stage reader][q-producer-stage-history-ts]. | [observed-accuracy tests][q-producer-inflight-observed-accuracy-test-ts], [host accuracy tests][q-desktop-observedaccuracy-test-ts], [ledger storage tests][q-desktop-accuracystore-test-ts] and [stage persistence tests][q-producer-stage-history-persistence-test-ts] pass. Restored cohorts retain original timings and stay stale without fresh job proof; stale cohorts do not supply current calibration. | Pending E09: [accuracy journey][q-desktop-accuracy-scenario-ts] and [history restart assertions][q-desktop-history-scenario-ts] require visible/clipped acknowledgement, production disk history, actual restart, original run-graph timings, recovery and single scoring. | Authorized displayed-forecast/outcome sample pending; replay calibration and persisted fixture estimates are not live accuracy samples.                             |
+| **F16 Shipping**; S113, S120                 | [shipping proof reader][q-producer-board-shipping-proof-ts], [deployment evidence][q-producer-deployment-evidence-ts] and [shipping projection][q-producer-shipping-projection-ts].                                                                | [shipping tests][q-producer-repository-board-shipping-test-ts], [deployment-history tests][q-producer-repository-board-deployment-history-test-ts], [deployment reader tests][q-producer-deployment-evidence-test-ts] and [raw provider preflights][q-desktop-provider-fixture-test-ts] cover shared inclusion, replacement and inactive history proof.                                                          | Pending E13: [shipping journey][q-desktop-shipping-scenario-ts] must retain historical cancellation and join the selected build/deployment/images.                                                                                                                         | Authorized merge/build/deploy/live and rollback receipt pending; an inactive deployment alone is not successful completion or current health.                       |
+| **F17 Images/production**; S131              | [GHCR reader][q-desktop-ghcrregistry-ts], [manifest parser][q-desktop-registrymanifest-ts], [target reader][q-desktop-productiontarget-ts] and [settings][q-desktop-productiontargetsettings-tsx].                                                 | [registry tests][q-desktop-ghcrregistry-test-ts], [multiple-image tests][q-desktop-productionimages-test-ts], [target tests][q-desktop-productiontarget-test-ts], [settings disclosure tests][q-desktop-productiontargetsettings-test-tsx] and [raw provider preflights][q-desktop-provider-fixture-test-ts] cover digest/revision/platform identity, sparse configuration and failed sibling isolation.                                                                                   | Pending E13/E14: [production journey][q-desktop-production-scenarios-ts] and [shipping journey][q-desktop-shipping-scenario-ts].                                                                                                                                           | Explicit real target configuration and authorized registry/health observations pending. A tag, healthy sibling or source failure cannot establish an image as live. |
+
+### Host integration, recovery and source qualification
+
+| Feature / source refinement             | Implementation                                                                                                                                                                                                                                                                                         | Executed local evidence and limits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Native / visual evidence                                                                                                                                                                                                                                                                                                                        | Live evidence / remaining boundary                                                                                                                                                                                                                    |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **F18 Refresh/freshness**; S114, S132   | [host polling/progress][q-desktop-useprojectpullrequests-ts], [read coordinator][q-desktop-boardreadcoordinator-ts], [source coordinator][q-producer-source-coordinator-ts] and [history restoration][q-producer-history-restoration-ts].                                                              | [polling regressions][q-desktop-polling-test-tsx], [coordinator tests][q-desktop-boardreadcoordinator-test-ts], [freshness tests][q-producer-repository-board-freshness-test-ts], [repository persistence tests][q-producer-repository-history-persistence-test-ts], [stage persistence tests][q-producer-stage-history-persistence-test-ts] and [raw provider preflights][q-desktop-provider-fixture-test-ts] cover visibility, coalescing, Retry-After, held-read cancellation and unchanged observation times across repeated outages.                                                                                | Pending E09/E15/E16: [history restart assertions][q-desktop-history-scenario-ts], [failure/recovery journey][q-desktop-failure-scenarios-ts] and [held-response revocation journey][q-desktop-revocation-scenario-ts].                                                                                                                          | **Current polling behavior:** next authorized successful poll observes available effects. Owner accepted polling on 2026-12-02. Known-job patches, event debounce and nine-event/SSE latency remain unimplemented future work, not current acceptance blockers. |
+| **F19 View interactions**               | [board state][q-producer-board-state-ts], [viewport controls][q-producer-board-viewport-ts] and [view preferences][q-producer-view-prefs-ts] preserve original controls with a host project key.                                                                                                       | [source replay tests][q-producer-inflight-source-test-ts] and [polling regressions][q-desktop-polling-test-tsx] cover source and scope/disposal boundaries. They do not prove native zoom, pinch, shortcuts, restored focus or preference geometry.                                                                                                                                                                                                                                                                                                                                                                      | Pending E04/E10: [scope journey][q-desktop-scope-scenario-ts] and [paired visual journey][q-desktop-visual-parity-ts].                                                                                                                                                                                                                          | No separate live-service gate for input handling; real host tab/pane interaction remains pending.                                                                                                                                                     |
+| **F20 Original styling**                | [scoped stylesheet][q-producer-inflight-css], [asset builder][q-producer-copy-assets-mjs] and [Allo font][q-producer-allovariable-woff2].                                                                                                                                                              | [source replay tests][q-producer-inflight-source-test-ts] and [clean packed consumer gate][q-producer-check-packed-ts] passed at the current checkpoint; [pixel-gate preflights][q-desktop-visual-pixels-test-ts] test rejection/receipt behavior, not actual pixel parity.                                                                                                                                                                                                                                                                                                                                              | Pending E10/E17: [paired visual journey][q-desktop-visual-parity-ts] and [packaged launch][q-desktop-packaged-launch-ts]; actual gallery, offline file renderer, host isolation and owner review.                                                                                                                                               | No separate live-source gate for styling. Native/platform and owner visual acceptance remain mandatory.                                                                                                                                               |
+| **F21 History/compact rows**; S109–S110 | [inventory reader][q-producer-board-inventory-ts], [section derivation][q-producer-sections-ts] and [row projection][q-producer-repository-board-row-ts].                                                                                                                                              | [inventory/pagination tests][q-producer-repository-board-test-ts] cover old open PRs and 1,101 same-second terminal rows; [raw provider preflights][q-desktop-provider-fixture-test-ts] covers 301 open plus two recent terminal PRs.                                                                                                                                                                                                                                                                                                                                                                                    | Pending E05/E10: [native provider journey][q-desktop-provider-scenarios-ts] must retain all 303 rows through grouping/folding/scroll and [paired visual journey][q-desktop-visual-parity-ts] must qualify compact history.                                                                                                                      | Authorized repository inventory receipt pending. Pagination completeness and partial child evidence are separate claims.                                                                                                                              |
+| **F22 Existing semantics**              | [legacy public reader][q-producer-reader-ts], [host composition][q-desktop-createprmonitorfeature-ts], [IPC adapter][q-desktop-ipc-ts] and [HTTP adapter][q-desktop-http-ts].                                                                                                                          | [legacy reader tests][q-producer-reader-test-ts], [legacy React tests][q-producer-timeline-test-tsx], [transport tests][q-desktop-transports-test-ts], [credential isolation][q-desktop-credentialisolation-test-ts], [host inspector remount tests][q-desktop-inspectordisclosure-test-tsx], [raw provider preflights][q-desktop-provider-fixture-test-ts] and packed consumer checks.                                                                                                                                                                                                                                                                                                          | Pending E01–E03/E17 via [native Desktop entry][q-desktop-pr-monitor-desktop-ts]; actual CLI, Device Flow/keychain, main/preload/renderer and packaged paths.                                                                                                                                                                                    | No production login/credential grant is implied. Existing legacy child-envelope identity limitations remain documented above.                                                                                                                         |
+| **F23 Project scope**                   | [header action][q-desktop-prmonitoraction-tsx], [tab integration][q-desktop-prmonitortab-tsx], [authority epoch][q-desktop-authorityepoch-ts] and [grant coordinator][q-desktop-projectmonitor-ts].                                                                                                    | [project identity tests][q-desktop-projectmonitoridentity-test-ts], [registered-entry tests][q-desktop-entryfixture-test-ts], [account tests][q-desktop-githubaccounts-test-ts], [polling regressions][q-desktop-polling-test-tsx] and [raw provider preflights][q-desktop-provider-fixture-test-ts] cover identity/scope races and separate repository fixtures.                                                                                                                                                                                                                                                                                                                  | Pending E01/E04/E16: [native Desktop entry][q-desktop-pr-monitor-desktop-ts], [scope journey][q-desktop-scope-scenario-ts] and [revocation journey][q-desktop-revocation-scenario-ts].                                                                                                                                                          | Authorized project/account switching receipt pending; test-only second ServiceContext registration is not a verified SSH connection.                                                                                                                  |
+| **F24 Recovery**; S124, S132            | [poll state/backoff][q-desktop-projectpullrequeststate-ts], [grant coordinator][q-desktop-projectmonitor-ts], [atomic history store][q-desktop-boardhistorystore-ts], [canonical history parser][q-producer-history-checkpoint-ts] and existing [local session readers][q-desktop-sessionactivity-ts]. | **21 host persistence cases pass** in [storage][q-desktop-boardhistorystore-test-ts], [grant][q-desktop-boardhistorygrant-test-ts] and [restart sign-out][q-desktop-boardhistorysignout-test-ts] tests. [Producer persistence tests][q-producer-repository-history-persistence-test-ts], [parser tests][q-producer-history-checkpoint-test-ts], [raw provider preflights][q-desktop-provider-fixture-test-ts] and the [local reconstruction regression][q-desktop-localhistoryfixture-test-ts] cover bounded restoration, fresh consent, corrupt/missing-field admission, authority races and existing-store continuity. | Pending native E09/E11/E12/E15/E16: [history restart assertions][q-desktop-history-scenario-ts], [local-history journey][q-desktop-local-history-scenario-ts], [failure/recovery journey][q-desktop-failure-scenarios-ts] and [revocation journey][q-desktop-revocation-scenario-ts]. Local E18 consumer evidence is recorded separately below. | Real authorized restart/recovery receipt pending; restored history cannot establish a live process, current CI readiness or production health.                                                                                                        |
+| **F25 Original demo**                   | [independent original builder][q-desktop-visual-original-ts] pins the original commit/tree/demo/font; [supplemental visual cases][q-desktop-visual-supplemental-ts] remain separate from that unmodified baseline.                                                                                     | [source replay tests][q-producer-inflight-source-test-ts] and [gallery acceptance preflights][q-desktop-visual-pixels-test-ts] passed as recorded above. Neither constitutes executing the independently built original against Desktop.                                                                                                                                                                                                                                                                                                                                                                                 | Pending E10: [paired visual journey][q-desktop-visual-parity-ts], 67 strict pairs and the explicit accessibility correction, followed by owner review. E17 packaged visual/assets evidence is separate.                                                                                                                                         | The demo is qualification-only, never a production/live data source; source integration journeys use raw providers.                                                                                                                                   |
+
+### S114 accepted polling baseline and future event work
+
+The pinned original lists nine events: `pull_request`, `pull_request_review`,
+`pull_request_review_thread`, `merge_group`, `workflow_run`, `workflow_job`,
+`check_suite`, `deployment_status` and `push`. In the current host integration,
+their persisted source effects are observable on the **next authorized successful
+poll**, within the reader's source/budget/completeness boundaries. The host does
+not receive or incrementally apply those nine native webhook payloads. Original
+known-job patches, event-triggered debounce and subsecond update/latency parity
+are **not implemented or verified**. On 2026-12-02 the owner explicitly accepted
+the existing polling path for this delivery, closing the §12.17/A37 transport
+choice. Those event semantics remain future work and are not current acceptance
+blockers. Run/attempt reconciliation and safe refresh tests support the polling
+path only. The existing snapshot/refresh and authorized read boundaries remain
+the extension point; a later event adapter needs scoped invalidation and one
+follow-up read for an event received while another read is active.
+
+### S132 restoration and E18 local qualification
+
+S132/§17.9 restart restoration now uses the [public history port][q-producer-history-port-ts],
+[canonical parser][q-producer-history-checkpoint-ts] and the host's existing
+atomic-write infrastructure through its [scoped history store][q-desktop-boardhistorystore-ts].
+It retains bounded 30-hour terminal timings and pending reconciliation identities,
+plus seven-day stage statistics. Immutable repository, durable account, context,
+project and source policy identify each file. Each version-one envelope is limited
+to 1 MiB, with at most eight policy files per scope. Fresh inventory and new explicit consent
+precede restoration. A staged candidate can reach disk only under the same
+request signal after the final account/repository/project checks. Sign-out also
+purges files before a restarted process has created any grant. Confirmed authority
+loss purges history, and a retired reader or remover cannot overwrite or delete a
+successor's data.
+
+The **21 host persistence regressions** and the producer's
+[repository][q-producer-repository-history-persistence-test-ts],
+[stage][q-producer-stage-history-persistence-test-ts] and
+[parser][q-producer-history-checkpoint-test-ts] tests cover these boundaries.
+Missing optional observation fields remain historical, pending identities require
+fresh exact-attempt reconciliation, and repeated outages preserve original
+timestamps. Restored stage samples do not become fresh from inventory alone or
+consume the fresh sample cap. Invalid, foreign, future, oversized and expired
+checkpoints report unavailable historical continuity without exposing stored
+contents. The existing accuracy-ledger format is unchanged; neither current
+readiness/health nor process liveness, credentials, PR text or raw source payloads
+is restored from this history.
+
+Local continuity is reconstructed through existing client transcript/session and
+Git readers. The [local reconstruction regression][q-desktop-localhistoryfixture-test-ts]
+passes through the production parser, collector, Git observation and projection
+twice, preserving source session identity, projected IDs and historical markers.
+Its commit refers to the owned repository's actual commit; push and gate records
+are explicitly historical transcript fixtures, not executed remote pushes or
+test-suite receipts. No separate raw local cache was added.
+
+The extended [E09 history journey][q-desktop-history-scenario-ts] waits for the
+production-written completed-run file, restarts the actual application with Actions
+unavailable, requires zero provider reads before fresh consent, compares original
+terminal and displayed graph timings, and then exercises recovery. The
+[E11/E12 continuation][q-desktop-local-history-scenario-ts] reconstructs local
+history across that restart and probes current process existence independently.
+These scenarios are implemented; actual native execution remains a required
+S132 acceptance gate. Tab/layout preferences remain restorable, while a new
+application process restores no grant or automatic connection.
+
+E18 now has both the executed producer replay/tamper/conflict checks and the
+**passed actual consumer current → rollback → recovery** recorded at the current
+checkpoint. The [consumer harness][q-desktop-cohort-rollback-ts] and its
+[negative gate tests][q-desktop-cohort-rollback-test-ts] identify the tested
+source-contract boundaries. The independently verified `94c689ad` receipt
+metadata above records the exact three-package cohorts, Desktop source,
+regenerated/frozen locks and installed bytes. Its successful probes covered
+legacy/public API behavior and preference continuity. The full actual local
+`94c689ad` receipt is preserved in this repository, with the earlier `6a2ffe39`
+remote receipt retained at its immutable link. This is isolated consumer
+and server-rendering evidence; required final CI, actual native/visual/packaged
+runs, the owner visual checkpoint, protected merges and main-branch verification
+remain required below. No production account or live target was granted or
+exercised by these documentation updates.
+
+[q-desktop-provider-fixture-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/provider-fixture.test.ts
+[q-desktop-visual-parity-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/visual-parity.ts
+[q-desktop-visual-supplemental-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/visual-supplemental.ts
+[q-desktop-provider-scenarios-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/provider-scenarios.ts
+[q-desktop-pr-monitor-desktop-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor-desktop.ts
+[q-producer-inflight-source-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/tools/inflight-source.test.ts
+[q-desktop-polling-test-tsx]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/polling.test.tsx
+[q-producer-repository-board-projection-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-projection.test.ts
+[q-producer-inflight-projection-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/inflight-projection.test.ts
+[q-producer-inflightboard-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/InflightBoard.tsx
+[q-producer-timeline-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/Timeline.tsx
+[q-producer-repository-board-projection-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/repository-board-projection.ts
+[q-producer-sections-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/upstream/src/lib/sections.ts
+[q-producer-board-state-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/lib/board-state.ts
+[q-producer-groups-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/upstream/src/lib/groups.ts
+[q-producer-view-prefs-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/lib/view-prefs.ts
+[q-producer-repository-board-stacks-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/repository-board-stacks.ts
+[q-producer-board-ci-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/board-ci.ts
+[q-producer-board-ci-reconciliation-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/board-ci-reconciliation.ts
+[q-producer-repository-board-workflows-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/repository-board-workflows.ts
+[q-producer-repository-board-ci-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/repository-board-ci.test.ts
+[q-producer-repository-board-reconciliation-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/repository-board-reconciliation.test.ts
+[q-producer-repository-board-workflows-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-workflows.test.ts
+[q-producer-repository-board-markers-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/repository-board-markers.ts
+[q-producer-repository-board-local-spans-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/repository-board-local-spans.ts
+[q-desktop-sessionactivity-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/output/sessionActivity.ts
+[q-producer-repository-board-local-spans-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-local-spans.test.ts
+[q-desktop-sessionactivity-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/sessionActivity.test.ts
+[q-desktop-shipping-scenario-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/shipping-scenario.ts
+[q-producer-derive-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/upstream/src/lib/derive.ts
+[q-producer-calibration-projection-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/calibration-projection.ts
+[q-producer-trackforecast-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/TrackForecast.tsx
+[q-producer-progresspill-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/ProgressPill.tsx
+[q-producer-forecast-evidence-test-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/tests/features/inflight/forecast-evidence.test.tsx
+[q-desktop-accuracy-scenario-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/accuracy-scenario.ts
+[q-producer-board-ci-queue-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/board-ci-queue.ts
+[q-producer-queue-revalidation-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/queue-revalidation.test.ts
+[q-producer-tips-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/Tips.tsx
+[q-producer-text-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/Text.tsx
+[q-producer-runtips-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/RunTips.tsx
+[q-desktop-visual-pixels-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/visual-pixels.test.ts
+[q-desktop-visual-acceptance-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/visual-acceptance.ts
+[q-producer-detailpanel-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/DetailPanel.tsx
+[q-producer-detailpath-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/DetailPath.tsx
+[q-producer-board-details-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/board-details.ts
+[q-producer-repository-board-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/repository-board.test.ts
+[q-desktop-projectmonitor-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/projectMonitor.test.ts
+[q-producer-workflow-run-file-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/workflow-run-file.ts
+[q-producer-workflow-definition-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/workflow-definition.ts
+[q-producer-flow-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/upstream/src/lib/flow.ts
+[q-producer-runsheet-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/RunSheet.tsx
+[q-producer-workflow-run-file-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/workflow-run-file.test.ts
+[q-producer-workflow-definition-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/workflow-definition.test.ts
+[q-desktop-branchactivity-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/output/branchActivity.ts
+[q-desktop-nativelocalprocesses-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/infrastructure/nativeLocalProcesses.ts
+[q-producer-repository-board-sessions-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/repository-board-sessions.ts
+[q-desktop-nativelocalprocesses-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/nativeLocalProcesses.test.ts
+[q-producer-repository-board-processes-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-processes.test.ts
+[q-desktop-local-evidence-fixture-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/local-evidence-fixture.test.ts
+[q-desktop-externalsessionsources-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/output/externalSessionSources.ts
+[q-desktop-usesessionnavigation-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/renderer/hooks/useSessionNavigation.ts
+[q-producer-panelcards-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/PanelCards.tsx
+[q-desktop-sessionnavigation-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/sessionNavigation.test.ts
+[q-producer-repository-board-sessions-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-sessions.test.ts
+[q-desktop-worktreeobservation-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/output/worktreeObservation.ts
+[q-desktop-conflictpreview-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/output/conflictPreview.ts
+[q-producer-repository-board-local-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/repository-board-local.ts
+[q-desktop-worktreeobservation-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/worktreeObservation.test.ts
+[q-producer-repository-board-local-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-local.test.ts
+[q-producer-topbarstats-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/components/TopBarStats.tsx
+[q-producer-summary-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/upstream/src/lib/summary.ts
+[q-producer-inflight-shipping-accuracy-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/inflight-shipping-accuracy.test.ts
+[q-producer-backtest-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/upstream/src/lib/backtest.ts
+[q-producer-accuracy-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/upstream/collector/accuracy.ts
+[q-desktop-observedaccuracy-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/core/application/observedAccuracy.ts
+[q-desktop-accuracystore-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/infrastructure/accuracyStore.ts
+[q-producer-inflight-observed-accuracy-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/inflight-observed-accuracy.test.ts
+[q-desktop-observedaccuracy-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/observedAccuracy.test.ts
+[q-desktop-accuracystore-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/accuracyStore.test.ts
+[q-producer-board-shipping-proof-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/board-shipping-proof.ts
+[q-producer-deployment-evidence-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/deployment-evidence.ts
+[q-producer-shipping-projection-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/shipping-projection.ts
+[q-producer-repository-board-shipping-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-shipping.test.ts
+[q-producer-repository-board-deployment-history-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-deployment-history.test.ts
+[q-producer-deployment-evidence-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/deployment-evidence.test.ts
+[q-desktop-ghcrregistry-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/output/ghcrRegistry.ts
+[q-desktop-registrymanifest-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/output/registryManifest.ts
+[q-desktop-productiontarget-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/output/productionTarget.ts
+[q-desktop-productiontargetsettings-tsx]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/renderer/ui/ProductionTargetSettings.tsx
+[q-desktop-ghcrregistry-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/ghcrRegistry.test.ts
+[q-desktop-productionimages-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/productionImages.test.ts
+[q-desktop-productiontarget-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/productionTarget.test.ts
+[q-desktop-production-scenarios-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/production-scenarios.ts
+[q-desktop-useprojectpullrequests-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/renderer/hooks/useProjectPullRequests.ts
+[q-desktop-boardreadcoordinator-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/input/boardReadCoordinator.ts
+[q-producer-source-coordinator-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/source-coordinator.ts
+[q-desktop-boardreadcoordinator-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/boardReadCoordinator.test.ts
+[q-producer-repository-board-freshness-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/tests/features/pull-request-lifecycle/repository-board-freshness.test.ts
+[q-desktop-failure-scenarios-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/failure-scenarios.ts
+[q-desktop-revocation-scenario-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/revocation-scenario.ts
+[q-producer-board-viewport-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/src/features/inflight/lib/board-viewport.ts
+[q-desktop-scope-scenario-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/scope-scenario.ts
+[q-producer-inflight-css]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/styles/inflight/inflight.css
+[q-producer-copy-assets-mjs]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/scripts/copy-assets.mjs
+[q-producer-allovariable-woff2]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/assets/inflight/AlloVariable.woff2
+[q-producer-check-packed-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/tools/check-packed.ts
+[q-desktop-packaged-launch-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/packaged-launch.ts
+[q-producer-board-inventory-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/board-inventory.ts
+[q-producer-repository-board-row-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/core/src/features/pull-request-lifecycle/application/inflight/repository-board-row.ts
+[q-producer-reader-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/reader.ts
+[q-desktop-createprmonitorfeature-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/composition/createPrMonitorFeature.ts
+[q-desktop-ipc-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/input/ipc.ts
+[q-desktop-http-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/adapters/input/http.ts
+[q-producer-reader-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/reader.test.ts
+[q-producer-timeline-test-tsx]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/react/tests/features/timeline/timeline.test.tsx
+[q-desktop-transports-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/transports.test.ts
+[q-desktop-credentialisolation-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/credentialIsolation.test.ts
+[q-desktop-prmonitoraction-tsx]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/renderer/PrMonitorAction.tsx
+[q-desktop-prmonitortab-tsx]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/renderer/PrMonitorTab.tsx
+[q-desktop-authorityepoch-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/renderer/hooks/authorityEpoch.ts
+[q-desktop-projectmonitor-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/core/application/projectMonitor.ts
+[q-desktop-projectmonitoridentity-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/projectMonitorIdentity.test.ts
+[q-desktop-githubaccounts-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/githubAccounts.test.ts
+[q-desktop-projectpullrequeststate-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/renderer/hooks/projectPullRequestState.ts
+[q-desktop-observedaccuracygrant-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/observedAccuracyGrant.test.ts
+[q-desktop-loginrevocation-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/loginRevocation.test.ts
+[q-desktop-visual-original-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/visual-original.ts
+[q-producer-history-port-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/history-port.ts
+[q-producer-history-checkpoint-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/history-checkpoint.ts
+[q-producer-history-restoration-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/history-restoration.ts
+[q-producer-stage-history-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/src/features/github-pull-requests/adapters/stage-history.ts
+[q-producer-history-checkpoint-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/history-checkpoint.test.ts
+[q-producer-repository-history-persistence-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/repository-history-persistence.test.ts
+[q-producer-stage-history-persistence-test-ts]: https://github.com/777genius/pr-monitor/blob/8e24bed4e77dff89b34ae4ffe0b5bc6ae8b4c65a/packages/github/tests/features/github-pull-requests/stage-history-persistence.test.ts
+[q-desktop-boardhistorystore-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/src/features/pr-monitor/main/infrastructure/boardHistoryStore.ts
+[q-desktop-boardhistorystore-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/boardHistoryStore.test.ts
+[q-desktop-boardhistorygrant-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/boardHistoryGrant.test.ts
+[q-desktop-boardhistorysignout-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/boardHistorySignOut.test.ts
+[q-desktop-localhistoryfixture-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/localHistoryFixture.test.ts
+[q-desktop-history-scenario-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/history-scenario.ts
+[q-desktop-local-history-scenario-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/local-history-scenario.ts
+[q-desktop-cohort-rollback-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/cohort-rollback.ts
+[q-desktop-cohort-rollback-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/cohort-rollback.test.ts
+[q-desktop-sessionusage-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/sessionUsage.test.ts
+[q-desktop-externalsessionpaths-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/externalSessionPaths.test.ts
+[q-desktop-inspectordisclosure-test-tsx]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/inspectorDisclosure.test.tsx
+[q-desktop-productiontargetsettings-test-tsx]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/productionTargetSettings.test.tsx
+[q-desktop-entryfixture-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/features/pr-monitor/entryFixture.test.ts
+[q-desktop-keyring-readiness-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/keyring-readiness.ts
+[q-desktop-keyring-readiness-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/scripts/e2e/pr-monitor/keyring-readiness.test.ts
+[q-desktop-tar8-consumer-compatibility-test-ts]: https://github.com/777genius/agent-teams-ai/blob/557d32915e0e94332d055b01bc43e25d2ca38707/test/workflows/tar8ConsumerCompatibility.test.ts
+
+## Required final evidence
+
+No row below is a native PASS merely because its scenario exists or a focused test
+passes. Record exact source, installed cohort, native receipts and required CI before
+changing completion status.
+
+| Acceptance | Required evidence | Current final status |
+| --- | --- | --- |
+| E01 | Team entry, same-project tab reuse and explicit consent | `7c42283` actual entry/consent and same-project reuse passed in CLI and device journeys; final-source native qualification pending. |
+| E02 | Real CLI/main/preload/renderer path | `7c42283` passed the dedicated tab, native lanes, original detail and legacy inspector, then failed the draft-detail expected-text predicate. Its correction requires final-source native evidence. |
+| E03 | Device pending/cancel, slow-down interval, success and OS credential storage | `7c42283` actual pending/cancel, slow-down, fallback login and native keychain privacy passed; final-source native qualification pending. |
+| E04–E06 | A/B scopes and panes, 303 PR inventory, old-head reconciliation | `7c42283` passed A/B scope, split panes, tab restoration, 303 rows and source inventory/pagination assertions, then failed the draft-detail predicate. Complete final-source qualification remains pending. |
+| E07–E09 | Executed PR DAG, queue transitions, comparable history, displayed forecast, completion and restart | `7c42283` actual executed PR workflow/DAG and exact job/run-attempt native URL actions passed. Complete queue/history, automatic polling, forecast and restart qualification remains pending. |
+| E10/F20/F25 | 67 strict pairs, 40 tooltip families, two equivalent triggers, geometry/assets/interactions and explicit keyboard correction | Historical `6a2ffe39`: 3.414% changed pixels and geometry drift. Historical `84a9cae6`: 1/67 captured, 0 passes, 1.002% changed pixels and zero geometry differences. Latest `7c42283` passed matching owned-font hashes, then failed initial viewport alignment: 0/67 pairs. Four native URL actions passed per CLI/device journey; stack/shared-shipping, Next Live and RunSheet focus assertions were not reached. Complete final-source gallery and owner review remain required with unchanged tolerances. |
+| E11–E12 | Owned native process/session, two real temporary worktrees and non-mutation witnesses | `7c42283` CLI and device receipts passed these witnesses. Final-source native qualification remains pending. |
+| E13–E14 | Deployment/registry/live correlation, unhealthy and failed health source | Native qualification pending. |
+| E15–E16 | Offline/recovery, rate limits, invalidation and no late publication | `7c42283` passed held-read/context cancellation and absence of late private publication. Complete offline/recovery and rate-limit qualification remains pending. |
+| E17 | Actual packaged renderer and offline assets on the required platform matrix | Historical `84a9cae6` packaged run `46923429962` built and launched all five platforms and passed offline font checks, then failed later inspector/layout scenarios. Full final-source qualification on all five platforms remains pending. |
+| E18 | Pinned source replay, conflict/tamper/rollback and coherent packed consumer | Current `d1d1270` producer source gates PASS; actual `7c42283`/`d1d1270` current → rollback → recovery PASS, with its complete extracted receipt and artifact hashes recorded above. The unchanged `27cb154`/`d1d1270` and `94c689ad`/`da91f2d` receipts remain historical. Required final CI remains separate. |
+
+Final delivery requires independent technical review, the plan's owner visual
+checkpoint, successful required checks for the final commits, normal protected
+merges and verification of the resulting main branches. No production account
+grant or live deployment is implied by fixture-provider evidence.

@@ -1,7 +1,15 @@
+// Same source as the app (TeamProvisioningAgentLanguage.getSystemLocale), so a
+// team whose language is "system" gets the same language from both. LANG is
+// only the fallback: it is unset on Windows and is "C.UTF-8" or "POSIX" on many
+// Linux hosts, and neither names a language.
 function getSystemLocale() {
-    const lang = typeof process.env.LANG === 'string' ? process.env.LANG.trim() : '';
-    if (!lang) return 'en';
-    return lang.split('.')[0].replace('_', '-');
+    try {
+        return Intl.DateTimeFormat().resolvedOptions().locale;
+    } catch {
+        const lang = typeof process.env.LANG === 'string' ? process.env.LANG.trim() : '';
+        if (!lang) return 'en';
+        return lang.split('.')[0].replace('_', '-');
+    }
 }
 
 function extractPrimaryLanguage(locale) {

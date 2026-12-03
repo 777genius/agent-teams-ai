@@ -1,8 +1,8 @@
 import { assemblyFor, declareModule, input } from '@get-modular/assembly';
 import { githubGroup, GitHubHost, githubModule } from '@pr-monitor/github/module';
 
-import type { PullRequestReader } from '@pr-monitor/core';
-import type { GitHubTransport } from '@pr-monitor/github';
+import type { PullRequestReaderWithBoard } from '@pr-monitor/core';
+import type { GitHubHistoryStore, GitHubTransport } from '@pr-monitor/github';
 import type { GitHubCapabilities } from '@pr-monitor/github/module';
 
 const host = input<GitHubCapabilities>()(
@@ -28,7 +28,11 @@ function prepare() {
 export function createGitHubReaders() {
   let graph: ReturnType<typeof prepare> | undefined;
   return {
-    get(transport: GitHubTransport): Promise<PullRequestReader> {
+    get(
+      transport: GitHubTransport,
+      expectedRepositoryId?: string,
+      history?: GitHubHistoryStore
+    ): Promise<PullRequestReaderWithBoard> {
       graph ??= prepare();
       return graph.then(async (prepared) => {
         if (prepared.status === 'failed')
@@ -36,7 +40,14 @@ export function createGitHubReaders() {
         const outcome = await prepared.prepared.run({
           signal: AbortSignal.timeout(5_000),
           inputs: {
-            host: { 'pr-monitor/github/host': { transport } },
+            host: {
+              'pr-monitor/github/host': {
+                transport,
+                observeDeployments: true,
+                expectedRepositoryId,
+                ...(history ? { history } : {}),
+              },
+            },
           },
         });
         if (outcome.status !== 'succeeded')

@@ -1,15 +1,7 @@
 diff --git a/lib/install.js b/lib/install.js
 --- a/lib/install.js
 +++ b/lib/install.js
-@@ -15,6 +15,7 @@
- // for fetching binaries
- const fetch = require('node-fetch');
- const tar = require('tar');
-+const { pipeline } = require('stream/promises');
- 
- let npgVersion = 'unknown';
- try {
-@@ -64,14 +65,10 @@
+@@ -64,14 +64,10 @@
          log.info('install', `unpacking ${entry.path}`);
        };
  
@@ -21,73 +13,45 @@ diff --git a/lib/install.js b/lib/install.js
 -          log.info('install', `extracted file count: ${extractions}`);
 -          callback();
 -        });
-+      extract(dataStream, targetDir, countExtractions).then(() => {
++      extract(targetDir, countExtractions, dataStream).then(() => {
 +        log.info('install', `extracted file count: ${extractions}`);
 +        callback();
 +      }, callback);
      });
    } catch (e) {
      if (e.code === 'MODULE_NOT_FOUND' && e.message.includes('aws-sdk')) {
-@@ -136,24 +133,13 @@
-       }
-       const dataStream = res.body;
+@@ -143,16 +139,10 @@
+           log.info('install', `unpacking ${entry.path}`);
+         };
  
--      return new Promise((resolve, reject) => {
--        let extractions = 0;
--        const countExtractions = (entry) => {
--          extractions += 1;
--          log.info('install', `unpacking ${entry.path}`);
--        };
--
 -        dataStream.pipe(extract(targetDir, countExtractions))
 -          .on('error', (e) => {
 -            reject(e);
 -          });
 -        dataStream.on('end', () => {
--          resolve(`extracted file count: ${extractions}`);
++        // Wait for extraction to finish; tar 8 returns a Promise instead of a stream.
++        extract(targetDir, countExtractions, dataStream).then(() => {
+           resolve(`extracted file count: ${extractions}`);
 -        });
 -        dataStream.on('error', (e) => {
 -          reject(e);
 -        });
--      });
-+      let extractions = 0;
-+      const countExtractions = (entry) => {
-+        extractions += 1;
-+        log.info('install', `unpacking ${entry.path}`);
-+      };
-+      return extract(dataStream, targetDir, countExtractions)
-+        .then(() => `extracted file count: ${extractions}`);
++        }, reject);
+       });
      })
      .then((text) => {
-       if (text && text.authenticated) {
-@@ -161,18 +147,23 @@
-       }
-       log.info(text);
-       callback();
--    })
--    .catch((e) => {
-+    }, (e) => {
-       log.error(`install ${e.message}`);
-       callback(e);
+@@ -168,11 +158,12 @@
      });
  }
  
 -function extract(to, onentry) {
--  return tar.extract({
--    cwd: to,
--    strip: 1,
++function extract(to, onEntry, input) {
+   return tar.extract({
++    input,
+     cwd: to,
+     strip: 1,
 -    onentry
-+function extract(input, to, onentry) {
-+  return pipeline(input, async source => {
-+    const iterator = source[Symbol.asyncIterator]();
-+    // Preserve original stream completion/error semantics after tar's terminator.
-+    const archive = {
-+      [Symbol.asyncIterator]: () => ({ next: () => iterator.next() })
-+    };
-+    await tar.extract({ input: archive, cwd: to, strip: 1, onentry });
-+    while (!(await iterator.next()).done) {
-+      // Wait for the original input to finish, including its trailing bytes.
-+    }
++    onEntry
    });
  }
  
@@ -98,7 +62,7 @@ diff --git a/lib/install.js b/lib/install.js
 -  fs.createReadStream(from).pipe(extract(targetDir, countExtractions))
 -    .on('close', afterExtract)
 -    .on('error', afterExtract);
-+  extract(fs.createReadStream(from), targetDir, countExtractions)
++  extract(targetDir, countExtractions, fs.createReadStream(from))
 +    .then(() => afterExtract(), afterExtract);
  }
  
@@ -106,31 +70,30 @@ diff --git a/lib/install.js b/lib/install.js
 diff --git a/lib/package.js b/lib/package.js
 --- a/lib/package.js
 +++ b/lib/package.js
-@@ -54,19 +54,19 @@
-       files = files.map((file) => {
-         return path.join(base, path.relative(from, file));
-       });
--      tar.create({
-+      return tar.create({
-         portable: false,
-         gzip: true,
+@@ -60,9 +60,11 @@
          filter: filter_func,
          file: tarball,
          cwd: path.dirname(from)
 -      }, files, (err2) => {
 -        if (err2)  console.error('[' + package_json.name + '] ' + err2.message);
 -        else log.info('package', 'Binary staged at "' + tarball + '"');
--        return callback(err2);
--      });
--    }).catch((err) => {
--      return callback(err);
-+      }, files);
-+    }).then(() => {
-+      log.info('package', 'Binary staged at "' + tarball + '"');
-+      callback();
-+    }, (err) => {
-+      console.error('[' + package_json.name + '] ' + err.message);
-+      callback(err);
-     });
-   });
- }
++      }, files).then(() => {
++        log.info('package', 'Binary staged at "' + tarball + '"');
++        return callback();
++      }, (err2) => {
++        console.error('[' + package_json.name + '] ' + err2.message);
+         return callback(err2);
+       });
+     }).catch((err) => {
+diff --git a/lib/testpackage.js b/lib/testpackage.js
+--- a/lib/testpackage.js
++++ b/lib/testpackage.js
+@@ -32,7 +32,7 @@
+         file: tarball,
+         cwd: to,
+         strip: 1,
+-        onentry: filter_func
++        onEntry: filter_func
+       }).then(after_extract, callback);
+     }).catch((err) => {
+       return callback(err);

@@ -24,6 +24,9 @@ afterEach(async () => {
 
 function props(): ComponentProps<typeof PullRequestsPage> {
   return {
+    contextId: 'local',
+    projectId: 'TEST-project',
+    isActive: true,
     repository: {
       repository: { provider: 'github', owner: 'test', repo: 'fixture' },
       connected: false,
@@ -45,7 +48,7 @@ function props(): ComponentProps<typeof PullRequestsPage> {
     onSelect: vi.fn(),
     onConnect: vi.fn(),
     onDisconnect: vi.fn(),
-    onRefresh: vi.fn(),
+    onRefresh: vi.fn(async () => undefined),
     onLoadMore: vi.fn(),
     onOpenUrl: vi.fn(),
   };

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { readOwnedUnlockedKeyring } from './keyring-readiness.ts';
+import { ownedKeyringReady } from './keyring-readiness.ts';
 
 const exec = promisify(execFile);
 const deviceFlow = process.argv.includes('--device-flow');
@@ -71,8 +71,14 @@ try {
     // Update only the disposable session bus, never the systemd/user manager.
     await exec(
       'dbus-update-activation-environment',
-      ['DISPLAY', 'XDG_RUNTIME_DIR', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME',
-        'XDG_CURRENT_DESKTOP', 'GNOME_KEYRING_CONTROL'],
+      [
+        'DISPLAY',
+        'XDG_RUNTIME_DIR',
+        'XDG_DATA_HOME',
+        'XDG_CONFIG_HOME',
+        'XDG_CURRENT_DESKTOP',
+        'GNOME_KEYRING_CONTROL',
+      ],
       { env, timeout: 1000 }
     );
     const keyring = start(
@@ -86,24 +92,18 @@ try {
       ],
       { stdio: ['pipe', 'pipe', 'pipe'] }
     );
-    assert(keyring.stdin && keyring.pid, 'Owned keyring must accept its disposable unlock secret.');
+    assert(keyring.stdin, 'Owned keyring must accept its disposable unlock secret.');
+    assert(keyring.pid, 'Owned keyring must expose its process identity.');
     keyring.stdin.end(randomBytes(32).toString('hex'));
     let ready = false;
     for (let attempt = 0; attempt < 100 && !ready; attempt++) {
-      if (keyring.exitCode !== null || keyring.signalCode !== null)
-        throw new Error('Private system keyring exited.');
-      // All readiness reads share the original per-attempt 1s budget.
+      if (keyring.exitCode !== null) throw new Error('Private system keyring exited.');
       const deadline = Date.now() + 1000;
-      ready = await readOwnedUnlockedKeyring(async (destination, objectPath, method, ...args) => {
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) return undefined;
-        return exec(
-          'gdbus',
-          ['call', '--session', '--dest', destination, '--object-path', objectPath,
-            '--method', method, ...args],
-          { env, timeout: remaining }
-        ).then(({ stdout }) => stdout.trim(), () => undefined);
-      }, keyring.pid);
+      ready = await ownedKeyringReady(keyring.pid, async (args) => {
+        const timeout = deadline - Date.now();
+        if (timeout <= 0) throw new Error('Private keyring readiness probe timed out.');
+        return exec('gdbus', args, { env, timeout });
+      });
       if (!ready) await pause(100);
     }
     if (!ready) throw new Error('Private system keyring was not ready.');
@@ -111,6 +111,8 @@ try {
   const harness = start(process.execPath, [
     fileURLToPath(new URL('../pr-monitor-desktop.ts', import.meta.url)),
     ...(deviceFlow ? ['--device-flow'] : []),
+    ...(process.argv.includes('--packaged') ? ['--packaged'] : []),
+    ...(process.argv.includes('--visual') ? ['--visual'] : []),
   ]);
   assert(harness.stdout, 'Owned harness must pipe its output.');
   harness.stdout.pipe(process.stdout);

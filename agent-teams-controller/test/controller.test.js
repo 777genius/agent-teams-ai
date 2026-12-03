@@ -818,6 +818,43 @@ controller.messages.sendMessage({
     expect(briefing).not.toContain('task_get_comment {');
   });
 
+  describe('member briefing language "system"', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    async function systemLanguageBriefing(locale, lang) {
+      const claudeDir = makeClaudeDir();
+      const configPath = path.join(claudeDir, 'teams', 'my-team', 'config.json');
+      const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      config.language = 'system';
+      fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+      const controller = createController({ teamName: 'my-team', claudeDir });
+      vi.stubEnv('LANG', lang ?? '');
+      const RealDateTimeFormat = Intl.DateTimeFormat;
+      vi.spyOn(Intl, 'DateTimeFormat').mockImplementation((...args) => {
+        if (locale instanceof Error) throw locale;
+        const resolved = new RealDateTimeFormat(...args).resolvedOptions();
+        return { resolvedOptions: () => ({ ...resolved, locale }) };
+      });
+      return controller.tasks.memberBriefing('bob');
+    }
+
+    it('uses the system locale the app uses, not LANG', async () => {
+      // LANG=C.UTF-8 and POSIX name no language, and LANG is unset on Windows.
+      for (const lang of ['C.UTF-8', 'POSIX', 'en_US.UTF-8', undefined]) {
+        const briefing = await systemLanguageBriefing('de-DE', lang);
+        expect(briefing).toContain('IMPORTANT: Communicate in Deutsch.');
+      }
+    });
+
+    it('falls back to LANG when the system locale cannot be read', async () => {
+      const briefing = await systemLanguageBriefing(new Error('no Intl'), 'fr_FR.UTF-8');
+      expect(briefing).toContain('IMPORTANT: Communicate in Français.');
+    });
+  });
+
   it('uses OpenCode-native visible-message wording for OpenCode member briefing', async () => {
     const claudeDir = makeClaudeDir();
     const configPath = path.join(claudeDir, 'teams', 'my-team', 'config.json');

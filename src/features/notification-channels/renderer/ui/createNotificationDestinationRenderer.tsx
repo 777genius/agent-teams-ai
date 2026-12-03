@@ -26,7 +26,7 @@ export function createNotificationDestinationRenderer({
   onDesktopExcludedChange,
   onBudgetDesktopChange,
 }: DestinationRendererOptions) {
-  return function renderNotificationDestinations(
+  return function renderNotificationDestination(
     events: readonly DeliveryEvent[],
     eventEnabled: boolean,
     budgetNativeToast = false
