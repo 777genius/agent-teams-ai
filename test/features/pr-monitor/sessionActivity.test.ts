@@ -306,6 +306,50 @@ describe('native session activity', () => {
     expect(JSON.stringify(summary)).not.toContain('private command output');
   });
 
+  it('reports Git activity only for commands that run Git, not for quoted argument text', () => {
+    const root = path.resolve('registered-worktree');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const messages = [
+      ["rg 'git push' README.md", 'search-push'],
+      ['echo "git commit -m ship" | tee notes.txt', 'echo-commit'],
+      ['grep -n git\\ push docs/*.md', 'escaped-push'],
+      ['git log --grep "git push"', 'log-push'],
+      ['cd repo && GIT_TRACE=0 git -C . -c core.pager=cat push origin feature', 'real-push'],
+      ["bash -lc 'git commit -m ship'", 'nested-commit'],
+    ].flatMap(([command, id], index) => [
+      parsedMessage({
+        uuid: 'call-' + id,
+        type: 'assistant',
+        timestamp: new Date(now - (20 - index * 2) * 60_000),
+        content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
+        toolCalls: [{ id, name: 'Bash', input: { command }, isTask: false }],
+        cwd: root,
+        gitBranch: 'feature',
+      }),
+      parsedMessage({
+        uuid: 'result-' + id,
+        type: 'user',
+        timestamp: new Date(now - (19 - index * 2) * 60_000),
+        content: [{ type: 'tool_result', tool_use_id: id, content: 'output' }],
+        toolResults: [{ toolUseId: id, content: 'output', isError: false }],
+        isMeta: true,
+        cwd: root,
+        gitBranch: 'feature',
+      }),
+    ]);
+    const summary = summarizeSessionMessages(
+      messages,
+      root,
+      path.join(root, '.claude', 'projects', 'session-one.jsonl'),
+      'feature',
+      now
+    );
+    expect(summary?.events).toEqual([
+      expect.objectContaining({ kind: 'push', label: 'git push', ok: true }),
+      expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
+    ]);
+  });
+
   it('folds subagent branch activity and paired branch-creation commands into the parent without exposing subagent text', () => {
     const root = path.resolve('registered-worktree');
     const now = Date.parse('2026-11-30T12:00:00Z');
