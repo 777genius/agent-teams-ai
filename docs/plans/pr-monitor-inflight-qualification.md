@@ -68,33 +68,24 @@ pnpm resolved **2,560 packages**. Its only resulting commit,
 (8 insertions, 6 deletions). This proves verified cohort import and lockfile
 regeneration, **not** the final frozen install or full Desktop qualification.
 
-### Exact-head validation still required
+### Exact-head validation — 2026-12-04
 
-The initial pull-request check-suite records created on bot-updater commit
-`9009e226` concluded `action_required` and contain no jobs. They are not test
-results and are not counted as PASS. A substantive qualification-ledger update
-on this same PR branch is being used to trigger the normal PR synchronization
-checks; no empty commit, manual workflow bypass or weakened permission is used.
+The integrated product source under qualification is Desktop `92f6084c58f415ae2d53e0f26e0603e035683316`; the qualification-ledger update in this commit changes documentation only.
 
-The prior native and five-platform packaged failures at `fdb70980` used the old
-producer cohort and remain historical. The current cohort and strict tooltip
-witness correction have not yet passed real Electron execution. The PR remains
-draft. Required remaining evidence is unchanged:
+- [x] Corrected the Vite optimizer entry to resolve `use-sync-external-store/shim/index.js` through its pnpm owner: `@pr-monitor/react > react-aria > use-sync-external-store/shim/index.js`. This avoids a root-level resolution that fails in the isolated pnpm layout. No new dependency or package-version change. The previous raw-CommonJS renderer failure is preserved as historical evidence in native run 47362111051.
+- [x] Codex reviewed exact product source `92f6084c58` and reported no major findings.
+- [x] Addressed CodeRabbit's full-review test-coverage nitpick with an isolated subprocess regression in `provider-fixture.test.ts`: a temporary ESM fixture copies only `gh-fixture.ts` and `fixture-state.ts`, omits `provider-actions-fixture.ts`, and exercises both CLI auth and `/user` probes. This proves the probes do not require the repository provider graph. No production behavior changed.
+- [ ] CodeRabbit's requested full re-review of the corrected exact source; prior review was COMMENTED, not a formal GitHub `APPROVED`.
+- [ ] Exact-head frozen install, typecheck, focused tests and required Full CI qualification.
+- [ ] Actual native Electron CLI and Device journeys E01–E18, including E09 restart/polling and E18 current → rollback → recovery.
+- [ ] Complete original/embedded visual gallery: 67 paired captures, 40 tooltip families, 2 equivalent triggers and 1 accessibility correction, with unchanged pixel and 1 CSS-pixel geometry limits.
+- [ ] Actual packaged E2E on all five platforms; metadata-only jobs do not qualify.
+- [ ] Formal independent GitHub `APPROVED` review for Producer #3 and Desktop #1339; owner review of the actual gallery; ordinary protected merges and verification of both resulting `main` branches.
 
-- Exact-head frozen install, typecheck, tests, required Full qualification and
-  independent review.
-- Actual native CLI and Device journeys for **E01–E18**, including final E09
-  restart/polling and E18 current → rollback → recovery receipts.
-- The complete original/embedded gallery: **67** paired captures, **40** tooltip
-  families, **2** equivalent triggers and **1** accessibility correction, with
-  the existing pixel and 1 CSS-pixel geometry limits unchanged.
-- Actual packaged E2E on all **five** platforms, not metadata-only smoke jobs.
-- Owner review of the actual gallery, ordinary protected merges of producer #3
-  and Desktop #1339, and verification of the resulting main branches.
+The earlier exact-source runs `47370102626`, `47370102572` and `47370102101` were cancelled after a PR metadata edit; none is a PASS. The subsequent metadata-only runs `47371617448` and `47371617273` do not replace native or packaged qualification. This substantive ledger update is intended to trigger the normal exact-head PR synchronization workflows again; do not count any queued, cancelled or skipped job as success.
 
-No production credentials, live user projects, branch-protection bypass or
-fabricated PASS is part of this qualification.
-
+No product assertion, timeout, polling interval, visual threshold, credential scope or branch-protection rule was relaxed. The PR is Ready for Review; no merge has been attempted.
+ 
 ## Historical continuation checkpoint — 2026-12-02
 
 ### Latest executed source checkpoint — `7c42283` / `d1d1270`
