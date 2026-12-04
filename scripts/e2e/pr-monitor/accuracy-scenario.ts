@@ -65,7 +65,7 @@ async function waitForNativeReadsToSettle(s: NativeScenario): Promise<void> {
       )
         continue;
       if (event.event === 'started') pending.add(event.requestId);
-      else if (event.event === 'completed') pending.delete(event.requestId);
+      else pending.delete(event.requestId);
     }
     if (pending.size === 0) return;
     await pause(150);
