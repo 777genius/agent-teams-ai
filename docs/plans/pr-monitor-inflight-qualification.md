@@ -104,6 +104,112 @@ Historical run IDs `47357013526`, `47362111051`, `47373255044`,
 at this checkpoint and are withdrawn as evidence. No queued, cancelled,
 skipped, missing or unverified run is counted as PASS.
 
+## Current continuation checkpoint — 2026-12-04
+
+### Producer #3 — tooltip-context fix and source replay
+
+Producer [PR #3](https://github.com/777genius/pr-monitor/pull/3) is open at exact
+HEAD `796bb8576836bfbdcc3eb77005035527cb5b1dc6`. The product fix in
+`packages/react/src/features/inflight/components/Text.tsx` makes the custom
+tooltip consumer use the same `react-aria-components/Tooltip` context entrypoint
+as HeroUI. Tooltip content, delay, placement, UI, dependency versions and the
+pinned upstream source are unchanged.
+
+The previous exact-head CI
+[47389651937](https://github.com/777genius/pr-monitor/actions/runs/47389651937)
+failed on Ubuntu, Windows and macOS for the same `pnpm inflight:verify`
+source-custody mismatch: the adapted `Text.tsx` hash and adaptation patch still
+described the previous import. This was one shared source-lock defect, not three
+platform-specific product failures. Commit
+[796bb857](https://github.com/777genius/pr-monitor/commit/796bb8576836bfbdcc3eb77005035527cb5b1dc6)
+updates only the `Text.tsx` section of the full-context adaptation patch, its
+target SHA-256
+`aef1a2acf54b6f532b6c2d4166a8e9b615ada93203e94e9ce09a9cf8f89f71e5`, and
+the patch SHA-256
+`a2a224ae8f09d6ab5a8c153267c4f89b5647fe4499a9a88940a5a555cf2a7766`.
+The upstream ref remains
+`55f9859add5a5e968b5af95940d7ab7524abef64`; the original source blob for
+`src/components/Text.tsx` remains
+`00d72553f12501b9b5cd67530620c645617d3e52`.
+
+Corrected normal three-platform CI
+[47395494396](https://github.com/777genius/pr-monitor/actions/runs/47395494396)
+is pending, with no jobs started at this checkpoint. No publisher run or
+immutable artifact for `796bb857` is recorded. Codex returned no-major-findings
+on `796bb857` (comment-only); formal GitHub `APPROVED` is still outstanding.
+Desktop must not vendor this source until normal CI and the immutable publisher
+both succeed and the archive bytes/manifests are independently verified.
+
+### Desktop #1339 — current native qualification
+
+Desktop [PR #1339](https://github.com/777genius/agent-teams-ai/pull/1339)
+is open at exact HEAD
+`7df95b9c90a3ad024e8e059627c3b5f4bdaf8342`. Its
+`vendor/pr-monitor/manifest.json` still pins producer source
+`7936ce0ec4d56fb642e1bad4c787f2d582411f82`; no unqualified Producer cohort
+has been copied into Desktop.
+
+The previous real-Electron native attempt
+[47376048990](https://github.com/777genius/agent-teams-ai/actions/runs/47376048990)
+on Desktop `5b3a3ae` did **not** pass its aggregate gate. Frozen install,
+Electron binary/sandbox setup, PR Monitor typecheck, five Node regression suites,
+48 Vitest files / 725 tests and E18 isolated consumer current → rollback →
+recovery passed. The CLI and Device Flow journeys reached their real Electron
+and credential/keyring paths but both failed their final E09 tooltip witness;
+the paired visual journey failed at the Allo font witness before the 67-pair
+gallery. The run's final outcomes were CLI=failure, device=failure,
+visual=failure, rollback=success. These are not native or visual PASS receipts.
+
+The Allo witness correction at
+`72ca1f802d474c0eeb5d55c5257272abcf4faef4` requires an actually loaded Allo
+FontFace, prefers the retained Resource Timing URL, and falls back to the
+same-origin `@font-face` CSS URL if the 5,000-entry timing buffer has evicted
+the request. It fetches the actual font bytes and verifies the pinned SHA-256;
+the timing buffer and visual thresholds are unchanged. Vite's optimizer includes
+both `react-aria-components` and `react-aria-components/Tooltip` through
+`@pr-monitor/react`, alongside the owner-qualified React Aria shim, so HeroUI's
+trigger and the custom tooltip consumer share the optimized context graph.
+
+The static tooltip probe at `417f374d` now invokes a fixed
+`TOOLTIP_PROBE` through `Runtime.callFunctionOn` and passes its CSS selector
+as a structured CDP argument; selectors are no longer interpolated into
+executable probe source. Codex's P1 finding on callers that still supplied
+JavaScript expressions was fixed at `7df95b9c`: all direct witnesses and the
+40-family matrix now pass CSS selectors, while separate expressions remain
+only for native mouse/keyboard/focus actions. The Refresh label lookup is
+replaced by the scoped `.tb-controls button[aria-describedby]` selector;
+row-status and forecast-end selectors are scoped to the first related row.
+Codex reviewed exact HEAD `7df95b9c` with no major findings, CodeRabbit
+completed its incremental review without additional findings, and the P1
+thread is resolved.
+
+The earlier CodeQL run
+[47397642934](https://github.com/777genius/agent-teams-ai/actions/runs/47397642934)
+was cancelled when the branch advanced; its two code-scanning threads remain
+open. The new exact-head CodeQL run below is pending and must clear those
+findings before they are resolved.
+
+Current exact-head workflows are pending/queued, not PASS:
+- [PR Monitor real Electron E2E 47407050927](https://github.com/777genius/agent-teams-ai/actions/runs/47407050927) — queued.
+- [CI proof 47407050829](https://github.com/777genius/agent-teams-ai/actions/runs/47407050829) — queued.
+- [Electron packaged CI 47407050911](https://github.com/777genius/agent-teams-ai/actions/runs/47407050911) — queued.
+- [CodeQL 47407050883](https://github.com/777genius/agent-teams-ai/actions/runs/47407050883) — queued.
+
+### Remaining end-to-end gates
+
+- [ ] Producer #3 corrected normal CI: Ubuntu, Windows, macOS and required aggregate.
+- [ ] Producer #3 pinned-source replay, publisher qualification and immutable artifacts for `796bb857`.
+- [ ] Independently verify published archive bytes, manifest hashes and vendor blob identities before Desktop repin.
+- [ ] Desktop exact-head frozen install, typecheck, focused regressions, CodeQL and full CI.
+- [ ] Real Electron CLI, Device Flow, keychain privacy and E01–E18, including E09 tooltip/restart and E18 current → rollback → recovery.
+- [ ] Complete original/embedded visual gallery: 67 paired captures, 40 tooltip families, 2 equivalent triggers and 1 accessibility correction, with unchanged pixel and 1 CSS-pixel geometry limits.
+- [ ] Packaged E2E on all five platforms; metadata-only jobs do not qualify.
+- [ ] Independent formal GitHub `APPROVED` review for both PRs, owner review of the actual gallery, protected merges and post-merge `main` verification.
+
+No queued, cancelled, skipped, missing or unverified run is counted as PASS. No
+production account grant or live deployment is implied by fixture-provider
+evidence.
+
 ## Historical continuation checkpoint — 2026-12-02
 
 ### Latest executed source checkpoint — `7c42283` / `d1d1270`
