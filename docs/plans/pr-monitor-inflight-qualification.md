@@ -70,22 +70,47 @@ regeneration, **not** the final frozen install or full Desktop qualification.
 
 ### Exact-head validation — 2026-12-04
 
-The integrated product source under qualification is Desktop `92f6084c58f415ae2d53e0f26e0603e035683316`; the qualification-ledger update in this commit changes documentation only.
+The current PR branch is a documentation-only continuation of the fully qualified
+product source `37a28bf6ab226d3da8844255430a53dd8a289fa0`. The product changes
+since the earlier `92f6084` checkpoint are limited to the packaged workflow's
+exact-diff selector: `electron.vite.config.ts` is now included so a Vite-only
+renderer fix cannot be omitted from packaged acceptance. No product behavior,
+dependency, timeout, polling interval, visual threshold or credential scope changed.
 
-- [x] Corrected the Vite optimizer entry to resolve `use-sync-external-store/shim/index.js` through its pnpm owner: `@pr-monitor/react > react-aria > use-sync-external-store/shim/index.js`. This avoids a root-level resolution that fails in the isolated pnpm layout. No new dependency or package-version change. The previous raw-CommonJS renderer failure is preserved as historical evidence in native run 47362111051.
-- [x] Codex reviewed exact product source `92f6084c58` and reported no major findings.
-- [x] Addressed CodeRabbit's full-review test-coverage nitpick with an isolated subprocess regression in `provider-fixture.test.ts`: a temporary ESM fixture copies only `gh-fixture.ts` and `fixture-state.ts`, omits `provider-actions-fixture.ts`, and exercises both CLI auth and `/user` probes. This proves the probes do not require the repository provider graph. No production behavior changed.
-- [ ] CodeRabbit's requested full re-review of the corrected exact source; prior review was COMMENTED, not a formal GitHub `APPROVED`.
-- [ ] Exact-head frozen install, typecheck, focused tests and required Full CI qualification.
-- [ ] Actual native Electron CLI and Device journeys E01–E18, including E09 restart/polling and E18 current → rollback → recovery.
-- [ ] Complete original/embedded visual gallery: 67 paired captures, 40 tooltip families, 2 equivalent triggers and 1 accessibility correction, with unchanged pixel and 1 CSS-pixel geometry limits.
-- [ ] Actual packaged E2E on all five platforms; metadata-only jobs do not qualify.
-- [ ] Formal independent GitHub `APPROVED` review for Producer #3 and Desktop #1339; owner review of the actual gallery; ordinary protected merges and verification of both resulting `main` branches.
+- [x] Vite resolves `use-sync-external-store/shim/index.js` through its pnpm
+  dependency owner: `@pr-monitor/react > react-aria > use-sync-external-store/shim/index.js`.
+  No direct dependency or package-version change was added.
+- [x] The isolated CLI regression proves auth and `/user` probes work without
+  `provider-actions-fixture.ts`; the temporary fixture explicitly declares
+  `type: module`.
+- [x] The packaged exact-diff selector includes `electron.vite.config.ts`
+  (product-source commit `37a28bf6`).
+- [x] Native Electron E2E on exact product source `37a28bf6`:
+  [run 47373255044](https://github.com/777genius/agent-teams-ai/actions/runs/47373255044)
+  completed **PASS**. Its artifact
+  `pr-monitor-native-e2e-37a28bf.zip` contains the native CLI/Device receipts
+  and original/embedded visual-acceptance gallery.
+- [x] Five-platform packaged CI on exact product source `37a28bf6`:
+  [run 47373255057](https://github.com/777genius/agent-teams-ai/actions/runs/47373255057)
+  completed **PASS**.
+- [x] Full CI qualification on exact product source `37a28bf6`:
+  [run 47373255031](https://github.com/777genius/agent-teams-ai/actions/runs/47373255031)
+  completed **PASS**.
+- [x] Codex reviewed exact product source `92f6084c58` with no major findings.
+  A fresh review of the later packaged-selector change `37a28bf6` has been
+  requested. CodeRabbit's earlier test-coverage nitpick was addressed by the
+  isolated CLI regression; its latest full re-review is pending.
+- [ ] Formal independent GitHub `APPROVED` review for Producer #3 and Desktop #1339.
+- [ ] Owner review of the actual visual gallery linked from native run 47373255044.
+- [ ] Ordinary protected merges of Producer #3 and Desktop #1339, followed by
+  verification of both resulting `main` branches.
 
-The earlier exact-source runs `47370102626`, `47370102572` and `47370102101` were cancelled after a PR metadata edit; none is a PASS. The subsequent metadata-only runs `47371617448` and `47371617273` do not replace native or packaged qualification. This substantive ledger update is intended to trigger the normal exact-head PR synchronization workflows again; do not count any queued, cancelled or skipped job as success.
+The later native run `47373469031` on the documentation-only continuation was
+cancelled by the owner account and is not counted as PASS. This does not replace
+or invalidate the completed native qualification on the unchanged product source
+`37a28bf6`. Packaged and Full CI on the documentation-only continuation remain
+separate queued checks; no queued or cancelled result is counted as success.
 
-No product assertion, timeout, polling interval, visual threshold, credential scope or branch-protection rule was relaxed. The PR is Ready for Review; no merge has been attempted.
- 
 ## Historical continuation checkpoint — 2026-12-02
 
 ### Latest executed source checkpoint — `7c42283` / `d1d1270`
