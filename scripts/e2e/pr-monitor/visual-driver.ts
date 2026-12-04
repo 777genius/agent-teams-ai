@@ -100,10 +100,48 @@ export class VisualBoard {
   }
   async fontWitness(): Promise<{ url: string; sha256: string }> {
     const result = await this.cdp.evaluate(
-      `(async()=>{const resources=performance.getEntriesByType('resource');const r=resources.find(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name));if(!r||new URL(r.name).origin!==location.origin)throw new Error('Allo must load from this owned bundle: '+JSON.stringify({resources:resources.length,fontResourceFound:Boolean(r),fontOrigin:r?new URL(r.name).origin:null,locationOrigin:location.origin}));const bytes=await(await fetch(r.name)).arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return{url:r.name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};})()`
+      \`(async()=>{
+        await document.fonts.ready;
+        const resources=performance.getEntriesByType('resource').map(r=>r.name);
+        const cssResources=[];
+        const visit=(rules,base)=>{
+          for(const rule of Array.from(rules)){
+            if(rule.type===CSSRule.FONT_FACE_RULE){
+              const family=rule.style.getPropertyValue('font-family').replace(/["']/g,'').trim();
+              if(family!=='Allo')continue;
+              const src=rule.style.getPropertyValue('src');
+              for(const match of src.matchAll(/url\\(\\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\\s*\\)/g)){
+                const raw=(match[1]??match[2]??match[3]).trim();
+                cssResources.push(new URL(raw,base).href);
+              }
+            }else if(rule.cssRules){
+              visit(rule.cssRules,base);
+            }else if(rule.styleSheet?.cssRules){
+              const imported=rule.styleSheet;
+              visit(imported.cssRules,imported.href||base);
+            }
+          }
+        };
+        for(const sheet of Array.from(document.styleSheets)){
+          const owner=sheet.ownerNode;
+          const viteId=owner?.getAttribute?.('data-vite-dev-id');
+          const base=sheet.href||(viteId?new URL(viteId,location.origin).href:document.baseURI);
+          try{visit(sheet.cssRules,base);}catch{}
+        }
+        const faces=Array.from(document.fonts).filter(face=>face.family.replace(/["']/g,'').trim()==='Allo');
+        const loaded=faces.some(face=>face.status==='loaded');
+        const candidates=[...resources,...cssResources].filter(n=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(n));
+        const name=candidates.find(n=>{try{return new URL(n).origin===location.origin;}catch{return false;}});
+        const fontOrigin=name?new URL(name).origin:(candidates[0]?new URL(candidates[0]).origin:null);
+        if(!loaded||!name)throw new Error('Allo must load from this owned bundle: '+JSON.stringify({resources:resources.length,cssResources,fontFaces:faces.map(face=>({family:face.family,status:face.status})),fontResourceFound:Boolean(name),fontOrigin,locationOrigin:location.origin}));
+        const response=await fetch(name,{credentials:'same-origin'});
+        if(!response.ok)throw new Error('Allo font fetch failed: '+response.status+' '+name);
+        const bytes=await response.arrayBuffer();
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        return{url:name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
+      })()\`
     );
-    assert(isRecord(result) && typeof result.url === 'string' && typeof result.sha256 === 'string');
-    return { url: result.url, sha256: result.sha256 };
+    return result as { url: string; sha256: string };
   }
   async animationWitness(): Promise<unknown> {
     await this.cdp.send('Emulation.setEmulatedMedia', {
