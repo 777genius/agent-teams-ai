@@ -187,8 +187,9 @@ const CONTEXT_CHANGING_COMMANDS = new Set([
   'export',
   'unset',
 ]);
-const CONTEXT_ENVIRONMENT =
-  /^(?:GIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFIG(?:_[A-Z0-9_]+)?|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)|GH_REPO|GH_HOST|CDPATH|BASH_ENV|ENV)=/i;
+const GIT_CONTEXT_ENVIRONMENT =
+  /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFIG(?:_[A-Z0-9_]+)?|CEILING_DIRECTORIES|DISCOVERY_ACROSS_FILESYSTEM)=/i;
+const OTHER_CONTEXT_ENVIRONMENT = /^(?:GH_REPO|GH_HOST|CDPATH|BASH_ENV|ENV)=/i;
 const MAX_COMMAND_CHARS = 2_048;
 
 /**
@@ -257,7 +258,11 @@ function executedCommands(value: string, depth = 0): string[][] | null {
   let start = 0;
   while (start < words.length) {
     if (/^[A-Za-z_]\w*=/.test(words[start])) {
-      if (CONTEXT_ENVIRONMENT.test(words[start])) return null;
+      if (
+        GIT_CONTEXT_ENVIRONMENT.test(words[start]) ||
+        OTHER_CONTEXT_ENVIRONMENT.test(words[start])
+      )
+        return null;
       start++;
     } else if (SHELL_COMMAND_PREFIXES.has(words[start])) {
       start++;
@@ -302,11 +307,19 @@ function gitCommandIndex(tokens: readonly string[]): number {
 function hasKnownGitContext(tokens: readonly string[]): boolean {
   const index = gitCommandIndex(tokens);
   if (index < 0) return false;
-  for (let cursor = 1; cursor < index; cursor++) {
+  let cursor = 1;
+  while (cursor < index) {
     const flag = tokens[cursor];
-    if (flag === '-C' && tokens[cursor + 1] === '.') cursor++;
-    else if (flag === '-c' && tokens[cursor + 1]?.startsWith('core.pager=')) cursor++;
-    else if (flag !== '--no-pager' && flag !== '--paginate') return false;
+    if (
+      (flag === '-C' && tokens[cursor + 1] === '.') ||
+      (flag === '-c' && tokens[cursor + 1]?.startsWith('core.pager='))
+    ) {
+      cursor += 2;
+    } else if (flag === '--no-pager' || flag === '--paginate') {
+      cursor++;
+    } else {
+      return false;
+    }
   }
   return true;
 }

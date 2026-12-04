@@ -60,7 +60,7 @@ overrides:
   'cross-spawn@7': '7.1.2'
   'defu': '6.1.5'
   'devalue': '5.9.4'
-  'dompurify': '3.4.17'
+  'dompurify': '3.5.0'
   'esbuild': '0.28.1'
   'fast-uri': '3.1.7'
   'file-type@21': '21.3.2'
