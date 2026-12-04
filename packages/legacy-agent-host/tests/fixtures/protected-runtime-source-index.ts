@@ -1,4 +1,5 @@
-import { FileHostFingerprintIdentity } from '../../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileManagementCommandStore } from '../../dist/adapters/providers/FileManagementCommandStore.js';
+import { ManagementFingerprintIdentity } from '../../dist/composition/ManagementFingerprintIdentity.js';
 import { RuntimeSourceIndex } from '../../dist/composition/RuntimeSourceIndex.js';
 import type { TeamHostProfile } from '../../dist/composition/TeamHost.js';
 
@@ -8,12 +9,17 @@ export function createTestRuntimeSourceIndex(
   assertWriter: () => void,
   options: NonNullable<ConstructorParameters<typeof RuntimeSourceIndex>[2]> = {}
 ): RuntimeSourceIndex {
-  const header = new FileHostFingerprintIdentity(profile.owner.storageRoot,
-    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertWriter);
+  const identity = new ManagementFingerprintIdentity(
+    profile.owner.storageRoot,
+    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
+    assertWriter,
+    new FileManagementCommandStore(profile.owner.storageRoot),
+    () => index.assertFingerprintIdentityCreationEligible()
+  );
   const index: RuntimeSourceIndex = new RuntimeSourceIndex(profile, assertWriter, {
+    captureFingerprintIdentity: () => identity.capture(),
+    captureOriginalFingerprintIdentity: (saved) => identity.captureOriginal(saved),
     ...options,
-    captureFingerprintIdentity: () => header.readExisting() ??
-      header.createInitial(() => index.assertFingerprintIdentityCreationEligible()),
   });
   return index;
 }

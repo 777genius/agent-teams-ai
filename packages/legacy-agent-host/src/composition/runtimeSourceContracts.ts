@@ -84,11 +84,13 @@ export const protectedRuntimeSourceGrantSchema = legacyRuntimeSourceGrantSchema.
   sourceAuthority: runtimeSourceAuthoritySchema,
 });
 export type ProtectedRuntimeSourceGrant = z.infer<typeof protectedRuntimeSourceGrantSchema>;
-export const runtimeSourceGrantSchema = z.union([
+export const runtimeSourceGrantSchema = legacyRuntimeSourceGrantSchema;
+/** Explicit additive input branch; historical grant decoding remains the same strict object. */
+export const runtimeSourceInputGrantSchema = z.union([
   legacyRuntimeSourceGrantSchema,
   protectedRuntimeSourceGrantSchema,
 ]);
-export type RuntimeSourceGrant = z.infer<typeof runtimeSourceGrantSchema>;
+export type RuntimeSourceGrant = z.infer<typeof runtimeSourceInputGrantSchema>;
 
 const familyOwner = z.object({ ownerId: id, profileId: id, storageRoot: path }).strict();
 export const runtimeSourceFamilyAuthoritySchema = z.discriminatedUnion('kind', [
@@ -327,10 +329,11 @@ export const legacyPublishRuntimeSourceSchema = z
     intent: z.literal('configuration').optional(),
   })
   .strict();
-export const publishRuntimeSourceSchema = legacyPublishRuntimeSourceSchema.extend({
-  grant: runtimeSourceGrantSchema,
+export const publishRuntimeSourceSchema = legacyPublishRuntimeSourceSchema;
+export const runtimeSourcePublicationInputSchema = publishRuntimeSourceSchema.extend({
+  grant: runtimeSourceInputGrantSchema,
 });
-export type PublishRuntimeSource = z.infer<typeof publishRuntimeSourceSchema>;
+export type PublishRuntimeSource = z.infer<typeof runtimeSourcePublicationInputSchema>;
 
 /** These values describe the actual selected strict seed; parsing does not qualify that seed. */
 export const runtimeSourceSeedMetadataSchema = z
@@ -423,31 +426,45 @@ export const refreshRuntimeConfigurationSchema = z
     openCodePreferences: openCodeManagedPreferencesSchema.optional(),
   })
   .strict();
+export const refreshRuntimeConfigurationInputSchema = refreshRuntimeConfigurationSchema.extend({
+  grant: runtimeSourceInputGrantSchema,
+});
 export type RuntimeConfigurationRefreshIntent = Omit<
   z.infer<typeof refreshRuntimeConfigurationSchema>,
   'grant'
 >;
+const nativePublicationRequestSchema = z
+  .object({
+    grant: runtimeSourceGrantSchema,
+    commandId: id,
+    expectedRevision: hash,
+    nativeSelection: runtimeSourceNativeSelectionSchema,
+  })
+  .strict();
 export const publishRuntimeSourceRequestSchema = z.union([
   publishRuntimeSourceSchema,
-  z
-    .object({
-      grant: runtimeSourceGrantSchema,
-      commandId: id,
-      expectedRevision: hash,
-      nativeSelection: runtimeSourceNativeSelectionSchema,
-    })
-    .strict(),
+  nativePublicationRequestSchema,
+]);
+export const runtimeSourcePublishInputSchema = z.union([
+  runtimeSourcePublicationInputSchema,
+  nativePublicationRequestSchema.extend({ grant: runtimeSourceInputGrantSchema }),
 ]);
 export const runtimeSourceReadSchema = z.object({ grant: runtimeSourceGrantSchema }).strict();
+export const runtimeSourceInputReadSchema = runtimeSourceReadSchema.extend({
+  grant: runtimeSourceInputGrantSchema,
+});
 export const runtimeSourceLookupSchema = z
   .object({
     grant: runtimeSourceGrantSchema,
     commandId: id,
   })
   .strict();
+export const runtimeSourceInputLookupSchema = runtimeSourceLookupSchema.extend({
+  grant: runtimeSourceInputGrantSchema,
+});
 export const runtimeSourceManagementOriginalRequestSchema = z
   .object({
-    grant: runtimeSourceGrantSchema,
+    grant: runtimeSourceInputGrantSchema,
     operationId: id,
   })
   .strict();

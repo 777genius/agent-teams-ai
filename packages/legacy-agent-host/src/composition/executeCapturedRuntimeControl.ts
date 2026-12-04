@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
-import { readMemberProfilePairs } from './createMemberEntry.js';
+import { readMemberProfileOriginal, readMemberProfilePairs } from './createMemberEntry.js';
+import { selectedLaunchConfiguration } from './launchConfiguration.js';
 import {
   attachMemberModelReadiness,
   captureActionModelReadiness,
@@ -59,11 +60,13 @@ export async function executeCapturedRuntimeControl(
     capturedTeams: ReadonlyMap<string, HostedTeam>;
     entries: ReadonlyMap<string, MemberEntry>;
     readObservations?(teamId: string): readonly RuntimeMemberObservation[];
+    readActiveTeam?(teamId: string): HostedTeam | undefined;
     prepareSelected?(input: {
       teamId: string;
       launchId: string;
       memberIds: string[];
       assertPreparationCurrent(): void;
+      onPrepared?(entries: readonly MemberEntry[]): void;
     }): Promise<unknown>;
     launches: ReadonlyMap<string, TeamLaunchOwner>;
     retainedLaunches: ReadonlyMap<string, { team: HostedTeam; launch: TeamLaunchOwner }>;
@@ -126,9 +129,16 @@ export async function executeCapturedRuntimeControl(
                   : operation === 'read'
                     ? runtimeReadWithPromptProof.parse(raw)
                     : member.parse(raw);
+  const readSelectedTeam = () =>
+    options.capturedTeams.get(teamId) ?? options.readActiveTeam?.(teamId);
+  const selectedTeam = readSelectedTeam();
+  const assertSelectedTeam = () => {
+    if (parsed.expectedGeneration === undefined && readSelectedTeam() !== selectedTeam)
+      throw new RuntimeOwnerError('hold');
+  };
   const original = resolveRuntimeControlEntry<MemberEntry | RuntimeMemberObservation>({
     entries: options.readObservations ? options.readObservations(teamId) : options.entries.values(),
-    capturedTeam: options.capturedTeams.get(teamId),
+    capturedTeam: selectedTeam,
     teamId,
     operation,
     parsed,
@@ -136,6 +146,7 @@ export async function executeCapturedRuntimeControl(
     assertWriter: options.assertWriter,
   });
   if ('assertOriginal' in original) original.assertOriginal();
+  assertSelectedTeam();
   if (operation === 'open' || operation === 'restore' || operation === 'dispatch') {
     const authority = captureRuntimeControlAuthority({
       entry: original,
@@ -144,21 +155,26 @@ export async function executeCapturedRuntimeControl(
       isSealed: options.isSealed,
       restore: operation === 'restore',
     });
-    const assertPreparationCurrent = () => {
+    const continuation = captureRuntimePreparationContinuation(original, () => {
       authority();
-      if ('assertOriginal' in original) original.assertOriginal();
-      else readMemberProfilePairs(original);
-    };
-    assertPreparationCurrent();
-    if (options.prepareSelected)
-      await options.prepareSelected({
-        teamId,
-        launchId: original.binding.runId,
-        memberIds: [original.profile.memberId],
-        assertPreparationCurrent,
-      });
-    else if (!('profileIdentity' in original)) throw new RuntimeOwnerError('hold');
-    assertPreparationCurrent();
+      assertSelectedTeam();
+    });
+    continuation.assertCurrent();
+    if (options.prepareSelected) {
+      try {
+        await options.prepareSelected({
+          teamId,
+          launchId: original.binding.runId,
+          memberIds: [original.profile.memberId],
+          assertPreparationCurrent: continuation.assertCurrent,
+          onPrepared: continuation.onPrepared,
+        });
+      } finally {
+        continuation.close();
+      }
+      continuation.assertInstalled(options.entries.get(runtimeDigest(original.binding)));
+    } else if (!('profileIdentity' in original)) throw new RuntimeOwnerError('hold');
+    continuation.assertCurrent();
   }
   const qualified = options.entries.get(runtimeDigest(original.binding));
   if (
@@ -636,5 +652,110 @@ export async function executeCapturedRuntimeControl(
       hostIncarnation: options.hostIncarnation,
       proof,
     }),
+  };
+}
+
+/** Only this selected preparation may advance from absent pairs to its own published proof. */
+function captureRuntimePreparationContinuation(
+  original: MemberEntry | RuntimeMemberObservation,
+  assertAuthority: () => void
+) {
+  const team = original.team,
+    owner = team.owner;
+  const metadata = () => ({
+    definition: team.definition,
+    capture: team.capture,
+    configurationRevision: team.configurationRevision,
+    launchId: team.launchId,
+    operatorPrincipalId: team.operatorPrincipalId,
+    profile: original.profile,
+    binding: original.binding,
+    delivery: original.delivery,
+    config: original.config,
+    selection: original.selection,
+    configuration: 'assertOriginal' in original ? original.configuration : undefined,
+    pairs: 'assertOriginal' in original ? original.profilePairs : undefined,
+  });
+  const captured = structuredClone(metadata());
+  const oldPairs =
+    'assertOriginal' in original ? original.profilePairs : readMemberProfilePairs(original);
+  let prepared: MemberEntry | undefined,
+    accepting = true,
+    lost = false;
+  function held(): never {
+    lost = true;
+    throw new RuntimeOwnerError('hold');
+  }
+  const assertCurrent = () => {
+    if (lost) held();
+    try {
+      assertAuthority();
+      if (
+        original.team !== team ||
+        team.owner !== owner ||
+        !managementValuesEqual(metadata(), captured)
+      )
+        held();
+      if (!prepared) {
+        if ('assertOriginal' in original) original.assertOriginal();
+        else readMemberProfilePairs(original);
+        return;
+      }
+      const entry = prepared;
+      if (
+        entry.team !== team ||
+        !managementValuesEqual(entry.binding, captured.binding) ||
+        !managementValuesEqual(entry.delivery, captured.delivery) ||
+        !managementValuesEqual(entry.config, captured.config) ||
+        !managementValuesEqual({ selection: entry.selection }, { selection: captured.selection }) ||
+        Object.entries(captured.profile).some(
+          ([key, value]) => !managementValuesEqual(Reflect.get(entry.profile, key), value)
+        ) ||
+        (captured.configuration !== undefined &&
+          !managementValuesEqual(
+            selectedLaunchConfiguration(entry.profile),
+            captured.configuration
+          ))
+      )
+        held();
+      const pairs = readMemberProfilePairs(entry);
+      if (
+        (oldPairs !== undefined && !managementValuesEqual(pairs, oldPairs)) ||
+        !managementValuesEqual(
+          { selection: readMemberProfileOriginal(entry).selection },
+          { selection: captured.selection }
+        )
+      )
+        held();
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
+  };
+  return {
+    assertCurrent,
+    onPrepared(entries: readonly MemberEntry[]) {
+      if (!accepting || prepared) held();
+      assertCurrent();
+      const matches = entries.filter((entry) =>
+        managementValuesEqual(entry.binding, captured.binding)
+      );
+      const selected = matches[0];
+      if (
+        matches.length !== 1 ||
+        !selected ||
+        (!('assertOriginal' in original) && selected !== original)
+      )
+        held();
+      prepared = selected;
+      assertCurrent();
+    },
+    close() {
+      accepting = false;
+    },
+    assertInstalled(entry: MemberEntry | undefined) {
+      assertCurrent();
+      if (!prepared || entry !== prepared) held();
+    },
   };
 }

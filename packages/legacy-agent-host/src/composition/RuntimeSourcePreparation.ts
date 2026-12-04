@@ -496,6 +496,7 @@ export class RuntimeSourcePreparation {
     return captureRuntimeSourceStructuralHistory({
       commands: this.options.commands,
       read: this.options.readOriginal,
+      validatePublication: this.options.validatePublication,
       assertOriginal: () => this.assertParentOriginal(),
       loseOriginal: () => {
         this.originalsLost = true;
@@ -656,6 +657,11 @@ export class RuntimeSourcePreparation {
       this.assertLeaseOriginal();
     }
     if (this.sealed) held();
+  }
+
+  get isInitialized(): boolean {
+    this.assertCurrent();
+    return this.initialized;
   }
 
   assertInitialized(): void {

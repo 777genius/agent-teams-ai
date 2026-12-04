@@ -186,6 +186,8 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
       );
     },
   };
+  const authorize: RuntimeOwnerOptions['authorize'] = (_binding, action) =>
+    action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted;
   const options: RuntimeOwnerOptions = {
     store,
     checkpoints: files,
@@ -193,8 +195,7 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
     driverFactory: withoutPreparation ? { open: nativeOpen } : factory,
     profileId: 'TEST-profile',
     hostIncarnation: 'TEST-host',
-    authorize: (_binding, action) =>
-      action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted,
+    authorize,
   };
   const owner = new RuntimeOwner(options);
   t.after(async () => {
@@ -240,6 +241,9 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
     },
     readSource: (value: boolean) => {
       sourceReadable = value;
+    },
+    assertSourceRead: (selected: RuntimeBinding) => {
+      if (!authorize(selected, 'read')) throw new RuntimeOwnerError('forbidden');
     },
     provider: (value: boolean) => {
       providerCurrent = value;
@@ -1534,15 +1538,26 @@ async function retainedAggregatePreparation(
     timeoutMs: 30_000,
     skipped: false,
   };
+  const originalSource = f.owner.readSession(request.sourceBinding).record;
+  assert.equal(originalSource?.phase, 'closed');
+  assert.equal(originalSource?.custody, 'released');
+  assert.ok(
+    originalSource?.checkpoints?.some(
+      (row) => row.status === 'published' && row.reference === request.reference
+    )
+  );
+  const sourcePath = originalPath(f.root, request.sourceBinding),
+    sourceBytes = readFileSync(sourcePath),
+    checkpointPath = join(f.root, 'runtime-checkpoints', request.reference + '.json'),
+    sourceCheckpoint = readFileSync(checkpointPath);
+  assert.deepEqual(JSON.parse(sourceBytes.toString('utf8')), originalSource);
   const assertSource = () => {
-    const original = f.owner.readSession(request.sourceBinding).record;
-    assert.equal(original?.phase, 'closed');
-    assert.equal(original?.custody, 'released');
-    assert.ok(
-      original?.checkpoints?.some(
-        (row) => row.status === 'published' && row.reference === request.reference
-      )
-    );
+    // Runtime already validates its complete journal original under this member's transaction.
+    // The independent source guard checks the same authority and captured bytes without relocking it.
+    f.assertSourceRead(request.sourceBinding);
+    assert.deepEqual(readFileSync(sourcePath), sourceBytes);
+    assert.deepEqual(readFileSync(checkpointPath), sourceCheckpoint);
+    f.assertSourceRead(request.sourceBinding);
   };
   let selected = request.sourceBinding,
     now = Date.now();

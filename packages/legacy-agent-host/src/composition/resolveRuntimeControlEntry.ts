@@ -127,6 +127,7 @@ export async function prepareRuntimeSelectedMembers(options: {
   readQualified(binding: import('../runtime/contracts.js').RuntimeBinding): MemberEntry | undefined;
   assertPreparationCurrent(): void;
   install(entries: MemberEntry[]): void;
+  onPrepared?(entries: readonly MemberEntry[]): void;
 }): Promise<{ team: HostedTeam; entries: MemberEntry[] }> {
   options.assertPreparationCurrent();
   const selected = selectRuntimePreparationRows(options),
@@ -166,6 +167,14 @@ export async function prepareRuntimeSelectedMembers(options: {
     return result.value;
   });
   for (const entry of entries) readMemberProfilePairs(entry);
+  if (options.onPrepared) {
+    const result: unknown = options.onPrepared(entries);
+    if (result !== undefined) {
+      void Promise.resolve(result).catch(() => {});
+      throw new RuntimeOwnerError('hold');
+    }
+    preparing();
+  }
   options.install(entries);
   options.assertPreparationCurrent();
   return { team: options.team, entries };
@@ -198,6 +207,7 @@ export async function resolveRuntimeSelectedPreparation(
     launchId?: string;
     memberIds?: readonly string[];
     assertPreparationCurrent(): void;
+    onPrepared?(entries: readonly MemberEntry[]): void;
   }
 ) {
   input.assertPreparationCurrent();
@@ -244,6 +254,7 @@ export async function resolveRuntimeSelectedPreparation(
     bindings,
     rows: options.rows(original),
     ...(input.memberIds ? { memberIds: input.memberIds } : {}),
+    ...(input.onPrepared ? { onPrepared: input.onPrepared } : {}),
     readQualified: options.readQualified,
     assertPreparationCurrent: () => {
       input.assertPreparationCurrent();

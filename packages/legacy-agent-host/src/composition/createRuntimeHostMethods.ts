@@ -451,6 +451,7 @@ export function createCoordinatedRuntimeOperations(context: CoordinatedRuntimeCo
           entries: context.entries,
           launches: context.launches,
           readObservations: (id) => context.captures.readObservations(id),
+          readActiveTeam: (id) => context.captures.readActiveTeam(id),
           prepareSelected: (input) => context.initialization.prepareSelected(input),
           runtime: context.runtime,
           interactionControls: context.interactionControls,

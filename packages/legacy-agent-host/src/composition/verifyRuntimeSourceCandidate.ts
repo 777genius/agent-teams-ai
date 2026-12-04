@@ -122,10 +122,15 @@ function observeSourceReceipt(
   record?: RuntimeSourceRecord
 ) {
   if (receipt.publicationJson) readStoredRuntimeSourcePublication(receipt, record);
-  const header =
-    receipt.selectionFingerprintKdf === undefined
-      ? undefined
-      : (state.options.captureOriginalFingerprintIdentity?.(receipt) ?? held());
+  let header: CapturedHostFingerprintIdentity | undefined;
+  try {
+    header =
+      receipt.selectionFingerprintKdf === undefined
+        ? undefined
+        : (state.options.captureOriginalFingerprintIdentity?.(receipt) ?? held());
+  } catch {
+    held();
+  }
   const assertCurrent = () => {
     state.assertWriter();
     header?.assertCurrent();
@@ -254,6 +259,7 @@ export interface RuntimeSourcePreparationOptions {
   commands: ManagementCommandStore;
   read(): Index;
   readOriginal(): Index;
+  validatePublication(saved: StoredRuntimeSourceCommand): void;
   assertCurrent(): void;
   assertOriginal(): void;
   captureFingerprintIdentity?(): CapturedHostFingerprintIdentity;
@@ -284,181 +290,16 @@ export interface RuntimeSourceMaterialPreparation {
   unfinished(grant: RuntimeSourceGrant): StoredRuntimeSourceCommand | undefined;
 }
 
-import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, read, realpathSync } from 'node:fs';
-import { verifyOpenCodeV2EmbeddedGraph } from '../adapters/providers/OpenCodeV2EmbeddedGraph.js';
-import {
-  captureOpenCodeConfigurationSource,
-  OpenCodeConfigurationError,
-} from '../adapters/providers/OpenCodeConfigurationSource.js';
+import { captureOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
-import { assertRuntimeSourceNativePolicy } from './runtimeSourceQualification.js';
-import { runtimeDigest } from '../runtime/identity.js';
-import {
-  readOpenCodeConfiguredModel,
-  selectOpenCodeV2ProviderConfiguration,
-} from './openCodeSelectedProviderConfiguration.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
-import type { RuntimeSourceCandidate } from './runtimeSourceContracts.js';
 
-/** Persisted selections retain the seed qualification, even before native bytes are opened again. */
-export function assertRuntimeSourceQualification(
-  seed: ProviderManagementProfile,
-  candidate: RuntimeSourceCandidate
-): void {
-  const held = (): never => {
-    throw new ManagementCommandError('held');
-  };
-  assertRuntimeSourceNativePolicy(seed, candidate);
-  if (
-    candidate.executable.sha256 !== seed.executable.sha256 &&
-    (!candidate.nativeCli || (seed.provider === 'opencode' && seed.nativeGeneration === 'v2'))
-  )
-    held();
-  const embedded = seed.provider === 'opencode' ? seed.embedded : undefined;
-  if (candidate.openCodePreferences && seed.provider !== 'opencode') held();
-  if (
-    candidate.openCodeConfiguration &&
-    (!embedded || seed.provider !== 'opencode' || seed.nativeGeneration !== 'v2')
-  )
-    held();
-  if (candidate.openCodeDefault && !candidate.openCodeConfiguration) held();
-  if (
-    candidate.sourceKind === 'captured' &&
-    (candidate.executable.path !== seed.executable.path ||
-      candidate.executable.sha256 !== seed.executable.sha256)
-  )
-    held();
-  if (
-    candidate.embedded &&
-    (!embedded ||
-      candidate.embedded.version !== embedded.version ||
-      candidate.embedded.manifestSha256 !== embedded.manifestSha256 ||
-      candidate.embedded.platform !== embedded.platform ||
-      candidate.embedded.arch !== embedded.arch)
-  )
-    held();
-}
-
-/** Qualification precedes any native allocation; the whole immutable engine delivery remains pinned. */
-export async function verifyRuntimeSourceCandidate(
-  seed: ProviderManagementProfile,
-  candidate: RuntimeSourceCandidate,
-  assertCurrent: () => void
-): Promise<void> {
-  assertCurrent();
-  assertRuntimeSourceQualification(seed, candidate);
-  const configuration = candidate.openCodeConfiguration
-    ? captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration)
-    : undefined;
-  if (configuration && seed.provider === 'opencode') {
-    const config = configuration.read(),
-      selected = readOpenCodeConfiguredModel(config);
-    if (
-      runtimeDigest(selected ?? null) !== runtimeDigest(candidate.openCodeDefault ?? null) ||
-      !(selected ?? seed.nativeModel)
-    )
-      throw new OpenCodeConfigurationError('configuration-changed');
-    const effective =
-      readOpenCodeConfiguredModel({
-        model: candidate.openCodePreferences?.defaultModelId ?? undefined,
-      }) ??
-      selected ??
-      seed.nativeModel;
-    selectOpenCodeV2ProviderConfiguration(config, effective!, seed.environment);
-  }
-  const checks: Awaited<ReturnType<typeof verifyRuntimeSourceExecutable>>[] = [];
-  try {
-    checks.push(await verifyRuntimeSourceExecutable(candidate.executable, assertCurrent));
-    if (candidate.nativeCli && candidate.nativeCli.executable.path !== candidate.executable.path)
-      checks.push(
-        await verifyRuntimeSourceExecutable(candidate.nativeCli.executable, assertCurrent)
-      );
-    const embedded = seed.provider === 'opencode' ? seed.embedded : undefined;
-    if (embedded) await verifyOpenCodeV2EmbeddedGraph(candidate.embedded ?? embedded);
-    for (const check of checks) check.assertCurrent();
-    if (configuration && !configuration.isCurrent())
-      throw new OpenCodeConfigurationError('configuration-changed');
-  } finally {
-    for (const check of checks) check.close();
-  }
-}
-
-/** Bounded reads retain the original descriptor until the caller's synchronous acceptance. */
-export async function verifyRuntimeSourceExecutable(
-  executable: { path: string; sha256: string },
-  assertOwnerCurrent: () => void
-): Promise<{ assertCurrent(): void; close(): void }> {
-  const held = (): never => {
-    throw new ManagementCommandError('held');
-  };
-  assertOwnerCurrent();
-  const path = executable.path;
-  if (realpathSync(path) !== path) held();
-  const before = lstatSync(path, { bigint: true });
-  if (
-    !before.isFile() ||
-    before.isSymbolicLink() ||
-    before.size > 1024n * 1024n * 1024n ||
-    (process.platform !== 'win32' && (before.mode & 0o111n) === 0n)
-  )
-    held();
-  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  let closed = false;
-  const close = () => {
-    if (!closed) {
-      closed = true;
-      closeSync(fd);
-    }
-  };
-  const assertCurrent = () => {
-    assertOwnerCurrent();
-    if (closed || realpathSync(path) !== path) held();
-    for (const after of [fstatSync(fd, { bigint: true }), lstatSync(path, { bigint: true })]) {
-      if (
-        !after.isFile() ||
-        after.isSymbolicLink() ||
-        before.dev !== after.dev ||
-        before.ino !== after.ino ||
-        before.size !== after.size ||
-        before.mode !== after.mode ||
-        before.mtimeNs !== after.mtimeNs ||
-        before.ctimeNs !== after.ctimeNs
-      )
-        held();
-    }
-  };
-  try {
-    assertCurrent();
-    const hash = createHash('sha256'),
-      buffer = Buffer.allocUnsafe(64 * 1024),
-      size = Number(before.size);
-    let position = 0;
-    while (position < size) {
-      assertOwnerCurrent();
-      const count = await new Promise<number>((resolve, reject) => {
-        read(
-          fd,
-          buffer,
-          0,
-          Math.min(buffer.length, size - position),
-          position,
-          (error, bytesRead) => (error ? reject(error) : resolve(bytesRead))
-        );
-      });
-      assertOwnerCurrent();
-      if (count <= 0 || count > size - position) held();
-      hash.update(buffer.subarray(0, count));
-      position += count;
-    }
-    assertCurrent();
-    if (hash.digest('hex') !== executable.sha256) held();
-    return { assertCurrent, close };
-  } catch (error) {
-    close();
-    throw error;
-  }
-}
+export {
+  assertRuntimeSourceQualification,
+  verifyRuntimeSourceCandidate,
+  verifyRuntimeSourceExecutable,
+} from './runtimeSourceQualification.js';
+import { assertRuntimeSourceQualification } from './runtimeSourceQualification.js';
 
 export async function prepareRuntimeSourceSelection(
   state: RuntimeSourceMaterialPreparation,
@@ -744,31 +585,142 @@ export function readPreparedLegacyRuntimeSourceSeed(
   return seed;
 }
 
-/** Current-generation retained metadata never derives or admits every stored source. */
-export function readRetainedRuntimeSourceMetadata(
+/** Retained summaries follow actual selected material qualification; OAuth uses its own singleton read. */
+export async function readRetainedRuntimeSources(
   state: RuntimeSourcePublicationPorts,
   grant: RuntimeSourceGrant
-): RuntimeSourceSummary[] {
+): Promise<RuntimeSourceSummary[]> {
   const frame = state.familyOriginals(grant);
   frame.assertReleased();
-  const selected = frame.records.filter(
-    (row) => row.grant.contextId === grant.contextId && row.grant.projectPath === grant.projectPath
-  );
-  const result = [sourceMetadataSummary(state, grant)];
-  for (const record of selected) {
-    state.assertOriginalGrant(grant, record.grant);
-    const receipt = state.commands.read(record.commandId);
+  const index = state.read(),
+    seed = structuredClone(state.seed(grant));
+  const rows = frame.records
+    .filter(
+      (row) =>
+        row.grant.contextId === grant.contextId && row.grant.projectPath === grant.projectPath
+    )
+    .map((record) => {
+      state.assertOriginalGrant(grant, record.grant);
+      const entry = state.custody(record.grant, record.commandId),
+        receipt = entry.receipt;
+      if (
+        !receipt ||
+        receipt.phase !== 'published' ||
+        receipt.resourceHeld ||
+        !managementValuesEqual(entry.record, record)
+      )
+        held();
+      const assertReceipt = observeSourceReceipt(state, receipt, record);
+      return { record, receipt, entry, assertReceipt };
+    });
+  const current = () => {
+    state.assertWriter();
     if (
-      !receipt ||
-      receipt.kind !== 'runtime.source' ||
-      receipt.phase !== 'published' ||
-      receipt.resourceHeld
+      state.sealed ||
+      !managementValuesEqual(state.read(), index) ||
+      !managementValuesEqual(state.seed(grant), seed)
     )
       held();
-    const current = observeSourceReceipt(state, receipt, record);
-    result.push(sourceMetadataSummary(state, grant, record));
-    current();
+    frame.family.assertCurrent();
+    for (const row of rows) {
+      state.assertOriginal(row.entry);
+      row.assertReceipt();
+    }
+  };
+  current();
+  // The existing preparation owner retains base work; each actual command owns its selected C.
+  const base = state.preparation.prepare(grant, undefined, true, current);
+  const work = rows.map((row) =>
+    state.operation(row.entry, async () => {
+      await base;
+      current();
+      const selectedSeed = state.seed(row.record.grant, true);
+      if ('sourceIdentity' in row.record) {
+        const input = protectedRuntimeSourceInputSchema.parse(
+          readStoredRuntimeSourcePublication(row.receipt, row.record)
+        );
+        let material = row.entry.sourceMaterial;
+        if (!material) {
+          const proof = state.preparation.proofs.current(
+            selectedSeed,
+            input.sourceIdentity.fingerprintKdf
+          );
+          if (proof.selectionDigest(input.grant) !== input.sourceIdentity.selectionDigest)
+            throw new RuntimeSourceUnavailable();
+          const stable = () => {
+            state.assertOriginal(row.entry);
+            row.assertReceipt();
+            if (!managementValuesEqual(state.seed(row.record.grant, true), selectedSeed)) held();
+          };
+          const candidate = await proof.prepareCandidate(
+            input.grant,
+            input.candidate,
+            stable,
+            current
+          );
+          current();
+          material = Object.freeze({ seed: proof, candidate, input });
+          if (
+            !managementValuesEqual(
+              proof.candidateIdentity(candidate, input.grant, input.candidate),
+              input.sourceIdentity
+            )
+          )
+            held();
+          row.entry.sourceMaterial = material;
+        }
+        material.seed.assertMatches(selectedSeed, input.sourceIdentity.fingerprintKdf);
+        if (
+          !managementValuesEqual(material.input, input) ||
+          !managementValuesEqual(
+            material.seed.candidateIdentity(material.candidate, input.grant, input.candidate),
+            input.sourceIdentity
+          )
+        )
+          held();
+      } else {
+        await state.preparation.prepare(row.record.grant, row.record.commandId, false, current);
+        current();
+        state.retainedSeed(row.record);
+      }
+      assertRuntimeSourceQualification(selectedSeed, row.record.candidate);
+      if (
+        row.record.candidate.nativeCli &&
+        !runtimeSourceNativeIdentityMatches(selectedSeed, row.record.candidate, row.receipt)
+      )
+        held();
+      current();
+      return state.summary(row.record.grant, selectedSeed, row.record);
+    })
+  );
+  const settled = await Promise.allSettled([base, ...work]);
+  for (const result of settled) if (result.status === 'rejected') throw result.reason;
+  current();
+  state.familyOriginals(grant).assertReleased();
+  return [state.summary(grant, seed), ...(await Promise.all(work))];
+}
+
+/** Cold identities stay unavailable; the explicit legacy material initialization keeps its old projection. */
+export function retainedRuntimeSourceManagementState(state: RuntimeSourcePublicationPorts) {
+  const original = state.preparation.initializeMetadata();
+  const initialized = state.preparation.isInitialized;
+  const profiles: ProviderManagementProfile[] = [];
+  const unavailable: { profileId: string; configRevision: string }[] = [];
+  for (const record of state.read().records) {
+    if (initialized) {
+      try {
+        profiles.push(state.managementProfile(record));
+        continue;
+      } catch (error) {
+        if (!(error instanceof RuntimeSourceUnavailable)) throw error;
+      }
+    }
+    unavailable.push({
+      profileId: `runtime-source:${record.revision}`,
+      configRevision: `runtime-source:${record.revision}`,
+    });
   }
-  frame.family.assertCurrent();
-  return result;
+  const hasCommands = [...state.commands.list()].length !== 0;
+  original.assertCurrent();
+  return { profiles, unavailable, hasCommands };
 }

@@ -133,6 +133,10 @@ function observeOriginalReadiness(t: TestContext, selectedDigest: () => string |
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 test('ordinary lead replies replace their original signed conversation row without inbox writes or product feed churn', async t => {
   const f = await fixture(t, { changeProfile(value) { value.teams[0]!.members[0]!.role = 'lead'; } });
+  assert.equal((await f.rpc('team.launch.read', {}) as { value: unknown }).value, null,
+    'cold active metadata does not synthesize an unopened Launch');
+  assert.equal(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.get()), undefined);
+  assert.equal(f.opens(), 0);
   assert.equal((await f.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
   const command = { operation: 'message.send', payload: { to: 'alice', text: 'TEST original conversation input' } };
   const original = await f.rpc('team.execute', command, { commandId: 'TEST-original-conversation' });

@@ -140,6 +140,27 @@ export class RuntimeTeamCaptures {
     return readOriginalBindings(this.options);
   }
 
+  /** Active metadata selection does not require or publish a Launch record. */
+  readActiveTeam(teamId: string): HostedTeam | undefined {
+    this.options.assertOriginal();
+    this.initializeMetadata();
+    const select = () =>
+      this.originals.filter(
+        (original) => original.team.definition.binding.teamId === teamId && this.active(original)
+      );
+    const selected = select();
+    this.options.assertOriginal();
+    const current = select();
+    if (
+      selected.length > 1 ||
+      current.length !== selected.length ||
+      current.some((original, index) => original !== selected[index])
+    )
+      throw new RuntimeOwnerError('hold');
+    this.options.assertOriginal();
+    return selected[0]?.team;
+  }
+
   readInitialRuntimeObservations(): readonly RuntimeMemberObservation[] {
     this.options.assertOriginal();
     this.initializeMetadata();
@@ -165,6 +186,7 @@ export class RuntimeTeamCaptures {
     launchId?: string;
     memberIds?: readonly string[];
     assertPreparationCurrent(): void;
+    onPrepared?(entries: readonly MemberEntry[]): void;
   }): Promise<{ team: HostedTeam; entries: MemberEntry[] }> {
     this.initializeMetadata();
     return resolveRuntimeSelectedPreparation(

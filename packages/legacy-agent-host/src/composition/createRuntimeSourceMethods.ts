@@ -22,9 +22,9 @@ import {
   prepareRuntimeSourcePredecessor,
 } from './runtimeRecipe.js';
 import {
-  publishRuntimeSourceRequestSchema,
-  runtimeSourceReadSchema,
-  refreshRuntimeConfigurationSchema,
+  runtimeSourcePublishInputSchema,
+  runtimeSourceInputReadSchema,
+  refreshRuntimeConfigurationInputSchema,
   runtimeSourceManagementOriginalRequestSchema,
   runtimeSourceManagementOriginalResponseSchema,
   protectedRuntimeSourceInputSchema,
@@ -504,7 +504,7 @@ export async function refreshRuntimeSourceConfiguration(
 ): Promise<RuntimeSourcePublication> {
   state.assertWriter();
   if (state.sealed) fail('held');
-  const input = refreshRuntimeConfigurationSchema.parse(raw);
+  const input = refreshRuntimeConfigurationInputSchema.parse(raw);
   input.grant = state.bindGrant(input.grant, input.commandId);
   const entry = state.custody(input.grant, input.commandId);
   return state.operation(entry, async () => {
@@ -599,7 +599,7 @@ export function captureRuntimeSourcePublicationInput(
   state: RuntimeSourcePublicationPorts,
   raw: unknown
 ): PublishRuntimeSource {
-  const input = publishRuntimeSourceRequestSchema.parse(structuredClone(raw));
+  const input = runtimeSourcePublishInputSchema.parse(structuredClone(raw));
   input.grant = state.bindGrant(input.grant, input.commandId);
   if ('candidate' in input) return input;
   const seed = state.seed(input.grant),
@@ -640,7 +640,7 @@ export async function recoverRuntimeSourcePublication(
 ): Promise<RuntimeSourcePublication | null> {
   state.assertWriter();
   if (state.sealed) fail('held');
-  const { grant: requested } = runtimeSourceReadSchema.parse(raw);
+  const { grant: requested } = runtimeSourceInputReadSchema.parse(raw);
   const grant = state.bindGrant(requested);
   if ('sourceAuthority' in grant) {
     const frame = state.familyOriginals(grant);

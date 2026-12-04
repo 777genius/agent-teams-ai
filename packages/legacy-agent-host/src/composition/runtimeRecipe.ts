@@ -12,7 +12,7 @@ export {
 } from './runtimeSourceProcessOrigin.js';
 import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import {
-  publishRuntimeSourceSchema,
+  runtimeSourcePublicationInputSchema,
   runtimeSourceNativeExecutableDigest,
 } from './runtimeSourceContracts.js';
 import { openCodeManagedPreferencesDigest } from './openCodeManagedPreferences.js';
@@ -23,7 +23,7 @@ import type {
   PublishRuntimeSource,
   RuntimeSourceGrant,
   RuntimeSourceSummary,
-  publishRuntimeSourceRequestSchema,
+  runtimeSourcePublishInputSchema,
 } from './runtimeSourceContracts.js';
 import type { RuntimeSourceRecord } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
@@ -49,10 +49,10 @@ import {
   PreparedRuntimeSourceCandidate,
   assertOriginalRuntimeSourcePredecessor,
 } from './PreparedRuntimeSourceSeed.js';
-type PublishRuntimeSourceRequest = z.infer<typeof publishRuntimeSourceRequestSchema>;
+type PublishRuntimeSourceRequest = z.infer<typeof runtimeSourcePublishInputSchema>;
 function sourceRequest(input: ProtectedRuntimeSourceInput): PublishRuntimeSource {
   const { sourceIdentity: _identity, predecessor: _predecessor, ...request } = input;
-  return publishRuntimeSourceSchema.parse(request);
+  return runtimeSourcePublicationInputSchema.parse(request);
 }
 
 function publicationPredecessor(
@@ -516,7 +516,7 @@ export function assembleRuntimeSourcePublication(
   const selection = input.nativeSelection;
   const embedded = selection.embedded ?? previous?.candidate.embedded;
   // Replay inherits only the original expected revision; current is never a repair/default source.
-  return publishRuntimeSourceSchema.parse({
+  return runtimeSourcePublicationInputSchema.parse({
     grant: input.grant,
     commandId: input.commandId,
     expectedRevision: input.expectedRevision,
@@ -721,17 +721,7 @@ export function legacyRetainedManagementProfiles(
   });
 }
 
-/** Cold known-profile inventory, without admitting any profile or deriving material. */
-export function retainedRuntimeSourceManagementState(state: RuntimeSourcePublicationPorts) {
-  const original = state.preparation.initializeMetadata();
-  const unavailable = state.read().records.map((record) => ({
-    profileId: `runtime-source:${record.revision}`,
-    configRevision: `runtime-source:${record.revision}`,
-  }));
-  const hasCommands = [...state.commands.list()].length !== 0;
-  original.assertCurrent();
-  return { profiles: [] as ProviderManagementProfile[], unavailable, hasCommands };
-}
+export { retainedRuntimeSourceManagementState } from './verifyRuntimeSourceCandidate.js';
 
 /** Current pointer selection for the explicitly initialized compatibility route. */
 export function currentRuntimeSourceRecipeReference(

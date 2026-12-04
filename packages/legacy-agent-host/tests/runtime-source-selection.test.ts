@@ -55,9 +55,13 @@ import { legacyStoredRuntimeSourceCommandSchema } from '../dist/management/comma
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import {
   captureRuntimeSource,
-  compileRuntimeCapture,
+  captureRuntimeSourceMaterial,
+  runtimeCaptureSourceSchema,
 } from '../dist/composition/runtimeCaptureSource.js';
 import { createTeamHost } from '../dist/composition/TeamHost.js';
+import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntimeTeamLaunch.js';
+import type { RuntimeCaptureSource } from '../dist/composition/runtimeCaptureSource.js';
+import type { SecretFingerprintKdf } from '../dist/management/secretFingerprint.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type {
   RuntimeSourceCandidate,
@@ -200,38 +204,62 @@ function leased(t: TestContext, provider: 'claude' | 'codex' = 'claude') {
   const f = fixture(provider);
   let lease = acquireProfileWriterLease(f.root);
   let nativeChecks = 0;
+  let identity: ManagementFingerprintIdentity;
   t.after(() => {
     lease.release();
     rmSync(f.root, { recursive: true, force: true });
   });
   const open = () => {
     const captured = lease;
-    return createTestRuntimeSourceIndex(
+    const selectedIdentity = new ManagementFingerprintIdentity(
+      f.root,
+      { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId },
+      () => captured.assertCurrent(),
+      new FileManagementCommandStore(f.root),
+      () => selected.assertFingerprintIdentityCreationEligible()
+    );
+    identity = selectedIdentity;
+    const selected: RuntimeSourceIndex = createTestRuntimeSourceIndex(
       f.profile,
       () => captured.assertCurrent(),
-      provider === 'codex'
-        ? {
-            createNativeCheck: (_seed, candidate, current) => {
-              const version = candidate.nativeCli?.version;
-              assert.ok(version);
-              return {
-                run: async () => {
-                  assert.ok(current());
-                  nativeChecks++;
-                  return { nativeVersion: version };
-                },
-                close: async () => true,
-              };
-            },
-          }
-        : {}
+      {
+        captureFingerprintIdentity: () => selectedIdentity.capture(),
+        captureOriginalFingerprintIdentity: (saved) => selectedIdentity.captureOriginal(saved),
+        ...(provider === 'codex'
+          ? {
+              createNativeCheck: (_seed, candidate, current) => {
+                const version = candidate.nativeCli?.version;
+                assert.ok(version);
+                return {
+                  run: async () => {
+                    assert.ok(current());
+                    nativeChecks++;
+                    return { nativeVersion: version };
+                  },
+                  close: async () => true,
+                };
+              },
+            }
+          : {}),
+      }
     );
+    return selected;
   };
-  let index = open();
+  let index: RuntimeSourceIndex | undefined;
+  const currentIndex = () => (index ??= open());
   return {
     ...f,
     get index() {
-      return index;
+      return currentIndex();
+    },
+    captureFingerprintIdentity(descriptor?: Readonly<SecretFingerprintKdf>) {
+      currentIndex();
+      return descriptor ? identity.observeExistingHeader(descriptor) : identity.capture();
+    },
+    captureCurrent() {
+      currentIndex();
+      const captured = lease;
+      return () => captured.assertCurrent();
     },
     get nativeChecks() {
       return nativeChecks;
@@ -260,7 +288,81 @@ async function published(t: TestContext) {
   const store = new FileManagementCommandStore(f.root),
     saved = store.read(commandId);
   assert(saved?.kind === 'runtime.source' && saved.publicationJson);
-  return { ...f, index: f.index, store, saved };
+  await f.restart();
+  return {
+    ...f,
+    get index() {
+      return f.index;
+    },
+    store,
+    saved,
+  };
+}
+
+function capturePath(f: ReturnType<typeof leased>, commandId: string): string {
+  return join(f.root, 'TEST-runtime-capture-' + runtimeDigest(commandId) + '.json');
+}
+
+async function captureFixtureSource(
+  f: ReturnType<typeof leased>,
+  commandId: string,
+  rosterCommandId: string,
+  roster: TeamRosterConfiguration,
+  context: { deferMcp: true; sources?: RuntimeSourceIndex }
+): Promise<RuntimeCaptureSource> {
+  const assertOwner = f.captureCurrent(),
+    originalProfile = structuredClone(f.profile);
+  const current = () => {
+    assertOwner();
+    assert.deepEqual(f.profile, originalProfile);
+  };
+  const material = captureRuntimeSourceMaterial(
+    f.profile,
+    f.team,
+    commandId,
+    rosterCommandId,
+    roster,
+    { deferMcp: true, sourceReferences: [] }
+  );
+  const prepared = await prepareRuntimeCaptureProfiles({
+    profile: f.profile,
+    team: f.team,
+    source: material.source,
+    mode: 'model-preflight',
+    ...(context.sources ? { sources: context.sources } : {}),
+    captureFingerprintIdentity: f.captureFingerprintIdentity,
+    assertStableOriginal: current,
+    assertPreparationCurrent: current,
+  });
+  current();
+  writeFileSync(capturePath(f, commandId), JSON.stringify(prepared.source), { mode: 0o600 });
+  return prepared.source;
+}
+
+async function compileFixtureSource(f: ReturnType<typeof leased>, source: RuntimeCaptureSource) {
+  const assertOwner = f.captureCurrent(),
+    originalProfile = structuredClone(f.profile);
+  const path = capturePath(f, source.commandId),
+    bytes = readFileSync(path, 'utf8');
+  const readOriginal = () =>
+    runtimeCaptureSourceSchema.parse(JSON.parse(readFileSync(path, 'utf8')));
+  assert.deepEqual(readOriginal(), source);
+  const current = () => {
+    assertOwner();
+    assert.deepEqual(f.profile, originalProfile);
+    assert.equal(readFileSync(path, 'utf8'), bytes);
+  };
+  return prepareRuntimeCaptureProfiles({
+    profile: f.profile,
+    team: f.team,
+    source,
+    mode: 'model-preflight',
+    sources: f.index,
+    readOriginal,
+    captureFingerprintIdentity: f.captureFingerprintIdentity,
+    assertStableOriginal: current,
+    assertPreparationCurrent: current,
+  });
 }
 
 test('source preparation joins equivalent canonical requests without poisoning the original on conflict', async (t) => {
@@ -625,12 +727,18 @@ test('warm source history still refuses changed physical receipts, missing histo
     f.store.write({ ...f.saved, ...change });
     await assert.rejects(async () => await f.index.current({ grant: f.grant }), { code: 'held' });
     f.store.write(f.saved);
+    const lost = f.index;
+    await f.restart();
+    await assert.rejects(lost.current({ grant: f.grant }));
   }
   const path = join(f.root, 'management-commands', runtimeDigest(f.saved.commandId) + '.json');
   const bytes = readFileSync(path);
   rmSync(path);
   await assert.rejects(async () => await f.index.current({ grant: f.grant }), { code: 'held' });
   writeFileSync(path, bytes, { mode: 0o600 });
+  const lost = f.index;
+  await f.restart();
+  await assert.rejects(lost.current({ grant: f.grant }));
   assert.deepEqual(await f.index.current({ grant: f.grant }), original);
   const ownerRevision = f.profile.owner.revision;
   f.profile.owner.revision = 'TEST-revoked-owner';
@@ -692,8 +800,9 @@ test('publication pins new captures while seed and retained captures replay unch
   f.grant.teamScopes = [firstScope, otherScope, firstScope];
   const equivalent = { ...f.grant, teamScopes: [otherScope, firstScope] };
   const initial = await f.index.current({ grant: f.grant });
+  await f.index.initialize();
   assert.equal(initial.nativeExecutableDigest, undefined, 'the identity projection is Codex-only');
-  const seed = captureRuntimeSource(f.profile, f.team, 'TEST-seed', 'TEST-roster', f.roster, {
+  const seed = await captureFixtureSource(f, 'TEST-seed', 'TEST-roster', f.roster, {
     deferMcp: true,
   });
   const seedJson = JSON.stringify(seed);
@@ -728,7 +837,7 @@ test('publication pins new captures while seed and retained captures replay unch
     JSON.stringify(new FileManagementCommandStore(f.root).read(input.commandId)),
     originalReceipt
   );
-  const selected = captureRuntimeSource(f.profile, f.team, 'TEST-new', 'TEST-roster', f.roster, {
+  const selected = await captureFixtureSource(f, 'TEST-new', 'TEST-roster', f.roster, {
     deferMcp: true,
     sources: f.index,
   });
@@ -767,15 +876,10 @@ test('publication pins new captures while seed and retained captures replay unch
     [f.grant, f.grant]
   );
   assert.deepEqual(
-    compileRuntimeCapture(f.profile, f.team, selected, 'model-preflight', f.index).profiles[0]!
-      .executable,
+    (await compileFixtureSource(f, selected)).profiles[0]!.executable,
     f.replacement
   );
-  assert.deepEqual(
-    compileRuntimeCapture(f.profile, f.team, seed, 'model-preflight', f.index).profiles[0]!
-      .executable,
-    f.original
-  );
+  assert.deepEqual((await compileFixtureSource(f, seed)).profiles[0]!.executable, f.original);
   assert.equal(JSON.stringify(seed), seedJson);
   assert.equal((await f.index.retained({ grant: equivalent })).length, 3);
   assert.equal(
@@ -829,9 +933,8 @@ test('publication pins new captures while seed and retained captures replay unch
       .success,
     false
   );
-  const seedCapture = captureRuntimeSource(
-    codex.profile,
-    codex.team,
+  const seedCapture = await captureFixtureSource(
+    codex,
     'TEST-codex-seed',
     'TEST-roster',
     codex.roster,
@@ -852,9 +955,8 @@ test('publication pins new captures while seed and retained captures replay unch
     () => {}
   );
   assert.equal(original.phase, 'published');
-  const oldCapture = captureRuntimeSource(
-    codex.profile,
-    codex.team,
+  const oldCapture = await captureFixtureSource(
+    codex,
     'TEST-codex-retained',
     'TEST-roster',
     codex.roster,
@@ -890,9 +992,8 @@ test('publication pins new captures while seed and retained captures replay unch
     replacement.selection?.nativeExecutableDigest,
     runtimeSourceNativeExecutableDigest(codex.replacement)
   );
-  const newCapture = captureRuntimeSource(
-    codex.profile,
-    codex.team,
+  const newCapture = await captureFixtureSource(
+    codex,
     'TEST-codex-new',
     'TEST-roster',
     codex.roster,
@@ -900,20 +1001,8 @@ test('publication pins new captures while seed and retained captures replay unch
   );
   const indexBytes = readFileSync(join(codex.root, 'runtime-sources', 'index.json'), 'utf8');
   await codex.restart();
-  const oldProfile = compileRuntimeCapture(
-    codex.profile,
-    codex.team,
-    oldCapture,
-    'model-preflight',
-    codex.index
-  ).profiles[0]!;
-  const newProfile = compileRuntimeCapture(
-    codex.profile,
-    codex.team,
-    newCapture,
-    'model-preflight',
-    codex.index
-  ).profiles[0]!;
+  const oldProfile = (await compileFixtureSource(codex, oldCapture)).profiles[0]!;
+  const newProfile = (await compileFixtureSource(codex, newCapture)).profiles[0]!;
   assert.ok(oldProfile.provider === 'codex' && newProfile.provider === 'codex');
   assert.equal(oldProfile.protocolRevision, '0.162.0');
   assert.equal(
@@ -988,6 +1077,7 @@ test('cold source history isolates an unavailable seed without falling through i
     configRevision: 'TEST-config-B',
   };
   f.profile.management!.push(otherSeed);
+  await f.restart();
   const globalGrant = {
     ...f.grant,
     targetId: 'e'.repeat(64),
@@ -1144,14 +1234,10 @@ test('member project source is captured before preparation and retained through 
     },
     () => {}
   );
-  const captured = captureRuntimeSource(
-    f.profile,
-    f.team,
-    'TEST-project-capture',
-    'TEST-roster',
-    f.roster,
-    { deferMcp: true, sources: f.index }
-  );
+  const captured = await captureFixtureSource(f, 'TEST-project-capture', 'TEST-roster', f.roster, {
+    deferMcp: true,
+    sources: f.index,
+  });
   assert.deepEqual(captured.recipeSources, [
     { memberId: 'lead', sourceId: f.grant.targetId, revision: lead.selection!.revision },
     { memberId: 'worker', sourceId: workerGrant.targetId, revision: worker.selection!.revision },
@@ -1166,13 +1252,7 @@ test('member project source is captured before preparation and retained through 
     () => {}
   );
   await f.restart();
-  const profiles = compileRuntimeCapture(
-    f.profile,
-    f.team,
-    captured,
-    'model-preflight',
-    f.index
-  ).profiles;
+  const profiles = (await compileFixtureSource(f, captured)).profiles;
   assert.deepEqual(
     profiles.map((row) => ({ cwd: row.cwd, executable: row.executable })),
     [
@@ -1185,6 +1265,7 @@ test('member project source is captured before preparation and retained through 
 test('source admission refuses scope widening, changed bytes and arbitrary configuration without changing current', async (t) => {
   const f = leased(t),
     initial = await f.index.current({ grant: f.grant });
+  await f.index.initialize();
   const input = {
     grant: f.grant,
     commandId: 'TEST-refuse',
@@ -2301,9 +2382,11 @@ test('installed OpenCode source publishes actual paired F/R/C while metadata sta
     await f.owner.recover({ grant: f.grant }, () => assert.fail('absence cannot admit')),
     null
   );
-  assert.equal((await f.owner.retained({ grant: f.grant })).length, 1);
   assert.equal(existsSync(f.headerPath), false);
   assert.deepEqual([seedJobs, candidateJobs, f.nativeRuns()], [0, 0, 0]);
+  assert.equal((await f.owner.retained({ grant: f.grant })).length, 1);
+  assert.equal(existsSync(f.headerPath), true);
+  assert.deepEqual([seedJobs, candidateJobs, f.nativeRuns()], [1, 0, 0]);
   const { sourceAuthority: _marker, ...unmarked } = f.grant;
   await assert.rejects(
     f.owner.publish(
@@ -2391,6 +2474,22 @@ test('installed OpenCode source publishes actual paired F/R/C while metadata sta
   );
   assert.equal(nextSaved.revision, sourceAuthority.protectedRuntimeSourceRevision(next));
   assert.deepEqual([seedJobs, candidateJobs, f.records().records.length], [1, 2, 2]);
+  const retainedBytes = readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8');
+  await f.restart();
+  const retained = await f.owner.retained({ grant: f.grant });
+  assert.equal(retained.length, 3);
+  assert.deepEqual(
+    [seedJobs, candidateJobs, f.nativeRuns()],
+    [2, 4, 0],
+    'cold retained() qualifies the selected actual seed and both actual candidates'
+  );
+  assert.deepEqual(await f.owner.retained({ grant: f.grant }), retained);
+  assert.deepEqual(
+    [seedJobs, candidateJobs, f.nativeRuns()],
+    [2, 4, 0],
+    'warm retained() reuses only actual completed original material'
+  );
+  assert.equal(readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8'), retainedBytes);
 });
 
 test('installed source joins one actual candidate and blocks conflicting same-family placements', async (t) => {
@@ -2408,6 +2507,7 @@ test('installed source joins one actual candidate and blocks conflicting same-fa
   const initial = await f.owner.current({ grant: f.grant });
   const candidate = {
     ...f.candidate,
+    sourceKind: 'app-managed' as const,
     nativeCli: { executable: f.original, version: '1.16.0', generation: 'v1' as const },
   };
   const input = {
@@ -2642,7 +2742,6 @@ test('cold completed source and configuration replays read exact ACKs without ne
     (await f.owner.lookup({ grant: f.grant, commandId: input.commandId }))?.phase,
     'published'
   );
-  assert.equal((await f.owner.retained({ grant: f.grant })).length, 3);
   assert.deepEqual(
     await f.owner.publish(input, () => {
       admissions++;

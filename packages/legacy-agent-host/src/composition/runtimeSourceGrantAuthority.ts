@@ -8,7 +8,7 @@ import { ManagementCommandError } from '../management/commandRecords.js';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
 import {
-  runtimeSourceGrantSchema,
+  runtimeSourceInputGrantSchema,
   runtimeSourceRecipeSelectionSchema,
   protectedRuntimeSourceInputSchema,
 } from './runtimeSourceContracts.js';
@@ -111,7 +111,7 @@ export function selectRuntimeSourceSeed(
     if (retained) throw new RuntimeSourceUnavailable();
     throw new ManagementCommandError('conflict');
   };
-  const grant = runtimeSourceGrantSchema.parse(raw);
+  const grant = runtimeSourceInputGrantSchema.parse(raw);
   if (grant.ownerId !== profile.owner.ownerId || grant.ownerRevision !== profile.owner.revision)
     return unavailable();
   if (
@@ -444,6 +444,7 @@ export function captureRuntimeSourceStructuralHistory(ports: {
     ): import('../management/commandRecords.js').StoredManagementCommand | undefined;
   };
   read(): ReturnType<FileRuntimeSourceIndex['read']>;
+  validatePublication(saved: StoredRuntimeSourceCommand): void;
   assertOriginal(): void;
   loseOriginal(): void;
 }) {
@@ -456,7 +457,7 @@ export function captureRuntimeSourceStructuralHistory(ports: {
       const index = ports.read();
       for (const row of rows) {
         if (!isDeepStrictEqual(ports.commands.read(row.commandId), row)) held();
-        if (row.selectionFingerprintKdf !== undefined) readStoredRuntimeSourcePublication(row);
+        if (row.selectionFingerprintKdf !== undefined) ports.validatePublication(row);
         if (
           row.phase === 'published' &&
           !index.records.some(

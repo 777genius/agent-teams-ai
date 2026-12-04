@@ -42,9 +42,9 @@ import {
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 
 import {
-  publishRuntimeSourceRequestSchema,
-  runtimeSourceLookupSchema,
-  runtimeSourceReadSchema,
+  runtimeSourcePublishInputSchema,
+  runtimeSourceInputLookupSchema,
+  runtimeSourceInputReadSchema,
   emptyRuntimeSourceRevision,
 } from './runtimeSourceContracts.js';
 import {
@@ -52,7 +52,7 @@ import {
   readRuntimeSourceFamilyOriginals,
   readCurrentRuntimeSourceMetadata,
   lookupRuntimeSourceMetadata,
-  readRetainedRuntimeSourceMetadata,
+  readRetainedRuntimeSources,
   readPreparedLegacyRuntimeSourceSeed,
 } from './verifyRuntimeSourceCandidate.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
@@ -126,6 +126,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       profile,
       originalProfile,
       commands: this.commands,
+      validatePublication: this.validatePublication,
       read: () => this.read(),
       assertCurrent: () => {
         this.assertWriter();
@@ -397,7 +398,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   async current(raw: unknown): Promise<RuntimeSourceSummary> {
-    const { grant: requested } = runtimeSourceReadSchema.parse(raw),
+    const { grant: requested } = runtimeSourceInputReadSchema.parse(raw),
       grant = this.bindGrant(requested);
     if ('sourceAuthority' in grant) return this.currentPrepared({ grant });
     await this.preparation.prepare(grant);
@@ -405,7 +406,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   private currentPrepared(raw: unknown, commandId?: string): RuntimeSourceSummary {
-    const { grant: requested } = runtimeSourceReadSchema.parse(raw),
+    const { grant: requested } = runtimeSourceInputReadSchema.parse(raw),
       grant = this.bindGrant(requested);
     if ('sourceAuthority' in grant)
       return readCurrentRuntimeSourceMetadata(this.publicationPorts(), grant, commandId);
@@ -413,16 +414,16 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   async retained(raw: unknown): Promise<RuntimeSourceSummary[]> {
-    const { grant: requested } = runtimeSourceReadSchema.parse(raw),
+    const { grant: requested } = runtimeSourceInputReadSchema.parse(raw),
       grant = this.bindGrant(requested);
     if ('sourceAuthority' in grant)
-      return readRetainedRuntimeSourceMetadata(this.publicationPorts(), grant);
+      return readRetainedRuntimeSources(this.publicationPorts(), grant);
     await this.preparation.prepare(grant);
     return readLegacyRuntimeSourceRetained(this.publicationPorts(), grant);
   }
 
   async lookup(raw: unknown): Promise<RuntimeSourcePublication | null> {
-    const { grant: requested, commandId } = runtimeSourceLookupSchema.parse(raw),
+    const { grant: requested, commandId } = runtimeSourceInputLookupSchema.parse(raw),
       grant = this.bindGrant(requested, commandId);
     const entry = this.custody(grant, commandId);
     return this.operation(entry, async () => {
@@ -439,7 +440,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     entry: RuntimeSourceCustody
   ): RuntimeSourcePublication | null {
     this.assertOriginal(entry);
-    const { grant: requested, commandId } = runtimeSourceLookupSchema.parse(raw),
+    const { grant: requested, commandId } = runtimeSourceInputLookupSchema.parse(raw),
       grant = this.bindGrant(requested, commandId);
     if ('sourceAuthority' in grant)
       return lookupRuntimeSourceMetadata(this.publicationPorts(), grant, entry);
@@ -476,7 +477,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   ): Promise<RuntimeSourcePublication> {
     try {
       this.assertAdmission();
-      const requested = publishRuntimeSourceRequestSchema.parse(structuredClone(raw));
+      const requested = runtimeSourcePublishInputSchema.parse(structuredClone(raw));
       const pending = this.pending.get(requested.commandId);
       if (pending) {
         if (
