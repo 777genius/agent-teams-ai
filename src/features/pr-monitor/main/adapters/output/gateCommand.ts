@@ -108,13 +108,14 @@ export function classifyGateCommand(tokens: readonly string[]): GateLabel | null
     command = args.shift();
   }
   // Resolve wrapper commands first: -v is informational for Jest and Vitest,
-  // but pytest uses it to increase verbosity while running tests.
+  // but pytest uses it to increase verbosity while running tests. pnpm forwards
+  // arguments after the script name, whereas npm needs its -- separator.
   const separator = args.indexOf('--');
   const versionArgs =
     managers.includes(executable) && separator >= 0 ? args.slice(0, separator) : args;
   if (
     (managers.includes(executable) || executable === 'vitest' || executable === 'jest') &&
-    (command === '-v' || versionArgs.includes('-v'))
+    (command === '-v' || (executable !== 'pnpm' && versionArgs.includes('-v')))
   )
     return null;
   if (executable === 'vitest') {
