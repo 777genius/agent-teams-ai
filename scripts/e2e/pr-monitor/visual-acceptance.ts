@@ -146,6 +146,7 @@ export async function qualifyRefreshVariants(
   capture: CapturePair,
   output: string
 ): Promise<void> {
+  const refreshTooltipSelector = '.tb-controls button[aria-describedby]';
   server.holdRefresh();
   for (const board of boards) await board.click(board.button('Refresh'));
   for (const board of boards) {
@@ -153,7 +154,7 @@ export async function qualifyRefreshVariants(
       `Boolean(${board.button('Refreshing')})`,
       'original refresh remains pending while its external callback is held'
     );
-    await board.tooltipWitness(board.button('Refreshing'));
+    await board.tooltipWitness(refreshTooltipSelector);
   }
   assert.equal(
     server.pendingRefreshCount(),
@@ -169,7 +170,7 @@ export async function qualifyRefreshVariants(
       'original refresh exposes its callback failure'
     );
     await board.keyboardFocus(board.button('Refresh failed'));
-    const witness = await board.tooltipWitness(board.button('Refresh failed'));
+    const witness = await board.tooltipWitness(refreshTooltipSelector);
     assert.equal(witness.focused, true);
     assert.equal(witness.text, 'Error: refresh failed: 503');
     errors.push(witness.text);
@@ -210,28 +211,37 @@ export async function qualifyRefreshVariants(
   );
 }
 
+export interface TooltipTarget {
+  /** Executable CDP expression used only for native input/focus and state assertions. */
+  expression: (board: VisualBoard) => string;
+  /** CSS selector passed as a structured CDP argument to the static tooltip probe. */
+  selector: (board: VisualBoard) => string | Promise<string>;
+}
+
 export async function qualifyTooltipFamily(
   boards: VisualBoard[],
   capture: CapturePair,
   name: string,
-  target: (board: VisualBoard) => string,
+  target: TooltipTarget,
   captureImage = true
 ): Promise<TooltipFamilyReceipt> {
   const keyboardText: string[] = [];
   const tabSteps: number[] = [];
   for (const board of boards) {
-    tabSteps.push(await board.keyboardFocus(target(board)));
+    const expression = target.expression(board);
+    const selector = await target.selector(board);
+    tabSteps.push(await board.keyboardFocus(expression));
     // Focus can scroll the panel or timeline, and React Aria closes a tooltip whose
     // ancestor scrolls; the pinned original and the embedded board both do this.
     // Leave and re-enter with the same real keys once the viewport is stable.
     await board.key('Tab', 8);
     await board.key('Tab');
     assert.equal(
-      await board.cdp.evaluate(`document.activeElement===(${target(board)})`),
+      await board.cdp.evaluate(`document.activeElement===(${expression})`),
       true,
       'Keyboard re-entry did not return to the tooltip trigger'
     );
-    const witness = await board.tooltipWitness(target(board));
+    const witness = await board.tooltipWitness(selector);
     assert.equal(witness.focused, true, 'Tooltip was shown without keyboard focus');
     keyboardText.push(witness.text);
   }
@@ -240,17 +250,17 @@ export async function qualifyTooltipFamily(
   for (const [index, board] of boards.entries()) {
     await board.key('Escape');
     await board.cdp.waitFor(
-      `!(${target(board)})?.getAttribute('aria-describedby')`,
+      `!(${expression})?.getAttribute('aria-describedby')`,
       'Escape dismisses the focused tooltip'
     );
     assert.equal(
-      await board.cdp.evaluate(`document.activeElement===(${target(board)})`),
+      await board.cdp.evaluate(`document.activeElement===(${expression})`),
       true,
       'Tooltip dismissal lost trigger focus'
     );
-    await board.point(target(board), 'hover');
+    await board.point(expression, 'hover');
     assert.equal(
-      (await board.tooltipWitness(target(board))).text,
+      (await board.tooltipWitness(await target.selector(board))).text,
       keyboardText[index],
       'Mouse and keyboard expose different tooltip content'
     );
@@ -528,7 +538,7 @@ export async function qualifyFirstKeyboardTruncation(
     false,
     'Pinned original no longer has the documented pointer-only truncation behavior'
   );
-  const actual = await embedded.tooltipWitness(embedded.element(selector));
+  const actual = await embedded.tooltipWitness(selector);
   assert.equal(actual.focused, true);
   assert.equal(
     actual.text,
@@ -588,7 +598,7 @@ export async function qualifyFirstKeyboardTruncation(
     await board.point(board.element(selector), 'hover');
     await board.neutralPointer();
     await board.point(board.element(selector), 'hover');
-    await board.tooltipWitness(board.element(selector));
+    await board.tooltipWitness(selector);
   }
   await capture('26-truncated-text-hover');
   for (const board of [original, embedded]) {
