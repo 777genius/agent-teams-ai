@@ -37,7 +37,7 @@ import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
 import { initialContextDigest } from '../dist/team-launch/context.js';
-import { goalHost, GoalSession, success } from './fixtures/autonomous-goal-host.js';
+import { goalHost, GoalSession, success } from './fixtures/autonomous-goal-host.ts';
 import type { SecretFingerprintKdf } from '../dist/management/secretFingerprint.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 
@@ -428,7 +428,8 @@ function initialMemberFixture(t: TestContext, input?: TeamHostProfile, preparati
       } } : {}),
     },
   });
-  const header = new FileHostFingerprintIdentity(root, selected.owner, guard);
+  const header = new FileHostFingerprintIdentity(root,
+    { ownerId: selected.owner.ownerId, profileId: selected.owner.profileId }, guard);
   const captureFingerprintIdentity = (descriptor?: Readonly<SecretFingerprintKdf>) => {
     guard();
     const existing = header.readExisting();

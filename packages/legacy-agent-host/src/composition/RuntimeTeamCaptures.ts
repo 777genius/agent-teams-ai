@@ -728,8 +728,9 @@ export class RuntimeTeamCaptures {
     );
   }
 
-  private source(team: HostedTeam, registration: TeamRuntimeCapture) {
-    return readRuntimeCaptureSourceOriginal(this.options.profile, team, registration);
+  private source(team: HostedTeam, registration: TeamRuntimeCapture,
+    withSource?: (source: RuntimeCaptureSource) => undefined) {
+    return readRuntimeCaptureSourceOriginal(this.options.profile, team, registration, withSource);
   }
   private capturedPreparation(
     baseTeam: HostedTeam,
@@ -744,10 +745,10 @@ export class RuntimeTeamCaptures {
       registration,
       memberId,
       assertCurrent: this.options.assertOriginal,
-      readSource: () => {
+      readSource: (withSource) => {
         if (baseTeam.owner !== owner || team.owner !== owner)
           throw new TeamLaunchError('hold', 'capture-owner-changed');
-        return this.source(baseTeam, registration);
+        return this.source(baseTeam, registration, withSource);
       },
     });
   }

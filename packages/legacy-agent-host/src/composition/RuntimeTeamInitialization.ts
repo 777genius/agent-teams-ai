@@ -17,6 +17,7 @@ import { prepareRuntimeCaptureProfiles } from './createRuntimeTeamLaunch.js';
 import { runtimeRecipeRawSelection, runtimeRecipeSelection } from './runtimeRecipe.js';
 import {
   runtimeCaptureCwd,
+  sameRuntimeCaptureSource,
   validateRuntimeCaptureMcpArtifacts,
   capturedTeam,
   compileRuntimeMemberProfile,
@@ -162,6 +163,8 @@ export function observeRuntimeMemberMetadata(options: {
   options.assertOriginal();
   const original = options.observedOriginal ?? options.readOriginal(),
     team = options.team;
+  const sameOriginal = (value: MemberProfileOriginal) =>
+    isDeepStrictEqual(value, original) || managementValuesEqual(value, original);
   const profile = structuredClone(options.profile),
     delivery = structuredClone(options.delivery);
   const configuration = structuredClone(options.configuration);
@@ -190,7 +193,7 @@ export function observeRuntimeMemberMetadata(options: {
       if (
         observation.team !== team ||
         !managementValuesEqual(team.definition.scope, scope) ||
-        !managementValuesEqual(options.readOriginal(), original) ||
+        !sameOriginal(options.readOriginal()) ||
         !managementValuesEqual(observation.profile, profile) ||
         !managementValuesEqual({ configuration: observation.configuration }, { configuration }) ||
         !managementValuesEqual(observation.delivery, delivery) ||
@@ -271,6 +274,7 @@ export function createInitialRuntimePreparation(options: {
       team,
       baseProfile: base,
       assertOriginal: captured.assertCurrent,
+      observedOriginal: captured.value,
       readOriginal,
       captureFingerprintIdentity: options.captureFingerprintIdentity,
     });
@@ -411,7 +415,9 @@ export function createCapturedRuntimePreparation(options: {
     descriptor?: Readonly<SecretFingerprintKdf>
   ): CapturedHostFingerprintIdentity;
   assertCurrent(): void;
-  readSource(): import('./runtimeCaptureSource.js').RuntimeCaptureSource;
+  readSource(
+    withSource?: (source: import('./runtimeCaptureSource.js').RuntimeCaptureSource) => undefined
+  ): import('./runtimeCaptureSource.js').RuntimeCaptureSource;
   readRuntimeSiblings(
     binding: import('../runtime/contracts.js').RuntimeBinding
   ): import('../runtime/contracts.js').RuntimeSessionRecord[];
@@ -443,16 +449,17 @@ export function createCapturedRuntimePreparation(options: {
     if (
       team.owner !== owner ||
       !managementValuesEqual(team.definition.scope, scope) ||
-      !managementValuesEqual({ capture: team.capture }, { capture })
+      (!isDeepStrictEqual(team.capture, capture) &&
+        !managementValuesEqual({ capture: team.capture }, { capture }))
     )
       throw new RuntimeOwnerError('hold');
   };
-  const readOriginal = () =>
-    owner.withLaunchAuthority(options.profile.principalId, 'read', () => {
-      structural();
-      if (!managementValuesEqual(options.readSource(), source))
-        throw new RuntimeOwnerError('hold');
-      return owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) => {
+  const readOriginal = () => {
+    structural();
+    const selectedOriginal: { value?: MemberProfileOriginal } = {};
+    options.readSource((current) => {
+      if (!sameRuntimeCaptureSource(current, source)) throw new RuntimeOwnerError('hold');
+      selectedOriginal.value = owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) => {
         const previous = bindingOriginal;
         bindingOriginal = original;
         try {
@@ -460,8 +467,12 @@ export function createCapturedRuntimePreparation(options: {
         } finally {
           bindingOriginal = previous;
         }
-      });
+      }, true);
+      return undefined;
     });
+    if (!selectedOriginal.value) throw new RuntimeOwnerError('hold');
+    return selectedOriginal.value;
+  };
   const observe = () => {
     const original = readOriginal(),
       record = owner.withLaunchAuthority(

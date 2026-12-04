@@ -87,7 +87,8 @@ export function assertRuntimeCaptureRecordScope(
 export function readRuntimeCaptureSourceOriginal(
   profile: TeamHostProfile,
   team: HostedTeam,
-  registration: TeamRuntimeCapture
+  registration: TeamRuntimeCapture,
+  withSource?: (source: RuntimeCaptureSource) => undefined
 ) {
   const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
     createNamespace: false,
@@ -117,6 +118,8 @@ export function readRuntimeCaptureSourceOriginal(
       runtimeDigest(expected.members) !== runtimeDigest(registration.members)
     )
       throw new TeamLaunchError('hold', 'capture-binding');
+    // The sole captured composition continues its original binding read under this same fence.
+    withSource?.(source);
     return source;
   });
 }

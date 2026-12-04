@@ -34,6 +34,7 @@ import { effectId } from '../dist/team/identity.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
+import type { OwnerState } from '../dist/team/ownerState.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
 import { canFinalizeWorktreeLaunch } from '../dist/team-launch/worktreePreparation.js';
 import { capturedMcpSourceCurrent } from '../dist/mcp-catalog/capturedSource.js';
@@ -718,9 +719,12 @@ test('historical capture remains readable while a fresh cold launch captures the
   assert.ok(cold && typeof cold === 'object' && !Array.isArray(cold));
   assert.equal(cold.launchId, original.definition.launchId);
   const originalOwner = f.team.owner;
+  const storedOwner = originalOwner.withLaunchAuthority(f.profile.principalId, 'read',
+    (_revision, original) => original.read<OwnerState>('state.json'));
+  assert.ok(storedOwner);
   const otherOwner = createFilesystemTeamOwner({ root: f.profile.owner.storageRoot,
-    binding: f.team.definition.binding, members: f.team.definition.members,
-    grants: f.team.definition.grants });
+    binding: f.team.definition.binding, members: storedOwner.members,
+    grants: storedOwner.grants });
   assert.notEqual(otherOwner, originalOwner);
   let foreignAuthorityCalls = 0;
   const foreign = t.mock.method(otherOwner, 'withLaunchAuthority', () => {

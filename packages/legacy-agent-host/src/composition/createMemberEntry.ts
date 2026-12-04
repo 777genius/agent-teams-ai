@@ -138,6 +138,7 @@ function effectiveProfile(base: RuntimeMemberProfile, selection: TeamRuntimeSele
 /** Read actual selection metadata without preparing material, mutating the Team or granting work. */
 export function createMemberObservation(
   options: MemberObservationProjection & {
+    observedOriginal?: MemberProfileOriginal;
     readOriginal(): MemberProfileOriginal;
   }
 ): RuntimeMemberObservation {
@@ -152,7 +153,10 @@ export function createMemberObservation(
     team.definition.binding.teamId !== base.teamId
   )
     throw new RuntimeOwnerError('invalid');
-  const capturedOriginal = original(options.readOriginal),
+  const observedOriginal = options.observedOriginal,
+    capturedOriginal = original(
+      observedOriginal === undefined ? options.readOriginal : () => observedOriginal
+    ),
     selection = capturedOriginal.selection;
   const profile = effectiveProfile(base, selection);
   const delivery = structuredClone(
