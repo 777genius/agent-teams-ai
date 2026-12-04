@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import {
   registerDesktopAgentBackend,
+  captureDesktopStatusRequest,
   removeDesktopAgentBackendHandlers,
   shutdownDesktopAgentBackend,
 } from '../../../src/main/ipc/agentBackend';
@@ -17,6 +18,15 @@ import {
   CLI_INSTALLER_VERIFY_PROVIDER_MODELS,
 } from '../../../src/preload/constants/ipcChannels';
 
+import {
+  registerRuntimeProviderManagementIpc,
+  removeRuntimeProviderManagementIpc,
+  type RuntimeProviderManagementFeatureFacade,
+} from '../../../src/features/runtime-provider-management/main';
+import {
+  RUNTIME_PROVIDER_MANAGEMENT_CONNECT,
+  type RuntimeProviderManagementConnectInput,
+} from '../../../src/features/runtime-provider-management/contracts';
 import type { CliInstallerService } from '../../../src/main/services/infrastructure/CliInstallerService';
 import type { CliInstallationStatus } from '../../../src/shared/types';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
@@ -39,14 +49,19 @@ function fixture() {
   const contents = { mainFrame: frame, isDestroyed: () => false, getURL: () => url };
   const window = { webContents: contents, isDestroyed: () => false } as unknown as BrowserWindow;
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent;
-  let contextId = 'TEST-A';
+  let contextId = 'TEST-A',
+    selectionEpoch = 0;
   registerDesktopAgentBackend({
     ipc,
     getMainWindow: () => window,
     getActiveContextId: () => contextId,
     captureActiveSelection: () => {
-      const captured = contextId;
-      return { contextId: captured, isCurrent: () => contextId === captured };
+      const captured = contextId,
+        epoch = selectionEpoch;
+      return {
+        contextId: captured,
+        isCurrent: () => contextId === captured && epoch === selectionEpoch,
+      };
     },
     rendererIndexPath: '/TEST/native-status/renderer.html',
     userDataPath: '/TEST/native-status-never-initialized',
@@ -85,11 +100,13 @@ function fixture() {
   cleanups.push(() => removeCliInstallerHandlers(ipc));
   return {
     source,
+    ipc,
     status,
     event,
     handlers,
-    switchContext: () => {
-      contextId = 'TEST-B';
+    switchContext: (next = 'TEST-B') => {
+      selectionEpoch += 1;
+      contextId = next;
     },
     invoke: (channel: string, ...args: unknown[]) =>
       Promise.resolve(handlers.get(channel)!(event, ...args)),
@@ -148,4 +165,63 @@ it('Native reads bypass the legacy TTL/snapshot cache and discard a reply after 
   release(f.status);
   expect(await pending).toEqual({ success: false, error: 'Native status context changed' });
   expect(f.source.getLatestStatusSnapshot).not.toHaveBeenCalled();
+});
+
+it('CONNECT captures the actual OpenCode sender/selection before awaiting and forwards its non-reviving scope', async () => {
+  const f = fixture();
+  const gate = Promise.withResolvers<void>();
+  let capturedScope: { isCurrent(): boolean } | undefined;
+  const input: RuntimeProviderManagementConnectInput = {
+    runtimeId: 'opencode',
+    providerId: 'TEST-provider',
+    method: 'oauth',
+    oauthOperationId: 'TEST-operation',
+    authMethodIndex: 0,
+  };
+  const connectProvider = vi.fn(
+    async (request: RuntimeProviderManagementConnectInput, scope?: { isCurrent(): boolean }) => {
+      expect(request).toBe(input);
+      capturedScope = scope;
+      expect(scope?.isCurrent()).toBe(true);
+      await gate.promise;
+      if (!scope?.isCurrent()) throw new Error('Original sender changed');
+      return { schemaVersion: 1 as const, runtimeId: 'opencode' as const };
+    }
+  );
+  registerRuntimeProviderManagementIpc(
+    f.ipc,
+    { connectProvider } as unknown as RuntimeProviderManagementFeatureFacade,
+    captureDesktopStatusRequest
+  );
+  cleanups.push(() => removeRuntimeProviderManagementIpc(f.ipc));
+  const pending = f.invoke(RUNTIME_PROVIDER_MANAGEMENT_CONNECT, input);
+  expect(connectProvider).toHaveBeenCalledTimes(1);
+  expect(capturedScope?.isCurrent()).toBe(true);
+  f.switchContext();
+  f.switchContext('TEST-A');
+  expect(capturedScope?.isCurrent()).toBe(false);
+  gate.resolve();
+  expect(await pending).toMatchObject({ error: { code: 'auth-failed' } });
+});
+
+it('CONNECT refuses forged OpenCode senders before feature admission and preserves genuine absent capture support', async () => {
+  const f = fixture();
+  const connectProvider = vi.fn(async () => ({ schemaVersion: 1, runtimeId: 'opencode' }));
+  const feature = { connectProvider } as unknown as RuntimeProviderManagementFeatureFacade;
+  registerRuntimeProviderManagementIpc(f.ipc, feature, captureDesktopStatusRequest);
+  cleanups.push(() => removeRuntimeProviderManagementIpc(f.ipc));
+  const input = {
+    runtimeId: 'opencode',
+    providerId: 'TEST-provider',
+    method: 'oauth',
+    oauthOperationId: 'TEST-operation',
+  };
+  expect(await f.handlers.get(RUNTIME_PROVIDER_MANAGEMENT_CONNECT)!({}, input)).toMatchObject({
+    error: { code: 'auth-failed' },
+  });
+  expect(connectProvider).not.toHaveBeenCalled();
+  removeRuntimeProviderManagementIpc(f.ipc);
+  registerRuntimeProviderManagementIpc(f.ipc, feature);
+  await f.invoke(RUNTIME_PROVIDER_MANAGEMENT_CONNECT, input);
+  expect(connectProvider).toHaveBeenCalledWith(input, undefined);
 });

@@ -1,7 +1,7 @@
 import type { BackendHandle } from '../../contracts';
 import type { BackendConnectionSnapshot } from '../../contracts/connections';
 import type { BackendOwnerRouter, CapturedBackendOwner } from '../application/BackendOwnerRouter';
-import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
+import type { DesktopBackendDescriptor, RetainedDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
 import type { captureHostPromptSuggestions } from './captureHostPromptSuggestions';
 import type { DesktopBackendFeatureOptions } from './DesktopBackendOptions';
 
@@ -11,6 +11,7 @@ export interface DesktopBackendCompositionContext {
   readonly state: BackendConnectionSnapshot['state'];
   readonly router: BackendOwnerRouter | undefined;
   readonly descriptor: DesktopBackendDescriptor | undefined;
+  readonly retainedDescriptor: RetainedDesktopBackendDescriptor | undefined;
   readonly clients: Map<string, CapturedBackendOwner>;
   readonly options: DesktopBackendFeatureOptions;
   readonly hostClientOptions: ReturnType<typeof captureHostPromptSuggestions>;

@@ -10,13 +10,16 @@ import type { NativeMemberModelPreflight } from './createRuntimeNativeMemberCrea
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import type { PrepareRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { ProcessCustody } from './processCustody.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
 import type { TeamHostProfile } from './TeamHost.js';
 
 export type RuntimeTeamCoordinatorOptions = {
   profile: TeamHostProfile;
-  captureFingerprintIdentity(): CapturedHostFingerprintIdentity;
+  captureFingerprintIdentity(descriptor?: Readonly<SecretFingerprintKdf>): CapturedHostFingerprintIdentity;
+  prepareTemplates?: PrepareRuntimeRecipeTemplates;
   sources?: RuntimeRecipeSources;
   initializeSources?(): Promise<void>;
   captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;

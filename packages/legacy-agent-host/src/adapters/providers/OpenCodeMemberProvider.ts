@@ -12,17 +12,20 @@ import {
 } from '@agent-teams/provider-implementations/opencode';
 
 import { CapturedProcess } from './CapturedProcess.js';
+import { capturedWindowsProcessPort } from './capturedNativeProcessFactory.js';
 import {
   fetchOpenCodeNative,
   isOpenCodeRequestTimeout,
   openCodeCallerSignal,
 } from './fetchOpenCodeNative.js';
-import { readOpenCodeLaunchConfig, openCodeMemberPrompt, buildOpenCodeMemberConfiguration,
-  buildOpenCodeMemberEnvironment } from './nativeLaunchEnvironment.js';
-import { OwnedProcessFacade } from '../../owned-process/processFacade.js';
 import {
-  requiredOpenCodeToolsAllowed,
-} from './openCodeAgentPolicy.js';
+  readOpenCodeLaunchConfig,
+  openCodeMemberPrompt,
+  buildOpenCodeMemberConfiguration,
+  buildOpenCodeMemberEnvironment,
+} from './nativeLaunchEnvironment.js';
+import { OwnedProcessFacade } from '../../owned-process/processFacade.js';
+import { requiredOpenCodeToolsAllowed } from './openCodeAgentPolicy.js';
 import {
   verifyOpenCodeMcpPolicyPlugin,
   openCodeMcpServers,
@@ -61,8 +64,12 @@ export function createOpenCodeMemberProvider(
     fetchImpl?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   } = {}
 ): MemberProvider {
-  if (context.profile.provider !== 'opencode' || context.profile.nativeGeneration === 'v2' ||
-      (context.profile.protocolRevision !== '1.18.35' && context.profile.protocolRevision !== '1.19.4'))
+  if (
+    context.profile.provider !== 'opencode' ||
+    context.profile.nativeGeneration === 'v2' ||
+    (context.profile.protocolRevision !== '1.18.35' &&
+      context.profile.protocolRevision !== '1.19.4')
+  )
     throw new Error('V2 cannot run through the OpenCode V1 provider');
   const v1ProtocolRevision: '1.18.35' | '1.19.4' = context.profile.protocolRevision;
   const evidence = context.opencodeEvidence;
@@ -91,17 +98,25 @@ export function createOpenCodeMemberProvider(
     .list()
     .map((tool) => tool.name);
   const { serverName, required, effectiveAgent, nativeConfig, approvalMode, selectedPermissions } =
-    buildOpenCodeMemberConfiguration(
-      profile, config, prompt, { mcp, prefix, endpoint: context.endpoint, requiredToolNames,
-        ...(plugin ? { plugin } : {}) });
+    buildOpenCodeMemberConfiguration(profile, config, prompt, {
+      mcp,
+      prefix,
+      endpoint: context.endpoint,
+      requiredToolNames,
+      ...(plugin ? { plugin } : {}),
+    });
   const expectedMcp = structuredClone(nativeConfig.mcp);
   if (policyNonce)
     record(record(expectedMcp[serverName]).headers)['X-Legacy-Mcp-Policy'] = policyNonce;
   const password = randomBytes(32).toString('base64url');
   const captured: OpenCodeMemberProfile = {
     ...profile,
-    environment: buildOpenCodeMemberEnvironment(profile.environment, nativeConfig, password,
-      policyNonce ? { nonce: policyNonce, serverName } : undefined),
+    environment: buildOpenCodeMemberEnvironment(
+      profile.environment,
+      nativeConfig,
+      password,
+      policyNonce ? { nonce: policyNonce, serverName } : undefined
+    ),
   };
   // Validate every selected namespace before any process or native mutation.
   const verifyNamespaces = () => {
@@ -128,7 +143,14 @@ export function createOpenCodeMemberProvider(
         context.processCustody,
         canCapture,
         undefined,
-        context.retainedWindowsLaunch?.port(selected, canAllocate, canCapture, context.processOrigin)
+        capturedWindowsProcessPort(
+          context.retainedWindowsLaunch,
+          selected,
+          canAllocate,
+          canCapture,
+          context.processOrigin,
+          context.preparedLauncher
+        )
       ))
   )(captured, canAllocate);
   let sealed = false;
@@ -137,8 +159,16 @@ export function createOpenCodeMemberProvider(
   const contextDigest = initialContextDigest(context.instructions);
   let allocated = false;
   let nativeSessionId: string | undefined;
-  let openingStage: 'configuration' | 'server-launch' | 'native-ready' | 'startup-authority' |
-    'startup-configuration' | 'startup-delay' | 'session-authority' | 'session-create' | 'driver-readiness' = 'configuration';
+  let openingStage:
+    | 'configuration'
+    | 'server-launch'
+    | 'native-ready'
+    | 'startup-authority'
+    | 'startup-configuration'
+    | 'startup-delay'
+    | 'session-authority'
+    | 'session-create'
+    | 'driver-readiness' = 'configuration';
   let openingRefusalObserved = false;
   // Pending calls, not a delivery queue: D readiness must recheck their media until native handoff.
   const nativeMediaSubmits = new Set<Input>();
@@ -155,8 +185,12 @@ export function createOpenCodeMemberProvider(
     headers.set('authorization', 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64'));
     // Native V1 decodes this header once, including literal percent and Unicode paths.
     headers.set('x-opencode-directory', encodeURIComponent(profile.cwd));
-    return fetchOpenCodeNative(options.fetchImpl ?? fetch, request, headers,
-      openCodeCallerSignal(input, init));
+    return fetchOpenCodeNative(
+      options.fetchImpl ?? fetch,
+      request,
+      headers,
+      openCodeCallerSignal(input, init)
+    );
   };
   const client = (signal: AbortSignal, deadline: number): OpenCodeClient =>
     new OpenCodeClientFactory({ fetchImpl }).create(profile.endpoint, {
@@ -199,13 +233,18 @@ export function createOpenCodeMemberProvider(
       !Object.hasOwn(selected[0].models, profile.model)
     )
       return false;
-    const expectedLimits = selectedOpenCodeManagedLimits(profile.managedPreferences,
-      `${profile.nativeOptions.providerId}/${profile.model}`);
+    const expectedLimits = selectedOpenCodeManagedLimits(
+      profile.managedPreferences,
+      `${profile.nativeOptions.providerId}/${profile.model}`
+    );
     if (expectedLimits) {
       const effectiveLimit = record(record(selected[0].models[profile.model]).limit);
-      if (effectiveLimit.context !== expectedLimits.contextTokens ||
-          effectiveLimit.output !== expectedLimits.outputTokens ||
-          (typeof effectiveLimit.input === 'number' && effectiveLimit.input > expectedLimits.contextTokens))
+      if (
+        effectiveLimit.context !== expectedLimits.contextTokens ||
+        effectiveLimit.output !== expectedLimits.outputTokens ||
+        (typeof effectiveLimit.input === 'number' &&
+          effectiveLimit.input > expectedLimits.contextTokens)
+      )
         return false;
     }
     const references = [...nativeMediaSubmits].flatMap((input) => input.attachments ?? []);
@@ -316,7 +355,8 @@ export function createOpenCodeMemberProvider(
         configurationAccepted = await qualifyNative(api, sessionId);
         return configurationAccepted;
       } catch (error) {
-        if (!isOpenCodeRequestTimeout(error) || scoped.aborted || Date.now() >= deadline) throw error;
+        if (!isOpenCodeRequestTimeout(error) || scoped.aborted || Date.now() >= deadline)
+          throw error;
       }
       await delay(Math.min(25, Math.max(1, deadline - Date.now())), undefined, { signal: scoped });
     }
@@ -484,12 +524,19 @@ export function createOpenCodeMemberProvider(
       } catch {
         if (!openingRefusalObserved) {
           openingRefusalObserved = true;
-          try { if (readinessRefusal.hasSubscribers) {
-            const { backendId, teamId, runId, memberId, generation } = context.endpoint.binding;
-            readinessRefusal.publish({ kind: 'opencode-open',
-              bindingDigest: managementDigest({ backendId, teamId, runId, memberId, generation }),
-              phase: openingStage, reason: 'threw' });
-          } } catch { /* Original TEST subscriber handles its own errors; preserve cleanup. */ }
+          try {
+            if (readinessRefusal.hasSubscribers) {
+              const { backendId, teamId, runId, memberId, generation } = context.endpoint.binding;
+              readinessRefusal.publish({
+                kind: 'opencode-open',
+                bindingDigest: managementDigest({ backendId, teamId, runId, memberId, generation }),
+                phase: openingStage,
+                reason: 'threw',
+              });
+            }
+          } catch {
+            /* Original TEST subscriber handles its own errors; preserve cleanup. */
+          }
         }
         evidence?.seal();
         sealed = true;
@@ -509,7 +556,8 @@ export function createOpenCodeMemberProvider(
         }
       : {}),
     ...(profile.windowsBroker?.capability === 'service-scopes-v1' &&
-        context.retainedWindowsLaunch && custody.prepareRegisteredWindowsProcess
+    context.retainedWindowsLaunch &&
+    custody.prepareRegisteredWindowsProcess
       ? { prepareRegisteredWindowsProcess: custody.prepareRegisteredWindowsProcess.bind(custody) }
       : {}),
     isReady: () => ready && configurationAccepted && current(),

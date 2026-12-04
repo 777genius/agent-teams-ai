@@ -1,13 +1,19 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { access, realpath, stat } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
 
 import { captureHostProfile as captureSelectedProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 import { resolveElectronNodeLaunch } from '@main/utils/electronNodeLaunch';
 import { execFileWithLinuxChildLaunch } from '@main/utils/linuxChildLaunch';
+import {
+  assertRetainedDesktopBackendDescriptor,
+  readRetainedDesktopOwnerOriginal,
+} from './loadDesktopBackendDescriptor';
 
 import type { HostClientFailureCode, HostRequestOutcome } from '../../contracts';
 import type { SelectedHostProfile } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+import type { CapturedHostClientOptions } from './CapturedHostClientState';
 
 export class HostClientError extends Error {
   constructor(
@@ -29,8 +35,8 @@ export function captureHostProfile(profile: SelectedHostProfile): SelectedHostPr
   }
 }
 
-/** Same immutable source binding used by the replaceable client and its original physical owner. */
-export function capturedHostProfileDigest(profile: SelectedHostProfile): string {
+/** Complete private JSON source; metadata attachment never publishes a fast material witness. */
+export function captureHostLauncherSource(profile: SelectedHostProfile): unknown {
   const {
     env,
     startupTimeoutMs: _startup,
@@ -39,11 +45,80 @@ export function capturedHostProfileDigest(profile: SelectedHostProfile): string 
     shutdownTimeoutMs: _shutdown,
     ...source
   } = profile;
-  return createHash('sha256')
-    .update(
-      JSON.stringify({ ...source, env: Object.entries(env).sort(([a], [b]) => a.localeCompare(b)) })
+  return JSON.parse(
+    JSON.stringify({
+      ...source,
+      env: Object.entries(env).sort(([a], [b]) => a.localeCompare(b)),
+    })
+  );
+}
+
+/** Only this final private spawn environment carries the positive source installation. */
+export function captureHostLaunchEnvironment(
+  profile: SelectedHostProfile,
+  prompt: Readonly<Record<string, string>>,
+  review: Readonly<Record<string, string>>,
+  installation: CapturedHostClientOptions['sourceInstallation']
+): { readonly environment: Readonly<Record<string, string>>; assertOriginal(): void } {
+  const reserved = [
+    'LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND',
+    'LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH',
+    'LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256',
+  ];
+  if (
+    Object.keys(profile.env).some((key) =>
+      reserved.includes(process.platform === 'win32' ? key.toUpperCase() : key)
     )
-    .digest('hex');
+  )
+    throw new HostClientError('invalid-profile', 'not-dispatched');
+  const descriptor = installation?.descriptor,
+    owner = installation?.owner;
+  const original =
+    descriptor && owner ? readRetainedDesktopOwnerOriginal(descriptor, owner) : undefined;
+  if (
+    installation &&
+    (!descriptor || !owner || !original || !isDeepStrictEqual(owner.profile, profile))
+  )
+    throw new HostClientError('profile-mismatch', 'not-dispatched');
+  const assertOriginal = () => {
+    if (!descriptor || !owner || !original) return;
+    assertRetainedDesktopBackendDescriptor(descriptor);
+    if (
+      readRetainedDesktopOwnerOriginal(descriptor, owner) !== original ||
+      !isDeepStrictEqual(owner.profile, profile)
+    )
+      throw new HostClientError('profile-mismatch', 'not-dispatched');
+  };
+  assertOriginal();
+  return Object.freeze({
+    assertOriginal,
+    environment: Object.freeze({
+      ...profile.env,
+      ...prompt,
+      ...review,
+      ...(original
+        ? {
+            LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND: 'desktop',
+            LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH: original.descriptor.selection.path,
+            LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256: original.descriptor.selection.sha256,
+          }
+        : {}),
+    }),
+  });
+}
+
+/** Actual spawn/child capture stays after the client's final seal and startup-cutoff checks. */
+export async function resolveCapturedHostLaunch(
+  profile: SelectedHostProfile,
+  environment: Readonly<Record<string, string>>
+) {
+  const launch = await resolveElectronNodeLaunch(
+    profile.nodeExecutable,
+    [profile.hostEntry],
+    'generic'
+  );
+  const stdio: ['pipe', 'pipe', 'pipe'] = ['pipe', 'pipe', 'pipe'];
+  return { ...launch, options: { cwd: profile.cwd, env: environment, stdio, windowsHide: true } };
 }
 
 export function remainingHostStartup(

@@ -6,10 +6,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import {
-  attachInitialRuntimeModelAdmission, captureInitialRuntimeMemberAdmission,
+  captureInitialRuntimeMemberAdmission,
   captureInitialRuntimeModelAdmission,
 } from '../dist/composition/initialRuntimeModelAdmission.js';
+import { attachInitialRuntimeModelAdmission } from '../dist/composition/PreparedModelReadinessSource.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { runtimeDigest as digest } from '../dist/runtime/identity.js';
 import { managementValuesEqual } from '../dist/management/identity.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
@@ -79,7 +81,7 @@ async function initialFixture(t: TestContext) {
     // Real initial attempt/consumer ownership, using the fixture's already allocated controlled driver.
     await f.launch.startMember(entry.binding.memberId);
     const selection = { binding: structuredClone(entry.binding),
-      configRevision: entry.profile.configRevision, configurationDigest: digest(entry.profile) };
+      configRevision: entry.profile.configRevision, ...readMemberProfilePairs(entry) };
     f.launch.consumeModelReadiness(f.launch.readModelReadiness(selection).consumer.consumerId);
     const original = f.launch.readModelReadiness(selection);
     assert.equal(original.consumer.disposition, 'consumed');
@@ -88,9 +90,7 @@ async function initialFixture(t: TestContext) {
     assert.deepEqual(f.opened, ['L:1', 'A:1', 'B:1']);
 
     // The fixture's real registry adopts a distinct cold candidate; the old entry's issuer is never reset.
-    const { initialModelAdmission: _initial, ...candidate } = entry;
-    entry = { ...candidate, profile: structuredClone(entry.profile), baseProfile: structuredClone(entry.baseProfile),
-      binding: structuredClone(entry.binding), config: structuredClone(entry.config) };
+    entry = await f.qualify(entry.baseProfile, assertParentCurrent);
     const cold = captureInitialRuntimeMemberAdmission(profile, entry, assertParentCurrent);
     assert.ok(cold && cold !== initial);
     entry.initialModelAdmission = cold;
@@ -112,15 +112,17 @@ async function bounded<T>(promise: Promise<T>, label: string): Promise<T> {
   } finally { clearTimeout(timer); }
 }
 
-/** Hold only the first real primitive callback; no digest, receipt, source or native result is fabricated. */
+/** Hold the original source callback after its V2 parent/recipe checks; no proof is fabricated. */
 function cryptoBarrier(t: TestContext) {
   const actual = crypto.scrypt, entered = Promise.withResolvers<void>(),
     released = Promise.withResolvers<void>(), pending: Promise<unknown>[] = [];
-  let calls = 0;
+  let calls = 0, sourceHeld = false;
   void entered.promise.catch(() => {});
   const mock = t.mock.method(crypto, 'scrypt',
     (...[input, salt, length, parameters, callback]: Parameters<typeof crypto.scrypt>) => {
-      const first = ++calls === 1;
+      calls++;
+      const first = !sourceHeld && JSON.parse(input.toString()).domain === 'agent-teams/initial-runtime-source/v2';
+      if (first) sourceHeld = true;
       try {
         actual(input, salt, length, parameters, (error, key) => {
           if (error) { entered.reject(error); callback(error, key); return; }
@@ -163,7 +165,7 @@ test('actual native OpenCode initial Restart joins duplicate preparation before 
     const first = gate.track(f.call('execute', original.commandId, original.body));
     const duplicate = gate.track(f.call('execute', original.commandId, original.body));
     await gate.entered();
-    assert.equal(gate.calls(), 1, 'the duplicate joins the same first source primitive');
+    assert.equal(gate.calls(), 3, 'the duplicate shares one aggregate, recipe and original source primitive');
     assert.equal(stop.mock.callCount(), 0);
     assert.equal(f.drivers.get('A:1')!.closed, 0);
     assert.deepEqual(f.opened, ['L:1', 'A:1', 'B:1']);
@@ -173,13 +175,13 @@ test('actual native OpenCode initial Restart joins duplicate preparation before 
     await assert.rejects(f.call('prepare', competing.commandId, competing.body), /hold|member-action-unresolved/);
     await assert.rejects(f.call('execute', competing.commandId, competing.body), /conflict/);
     await assert.rejects(f.call('execute', original.commandId, { ...original.body, action: 'skip' }), /conflict/);
-    assert.equal(gate.calls(), 1);
+    assert.equal(gate.calls(), 3);
     assert.equal(stop.mock.callCount(), 0);
 
     gate.release();
     const results = await Promise.all([first, duplicate]);
     assert.deepEqual(results[0], results[1]);
-    assert.equal(gate.calls(), 2, 'one actual source fingerprint and one actual account fingerprint');
+    assert.equal(gate.calls(), 4, 'one aggregate, selected recipe, source and account fingerprint');
     assert.equal(stop.mock.callCount(), 1);
     assert.equal(f.drivers.get('A:1')!.closed, 1);
     assert.equal(f.drivers.get('B:1')!.closed, 0);
@@ -188,8 +190,11 @@ test('actual native OpenCode initial Restart joins duplicate preparation before 
     const successor = f.launch.readModelReadinessAction(original.commandId, 'A');
     assert.equal(successor?.initialProfile?.predecessorConsumerId, f.original.consumer.consumerId);
     assert.equal(successor?.initialProfile?.captureDigest, f.original.consumer.initialProfile?.captureDigest);
+    assert.equal(successor?.baseConfigurationDigest, f.original.consumer.baseConfigurationDigest);
+    assert.equal(successor?.baseConfigurationIdentity, undefined);
+    assert.ok(successor?.configurationIdentity);
     assert.deepEqual(await f.call('execute', original.commandId, original.body), results[0]);
-    assert.equal(gate.calls(), 2, 'completed original replay performs no fresh preparation');
+    assert.equal(gate.calls(), 4, 'completed original replay performs no fresh preparation');
     assert.equal(stop.mock.callCount(), 1);
     assert.equal(f.opened.length, 4);
   } finally {
@@ -209,7 +214,7 @@ test('actual initial Restart loses ' + loss + ' during preparation without Stop 
     const first = gate.track(f.call('execute', original.commandId, original.body));
     const duplicate = gate.track(f.call('execute', original.commandId, original.body));
     await gate.entered();
-    assert.equal(gate.calls(), 1);
+    assert.equal(gate.calls(), 3);
     if (loss === 'grant') f.human.revoke('native-L');
     else writeFileSync(join(f.entry.profile.cwd, 'opencode.json'), configuration('TEST-replaced-key'), { mode: 0o600 });
     gate.release();
@@ -217,7 +222,7 @@ test('actual initial Restart loses ' + loss + ' during preparation without Stop 
       assert.equal(outcome.status, 'rejected');
       if (outcome.status === 'rejected') assert.match(String(outcome.reason), /hold|forbidden/);
     }
-    assert.equal(gate.calls(), 1, 'no second fingerprint is derived after original loss');
+    assert.equal(gate.calls(), 3, 'no account fingerprint is derived after the original source loss');
     assert.equal(stop.mock.callCount(), 0);
     assert.equal(f.drivers.get('A:1')!.closed, 0);
     assert.equal(f.drivers.get('B:1')!.closed, 0);

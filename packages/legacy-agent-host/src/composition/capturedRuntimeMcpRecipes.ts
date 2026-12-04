@@ -15,14 +15,29 @@ import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { readCodexMcpCatalog } from '../adapters/providers/readCodexMcpCatalog.js';
 import { capturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 import { openCodeV2CapturedMcp } from '../adapters/providers/OpenCodeV2CapturedMcp.js';
+import {
+  profileDigestIdentitySchema,
+  sameProfileDigestPair,
+  validProfileDigestPairs,
+} from '../management/commandIdentity.js';
+import { managementValuesEqual } from '../management/identity.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { RuntimeSourceUnavailable } from './runtimeSourceGrantAuthority.js';
-import { assertRuntimeTemplateIdentity, captureRuntimeTemplateIdentity,
-  runtimeTemplateIdentitySchema } from './runtimeTemplateIdentity.js';
+import { PreparedRuntimeProfileIdentity } from './PreparedRuntimeRecipeTemplates.js';
+import {
+  assertRuntimeTemplateIdentity,
+  captureRuntimeTemplateIdentity,
+  runtimeTemplateIdentitySchema,
+} from './runtimeTemplateIdentity.js';
 import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
+import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import type {
+  HostWindowsLaunch,
+  PreparedHostLauncher,
+} from '../owned-process/HostWindowsLaunch.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/u);
@@ -35,10 +50,7 @@ const overlaySchema = z
   .object({
     capturedMcpServers: capturedMcpServersSchema,
     capturedMcpSource: capturedMcpSourceSchema.optional(),
-    mcpPolicyPlugin: z
-      .object({ path: nativeProfilePathSchema, sha256: hash })
-      .strict()
-      .optional(),
+    mcpPolicyPlugin: z.object({ path: nativeProfilePathSchema, sha256: hash }).strict().optional(),
     capturedMcpCatalog: z.unknown().optional(),
   })
   .strict();
@@ -50,14 +62,23 @@ export const capturedRuntimeMcpRecipeArtifactSchema = z
     memberId: id,
     provider: z.enum(['claude', 'codex', 'opencode']),
     baseRecipeDigest: hash,
+    baseRecipeIdentity: profileDigestIdentitySchema.optional(),
     cwd: z.string().min(1).max(8192),
     overlay: overlaySchema,
   })
-  .strict();
+  .strict()
+  .refine(validProfileDigestPairs);
 const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024;
 const held = (): never => {
   throw new TeamLaunchError('hold', 'capture-runtime-mcp-recipe');
 };
+function checkCurrent(guard: () => void): void {
+  const result: unknown = guard();
+  if (result !== undefined) {
+    void Promise.resolve(result).catch(() => {});
+    held();
+  }
+}
 const locator = (commandId: string, memberId: string) =>
   `launches/mcp-recipes/${runtimeDigest([commandId, memberId])}.json`;
 
@@ -83,13 +104,19 @@ function reconstruct(
     return held();
   if (base.provider === 'opencode' && base.nativeGeneration === 'v2') {
     if (overlay.mcpPolicyPlugin !== undefined || base.mcpPolicyPlugin !== undefined) return held();
-    const legacyEmpty = !Object.keys(overlay.capturedMcpServers).length &&
-      overlay.capturedMcpSource === undefined && base.capturedMcpServers === undefined &&
-      base.capturedMcpSource === undefined && base.mcpCatalogSource === undefined;
+    const legacyEmpty =
+      !Object.keys(overlay.capturedMcpServers).length &&
+      overlay.capturedMcpSource === undefined &&
+      base.capturedMcpServers === undefined &&
+      base.capturedMcpSource === undefined &&
+      base.mcpCatalogSource === undefined;
     if (legacyEmpty) return runtimeMemberProfileSchema.parse(base);
     if (base.protocolRevision !== '2.1.4' || !base.embedded) return held();
-    try { openCodeV2CapturedMcp(overlay.capturedMcpServers); }
-    catch { return held(); }
+    try {
+      openCodeV2CapturedMcp(overlay.capturedMcpServers);
+    } catch {
+      return held();
+    }
   }
   const result = runtimeMemberProfileSchema.parse({ ...withoutOverlay(base), ...overlay });
   if (result.provider === 'codex') {
@@ -102,14 +129,28 @@ function reconstruct(
 export function readCapturedRuntimeMcpRecipeArtifact(raw: unknown) {
   try {
     const artifact = capturedRuntimeMcpRecipeArtifactSchema.parse(raw);
-    if ((artifact.provider !== 'codex' && artifact.overlay.capturedMcpCatalog !== undefined) ||
-        (artifact.provider !== 'opencode' && artifact.overlay.mcpPolicyPlugin !== undefined)) return held();
+    if (
+      artifact.templateIdentity &&
+      artifact.baseRecipeIdentity &&
+      !managementValuesEqual(
+        artifact.templateIdentity.fingerprintKdf,
+        artifact.baseRecipeIdentity.fingerprintKdf
+      )
+    )
+      return held();
+    if (
+      (artifact.provider !== 'codex' && artifact.overlay.capturedMcpCatalog !== undefined) ||
+      (artifact.provider !== 'opencode' && artifact.overlay.mcpPolicyPlugin !== undefined)
+    )
+      return held();
     if (artifact.provider === 'codex') {
       if (!artifact.overlay.capturedMcpCatalog) return held();
       captureCodexConfiguredMcpCatalog(artifact.overlay.capturedMcpCatalog);
     }
     return artifact;
-  } catch { return held(); }
+  } catch {
+    return held();
+  }
 }
 
 function readArtifact(
@@ -160,12 +201,26 @@ function read(
   commandId: string,
   base: RuntimeMemberProfile,
   expected?: string,
-  restoring = false
+  restoring = false,
+  identity?: () => PreparedRuntimeProfileIdentity | undefined
 ) {
   const artifact = readArtifact(store, commandId, base.memberId, expected);
   if (!artifact) return undefined;
-  if (artifact.provider !== base.provider || artifact.cwd !== base.cwd ||
-      artifact.baseRecipeDigest !== runtimeDigest(base)) {
+  // Only the actual retained artifact may select the historical comparator.
+  const pair =
+    artifact.baseRecipeIdentity === undefined
+      ? { baseRecipeDigest: runtimeDigest(base), baseRecipeIdentity: undefined }
+      : preparedBasePair(base, identity?.());
+  if (
+    artifact.provider !== base.provider ||
+    artifact.cwd !== base.cwd ||
+    !sameProfileDigestPair(
+      artifact.baseRecipeDigest,
+      artifact.baseRecipeIdentity,
+      pair.baseRecipeDigest,
+      pair.baseRecipeIdentity
+    )
+  ) {
     if (restoring) throw new RuntimeSourceUnavailable();
     return held();
   }
@@ -180,6 +235,14 @@ function read(
   }
 }
 
+function preparedBasePair(
+  base: RuntimeMemberProfile,
+  identity: PreparedRuntimeProfileIdentity | undefined
+) {
+  if (!PreparedRuntimeProfileIdentity.is(identity)) return held();
+  return { baseRecipeDigest: identity.digest(base), baseRecipeIdentity: identity.identity };
+}
+
 /** Original artifact integrity only; this never supplies an executable recipe or current authority. */
 export function validateCapturedRuntimeMcpRecipe(
   store: TeamOwnerStore,
@@ -192,6 +255,71 @@ export function validateCapturedRuntimeMcpRecipe(
   if (!artifact || artifact.cwd !== cwd) return held();
 }
 
+/** The caller's existing preparation owns both selected material and the matching Main finalizer. */
+export async function prepareCapturedRuntimeLauncher(options: {
+  source: RuntimeLauncherSourceOriginal;
+  identity: CapturedHostFingerprintIdentity;
+  bridge: HostWindowsLaunch;
+  assertOriginal(): void;
+  assertPreparing(): void;
+  parentDeadlineMs?: number;
+  retainSettlement?(settlement: Promise<Readonly<{ confirmed: boolean }>>): void;
+}) {
+  const { source, identity, bridge, assertOriginal, assertPreparing, parentDeadlineMs } = options;
+  const stable = () => {
+    assertOriginal();
+    identity.assertCurrent();
+  };
+  const preparing = () => {
+    stable();
+    source.assertCurrent();
+    assertPreparing();
+    if (
+      parentDeadlineMs !== undefined &&
+      (!Number.isFinite(parentDeadlineMs) || Date.now() >= parentDeadlineMs)
+    )
+      return held();
+    stable();
+    source.assertCurrent();
+  };
+  preparing();
+  const local = source.prepare(identity, preparing);
+  options.retainSettlement?.(local.settlement);
+  const [material, materialSettlement] = await Promise.allSettled([local.result, local.settlement]);
+  if (materialSettlement.status !== 'fulfilled' || !materialSettlement.value.confirmed)
+    return held();
+  if (material.status !== 'fulfilled') throw material.reason;
+  preparing();
+  material.value.assertCurrent();
+  const original = () => {
+    stable();
+    material.value.assertCurrent();
+  };
+  const flight = bridge.prepareLauncher({
+    identity,
+    assertOriginal: original,
+    assertPreparing: preparing,
+    ...(source.selection === undefined ? {} : { selection: source.selection }),
+    ...(parentDeadlineMs === undefined ? {} : { parentDeadlineMs }),
+  });
+  options.retainSettlement?.(flight.settlement);
+  const [result, settlement] = await Promise.allSettled([flight.result, flight.settlement]);
+  if (settlement.status !== 'fulfilled' || !settlement.value.confirmed) return held();
+  if (result.status !== 'fulfilled') throw result.reason;
+  preparing();
+  original();
+  const processOrigin = material.value.readProcessOrigin(),
+    launcher = result.value;
+  launcher.assertProcessOrigin(processOrigin);
+  const assertCurrent = () => {
+    original();
+    launcher.assertProcessOrigin(processOrigin);
+    if (!managementValuesEqual(material.value.readProcessOrigin(), processOrigin)) return held();
+  };
+  assertCurrent();
+  return Object.freeze({ launcher, processOrigin, assertCurrent });
+}
+
 /** Existing launch-owned private recipe artifacts. Historical construction performs no catalog IO. */
 export async function prepareCapturedRuntimeMcpRecipes(options: {
   store: TeamOwnerStore;
@@ -199,10 +327,14 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
   baseRecipes: readonly RuntimeMemberProfile[];
   selectedRecipes: readonly RuntimeMemberProfile[];
   templates?: RuntimeRecipeTemplateIdentity | undefined;
+  /** Completed proof for this exact base material under the original Host Header. */
+  profileIdentity?(base: RuntimeMemberProfile): PreparedRuntimeProfileIdentity;
   assertCurrent(): void;
   withAuthority<T>(action: () => T): T;
   retainedWindowsLaunch?: HostWindowsLaunch;
   processOrigin?(profile: RuntimeMemberProfile): RuntimeSourceProcessOrigin | undefined;
+  preparedLauncher?(profile: RuntimeMemberProfile): PreparedHostLauncher;
+  prepareLauncher?(profile: RuntimeMemberProfile, assertPreparing: () => void): Promise<void>;
   readCatalog?: typeof readCodexMcpCatalog;
   signal?: AbortSignal;
 }): Promise<CapturedRuntimeMcpReference[]> {
@@ -224,19 +356,53 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
       (nativeV2
         ? (selected.provider === 'opencode' && selected.mcpPolicyPlugin !== undefined) ||
           ((base.protocolRevision !== '2.1.4' || !base.embedded) &&
-            (selected.capturedMcpServers !== undefined || selected.capturedMcpSource !== undefined)) ||
+            (selected.capturedMcpServers !== undefined ||
+              selected.capturedMcpSource !== undefined)) ||
           ('capturedMcpCatalog' in selected && selected.capturedMcpCatalog !== undefined)
         : !selected.capturedMcpServers)
     )
       return held();
-    options.assertCurrent();
-    const prior = options.withAuthority(() => read(options.store, options.commandId, base));
+    checkCurrent(options.assertCurrent);
+    let identity: PreparedRuntimeProfileIdentity | undefined,
+      identityRead = false;
+    const selectedIdentity = () => {
+      if (!identityRead) {
+        identity = options.profileIdentity?.(base);
+        identityRead = true;
+      }
+      return identity;
+    };
+    const prior = options.withAuthority(() =>
+      read(options.store, options.commandId, base, undefined, false, selectedIdentity)
+    );
     if (prior) {
       assertRuntimeTemplateIdentity(prior.artifact.templateIdentity, options.templates);
       if (!!prior.artifact.templateIdentity !== !!templateIdentity) return held();
+      checkCurrent(options.assertCurrent);
       references.push(prior.reference);
       continue;
     }
+    const basePair = preparedBasePair(base, selectedIdentity());
+    const assertSelectedCurrent = () => {
+      checkCurrent(options.assertCurrent);
+      assertRuntimeTemplateIdentity(templateIdentity, options.templates);
+      const current = preparedBasePair(base, selectedIdentity());
+      if (
+        !sameProfileDigestPair(
+          basePair.baseRecipeDigest,
+          basePair.baseRecipeIdentity,
+          current.baseRecipeDigest,
+          current.baseRecipeIdentity
+        ) ||
+        (templateIdentity &&
+          !managementValuesEqual(
+            templateIdentity.fingerprintKdf,
+            current.baseRecipeIdentity.fingerprintKdf
+          ))
+      )
+        return held();
+    };
+    assertSelectedCurrent();
     const overlay: z.infer<typeof overlaySchema> = {
       capturedMcpServers: structuredClone(selected.capturedMcpServers ?? {}),
       ...(selected.capturedMcpSource
@@ -246,17 +412,24 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
         ? { mcpPolicyPlugin: structuredClone(selected.mcpPolicyPlugin) }
         : {}),
     };
-    if (selected.provider === 'codex')
+    if (selected.provider === 'codex') {
+      if (options.prepareLauncher) await options.prepareLauncher(selected, assertSelectedCurrent);
+      assertSelectedCurrent();
+      const launcher = options.preparedLauncher?.(selected);
+      if (options.retainedWindowsLaunch && !launcher) return held();
+      const processOrigin = options.processOrigin?.(selected);
+      launcher?.assertProcessOrigin(processOrigin);
       overlay.capturedMcpCatalog = captureCodexConfiguredMcpCatalog(
         await (options.readCatalog ?? readCodexMcpCatalog)(
           selected,
-          options.assertCurrent,
+          assertSelectedCurrent,
           options.signal,
-          capturedNativeProcessFactory(options.retainedWindowsLaunch, options.processOrigin?.(selected))
+          capturedNativeProcessFactory(options.retainedWindowsLaunch, processOrigin, launcher)
         )
       );
-    options.assertCurrent();
-    assertRuntimeTemplateIdentity(templateIdentity, options.templates);
+      launcher?.assertCurrent();
+    }
+    assertSelectedCurrent();
     reconstruct(base, overlay);
     const artifact = {
       schemaVersion: 1 as const,
@@ -264,22 +437,37 @@ export async function prepareCapturedRuntimeMcpRecipes(options: {
       commandId: options.commandId,
       memberId: base.memberId,
       provider: base.provider,
-      baseRecipeDigest: runtimeDigest(base),
+      ...basePair,
       cwd: base.cwd,
       overlay,
     };
     if (Buffer.byteLength(JSON.stringify(artifact, null, 2)) + 1 > MAX_ARTIFACT_BYTES)
       return held();
     const reference = options.withAuthority(() => {
-      options.assertCurrent();
-      assertRuntimeTemplateIdentity(templateIdentity, options.templates);
-      const existing = read(options.store, options.commandId, base);
+      assertSelectedCurrent();
+      const existing = read(
+        options.store,
+        options.commandId,
+        base,
+        undefined,
+        false,
+        selectedIdentity
+      );
       if (existing) {
         if (runtimeDigest(existing.artifact) !== runtimeDigest(artifact)) return held();
         return existing.reference;
       }
       options.store.write(locator(options.commandId, base.memberId), artifact);
-      return read(options.store, options.commandId, base, runtimeDigest(artifact))!.reference;
+      const published = read(
+        options.store,
+        options.commandId,
+        base,
+        runtimeDigest(artifact),
+        false,
+        selectedIdentity
+      );
+      assertSelectedCurrent();
+      return published!.reference;
     });
     references.push(reference);
   }
@@ -292,8 +480,16 @@ export function loadCapturedRuntimeMcpRecipe(
   commandId: string,
   base: RuntimeMemberProfile,
   reference: CapturedRuntimeMcpReference,
-  restoring = false
+  restoring = false,
+  identity?: PreparedRuntimeProfileIdentity
 ): RuntimeMemberProfile {
   if (reference.memberId !== base.memberId) return held();
-  return read(store, id.parse(commandId), base, hash.parse(reference.digest), restoring)!.recipe;
+  return read(
+    store,
+    id.parse(commandId),
+    base,
+    hash.parse(reference.digest),
+    restoring,
+    () => identity
+  )!.recipe;
 }

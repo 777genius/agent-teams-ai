@@ -50,6 +50,7 @@ export interface HostTeamReviewOptions {
   currentProjectPath?(): string | undefined;
   /** Trusted initial profile only; never renderer data or current saved workspace. */
   initialRuntimeMembers?: readonly RuntimeMemberProfile[];
+  readInitialRuntimeObservations?(): readonly import('./MemberEntry.js').RuntimeMemberObservation[];
   processStartProbe: ReviewProcessStartProbe;
 }
 
@@ -125,6 +126,7 @@ export function createHostTeamReview(options: HostTeamReviewOptions) {
   }) => resolveCapturedReviewWorkspaces({ team: options.team, ownerStorageRoot: options.ownerStorageRoot,
     origin, evidence: selected.evidence, files: selected.changes.files, principalId: principal,
     ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
+    ...(options.readInitialRuntimeObservations ? { readInitialRuntimeObservations: options.readInitialRuntimeObservations } : {}),
     ...(selected.changes.actorId ? { actorId: selected.changes.actorId } : {}),
     ...(mainProject() ? { legacyProjectPath: mainProject()! } : {}),
   });

@@ -1,18 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { createOwnerMessageReads } from './ownerMessageReads.js';
 import type { TeamConversationReadPort } from './ownerMessageReads.js';
-import { pageOwnerTaskDetail } from './pageOwnerTaskDetail.js';
-import { pageOwnerKanban } from './pageOwnerKanban.js';
 import { pageOwnerSnapshot } from './pageOwnerSnapshot.js';
-import { createPreparedTeamCommands, executePreparedTeamCommand, executeTeamCommand,
-  resumeHostCostCommands, sealPreparedTeamCommands, settlePreparedTeamCommands } from './executeTeamCommand.js';
+import {
+  createPreparedTeamCommands,
+  executePreparedTeamCommand,
+  executeTeamCommand,
+  resumeHostCostCommands,
+  sealPreparedTeamCommands,
+  settlePreparedTeamCommands,
+} from './executeTeamCommand.js';
 import type { PreparedTeamCommandContext, TeamCommandExecution } from './executeTeamCommand.js';
-import { capturedTaskAuthorityCurrent, lookupCapturedTeamCommand } from './captureCommandSelection.js';
+import { capturedTaskAuthorityCurrent } from './captureCommandSelection.js';
+import { readProductCommand } from './commandEntries.js';
 import { TeamGoals } from './TeamGoals.js';
 import type { GoalCommandPreparation, GoalInputSource } from './goalContracts.js';
 import { readGroupInputSource } from '../group-chats/readGroupInputSource.js';
 import type { NativeMcpAuthorityProof } from './NativeMcpAuthority.js';
-import { groupTargetCommand, canonicalGroupMessages } from '../group-chats/groupDelivery.js';
+import { groupTargetCommand } from '../group-chats/groupDelivery.js';
 import type {
   GroupStorageFactory,
   GroupRuntimeAccess,
@@ -25,18 +29,13 @@ import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import { runtimeInputFits } from '../runtime/runtimeDelivery.js';
 import { initializeTeamOwner } from './initializeTeamOwner.js';
 import { assertTeamExecutionAllowed } from './teamLifecycleAdmission.js';
-import { createTeamReadQueries } from './createTeamReadQueries.js';
 import { TeamContextReminders } from './TeamContextReminders.js';
-import { projectCrossTeamMessages } from '../cross-team/projectCrossTeamMessages.js';
-import { ordinarySubagentAllowed } from './ordinarySubagentPolicy.js';
-import { lookupRetainedTaskStartCause } from './lookupRetainedTaskStartCause.js';
-import { readCrossTeamReplyHints } from './readCrossTeamReplyHints.js';
 import { authorizeTeamGrant, createTeamDeliveryAuthority } from './TeamDeliveryAuthority.js';
 import { crossTeamTargetCommand } from '../cross-team/crossTeamInbound.js';
 import type { CapturedCrossTeamIntent } from '../cross-team/contracts.js';
 import { lookupEvidenceCause, lookupHistoricalGoalInputTaskScope } from './lookupEvidenceCause.js';
 import { json } from './TeamReviewCommands.js';
-import { createTeamCommandAccess } from './createTeamCommandAccess.js';
+import { createTeamCommandAccess, createTeamProductAccess } from './createTeamCommandAccess.js';
 import type { TeamProcessRuntimeAccess } from './createTeamCommandAccess.js';
 import { digest, safeSegment } from './identity.js';
 import { TeamOwnerError } from './contracts.js';
@@ -46,11 +45,11 @@ import { TeamProductChanges } from './TeamProductChanges.js';
 import { TeamRuntimeRegistration } from './TeamRuntimeRegistration.js';
 import type { RegisterTeamRuntime } from './runtimeRegistrationContracts.js';
 import { TeamRosterTransitions } from './TeamRosterTransitions.js';
-import { teamRosterRevision } from './rosterSchema.js';
-import { validateTeamText } from './validateTeamCommand.js';
 
 import type {
-  TaskMutationPort, TeamInputPreflight, TeamInputPreparation,
+  TaskMutationPort,
+  TeamInputPreflight,
+  TeamInputPreparation,
   TeamPolicyPort,
   TeamStore,
   TeamTask,
@@ -58,7 +57,7 @@ import type {
 } from './ports.js';
 import type { JsonValue } from '../contracts.js';
 import type { OwnerState } from './ownerState.js';
-import type { ReplaceTeamRoster, TeamSavedSettings } from './rosterContracts.js';
+import type { TeamSavedSettings } from './rosterContracts.js';
 import type {
   CommandReceipt,
   DeliveryIntent,
@@ -103,9 +102,17 @@ export class TeamOwner {
   /** Trusted composition only; never exposed on connect/MCP. */
   readonly contextReminders: TeamContextReminders;
   readonly goals: TeamGoals;
-  readonly nativeRoster: Pick<TeamRosterTransitions, 'nativeCreation' | 'capturedMemberCurrent' | 'liveMembership' | 'replaceAuthored' | 'readExpectation'>;
+  readonly nativeRoster: Pick<
+    TeamRosterTransitions,
+    | 'nativeCreation'
+    | 'capturedMemberCurrent'
+    | 'liveMembership'
+    | 'replaceAuthored'
+    | 'readExpectation'
+  >;
   readonly hasRetainedRuntime = () => this.runtimeRegistration.hasRetained();
   private readonly commandAccess: ReturnType<typeof createTeamCommandAccess>;
+  private readonly productAccess: ReturnType<typeof createTeamProductAccess>;
   private readonly productChanges = new TeamProductChanges();
   /** Volatile key: continuation cursors expire on owner recreation. */
   private readonly messagesPageKey = randomUUID();
@@ -185,9 +192,15 @@ export class TeamOwner {
       this.store,
       options.taskMutations,
       (receipt) => this.taskAuthorityCurrent(receipt),
-      receipt => this.prepareInput
-        ? executePreparedTeamCommand(this.commandExecution(), receipt.principalId, receipt.command)
-        : void this.execute(receipt.principalId, receipt.command), this.inputPreflight,
+      (receipt) =>
+        this.prepareInput
+          ? executePreparedTeamCommand(
+              this.commandExecution(),
+              receipt.principalId,
+              receipt.command
+            )
+          : void this.execute(receipt.principalId, receipt.command),
+      this.inputPreflight,
       !!this.prepareInput
     );
     this.deliveryAuthority = createTeamDeliveryAuthority({
@@ -208,15 +221,45 @@ export class TeamOwner {
       (intent) =>
         !this.taskRecovery.retracting(intent) && this.deliveryAuthority.deliveryAuthorized(intent)
     );
-    this.goals = new TeamGoals({ store: this.store, policy: this.policy, state: () => this.state(),
+    this.goals = new TeamGoals({
+      store: this.store,
+      policy: this.policy,
+      state: () => this.state(),
       authorize: (principal, permission) => this.authorize(principal, permission),
       authorizeDelivery: (raw, action) => this.deliveryAuthority.authorizeIntent(raw, action),
-      humanTaskStart: (intent, receipt) => !!this.taskRecovery.lookupTaskStartCause(intent, receipt, 'historical'),
-      execute: (principal, command, preparation) => this.execute(principal, command, undefined, undefined, undefined, undefined, preparation),
+      humanTaskStart: (intent, receipt) =>
+        !!this.taskRecovery.lookupTaskStartCause(intent, receipt, 'historical'),
+      execute: (principal, command, preparation) =>
+        this.execute(principal, command, undefined, undefined, undefined, undefined, preparation),
       invalidate: () => this.productChanges.invalidate(),
     });
+    this.productAccess = createTeamProductAccess({
+      store: this.store,
+      binding: this.binding,
+      policy: this.policy,
+      taskRecovery: this.taskRecovery,
+      deliveryAuthority: this.deliveryAuthority,
+      productChanges: this.productChanges,
+      commandAccess: this.commandAccess,
+      goals: this.goals,
+      messagesPageKey: this.messagesPageKey,
+      snapshotPageKey: this.snapshotPageKey,
+      state: () => this.state(),
+      authorize: (principal, permission) => this.authorize(principal, permission),
+      withReadAuthority: (principal, callback) =>
+        this.withLaunchAuthority(principal, 'read', callback),
+      commandExecution: () => this.commandExecution(),
+      prepareInput: this.prepareInput,
+      execute: (principal, command, prepare, nudge) =>
+        this.execute(principal, command, undefined, undefined, prepare, nudge),
+      getTask: (principal, taskId) => this.getTask(principal, taskId),
+      listTasks: (principal) => this.listTasks(principal),
+      readDeletedTasks: (principal, query) => this.readDeletedTasks(principal, query),
+      revoke: (principal, target) => this.revoke(principal, target),
+      roster: this.roster,
+    });
     this.commandAccess.lifecycleContinuation.recover();
-    this.goals.resumeCommands();
+    if (!this.prepareInput) this.goals.resumeCommands();
   }
 
   assertExecutionAllowed(principalId: string): void {
@@ -285,7 +328,8 @@ export class TeamOwner {
   }
   runtimeCaptures(principalId: string, inheritedNamespace?: true) {
     // A joined original read retains both inventory namespace observations.
-    if (inheritedNamespace) return this.store.fenced(() => this.runtimeRegistration.all(principalId));
+    if (inheritedNamespace)
+      return this.store.fenced(() => this.runtimeRegistration.all(principalId));
     return this.runtimeRegistration.all(principalId);
   }
   hasRuntimeCapture(principalId: string, binding: RuntimeMemberBinding): boolean {
@@ -301,13 +345,25 @@ export class TeamOwner {
   }
 
   /** Trusted provider check; an optional closed same-Team guard cannot retain state or do Runtime work. */
-  capturedProviderAuthority(principalId: string, binding: RuntimeMemberBinding, expectedRevision: string,
+  capturedProviderAuthority(
+    principalId: string,
+    binding: RuntimeMemberBinding,
+    expectedRevision: string,
     expected: Pick<TeamMember, 'memberId' | 'name' | 'role' | 'settings' | 'delivery'> | undefined,
-    savedSettings?: TeamSavedSettings, onCurrent?: CapturedProviderCurrent): 'current' | 'roster-not-applicable' {
+    savedSettings?: TeamSavedSettings,
+    onCurrent?: CapturedProviderCurrent
+  ): 'current' | 'roster-not-applicable' {
     return this.store.fenced(() => {
-      const state = this.state(), grant = authorizeTeamGrant(state, this.store, principalId, 'read');
-      if (!this.deliveryAuthority.providerAuthorized(state, grant, binding)) throw new TeamOwnerError('forbidden');
-      const current = this.roster.capturedMemberCurrentInState(state, expectedRevision, expected, savedSettings);
+      const state = this.state(),
+        grant = authorizeTeamGrant(state, this.store, principalId, 'read');
+      if (!this.deliveryAuthority.providerAuthorized(state, grant, binding))
+        throw new TeamOwnerError('forbidden');
+      const current = this.roster.capturedMemberCurrentInState(
+        state,
+        expectedRevision,
+        expected,
+        savedSettings
+      );
       // Recovery and policy reads precede this original nested namespace revalidation.
       return this.store.fenced(() => {
         if (!current) return 'roster-not-applicable';
@@ -322,57 +378,79 @@ export class TeamOwner {
     return this.deliveryRecovery.resume(runtime);
   }
 
-  sealPreparedCommands(): void { sealPreparedTeamCommands(this.preparedCommands); }
-  settlePreparedCommands(): Promise<void> { return settlePreparedTeamCommands(this.preparedCommands); }
+  sealPreparedCommands(): void {
+    sealPreparedTeamCommands(this.preparedCommands);
+  }
+  settlePreparedCommands(): Promise<void> {
+    return settlePreparedTeamCommands(this.preparedCommands);
+  }
 
   /** Trusted continuation of prepared Task facts and saved Host replies. */
   async resumeTaskCommands(runtime?: TeamRuntimeDeliveryPort) {
-    this.goals.resumeCommands();
-    resumeHostCostCommands(this.store, receipt => this.execute(receipt.principalId, receipt.command));
+    if (this.prepareInput) {
+      let receipts: CommandReceipt[] = [];
+      try {
+        receipts = this.goals.pendingCommands();
+      } catch {
+        /* Malformed originals stay held; unrelated recovery retains its own guards. */
+      }
+      for (const receipt of receipts) {
+        try {
+          await executePreparedTeamCommand(
+            this.commandExecution(),
+            receipt.principalId,
+            receipt.command,
+            {
+              assertCurrent: () =>
+                this.store.fenced(() => {
+                  if (digest(readProductCommand(this.store, receipt.commandId)) !== digest(receipt))
+                    throw new TeamOwnerError('hold');
+                }),
+            }
+          );
+        } catch {
+          /* The same saved Goal command remains available to authenticated recovery. */
+        }
+      }
+    } else this.goals.resumeCommands();
+    resumeHostCostCommands(this.store, (receipt) =>
+      this.execute(receipt.principalId, receipt.command)
+    );
     return this.taskRecovery.resume(runtime);
   }
   lookupTaskStartCause(principalId: string, raw: ImmutableDelivery) {
-    const cause = this.lookupToolInputCause(principalId, raw);
-    return cause && 'taskId' in cause ? cause : null;
+    return this.productAccess.lookupTaskStartCause(principalId, raw);
   }
 
   /** Private composition lookup: exact persisted Task/message input, never dispatches. */
   lookupToolInputCause(principalId: string, raw: ImmutableDelivery) {
-    return this.store.fenced(() =>
-      lookupEvidenceCause({
-        store: this.store,
-        recovery: this.taskRecovery,
-        raw, purpose: 'evidence',
-        authorize: () => {
-          this.authorize(principalId, 'read');
-        },
-        deliveryAuthorized: (intent) => this.deliveryAuthority.deliveryAuthorized(intent),
-      })
-    );
+    return this.productAccess.lookupToolInputCause(principalId, raw);
   }
 
   /** Historical goal input proof; uses the original receipt/message, not the sender's current grant. */
   lookupGoalInputTaskScope(
-    principalId: string, intent: DeliveryIntent, goalId: string, revision: number, source?: GoalInputSource
+    principalId: string,
+    intent: DeliveryIntent,
+    goalId: string,
+    revision: number,
+    source?: GoalInputSource
   ): string | undefined {
     return this.withLaunchAuthority(principalId, 'read', () =>
-      lookupHistoricalGoalInputTaskScope(this.store, this.taskRecovery, this.policy, intent, goalId, revision, source));
+      lookupHistoricalGoalInputTaskScope(
+        this.store,
+        this.taskRecovery,
+        this.policy,
+        intent,
+        goalId,
+        revision,
+        source
+      )
+    );
   }
 
   /** Exact input policy for ordinary child delegation; no model field is authority. */
   allowsOrdinarySubagent(principalId: string, raw: ImmutableDelivery): boolean {
-    return this.store.fenced(() =>
-      ordinarySubagentAllowed({
-        store: this.store,
-        recovery: this.taskRecovery,
-        raw,
-        memberCount: this.state().members.length,
-        authorize: () => {
-          this.authorize(principalId, 'read');
-        },
-        deliveryAuthorized: (intent) => this.deliveryAuthority.deliveryAuthorized(intent),
-      })
-    );
+    return this.productAccess.allowsOrdinarySubagent(principalId, raw);
   }
   /** Private native feature capability: actual member, original input and current DO policy. */
   withNativeMemberActionAuthority<T>(input: NativeMemberActionRequest, callback: () => T): T {
@@ -432,13 +510,24 @@ export class TeamOwner {
   withLaunchAuthority<T>(
     principalId: string,
     action: 'read' | 'control',
-    callback: (authorityRevision: number) => T,
+    callback: (authorityRevision: number, original: Readonly<Pick<TeamStore, 'read'>>) => T,
     inheritedNamespace?: true
   ): T {
     return this.store.fenced(() => {
       const read = () => {
         const grant = this.authorize(principalId, action === 'read' ? 'read' : 'admin');
-        return callback(grant.revision ?? 1);
+        let active = true;
+        const original: Readonly<Pick<TeamStore, 'read'>> = Object.freeze({
+          read: <R>(name: string, decode?: (text: string) => R): R | undefined => {
+            if (!active) throw new TeamOwnerError('hold');
+            return this.store.read<R>(name, decode);
+          },
+        });
+        try {
+          return callback(grant.revision ?? 1, original);
+        } finally {
+          active = false;
+        }
       };
       // A joined original fence still observes both original entry namespace boundaries.
       return inheritedNamespace ? this.store.fenced(read) : read();
@@ -460,11 +549,18 @@ export class TeamOwner {
     raw: ImmutableDelivery,
     action: 'read' | 'admit' | 'dispatch' | 'control' = 'admit'
   ): boolean {
-    return this.store.fenced(() => this.deliveryAuthority.authorizeIntent(raw, action) &&
-      ((action === 'admit' || action === 'dispatch') ? this.goals.authorizeInput(raw, action) : true));
+    return this.store.fenced(
+      () =>
+        this.deliveryAuthority.authorizeIntent(raw, action) &&
+        (action === 'admit' || action === 'dispatch'
+          ? this.goals.authorizeInput(raw, action)
+          : true)
+    );
   }
 
-  isOriginalHumanDirectDelivery(raw: ImmutableDelivery): boolean { return this.deliveryAuthority.isOriginalHumanDirect(raw); }
+  isOriginalHumanDirectDelivery(raw: ImmutableDelivery): boolean {
+    return this.deliveryAuthority.isOriginalHumanDirect(raw);
+  }
   private finishBootstrap(state: OwnerState): void {
     const expected = {
       name: this.binding.teamName,
@@ -485,73 +581,7 @@ export class TeamOwner {
 
   /** principalId must come from captured IPC/MCP authentication, not tool arguments. */
   connect(principalId: string, conversation?: TeamConversationReadPort) {
-    validateTeamText(principalId);
-    const messages = createOwnerMessageReads({
-      binding: this.binding, principalId, key: this.messagesPageKey, changes: this.productChanges,
-      fenced: action => this.store.fenced(action),
-      authority: () => ({ grant: this.authorize(principalId, 'read'),
-        members: this.state().members, removedMembers: this.state().removedMembers ?? [] }),
-      productMessages: (grant, members) => this.productMessages(grant, members),
-      productRevision: () => digest(this.collectProductState(principalId)),
-      ...(conversation ? { conversation } : {}),
-    });
-    return Object.freeze({
-      ...(this.prepareInput ? { executePrepared: (command: TeamCommand, context?: PreparedTeamCommandContext) =>
-        executePreparedTeamCommand(this.commandExecution(), principalId, command, context) } : {}),
-      execute: (command: TeamCommand, prepare?: Parameters<typeof executeTeamCommand>[5], nudge?: Parameters<typeof executeTeamCommand>[6]) =>
-        this.execute(principalId, command, undefined, undefined, prepare, nudge),
-      lookup: (commandId: string, expected?: TeamCommand) => this.lookupCommand(principalId, commandId, expected),
-      getTask: (taskId: string) => this.getTask(principalId, taskId),
-      readTaskPage: (taskId: string, cursor?: string) => this.store.fenced(() => {
-        const grant = this.authorize(principalId, 'read');
-        safeSegment(taskId);
-        const task = this.policy.taskBoard().getTask(taskId);
-        return pageOwnerTaskDetail({
-          principalId, grant, key: this.snapshotPageKey, teamName: this.binding.teamName,
-          taskId: task.id, task: json(task),
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-      }),
-      readKanbanPage: (cursor?: string) => this.store.fenced(() => {
-        const grant = this.authorize(principalId, 'read');
-        return pageOwnerKanban({
-          principalId, grant, key: this.snapshotPageKey, teamName: this.binding.teamName,
-          board: this.policy.taskBoard().getKanbanState({ strict: true }),
-          ...(cursor === undefined ? {} : { cursor }),
-        });
-      }),
-      listTasks: () => this.listTasks(principalId),
-      readSnapshot: (query: { cursor?: string } = {}) => this.readSnapshot(principalId, query),
-      readMessagesPage: (options: { cursor?: string; limit?: number; groupChatId?: string } = {}) =>
-        messages.readMessagesPage(options),
-      readDeletedTasks: (query: { cursor?: string } = {}) => this.readDeletedTasks(principalId, query),
-      ...(this.policy.reads
-        ? {
-            readQueries: createTeamReadQueries({
-              reads: this.policy.reads,
-              commentPages: { principalId, key: this.snapshotPageKey, teamName: this.binding.teamName },
-              fenced: (action) => this.store.fenced(action),
-              authority: () => ({
-                grant: this.authorize(principalId, 'read'),
-                members: this.state().members,
-              }),
-              getTeam: (cursor?: string) =>
-                this.readSnapshot(principalId, { ...(cursor ? { cursor } : {}), maxBytes: 128 * 1024 }),
-            }),
-          }
-        : {}),
-      readChanges: (cursor?: string) => messages.readChanges(cursor),
-      pendingDeliveries: () => this.pendingDeliveries(principalId),
-      revoke: (target: string) => this.revoke(principalId, target),
-      readRoster: () => this.roster.read(principalId),
-      replaceRoster: (input: ReplaceTeamRoster) => this.roster.replace(principalId, input),
-      lookupRoster: (commandId: string, expected?: Omit<ReplaceTeamRoster, 'commandId'>) =>
-        this.roster.lookup(principalId, commandId, expected),
-    });
-  }
-
-  private lookupCommand(principalId: string, commandId: string, expected?: TeamCommand) {
-    return lookupCapturedTeamCommand(this.commandExecution(), principalId, commandId, expected);
+    return this.productAccess.connect(principalId, conversation);
   }
 
   private state(): OwnerState {
@@ -639,137 +669,69 @@ export class TeamOwner {
   }
 
   /** Shared owner-authorized inbox and cross-team attribution, inside the existing fence. */
-  private productMessages(grant: TeamGrant, members: readonly { name: string }[]): JsonValue[] {
-    const recipients = grant.permissions.includes('admin')
-      ? [...members.map(({ name }) => name), 'user']
-      : [grant.memberName];
-    return projectCrossTeamMessages({
-      store: this.store,
-      policy: this.policy,
-      messages: canonicalGroupMessages(recipients.flatMap((name) => this.policy.readInbox(name))),
-      actor: grant.memberName,
-      readAll: grant.permissions.includes('admin'),
-    });
-  }
 
   /** Product read under the current actor grant and the same fence as revoke/writes. */
-  private collectProductState(principalId: string) {
-    const grant = this.authorize(principalId, 'read');
-    const state = this.state();
-    const members = state.members.map(({ name, role }) => ({ name, role }));
-    const snapshot = {
-      teamName: this.binding.teamName,
-      lifecycle: this.commandAccess.lifecycle(principalId).view(),
-      configurationRevision: teamRosterRevision(
-        state.members,
-        state.rosterVersion,
-        state.savedSettings
-      ),
-      // Retained captures and original bindings survive roster changes and Host restart.
-      // Only their complete absence proves this owner has no native launch obligations.
-      ...(state.runtimeNeverLaunched === true &&
-      !state.runtimeCaptures?.length &&
-      ![...state.members, ...(state.removedMembers ?? [])].some((member) => member.delivery) &&
-      !state.lifecycle?.cleanupPending
-        ? { runtimeNeverLaunched: true }
-        : {}),
-      members,
-      autonomousGoalAvailable: this.goals.canStart(),
-      ...(state.autonomousGoal ? { autonomousGoal: this.goals.publicStatus(principalId) } : {}),
-      tasks: this.policy.taskBoard().listTasks(),
-      ...(this.policy.processes ? { processes: this.processCommands(principalId).list() } : {}),
-      messages: this.productMessages(grant, [...members, ...(state.removedMembers ?? [])]),
-      kanbanState: this.store.read('../kanban-state.json') ?? {
-        teamName: this.binding.teamName,
-        reviewers: [],
-        tasks: {},
-      },
-    };
-    return snapshot;
-  }
 
   /** Every page is grant-checked and revision-bound; no persisted history is discarded. */
-  private readSnapshot(
-    principalId: string,
-    query: { cursor?: string; maxBytes?: number } = {}
-  ): JsonValue {
-    return this.store.fenced(() => {
-      const state = this.collectProductState(principalId);
-      const revision = digest(state);
-      return pageOwnerSnapshot({
-        principalId,
-        key: this.snapshotPageKey,
-        snapshot: json({
-          ...state,
-          revision,
-          feed: this.productChanges.snapshot(principalId, revision),
-        }),
-        ...query,
-      });
-    });
-  }
-
-  private pendingDeliveries(principalId: string): DeliveryIntent[] {
-    return this.store.fenced(() => {
-      this.authorize(principalId, 'read');
-      return this.store
-        .list<DeliveryIntent>('outbox')
-        .filter((entry) => entry.phase === 'pending' && entry.principalId === principalId);
-    });
-  }
 
   readTaskInputCause(principalId: string, raw: ImmutableDelivery) {
-    return this.withLaunchAuthority(principalId, 'read', () =>
-      lookupRetainedTaskStartCause({
-        store: this.store,
-        recovery: this.taskRecovery,
-        raw,
-      })
-    );
+    return this.productAccess.readTaskInputCause(principalId, raw);
   }
   readCrossTeamReplyHints(principalId: string, active: readonly ImmutableDelivery[]) {
-    return this.withLaunchAuthority(principalId, 'read', () =>
-      readCrossTeamReplyHints({
-        store: this.store,
-        active,
-        authorizeOriginal: (raw) => this.deliveryAuthority.authorizeIntent(raw, 'read'),
-      })
-    );
+    return this.productAccess.readCrossTeamReplyHints(principalId, active);
   }
   /** Private paired authority only; absent from connect/MCP ordinary message dispatch. */
   receiveCrossTeam(principalId: string, intent: CapturedCrossTeamIntent): CommandReceipt {
     return this.execute(principalId, crossTeamTargetCommand(intent), structuredClone(intent));
   }
   /** Native/Host composition only; the public MCP command never supplies original input proof. */
-  executeGoalCommand(principalId: string, command: TeamCommand, preparation: GoalCommandPreparation) {
-    return this.execute(principalId, command, undefined, undefined, undefined, undefined, preparation);
+  executeGoalCommand(
+    principalId: string,
+    command: TeamCommand,
+    preparation: GoalCommandPreparation
+  ) {
+    return this.execute(
+      principalId,
+      command,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      preparation
+    );
   }
   /** Trusted native composition; ordinary MCP context cannot supply Goal input proof. */
-  executePreparedGoalCommand(principalId: string, command: TeamCommand,
-    preparation: GoalCommandPreparation, assertOriginalGoalInput: () => void,
-    context?: PreparedTeamCommandContext) {
-    return executePreparedTeamCommand(this.commandExecution(), principalId, command, context, preparation, assertOriginalGoalInput);
+  executePreparedGoalCommand(
+    principalId: string,
+    command: TeamCommand,
+    preparation: GoalCommandPreparation,
+    assertOriginalGoalInput: () => void,
+    context?: PreparedTeamCommandContext
+  ) {
+    return executePreparedTeamCommand(
+      this.commandExecution(),
+      principalId,
+      command,
+      context,
+      preparation,
+      assertOriginalGoalInput
+    );
   }
   /** New admission captures this grant and roster once. */
   crossTeamIdentity(principalId: string, write = false) {
-    return this.store.fenced(() => {
-      this.authorize(principalId, 'read');
-      const grant = this.authorize(principalId, write ? 'message.write' : 'read');
-      return structuredClone({
-        actor: grant.memberName,
-        revision: grant.revision ?? 1,
-        members: this.state().members,
-      });
-    });
+    return this.productAccess.crossTeamIdentity(principalId, write);
   }
   private commandExecution(): TeamCommandExecution {
     return {
       binding: this.binding,
-      ...(this.prepareInput ? { preparation: { state: this.preparedCommands, input: this.prepareInput } } : {}),
+      ...(this.prepareInput
+        ? { preparation: { state: this.preparedCommands, input: this.prepareInput } }
+        : {}),
       store: this.store,
       policy: this.policy,
       goals: this.goals,
-      taskRecovery: this.taskRecovery, inputPreflight: this.inputPreflight,
+      taskRecovery: this.taskRecovery,
+      inputPreflight: this.inputPreflight,
       assertTaskGroupAssociation: (principal, groupChatId) =>
         this.commandAccess.groups.assertTaskAssociation(principal, groupChatId),
       state: () => this.state(),
@@ -794,7 +756,10 @@ export class TeamOwner {
       principalId,
       rawCommand,
       crossTeam,
-      group, prepareHostCost, prepareWorkSyncNudge, goalPreparation
+      group,
+      prepareHostCost,
+      prepareWorkSyncNudge,
+      goalPreparation
     );
   }
 }

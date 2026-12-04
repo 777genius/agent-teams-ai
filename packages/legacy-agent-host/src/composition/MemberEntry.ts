@@ -7,6 +7,10 @@ import type { RuntimeBinding } from '../runtime/contracts.js';
 import type { MemberProvider } from '../adapters/providers/MemberProvider.js';
 import type { TeamMcpEndpoint } from '../mcp/contracts.js';
 import type { LiveRuntimeCapture } from './liveRuntimeCaptureSchema.js';
+import type { PreparedRuntimeProfileIdentity } from './PreparedRuntimeRecipeTemplates.js';
+import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
+import type { TeamRuntimeSelection } from '../team/ports.js';
+import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
 
 export interface HostedTeam {
   definition: TeamHostProfile['teams'][number];
@@ -19,10 +23,65 @@ export interface HostedTeam {
   operatorPrincipalId?: string;
 }
 
+export interface MemberProfilePairs {
+  configurationDigest: string;
+  configurationIdentity?: ProfileDigestIdentity;
+  baseConfigurationDigest: string;
+  baseConfigurationIdentity?: ProfileDigestIdentity;
+}
+
+/** An actual owner read; an absent selection does not imply an absent old definition. */
+export interface MemberProfileOriginal {
+  selection: TeamRuntimeSelection | undefined;
+  pairs: MemberProfilePairs | undefined;
+}
+
+export type RuntimeMemberProfileMetadata = Pick<
+  RuntimeMemberProfile,
+  | 'teamId'
+  | 'memberId'
+  | 'principalId'
+  | 'sessionId'
+  | 'generation'
+  | 'configRevision'
+  | 'provider'
+  | 'cwd'
+> & { nativeGeneration?: 'v2' };
+
+/** Original inventory only. This value contains no prepared material or native capability. */
+export interface RuntimeMemberObservation {
+  profile: RuntimeMemberProfileMetadata;
+  configuration?: ReturnType<typeof import('./launchConfiguration.js').selectedLaunchConfiguration>;
+  profilePairs: MemberProfilePairs | undefined;
+  selection?: TeamRuntimeSelection;
+  team: HostedTeam;
+  delivery: DeliveryBinding;
+  binding: RuntimeBinding;
+  config: OpenConfig;
+  /** Structural custody only; original Stop/cleanup does not need private material or Header. */
+  assertOriginal(): void;
+  /** Marked pair comparisons observe the existing Header, without creating or deriving. */
+  assertProfileIdentity(): void;
+}
+
+/** Selected preparation stays with the same original inventory owner; this row is never runnable. */
+export interface RuntimeMemberPreparation {
+  /** An actual owner getter refreshes this view after its own selected transitions. */
+  readonly observation: RuntimeMemberObservation;
+  prepare(assertPreparationCurrent: () => void): Promise<MemberEntry>;
+}
+
 export interface MemberEntry {
   profile: RuntimeMemberProfile;
   baseProfile: RuntimeMemberProfile;
-  selection?: import('../team/ports.js').TeamRuntimeSelection;
+  baseProfileIdentity: PreparedRuntimeProfileIdentity;
+  profileIdentity: PreparedRuntimeProfileIdentity;
+  /** Captured by qualification/adoption from the actual owner reader, never a caller DTO. */
+  readProfilePairs(): MemberProfilePairs;
+  readProfileOriginal(): MemberProfileOriginal;
+  /** Presence is authoritative, including an actual original with no external source. */
+  readProcessOrigin?(): RuntimeSourceProcessOrigin | undefined;
+  selection?: TeamRuntimeSelection;
   liveRosterCapture?: LiveRuntimeCapture;
   initialModelAdmission?: import('./initialRuntimeModelAdmission.js').InitialRuntimeMemberAdmission;
   /** One original scheduled opening; never serialized or shared with another invocation. */

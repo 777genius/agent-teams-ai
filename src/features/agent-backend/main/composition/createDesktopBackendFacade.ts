@@ -70,6 +70,7 @@ export function createDesktopBackendFacade(
       recoverCapturedHost(request, guard, {
         selection: context.options.descriptor,
         descriptor: () => context.descriptor,
+        retainedDescriptor: () => context.retainedDescriptor,
         router: () => context.router,
         definitions: () => context.definitions(),
         clients: context.clients,

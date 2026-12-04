@@ -44,15 +44,20 @@ function fixture() {
     record.fingerprint = digest(record.definition);
   };
   recalculate();
+  let controlDepth = 0, writes = 0;
   const actions = createLaunchMemberActions({
-    authorized: (_action, fn) => fn(), read: () => record,
+    authorized: (action, fn) => {
+      if (action === 'control') controlDepth++;
+      try { return fn(); }
+      finally { if (action === 'control') controlDepth--; }
+    }, read: () => record,
     captureActor: () => ({ principalId: 'TEST-human', authorityRevision: 1 }),
     observe: () => ({ attached: false, nativeReady: false }),
-    write: next => { record = next; }, initial,
+    write: next => { writes++; record = next; }, initial,
   });
   const current = () => structuredClone(record.definition.members[0]!);
   let sequence = 0;
-  const action = (kind: 'restart' | 'skip') => {
+  const action = (kind: 'restart' | 'skip', onPublished?: (created: boolean) => void) => {
     const source = current(), commandId = `TEST-${kind}-${++sequence}`;
     const selected = structuredClone(source);
     if (kind === 'skip') selected.skipped = true;
@@ -69,7 +74,8 @@ function fixture() {
     actions.request(commandId);
     if (admitted.record.noAllocation) actions.unallocated(commandId);
     else actions.closed(commandId, () => true);
-    actions.publish(commandId);
+    actions.publish(commandId, onPublished);
+    return commandId;
   };
   const restore = () => {
     const source = current(), commandId = `TEST-restore-${++sequence}`;
@@ -115,8 +121,24 @@ function fixture() {
   const validate = (value = record) =>
     validateLaunchRecord(liveRosterValidationRecord(value), value.fingerprint, value.members.length);
   validate();
-  return { read: () => record, action, restore, liveSuccessor, validate, recalculate };
+  return { read: () => record, action, actions, restore, liveSuccessor, validate, recalculate,
+    controlDepth: () => controlDepth, writes: () => writes };
 }
+
+test('member action adoption observes the selected original inside its publication fence including replay', () => {
+  const f = fixture(), observed: boolean[] = [];
+  const adopted = (created: boolean) => {
+    assert.equal(f.controlDepth(), 1);
+    assert.equal(f.read().memberActions?.at(-1)?.phase, 'selected');
+    observed.push(created);
+  };
+  const commandId = f.action('restart', adopted), writes = f.writes(), bytes = JSON.stringify(f.read());
+  f.actions.publish(commandId, adopted);
+  assert.deepEqual(observed, [true, false]);
+  assert.equal(f.writes(), writes);
+  assert.throws(() => f.actions.publish(commandId, () => Promise.resolve()), { code: 'hold' });
+  assert.equal(JSON.stringify(f.read()), bytes);
+});
 
 for (const sequence of [
   [], ['restart'], ['restart', 'restart'], ['restore', 'restart'],

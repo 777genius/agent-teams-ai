@@ -1,9 +1,24 @@
-import { runtimeDigest } from '../runtime/identity.js';
+import { digest, effectId } from '../team/identity.js';
+import { createTeamLaunchPreparationInputSchema } from '../team-registry/createLaunchContracts.js';
+import { captureDraftSource } from './captureCreateTeamDraft.js';
+import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
+import {
+  teamModelProbeMechanism,
+  V1_NATIVE_MODEL_PROBE_PREFIX,
+} from './prepareTeamModelIdentity.js';
+import type { ProviderManagementProfile } from '../management/profile.js';
+import type { StoredModelProbe } from '../management/commandRecords.js';
+import { runtimeDigest, normalizeBinding } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
-import { effectId } from '../team/identity.js';
-import { PreparedTeamModelIdentity } from './prepareTeamModelIdentity.js';
-import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
-import { runtimeProviderId } from './runtimeRecipe.js';
+import {
+  prepareSavedTeamModelSource as source,
+  captureDraftModelRecipe,
+} from './captureTeamProbePreparation.js';
+import type { SavedTeamModelPreparationOptions as Options } from './captureTeamProbePreparation.js';
+import type {
+  PreparedRuntimeRecipeTemplates,
+  PrepareRuntimeRecipeTemplates,
+} from './PreparedRuntimeRecipeTemplates.js';
 import { retainedRuntimeCaptureTemplates } from './retainedRuntimeCapture.js';
 import { assertRuntimeTemplateIdentity } from './runtimeTemplateIdentity.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
@@ -13,7 +28,7 @@ import {
   resolveTeamModelProbeRecipe,
   applyTeamModelProbeSelection,
 } from './teamModelProbeRecipe.js';
-import { captureRuntimeSourceMaterial, runtimeCaptureUsesTemplates, compileRuntimeMemberProfile, runtimeCaptureCwd, runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
+import { runtimeCaptureCwd, runtimeCaptureSourceSchema } from './runtimeCaptureSource.js';
 import {
   captureTeamModelProbe,
   captureLegacyTeamModelProbeIdentity,
@@ -31,94 +46,17 @@ import type { TeamModelProbeSelection } from './teamLaunchModelProbe.js';
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RetainedLaunchInspection } from './teamRoster.js';
+import {
+  captureMemberLauncherSourceSelection,
+  captureRecipeLauncherSourceSelection,
+} from './captureRuntimeProcessOrigin.js';
+import { retainedLiveCaptures } from './liveRuntimeCaptureSchema.js';
+import { runtimeRecipeRawSelection } from './runtimeRecipe.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
 
 const prefix = 'saved-model-';
 export const isSavedTeamModelSource = (sourceId: string) => sourceId.startsWith(prefix);
 export const savedTeamModelContext = teamModelProbeContext;
-type Options = {
-  profile: TeamHostProfile;
-  sources?: RuntimeRecipeSources;
-  team: HostedTeam;
-  captureFingerprintIdentity(): CapturedHostFingerprintIdentity;
-  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
-  assertCurrent(): void;
-  assertPreparationCurrent?: (() => void) | undefined;
-  assertRuntimeHistory?(): void;
-};
-
-/** Fresh saved choices and exact private recipes; no credential-derived fingerprint is created here. */
-function observeSavedSource(options: Options, precedingAuthority?: 'read' | 'control') {
-  const { profile, team } = options;
-  const readAuthority = (inheritedNamespace?: true) => {
-    options.assertCurrent();
-    return team.owner.withLaunchAuthority(
-      profile.principalId,
-      'read',
-      (authority) => ({ authority,
-        hasCaptures: team.owner.runtimeCaptures(profile.principalId, true).length > 0 }),
-      inheritedNamespace
-    );
-  };
-  // A currentness check's adjacent control/read observation shares only this
-  // synchronous Team fence. Keep both authority reads and namespace boundaries;
-  // Runtime history, roster and source/recipe work start after its release.
-  const { authority, hasCaptures } = precedingAuthority === undefined ? readAuthority()
-    : team.owner.withLaunchAuthority(profile.principalId, precedingAuthority, () => readAuthority(true));
-  if (
-    hasCaptures ||
-    team.definition.members.some((member) => member.delivery)
-  ) {
-    if (!options.assertRuntimeHistory) throw new TeamLaunchError('hold', 'saved-model-runtime-history');
-    options.assertRuntimeHistory();
-  }
-  const roster = team.connection.readRoster();
-  const templates = runtimeCaptureUsesTemplates(profile, team.definition.binding.teamId, roster)
-    ? options.captureTemplates?.() : undefined;
-  const { source: captured, recipes } = captureRuntimeSourceMaterial(
-    profile,
-    team,
-    'model-preflight',
-    'model-preflight',
-    roster,
-    { ...(options.sources ? { sources: options.sources } : {}), ...(templates ? { templates } : {}) }
-  );
-  // Keep the original serialized source allowance, including its fixed-width recipe fields.
-  const recipeFieldBytes = Buffer.byteLength(',"recipeDigest":""') + 64;
-  if (Buffer.byteLength(JSON.stringify(captured)) + captured.members.length * recipeFieldBytes > 512 * 1024)
-    throw new TeamLaunchError('invalid', 'capture-budget');
-  options.assertCurrent();
-  return { captured, recipes, templates, context: { owner: structuredClone(profile.owner), authority, captured } };
-}
-
-/** One protected source identity; repeated member recipes share raw material before the KDF. */
-async function source(options: Options, precedingAuthority?: 'read' | 'control') {
-  const observed = observeSavedSource(options, precedingAuthority);
-  const current = () => {
-    observed.templates?.assertCurrent();
-    const fresh = observeSavedSource({ ...options, captureTemplates: () => observed.templates }, precedingAuthority);
-    if (!managementValuesEqual(fresh.context, observed.context) ||
-        fresh.recipes.length !== observed.recipes.length ||
-        fresh.recipes.some((recipe, index) => !managementValuesEqual(recipe, observed.recipes[index])))
-      throw new TeamLaunchError('conflict', 'saved-model-source');
-  };
-  const identity = options.captureFingerprintIdentity();
-  const proof = await PreparedTeamModelIdentity.prepare({
-    purpose: 'saved-team-source-v2', profiles: observed.recipes, context: observed.context,
-    identity, assertCurrent: current, assertPreparationCurrent: options.assertPreparationCurrent,
-  });
-  const { captured, recipes, templates } = observed;
-  const lead = captured.members.find(member => member.role === 'lead');
-  if (!lead || captured.members.filter(member => member.role === 'lead').length !== 1)
-    throw new TeamLaunchError('invalid', 'capture-lead');
-  const provider = runtimeProviderId(recipes[captured.members.indexOf(lead)]!);
-  const launchId = effectId('team-launch', options.team.definition.binding.teamId, captured.commandId);
-  const profiles = captured.members.map((member, index) =>
-    compileRuntimeMemberProfile(recipes[index]!, captured, member, provider, launchId));
-  proof.assertCurrent();
-  options.assertPreparationCurrent?.();
-  return { captured, profiles, templates, identity, proof, sourceId: proof.token(prefix) };
-}
-
 export async function readSavedTeamModelConfiguration(options: Options): Promise<JsonValue> {
   const saved = await source(options);
   return JSON.parse(
@@ -180,34 +118,49 @@ export async function captureSavedTeamModelProbe(
     action === 'start' ? 'control' : 'read',
     () => undefined
   );
+  const draftPreparation = captureDraftModelRecipe(options, input);
   const saved = await source(options, action === 'start' ? 'control' : 'read');
   if (
     input.launchId !== saved.sourceId ||
     input.rosterRevision !== saved.captured.configurationRevision
   )
     throw new TeamLaunchError('conflict', 'saved-model-source');
+  const preparedDraft = await draftPreparation?.prepare(saved.identity);
   let processOrigin: RuntimeSourceProcessOrigin | undefined;
   const readTemplates = options.captureTemplates;
   let draftTemplates: { value: PreparedRuntimeRecipeTemplates | undefined } | undefined;
-  const savedMember = saved.captured.members.find(member => member.memberId === input.memberId);
+  const savedMember = saved.captured.members.find((member) => member.memberId === input.memberId);
   const recipe = (captureOrigin = false) =>
     resolveTeamModelProbeRecipe({
       runtime: profile.runtime,
       team,
       input,
       saved: saved.profiles.find((member) => member.memberId === input.memberId),
+      ...(preparedDraft ? { readPrivateRecipe: () => preparedDraft.read() } : {}),
+      readSavedProcessOrigin: () => saved.readProcessOrigin(input.memberId),
       get templates() {
         draftTemplates ??= { value: saved.templates ?? readTemplates?.() };
         draftTemplates.value?.assertCurrent();
         return draftTemplates.value;
       },
       savedTemplates: saved.templates,
-      ...(options.sources ? { sources: options.sources } : {}),
-      sourceReference: saved.captured.recipeSources?.find(reference => reference.memberId === input.memberId),
-      sourceProjectPath: savedMember ? runtimeCaptureCwd({ savedSettings: saved.captured.savedSettings }, savedMember) : undefined,
-      ...(captureOrigin ? { onProcessOrigin: (value: RuntimeSourceProcessOrigin | undefined) => { processOrigin = value; } } : {}),
+      ...(saved.sources ? { sources: saved.sources } : {}),
+      sourceReference: saved.captured.recipeSources?.find(
+        (reference) => reference.memberId === input.memberId
+      ),
+      sourceProjectPath: savedMember
+        ? runtimeCaptureCwd({ savedSettings: saved.captured.savedSettings }, savedMember)
+        : undefined,
+      ...(captureOrigin
+        ? {
+            onProcessOrigin: (value: RuntimeSourceProcessOrigin | undefined) => {
+              processOrigin = value;
+            },
+          }
+        : {}),
     });
-  const selected = recipe(true);
+  const selected = recipe();
+  const launcherSource = preparedDraft?.launcherSource ?? saved.launcherSource(input.memberId);
   const originalSelection = structuredClone(selected);
   const effective = applyTeamModelProbeSelection(selected, input);
   let lost = false;
@@ -215,6 +168,8 @@ export async function captureSavedTeamModelProbe(
     if (lost) return false;
     try {
       saved.proof.assertCurrent();
+      launcherSource.assertCurrent();
+      preparedDraft?.assertCurrent();
       draftTemplates?.value?.assertCurrent();
       if (!managementValuesEqual(recipe(), originalSelection)) lost = true;
       return !lost;
@@ -228,16 +183,27 @@ export async function captureSavedTeamModelProbe(
   };
   const preparedProfile = await teamModelProbeProfile(
     effective.provider === 'claude' ? selected : effective,
-    saved.identity, assertSelection, options.assertPreparationCurrent
+    saved.identity,
+    assertSelection,
+    options.assertPreparationCurrent
   );
   assertSelection();
   options.assertPreparationCurrent?.();
   return {
     profile: preparedProfile,
     ...(processOrigin ? { processOrigin } : {}),
-    provenance: { teamBindingDigest: runtimeDigest(team.definition.binding),
-      selectionDigest: runtimeDigest(input), sourceRevision: input.launchId, rosterRevision: input.rosterRevision,
-      destinationKeys: [runtimeDigest(input.draft?.target ?? { launchId: input.launchId, memberId: input.memberId })] },
+    launcherSource,
+    provenance: {
+      teamBindingDigest: runtimeDigest(team.definition.binding),
+      selectionDigest: runtimeDigest(input),
+      sourceRevision: input.launchId,
+      rosterRevision: input.rosterRevision,
+      destinationKeys: [
+        runtimeDigest(
+          input.draft?.target ?? { launchId: input.launchId, memberId: input.memberId }
+        ),
+      ],
+    },
     readinessCapture: undefined,
     assertReadinessCapture: undefined,
     context,
@@ -278,15 +244,35 @@ export function captureTeamModelProbeSelection(options: {
   action: 'start' | 'read' | 'cancel';
   captureFingerprintIdentity(): CapturedHostFingerprintIdentity;
   captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
+  prepareTemplates?: PrepareRuntimeRecipeTemplates;
   assertCurrent(): void;
+  assertOriginal?(): void;
   assertPreparationCurrent?: (() => void) | undefined;
+  initialRuntimeEditable?(): boolean;
+  readObservations?(
+    teamId: string,
+    launchId: string
+  ): readonly import('./MemberEntry.js').RuntimeMemberObservation[];
+  prepareSelected?(selection: {
+    teamId: string;
+    launchId: string;
+    memberIds: readonly string[];
+    assertPreparationCurrent(): void;
+  }): Promise<{ team: HostedTeam; entries: MemberEntry[] }>;
 }) {
   options.assertCurrent();
   const { capturedTeam: team, launch, action, input } = options;
+  const belongs = (entry: MemberEntry) =>
+    entry.team === team ||
+    (!!team &&
+      entry.team.owner === team.owner &&
+      entry.binding.teamId === team.definition.binding.teamId &&
+      entry.binding.runId === input.launchId);
   const capturedOptions = (legacy = false) => {
     if (!team || !launch) throw new TeamLaunchError('invalid', 'team');
-    const source = team.capture === undefined ? undefined : runtimeCaptureSourceSchema.parse(team.capture);
-    const member = source?.members.find(row => row.memberId === input.memberId);
+    const source =
+      team.capture === undefined ? undefined : runtimeCaptureSourceSchema.parse(team.capture);
+    const member = source?.members.find((row) => row.memberId === input.memberId);
     const captureSavedTemplates = () => {
       options.assertCurrent();
       if (!source) return undefined;
@@ -299,14 +285,24 @@ export function captureTeamModelProbeSelection(options: {
       return retainedRuntimeCaptureTemplates(options.profile, team, source, options.assertCurrent);
     };
     return {
-      launch, team, runtime: options.profile.runtime, captureSavedTemplates,
-      ...(!legacy && options.captureTemplates ? { captureTemplates: options.captureTemplates } : {}),
+      launch,
+      team,
+      runtime: options.profile.runtime,
+      captureSavedTemplates,
+      ...(!legacy && options.captureTemplates
+        ? { captureTemplates: options.captureTemplates }
+        : {}),
       ...(options.sources ? { sources: options.sources } : {}),
-      sourceReference: source?.recipeSources?.find(row => row.memberId === input.memberId),
-      sourceProjectPath: source && member ? runtimeCaptureCwd({ savedSettings: source.savedSettings }, member) : undefined,
-      input, principalId: options.profile.principalId,
-      entries: options.entries.filter(entry => entry.team === team),
+      sourceReference: source?.recipeSources?.find((row) => row.memberId === input.memberId),
+      sourceProjectPath:
+        source && member
+          ? runtimeCaptureCwd({ savedSettings: source.savedSettings }, member)
+          : undefined,
+      input,
+      principalId: options.profile.principalId,
+      entries: options.entries.filter(belongs),
       assertCurrent: options.assertCurrent,
+      ...(options.assertOriginal ? { assertOriginal: options.assertOriginal } : {}),
     };
   };
   if (action === 'cancel') {
@@ -317,10 +313,15 @@ export function captureTeamModelProbeSelection(options: {
       context: teamModelProbeContext(original.definition.binding.teamId, input),
       assertOperationAuthority: (permission: 'read' | 'control') => {
         options.assertCurrent();
-        original.owner.withLaunchAuthority(options.profile.principalId, permission, () => undefined);
+        original.owner.withLaunchAuthority(
+          options.profile.principalId,
+          permission,
+          () => undefined
+        );
       },
       ...(!input.draft && !isSavedTeamModelSource(input.launchId) && team && launch
-        ? { legacyIdentity: () => captureLegacyTeamModelProbeIdentity(capturedOptions(true)) } : {}),
+        ? { legacyIdentity: () => captureLegacyTeamModelProbeIdentity(capturedOptions(true)) }
+        : {}),
       model: input.model,
       effort: input.effort,
       modelContext: input.context,
@@ -329,24 +330,166 @@ export function captureTeamModelProbeSelection(options: {
   }
   if (!team || !launch || isSavedTeamModelSource(input.launchId)) {
     if (!options.team) throw new TeamLaunchError('invalid', 'team');
-    return captureSavedTeamModelProbe({ ...options, team: options.team,
+    const initial = !options.capturedTeam && !options.launch;
+    const initialRuntimeEditable = options.initialRuntimeEditable;
+    const capturedTeam = options.capturedTeam,
+      capturedLaunch = options.launch;
+    return captureSavedTeamModelProbe({
+      ...options,
+      team: options.team,
       assertRuntimeHistory: () => {
-        if (!isUnstartedCaptureEditable({ ...options, team: options.capturedTeam }))
+        if (
+          options.initialRuntimeEditable !== initialRuntimeEditable ||
+          options.capturedTeam !== capturedTeam ||
+          options.launch !== capturedLaunch ||
+          !(initial
+            ? initialRuntimeEditable?.() === true
+            : isUnstartedCaptureEditable({ ...options, team: options.capturedTeam }))
+        )
           throw new TeamLaunchError('hold', 'saved-model-runtime-history');
-      } });
+      },
+    });
   }
   assertCapturedRosterCurrent(team);
-  return captureTeamModelProbe({
-    ...capturedOptions(), action,
-    captureFingerprintIdentity: options.captureFingerprintIdentity,
-    assertPreparationCurrent: options.assertPreparationCurrent,
-  });
+  const originalSource = structuredClone(team.capture);
+  const selection = launch.readModelProbeSelection(action === 'start' ? 'control' : 'read');
+  if (selection.launchId !== input.launchId || selection.rosterRevision !== input.rosterRevision)
+    throw new TeamLaunchError('conflict', 'probe-selection');
+  const current = () => {
+    options.assertCurrent();
+    assertCapturedRosterCurrent(team);
+    if (
+      !managementValuesEqual({ source: team.capture }, { source: originalSource }) ||
+      !managementValuesEqual(
+        launch.readModelProbeSelection(action === 'start' ? 'control' : 'read'),
+        selection
+      )
+    )
+      throw new TeamLaunchError('conflict', 'probe-selection');
+  };
+  const preparing = () => {
+    current();
+    options.assertPreparationCurrent?.();
+  };
+  const observed = options
+    .readObservations?.(team.definition.binding.teamId, input.launchId)
+    .find((row) => row.profile.memberId === input.memberId);
+  const existing = options.entries.find(
+    (row) => belongs(row) && row.profile.memberId === input.memberId
+  );
+  const savedProvider = existing?.profile.provider ?? observed?.profile.provider;
+  const desiredProvider =
+    input.draft?.providerId === 'anthropic' ? 'claude' : input.draft?.providerId;
+  const sameProvider = desiredProvider !== undefined && savedProvider === desiredProvider;
+  const captured = capturedOptions();
+  const liveOriginal =
+    !existing && observed
+      ? retainedLiveCaptures(options.profile, team).find((value) => {
+          const binding = value.current?.binding ?? value.row.selected?.binding;
+          return (
+            value.capture.member.memberId === input.memberId &&
+            binding &&
+            managementValuesEqual(normalizeBinding(binding), observed.binding)
+          );
+        })
+      : undefined;
+  const liveCapture = existing?.liveRosterCapture ?? liveOriginal?.capture;
+  const originalReference = liveCapture ? liveCapture.sourceReference : captured.sourceReference;
+  const sourceProjectPath = liveCapture?.sourceCwd ?? captured.sourceProjectPath;
+  const draftPreparation = captureDraftModelRecipe(
+    { ...options, team, assertPreparationCurrent: preparing },
+    input,
+    sameProvider
+      ? originalReference
+        ? { kind: 'reference', reference: originalReference }
+        : { kind: 'absent' }
+      : { kind: 'current' },
+    sameProvider ? sourceProjectPath : undefined
+  );
+  let qualifiedEntry = existing;
+  const launcherSource =
+    !sameProvider && draftPreparation
+      ? draftPreparation.launcherSource
+      : existing
+        ? captureMemberLauncherSourceSelection(options.profile, existing, options.sources)
+        : captureRecipeLauncherSourceSelection({
+            profile: options.profile,
+            sources: options.sources,
+            reference: originalReference,
+            scope: team.definition.scope,
+            teamId: team.definition.binding.teamId,
+            memberId: input.memberId,
+            provider:
+              savedProvider ??
+              (() => {
+                throw new TeamLaunchError('hold', 'probe-member');
+              })(),
+            projectPath:
+              sourceProjectPath ??
+              runtimeRecipeRawSelection(
+                options.profile.runtime,
+                team.definition.binding.teamId,
+                input.memberId,
+                savedProvider === 'claude' ? 'anthropic' : savedProvider,
+                true
+              ).recipe.cwd,
+            assertOriginal() {
+              current();
+              if (
+                liveOriginal &&
+                !managementValuesEqual(
+                  retainedLiveCaptures(options.profile, team).find(
+                    (value) => value.capture.commandId === liveOriginal.capture.commandId
+                  )?.capture,
+                  liveOriginal.capture
+                )
+              )
+                throw new TeamLaunchError('hold', 'probe-selection');
+            },
+            assertQualified() {
+              current();
+              if (!qualifiedEntry) throw new TeamLaunchError('hold', 'probe-selection');
+              readMemberProfilePairs(qualifiedEntry);
+            },
+          });
+  return (async () => {
+    let entries = options.entries.filter(belongs);
+    if (options.prepareSelected && (!input.draft || sameProvider)) {
+      const prepared = await options.prepareSelected({
+        teamId: team.definition.binding.teamId,
+        launchId: input.launchId,
+        memberIds: [input.memberId],
+        assertPreparationCurrent: preparing,
+      });
+      current();
+      if (prepared.team !== team) throw new TeamLaunchError('hold', 'probe-selection');
+      entries = prepared.entries;
+      qualifiedEntry = entries.find((entry) => entry.profile.memberId === input.memberId);
+    }
+    const preparedDraft =
+      draftPreparation && (await draftPreparation.prepare(options.captureFingerprintIdentity()));
+    current();
+    return captureTeamModelProbe({
+      ...capturedOptions(),
+      entries,
+      action,
+      launcherSource,
+      ...(preparedDraft ? { readPrivateRecipe: () => preparedDraft.read() } : {}),
+      captureFingerprintIdentity: options.captureFingerprintIdentity,
+      assertPreparationCurrent: preparing,
+    });
+  })();
 }
 
 /** Forward the coordinator's exact owners; no selection, state or new authority is cached here. */
 export function captureRuntimeTeamModelProbeSelection(
-  host: Pick<Parameters<typeof captureTeamModelProbeSelection>[0],
-    'profile' | 'sources' | 'captureFingerprintIdentity' | 'captureTemplates'> & { teams: ReadonlyMap<string, HostedTeam> },
+  host: Pick<
+    Parameters<typeof captureTeamModelProbeSelection>[0],
+    'profile' | 'sources' | 'captureFingerprintIdentity' | 'captureTemplates' | 'prepareTemplates'
+  > & {
+    teams: ReadonlyMap<string, HostedTeam>;
+    assertWriter(): void;
+  },
   state: {
     capturedTeams: ReadonlyMap<string, HostedTeam>;
     launches: ReadonlyMap<string, TeamLaunchOwner>;
@@ -355,18 +498,252 @@ export function captureRuntimeTeamModelProbeSelection(
     retainedLaunches: ReadonlyMap<string, RetainedLaunchInspection>;
     assertCurrent(): void;
     assertPreparationCurrent?: (() => void) | undefined;
+    initialRuntimeEditable?(): boolean;
+    readObservations?(
+      teamId: string,
+      launchId: string
+    ): readonly import('./MemberEntry.js').RuntimeMemberObservation[];
+    prepareSelected?: Parameters<typeof captureTeamModelProbeSelection>[0]['prepareSelected'];
   },
   teamId: string,
   input: TeamModelProbeSelection,
   action: 'start' | 'read' | 'cancel'
 ) {
   return captureTeamModelProbeSelection({
-    profile: host.profile, ...(host.sources ? { sources: host.sources } : {}),
+    profile: host.profile,
+    ...(host.sources ? { sources: host.sources } : {}),
     captureFingerprintIdentity: host.captureFingerprintIdentity,
     ...(host.captureTemplates ? { captureTemplates: host.captureTemplates } : {}),
-    team: host.teams.get(teamId), capturedTeam: state.capturedTeams.get(teamId),
-    launch: state.launches.get(teamId), entries: [...state.entries.values()],
-    runtime: state.runtime, retainedLaunches: state.retainedLaunches, input, action,
-    assertCurrent: state.assertCurrent, assertPreparationCurrent: state.assertPreparationCurrent,
+    ...(host.prepareTemplates ? { prepareTemplates: host.prepareTemplates } : {}),
+    assertOriginal: () => host.assertWriter(),
+    team: host.teams.get(teamId),
+    capturedTeam: state.capturedTeams.get(teamId),
+    launch: state.launches.get(teamId),
+    entries: [...state.entries.values()],
+    runtime: state.runtime,
+    retainedLaunches: state.retainedLaunches,
+    input,
+    action,
+    ...(state.initialRuntimeEditable
+      ? { initialRuntimeEditable: state.initialRuntimeEditable }
+      : {}),
+    ...(state.readObservations ? { readObservations: state.readObservations } : {}),
+    ...(state.prepareSelected ? { prepareSelected: state.prepareSelected } : {}),
+    assertCurrent: state.assertCurrent,
+    assertPreparationCurrent: state.assertPreparationCurrent,
   });
+}
+
+const createDraftHeld = (): never => {
+  throw new TeamLaunchError('conflict', 'creation-source-changed');
+};
+
+function legacyProfile(
+  recipe: ReturnType<typeof captureDraftSource>['selections'][number]['recipe']
+): ProviderManagementProfile {
+  const mechanism = teamModelProbeMechanism(recipe);
+  const prefix =
+    recipe.provider === 'opencode' &&
+    recipe.nativeGeneration !== 'v2' &&
+    recipe.model.startsWith(recipe.nativeOptions.providerId + '/')
+      ? V1_NATIVE_MODEL_PROBE_PREFIX
+      : 'team-probe-';
+  const key =
+    prefix +
+    runtimeDigest(
+      mechanism.timeoutMs > 30000
+        ? { profile: recipe, startupPolicy: 'opencode-v2-probe-budget-v1' }
+        : recipe
+    );
+  return { ...mechanism, profileId: key, configRevision: key };
+}
+
+function retainedTemplates(
+  input: ReturnType<typeof createTeamLaunchPreparationInputSchema.parse>,
+  seedDraftDigest: string,
+  original: Readonly<StoredModelProbe>,
+  readOriginal: () => unknown,
+  assertOriginal: () => void
+) {
+  return RetainedRuntimeRecipeOriginal.capture({
+    teamId: effectId('creation-preflight', seedDraftDigest),
+    memberIds: [
+      'lead',
+      ...input.draft.members.map((member) => effectId('creation-preflight-member', member.name)),
+    ],
+    original,
+    readOriginal,
+    assertCurrent: assertOriginal,
+  });
+}
+
+/** Only the existing owner may use this locator to compare an actual markerless original. */
+export function captureLegacyCreateTeamProbeIdentity(
+  profile: TeamHostProfile,
+  raw: unknown,
+  memberName: string,
+  assertOriginal: () => void,
+  original: Readonly<StoredModelProbe>,
+  readOriginal: () => unknown
+) {
+  assertOriginal();
+  const input = createTeamLaunchPreparationInputSchema.parse(raw);
+  if (
+    original.kind !== 'model.probe' ||
+    original.selectionFingerprintKdf !== undefined ||
+    original.commandId !==
+      effectId('creation-probe', digest(profile.owner), input.preparationId, memberName)
+  )
+    createDraftHeld();
+  const seedDraftDigest = digest({
+    owner: profile.owner,
+    principalId: profile.principalId,
+    draft: input.draft,
+    templates: profile.runtime?.providerTemplates ?? [],
+  });
+  const templates = retainedTemplates(
+    input,
+    seedDraftDigest,
+    original,
+    readOriginal,
+    assertOriginal
+  );
+  const captured = captureDraftSource(
+    profile,
+    input,
+    seedDraftDigest,
+    false,
+    undefined,
+    undefined,
+    templates
+  );
+  const row = captured.selections.find((value) => value.memberName === memberName);
+  if (!row) throw new TeamLaunchError('conflict', 'creation-probe-selection');
+  const selected = legacyProfile(row.recipe);
+  const selection = { profile: selected, ...row.selection };
+  const context = digest({
+    draftDigest: captured.draftDigest,
+    preparationId: input.preparationId,
+    selection,
+  });
+  assertOriginal();
+  return { profileId: selected.profileId, configRevision: selected.configRevision, context };
+}
+
+/** A markerless original may still be read and completed using its exact historical recipe. */
+export function captureRetainedCreateTeamDraft(
+  profile: TeamHostProfile,
+  raw: unknown,
+  original: Readonly<StoredModelProbe>,
+  assertCurrent: () => void,
+  assertOriginal: () => void,
+  readOriginal: () => unknown,
+  validateWorkspace = true,
+  _sources?: RuntimeRecipeSources
+) {
+  assertOriginal();
+  const input = createTeamLaunchPreparationInputSchema.parse(raw);
+  const expected = structuredClone(original);
+  if (
+    original.kind !== 'model.probe' ||
+    original.selectionFingerprintKdf !== undefined ||
+    original.commandId !==
+      effectId('creation-probe', digest(profile.owner), input.preparationId, 'team-lead')
+  )
+    createDraftHeld();
+  const material = structuredClone({
+    owner: profile.owner,
+    principalId: profile.principalId,
+    draft: input.draft,
+    templates: profile.runtime?.providerTemplates ?? [],
+  });
+  const templates = retainedTemplates(
+    input,
+    digest(material),
+    original,
+    readOriginal,
+    assertCurrent
+  );
+  // A markerless probe retains no source-reference field. Compare the complete no-source original;
+  // a source-associated historical receipt cannot be repaired from today's selected pointer.
+  const captured = captureDraftSource(
+    profile,
+    input,
+    digest(material),
+    validateWorkspace,
+    undefined,
+    [],
+    templates
+  );
+  const observation = structuredClone(captured);
+  const selections = captured.selections.map((row) => {
+    const selection = { profile: legacyProfile(row.recipe), ...row.selection };
+    return {
+      memberName: row.memberName,
+      selection,
+      key: digest(selection),
+      processOrigin: row.processOrigin,
+      recipe: structuredClone(row.recipe),
+    };
+  });
+  const first = selections[0]!;
+  if (
+    first.selection.profile.profileId !== original.profileId ||
+    first.selection.profile.configRevision !== original.configRevision ||
+    first.selection.providerId !== original.providerId ||
+    first.selection.model !== original.modelId ||
+    first.selection.effort !== original.effort ||
+    first.selection.context !== original.modelContext ||
+    original.context !==
+      digest({
+        draftDigest: captured.draftDigest,
+        preparationId: input.preparationId,
+        selection: first.selection,
+      })
+  )
+    createDraftHeld();
+  assertOriginal();
+  if (!managementValuesEqual(original, expected)) createDraftHeld();
+  let lost = false;
+  const current = () => {
+    if (lost) createDraftHeld();
+    try {
+      assertCurrent();
+      if (
+        !profile.creation?.contextIds.includes(input.draft.contextId) ||
+        !managementValuesEqual(input, createTeamLaunchPreparationInputSchema.parse(raw)) ||
+        !managementValuesEqual(material, {
+          owner: profile.owner,
+          principalId: profile.principalId,
+          draft: input.draft,
+          templates: profile.runtime?.providerTemplates ?? [],
+        }) ||
+        !managementValuesEqual(
+          observation,
+          captureDraftSource(
+            profile,
+            input,
+            captured.seedDraftDigest,
+            validateWorkspace,
+            undefined,
+            [],
+            templates
+          )
+        )
+      )
+        createDraftHeld();
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
+  };
+  current();
+  return {
+    input: captured.input,
+    draftDigest: captured.draftDigest,
+    seedDraftDigest: captured.seedDraftDigest,
+    selections,
+    sourceSelections: captured.sourceSelections,
+    assertCurrent: current,
+  };
 }

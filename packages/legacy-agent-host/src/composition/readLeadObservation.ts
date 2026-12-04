@@ -4,14 +4,14 @@ import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 
 /** Existing Lead views consume canonical captured observations; no transcript or native-JSON guesses. */
-export function readLeadObservation(
+export function readLeadObservation<Entry extends Pick<MemberEntry, 'binding' | 'team'>>(
   options: {
     team: HostedTeam | undefined;
     principalId: string;
-    entries: readonly MemberEntry[];
+    entries: readonly Entry[];
     runtime: Pick<RuntimeOwner, 'readCapturedSession' | 'readActivitySnapshot'>;
     launch: { launchId: string; rosterRevision: string } | undefined;
-    isCurrent(entry: MemberEntry): boolean;
+    isCurrent(entry: Entry): boolean;
     assertCurrent(): void;
   },
   kind: 'activity' | 'context'
@@ -24,7 +24,7 @@ export function readLeadObservation(
     'read',
     (revision) => revision
   );
-  const finish = (value: JsonValue, entry?: MemberEntry): JsonValue => {
+  const finish = (value: JsonValue, entry?: Entry): JsonValue => {
     options.assertCurrent();
     if (entry && !options.isCurrent(entry)) throw new RuntimeOwnerError('hold');
     return team.owner.withLaunchAuthority(options.principalId, 'read', (revision) => {
@@ -33,7 +33,7 @@ export function readLeadObservation(
     });
   };
   const lead = team.connection.readRoster().members.find((member) => member.role === 'lead');
-  const offline = (entry?: MemberEntry): JsonValue =>
+  const offline = (entry?: Entry): JsonValue =>
     finish(
       kind === 'activity'
         ? { kind: 'team-lead-activity', state: 'offline', launch: null }

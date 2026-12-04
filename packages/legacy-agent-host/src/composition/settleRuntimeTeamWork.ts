@@ -21,7 +21,6 @@ export async function settleRuntimeTeamWork(options: {
   available(teamId: string): boolean;
   settleGoal(team: HostedTeam): Promise<void>;
 }): Promise<void> {
-  const entries = [...options.entries];
   for (const launch of options.launches) {
     try { launch.refresh(); } catch { /* Original roster/custody debt remains held. */ }
   }
@@ -35,6 +34,8 @@ export async function settleRuntimeTeamWork(options: {
       await options.settleGoal(team);
     } catch { /* Durable pending/held obligations remain with their original owner. */ }
   }
+  // Recovery may qualify its original recipients during this same pass.
+  const entries = [...options.entries];
   await options.interactions.pump(entries);
   for (const entry of entries) {
     if (options.isSealed()) break;

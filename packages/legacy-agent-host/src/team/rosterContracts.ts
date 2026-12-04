@@ -1,5 +1,13 @@
+import { isAbsolute } from 'node:path';
+import { z } from 'zod';
+import { TeamOwnerError } from './contracts.js';
+import {
+  profileDigestIdentitySchema,
+  validProfileDigestPairs,
+} from '../management/commandIdentity.js';
 import type { TeamMember } from './contracts.js';
 import type { TeamSavedSettings } from './rosterSchema.js';
+import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 export type { TeamSavedSettings } from './rosterSchema.js';
 
 /** Saved application choices, never native credentials/executables/session selectors. */
@@ -117,11 +125,20 @@ export interface LiveRosterSelection {
   principalId: string;
   delivery: import('./contracts.js').DeliveryBinding;
   configurationDigest: string;
+  configurationIdentity?: ProfileDigestIdentity;
 }
 
 export interface LiveRosterMembershipRecord {
   schemaVersion: 1;
-  phase: 'pending' | 'captured' | 'preparing' | 'published' | 'compensating' | 'held' | 'completed' | 'rejected';
+  phase:
+    | 'pending'
+    | 'captured'
+    | 'preparing'
+    | 'published'
+    | 'compensating'
+    | 'held'
+    | 'completed'
+    | 'rejected';
   input: ReplaceTeamRoster;
   requestDigest: string;
   authorityRevision: number;
@@ -134,9 +151,141 @@ export interface LiveRosterMembershipRecord {
   delta: LiveRosterDelta;
   peerDigest: string;
   savedSettingsDigest: string;
-  capture?: import('./liveRosterMembership.js').LiveRosterCaptureView;
+  capture?: LiveRosterCaptureView;
   selection?: LiveRosterSelection;
   publication?: LiveRosterEdge;
   compensation?: LiveRosterEdge;
   rejection?: import('./contracts.js').TeamOwnerErrorCode;
 }
+
+const id = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => !value.includes('\0'));
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const memberId = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
+const remainingMs = z.number().int().min(1).max(100_000);
+
+/** Private Main/Host conversation; never a Renderer operation or a new command. */
+export const liveRosterPrivateInputSchema = z.discriminatedUnion('phase', [
+  z.object({ phase: z.literal('capture'), remainingMs }).strict(),
+  z.object({ phase: z.literal('continue'), captureDigest: hash, remainingMs }).strict(),
+  z.object({ phase: z.literal('read') }).strict(),
+]);
+export type LiveRosterPrivateInput = z.infer<typeof liveRosterPrivateInputSchema>;
+
+export const liveRosterCaptureViewSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    commandId: id,
+    teamId: id,
+    requestDigest: hash,
+    expectedRevision: hash,
+    launchId: id,
+    sourceCaptureDigest: hash,
+    captureDigest: hash,
+    target: z
+      .object({
+        memberId,
+        name: memberId,
+        provider: z.enum(['claude', 'codex', 'opencode']),
+        modelProviderId: id.nullable(),
+        modelId: id,
+        workspace: z
+          .string()
+          .min(1)
+          .max(8192)
+          .refine((value) => !value.includes('\0') && isAbsolute(value)),
+        optionsDigest: hash,
+        configurationDigest: hash,
+        configurationIdentity: profileDigestIdentitySchema.optional(),
+      })
+      .strict()
+      .refine(validProfileDigestPairs),
+  })
+  .strict()
+  .refine((value) =>
+    value.target.provider === 'opencode'
+      ? value.target.modelProviderId !== null
+      : value.target.modelProviderId === null
+  );
+export type LiveRosterCaptureView = z.infer<typeof liveRosterCaptureViewSchema>;
+
+export const liveRosterPendingViewSchema = z
+  .object({
+    commandId: id,
+    requestDigest: hash,
+    phase: z.enum(['pending', 'captured', 'preparing', 'published', 'compensating', 'held']),
+    captureDigest: hash.nullable(),
+  })
+  .strict();
+export type LiveRosterPendingView = z.infer<typeof liveRosterPendingViewSchema>;
+
+export const liveRosterResponseSchema = z.union([
+  z
+    .object({
+      ok: z.literal(true),
+      liveRosterCapture: liveRosterCaptureViewSchema,
+      /** Host-issued projection of the original logical command; never accepted from a renderer. */
+      projectDefinition: z
+        .object({
+          logicalCommandId: id,
+          logicalHandleId: id,
+          logicalTeamId: id,
+          logicalExpectedRevision: hash,
+          logicalRequestDigest: hash,
+          selectionDigest: hash,
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+  z.object({ ok: z.literal(true), liveRosterPending: liveRosterPendingViewSchema }).strict(),
+  z
+    .object({
+      ok: z.literal(true),
+      value: z
+        .object({ commandId: id, revision: hash, settingsFingerprint: hash.optional() })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      ok: z.literal(false),
+      code: z.enum(['invalid', 'conflict', 'forbidden', 'hold']),
+      outcome: z.enum(['rejected', 'unknown']),
+    })
+    .strict(),
+]);
+export type LiveRosterResponse = z.infer<typeof liveRosterResponseSchema>;
+
+/** The existing envelope owns binding/lease/origin parsing; this checks its finite phase join. */
+export function parseLiveRosterPrivateInput(
+  method: 'team.roster.replace' | 'team.roster.lookup',
+  raw: unknown,
+  origin?: { remainingMs: number }
+): LiveRosterPrivateInput {
+  const input = liveRosterPrivateInputSchema.parse(raw);
+  if (
+    !['team.roster.replace', 'team.roster.lookup'].includes(method) ||
+    (method === 'team.roster.lookup') !== (input.phase === 'read') ||
+    (origin !== undefined &&
+      (input.phase !== 'continue' || origin.remainingMs !== input.remainingMs))
+  )
+    throw new TeamOwnerError('invalid');
+  return input;
+}
+
+/** No raw recipe, key, executable, option object or public readiness flag crosses this boundary. */
+export function parseLiveRosterResponse(raw: unknown): LiveRosterResponse {
+  const result = liveRosterResponseSchema.parse(raw);
+  if (Buffer.byteLength(JSON.stringify(result)) > 64 * 1024) throw new TeamOwnerError('hold');
+  return result;
+}
+
+export {
+  id as liveRosterIdSchema,
+  hash as liveRosterHashSchema,
+  memberId as liveRosterMemberIdSchema,
+};

@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import { openCodeManagedPreferencesDigest } from '@agent-teams/legacy-agent-host/runtime-sources';
+import {
+  openCodeManagedPreferencesDigest,
+  runtimeSourceAuthoritySchema,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { CapturedRuntimeSourceError } from '../infrastructure/CapturedRuntimeSources';
 
@@ -33,12 +36,21 @@ export async function refreshCapturedRuntimeConfiguration(
 }
 
 async function refreshConfiguration(sources: CapturedRuntimeSources) {
+  const protectedFamily = Object.hasOwn(sources, 'sourceAuthority');
+  if (protectedFamily) {
+    runtimeSourceAuthoritySchema.parse(sources.sourceAuthority);
+    const recovered = await sources.recover();
+    if (recovered && recovered.phase !== 'published')
+      throw new CapturedRuntimeSourceError(recovered.reason ?? 'native-outcome-unknown');
+  }
   let current = await sources.current();
   if (current.configurationCurrent === undefined && !sources.capturePreferences) return current;
-  const recovered = await sources.recover();
-  if (recovered && recovered.phase !== 'published')
-    throw new CapturedRuntimeSourceError(recovered.reason ?? 'native-outcome-unknown');
-  if (recovered) current = await sources.current();
+  if (!protectedFamily) {
+    const recovered = await sources.recover();
+    if (recovered && recovered.phase !== 'published')
+      throw new CapturedRuntimeSourceError(recovered.reason ?? 'native-outcome-unknown');
+    if (recovered) current = await sources.current();
+  }
   const preferences = await sources.capturePreferences?.();
   const preferencesDigest = preferences && openCodeManagedPreferencesDigest(preferences);
   if (

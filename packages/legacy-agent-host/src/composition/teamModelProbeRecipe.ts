@@ -1,6 +1,11 @@
 import { runtimeDigest } from '../runtime/identity.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
-import { resolveCapturedRuntimeRecipe, resolveRuntimeRecipe, runtimeRecipeSelection, runtimeProviderId } from './runtimeRecipe.js';
+import {
+  resolveCapturedRuntimeRecipe,
+  resolveRuntimeRecipe,
+  runtimeRecipeSelection,
+  runtimeProviderId,
+} from './runtimeRecipe.js';
 import { applyLaunchConfiguration } from './launchConfiguration.js';
 import { selectedOpenCodeManagedLimits } from './openCodeManagedPreferences.js';
 import { withOpenCodeModelLimits } from '../adapters/providers/withOpenCodeModelLimits.js';
@@ -26,6 +31,11 @@ export function resolveTeamModelProbeRecipe(options: {
   captureSavedTemplates?(): RuntimeRecipeTemplateIdentity | undefined;
   sourceReference?: RuntimeSourceReference | undefined;
   sourceProjectPath?: string | undefined;
+  readPrivateRecipe?(): {
+    recipe: RuntimeMemberProfile;
+    processOrigin: RuntimeSourceProcessOrigin | undefined;
+  };
+  readSavedProcessOrigin?(): RuntimeSourceProcessOrigin | undefined;
   onProcessOrigin?(origin: RuntimeSourceProcessOrigin | undefined): void;
 }): RuntimeMemberProfile {
   const { input, saved, team } = options;
@@ -57,9 +67,15 @@ export function resolveTeamModelProbeRecipe(options: {
   const sameProvider = saved && runtimeProviderId(saved) === draft.providerId;
   const recipe = sameProvider ? structuredClone(saved) : privateRecipe();
   if (sameProvider) savedOrigin(saved);
-  const savedV1Preferences = sameProvider && saved.provider === 'opencode' &&
-    saved.nativeGeneration !== 'v2' && saved.managedPreferences;
-  if (sameProvider && (input.model === '__provider_default__' || input.effort === undefined || savedV1Preferences)) {
+  const savedV1Preferences =
+    sameProvider &&
+    saved.provider === 'opencode' &&
+    saved.nativeGeneration !== 'v2' &&
+    saved.managedPreferences;
+  if (
+    sameProvider &&
+    (input.model === '__provider_default__' || input.effort === undefined || savedV1Preferences)
+  ) {
     const defaults = privateRecipe();
     const identity = (profile: RuntimeMemberProfile) =>
       runtimeDigest({
@@ -74,23 +90,29 @@ export function resolveTeamModelProbeRecipe(options: {
         ...(profile.provider === 'opencode'
           ? {
               endpoint: profile.endpoint,
-              ...(profile.managedPreferences ? { managedPreferences: profile.managedPreferences } : {}),
+              ...(profile.managedPreferences
+                ? { managedPreferences: profile.managedPreferences }
+                : {}),
               ...(profile.nativeGeneration === 'v2'
                 ? {
                     nativeGeneration: profile.nativeGeneration,
                     protocolRevision: profile.protocolRevision,
-                    ...(profile.embedded ? { embedded: {
-                      version: profile.embedded.version,
-                      directory: profile.embedded.directory,
-                      manifestSha256: profile.embedded.manifestSha256,
-                      platform: profile.embedded.platform,
-                      arch: profile.embedded.arch,
-                      externalDirectory: profile.embedded.externalDirectory,
-                    } } : {
-                      nativeProviderId: profile.nativeOptions.providerId,
-                      model: profile.model,
-                      nativeVariant: profile.nativeOptions.variant,
-                    }),
+                    ...(profile.embedded
+                      ? {
+                          embedded: {
+                            version: profile.embedded.version,
+                            directory: profile.embedded.directory,
+                            manifestSha256: profile.embedded.manifestSha256,
+                            platform: profile.embedded.platform,
+                            arch: profile.embedded.arch,
+                            externalDirectory: profile.embedded.externalDirectory,
+                          },
+                        }
+                      : {
+                          nativeProviderId: profile.nativeOptions.providerId,
+                          model: profile.model,
+                          nativeVariant: profile.nativeOptions.variant,
+                        }),
                   }
                 : {}),
             }
@@ -100,9 +122,12 @@ export function resolveTeamModelProbeRecipe(options: {
     if (savedV1Preferences && saved.provider === 'opencode' && defaults.provider === 'opencode') {
       const modelId = `${saved.nativeOptions.providerId}/${saved.model}`;
       const limits = selectedOpenCodeManagedLimits(defaults.managedPreferences, modelId);
-      if (limits) expected = withOpenCodeModelLimits(defaults, {
-        providerId: saved.nativeOptions.providerId, modelId, limits,
-      });
+      if (limits)
+        expected = withOpenCodeModelLimits(defaults, {
+          providerId: saved.nativeOptions.providerId,
+          modelId,
+          limits,
+        });
     }
     if (identity(expected) !== identity(saved))
       throw new TeamLaunchError('conflict', 'probe-default-recipe');
@@ -111,12 +136,17 @@ export function resolveTeamModelProbeRecipe(options: {
     if (savedV1Preferences) recipe.environment = structuredClone(defaults.environment);
     // An externally owned old V2 session cannot change its pair. A fresh embedded
     // probe uses the original private default without rebinding the account/engine.
-    if (input.model === '__provider_default__' &&
-        !(recipe.provider === 'opencode' && recipe.nativeGeneration === 'v2' && !recipe.embedded))
+    if (
+      input.model === '__provider_default__' &&
+      !(recipe.provider === 'opencode' && recipe.nativeGeneration === 'v2' && !recipe.embedded)
+    )
       recipe.model = defaults.model;
-    if (input.model === '__provider_default__' && recipe.provider === 'opencode' &&
-        defaults.provider === 'opencode' &&
-        (recipe.nativeGeneration !== 'v2' || (recipe.embedded && defaults.embedded))) {
+    if (
+      input.model === '__provider_default__' &&
+      recipe.provider === 'opencode' &&
+      defaults.provider === 'opencode' &&
+      (recipe.nativeGeneration !== 'v2' || (recipe.embedded && defaults.embedded))
+    ) {
       recipe.nativeOptions.providerId = defaults.nativeOptions.providerId;
       if (defaults.embedded) recipe.embedded = structuredClone(defaults.embedded);
       delete recipe.nativeOptions.variant;
@@ -135,8 +165,11 @@ export function resolveTeamModelProbeRecipe(options: {
         delete recipe.nativeOptions.reasoningEffort;
         if (defaults.nativeOptions.reasoningEffort !== undefined)
           recipe.nativeOptions.reasoningEffort = defaults.nativeOptions.reasoningEffort;
-      } else if (recipe.provider === 'opencode' && defaults.provider === 'opencode' &&
-                 recipe.nativeGeneration !== 'v2') {
+      } else if (
+        recipe.provider === 'opencode' &&
+        defaults.provider === 'opencode' &&
+        recipe.nativeGeneration !== 'v2'
+      ) {
         delete recipe.nativeOptions.variant;
         if (defaults.nativeOptions.variant !== undefined)
           recipe.nativeOptions.variant = defaults.nativeOptions.variant;
@@ -144,35 +177,99 @@ export function resolveTeamModelProbeRecipe(options: {
     }
   }
   function privateRecipe() {
+    if (options.readPrivateRecipe) {
+      const selected = options.readPrivateRecipe();
+      if (runtimeProviderId(selected.recipe) !== desiredProviderId)
+        throw new TeamLaunchError('hold', 'probe-default-recipe');
+      if (!sameProvider) options.onProcessOrigin?.(selected.processOrigin);
+      return selected.recipe;
+    }
     // A new member never borrows an existing member's native account/session.
-    const runtime = row ? options.runtime : {
-      members: [],
-      ...(options.runtime?.providerTemplates === undefined ? {} :
-        { providerTemplates: options.runtime.providerTemplates }),
-    };
-    const selected = runtimeRecipeSelection(runtime, team.definition.binding.teamId, input.memberId, desiredProviderId);
-    const templates = selected.usesTemplate ? options.templates ?? options.captureTemplates?.() : undefined;
-    const seed = resolveRuntimeRecipe(runtime, team.definition.binding.teamId, input.memberId,
-      desiredProviderId, false, templates);
+    const runtime = row
+      ? options.runtime
+      : {
+          members: [],
+          ...(options.runtime?.providerTemplates === undefined
+            ? {}
+            : { providerTemplates: options.runtime.providerTemplates }),
+        };
+    const selected = runtimeRecipeSelection(
+      runtime,
+      team.definition.binding.teamId,
+      input.memberId,
+      desiredProviderId
+    );
+    const templates = selected.usesTemplate
+      ? (options.templates ?? options.captureTemplates?.())
+      : undefined;
+    const seed = resolveRuntimeRecipe(
+      runtime,
+      team.definition.binding.teamId,
+      input.memberId,
+      desiredProviderId,
+      false,
+      templates
+    );
     const projectPath = roster.savedSettings?.cwd ?? team.definition.savedSettings?.cwd ?? seed.cwd;
-    const reference = sameProvider ? options.sourceReference :
-      options.sources?.currentForRecipe(team.definition.scope, projectPath, seed);
+    const reference = sameProvider
+      ? options.sourceReference
+      : options.sources?.currentForRecipe(team.definition.scope, projectPath, seed);
     if (options.onProcessOrigin && seed.windowsBroker && !sameProvider)
-      options.onProcessOrigin(captureRecipeProcessOrigin({ runtime,
-        sources: options.sources, templates, reference, scope: team.definition.scope, projectPath,
-        teamId: team.definition.binding.teamId, memberId: input.memberId, provider: seed.provider }));
-    return resolveCapturedRuntimeRecipe(seed, reference, team.definition.scope, projectPath, options.sources);
+      options.onProcessOrigin(
+        captureRecipeProcessOrigin({
+          runtime,
+          sources: options.sources,
+          templates,
+          reference,
+          scope: team.definition.scope,
+          projectPath,
+          teamId: team.definition.binding.teamId,
+          memberId: input.memberId,
+          provider: seed.provider,
+        })
+      );
+    return resolveCapturedRuntimeRecipe(
+      seed,
+      reference,
+      team.definition.scope,
+      projectPath,
+      options.sources
+    );
   }
   function savedOrigin(profile: RuntimeMemberProfile): void {
-    if (!options.onProcessOrigin || !profile.windowsBroker || !options.sourceReference) return;
-    const selected = runtimeRecipeSelection(options.runtime, team.definition.binding.teamId, input.memberId,
-      profile.provider === 'claude' ? 'anthropic' : profile.provider, true);
-    const templates = selected.usesTemplate ? options.savedTemplates ?? options.captureSavedTemplates?.() : undefined;
-    options.onProcessOrigin(captureRecipeProcessOrigin({ runtime: options.runtime,
-      sources: options.sources, templates, reference: options.sourceReference, scope: team.definition.scope,
-      projectPath: options.sourceProjectPath ?? team.connection.readRoster().savedSettings?.cwd ??
-        team.definition.savedSettings?.cwd ?? profile.cwd,
-      teamId: team.definition.binding.teamId, memberId: input.memberId, provider: profile.provider }));
+    if (!options.onProcessOrigin || !profile.windowsBroker) return;
+    if (options.readSavedProcessOrigin) {
+      options.onProcessOrigin(options.readSavedProcessOrigin());
+      return;
+    }
+    if (!options.sourceReference) return;
+    const selected = runtimeRecipeSelection(
+      options.runtime,
+      team.definition.binding.teamId,
+      input.memberId,
+      profile.provider === 'claude' ? 'anthropic' : profile.provider,
+      true
+    );
+    const templates = selected.usesTemplate
+      ? (options.savedTemplates ?? options.captureSavedTemplates?.())
+      : undefined;
+    options.onProcessOrigin(
+      captureRecipeProcessOrigin({
+        runtime: options.runtime,
+        sources: options.sources,
+        templates,
+        reference: options.sourceReference,
+        scope: team.definition.scope,
+        projectPath:
+          options.sourceProjectPath ??
+          team.connection.readRoster().savedSettings?.cwd ??
+          team.definition.savedSettings?.cwd ??
+          profile.cwd,
+        teamId: team.definition.binding.teamId,
+        memberId: input.memberId,
+        provider: profile.provider,
+      })
+    );
   }
   if (draft.workspace !== undefined) recipe.cwd = draft.workspace;
   return recipe;
@@ -190,8 +287,11 @@ export function applyTeamModelProbeSelection(
     // Preserve unchanged historical options; fresh embedded choices additionally
     // attest their named variant from the native catalog before creating a session.
     ...(input.effort === undefined ||
-      (recipe.provider === 'opencode' && recipe.nativeGeneration === 'v2' &&
-       input.effort === recipe.nativeOptions.variant) ? {} : { effort: input.effort }),
+    (recipe.provider === 'opencode' &&
+      recipe.nativeGeneration === 'v2' &&
+      input.effort === recipe.nativeOptions.variant)
+      ? {}
+      : { effort: input.effort }),
     ...(input.context === undefined ? {} : { context: input.context }),
   });
 }

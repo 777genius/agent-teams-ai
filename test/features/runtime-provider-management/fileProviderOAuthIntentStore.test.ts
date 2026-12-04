@@ -23,6 +23,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   FileProviderOAuthIntentStore,
+  captureProviderOAuthIntent,
+  oauthIntentValues,
   type ProviderOAuthIntent,
 } from '../../../src/features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
 
@@ -404,5 +406,90 @@ describe('immutable original OAuth intent files', () => {
     ]);
     expect(await readFile(f.path)).toEqual(f.bytes);
     expect(opened[0]!.file.fd).toBe(-1);
+  });
+  it('retains only the exact paired source-family marker and copies it immutably', async () => {
+    const marker = { version: 1 as const, kind: 'source-family' as const };
+    const value = { ...original, targetIdentity: marker };
+    const captured = captureProviderOAuthIntent(value);
+    expect(captured.targetIdentity).toEqual(marker);
+    expect(captured.targetIdentity).not.toBe(marker);
+    expect(Object.isFrozen(captured.targetIdentity)).toBe(true);
+    Reflect.set(marker, 'kind', 'foreign');
+    expect(captured.targetIdentity?.kind).toBe('source-family');
+    const store = new FileProviderOAuthIntentStore(directory);
+    expect(await store.create(captured)).toBe(true);
+    expect(await store.read(original.operationId)).toEqual(captured);
+    const input = {
+      operationId: original.operationId,
+      providerId: original.providerId,
+      methodIndex: 0,
+      authOptionId: original.authOptionId,
+      displayName: original.displayName,
+      fields: { b: 'TEST-b', a: 'TEST-a' },
+    };
+    expect(oauthIntentValues(original.targetId, input)).toEqual([
+      original.targetId,
+      original.providerId,
+      0,
+      original.authOptionId,
+      [
+        ['a', 'TEST-a'],
+        ['b', 'TEST-b'],
+      ],
+    ]);
+    expect(oauthIntentValues(original.targetId, input, captured.targetIdentity)).toEqual({
+      domain: 'agent-teams/main-oauth-target/source-family/v1',
+      targetIdentity: captured.targetIdentity,
+      values: oauthIntentValues(original.targetId, input),
+    });
+  });
+
+  it.each([
+    { targetIdentity: undefined },
+    { targetIdentity: null },
+    { targetIdentity: [] },
+    { targetIdentity: { version: 1 } },
+    { targetIdentity: { version: 1, kind: 'source-family', extra: true } },
+    { targetIdentity: { version: 2, kind: 'source-family' } },
+    { targetIdentity: { version: 1, kind: 'foreign' } },
+    { targetIdentity: { version: 1, kind: 'source-family' }, runtimeId: undefined },
+    { targetIdentity: { version: 1, kind: 'source-family' }, runtimeId: 'claude' },
+    { targetIdentity: { version: 1, kind: 'source-family' }, fingerprintKdf: undefined },
+    {
+      targetIdentity: { version: 1, kind: 'source-family' },
+      fingerprintKdf: { version: 1, salt: 'foreign' },
+    },
+  ])(
+    'refuses an own malformed or unpaired target marker without publication: %j',
+    async (patch) => {
+      const store = new FileProviderOAuthIntentStore(directory);
+      await expect(
+        store.create({ ...original, ...patch } as unknown as ProviderOAuthIntent)
+      ).rejects.toThrow(unavailable);
+      expect(await store.read(original.operationId)).toBeNull();
+    }
+  );
+
+  it('allows exactly 16384 UTF-8 bytes including the newline and refuses the next byte before publication', async () => {
+    const value: ProviderOAuthIntent = {
+      ...original,
+      targetIdentity: { version: 1, kind: 'source-family' },
+      displayName: 'D',
+      authOptionId: 'A',
+    };
+    const size = () => Buffer.byteLength(JSON.stringify(value) + '\n', 'utf8');
+    for (const key of ['displayName', 'authOptionId'] as const) {
+      value[key] += '\u0001'.repeat(Math.min(2047, Math.floor((16384 - size()) / 6)));
+    }
+    value.providerId += 'x'.repeat(16384 - size());
+    expect(size()).toBe(16384);
+    const store = new FileProviderOAuthIntentStore(directory);
+    expect(await store.create(value)).toBe(true);
+    expect(await store.read(value.operationId)).toEqual(value);
+    const before = await readFile(location());
+    const oversized = { ...value, providerId: value.providerId + 'x' };
+    expect(Buffer.byteLength(JSON.stringify(oversized) + '\n', 'utf8')).toBe(16385);
+    await expect(store.create(oversized)).rejects.toThrow(unavailable);
+    expect(await readFile(location())).toEqual(before);
   });
 });

@@ -170,3 +170,40 @@ it('closing the captured owner refuses even retained controls instead of selecti
   expect(f.start).not.toHaveBeenCalled();
   expect(f.requests).toEqual([]);
 });
+
+it('completed-original verification stays WORK with fixed original coordinates and foreground currentness', async () => {
+  const f = fixture();
+  const fields = { account: 'TEST-original-fields' };
+  const pending = f.capture.request('oauth.verify-original', {
+    operationId: 'TEST-operation',
+    providerId: 'TEST-provider',
+    methodIndex: 0,
+    fields,
+  });
+  fields.account = 'TEST-replacement';
+  f.opening.resolve();
+  await pending;
+  expect(f.requests).toEqual([
+    {
+      method: 'management.oauth.verify-original',
+      control: false,
+      params: {
+        operationId: 'TEST-operation',
+        providerId: 'TEST-provider',
+        methodIndex: 0,
+        fields: { account: 'TEST-original-fields' },
+        profileId: 'TEST-original',
+        configRevision: 'TEST-v1',
+      },
+    },
+  ]);
+  f.changeContext();
+  await expect(
+    f.capture.request('oauth.verify-original', {
+      operationId: 'TEST-operation',
+      providerId: 'TEST-provider',
+      methodIndex: 0,
+    })
+  ).rejects.toThrow();
+  expect(f.requests).toHaveLength(1);
+});

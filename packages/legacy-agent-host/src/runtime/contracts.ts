@@ -6,7 +6,12 @@ import type {
   Session,
 } from '@agent-teams/provider-session-contracts';
 import type { JsonValue } from '../contracts.js';
-import type { InputPreparationRequest, PreparedInputProof, RuntimeContextEpoch, RuntimeInputPreparation } from './inputPreparation.js';
+import type {
+  InputPreparationRequest,
+  PreparedInputProof,
+  RuntimeContextEpoch,
+  RuntimeInputPreparation,
+} from './inputPreparation.js';
 import type { RuntimeConversationMarker, RuntimeEventStorage } from './activityContracts.js';
 import type { CheckpointAttempt, CheckpointStorage } from './checkpointContracts.js';
 
@@ -110,10 +115,27 @@ export interface RuntimeStore {
 }
 
 /** Private preclaim material. It is not an SPI capability or a public Runtime command. */
+export interface RuntimeLaunchPreparationEvidence {
+  /** Original epoch cutoff, anchored before aggregate preparation and never renewed. */
+  readonly deadlineMs: number;
+  assertCurrent(): void;
+  /** Only the same aggregate owner can witness its exact synchronous claim publication. */
+  assertClaimed(): void;
+  assertAttempt(
+    original: import('../team-launch/contracts.js').LaunchAttempt,
+    current: import('../team-launch/contracts.js').LaunchAttempt
+  ): 'preparing' | 'claimed';
+}
+
+export type RuntimePreparationSettlement = { confirmed: true } | { confirmed: false };
+
 export interface RuntimeOpenPreparationContext {
   readonly binding: RuntimeBinding;
   /** Checks this same original admission while preparation is pending; never retain as a lifetime guard. */
   assertCurrent(): void;
+  /** Actual dependent callback/finalizer; caller refusal does not settle this work. */
+  retainSettlement(settlement: Promise<RuntimePreparationSettlement>): void;
+  readonly launch?: RuntimeLaunchPreparationEvidence;
   readonly checkpoint?: {
     readonly value: unknown;
     /** Before claim reads the captured original; after claim retains the existing opening-session reader. */
@@ -127,12 +149,21 @@ export interface RuntimePreparedOpen {
   open(config: OpenConfig, assertAuthority?: () => void): ReturnType<DriverFactory['open']>;
 }
 
+/** Same original session/attachment projection for public and private custody readers. */
+export interface RuntimeSessionObservation {
+  record: RuntimeSessionRecord | undefined;
+  attached: boolean;
+}
+
 export interface RuntimeOwnerOptions {
   store: RuntimeStore;
   driverFactory: {
     open(config: OpenConfig, assertAuthority?: () => void): ReturnType<DriverFactory['open']>;
     /** Undefined preserves synchronous admission for providers without protected preparation. */
-    prepareOpen?(config: OpenConfig, context: RuntimeOpenPreparationContext): Promise<RuntimePreparedOpen> | undefined;
+    prepareOpen?(
+      config: OpenConfig,
+      context: RuntimeOpenPreparationContext
+    ): Promise<RuntimePreparedOpen> | undefined;
   };
   profileId: string;
   hostIncarnation: string;
@@ -148,9 +179,16 @@ export interface RuntimeOwnerOptions {
   /** Current mandatory dependency/bootstrap proof; absence safely holds work dispatch. */
   canDispatch?(binding: RuntimeBinding, intent: RuntimeDelivery): boolean;
   /** Keeps the original Team authority fence around the synchronous Runtime claim; no async work. */
-  withDispatchAuthority?(binding: RuntimeBinding, intent: RuntimeDelivery, commitClaim: () => void): void;
+  withDispatchAuthority?(
+    binding: RuntimeBinding,
+    intent: RuntimeDelivery,
+    commitClaim: () => void
+  ): void;
   /** Synchronous private composition callbacks under the existing member fence; never await. */
-  prepareInput?(binding: RuntimeBinding, request: InputPreparationRequest): { prefix: string; epochIds: readonly string[]; teamProof: string } | undefined;
+  prepareInput?(
+    binding: RuntimeBinding,
+    request: InputPreparationRequest
+  ): { prefix: string; epochIds: readonly string[]; teamProof: string } | undefined;
   inputPrepared?(binding: RuntimeBinding, proof: PreparedInputProof): undefined;
   contextObserved?(binding: RuntimeBinding, epoch: RuntimeContextEpoch): undefined;
   maxQueuedInputs?: number;
@@ -161,7 +199,10 @@ export interface RuntimeOwnerOptions {
   interactionTtlMs?: number;
   checkpoints?: CheckpointStorage;
   /** Private captured-provider capability; called only under the original closing-session fence. */
-  checkpointBeforeClose?(binding: RuntimeBinding, sessionRef: string): ReturnType<Session['checkpoint']> | undefined;
+  checkpointBeforeClose?(
+    binding: RuntimeBinding,
+    sessionRef: string
+  ): ReturnType<Session['checkpoint']> | undefined;
   events?: RuntimeEventStorage;
   checkpointIdleTimeoutMs?: number;
 }

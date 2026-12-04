@@ -9,7 +9,16 @@ import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 
-const held = (): never => { throw new TeamLaunchError('hold', 'runtime-template-original'); };
+/** Same template owner; an original descriptor selects observation, never Header creation. */
+export type PrepareRuntimeRecipeTemplates = (
+  providers: readonly RuntimeMemberProfile['provider'][],
+  assertPreparationCurrent: () => void,
+  originalDescriptor?: Readonly<SecretFingerprintKdf>
+) => Promise<PreparedRuntimeRecipeTemplates | undefined>;
+
+const held = (): never => {
+  throw new TeamLaunchError('hold', 'runtime-template-original');
+};
 const provider = (value: RuntimeMemberProfile) => value.provider;
 const templateIdentityIssuer = Symbol('runtime-template-identity');
 const checkTemplateGuard = (result: unknown): void => {
@@ -28,10 +37,14 @@ export class PreparedRuntimeRecipeTemplates {
   readonly #rawTemplates: readonly RuntimeMemberProfile[];
   readonly #header: CapturedHostFingerprintIdentity;
 
-  private constructor(issuer: typeof templateIdentityIssuer, templates: readonly RuntimeMemberProfile[],
+  private constructor(
+    issuer: typeof templateIdentityIssuer,
+    templates: readonly RuntimeMemberProfile[],
     fingerprints: ReadonlyMap<RuntimeMemberProfile['provider'], string>,
-    rawTemplates: readonly RuntimeMemberProfile[], header: CapturedHostFingerprintIdentity,
-    current: () => void) {
+    rawTemplates: readonly RuntimeMemberProfile[],
+    header: CapturedHostFingerprintIdentity,
+    current: () => void
+  ) {
     if (issuer !== templateIdentityIssuer) held();
     current();
     this.#templates = templates;
@@ -47,6 +60,15 @@ export class PreparedRuntimeRecipeTemplates {
     return value instanceof PreparedRuntimeRecipeTemplates && #templates in value;
   }
 
+  /** Equal descriptor bytes cannot transfer templates to a different physical Header owner. */
+  assertHeader(identity: CapturedHostFingerprintIdentity): void {
+    this.assertCurrent();
+    identity.assertCurrent();
+    if (identity.value !== this.#header.value) held();
+    this.assertCurrent();
+    identity.assertCurrent();
+  }
+
   static async prepare(options: {
     templates: readonly RuntimeMemberProfile[];
     identity: CapturedHostFingerprintIdentity;
@@ -54,9 +76,10 @@ export class PreparedRuntimeRecipeTemplates {
     assertPreparationCurrent?(): void;
   }): Promise<PreparedRuntimeRecipeTemplates> {
     return PreparedRuntimeRecipeTemplates.prepareSelected({
-      ...options, providers: options.templates.map(provider),
+      ...options,
+      providers: options.templates.map(provider),
       assertPreparationCurrent: options.assertPreparationCurrent ?? (() => {}),
-      publish: build => build(undefined),
+      publish: (build) => build(undefined),
     });
   }
 
@@ -68,24 +91,35 @@ export class PreparedRuntimeRecipeTemplates {
     previous?: PreparedRuntimeRecipeTemplates;
     assertCurrent(): void;
     assertPreparationCurrent(): void;
-    publish(build: (latest: PreparedRuntimeRecipeTemplates | undefined) => PreparedRuntimeRecipeTemplates):
-      PreparedRuntimeRecipeTemplates;
+    publish(
+      build: (latest: PreparedRuntimeRecipeTemplates | undefined) => PreparedRuntimeRecipeTemplates
+    ): PreparedRuntimeRecipeTemplates;
   }): Promise<PreparedRuntimeRecipeTemplates> {
     const { templates, identity, assertCurrent, assertPreparationCurrent } = options;
     const providers = [...options.providers];
-    if (templates.length > 3 || new Set(templates.map(provider)).size !== templates.length ||
-        templates.some(value => !['claude', 'codex', 'opencode'].includes(value.provider)) ||
-        providers.length > 3 || new Set(providers).size !== providers.length ||
-        templates.length > 0 && providers.length === 0 ||
-        providers.some(selected => !templates.some(template => template.provider === selected))) held();
+    if (
+      templates.length > 3 ||
+      new Set(templates.map(provider)).size !== templates.length ||
+      templates.some((value) => !['claude', 'codex', 'opencode'].includes(value.provider)) ||
+      providers.length > 3 ||
+      new Set(providers).size !== providers.length ||
+      (templates.length > 0 && providers.length === 0) ||
+      providers.some((selected) => !templates.some((template) => template.provider === selected))
+    )
+      held();
     checkTemplateGuard(identity.assertCurrent());
     checkTemplateGuard(assertCurrent());
     checkTemplateGuard(assertPreparationCurrent());
     const original = structuredClone(templates);
     const adopt = (value: PreparedRuntimeRecipeTemplates | undefined) => {
       if (value === undefined) return undefined;
-      if (!PreparedRuntimeRecipeTemplates.is(value) || value.#rawTemplates !== templates ||
-          value.#header.value !== identity.value || !managementValuesEqual(value.#templates, original)) held();
+      if (
+        !PreparedRuntimeRecipeTemplates.is(value) ||
+        value.#rawTemplates !== templates ||
+        value.#header.value !== identity.value ||
+        !managementValuesEqual(value.#templates, original)
+      )
+        held();
       value.assertCurrent();
       return value;
     };
@@ -99,30 +133,50 @@ export class PreparedRuntimeRecipeTemplates {
         checkTemplateGuard(assertCurrent());
         if (!managementValuesEqual(templates, original)) held();
         previous?.assertCurrent();
-      } catch (error) { lost = true; throw error; }
+      } catch (error) {
+        lost = true;
+        throw error;
+      }
     };
-    const preparing = () => { current(); checkTemplateGuard(assertPreparationCurrent()); };
+    const preparing = () => {
+      current();
+      checkTemplateGuard(assertPreparationCurrent());
+    };
     for (const selected of providers) {
       preparing();
       if (fingerprints.has(selected)) continue;
-      const template = original.find(value => value.provider === selected) ?? held();
-      const proof = await deriveProtectedMaterialFingerprint({
-        domain: 'agent-teams/runtime-template/v2',
-        ownerId: identity.value.ownerId, profileId: identity.value.profileId, template,
-      }, { ...identity.value.fingerprintKdf }, preparing);
+      const template = original.find((value) => value.provider === selected) ?? held();
+      const proof = await deriveProtectedMaterialFingerprint(
+        {
+          domain: 'agent-teams/runtime-template/v2',
+          ownerId: identity.value.ownerId,
+          profileId: identity.value.profileId,
+          template,
+        },
+        { ...identity.value.fingerprintKdf },
+        preparing
+      );
       preparing();
       fingerprints.set(template.provider, proof.fingerprint);
     }
     preparing();
-    let publishing = true, issued: PreparedRuntimeRecipeTemplates | undefined;
+    let publishing = true,
+      issued: PreparedRuntimeRecipeTemplates | undefined;
     let result: PreparedRuntimeRecipeTemplates;
     try {
-      result = options.publish(latest => {
+      result = options.publish((latest) => {
         if (!publishing || issued) held();
         preparing();
-        const originalLatest = adopt(latest), combined = new Map(originalLatest ? originalLatest.#fingerprints : undefined);
-        if (previous && (!originalLatest || [...previous.#fingerprints].some(([selected, fingerprint]) =>
-          combined.get(selected) !== fingerprint))) held();
+        const originalLatest = adopt(latest),
+          combined = new Map(originalLatest ? originalLatest.#fingerprints : undefined);
+        if (
+          previous &&
+          (!originalLatest ||
+            [...previous.#fingerprints].some(
+              ([selected, fingerprint]) => combined.get(selected) !== fingerprint
+            ))
+        )
+          held();
         for (const [selected, fingerprint] of fingerprints) {
           const retained = combined.get(selected);
           if (retained !== undefined && retained !== fingerprint) held();
@@ -137,13 +191,21 @@ export class PreparedRuntimeRecipeTemplates {
             current();
             if (originalLatest !== previous) originalLatest?.assertCurrent();
           };
-          issued = new PreparedRuntimeRecipeTemplates(templateIdentityIssuer, original, combined,
-            templates, identity, publishedCurrent);
+          issued = new PreparedRuntimeRecipeTemplates(
+            templateIdentityIssuer,
+            original,
+            combined,
+            templates,
+            identity,
+            publishedCurrent
+          );
         }
         preparing();
         return issued;
       });
-    } finally { publishing = false; }
+    } finally {
+      publishing = false;
+    }
     const completed = issued;
     if (!completed || result !== completed) {
       void Promise.resolve(result).catch(() => {});
@@ -154,11 +216,13 @@ export class PreparedRuntimeRecipeTemplates {
     return completed;
   }
 
-  assertCurrent(): void { this.#current(); }
+  assertCurrent(): void {
+    this.#current();
+  }
 
   fingerprint(template: RuntimeMemberProfile): string {
     this.assertCurrent();
-    const original = this.#templates.find(value => value.provider === template.provider);
+    const original = this.#templates.find((value) => value.provider === template.provider);
     if (!original || !managementValuesEqual(original, template)) held();
     const value = this.#fingerprints.get(template.provider) ?? held();
     this.assertCurrent();
@@ -338,6 +402,15 @@ export class PreparedRuntimeProfileIdentity {
   assertCurrent(): void {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
     this.#current();
+  }
+
+  /** A copied descriptor cannot transfer a proof to another physical Header owner. */
+  assertHeader(identity: CapturedHostFingerprintIdentity): void {
+    this.assertCurrent();
+    identity.assertCurrent();
+    if (identity.value !== this.#header.value) profileHeld();
+    this.assertCurrent();
+    identity.assertCurrent();
   }
 
   digest(profile: RuntimeMemberProfile): string {

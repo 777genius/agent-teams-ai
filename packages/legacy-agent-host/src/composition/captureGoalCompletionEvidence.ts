@@ -22,6 +22,7 @@ export async function captureGoalCompletionEvidence(options: {
   readRuntime: RuntimeOwner['readCapturedSession'];
   ownerStorageRoot: string;
   initialRuntimeMembers?: readonly RuntimeMemberProfile[];
+  readInitialRuntimeObservations?(): readonly import('./MemberEntry.js').RuntimeMemberObservation[];
   isCurrent(entry: MemberEntry): boolean;
   assertCurrent(): void;
 }): Promise<string> {
@@ -102,6 +103,7 @@ export async function captureGoalCompletionEvidence(options: {
         additionalSources: sources.slice(1), allowActive: true,
         ownerStorageRoot: options.ownerStorageRoot, readRuntime: options.readRuntime, assertCurrent,
         ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
+        ...(options.readInitialRuntimeObservations ? { readInitialRuntimeObservations: options.readInitialRuntimeObservations } : {}),
       }));
     }
     assertCurrent();

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   assertRuntimeSourceQualification,
@@ -7,11 +8,11 @@ import {
   encodeLaunch,
   matchesCapturedWindowsLauncher,
   PreparedRuntimeSourceSeeds,
+  PreparedRuntimeSourceBase,
+  captureRetainedRuntimeSourceOriginal,
+  hostLauncherSourceSelectionSchema,
   prepareRetainedRuntimeSourceSelection,
-  prepareRuntimeSourcePublicationSelection,
-  readPreparedRuntimeSourcePublication,
-  readRetainedRuntimeSourceSelections,
-  readRuntimeSourceConfigurationVersion,
+  captureRuntimeSourcePublicationOriginal,
   runtimeSourceProcessContextSchema,
   runtimeSourceProcessOriginSchema,
   runtimeSourceVersionProfile,
@@ -26,7 +27,11 @@ import {
   runtimeSourceGrantSchema,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
-import { matchesWindowsSourceAssociation } from './capturedWindowsSourceAssociation';
+import {
+  matchesWindowsSourceAssociation,
+  matchesWindowsSourceOrigin,
+  matchesWindowsSourceSelection,
+} from './capturedWindowsSourceAssociation';
 import {
   applyWindowsEnvironmentSource,
   matchesWindowsLaunchEnvironment,
@@ -44,6 +49,11 @@ import type {
   RetainedWindowsCustody,
   RuntimeSourceProcessContext,
   RuntimeSourceProcessOrigin,
+  CapturedHostFingerprintIdentity,
+  HostLauncherSourceSelection,
+  HostLauncherSelectionPreparation,
+  HostCustodyRequestContext,
+  HostCustodySettlement,
 } from '@agent-teams/legacy-agent-host/owned-process';
 import type {
   RuntimeConfigurationRefreshIntent,
@@ -74,12 +84,39 @@ interface Probe {
   specDigest: string;
 }
 interface PendingSource {
-  fingerprint: string;
-  current(): boolean;
+  input: ReturnType<typeof publishRuntimeSourceRequestSchema.parse>;
+  currents: Set<() => boolean>;
   deadline: number;
   references: number;
   probes: readonly Probe[];
   capabilities: Map<string, string>;
+}
+interface SourceRecipe {
+  kind: 'launcher';
+  selection: HostLauncherSourceSelection;
+  identity: CapturedHostFingerprintIdentity;
+  original: SelectedWindowsProcessProfile;
+  waiters: Set<() => void>;
+  result: Promise<void>;
+  settlement: Promise<HostCustodySettlement>;
+  pending: boolean;
+  assertCurrent(): void;
+  value?: {
+    selected: Awaited<ReturnType<typeof prepareRetainedRuntimeSourceSelection>>;
+    profile: SelectedWindowsProcessProfile;
+    launcher: CapturedWindowsLauncher;
+    base: PreparedRuntimeSourceBase | undefined;
+  };
+}
+
+interface PublicationRecipe {
+  kind: 'publication';
+  original: ReturnType<typeof captureRuntimeSourcePublicationOriginal>;
+  waiters: Set<() => void>;
+  result: Promise<
+    Awaited<ReturnType<ReturnType<typeof captureRuntimeSourcePublicationOriginal>['prepare']>>
+  >;
+  settlement: Promise<HostCustodySettlement>;
 }
 
 const unavailable = (): never => {
@@ -89,6 +126,20 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const specDigest = (spec: ResolvedLaunchSpec) =>
   createHash('sha256').update(encodeLaunch(spec)).digest('hex');
 const owners = new WeakMap<RetainedWindowsCustody, CapturedWindowsRuntimeSources>();
+const sameSourceCoordinates = (
+  selection: HostLauncherSourceSelection,
+  origin: RuntimeSourceProcessOrigin
+) =>
+  selection.sourceId === origin.sourceId &&
+  selection.revision === origin.revision &&
+  (selection.kind === 'management-source'
+    ? origin.origin.kind === 'management' &&
+      selection.profileId === origin.origin.profileId &&
+      selection.configRevision === origin.origin.configRevision
+    : origin.origin.kind === 'runtime' &&
+      selection.memberId === origin.origin.memberId &&
+      selection.projectPath === origin.origin.projectPath &&
+      isDeepStrictEqual(selection.scope, origin.origin.scope));
 
 /** Main-only lifetime sidecar; neither a renderer nor the replaceable Host can add an admission. */
 export function bindMainWindowsRuntimeSources(
@@ -125,50 +176,64 @@ export async function prepareMainWindowsRuntimeConfiguration(
 /** Exact pending version reads and independently validated original published source history. */
 export class CapturedWindowsRuntimeSources {
   private readonly context: RuntimeSourceProcessContext;
-  private readonly grants: readonly RuntimeSourceGrant[];
+  private readonly grants:
+    | readonly RuntimeSourceGrant[]
+    | ((original?: RuntimeSourceGrant) => readonly RuntimeSourceGrant[]);
   private readonly profiles: readonly SelectedWindowsProcessProfile[];
   private readonly pending = new Map<string, PendingSource>();
   private readonly sourceProofs = new PreparedRuntimeSourceSeeds();
-  private readonly recipes = new Map<
-    string,
-    { profile: SelectedWindowsProcessProfile; launcher: CapturedWindowsLauncher }
-  >();
+  private readonly recipes = new Map<string, SourceRecipe | PublicationRecipe>();
+  private preparationsSealed = false;
 
   constructor(
     source: unknown,
-    grants: readonly RuntimeSourceGrant[],
+    grants:
+      | readonly RuntimeSourceGrant[]
+      | ((original?: RuntimeSourceGrant) => readonly RuntimeSourceGrant[]),
     profiles: readonly SelectedWindowsProcessProfile[],
     private readonly assertOriginal: () => void,
-    private readonly plugin?: WindowsPolicyPlugin
+    private readonly plugin?: WindowsPolicyPlugin,
+    private readonly readFingerprintIdentity?: () => CapturedHostFingerprintIdentity
   ) {
     this.context = runtimeSourceProcessContextSchema.parse(source);
-    if (grants.length > 256) unavailable();
-    this.grants = structuredClone(grants.map((grant) => runtimeSourceGrantSchema.parse(grant)));
-    if (new Set(this.grants.map((grant) => grant.targetId)).size !== this.grants.length)
-      unavailable();
+    this.grants = typeof grants === 'function' ? grants : structuredClone(grants);
+    if (typeof grants !== 'function') this.readGrants();
     this.profiles = structuredClone(profiles);
   }
 
   /** A V2 selector may use an explicitly captured broker for --version only; its engine is not admitted. */
   versionBrokers(): NonNullable<NativeProcessProfile['windowsBroker']>[] {
+    this.assertOriginal();
     const brokers: NonNullable<NativeProcessProfile['windowsBroker']>[] = [];
-    for (const grant of this.grants) {
-      let seed;
-      try {
-        seed = selectRuntimeSourceSeed(this.context, grant);
-      } catch {
-        continue;
-      } // An unavailable management binding must not disable unrelated original Teams.
+    for (const seed of this.context.management ?? []) {
       if (seed.windowsBroker?.arch === process.arch) brokers.push({ ...seed.windowsBroker });
     }
+    this.assertOriginal();
     return brokers;
+  }
+
+  private readGrants(original?: RuntimeSourceGrant): readonly RuntimeSourceGrant[] {
+    this.assertOriginal();
+    const values = typeof this.grants === 'function' ? this.grants(original) : this.grants;
+    if (!Array.isArray(values) || values.length > 256) unavailable();
+    const grants = values.map((value) => runtimeSourceGrantSchema.parse(value));
+    if (new Set(grants.map((value) => value.targetId)).size !== grants.length) unavailable();
+    this.assertOriginal();
+    return grants;
   }
 
   private assertPending(key: string, pending: PendingSource): void {
     this.assertOriginal();
     let current = false;
     try {
-      current = pending.current();
+      for (const check of pending.currents) {
+        try {
+          if (check() === true) current = true;
+          else pending.currents.delete(check);
+        } catch {
+          pending.currents.delete(check);
+        }
+      }
     } catch {
       /* A failing original guard never admits native work. */
     }
@@ -184,63 +249,135 @@ export class CapturedWindowsRuntimeSources {
   private originalGrant(raw: RuntimeSourceGrant): RuntimeSourceGrant {
     const parsed = runtimeSourceGrantSchema.parse(raw);
     return (
-      this.grants.find((value) => sameRuntimeSourceGrantAuthority(value, parsed)) ?? unavailable()
+      this.readGrants().find((value) => sameRuntimeSourceGrantAuthority(value, parsed)) ??
+      this.readGrants(parsed).find((value) => sameRuntimeSourceGrantAuthority(value, parsed)) ??
+      unavailable()
     );
   }
 
-  async prepareRecovery(rawGrant: RuntimeSourceGrant, current: () => boolean): Promise<() => void> {
-    const grant = this.originalGrant(rawGrant);
-    const assertCurrent = () => {
-      this.assertOriginal();
-      if (!current()) unavailable();
-    };
-    await prepareRuntimeSourcePublicationSelection(
-      this.context,
-      grant,
-      {},
-      this.sourceProofs,
-      this.assertOriginal,
-      assertCurrent
-    );
-    assertCurrent();
-    const original = readPreparedRuntimeSourcePublication(
-      this.context,
-      grant,
-      assertCurrent,
-      this.sourceProofs
-    );
-    return original ? this.prepare(original.grant, original, current) : () => {};
+  prepareRecovery(rawGrant: RuntimeSourceGrant, current: () => boolean): Promise<() => void> {
+    return this.preparePublication(rawGrant, {}, current);
   }
 
-  async prepareConfiguration(
+  prepareConfiguration(
     rawGrant: RuntimeSourceGrant,
     rawInput: RuntimeConfigurationRefreshIntent,
     current: () => boolean
   ): Promise<() => void> {
+    const input = refreshRuntimeConfigurationSchema.parse(
+      structuredClone({ ...rawInput, grant: rawGrant })
+    );
+    return this.preparePublication(input.grant, input, current);
+  }
+
+  private async preparePublication(
+    rawGrant: RuntimeSourceGrant,
+    request: { commandId?: string; expectedRevision?: string },
+    current: () => boolean
+  ): Promise<() => void> {
     const grant = this.originalGrant(rawGrant);
-    const input = refreshRuntimeConfigurationSchema.parse(structuredClone({ ...rawInput, grant }));
-    const assertCurrent = () => {
-      this.assertOriginal();
-      if (!current()) unavailable();
+    let waiterLost = false;
+    const waiter = () => {
+      if (waiterLost) unavailable();
+      try {
+        if (current() !== true) unavailable();
+      } catch (error) {
+        waiterLost = true;
+        throw error;
+      }
     };
-    const initial = await prepareRuntimeSourcePublicationSelection(
+    waiter();
+    if (this.preparationsSealed) unavailable();
+    const original = captureRuntimeSourcePublicationOriginal(
       this.context,
       grant,
-      input,
-      this.sourceProofs,
+      request,
       this.assertOriginal,
-      assertCurrent
+      (value) => {
+        this.originalGrant(value);
+      }
     );
-    assertCurrent();
-    const original = readRuntimeSourceConfigurationVersion(
-      this.context,
-      grant,
-      input,
-      assertCurrent,
-      this.sourceProofs,
-      initial
-    );
-    return original ? this.prepare(original.grant, original, current) : () => {};
+    const key = JSON.stringify(['publication', grant.targetId, request.commandId ?? null]);
+    let cell = this.recipes.get(key);
+    if (cell) {
+      if (
+        cell.kind !== 'publication' ||
+        !isDeepStrictEqual(cell.original.snapshot, original.snapshot)
+      )
+        unavailable();
+      cell.original.assertCurrent();
+      cell.waiters.add(waiter);
+    } else {
+      const result = Promise.withResolvers<Awaited<ReturnType<typeof original.prepare>>>();
+      const settlement = Promise.withResolvers<HostCustodySettlement>();
+      const selected: PublicationRecipe = {
+        kind: 'publication',
+        original,
+        waiters: new Set([waiter]),
+        result: result.promise,
+        settlement: settlement.promise,
+      };
+      this.recipes.set(key, selected);
+      const preparing = () => {
+        original.assertCurrent();
+        if (this.preparationsSealed || this.recipes.get(key) !== selected) unavailable();
+        let accepted = false;
+        for (const check of selected.waiters) {
+          try {
+            check();
+            accepted = true;
+          } catch {
+            selected.waiters.delete(check);
+          }
+        }
+        if (!accepted) unavailable();
+        original.assertCurrent();
+      };
+      const work = Promise.resolve().then(() => {
+        preparing();
+        return original.prepare(
+          this.sourceProofs,
+          preparing,
+          original.requiresIdentity ? this.readFingerprintIdentity?.() : undefined
+        );
+      });
+      const finish = () => {
+        selected.waiters.clear();
+        let originalCurrent = false;
+        try {
+          original.assertCurrent();
+          originalCurrent = true;
+        } catch {
+          /* Retain observed original loss. */
+        }
+        if (originalCurrent && this.recipes.get(key) === selected) this.recipes.delete(key);
+        settlement.resolve(Object.freeze({ confirmed: true }));
+      };
+      void work.then(
+        (value) => {
+          finish();
+          result.resolve(value);
+        },
+        (error) => {
+          finish();
+          result.reject(error);
+        }
+      );
+      void result.promise.catch(() => {});
+      cell = selected;
+    }
+    if (cell.kind !== 'publication') unavailable();
+    const value = await cell.result;
+    await cell.settlement;
+    waiter();
+    value.assertCurrent();
+    const selected = value.publication;
+    return selected
+      ? this.prepare(selected.grant, selected, () => {
+          value.assertCurrent();
+          return current();
+        })
+      : () => {};
   }
 
   prepare(
@@ -272,12 +409,18 @@ export class CapturedWindowsRuntimeSources {
     // Same-byte/config-only publication needs no temporary native authority.
     if (!candidate.nativeCli) return () => {};
     if (!seed.windowsBroker) unavailable();
-    const key = digest([grant.targetId, input.commandId]),
-      fingerprint = digest(input);
+    const key = digest([grant.targetId, input.commandId]);
+    const check = () => current();
     let pending = this.pending.get(key);
     if (pending) {
-      this.assertPending(key, pending);
-      if (pending.fingerprint !== fingerprint || pending.references >= 8) unavailable();
+      if (!isDeepStrictEqual(pending.input, input) || pending.references >= 8) unavailable();
+      pending.currents.add(check);
+      try {
+        this.assertPending(key, pending);
+      } catch (error) {
+        pending.currents.delete(check);
+        throw error;
+      }
       pending.references++;
     } else {
       if (this.pending.size >= 256) unavailable();
@@ -297,8 +440,8 @@ export class CapturedWindowsRuntimeSources {
         };
       });
       pending = {
-        fingerprint,
-        current,
+        input,
+        currents: new Set([check]),
         deadline: performance.now() + 30_000,
         references: 1,
         probes,
@@ -311,26 +454,239 @@ export class CapturedWindowsRuntimeSources {
     return () => {
       if (closed) return;
       closed = true;
+      original.currents.delete(check);
       if (--original.references === 0 && this.pending.get(key) === original)
         this.pending.delete(key);
     };
   }
 
-  /** Existing async native verification prepares only this original before synchronous admission. */
-  async prepareSelection(admission: WindowsLaunchAdmission): Promise<void> {
-    this.assertOriginal();
-    if (admission.runtimeSourceOrigin === undefined) return;
-    const origin = runtimeSourceProcessOriginSchema.parse(
-      structuredClone(admission.runtimeSourceOrigin)
+  /** One selected source and raw BASE original, owned by the existing recipe cell. */
+  prepareLauncherSelection(
+    raw: HostLauncherSourceSelection,
+    identity: CapturedHostFingerprintIdentity,
+    context: HostCustodyRequestContext
+  ): HostLauncherSelectionPreparation {
+    const selection = hostLauncherSourceSelectionSchema.parse(raw);
+    const actualHeader = this.readFingerprintIdentity?.() ?? unavailable();
+    actualHeader.assertCurrent();
+    identity.assertCurrent();
+    if (identity.value !== actualHeader.value || this.preparationsSealed) unavailable();
+    let waiterLost = false;
+    const waiter = () => {
+      if (waiterLost) unavailable();
+      try {
+        const result: unknown = context.assertCurrent();
+        if (result !== undefined) {
+          void Promise.resolve(result).catch(() => {});
+          unavailable();
+        }
+        if (
+          !Number.isFinite(context.deadline) ||
+          performance.now() >= context.deadline ||
+          !isDeepStrictEqual(raw, selection)
+        )
+          unavailable();
+      } catch (error) {
+        waiterLost = true;
+        throw error;
+      }
+    };
+    waiter();
+    const key = JSON.stringify(selection);
+    let recipe = this.recipes.get(key);
+    if (recipe) {
+      if (
+        recipe.kind !== 'launcher' ||
+        recipe.identity.value !== identity.value ||
+        !isDeepStrictEqual(recipe.selection, selection)
+      )
+        unavailable();
+      if (!recipe.pending) recipe.assertCurrent();
+      else recipe.waiters.add(waiter);
+    } else {
+      const captured = captureRetainedRuntimeSourceOriginal(
+        this.context,
+        selection,
+        this.assertOriginal
+      );
+      const authority = this.originalGrant(captured.record.grant);
+      const matches = this.profiles.filter(
+        (profile) =>
+          profile.provider === captured.seed.provider &&
+          profile.executable.sha256 === captured.seed.executable.sha256 &&
+          matchesWindowsSourceSelection(this.context, captured, profile, selection)
+      );
+      if (matches.length !== 1) unavailable();
+      const original = matches[0]!,
+        originalSnapshot = structuredClone(original);
+      const result = Promise.withResolvers<void>(),
+        settlement = Promise.withResolvers<HostCustodySettlement>();
+      let lost = false;
+      const materialCurrent = () => {
+        if (lost) unavailable();
+        try {
+          this.assertOriginal();
+          captured.assertCurrent();
+          actualHeader.assertCurrent();
+          identity.assertCurrent();
+          if (
+            this.readFingerprintIdentity?.().value !== identity.value ||
+            !isDeepStrictEqual(original, originalSnapshot) ||
+            !this.readGrants(captured.record.grant).some((value) =>
+              sameRuntimeSourceGrantAuthority(value, authority)
+            )
+          )
+            unavailable();
+          this.assertOriginal();
+        } catch (error) {
+          lost = true;
+          throw error;
+        }
+      };
+      const cell: SourceRecipe = {
+        kind: 'launcher',
+        selection,
+        identity,
+        original,
+        waiters: new Set([waiter]),
+        pending: true,
+        result: result.promise,
+        settlement: settlement.promise,
+        assertCurrent: () => {
+          materialCurrent();
+          (cell.value ?? unavailable()).selected.assertCurrent();
+          materialCurrent();
+        },
+      };
+      // Registration precedes both asynchronous source preparation and narrow BASE derivation.
+      this.recipes.set(key, cell);
+      const preparing = () => {
+        materialCurrent();
+        if (this.preparationsSealed || this.recipes.get(key) !== cell) unavailable();
+        let accepted = false;
+        for (const check of cell.waiters) {
+          try {
+            check();
+            accepted = true;
+          } catch {
+            cell.waiters.delete(check);
+          }
+        }
+        if (!accepted) unavailable();
+        materialCurrent();
+      };
+      const work = Promise.resolve().then(async () => {
+        preparing();
+        const selected = prepareRetainedRuntimeSourceSelection(
+          this.context,
+          [captured.record.grant],
+          selection,
+          this.sourceProofs,
+          materialCurrent,
+          preparing,
+          identity
+        );
+        const association = original.association ?? unavailable();
+        const base =
+          association.kind !== 'management' && original.provider === 'opencode'
+            ? PreparedRuntimeSourceBase.create(
+                association.raw,
+                identity,
+                materialCurrent,
+                preparing
+              )
+            : Promise.resolve(undefined);
+        const completed = await Promise.allSettled([selected, base] as const);
+        const source = completed[0],
+          narrow = completed[1];
+        if (source.status === 'rejected') throw source.reason;
+        if (narrow.status === 'rejected') throw narrow.reason;
+        preparing();
+        const profile = applyWindowsEnvironmentSource(original, captured.record.candidate);
+        const launcher = captureWindowsLauncher(profile);
+        preparing();
+        const profileSnapshot = structuredClone(profile);
+        cell.value = { selected: source.value, profile, launcher, base: narrow.value };
+        const completedCurrent = cell.assertCurrent;
+        cell.assertCurrent = () => {
+          completedCurrent();
+          if (!isDeepStrictEqual(profile, profileSnapshot)) unavailable();
+        };
+        cell.assertCurrent();
+      });
+      const finish = () => {
+        cell.pending = false;
+        cell.waiters.clear();
+        settlement.resolve(Object.freeze({ confirmed: true }));
+      };
+      void work.then(
+        () => {
+          finish();
+          result.resolve();
+        },
+        (error) => {
+          finish();
+          let originalCurrent = false;
+          try {
+            materialCurrent();
+            originalCurrent = true;
+          } catch {
+            /* Retain observed original loss. */
+          }
+          if (originalCurrent && this.recipes.get(key) === cell) this.recipes.delete(key);
+          result.reject(error);
+        }
+      );
+      void result.promise.catch(() => {});
+      recipe = cell;
+    }
+    if (recipe.kind !== 'launcher') unavailable();
+    const selected = recipe;
+    return Object.freeze({
+      result: selected.result.then(() => {
+        waiter();
+        selected.assertCurrent();
+      }),
+      settlement: selected.settlement,
+      assertCurrent: () => selected.assertCurrent(),
+    });
+  }
+
+  assertPreparedSelection(
+    raw: RuntimeSourceProcessOrigin,
+    identity: CapturedHostFingerprintIdentity
+  ): void {
+    const origin = runtimeSourceProcessOriginSchema.parse(raw);
+    const selected = [...this.recipes.values()].filter(
+      (cell): cell is SourceRecipe =>
+        cell.kind === 'launcher' &&
+        !cell.pending &&
+        cell.value &&
+        cell.identity.value === identity.value &&
+        sameSourceCoordinates(cell.selection, origin) &&
+        matchesWindowsSourceOrigin(
+          this.context,
+          cell.value.selected,
+          cell.original,
+          origin,
+          cell.value.base ? { base: cell.value.base, identity } : undefined
+        )
     );
-    await prepareRetainedRuntimeSourceSelection(
-      this.context,
-      this.grants,
-      origin,
-      this.sourceProofs,
-      this.assertOriginal
-    );
-    this.assertOriginal();
+    if (selected.length !== 1) unavailable();
+    identity.assertCurrent();
+    selected[0]!.assertCurrent();
+    identity.assertCurrent();
+  }
+
+  sealPreparations(): void {
+    this.preparationsSealed = true;
+    this.sourceProofs.sealPreparations();
+  }
+
+  async settlePreparations(): Promise<HostCustodySettlement> {
+    await Promise.all([...this.recipes.values()].map((cell) => cell.settlement));
+    await this.sourceProofs.settlePreparations();
+    return Object.freeze({ confirmed: true });
   }
 
   select(
@@ -345,73 +701,53 @@ export class CapturedWindowsRuntimeSources {
       admission.runtimeSourceOrigin === undefined
         ? undefined
         : runtimeSourceProcessOriginSchema.parse(structuredClone(admission.runtimeSourceOrigin));
-    const history = readRetainedRuntimeSourceSelections(
-      this.context,
-      origin ? this.grants : [],
-      this.assertOriginal,
-      this.sourceProofs,
-      origin
-    );
-    for (const selected of history) {
-      const { record, seed } = selected;
-      if (
-        !origin ||
-        origin.sourceId !== record.grant.targetId ||
-        origin.revision !== record.revision
-      )
-        continue;
-      if (seed.provider === 'opencode' && seed.nativeGeneration === 'v2') continue;
-      for (const original of this.profiles) {
+    if (origin)
+      for (const cell of this.recipes.values()) {
+        if (cell.kind !== 'launcher') continue;
+        const value = cell.value;
         if (
-          original.provider !== seed.provider ||
-          original.executable.sha256 !== seed.executable.sha256 ||
-          !original.windowsBroker ||
-          windowsBrokerReference(original.windowsBroker) !== reference ||
-          !matchesWindowsSourceAssociation(this.context, selected, original, spec, origin)
+          cell.pending ||
+          !value ||
+          !sameSourceCoordinates(cell.selection, origin) ||
+          !cell.original.windowsBroker ||
+          windowsBrokerReference(cell.original.windowsBroker) !== reference ||
+          !matchesWindowsSourceAssociation(
+            this.context,
+            value.selected,
+            cell.original,
+            spec,
+            origin,
+            value.base ? { base: value.base, identity: cell.identity } : undefined
+          )
         )
           continue;
-        const key = digest([record.revision, original]);
-        let recipe = this.recipes.get(key);
-        if (!recipe) {
-          try {
-            const profile = applyWindowsEnvironmentSource(original, record.candidate);
-            recipe = { profile, launcher: captureWindowsLauncher(profile) };
-          } catch {
-            continue;
-          } // Missing historical bytes do not substitute another source or block a different exact image.
-          this.recipes.set(key, recipe);
-        }
+        cell.assertCurrent();
         if (
-          recipe.launcher.executable.sha256 !== sha256 ||
-          !matchesCapturedWindowsLauncher(recipe.launcher, spec) ||
-          !matchesWindowsLaunchEnvironment(recipe.profile, spec, this.plugin)
+          value.launcher.executable.sha256 !== sha256 ||
+          !matchesCapturedWindowsLauncher(value.launcher, spec) ||
+          !matchesWindowsLaunchEnvironment(value.profile, spec, this.plugin)
         )
           continue;
-        const admitted = recipe;
         return {
-          ...recipe,
+          profile: value.profile,
+          launcher: value.launcher,
           assertCurrent: () => {
-            const fresh = readRetainedRuntimeSourceSelections(
-              this.context,
-              this.grants,
-              this.assertOriginal,
-              this.sourceProofs,
-              origin
-            );
+            cell.assertCurrent();
             if (
-              !fresh.some(
-                (value) =>
-                  value.record.revision === record.revision &&
-                  digest(value.seed) === digest(seed) &&
-                  matchesWindowsSourceAssociation(this.context, value, original, spec, origin)
+              !matchesWindowsSourceAssociation(
+                this.context,
+                value.selected,
+                cell.original,
+                spec,
+                origin,
+                value.base ? { base: value.base, identity: cell.identity } : undefined
               ) ||
-              !matchesWindowsLaunchEnvironment(admitted.profile, spec, this.plugin)
+              !matchesWindowsLaunchEnvironment(value.profile, spec, this.plugin)
             )
               unavailable();
           },
         };
       }
-    }
     // A dynamic source witness cannot borrow the separate finite pending-version admission.
     if (origin || !this.pending.size) return undefined;
     const selectedDigest = specDigest(spec);

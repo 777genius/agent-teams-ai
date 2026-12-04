@@ -7,13 +7,33 @@ import {
   secretFingerprintsEqual,
 } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 
-import { validOAuthOperationId } from '../../infrastructure/FileProviderOAuthIntentStore';
 import {
-  getCopyableOAuthAuthorizationUrl,
-  isSafeOAuthAuthorizationUrl,
-  sanitizeOAuthInstructions,
-} from '../../infrastructure/runtimeProviderOAuthPresentation';
-
+  validOAuthOperationId,
+  captureOAuthIntent as captureIntent,
+  sameOAuthIntent as sameIntent,
+  captureOAuthConnectInput as captureConnectInput,
+  matchesOAuthRoute as matchesRoute,
+  failedOAuthControl as failed,
+  oauthIntentValues,
+  decodeOAuthSnapshot,
+  oauthCleanupPhases as cleanupPhases,
+  presentOAuthAuthorization,
+  projectOAuthProgress,
+  decodeOAuthAuthorization,
+  createOAuthIntent,
+  captureOAuthManagementInput,
+} from '../../infrastructure/FileProviderOAuthIntentStore';
+import type {
+  OAuthConnectInput,
+  OAuthPresentation,
+  PreparedOAuth,
+  PreparedOAuthOutcome,
+  PendingOAuth,
+  LegacyPendingOAuth,
+  CapturedPendingOAuth,
+  CapturedOAuthRequestScope,
+  CapturedOAuthSelectedRoute,
+} from '../../infrastructure/FileProviderOAuthIntentStore';
 import { managementValue } from './capturedManagementCatalog';
 
 import type * as Dto from '../../../contracts';
@@ -26,99 +46,10 @@ import type { CapturedProviderManagement } from '@features/agent-backend/main';
 
 export interface CapturedProviderOAuthDependencies {
   intents: ProviderOAuthIntentStore;
-  restore(targetId: string): Promise<CapturedProviderManagement>;
+  restore(intent: ProviderOAuthIntent): Promise<CapturedProviderManagement>;
   openExternal(url: string): Promise<void>;
   emitProgress?(event: Dto.RuntimeProviderOAuthProgressDto): void;
 }
-type OAuthPresentation = Pick<
-  Dto.RuntimeProviderOAuthProgressDto,
-  'authorizationUrl' | 'instructions'
->;
-
-interface OAuthConnectInput {
-  operationId: string;
-  runtimeId?: Dto.RuntimeProviderManagementRuntimeId;
-  providerId: string;
-  methodIndex: number;
-  displayName: string;
-  authOptionId: string;
-  fields?: Record<string, string>;
-}
-interface PreparedOAuth {
-  target: CapturedProviderManagement;
-  input: OAuthConnectInput;
-  assertCurrent?(): void;
-}
-type PreparedOAuthOutcome = { value: PreparedOAuth | null } | { error: unknown };
-interface PendingOAuth {
-  operationId: string;
-  identity: string;
-  cancelled: boolean;
-  result: Promise<CapturedProviderManagement | null>;
-  directResult?: Promise<void>;
-  original: Promise<ProviderOAuthIntent | null>;
-  target?: CapturedProviderManagement;
-  input?: OAuthConnectInput;
-  assertContext?: () => void;
-  candidate?: ProviderOAuthIntent;
-  creation?: Promise<boolean>;
-  createAttempted: boolean;
-  startAttempted: boolean;
-  cleanupProgress?: {
-    sequence: number;
-    publicPhase: 'cancelled' | 'completing' | 'failed';
-    completionMethod: ProviderOAuthSnapshot['completionMethod'];
-  };
-}
-const cleanupPhases = new Set<ProviderOAuthSnapshot['phase']>([
-  'cancelled',
-  'completed',
-  'held',
-  'failed',
-  'cancelling',
-]);
-const captureIntent = (value: ProviderOAuthIntent | null): ProviderOAuthIntent | null =>
-  value === null
-    ? null
-    : Object.freeze({
-        ...value,
-        ...(value.fingerprintKdf === undefined
-          ? {}
-          : {
-              fingerprintKdf: Object.freeze({ ...value.fingerprintKdf }),
-            }),
-      });
-const sameIntent = (left: ProviderOAuthIntent | null, right: ProviderOAuthIntent): boolean =>
-  left !== null && canonicalManagementValue(left) === canonicalManagementValue(right);
-const captureConnectInput = (input: OAuthConnectInput): OAuthConnectInput => {
-  const captured = { ...input, ...(input.fields ? { fields: { ...input.fields } } : {}) };
-  if (
-    !validOAuthOperationId(captured.operationId) ||
-    !Number.isSafeInteger(captured.methodIndex) ||
-    captured.methodIndex < 0
-  )
-    throw new Error('OAuth intent invalid');
-  return captured;
-};
-const matchesRoute = (
-  intent: ProviderOAuthIntent,
-  targetId: string,
-  input: OAuthConnectInput
-): boolean =>
-  intent.operationId === input.operationId &&
-  intent.targetId === targetId &&
-  (intent.runtimeId ?? 'opencode') === (input.runtimeId ?? 'opencode') &&
-  intent.providerId === input.providerId &&
-  intent.methodIndex === input.methodIndex &&
-  intent.authOptionId === input.authOptionId;
-
-const failed = () => ({ ok: false, error: 'Unable to confirm the original sign-in operation.' });
-const object = (value: unknown): Record<string, unknown> => {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('OAuth state unavailable');
-  return value as Record<string, unknown>;
-};
-
 /** Main owns original routing and browser opening; Host owns native OAuth lifecycle and credentials. */
 export class CapturedProviderOAuth {
   private readonly active = new Map<string, PendingOAuth>();
@@ -141,7 +72,8 @@ export class CapturedProviderOAuth {
         async () => ({ target, input: captured })
       );
       const pending = this.active.get(captured.operationId);
-      if (!pending || pending.result !== result) throw new Error('OAuth operation replaced');
+      if (!pending || pending.mode !== 'legacy' || pending.result !== result)
+        throw new Error('OAuth operation replaced');
       if (!pending.directResult) pending.directResult = result.then(() => undefined);
       return pending.directResult;
     } catch (error) {
@@ -166,6 +98,204 @@ export class CapturedProviderOAuth {
     }
   }
 
+  connectCaptured(
+    input: Dto.RuntimeProviderManagementConnectInput,
+    captureScope: () => CapturedOAuthRequestScope,
+    prepare: (
+      route: CapturedOAuthSelectedRoute,
+      assertCurrent: () => void
+    ) => Promise<PreparedOAuth | null>,
+    finalize: (
+      target: CapturedProviderManagement,
+      assertCurrent: () => void
+    ) => Promise<Dto.RuntimeProviderManagementConnectResponse>
+  ): Promise<Dto.RuntimeProviderManagementConnectResponse> {
+    try {
+      const { request, operationId } = captureOAuthManagementInput(input);
+      const identity = canonicalManagementValue(['captured', request]);
+      const running = this.active.get(operationId);
+      if (running) {
+        if (running.mode !== 'captured' || running.identity !== identity || !running.scope)
+          throw new Error('OAuth intent conflict');
+        this.assertFresh(running);
+        running.scope.assertCurrent();
+        captureScope().assertCurrent();
+        this.assertFresh(running);
+        return running.result;
+      }
+      const result = Promise.withResolvers<Dto.RuntimeProviderManagementConnectResponse>();
+      const pending: CapturedPendingOAuth = {
+        mode: 'captured',
+        request,
+        operationId,
+        identity,
+        result: result.promise,
+        cancelled: false,
+        original: Promise.resolve().then(async () =>
+          captureIntent(await this.deps.intents.read(operationId))
+        ),
+        createAttempted: false,
+        startAttempted: false,
+      };
+      this.active.set(operationId, pending);
+      const retire = () => {
+        if (this.active.get(operationId) === pending) this.active.delete(operationId);
+      };
+      void this.admitCaptured(pending, captureScope, prepare, finalize).then(
+        (value) => {
+          retire();
+          result.resolve(value);
+        },
+        (error) => {
+          retire();
+          result.reject(error);
+        }
+      );
+      return pending.result;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  private async admitCaptured(
+    pending: CapturedPendingOAuth,
+    captureScope: () => CapturedOAuthRequestScope,
+    prepare: (
+      route: CapturedOAuthSelectedRoute,
+      assertCurrent: () => void
+    ) => Promise<PreparedOAuth | null>,
+    finalize: (
+      target: CapturedProviderManagement,
+      assertCurrent: () => void
+    ) => Promise<Dto.RuntimeProviderManagementConnectResponse>
+  ): Promise<Dto.RuntimeProviderManagementConnectResponse> {
+    let captureError: unknown;
+    try {
+      pending.scope = captureScope();
+      pending.assertContext = () => pending.scope!.assertCurrent();
+      this.assertFresh(pending);
+    } catch (error) {
+      captureError = error;
+    }
+    const original = await pending.original;
+    if (captureError !== undefined) throw captureError;
+    this.assertFresh(pending);
+    const route = (pending.route = await pending.scope!.identify());
+    const scope = pending.scope!;
+    pending.assertContext = () => {
+      scope.assertCurrent();
+      route.assertCurrent();
+    };
+    this.assertFresh(pending);
+    if (original) return this.verifyCapturedOriginal(pending, original);
+    const target = await this.admit(
+      pending,
+      (async () => {
+        try {
+          this.assertFresh(pending);
+          const value = await prepare(route, () => this.assertFresh(pending));
+          this.assertFresh(pending);
+          if (value && value.target.targetIdentity?.kind !== 'source-family')
+            throw new Error('OAuth target identity unavailable');
+          return { value };
+        } catch (error) {
+          return { error };
+        }
+      })()
+    );
+    this.assertFresh(pending);
+    if (pending.completion) return pending.completion;
+    if (!target) throw new Error('OAuth authentication method unavailable');
+    const result = await finalize(target, () => this.assertFresh(pending));
+    this.assertFresh(pending);
+    return result;
+  }
+
+  private async verifyCapturedOriginal(
+    pending: CapturedPendingOAuth,
+    saved: ProviderOAuthIntent
+  ): Promise<Dto.RuntimeProviderManagementConnectResponse> {
+    const request = pending.request;
+    const input = captureConnectInput({
+      operationId: pending.operationId,
+      runtimeId: 'opencode',
+      providerId: request.providerId,
+      methodIndex: request.authMethodIndex!,
+      authOptionId: request.authOptionId ?? `oauth:${request.authMethodIndex}`,
+      displayName: saved.displayName,
+      ...(request.metadata ? { fields: request.metadata } : {}),
+    });
+    if (!matchesRoute(saved, saved.targetId, input, saved.targetIdentity))
+      throw new Error('OAuth intent conflict');
+    const check = async () => {
+      this.assertFresh(pending);
+      if (pending.originalLost) throw new Error('OAuth original unavailable');
+      try {
+        await this.assertOriginal(saved);
+      } catch (error) {
+        pending.originalLost = true;
+        throw error;
+      }
+      this.assertFresh(pending);
+    };
+    await check();
+    const target = await pending.route!.restore(saved);
+    this.assertFresh(pending);
+    if (!matchesRoute(saved, target.targetId, input, target.targetIdentity))
+      throw new Error('OAuth intent conflict');
+    pending.target = target;
+    pending.input = input;
+    const scope = pending.scope!,
+      route = pending.route!;
+    const profileId = target.profileId,
+      configRevision = target.configRevision;
+    pending.assertContext = () => {
+      scope.assertCurrent();
+      route.assertCurrent();
+      if (
+        !target.isCurrent() ||
+        target.targetId !== saved.targetId ||
+        target.profileId !== profileId ||
+        target.configRevision !== configRevision
+      )
+        throw new Error('OAuth context changed');
+    };
+    await check();
+    const values = oauthIntentValues(saved.targetId, input, saved.targetIdentity);
+    const proof =
+      saved.fingerprintKdf === undefined
+        ? createHash('sha256').update(JSON.stringify(values)).digest('hex')
+        : (await deriveSecretFingerprint(values, saved.fingerprintKdf)).fingerprint;
+    await check();
+    if (!secretFingerprintsEqual(saved.fingerprint, proof))
+      throw new Error('OAuth intent conflict');
+    decodeOAuthSnapshot(
+      managementValue(
+        await target.request('oauth.verify-original', {
+          operationId: input.operationId,
+          providerId: input.providerId,
+          methodIndex: input.methodIndex,
+          ...(input.fields ? { fields: input.fields } : {}),
+        })
+      ),
+      saved,
+      target,
+      true
+    );
+    await check();
+    return {
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      completion: {
+        kind: 'completed-original',
+        operationId: saved.operationId,
+        providerId: saved.providerId,
+        methodIndex: saved.methodIndex,
+        authOptionId: saved.authOptionId,
+      },
+    };
+  }
+
   private enter(
     operationId: string,
     request: unknown,
@@ -175,11 +305,13 @@ export class CapturedProviderOAuth {
     const identity = canonicalManagementValue(request);
     const running = this.active.get(operationId);
     if (running) {
-      if (running.identity !== identity) throw new Error('OAuth intent conflict');
+      if (running.mode !== 'legacy' || running.identity !== identity)
+        throw new Error('OAuth intent conflict');
       return running.result;
     }
     const completion = Promise.withResolvers<CapturedProviderManagement | null>();
-    const pending: PendingOAuth = {
+    const pending: LegacyPendingOAuth = {
+      mode: 'legacy',
       operationId,
       identity,
       cancelled: false,
@@ -233,17 +365,6 @@ export class CapturedProviderOAuth {
       throw new Error('OAuth intent conflict');
   }
 
-  private values(targetId: string, input: OAuthConnectInput): unknown[] {
-    return [
-      ...(input.runtimeId === 'claude' ? ['claude'] : []),
-      targetId,
-      input.providerId,
-      input.methodIndex,
-      input.authOptionId,
-      Object.entries(input.fields ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-    ];
-  }
-
   private async replay(
     pending: PendingOAuth,
     target: CapturedProviderManagement,
@@ -251,7 +372,7 @@ export class CapturedProviderOAuth {
     saved: ProviderOAuthIntent
   ): Promise<CapturedProviderManagement> {
     if (!matchesRoute(saved, target.targetId, input)) throw new Error('OAuth intent conflict');
-    const values = this.values(saved.targetId, input);
+    const values = oauthIntentValues(saved.targetId, input, saved.targetIdentity);
     const fingerprint =
       saved.fingerprintKdf === undefined
         ? createHash('sha256').update(JSON.stringify(values)).digest('hex')
@@ -261,7 +382,7 @@ export class CapturedProviderOAuth {
       throw new Error('OAuth intent conflict');
     await this.assertOriginal(saved);
     this.assertPending(pending);
-    const original = await this.deps.restore(saved.targetId);
+    const original = await this.deps.restore(saved);
     this.assertPending(pending);
     if (original.targetId !== saved.targetId) throw new Error('OAuth intent conflict');
     await this.assertOriginal(saved);
@@ -293,6 +414,8 @@ export class CapturedProviderOAuth {
       if (!prepared) return null;
       const input = captureConnectInput(prepared.input),
         target = prepared.target;
+      if (pending.mode === 'legacy' && target.targetIdentity !== undefined)
+        throw new Error('OAuth captured target requires its original-first route');
       if (input.operationId !== pending.operationId) throw new Error('OAuth intent conflict');
       pending.target = target;
       pending.input = input;
@@ -300,7 +423,9 @@ export class CapturedProviderOAuth {
       const targetId = target.targetId,
         profileId = target.profileId,
         configRevision = target.configRevision;
+      const assertContext = pending.assertContext;
       pending.assertContext = () => {
+        assertContext?.();
         prepared.assertCurrent?.();
         if (
           !target.isCurrent() ||
@@ -311,20 +436,11 @@ export class CapturedProviderOAuth {
           throw new Error('OAuth context changed');
       };
       this.assertFresh(pending);
-      const derived = await deriveSecretFingerprint(this.values(targetId, input));
+      const derived = await deriveSecretFingerprint(
+        oauthIntentValues(targetId, input, target.targetIdentity)
+      );
       this.assertFresh(pending);
-      const intent: ProviderOAuthIntent = Object.freeze({
-        schemaVersion: 1,
-        ...(input.runtimeId === 'claude' ? { runtimeId: 'claude' as const } : {}),
-        operationId: input.operationId,
-        targetId,
-        providerId: input.providerId,
-        methodIndex: input.methodIndex,
-        authOptionId: input.authOptionId,
-        displayName: input.displayName,
-        fingerprint: derived.fingerprint,
-        fingerprintKdf: Object.freeze({ ...derived.fingerprintKdf }),
-      });
+      const intent = createOAuthIntent(target, input, pending.mode === 'captured', derived);
       pending.candidate = intent;
       pending.createAttempted = true;
       pending.creation = this.deps.intents.create(intent);
@@ -334,6 +450,10 @@ export class CapturedProviderOAuth {
         const winner = captureIntent(await this.deps.intents.read(intent.operationId));
         this.assertPending(pending);
         if (!winner) throw new Error('OAuth intent conflict');
+        if (pending.mode === 'captured') {
+          pending.completion = await this.verifyCapturedOriginal(pending, winner);
+          return pending.target!;
+        }
         return await this.replay(pending, target, input, winner);
       }
       await this.assertOriginal(intent);
@@ -409,32 +529,7 @@ export class CapturedProviderOAuth {
     intent: ProviderOAuthIntent,
     target: CapturedProviderManagement
   ): ProviderOAuthSnapshot {
-    const snapshot = object(managementValue(value));
-    if (
-      snapshot.operationId !== intent.operationId ||
-      snapshot.providerId !== intent.providerId ||
-      snapshot.profileId !== target.profileId ||
-      snapshot.configRevision !== target.configRevision ||
-      snapshot.methodIndex !== intent.methodIndex ||
-      ![
-        'authorizing',
-        'waiting-for-code',
-        'waiting-for-browser',
-        'completing',
-        'cancelling',
-        'completed',
-        'cancelled',
-        'failed',
-        'held',
-      ].includes(String(snapshot.phase)) ||
-      ![null, 'code', 'auto'].includes(snapshot.completionMethod as string | null) ||
-      !Number.isSafeInteger(snapshot.sequence) ||
-      Number(snapshot.sequence) < 1 ||
-      !Number.isSafeInteger(snapshot.expiresAt) ||
-      Number(snapshot.expiresAt) <= 0
-    )
-      throw new Error('OAuth state unavailable');
-    return snapshot as unknown as ProviderOAuthSnapshot;
+    return decodeOAuthSnapshot(managementValue(value), intent, target);
   }
 
   private emit(
@@ -443,39 +538,7 @@ export class CapturedProviderOAuth {
     presentation: OAuthPresentation | undefined,
     assertCurrent: () => void
   ): void {
-    const phase: Dto.RuntimeProviderOAuthProgressPhaseDto =
-      snapshot.phase === 'held'
-        ? 'failed'
-        : snapshot.phase === 'cancelling' || snapshot.phase === 'cancelled'
-          ? 'cancelled'
-          : snapshot.phase === 'completed'
-            ? 'completing'
-            : snapshot.phase === 'completing' &&
-                snapshot.completionMethod === 'auto' &&
-                intent.runtimeId !== 'claude'
-              ? 'waiting-for-browser'
-              : snapshot.phase;
-    const waiting = phase === 'waiting-for-code' || phase === 'waiting-for-browser';
-    const event: Dto.RuntimeProviderOAuthProgressDto = {
-      operationId: intent.operationId,
-      runtimeId: intent.runtimeId ?? 'opencode',
-      providerId: intent.providerId,
-      displayName: intent.displayName,
-      authOptionId: intent.authOptionId,
-      methodIndex: intent.methodIndex,
-      phase,
-      completionMethod: snapshot.completionMethod,
-      ...(waiting && presentation?.authorizationUrl
-        ? { authorizationUrl: presentation.authorizationUrl }
-        : {}),
-      instructions: waiting
-        ? (presentation?.instructions ??
-          (snapshot.phase === 'waiting-for-code'
-            ? 'Complete sign-in in your browser and enter the returned code.'
-            : null))
-        : null,
-      message: null,
-    };
+    const event = projectOAuthProgress(intent, snapshot, presentation);
     // Only canonical, sanitized presentation leaves Main; private replies and journals stay separate.
     for (const listener of [this.deps.emitProgress, ...this.listeners]) {
       assertCurrent();
@@ -558,28 +621,10 @@ export class CapturedProviderOAuth {
           );
           continue;
         }
-        const authorization = object(privateReply);
-        if (
-          typeof authorization.authorizationUrl !== 'string' ||
-          authorization.authorizationUrl.length > 16384
-        )
-          throw new Error('OAuth authorization unavailable');
-        const url = new URL(authorization.authorizationUrl);
-        if (
-          url.username ||
-          url.password ||
-          !(
-            url.protocol === 'https:' ||
-            (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
-          )
-        )
-          throw new Error('OAuth authorization unavailable');
-        if (
-          presentNativeInstructions &&
-          (typeof authorization.instructions !== 'string' ||
-            authorization.instructions.length > 16384)
-        )
-          throw new Error('OAuth authorization unavailable');
+        const { authorization, url } = decodeOAuthAuthorization(
+          privateReply,
+          presentNativeInstructions
+        );
         assertPresentationCurrent();
         opened = true; // Never repeat an uncertain external-open effect.
         if (authorization.browserOwner !== undefined && authorization.browserOwner !== 'native')
@@ -605,15 +650,7 @@ export class CapturedProviderOAuth {
             throw new Error('OAuth progress changed');
           snapshot = observed;
           if (snapshot.phase === 'waiting-for-code' || snapshot.phase === 'waiting-for-browser') {
-            presentation = {
-              instructions: sanitizeOAuthInstructions(authorization.instructions as string),
-              authorizationUrl: isSafeOAuthAuthorizationUrl(authorization.authorizationUrl)
-                ? getCopyableOAuthAuthorizationUrl(
-                    intent.providerId,
-                    authorization.authorizationUrl
-                  )
-                : null,
-            };
+            presentation = presentOAuthAuthorization(intent.providerId, authorization);
             this.emit(intent, snapshot, presentation, assertCurrent);
             sequence = snapshot.sequence;
           }
@@ -651,7 +688,7 @@ export class CapturedProviderOAuth {
       if (typeof code !== 'string' || !code.trim() || code.length > 16384) return failed();
       const intent = await this.deps.intents.read(operationId);
       if (!intent) return failed();
-      const target = await this.deps.restore(intent.targetId);
+      const target = await this.deps.restore(intent);
       if (!target.isCurrent()) return failed();
       const result = this.snapshot(
         await target.request('oauth.complete', {
@@ -713,10 +750,10 @@ export class CapturedProviderOAuth {
       if (
         pending?.target &&
         pending.input &&
-        !matchesRoute(intent, pending.target.targetId, pending.input)
+        !matchesRoute(intent, pending.target.targetId, pending.input, pending.target.targetIdentity)
       )
         return failed();
-      const target = pending?.target ?? (await this.deps.restore(intent.targetId));
+      const target = pending?.target ?? (await this.deps.restore(intent));
       assertOriginalToken();
       if (target.targetId !== intent.targetId) return failed();
       const profileId = target.profileId,

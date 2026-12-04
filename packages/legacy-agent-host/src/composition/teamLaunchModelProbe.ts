@@ -1,19 +1,30 @@
 import { z } from 'zod';
 import { modelSelectionSchema } from '../modelSelection.js';
 
-import { captureReadinessPreparation, originalReadinessSubset } from '../adapters/providers/OpenCodeReadinessOrigin.js';
+import {
+  captureReadinessPreparation,
+  originalReadinessSubset,
+} from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { localModelReadinessPreparationSchema } from '../management/commandRecords.js';
-import type { LocalModelReadinessPreparation, StoredModelProbe } from '../management/commandRecords.js';
+import type {
+  LocalModelReadinessPreparation,
+  StoredModelProbe,
+} from '../management/commandRecords.js';
 import type { ProviderModelProbeSnapshot } from '../management/contracts.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
 import { actualCaptureReadinessCommandId } from '../team-launch/launchReadiness.js';
 import { runtimeDigest } from '../runtime/identity.js';
 import { managementValuesEqual } from '../management/identity.js';
-import { PreparedTeamModelIdentity } from './prepareTeamModelIdentity.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
+import {
+  PreparedTeamModelIdentity,
+  prepareTeamModelProbeProfile,
+  teamModelProbeMechanism,
+  V1_NATIVE_MODEL_PROBE_PREFIX,
+} from './prepareTeamModelIdentity.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import { isNativeProfilePath } from './nativeProcessProfile.js';
-import { V1_NATIVE_MODEL_PROBE_PREFIX } from './captureTeamProbePreparation.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import {
   resolveTeamModelProbeRecipe,
@@ -23,9 +34,9 @@ import {
 import type { MemberEntry } from './MemberEntry.js';
 import type { RuntimeMemberProfile, RuntimeProfile } from './runtimeProfile.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
-import type { ProviderManagementProfile } from '../management/profile.js';
 import type { RuntimeTeamCoordinator } from './RuntimeTeamCoordinator.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
 import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
 
 const id = z
@@ -61,10 +72,12 @@ export const teamModelProbeSelectionSchema = z
       .superRefine((value, context) => {
         // Native OS comes from this Host; the captured profile still owns the
         // executable, broker and directory identity before any allocation.
-        if (value.workspace !== undefined &&
-          !isNativeProfilePath(value.workspace)) {
-          context.addIssue({ code: 'custom', path: ['workspace'],
-            message: 'Model probe workspace must match the selected native platform' });
+        if (value.workspace !== undefined && !isNativeProfilePath(value.workspace)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['workspace'],
+            message: 'Model probe workspace must match the selected native platform',
+          });
         }
       })
       .optional(),
@@ -72,115 +85,22 @@ export const teamModelProbeSelectionSchema = z
   .strict();
 export type TeamModelProbeSelection = z.infer<typeof teamModelProbeSelectionSchema>;
 
-/** Native mechanism config is derived from the exact private Runtime selection, never a global default. */
-type TeamModelProbeMechanism<T = ProviderManagementProfile> =
-  T extends ProviderManagementProfile ? Omit<T, 'profileId' | 'configRevision'> : never;
-
-/** Pure mechanism projection; callers prepare its protected identity outside authority fences. */
-export function teamModelProbeMechanism(base: RuntimeMemberProfile): TeamModelProbeMechanism {
-  // Old externally supplied V2 sessions have no finite owned model-probe path.
-  if (base.provider === 'opencode' && base.nativeGeneration === 'v2' &&
-      (base.protocolRevision !== '2.1.4' || !base.embedded))
-    throw new TeamLaunchError('invalid', 'probe-v2-unsupported');
-  const modelProbeTimeoutMs = 90000;
-  const timeoutMs = Math.min(base.limits.timeoutMs,
-    base.provider === 'opencode' && base.nativeGeneration === 'v2' ? modelProbeTimeoutMs : 30000);
-  const common = {
-    cwd: base.cwd,
-    executable: { ...base.executable },
-    environment: { ...base.environment },
-    ...(base.windowsBroker ? { windowsBroker: { ...base.windowsBroker } } : {}),
-    accountBinding: base.accountBinding,
-    timeoutMs,
-    modelProbeTimeoutMs,
-  };
-  if (base.provider === 'codex')
-    return {
-      ...common,
-      provider: 'codex',
-      protocolRevision: base.protocolRevision,
-      ...(base.nativeOptions.reasoningEffort === undefined
-        ? {}
-        : { reasoningEffort: base.nativeOptions.reasoningEffort }),
-      ...(base.nativeOptions.fastMode === undefined
-        ? {}
-        : { fastMode: base.nativeOptions.fastMode }),
-      ...(base.nativeOptions.modelProvider === undefined
-        ? {}
-        : { modelProvider: base.nativeOptions.modelProvider }),
-    };
-  if (base.provider === 'opencode')
-    return {
-      ...common,
-      provider: 'opencode',
-      endpoint: base.endpoint,
-      ...(base.managedPreferences ? { managedPreferences: structuredClone(base.managedPreferences) } : {}),
-      ...(base.nativeOptions.variant === undefined ? {} : { variant: base.nativeOptions.variant }),
-      ...(base.nativeGeneration === 'v2' ? {
-        nativeGeneration: 'v2' as const, protocolRevision: '2.1.4' as const,
-        embedded: structuredClone(base.embedded!),
-        nativeModel: { providerId: base.nativeOptions.providerId, modelId: base.model },
-      } : {}),
-    };
-  return {
-    ...common,
-    provider: 'claude',
-    sdkRevision: '0.3.305',
-    configNamespace: base.configNamespace ?? 'custom-directory',
-    ...(base.nativeOptions?.settingSources
-      ? { settingSources: [...base.nativeOptions.settingSources] }
-      : {}),
-  };
-}
-
-/** Full original Runtime binding, including private fields absent from the mechanism projection. */
-async function prepareTeamModelProbeProfile(
-  base: RuntimeMemberProfile,
-  identity: CapturedHostFingerprintIdentity,
-  assertCurrent: () => void,
-  assertPreparationCurrent?: () => void
-): Promise<{ profile: ProviderManagementProfile; proof: PreparedTeamModelIdentity }> {
-  const original = structuredClone(base);
-  const mechanism = teamModelProbeMechanism(original);
-  const check = () => {
-    assertCurrent();
-    if (!managementValuesEqual(base, original)) throw new TeamLaunchError('hold', 'probe-profile');
-  };
-  check();
-  const proof = await PreparedTeamModelIdentity.prepare({
-    purpose: 'team-model-profile-v2', profiles: [original],
-    context: { startupPolicy: mechanism.timeoutMs > 30000 ? 'opencode-v2-probe-budget-v1' : null },
-    identity, assertCurrent: check, assertPreparationCurrent,
-  });
-  proof.assertCurrent();
-  const prefix = original.provider === 'opencode' && original.nativeGeneration !== 'v2' &&
-    original.model.startsWith(original.nativeOptions.providerId + '/')
-      ? V1_NATIVE_MODEL_PROBE_PREFIX : 'team-probe-';
-  const key = proof.token(prefix);
-  check();
-  assertPreparationCurrent?.();
-  return { profile: { ...mechanism, profileId: key, configRevision: key }, proof };
-}
-
-export async function teamModelProbeProfile(
-  base: RuntimeMemberProfile,
-  identity: CapturedHostFingerprintIdentity,
-  assertCurrent: () => void,
-  assertPreparationCurrent?: () => void
-): Promise<ProviderManagementProfile> {
-  const prepared = await prepareTeamModelProbeProfile(base, identity, assertCurrent, assertPreparationCurrent);
-  prepared.proof.assertCurrent();
-  assertPreparationCurrent?.();
-  return prepared.profile;
-}
+export { teamModelProbeMechanism, teamModelProbeProfile } from './prepareTeamModelIdentity.js';
 
 export const teamModelProbeContext = (teamId: string, input: TeamModelProbeSelection) =>
   runtimeDigest({ teamId, input });
 
 /** Product publication is committed only by the original retained prospective admission. */
-export const teamModelProbeActionDigest = (commandId: string, context: string, productRosterRevision?: string) =>
-  runtimeDigest(productRosterRevision === undefined
-    ? { commandId, context } : { commandId, context, productRosterRevision });
+export const teamModelProbeActionDigest = (
+  commandId: string,
+  context: string,
+  productRosterRevision?: string
+) =>
+  runtimeDigest(
+    productRosterRevision === undefined
+      ? { commandId, context }
+      : { commandId, context, productRosterRevision }
+  );
 
 export function teamModelProbeEffort(
   profile: RuntimeMemberProfile
@@ -219,16 +139,27 @@ function captureTeamModelProbeRaw(options: {
   sourceProjectPath?: string | undefined;
   templates?: import('./runtimeRecipe.js').RuntimeRecipeTemplateIdentity | undefined;
   savedTemplates?: import('./runtimeRecipe.js').RuntimeRecipeTemplateIdentity | undefined;
-  captureTemplates?: (() => import('./PreparedRuntimeRecipeTemplates.js').PreparedRuntimeRecipeTemplates | undefined) | undefined;
-  captureSavedTemplates?: (() => import('./runtimeRecipe.js').RuntimeRecipeTemplateIdentity | undefined) | undefined;
+  captureTemplates?:
+    | (() =>
+        | import('./PreparedRuntimeRecipeTemplates.js').PreparedRuntimeRecipeTemplates
+        | undefined)
+    | undefined;
+  captureSavedTemplates?:
+    | (() => import('./runtimeRecipe.js').RuntimeRecipeTemplateIdentity | undefined)
+    | undefined;
+  readPrivateRecipe?: Parameters<typeof resolveTeamModelProbeRecipe>[0]['readPrivateRecipe'];
+  launcherSource?: RuntimeLauncherSourceOriginal | undefined;
   input: TeamModelProbeSelection;
   action: 'start' | 'read' | 'cancel';
   principalId: string;
   assertCurrent(): void;
+  assertOriginal?(): void;
 }) {
   const { input, launch } = options;
   const entry = options.entries.find((row) => row.profile.memberId === input.memberId);
   if (!entry && !input.draft) throw new TeamLaunchError('invalid', 'probe-member');
+  const pairs = entry && readMemberProfilePairs(entry);
+  const processOriginReader = entry?.readProcessOrigin;
   let processOrigin: RuntimeSourceProcessOrigin | undefined;
   const pinnedTemplates = new Set<RuntimeRecipeTemplateIdentity>();
   const retainTemplates = (read: () => RuntimeRecipeTemplateIdentity | undefined) => {
@@ -251,18 +182,40 @@ function captureTeamModelProbeRaw(options: {
       team: options.team,
       input,
       saved: entry?.baseProfile,
+      ...(options.readPrivateRecipe ? { readPrivateRecipe: options.readPrivateRecipe } : {}),
+      ...(processOriginReader
+        ? {
+            readSavedProcessOrigin: () => {
+              if (entry?.readProcessOrigin !== processOriginReader)
+                throw new TeamLaunchError('hold', 'probe-selection');
+              return processOriginReader();
+            },
+          }
+        : {}),
       ...(options.sources ? { sources: options.sources } : {}),
       sourceReference: options.sourceReference,
       sourceProjectPath: options.sourceProjectPath,
-      get templates() { return selectedTemplates(); },
-      get savedTemplates() { return selectedSavedTemplates(); },
-      ...(captureOrigin ? { onProcessOrigin: (value: RuntimeSourceProcessOrigin | undefined) => { processOrigin = value; } } : {}),
+      get templates() {
+        return selectedTemplates();
+      },
+      get savedTemplates() {
+        return selectedSavedTemplates();
+      },
+      ...(captureOrigin
+        ? {
+            onProcessOrigin: (value: RuntimeSourceProcessOrigin | undefined) => {
+              processOrigin = value;
+            },
+          }
+        : {}),
     });
-  const selected = recipe(true);
+  const selected = recipe();
   const source = structuredClone({ entry: entry?.profile, recipe: selected });
   const profile = applyTeamModelProbeSelection(selected, input);
-  const productRosterRevision = input.draft && profile.provider === 'opencode'
-    ? options.team.connection.readRoster().revision : undefined;
+  const productRosterRevision =
+    input.draft && profile.provider === 'opencode'
+      ? options.team.connection.readRoster().revision
+      : undefined;
   const authority = () => ({
     operator: options.team.owner.withLaunchAuthority(
       options.principalId,
@@ -280,10 +233,8 @@ function captureTeamModelProbeRaw(options: {
   });
   const admittedAuthority = authority();
   const checkSelection = () => {
-    options.assertCurrent();
-    const current = launch.readModelProbeSelection(
-      options.action === 'start' ? 'control' : 'read'
-    );
+    (options.assertOriginal ?? options.assertCurrent)();
+    const current = launch.readModelProbeSelection(options.action === 'start' ? 'control' : 'read');
     if (options.action === 'cancel') return;
     if (
       !input.draft &&
@@ -295,11 +246,15 @@ function captureTeamModelProbeRaw(options: {
     )
       throw new TeamLaunchError('forbidden', 'probe-member');
     for (const templates of pinnedTemplates) templates.assertCurrent();
+    options.launcherSource?.assertCurrent();
     if (
       current.launchId !== input.launchId ||
       current.rosterRevision !== input.rosterRevision ||
-      (productRosterRevision !== undefined && options.team.connection.readRoster().revision !== productRosterRevision) ||
+      (productRosterRevision !== undefined &&
+        options.team.connection.readRoster().revision !== productRosterRevision) ||
       (!input.draft && !current.memberIds.includes(input.memberId)) ||
+      (entry && !managementValuesEqual(readMemberProfilePairs(entry), pairs)) ||
+      entry?.readProcessOrigin !== processOriginReader ||
       !managementValuesEqual({ entry: entry?.profile, recipe: recipe() }, source) ||
       !managementValuesEqual(authority(), admittedAuthority)
     )
@@ -308,20 +263,36 @@ function captureTeamModelProbeRaw(options: {
   let lost = false;
   const assertSelection = () => {
     if (lost) throw new TeamLaunchError('conflict', 'probe-selection');
-    try { checkSelection(); }
-    catch (error) { lost = true; throw error; }
+    try {
+      checkSelection();
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
   };
   assertSelection();
   return {
     baseProfile: profile.provider === 'claude' ? selected : profile,
     originalProfile: entry ? structuredClone(entry.profile) : undefined,
     authority: admittedAuthority,
+    launcherSource: options.launcherSource,
     ...(processOrigin ? { processOrigin } : {}),
     ...(productRosterRevision === undefined ? {} : { productRosterRevision }),
-    provenance: { teamBindingDigest: runtimeDigest(options.team.definition.binding),
-      selectionDigest: runtimeDigest(input), sourceRevision: input.launchId, rosterRevision: input.rosterRevision,
-      destinationKeys: [runtimeDigest(input.draft?.target ?? { launchId: input.launchId, memberId: input.memberId })] },
-    readinessCapture: !input.draft && profile.provider === 'opencode' ? launch.readModelReadinessAdmission() : undefined,
+    provenance: {
+      teamBindingDigest: runtimeDigest(options.team.definition.binding),
+      selectionDigest: runtimeDigest(input),
+      sourceRevision: input.launchId,
+      rosterRevision: input.rosterRevision,
+      destinationKeys: [
+        runtimeDigest(
+          input.draft?.target ?? { launchId: input.launchId, memberId: input.memberId }
+        ),
+      ],
+    },
+    readinessCapture:
+      !input.draft && profile.provider === 'opencode'
+        ? launch.readModelReadinessAdmission()
+        : undefined,
     assertReadinessCapture: () => launch.assertModelReadinessCapture(input.memberId),
     context: teamModelProbeContext(options.team.definition.binding.teamId, input),
     model: profile.model,
@@ -343,11 +314,19 @@ export function captureLegacyTeamModelProbeIdentity(
 ) {
   const { baseProfile: base } = captureTeamModelProbeRaw({ ...options, action: 'cancel' });
   const mechanism = teamModelProbeMechanism(base);
-  const prefix = base.provider === 'opencode' && base.nativeGeneration !== 'v2' &&
+  const prefix =
+    base.provider === 'opencode' &&
+    base.nativeGeneration !== 'v2' &&
     base.model.startsWith(base.nativeOptions.providerId + '/')
-      ? V1_NATIVE_MODEL_PROBE_PREFIX : 'team-probe-';
-  const key = prefix + runtimeDigest(mechanism.timeoutMs > 30000
-    ? { profile: base, startupPolicy: 'opencode-v2-probe-budget-v1' } : base);
+      ? V1_NATIVE_MODEL_PROBE_PREFIX
+      : 'team-probe-';
+  const key =
+    prefix +
+    runtimeDigest(
+      mechanism.timeoutMs > 30000
+        ? { profile: base, startupPolicy: 'opencode-v2-probe-budget-v1' }
+        : base
+    );
   return { profileId: key, configRevision: key };
 }
 
@@ -358,22 +337,35 @@ export async function captureTeamModelProbe(
     assertPreparationCurrent?: (() => void) | undefined;
   }
 ) {
-  const { baseProfile, originalProfile, authority, ...captured } = captureTeamModelProbeRaw(options);
+  const { baseProfile, originalProfile, authority, ...captured } =
+    captureTeamModelProbeRaw(options);
   const assertSelection = () => {
     if (!captured.isCurrent()) throw new TeamLaunchError('conflict', 'probe-selection');
   };
   const identity = options.captureFingerprintIdentity();
+  const preparing = () => {
+    options.assertCurrent();
+    options.assertPreparationCurrent?.();
+    assertSelection();
+  };
   const preparedProfile = await prepareTeamModelProbeProfile(
-    baseProfile, identity, assertSelection, options.assertPreparationCurrent
+    baseProfile,
+    identity,
+    assertSelection,
+    preparing
   );
   const profile = preparedProfile.profile;
-  let context = captured.context, contextProof: PreparedTeamModelIdentity | undefined;
+  let context = captured.context,
+    contextProof: PreparedTeamModelIdentity | undefined;
   if (!options.input.draft) {
     if (!originalProfile) throw new TeamLaunchError('invalid', 'probe-member');
     const proof = await PreparedTeamModelIdentity.prepare({
-      purpose: 'team-model-context-v2', profiles: [originalProfile],
+      purpose: 'team-model-context-v2',
+      profiles: [originalProfile],
       context: { input: options.input, authority },
-      identity, assertCurrent: assertSelection, assertPreparationCurrent: options.assertPreparationCurrent,
+      identity,
+      assertCurrent: assertSelection,
+      assertPreparationCurrent: preparing,
     });
     contextProof = proof;
     context = proof.fingerprint;
@@ -381,13 +373,20 @@ export async function captureTeamModelProbe(
   }
   assertSelection();
   options.assertPreparationCurrent?.();
-  return { ...captured, profile, context, isCurrent: () => {
-    try {
-      preparedProfile.proof.assertCurrent();
-      contextProof?.assertCurrent();
-      return captured.isCurrent();
-    } catch { return false; }
-  } };
+  return {
+    ...captured,
+    profile,
+    context,
+    isCurrent: () => {
+      try {
+        preparedProfile.proof.assertCurrent();
+        contextProof?.assertCurrent();
+        return captured.isCurrent();
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 /** Uses the existing model-probe journal/fence; this is not another lifecycle owner. */
@@ -398,7 +397,12 @@ export async function executeTeamModelProbe(options: {
   action: 'start' | 'read' | 'cancel';
   commandId: string;
   payload: unknown;
-  readiness?: { preparation: LocalModelReadinessPreparation; owner: unknown; handleId: string; scope: unknown };
+  readiness?: {
+    preparation: LocalModelReadinessPreparation;
+    owner: unknown;
+    handleId: string;
+    scope: unknown;
+  };
 }) {
   const admittedAt = Date.now();
   const input = teamModelProbeSelectionSchema.parse(options.payload);
@@ -406,45 +410,86 @@ export async function executeTeamModelProbe(options: {
   // This descriptor does not resolve private recipes or read the fingerprint header.
   const cleanup = await options.runtime.captureLaunchModelProbe(options.teamId, input, 'cancel');
   if (cleanup.profile !== null) throw new TeamLaunchError('invalid', 'probe-cleanup');
-  const legacy = 'legacyIdentity' in cleanup && typeof cleanup.legacyIdentity === 'function'
-    ? cleanup.legacyIdentity : undefined;
+  const legacy =
+    'legacyIdentity' in cleanup && typeof cleanup.legacyIdentity === 'function'
+      ? cleanup.legacyIdentity
+      : undefined;
   const legacyIdentity = legacy
     ? () => {
         const identity = legacy();
         const value = owner.read({ commandId: options.commandId, ...identity });
         if (!value?.context) throw new TeamLaunchError('conflict', 'probe-selection');
         return { ...identity, context: value.context };
-      } : undefined;
-  const project = (value: ProviderModelProbeSnapshot | Readonly<StoredModelProbe>, historical = false) => {
-    if (historical && ((!input.draft && input.model !== '__provider_default__' &&
-        value.modelId !== input.model && input.model !== value.providerId + '/' + value.modelId) ||
+      }
+    : undefined;
+  const project = (
+    value: ProviderModelProbeSnapshot | Readonly<StoredModelProbe>,
+    historical = false
+  ) => {
+    if (
+      historical &&
+      ((!input.draft &&
+        input.model !== '__provider_default__' &&
+        value.modelId !== input.model &&
+        input.model !== value.providerId + '/' + value.modelId) ||
         (input.effort !== undefined && value.effort !== input.effort) ||
-        (input.context !== undefined && value.modelContext !== input.context)))
+        (input.context !== undefined && value.modelContext !== input.context))
+    )
       throw new TeamLaunchError('conflict', 'probe-selection');
     // Keep the existing saved/draft cleanup projection; a captured member retains its original status.
     if (options.action === 'cancel' && (input.draft || input.launchId.startsWith('saved-model-')))
-      return { ...input, commandId: options.commandId, phase: value.phase, ok: false, expiresAt: value.expiresAt };
+      return {
+        ...input,
+        commandId: options.commandId,
+        phase: value.phase,
+        ok: false,
+        expiresAt: value.expiresAt,
+      };
     return {
-      commandId: options.commandId, launchId: input.launchId, rosterRevision: input.rosterRevision,
-      memberId: input.memberId, model: input.model,
+      commandId: options.commandId,
+      launchId: input.launchId,
+      rosterRevision: input.rosterRevision,
+      memberId: input.memberId,
+      model: input.model,
       ...(input.draft === undefined ? {} : { draft: input.draft }),
       ...(value.effort === undefined ? {} : { effort: value.effort }),
       ...(value.modelContext === undefined ? {} : { context: value.modelContext }),
-      phase: value.phase, ok: value.ok && Date.now() < value.expiresAt, expiresAt: value.expiresAt,
+      phase: value.phase,
+      ok: value.ok && Date.now() < value.expiresAt,
+      expiresAt: value.expiresAt,
     };
   };
   if (options.action === 'cancel')
-    return project(await owner.cancelContextual(options.commandId, cleanup.context, legacyIdentity), true);
-  if (!('assertOperationAuthority' in cleanup) || typeof cleanup.assertOperationAuthority !== 'function')
+    return project(
+      await owner.cancelContextual(options.commandId, cleanup.context, legacyIdentity),
+      true
+    );
+  if (
+    !('assertOperationAuthority' in cleanup) ||
+    typeof cleanup.assertOperationAuthority !== 'function'
+  )
     throw new TeamLaunchError('invalid', 'probe-authority');
   cleanup.assertOperationAuthority(options.action === 'start' ? 'control' : 'read');
-  const original = owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity);
+  const original = owner.readPreparationContextual(
+    options.commandId,
+    cleanup.context,
+    legacyIdentity
+  );
   // Historical display/replay is never a fresh target or readiness qualification.
   if (original && original.selectionFingerprintKdf === undefined) {
-    const displayed = owner.read({ commandId: original.commandId,
-      profileId: original.profileId, configRevision: original.configRevision });
-    if (!displayed || displayed.context !== original.context ||
-        !managementValuesEqual(original, owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity)))
+    const displayed = owner.read({
+      commandId: original.commandId,
+      profileId: original.profileId,
+      configRevision: original.configRevision,
+    });
+    if (
+      !displayed ||
+      displayed.context !== original.context ||
+      !managementValuesEqual(
+        original,
+        owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity)
+      )
+    )
       throw new TeamLaunchError('conflict', 'probe-selection');
     return project(displayed, true);
   }
@@ -454,11 +499,15 @@ export async function executeTeamModelProbe(options: {
     scope: structuredClone(options.readiness.scope),
   };
   const operation = options.action;
-  const execute = async (originalCurrent: () => boolean, bindContext: (resolved: string) => void) => {
-    let cutoff = operation === 'start'
-      ? original?.localModelReadinessPreparation?.expiresAt ??
-        (readiness ? admittedAt + readiness.preparation.remainingMs : Infinity)
-      : Infinity;
+  const execute = async (
+    originalCurrent: () => boolean,
+    bindContext: (resolved: string) => void
+  ) => {
+    let cutoff =
+      operation === 'start'
+        ? (original?.localModelReadinessPreparation?.expiresAt ??
+          (readiness ? admittedAt + readiness.preparation.remainingMs : Infinity))
+        : Infinity;
     if (operation === 'start' && original?.readinessScope)
       cutoff = Math.min(cutoff, original.readinessScope.cutoff);
     const assertOperation = () => {
@@ -467,13 +516,17 @@ export async function executeTeamModelProbe(options: {
     };
     assertOperation();
     const captured = await options.runtime.captureLaunchModelProbe(
-      options.teamId, input, operation, assertOperation
+      options.teamId,
+      input,
+      operation,
+      assertOperation
     );
     assertOperation();
     if (captured.profile === null) throw new TeamLaunchError('invalid', 'probe-selection');
     bindContext(captured.context);
     const identity = {
-      commandId: options.commandId, profileId: captured.profile.profileId,
+      commandId: options.commandId,
+      profileId: captured.profile.profileId,
       configRevision: captured.profile.configRevision,
     };
     if (operation === 'read') {
@@ -481,82 +534,167 @@ export async function executeTeamModelProbe(options: {
       assertOperation();
       const value = owner.readCurrent(identity);
       if (value === null) return null;
-      if (value.modelId !== captured.model || value.effort !== captured.effort ||
-          value.modelContext !== captured.modelContext || value.context !== captured.context || !captured.isCurrent())
+      if (
+        value.modelId !== captured.model ||
+        value.effort !== captured.effort ||
+        value.modelContext !== captured.modelContext ||
+        value.context !== captured.context ||
+        !captured.isCurrent()
+      )
         throw new TeamLaunchError('conflict', 'probe-selection');
       return project(value);
     }
-    const retained = captured.profile.provider === 'opencode' && owner.read(identity)
-      ? owner.readRetainedProbe(options.commandId, captured.context) : undefined;
-    const prepared = readiness ? captureReadinessPreparation(readiness.preparation, {
-      kind: 'team', owner: readiness.owner,
-      contextId: readiness.preparation.origin.contextId, commandId: options.commandId,
-      selection: { handleId: readiness.handleId, scope: readiness.scope, payload: input },
-      workspaces: [captured.profile.cwd], anchorCommandId: options.commandId,
-      targets: [{ workspace: captured.profile.cwd, providerId: captured.providerId }],
-      original: owner.readPreparation(options.commandId), admittedAt,
-    }) : undefined;
-    if (prepared && captured.profile.provider !== 'opencode') throw new TeamLaunchError('invalid', 'probe-origin');
+    const retained =
+      captured.profile.provider === 'opencode' && owner.read(identity)
+        ? owner.readRetainedProbe(options.commandId, captured.context)
+        : undefined;
+    const prepared = readiness
+      ? captureReadinessPreparation(readiness.preparation, {
+          kind: 'team',
+          owner: readiness.owner,
+          contextId: readiness.preparation.origin.contextId,
+          commandId: options.commandId,
+          selection: { handleId: readiness.handleId, scope: readiness.scope, payload: input },
+          workspaces: [captured.profile.cwd],
+          anchorCommandId: options.commandId,
+          targets: [{ workspace: captured.profile.cwd, providerId: captured.providerId }],
+          original: owner.readPreparation(options.commandId),
+          admittedAt,
+        })
+      : undefined;
+    if (prepared && captured.profile.provider !== 'opencode')
+      throw new TeamLaunchError('invalid', 'probe-origin');
     const capture = captured.readinessCapture;
-    const parent = capture && options.commandId ===
-      actualCaptureReadinessCommandId(capture.preparationId, capture.commandId, input.memberId) ? capture : undefined;
+    const parent =
+      capture &&
+      options.commandId ===
+        actualCaptureReadinessCommandId(capture.preparationId, capture.commandId, input.memberId)
+        ? capture
+        : undefined;
     if (parent) {
-      const target = parent.targets.find(row => row.memberId === input.memberId);
-      if (!prepared || parent.phase !== 'captured' || !target || target.retired || target.originalWorkspace === captured.profile.cwd ||
-          options.commandId !== actualCaptureReadinessCommandId(parent.preparationId, parent.commandId, input.memberId) ||
-          Date.now() >= parent.cutoff)
+      const target = parent.targets.find((row) => row.memberId === input.memberId);
+      if (
+        !prepared ||
+        parent.phase !== 'captured' ||
+        !target ||
+        target.retired ||
+        target.originalWorkspace === captured.profile.cwd ||
+        options.commandId !==
+          actualCaptureReadinessCommandId(parent.preparationId, parent.commandId, input.memberId) ||
+        Date.now() >= parent.cutoff
+      )
         throw new TeamLaunchError('hold', 'probe-capture-continuation');
-      if (!captured.assertReadinessCapture) throw new TeamLaunchError('hold', 'probe-capture-continuation');
+      if (!captured.assertReadinessCapture)
+        throw new TeamLaunchError('hold', 'probe-capture-continuation');
       captured.assertReadinessCapture();
       prepared.anchor.expiresAt = Math.min(prepared.anchor.expiresAt, parent.cutoff);
     }
     if (prepared) cutoff = Math.min(cutoff, prepared.anchor.expiresAt);
     if (parent) cutoff = Math.min(cutoff, parent.cutoff);
-    const origin = prepared ? originalReadinessSubset(prepared.origin, captured.profile.cwd, captured.providerId) : undefined;
+    const origin = prepared
+      ? originalReadinessSubset(prepared.origin, captured.profile.cwd, captured.providerId)
+      : undefined;
     const probe = {
-      ...identity, providerId: captured.providerId, modelId: captured.model,
+      ...identity,
+      providerId: captured.providerId,
+      modelId: captured.model,
       ...(captured.effort === undefined ? {} : { effort: captured.effort }),
       ...(captured.modelContext === undefined ? {} : { modelContext: captured.modelContext }),
       context: captured.context,
     };
     const bundle = await options.management.prepareTeamProbeAdmission(
-      captured.profile, probe, assertOperation, captured.processOrigin,
-      origin ? nativeLocalReadinessPurpose : undefined, origin
+      captured.profile,
+      probe,
+      assertOperation,
+      captured.processOrigin,
+      origin ? nativeLocalReadinessPurpose : undefined,
+      origin,
+      captured.launcherSource,
+      Number.isFinite(cutoff) ? cutoff : undefined
     );
     assertOperation();
     const legacyActionDigest = teamModelProbeActionDigest(options.commandId, captured.context);
-    const productRosterRevision = 'productRosterRevision' in captured ? captured.productRosterRevision : undefined;
-    const privateScope = captured.profile.provider === 'opencode' && (!retained || retained.readinessScope) ? {
-      schemaVersion: 1 as const, kind: 'team' as const, ...captured.provenance,
-      actionDigest: retained?.readinessScope?.actionDigest === legacyActionDigest ? legacyActionDigest
-        : teamModelProbeActionDigest(options.commandId, captured.context, productRosterRevision),
-      mechanismDigest: options.management.readinessMechanismDigest(identity.profileId, identity.configRevision),
-      workspace: captured.profile.cwd,
-      cutoff: retained?.readinessScope?.cutoff ?? Math.min(prepared?.anchor.expiresAt ??
-        admittedAt + (captured.profile.modelProbeTimeoutMs ?? 90000), parent?.cutoff ?? Infinity),
-      ...(bundle.account?.hasAccount() ? { accountDigest: bundle.account.digest } : {}),
-    } : undefined;
-    const value = owner.startPrepared(probe, () => {
-      if (parent) captured.assertReadinessCapture!();
-      return originalCurrent() && captured.isCurrent();
-    }, prepared && origin ? { anchor: prepared.anchor, origin } : undefined, privateScope, bundle.prepare);
-    if (value.modelId !== captured.model || value.effort !== captured.effort ||
-        value.modelContext !== captured.modelContext || value.context !== captured.context || !captured.isCurrent())
+    const productRosterRevision =
+      'productRosterRevision' in captured ? captured.productRosterRevision : undefined;
+    const privateScope =
+      captured.profile.provider === 'opencode' && (!retained || retained.readinessScope)
+        ? {
+            schemaVersion: 1 as const,
+            kind: 'team' as const,
+            ...captured.provenance,
+            actionDigest:
+              retained?.readinessScope?.actionDigest === legacyActionDigest
+                ? legacyActionDigest
+                : teamModelProbeActionDigest(
+                    options.commandId,
+                    captured.context,
+                    productRosterRevision
+                  ),
+            mechanismDigest: options.management.readinessMechanismDigest(
+              identity.profileId,
+              identity.configRevision
+            ),
+            workspace: captured.profile.cwd,
+            cutoff:
+              retained?.readinessScope?.cutoff ??
+              Math.min(
+                prepared?.anchor.expiresAt ??
+                  admittedAt + (captured.profile.modelProbeTimeoutMs ?? 90000),
+                parent?.cutoff ?? Infinity
+              ),
+            ...(bundle.account?.hasAccount() ? { accountDigest: bundle.account.digest } : {}),
+          }
+        : undefined;
+    const value = owner.startPrepared(
+      probe,
+      () => {
+        if (parent) captured.assertReadinessCapture!();
+        return originalCurrent() && captured.isCurrent();
+      },
+      prepared && origin ? { anchor: prepared.anchor, origin } : undefined,
+      privateScope,
+      bundle.prepare
+    );
+    if (
+      value.modelId !== captured.model ||
+      value.effort !== captured.effort ||
+      value.modelContext !== captured.modelContext ||
+      value.context !== captured.context ||
+      !captured.isCurrent()
+    )
       throw new TeamLaunchError('conflict', 'probe-selection');
     return project(value);
   };
   if (operation === 'read') {
     // A lookup follows only the captured owner's exact acknowledged original.
-    return execute(owner.captureReadCurrent(original, () =>
-      owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity)), context => {
-      if (original && original.context !== context)
-        throw new TeamLaunchError('conflict', 'probe-selection');
-    });
+    return execute(
+      owner.captureReadCurrent(original, () =>
+        owner.readPreparationContextual(options.commandId, cleanup.context, legacyIdentity)
+      ),
+      (context) => {
+        if (original && original.context !== context)
+          throw new TeamLaunchError('conflict', 'probe-selection');
+      }
+    );
   }
-  return owner.prepareContextual(options.commandId, cleanup.context, {
-    operation: 'team-model-probe-start', teamId: options.teamId, payload: input,
-    ...(readiness ? { readiness: {
-      origin: readiness.preparation.origin, handleId: readiness.handleId, scope: readiness.scope,
-    } } : {}),
-  }, execute, readiness?.owner);
+  return owner.prepareContextual(
+    options.commandId,
+    cleanup.context,
+    {
+      operation: 'team-model-probe-start',
+      teamId: options.teamId,
+      payload: input,
+      ...(readiness
+        ? {
+            readiness: {
+              origin: readiness.preparation.origin,
+              handleId: readiness.handleId,
+              scope: readiness.scope,
+            },
+          }
+        : {}),
+    },
+    execute,
+    readiness?.owner
+  );
 }

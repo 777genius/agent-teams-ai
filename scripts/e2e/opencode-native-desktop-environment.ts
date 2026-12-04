@@ -71,9 +71,15 @@ export async function removeDisposablePeerRoot(
   if (uid === undefined) throw new Error('POSIX disposable peer TEST cleanup required');
   const assertOriginalRoot = async () => {
     const current = await lstat(root, { bigint: true });
-    if (!/^TEST-oc-[a-zA-Z0-9]{6}$/.test(path.basename(root)) || !current.isDirectory() ||
-        current.uid !== BigInt(uid) || current.dev !== original.dev ||
-        current.ino !== original.ino || current.uid !== original.uid || await realpath(root) !== root)
+    if (
+      !/^TEST-oc-[a-zA-Z0-9]{6}$/.test(path.basename(root)) ||
+      !current.isDirectory() ||
+      current.uid !== BigInt(uid) ||
+      current.dev !== original.dev ||
+      current.ino !== original.ino ||
+      current.uid !== original.uid ||
+      (await realpath(root)) !== root
+    )
       throw new Error('Original disposable peer TEST root changed');
   };
   const repaired = new Set<string>();
@@ -83,27 +89,61 @@ export async function removeDisposablePeerRoot(
       await rm(root, { recursive: true, force: true });
       return;
     } catch (error) {
-      if (!allowUnseal || !(error instanceof Error) || !('code' in error) || error.code !== 'EACCES' ||
-          !('syscall' in error) || (error.syscall !== 'unlink' && error.syscall !== 'rmdir') ||
-          !('path' in error) ||
-          typeof error.path !== 'string') throw error;
+      if (
+        !allowUnseal ||
+        !(error instanceof Error) ||
+        !('code' in error) ||
+        error.code !== 'EACCES' ||
+        !('syscall' in error) ||
+        (error.syscall !== 'unlink' && error.syscall !== 'rmdir') ||
+        !('path' in error) ||
+        typeof error.path !== 'string'
+      )
+        throw error;
       const relative = path.relative(root, error.path).split(path.sep);
-      if (relative.length !== 9 || relative[0] !== 'runtime-data' || relative[1] !== 'opencode' ||
-          relative[2] !== 'profiles' || !/^scope-[a-f0-9]{64}$/.test(relative[3] ?? '') ||
-          relative[4] !== 'host-authority' || !/^[a-f0-9]{64}$/.test(relative[5] ?? '') ||
-          relative[6] !== 'images' || !/^[a-f0-9]{64}$/.test(relative[7] ?? '')) throw error;
+      if (
+        relative.length !== 9 ||
+        relative[0] !== 'runtime-data' ||
+        relative[1] !== 'opencode' ||
+        relative[2] !== 'profiles' ||
+        !/^scope-[a-f0-9]{64}$/.test(relative[3] ?? '') ||
+        relative[4] !== 'host-authority' ||
+        !/^[a-f0-9]{64}$/.test(relative[5] ?? '') ||
+        relative[6] !== 'images' ||
+        !/^[a-f0-9]{64}$/.test(relative[7] ?? '')
+      )
+        throw error;
       const image = path.dirname(error.path);
-      if (repaired.size >= 64 || repaired.has(image) || await realpath(image) !== image) throw error;
+      if (repaired.size >= 64 || repaired.has(image) || (await realpath(image)) !== image)
+        throw error;
       await assertOriginalRoot();
       const before = await lstat(image, { bigint: true });
-      if (!before.isDirectory() || before.uid !== BigInt(uid) || (before.mode & 0o7777n) !== 0o500n) throw error;
-      const fd = await open(image, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      if (!before.isDirectory() || before.uid !== BigInt(uid) || (before.mode & 0o7777n) !== 0o500n)
+        throw error;
+      const fd = await open(
+        image,
+        constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
+      );
       try {
-        const current = await fd.stat({ bigint: true });
-        if (!current.isDirectory() || current.uid !== before.uid || current.dev !== before.dev ||
-            current.ino !== before.ino || current.mode !== before.mode) throw error;
-        await assertOriginalRoot();
+        const assertOriginalImage = async (mode: bigint) => {
+          await assertOriginalRoot();
+          const descriptor = await fd.stat({ bigint: true });
+          const current = await lstat(image, { bigint: true });
+          for (const value of [descriptor, current])
+            if (
+              !value.isDirectory() ||
+              value.uid !== before.uid ||
+              value.dev !== before.dev ||
+              value.ino !== before.ino ||
+              value.mode !== mode
+            )
+              throw error;
+          if ((await realpath(image)) !== image) throw error;
+          await assertOriginalRoot();
+        };
+        await assertOriginalImage(before.mode);
         await fd.chmod(0o700);
+        await assertOriginalImage((before.mode & ~0o7777n) | 0o700n);
       } finally {
         await fd.close();
       }

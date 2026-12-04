@@ -1,6 +1,7 @@
 import { TeamOwnerError } from './contracts.js';
 import { digest, effectId } from './identity.js';
 import { nativeMemberCreationSchema } from './nativeMemberCreationContracts.js';
+import { validProfileDigestPairs } from '../management/commandIdentity.js';
 import type { OwnerState } from './ownerState.js';
 
 const text = (value: unknown): value is string =>
@@ -62,6 +63,7 @@ export function validateNativeMemberCreationRecords(state: OwnerState): void {
       if (
         !text(selected.principalId) ||
         !hash(selected.configurationDigest) ||
+        !validProfileDigestPairs(selected) ||
         !binding ||
         !Object.values(binding).every(text) ||
         binding.backendId !== state.binding.backendId ||

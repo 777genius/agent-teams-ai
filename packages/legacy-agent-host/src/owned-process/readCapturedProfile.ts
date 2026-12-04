@@ -11,9 +11,37 @@ import {
 import { lstat, open, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
+import { deriveSecretFingerprint } from '../management/secretFingerprint.js';
+import { hostLauncherPairSchema } from './retainedServiceContracts.js';
 
 import type { BigIntStats } from 'node:fs';
 import type { HostReviewTransportProfile } from '../contracts.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import type { HostLauncherPair } from './retainedServiceContracts.js';
+
+/** The existing Main owner retains this actual job; the helper selects no Header or source. */
+export async function deriveHostLauncherIdentity(
+  originalLauncherSource: unknown,
+  identity: CapturedHostFingerprintIdentity,
+  assertOriginal: () => void
+): Promise<HostLauncherPair> {
+  assertOriginal();
+  identity.assertCurrent();
+  const value = await deriveSecretFingerprint(
+    {
+      domain: 'agent-teams/main-host-launcher/v1',
+      owner: { ownerId: identity.value.ownerId, profileId: identity.value.profileId },
+      launcher: originalLauncherSource,
+    },
+    identity.value.fingerprintKdf
+  );
+  assertOriginal();
+  identity.assertCurrent();
+  return hostLauncherPairSchema.parse({
+    digest: value.fingerprint,
+    identity: { version: 1, fingerprintKdf: value.fingerprintKdf },
+  });
+}
 
 /** Closed structural/physical failure; private values never enter the diagnostic. */
 class CapturedProfileError extends Error {

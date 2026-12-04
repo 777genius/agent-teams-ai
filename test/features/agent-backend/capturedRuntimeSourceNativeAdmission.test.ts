@@ -125,13 +125,14 @@ it('retains bounded existing Codex peer stages without private values or fabrica
 
 it('the actual existing effects/pins callsite keeps one read and original failure identity', () => {
   const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8');
-  const lines = source.split('\n'), marker =
-    '    try { observeEmulatedSourcePeerReadiness(evidence, effects(), provider);';
-  const indexes = lines.flatMap((line, index) => line.startsWith(marker) ? [index] : []);
-  expect(indexes).toHaveLength(1);
+  const begin = '    try {\n      observeEmulatedSourcePeerReadiness(evidence, effects(), provider);';
+  const end = '    evidence.epochs =';
+  expect(source.split(begin)).toHaveLength(2); expect(source.split(end)).toHaveLength(2);
+  const start = source.indexOf(begin), stop = source.indexOf(end, start);
+  expect(stop).toBeGreaterThan(start);
   const originalTail = new Function('observeEmulatedSourcePeerReadiness', 'evidence', 'effects',
     'provider', 'fixture', 'fileHash', 'assert', 'errors',
-    lines.slice(indexes[0]!, indexes[0]! + 2).join('\n')) as (...args: unknown[]) => void;
+    source.slice(start, stop)) as (...args: unknown[]) => void;
   for (const outcome of ['complete', 'effects-refusal', 'observer-and-pin-refusal'] as const) {
     const error = new Error('TEST-original-' + outcome), calls: string[] = [], errors: unknown[] = [];
     const evidence: Record<string, unknown> = {};

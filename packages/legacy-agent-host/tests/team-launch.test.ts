@@ -435,6 +435,61 @@ for (const uncertain of [false, true]) {
   });
 }
 
+test('original launch preparation and adoption retain the same control fence on publication and replay', async t => {
+  const f = await setup(t, ['A']);
+  f.definition.members[0]!.baseConfigurationDigest = 'a'.repeat(64);
+  f.definition.members[0]!.runtimeGeneration = 1;
+  f.make();
+  const ports = originalLaunchPorts(f), authorized = ports.options.authorized;
+  let controlDepth = 0;
+  ports.options.authorized = (action, operation) => authorized(action, () => {
+    if (action === 'control') controlDepth++;
+    try { return operation(); }
+    finally { if (action === 'control') controlDepth--; }
+  });
+  const readRuntime = ports.options.runtime.read;
+  ports.options.runtime.read = memberId => {
+    assert.equal(controlDepth, 0, 'Runtime observation keeps its original lock order');
+    return readRuntime(memberId);
+  };
+  const owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+  const input = { commandId: 'TEST-fenced-selection', sourceRosterRevision: owner.read().rosterRevision,
+    members: [{ memberId: 'A', configuration: { model: 'TEST-selected' }, configurationDigest: 'b'.repeat(64),
+      baseConfigurationDigest: 'a'.repeat(64), configRevision: 'TEST-selected-revision' }] };
+  const intent = { sourceRosterRevision: input.sourceRosterRevision,
+    members: input.members.map(({ memberId, configuration }) => ({ memberId, configuration })) };
+  assert.equal(owner.readPreparation(input.commandId, intent), undefined);
+  const observed: boolean[] = [];
+  const adopted = (created: boolean) => {
+    assert.equal(controlDepth, 1);
+    observed.push(created);
+    const original = owner.readPreparation(input.commandId, intent); assert.ok(original);
+    assert.equal(original.members[0]!.configurationDigest, input.members[0]!.configurationDigest);
+    assert.equal(Object.hasOwn(original.members[0]!, 'configurationIdentity'), false);
+  };
+  assert.equal(owner.prepare(input, adopted), true);
+  const path = join(f.store.directory, `launches/${runtimeDigest(f.definition.launchId)}.json`);
+  const bytes = await readFile(path), inventory = await readdir(f.root, { recursive: true });
+  const original = owner.readPreparation(input.commandId, intent); assert.ok(original);
+  original.members[0]!.configurationDigest = 'c'.repeat(64);
+  assert.equal(owner.readPreparation(input.commandId, intent)!.members[0]!.configurationDigest, 'b'.repeat(64));
+  const replacement = { ...input, members: input.members.map(member => ({ ...member,
+    configurationDigest: 'd'.repeat(64),
+    configurationIdentity: { version: 1 as const, fingerprintKdf: { version: 1 as const, salt: 'e'.repeat(32) } },
+  })) };
+  assert.equal(owner.prepare(replacement, adopted), false, 'caller pairs never replace a real original replay');
+  assert.deepEqual(observed, [true, false]);
+  assert.throws(() => owner.readPreparation('TEST-other-command', intent), { code: 'conflict' });
+  assert.throws(() => owner.readPreparation(input.commandId, { ...intent,
+    sourceRosterRevision: 'TEST-foreign-roster' }), { code: 'conflict' });
+  assert.throws(() => owner.readPreparation(input.commandId, { ...intent,
+    members: [{ memberId: 'A', configuration: { model: 'TEST-other-model' } }] }), { code: 'conflict' });
+  assert.throws(() => owner.prepare(input, () => Promise.resolve()), { code: 'hold' });
+  assert.deepEqual(await readFile(path), bytes);
+  assert.deepEqual(await readdir(f.root, { recursive: true }), inventory);
+  assert.equal(ports.opens(), 0);
+});
+
 test('current in-flight Runtime opening stays pending until the same native factory completes', async (t) => {
   const f = await setup(t, ['A']);
   const release = f.holdFactory('A');

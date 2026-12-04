@@ -20,7 +20,6 @@ import {
   HOST_CUSTODY_SHUTDOWN_METHOD,
   type HostCustodyBinding,
   hostCustodyBindingSchema,
-  type HostCustodyCall,
   hostCustodyCleanup,
   hostCustodyControl,
   type HostCustodyHint,
@@ -32,9 +31,8 @@ import {
   hostCustodyRequestSchema,
   hostCustodySequence,
   sameHostCustodyBinding,
-  validateHostCustodyResult,
+  executeAdmittedHostCustodyCall,
 } from '@agent-teams/legacy-agent-host/owned-process';
-import { resolveElectronNodeLaunch } from '@main/utils/electronNodeLaunch';
 import {
   observeLinuxChildLaunchFailure,
   remainingLinuxChildLaunchTime,
@@ -54,10 +52,12 @@ import {
   observeCapturedHostStartup,
 } from './createCapturedHostDiagnostics';
 import {
-  capturedHostProfileDigest,
+  captureHostLauncherSource,
+  captureHostLaunchEnvironment,
   captureHostProfile,
   HostClientError,
   remainingHostStartup,
+  resolveCapturedHostLaunch,
   type SelectedHostProfile,
   validateHostProfile,
 } from './selectedHostProfile';
@@ -89,7 +89,7 @@ export class CapturedHostClient {
   private frame = Buffer.alloc(0);
   private frameBytes = 0;
   private readonly notifications: CapturedHostNotificationBuffer;
-  private readonly capturedNativePromptEnvironment: Readonly<Record<string, string>>;
+  private readonly launchInput: ReturnType<typeof captureHostLaunchEnvironment>;
   private writeBytes = 0;
   private writeCount = 0;
   private writeTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -102,7 +102,7 @@ export class CapturedHostClient {
   private readonly nativePending = new Map<string, NativeRequest>();
   private nativePumping = false;
   private readonly nativeHints = new Map<string, { hint: HostCustodyHint; sent: boolean }>();
-  private readonly reviewFlowDefaultsEnvironment: Readonly<Record<string, string>>;
+  private readonly originalLauncherSource: unknown;
   private diagnosticTail = Buffer.alloc(0);
   private readonly retainCloseDiagnostic = createCapturedHostDiagnostics(() => this.child?.pid);
 
@@ -113,10 +113,13 @@ export class CapturedHostClient {
     promptOptions: CapturedHostClientOptions = {}
   ) {
     this.profile = captureHostProfile(profile);
-    this.reviewFlowDefaultsEnvironment = captureReviewFlowDefaultsEnvironment(
-      promptOptions.reviewFlowDefaultsDirectory
+    this.originalLauncherSource = captureHostLauncherSource(this.profile);
+    this.launchInput = captureHostLaunchEnvironment(
+      this.profile,
+      captureNativePromptSettings(promptOptions).environment,
+      captureReviewFlowDefaultsEnvironment(promptOptions.reviewFlowDefaultsDirectory),
+      promptOptions.sourceInstallation
     );
-    this.capturedNativePromptEnvironment = captureNativePromptSettings(promptOptions).environment;
     const onNativePromptSuggestion = promptOptions.onNativePromptSuggestion;
     this.notifications = new CapturedHostNotificationBuffer(
       onNativePromptSuggestion ? (raw) => onNativePromptSuggestion(raw, this) : undefined
@@ -138,28 +141,17 @@ export class CapturedHostClient {
 
   private async open(): Promise<HostHandshake> {
     try {
+      this.launchInput.assertOriginal();
       observeCapturedHostStartup('profile-validation-start');
       await validateHostProfile(this.profile, this.startupRemainingMs);
+      this.launchInput.assertOriginal();
       observeCapturedHostStartup('profile-validation-complete');
-      const launch = await resolveElectronNodeLaunch(
-        this.profile.nodeExecutable,
-        [this.profile.hostEntry],
-        'generic'
-      );
+      const launch = await resolveCapturedHostLaunch(this.profile, this.launchInput.environment);
+      this.launchInput.assertOriginal();
       if (this.sealed || this.quiescing)
         throw new HostClientError('shutting-down', 'not-dispatched');
       remainingHostStartup(this.profile, this.startupRemainingMs);
-      const child = spawnWithLinuxChildLaunch(launch.command, launch.args, {
-        cwd: this.profile.cwd,
-        env: {
-          ...this.profile.env,
-          // Trusted Main captures these settings once, including explicit recovery.
-          ...this.capturedNativePromptEnvironment,
-          ...this.reviewFlowDefaultsEnvironment,
-        },
-        stdio: ['pipe', 'pipe', 'pipe'],
-        windowsHide: true,
-      });
+      const child = spawnWithLinuxChildLaunch(launch.command, launch.args, launch.options);
       this.child = child;
       observeCapturedHostStartup('child-captured');
       this.exitPromise = new Promise<void>((resolve) => {
@@ -379,15 +371,16 @@ export class CapturedHostClient {
     if (!owner || !this.exitPromise || !handshake.capabilities.includes(HOST_CUSTODY_CAPABILITY))
       throw new HostClientError('profile-mismatch', 'unknown');
     const binding = hostCustodyBindingSchema.parse({
+      schemaVersion: 2,
       mainEpoch: owner.mainEpoch,
       hostIncarnation: handshake.hostIncarnation,
-      profileDigest: capturedHostProfileDigest(this.profile),
     });
     this.nativeBinding = Object.freeze(binding);
     remainingHostStartup(this.profile, this.startupRemainingMs);
     this.nativePort = owner.attach({
       binding,
       profileId: this.profile.profileId,
+      originalLauncherSource: this.originalLauncherSource,
       signal: this.nativeAbort.signal,
       hostExited: this.exitPromise,
     });
@@ -600,19 +593,24 @@ export class CapturedHostClient {
       return;
     }
     const original = entry.call;
-    const call: HostCustodyCall =
-      'budgetMs' in original
-        ? { ...original, budgetMs: Math.min(original.budgetMs, remaining) }
-        : original;
-    let reply: HostCustodyReply;
-    try {
-      reply = {
-        status: 'completed',
-        value: validateHostCustodyResult(call, await port.handle(call)),
-      };
-    } catch {
-      reply = { status: 'unknown' };
-    }
+    const binding = this.nativeBinding;
+    const reply = await executeAdmittedHostCustodyCall(original, remaining, port, {
+      deadline: entry.deadline,
+      assertCurrent: () => {
+        if (
+          this.sealed ||
+          this.quiescing ||
+          this.nativePending.get(id) !== entry ||
+          entry.call !== original ||
+          this.nativePort !== port ||
+          this.nativeBinding !== binding ||
+          !entry.reserved ||
+          entry.reply ||
+          performance.now() >= entry.deadline
+        )
+          throw new Error('Original native admission unavailable');
+      },
+    });
     if (this.sealed || this.nativePending.get(id) !== entry) return;
     entry.reply = reply;
     this.pumpNative();

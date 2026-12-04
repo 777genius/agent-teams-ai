@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { stripTypeScriptTypes as stripSourceTypes, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, parse as parsePath, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -37,7 +37,7 @@ import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { captureInitialRuntimeModelAdmission } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { captureOpenCodeConfigurationSource } from '../dist/adapters/providers/OpenCodeConfigurationSource.js';
 import { captureOpenCodeV2EmbeddedCheckpoint, PreparedOpenCodeV2EmbeddedCheckpoint } from '../dist/adapters/providers/OpenCodeV2EmbeddedCheckpoint.js';
-import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileHostFingerprintIdentity, captureExistingHostFingerprintIdentityReader } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedManagementTargets } from '../dist/management/PreparedManagementTargets.js';
 import { PreparedOpenCodeAccount } from '../dist/adapters/providers/PreparedOpenCodeAccount.js';
 import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
@@ -45,8 +45,11 @@ import { AcceptedOpenCodeV2FileKey, DeferredOpenCodeV2FileKey, createOpenCodeV2F
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { localModelReadinessPreparationSchema } from '../dist/management/commandRecords.js';
 import { managementDigest } from '../dist/management/identity.js';
-import { RetainedWindowsCustody, createWindowsOwnedLaunchPort, sameOwner } from '../dist/owned-process/index.js';
-import type { HostCustodyCall, HostCustodyOwner, HostCustodyResult, PendingOwnedProcess, TreeReceipt } from '../dist/owned-process/index.js';
+import { RetainedWindowsCustody, createWindowsOwnedLaunchPort, sameOwner, HostCustodyClient,
+  HostWindowsLaunch, hostCustodyRequestSchema } from '../dist/owned-process/index.js';
+import { DEFAULT_HOST_LIMITS } from '../dist/contracts.js';
+import type { HostCustodyCall, HostCustodyOwner, HostCustodyResult, HostCustodyRequestContext,
+  PendingOwnedProcess, TreeReceipt } from '../dist/owned-process/index.js';
 
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
@@ -1570,11 +1573,15 @@ test('NDJSON roster replacement refuses live allocation, then saves only after c
   const capturedBytes = readFileSync(originalLaunchPath, 'utf8');
   const capturedRecord = JSON.parse(capturedBytes) as TeamLaunchRecord;
   const capturedMember = capturedRecord.liveMembership!.find(value => value.intent.commandId === addId)!.selected!;
+  assert.ok(capturedMember.configurationIdentity && capturedMember.baseConfigurationIdentity);
+  assert.deepEqual(capturedMember.configurationIdentity, capturedMember.baseConfigurationIdentity);
+  assert.deepEqual(captured.liveRosterCapture.target.configurationIdentity, capturedMember.configurationIdentity);
   const capturedBinding = normalizeBinding(capturedMember.binding!);
   const originalBindings = new FileTeamRuntimeBindings(originalStore);
   assert.deepEqual(originalBindings.current(capturedBinding), {
     binding: capturedBinding, skipped: false, workAllowed: false, generation: capturedMember.runtimeGeneration,
     configurationDigest: capturedMember.configurationDigest, baseConfigurationDigest: capturedMember.baseConfigurationDigest,
+    configurationIdentity: capturedMember.configurationIdentity, baseConfigurationIdentity: capturedMember.baseConfigurationIdentity,
   });
   for (const key of ['backendId', 'teamId', 'generation'] as const)
     assert.throws(() => originalBindings.current({ ...capturedBinding, [key]: 'TEST-foreign' }), { code: 'hold' });
@@ -1984,6 +1991,75 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
   assert.equal(preparations, 1); assert.equal(runs, 1); assert.equal(closes, 1);
 });
 
+for (const outcome of ['confirmed', 'readiness-held', 'native-unknown'] as const)
+test(`live OpenCode Remove starts physical Stop before joining original readiness cleanup: ${outcome}`, async t => {
+  const live = await openCodeInitialFixture(t, { key: 'TEST-key', liveRemove: true });
+  assert.equal((await live.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
+  const admitted = await live.rpc('runtime.open', live.target, live.command) as { ok: boolean };
+  assert.equal(admitted.ok, true, JSON.stringify(admitted));
+  assert.equal(live.opens(), 2);
+  const target = live.contexts[1]!, driver = live.sessions[1]!, peer = live.sessions[0]!;
+  const binding = normalizeBinding(target.endpoint.binding), runtime = new FileRuntimeStore(live.root);
+  assert.equal(target.profile.provider, 'opencode');
+  assert.equal(runtime.fenced(binding, tx => tx.get()?.phase), 'allocated');
+  if (outcome === 'native-unknown') driver.cleanup = 'unknown';
+  const before = await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration };
+  const payload = { expectedRevision: before.value.revision, members: [] };
+  const envelope = { commandId: 'TEST-live-stop-order-remove',
+    liveRoster: { phase: 'capture' as const, remainingMs: 100_000 } };
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const originalCancel = ModelProbeOwner.prototype.cancelTeamPreparations;
+  const teamDigest = runtimeDigest(live.selected.teams[0]!.binding);
+  const destination = runtimeDigest({ launchId: binding.runId, memberId: binding.memberId });
+  let cancellations = 0, settled = false;
+  const cancellation = t.mock.method(ModelProbeOwner.prototype, 'cancelTeamPreparations', async function (
+    this: ModelProbeOwner, ...args: Parameters<typeof originalCancel>
+  ) {
+    if (args[0] !== teamDigest || args[2] !== destination) return originalCancel.apply(this, args);
+    assert.equal(args[1], undefined);
+    cancellations++;
+    // Delay only the existing cleanup boundary after its real original receipt traversal.
+    await originalCancel.apply(this, args);
+    entered.resolve();
+    await release.promise;
+    if (outcome === 'readiness-held') throw new Error('TEST original readiness cleanup remains held');
+  });
+  const pending = live.rpc('team.roster.replace', payload, envelope).then(value => {
+    settled = true;
+    return value as LiveRosterResponse;
+  });
+  let result: LiveRosterResponse;
+  try {
+    await Promise.race([entered.promise, pending.then(() => assert.fail('Remove must reach original readiness cleanup'))]);
+    await eventually(() => driver.closeCalls === 1, 'pending readiness cleanup cannot postpone original physical Stop');
+    assert.equal(settled, false, 'physical Stop alone cannot publish completed membership cleanup');
+    assert.equal(cancellations, 1);
+    assert.equal(peer.closeCalls, 0, 'the original peer remains attached');
+    assert.equal(live.opens(), 2, 'Stop and readiness cleanup allocate no successor');
+    assert.deepEqual(await live.rpc('team.roster.read', {}), before);
+    await eventually(() => runtime.fenced(binding, tx => tx.get()?.custody) ===
+      (outcome === 'native-unknown' ? 'unknown' : 'released'), 'the actual physical closure result is retained');
+  } finally {
+    release.resolve();
+    try { result = await pending; } finally { cancellation.mock.restore(); }
+  }
+  if (outcome === 'confirmed') {
+    assert.ok(result.ok && 'value' in result, JSON.stringify(result));
+    const after = await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration };
+    assert.equal(after.value.members.some(row => row.memberId === binding.memberId), false);
+    assert.equal(after.value.removedMembers.find(row => row.memberId === binding.memberId)?.name, 'bob');
+  } else {
+    assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
+    assert.equal(result.liveRosterPending.phase, 'held');
+    assert.deepEqual(await live.rpc('team.roster.read', {}), before);
+  }
+  assert.deepEqual(await live.rpc('team.roster.replace', payload, envelope), result);
+  assert.equal(driver.closeCalls, 1, 'retained Remove never repeats physical Stop');
+  assert.equal(cancellations, 1, 'retained Remove never admits another readiness cleanup');
+  assert.equal(peer.closeCalls, 0);
+  assert.equal(live.opens(), 2);
+});
+
 test('NDJSON unknown native cleanup keeps the saved roster and its original grants bound', async (t) => {
   const f = await fixture(t, {
     unknownCleanup: true,
@@ -2200,6 +2276,7 @@ function controlledOpenCodeCheckpoint() {
 
 async function openCodeInitialFixture(t: TestContext, options: {
   key?: string; fileContent?: string; initial?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
+  liveRemove?: boolean;
 } = {}) {
   const commandId = 'TEST-runtime-preparation-original';
   const f = await fixture(t, { independentProviders: true,
@@ -2230,14 +2307,26 @@ async function openCodeInitialFixture(t: TestContext, options: {
           platform, arch, externalDirectory: 'deny' },
       };
       member.embedded!.configurationSource = captureOpenCodeConfigurationSource(member).reference;
-      selected.runtime!.members = [member];
+      if (options.liveRemove) {
+        const team = selected.teams[0]!;
+        team.members[0]!.role = 'lead';
+        team.savedSettings = { cwd: root, providerId: 'anthropic' };
+        member.memberId = 'bob-id';
+        member.principalId = 'TEST-stop-order-bob';
+        member.sessionId = 'TEST-stop-order-bob';
+        member.capturedMcpServers = {};
+        team.members[1]!.delivery = { ...team.members[0]!.delivery!, memberId: member.memberId };
+        team.grants.push({ principalId: member.principalId, memberName: 'bob',
+          permissions: ['read', 'task.write', 'message.write'] });
+        selected.runtime!.members = [original, member];
+      } else selected.runtime!.members = [member];
       if (options.initial !== false)
         selected.runtime!.initialModelAdmissions = [await captureInitialRuntimeModelAdmission(selected, {
           method: 'runtime.open', teamId: member.teamId, commandId, payload: { memberId: member.memberId },
         })];
     },
   });
-  return { ...f, command: { commandId }, target: { memberId: 'alice-id' } };
+  return { ...f, command: { commandId }, target: { memberId: options.liveRemove ? 'bob-id' : 'alice-id' } };
 }
 
 
@@ -2985,6 +3074,47 @@ test(
     assert.equal(f.opens(), 1);
   }
 );
+
+test('an original interaction preview survives Header loss without preparing a new member', { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const path = join(f.root, 'TEST-preview.txt');
+  writeFileSync(path, 'TEST original workspace content\n');
+  assert.equal((await f.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
+  await f.rpc('team.execute', {
+    operation: 'message.send', payload: { to: 'alice', text: 'TEST preview request' },
+  });
+  await eventually(() => f.session().submits.length === 1, 'the original preview input must dispatch');
+  const input = f.session().submits[0]!;
+  f.session().emit({
+    kind: 'interaction', sessionRef: f.session().sessionRef,
+    inputId: input.inputId, operationRef: input.operationRef, interactionRef: 'TEST-preview-original',
+    request: { kind: 'permission', tool: 'Edit', input: { file_path: path } },
+  });
+  await tick();
+  const request = { memberId: 'alice-id', expectedGeneration: '1', inputId: input.inputId,
+    interactionRef: 'TEST-preview-original', offset: 0 };
+  const before = await f.rpc('runtime.interaction.preview.read', request) as {
+    ok: boolean; value: { file: { base64: string } | null; exists: boolean };
+  };
+  assert.equal(before.ok, true);
+  assert.equal(before.value.exists, true);
+  assert.equal(Buffer.from(before.value.file!.base64, 'base64').toString(), 'TEST original workspace content\n');
+  const header = join(f.root, '.host-fingerprint-identity.json');
+  rmSync(header);
+  assert.deepEqual(await f.rpc('runtime.interaction.preview.read', request), before);
+  assert.deepEqual(await f.rpc('runtime.interaction.preview.read', {
+    ...request, interactionRef: 'TEST-foreign-request',
+  }), { ok: false, code: 'hold', outcome: 'unknown' });
+  assert.equal(f.opens(), 1);
+  assert.throws(() => lstatSync(header), { code: 'ENOENT' }, 'original reads never recreate the Header');
+  const stopped = await f.rpc('runtime.stop', { memberId: 'alice-id' }) as {
+    ok: boolean; value: { phase: string; custody: string };
+  };
+  assert.equal(stopped.ok, true);
+  assert.equal(stopped.value.phase, 'closed');
+  assert.equal(stopped.value.custody, 'released');
+  assert.throws(() => lstatSync(header), { code: 'ENOENT' });
+});
 
 test(
   'runtime projections redact private provider identities; missing human control and revoked member grants refuse allocation',
@@ -4714,13 +4844,14 @@ test('the original passive Runtime projection receiver writes only bounded exit 
   const overflow = create(); for (const digit of 'abcde') overflow.receive(copy({ viewDigest: digit.repeat(64) })); overflow.exit();
   assert.deepEqual(JSON.parse(overflow.writes[0]!), { status: 'unknown', reason: 'capacity' });
 
-  const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8');
-  const readerBegin = '    // TEST_RUNTIME_PROJECTION_READER_BEGIN';
-  const readerEnd = '    // TEST_RUNTIME_PROJECTION_READER_END';
+  const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeGateDiagnostics.ts', import.meta.url), 'utf8');
+  const readerBegin = '  // TEST_RUNTIME_PROJECTION_READER_BEGIN';
+  const readerEnd = '  // TEST_RUNTIME_PROJECTION_READER_END';
   assert.equal(scenario.split(readerBegin).length, 2); assert.equal(scenario.split(readerEnd).length, 2);
   const start = scenario.indexOf(readerBegin) + readerBegin.length, stop = scenario.indexOf(readerEnd);
   assert.ok(start >= 0 && stop > start);
   let reader = scenario.slice(start, stop);
+  reader = 'const options = { get failure() { return failure; }, get lastRuntimeViewDigest() { return lastRuntimeViewDigest; } };\n' + reader;
   // Erase only these two uniquely checked type annotations; execute the original reader body.
   for (const [before, after] of [['new Set<string>()', 'new Set()'], ['(tuple: unknown)', '(tuple)']] as const) {
     assert.equal(reader.split(before).length, 2); reader = reader.replace(before, after);
@@ -4767,83 +4898,315 @@ test('the original passive Runtime projection receiver writes only bounded exit 
 });
 
 
-async function reservationCleanupFixture(t: TestContext,
-  alter?: (call: HostCustodyCall, result: HostCustodyResult) => HostCustodyResult) {
-  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+async function reservationCleanupFixture(
+  t: TestContext,
+  alter?: (call: HostCustodyCall, result: HostCustodyResult) => HostCustodyResult
+) {
+  const source = readFileSync(
+    new URL('../../../tools/owned-process-broker/nativeCapturedScenario.ts', import.meta.url),
+    'utf8'
+  ).replace(/\r\n/g, '\n');
   const part = (begin: string, end: string) => {
-    assert.equal(source.split(begin).length, 2); assert.equal(source.split(end).length, 2);
-    const start = source.indexOf(begin), stop = source.indexOf(end, start); assert.ok(stop > start);
+    assert.equal(source.split(begin).length, 2);
+    assert.equal(source.split(end).length, 2);
+    const start = source.indexOf(begin),
+      stop = source.indexOf(end, start);
+    assert.ok(stop > start);
     return source.slice(start, stop);
   };
-  let program = part('const custodyTiming =', 'export interface Job {') +
+  let program =
+    part('const custodyTiming =', 'export interface Job {') +
     part('    const observed: HostCustodyOwner =', '    const client = new CapturedHostClient') +
-    'const holder = {\n' + part('      async close() {', '    };\n  };\n  const epochs:') + '\n}; ({ observed, close: holder.close });';
-  for (const [before, after] of [
-    ['(): CustodyTiming =>', '() =>'], ['(): Record<CustodyPhase, CustodyTiming> =>', '() =>'],
-    ['(): Record<StagingPhase, CustodyTiming> =>', '() =>'], ['const observed: HostCustodyOwner =', 'const observed ='],
-    ["'owner' as 'owner' | 'witness' | 'complete'", "'owner'"],
-    ['let result: Awaited<ReturnType<typeof original.handle>>;', 'let result;'],
-    ['timings: timings!', 'timings: timings'], ['const failures: unknown[] =', 'const failures ='],
-  ]) { assert.equal(program.split(before!).length, 2); program = program.replace(before!, after!); }
-  const owner = { teamIncarnation: 'TEST-reservation-team', runId: 'TEST-reservation-run', laneId: 'TEST-reservation-lane',
-    processGeneration: '00000000-0000-4000-8000-000000000001' };
-  const capability = 'TEST-original-reservation', hash = 'a'.repeat(64), originalResults: { call: HostCustodyCall; result: HostCustodyResult }[] = [];
-  let connections = 0, nativePrepares = 0, shutdowns = 0, witnessCaptures = 0;
-  const pending: PendingOwnedProcess[] = [], logs: string[] = [], jobs: Record<string, unknown>[] = [];
-  const native = new RetainedWindowsCustody({ profileId: 'TEST-profile', profileDigest: hash,
-    selectBroker(reference) { assert.equal(reference, hash); return { path: 'must-never-spawn.exe', sha256: hash, arch: 'x64', protocol: 1 }; },
-    async verifyLaunch() { assert.fail('no native launch verification before a staged prepare'); },
+    'const holder = {\n' +
+    part('      async close() {', '    };\n  };\n  return open;') +
+    '\n}; ({ observed, close: holder.close });';
+  program = stripSourceTypes(program, { mode: 'transform' });
+  const owner = {
+    teamIncarnation: 'TEST-reservation-team',
+    runId: 'TEST-reservation-run',
+    laneId: 'TEST-reservation-lane',
+    processGeneration: '00000000-0000-4000-8000-000000000001',
+  };
+  const capability = 'TEST-original-reservation',
+    hash = 'a'.repeat(64),
+    originalResults: { call: HostCustodyCall; result: HostCustodyResult }[] = [];
+  let connections = 0,
+    nativePrepares = 0,
+    shutdowns = 0,
+    witnessCaptures = 0;
+  const pending: PendingOwnedProcess[] = [],
+    logs: string[] = [],
+    jobs: Record<string, unknown>[] = [];
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-reservation-launcher-')));
+  const originalLauncherSource = { fixture: 'TEST-original-reservation', owner: { ...owner } };
+  const originalSource = structuredClone(originalLauncherSource);
+  const assertOriginal = () => assert.deepEqual(originalLauncherSource, originalSource);
+  const identity = new FileHostFingerprintIdentity(
+    root,
+    { ownerId: 'TEST-reservation-owner', profileId: 'TEST-profile' },
+    assertOriginal
+  ).createInitial(assertOriginal);
+  const reader = captureExistingHostFingerprintIdentityReader(
+    root,
+    { ownerId: identity.value.ownerId, profileId: identity.value.profileId },
+    assertOriginal
+  );
+  const signal = new AbortController();
+  let transport: HostCustodyClient | undefined;
+  const native = new RetainedWindowsCustody({
+    profileId: 'TEST-profile',
+    originalLauncherSource,
+    fingerprintOwner: identity.value,
+    assertOriginal,
+    readFingerprintIdentity: () =>
+      reader.readExisting() ?? assert.fail('TEST original Header missing'),
+    selectBroker(reference) {
+      assert.equal(reference, hash);
+      return { path: 'must-never-spawn.exe', sha256: hash, arch: 'x64', protocol: 1 };
+    },
+    async verifyLaunch() {
+      assert.fail('no native launch verification before a staged prepare');
+    },
     createPort() {
       const port = createWindowsOwnedLaunchPort('must-never-spawn.exe', 'job-membership', {
-        available() { assert.fail('no native availability query'); },
-        connect() { connections++; return assert.fail('no native connection'); },
+        available() {
+          assert.fail('no native availability query');
+        },
+        connect() {
+          connections++;
+          return assert.fail('no native connection');
+        },
       });
-      return { allocate(value) { const result = port.allocate(value); pending.push(result); return result; },
-        prepare(value, spec) { nativePrepares++; return port.prepare(value, spec); } };
-    } });
-  t.after(async () => { assert.equal(await native.close(), true); assert.equal(connections, 0); });
-  const physical = { mainEpoch: native.mainEpoch, close: () => native.close(),
+      return {
+        allocate(value) {
+          const result = port.allocate(value);
+          pending.push(result);
+          return result;
+        },
+        prepare(value, spec) {
+          nativePrepares++;
+          return port.prepare(value, spec);
+        },
+      };
+    },
+  });
+  t.after(async () => {
+    transport?.sealInput();
+    try {
+      assert.equal(await native.close(), true);
+      assert.equal(connections, 0);
+    } finally {
+      signal.abort();
+      transport?.seal();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  const physical = {
+    mainEpoch: native.mainEpoch,
+    close: () => native.close(),
     attach(context: Parameters<HostCustodyOwner['attach']>[0]) {
       const port = native.attach(context);
-      return { ...port, async handle(call: HostCustodyCall) {
-        const result = await port.handle(call); originalResults.push({ call, result });
-        return alter ? alter(call, result) : result;
-      } };
-    } };
-  const counts = { service: 0 }, client = { shutdown: async () => { shutdowns++; return { childExit: 'confirmed' }; } };
-  const context = { assert, Buffer, AggregateError, performance, structuredClone, sameOwner, physical, client, jobs, counts,
-    phaseClock: performance.now(), firstCloseEntryMs: null, projectionHostExit: null, available: true, closed: false, failure: undefined as unknown,
-    provider: 'codex', actor: 'TEST-no-actor', events: {}, track() { assert.fail('no observer child'); },
-    entries: () => [], sourceRef: (value: unknown) => value, console: { log: (value: string) => logs.push(value) },
-    capturedQueryableWitness() { witnessCaptures++; return assert.fail('no physical witness before prepare'); } };
-  const evaluated = runInNewContext('"use strict";\n' + program, context) as { observed: HostCustodyOwner; close(): Promise<void> };
-  const port = evaluated.observed.attach({ profileId: 'TEST-profile', signal: new AbortController().signal,
-    binding: { mainEpoch: native.mainEpoch, hostIncarnation: 'TEST-host', profileDigest: hash }, hostExited: new Promise<void>(() => {}) });
-  const send = async (call: HostCustodyCall) => {
-    const result = await port.handle(call); if (!alter) assert.equal(result, originalResults.at(-1)!.result); return result;
+      return {
+        ...port,
+        async handle(call: HostCustodyCall, requestContext?: HostCustodyRequestContext) {
+          const result = await port.handle(call, requestContext);
+          originalResults.push({ call, result });
+          return alter ? alter(call, result) : result;
+        },
+      };
+    },
   };
-  await send({ operation: 'allocate', capability, owner: { ...owner }, brokerRef: hash, executableSha256: hash,
-    launchSha256: hash, launchBytes: 1, budgetMs: 20000 });
+  const counts = { service: 0 },
+    client = {
+      shutdown: async () => {
+        shutdowns++;
+        return { childExit: 'confirmed' };
+      },
+    };
+  const context = {
+    assert,
+    Buffer,
+    AggregateError,
+    performance,
+    structuredClone,
+    sameOwner,
+    physical,
+    client,
+    jobs,
+    counts,
+    phaseClock: performance.now(),
+    firstCloseEntryMs: null,
+    projectionHostExit: null,
+    available: true,
+    closed: false,
+    failure: undefined as unknown,
+    readFailure: (): unknown => context.failure,
+    provider: 'codex',
+    actor: 'TEST-no-actor',
+    events: {},
+    track() {
+      assert.fail('no observer child');
+    },
+    entries: () => [],
+    sourceRef: (value: unknown) => value,
+    console: { log: (value: string) => logs.push(value) },
+    capturedQueryableWitness() {
+      witnessCaptures++;
+      return assert.fail('no physical witness before prepare');
+    },
+  };
+  const evaluated = runInNewContext('"use strict";\n' + program, context) as {
+    observed: HostCustodyOwner;
+    close(): Promise<void>;
+  };
+  const binding = {
+    schemaVersion: 2 as const,
+    mainEpoch: native.mainEpoch,
+    hostIncarnation: 'TEST-host',
+  };
+  const port = evaluated.observed.attach({
+    profileId: 'TEST-profile',
+    signal: signal.signal,
+    originalLauncherSource,
+    binding,
+    hostExited: new Promise<void>(() => {}),
+  });
+  const clientTransport = new HostCustodyClient({
+    hostIncarnation: binding.hostIncarnation,
+    limits: DEFAULT_HOST_LIMITS,
+    timeoutMs: 1000,
+    send(frame) {
+      const request = hostCustodyRequestSchema.parse(frame);
+      const now = performance.now(),
+        carried = Number(BigInt(request.params.expiresAtNs) - process.hrtime.bigint()) / 1_000_000;
+      const deadline = now + Math.min(request.params.remainingMs, carried);
+      void Promise.resolve()
+        .then(() =>
+          port.handle(request.params.call, {
+            deadline,
+            assertCurrent() {
+              assertOriginal();
+              assert.equal(signal.signal.aborted, false);
+              assert.ok(performance.now() < deadline);
+            },
+          })
+        )
+        .then(
+          (value) => {
+            const reply = {
+              jsonrpc: '2.0',
+              id: request.id,
+              result: { binding, reply: { status: 'completed', value } },
+            };
+            clientTransport.receive(reply, Buffer.byteLength(JSON.stringify(reply)));
+          },
+          () => {
+            const reply = {
+              jsonrpc: '2.0',
+              id: request.id,
+              result: { binding, reply: { status: 'unknown' } },
+            };
+            clientTransport.receive(reply, Buffer.byteLength(JSON.stringify(reply)));
+          }
+        );
+      return true;
+    },
+  });
+  transport = clientTransport;
+  assert.equal(clientTransport.bind(binding), true);
+  const bridge = new HostWindowsLaunch(() => clientTransport);
+  const preparation = bridge.prepareLauncher({
+    identity,
+    assertOriginal,
+    assertPreparing: assertOriginal,
+  });
+  const launcher = await preparation.result;
+  assert.deepEqual(await preparation.settlement, { confirmed: true });
+  launcher.assertProcessOrigin();
+  assert.equal(pending.length, 0);
+  assert.equal(jobs.length, 0);
+  assert.deepEqual(
+    { connections, nativePrepares, witnessCaptures },
+    { connections: 0, nativePrepares: 0, witnessCaptures: 0 }
+  );
+  const send = async (call: HostCustodyCall) => {
+    const result = await port.handle(call);
+    if (!alter) assert.equal(result, originalResults.at(-1)!.result);
+    return result;
+  };
+  await send({
+    operation: 'allocate',
+    capability,
+    owner: { ...owner },
+    brokerRef: hash,
+    executableSha256: hash,
+    launchSha256: hash,
+    launchBytes: 1,
+    budgetMs: 20000,
+    launcher: launcher.launcher,
+  });
   const originalStop = () => {
-    const result = originalResults.findLast(row => row.result.operation === 'stop')?.result;
-    assert.ok(result?.operation === 'stop' && result.state === 'confirmed' && result.receipt && result.receiptRef);
+    const result = originalResults.findLast((row) => row.result.operation === 'stop')?.result;
+    assert.ok(
+      result?.operation === 'stop' &&
+        result.state === 'confirmed' &&
+        result.receipt &&
+        result.receiptRef
+    );
     return { receipt: result.receipt, receiptRef: result.receiptRef };
   };
-  return { owner, capability, mainEpoch: native.mainEpoch, jobs, logs, client, counts, send, close: evaluated.close,
-    get stop() { return originalStop(); }, get pending() { assert.equal(pending.length, 1); return pending[0]!; },
-    failScenario(error: unknown) { context.failure = error; },
-    get totals() { return { connections, nativePrepares, shutdowns, witnessCaptures }; },
+  return {
+    owner,
+    capability,
+    mainEpoch: native.mainEpoch,
+    jobs,
+    logs,
+    client,
+    counts,
+    send,
+    close: evaluated.close,
+    get stop() {
+      return originalStop();
+    },
+    get pending() {
+      assert.equal(pending.length, 1);
+      return pending[0]!;
+    },
+    failScenario(error: unknown) {
+      context.failure = error;
+    },
+    get totals() {
+      return { connections, nativePrepares, shutdowns, witnessCaptures };
+    },
     async finish(options: { omitDrain?: boolean; omitRelease?: boolean } = {}) {
-      await send({ operation: 'stop', capability, attemptRef: 'TEST-original-stop', budgetMs: 1000 });
+      await send({
+        operation: 'stop',
+        capability,
+        attemptRef: 'TEST-original-stop',
+        budgetMs: 1000,
+      });
       if (!options.omitDrain) await send({ operation: 'drain', capability, budgetMs: 1000 });
-      if (!options.omitRelease) await send({ operation: 'release', capability, receiptRef: originalStop().receiptRef });
+      if (!options.omitRelease)
+        await send({ operation: 'release', capability, receiptRef: originalStop().receiptRef });
     },
     project() {
-      const evidence: Record<string, unknown> = {}, projection = part('    evidence.epochs = epochs.map(', '    evidence.cleanup =');
-      runInNewContext(projection, { evidence, epochs: [{ physical, pending: { admitted: 0, revoked: 0 }, counts,
-        firstCloseEntryMs: context.firstCloseEntryMs, jobs }] });
+      const evidence: Record<string, unknown> = {},
+        projection = part('    evidence.epochs = epochs.map(', '    evidence.cleanup =');
+      runInNewContext(projection, {
+        evidence,
+        epochs: [
+          {
+            physical,
+            pending: { admitted: 0, revoked: 0 },
+            counts,
+            firstCloseEntryMs: context.firstCloseEntryMs,
+            jobs,
+          },
+        ],
+      });
       return JSON.parse(JSON.stringify(evidence.epochs)) as { jobs: Record<string, unknown>[] }[];
-    } };
+    },
+  };
 }
 function reservationCleanupEvidence(f: { owner: TreeReceipt['owner']; capability: string; mainEpoch: string;
   stop: { receipt: TreeReceipt; receiptRef: string } }) {
@@ -5443,16 +5806,17 @@ async function sourceReadinessDeadlineFixture(input: {
 }) {
   const { stripTypeScriptTypes } = await import('node:module');
   const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8').replace(/\r\n/gu, '\n');
+  const launchSource = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedProfile.ts', import.meta.url), 'utf8').replace(/\r\n/gu, '\n');
   const helper = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceReadiness.ts', import.meta.url), 'utf8').replace(/\r\n/gu, '\n');
   const begin = 'export async function pollEmulatedSource(', end = 'export const emulatedSourceOpenCodeRequestTimeoutMs';
   for (const marker of [begin, end]) assert.equal(helper.split(marker).length, 2);
   assert.equal(source.split('pollEmulatedSource as poll').length, 2);
   assert.match(source, /import \{[^}]*\bpollEmulatedSource as poll\b[^}]*\} from '\.\/nativeEmulatedSourceReadiness';/u);
-  const callBegin = "        await poll(async () => { view = await epoch.rpc(team, 'runtime.read',";
-  const callEnd = "\n      } finally {\n        if (provider === 'codex') readiness.elapsedMs =";
-  for (const marker of [callBegin, callEnd]) assert.equal(source.split(marker).length, 2);
+  const callBegin = '      await poll(';
+  const callEnd = "\n    } finally {\n      if (provider === 'codex') readiness.elapsedMs =";
+  for (const marker of [callBegin, callEnd]) assert.equal(launchSource.split(marker).length, 2);
   const pollSource = stripTypeScriptTypes(helper.slice(helper.indexOf(begin), helper.indexOf(end)).replace(/^export /u, ''));
-  const callerSource = stripTypeScriptTypes(source.slice(source.indexOf(callBegin), source.indexOf(callEnd)));
+  const callerSource = stripTypeScriptTypes(launchSource.slice(launchSource.indexOf(callBegin), launchSource.indexOf(callEnd)));
   type Poll = (check: () => Promise<boolean>, message: string, budget?: number, deadline?: number, wallDeadline?: number) => Promise<void>;
   let now = input.now, wallNow = input.wallNow ?? input.now, reads = 0;
   const advance = (milliseconds: number, wallMilliseconds = milliseconds) => { now += milliseconds; wallNow += wallMilliseconds; };
@@ -5466,6 +5830,7 @@ async function sourceReadinessDeadlineFixture(input: {
   const run = Function('environment', `'use strict';
     const {poll,epoch,team,action,runtimeDigest,readiness,readinessStarted,performance,memberReadinessDeadline,observation}=environment;
     let view={},lastRuntimeViewDigest;
+    const options={get lastRuntimeViewDigest(){return lastRuntimeViewDigest;},set lastRuntimeViewDigest(value){lastRuntimeViewDigest=value;}};
     return (async()=>{${callerSource}})();`) as (environment: Record<string, unknown>) => Promise<void>;
   return {
     run: () => run({ team: 0, action: 'A', runtimeDigest, readiness, readinessStarted: input.now,
@@ -5564,7 +5929,7 @@ async function sourceStandaloneDeadlineFixture(input: {
   const clock = await sourceReadinessDeadlineFixture({ now: input.now ?? 0 });
   const { stripTypeScriptTypes } = await import('node:module');
   const begin = '      const before = first.jobs.length;';
-  const end = "\n      const jobs = first.jobs.slice(before); assertSourceJobs(jobs, b.source, 'B', 'runtime', fixture.profile.teams[1]!.binding.teamId);";
+  const end = '\n      const jobs = first.jobs.slice(before);';
   for (const marker of [begin, end]) assert.equal(clock.source.split(marker).length, 2);
   const body = stripTypeScriptTypes(clock.source.slice(clock.source.indexOf(begin), clock.source.indexOf(end)));
   const provider = input.provider ?? 'codex', scope = { projectId: 'TEST-project', contextId: 'TEST-context' };
@@ -5736,15 +6101,18 @@ test('source standalone keeps captured authority, original relative defaults, cl
 });
 
 test('source failure stdout preserves original refusal and emits only bounded captured readiness afterward', () => {
-  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const begin = "    if (failure) try {\n      const diagnostic = JSON.stringify({ kind: 'TEST_SOURCE_FIRST_REFUSAL'";
-  const end = '  }\n  if (failure) throw failure;';
-  assert.equal(source.split(begin).length, 2); assert.equal(source.split(end).length, 2);
-  const start = source.indexOf(begin), stop = source.indexOf(end, start);
-  const cleanup = 'for (const epoch of epochs) try { await epoch.close(); }';
-  assert.equal(source.split(cleanup).length, 2); assert.ok(start > source.indexOf(cleanup));
+  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeGateDiagnostics.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const begin = "  if (options.failure)\n    try {\n      const diagnostic = JSON.stringify({\n        kind: 'TEST_SOURCE_FIRST_REFUSAL',";
+  assert.equal(source.split(begin).length, 2);
+  assert.equal(source.split('export function observeEmulatedSourceFailure(').length, 2);
+  const start = source.indexOf(begin), stop = source.lastIndexOf('\n}');
+  const cleanup = 'await epoch.close();', observe = '    observeEmulatedSourceFailure({';
+  assert.equal(scenario.split(cleanup).length, 2); assert.equal(scenario.split(observe).length, 2);
+  assert.ok(scenario.indexOf(observe) > scenario.indexOf(cleanup));
+  assert.ok(scenario.indexOf(observe) < scenario.indexOf('  if (failure) throw failure;'));
   assert.ok(stop > start);
-  const program = source.slice(start, stop) + '\nif (failure) throw failure;';
+  const program = 'const options = { get failure() { return failure; } };\n' + source.slice(start, stop) + '\nif (failure) throw failure;';
   const original = new Error('PRIVATE-original-failure');
   const refusal = Object.freeze({ status: 'unknown', reason: 'empty' });
   const projection = Object.freeze({ status: 'observed', atomicWithFailure: false,

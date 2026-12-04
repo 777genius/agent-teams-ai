@@ -8,7 +8,7 @@ import {
   type CapturedHostClientOptions,
 } from '../infrastructure/CapturedHostClient';
 import { readMainWindowsCustodySource } from '../infrastructure/CapturedWindowsCustody';
-import { loadDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
+import { assertRetainedDesktopBackendDescriptor, loadDesktopBackendDescriptor, readRetainedDesktopOwnerOriginal } from '../infrastructure/loadDesktopBackendDescriptor';
 
 import type {
   BackendHostRecoveryRequest,
@@ -19,11 +19,13 @@ import type { BackendOwnerRouter, CapturedBackendOwner } from '../application/Ba
 import type {
   DesktopBackendDescriptor,
   DesktopBackendDescriptorSelection,
+  RetainedDesktopBackendDescriptor,
 } from '../infrastructure/loadDesktopBackendDescriptor';
 
 interface CapturedHostRecoveryComposition {
   selection: DesktopBackendDescriptorSelection | null;
   descriptor(): DesktopBackendDescriptor | undefined;
+  retainedDescriptor(): RetainedDesktopBackendDescriptor | undefined;
   router(): BackendOwnerRouter | undefined;
   definitions(): readonly DesktopBackendDescriptor['handles'][number][];
   clients: Map<string, CapturedBackendOwner>;
@@ -40,6 +42,7 @@ export async function recoverCapturedHost(
   assertBackendRequestGuard(guard);
   const selection = options.selection,
     descriptor = options.descriptor(),
+    retainedDescriptor = options.retainedDescriptor(),
     router = options.router();
   if (
     process.platform !== 'win32' ||
@@ -67,6 +70,10 @@ export async function recoverCapturedHost(
     owner.storageRoot !== original.storageRoot
   )
     throw new BackendRoutingError('hold');
+  if (!retainedDescriptor || retainedDescriptor.descriptor !== descriptor)
+    throw new BackendRoutingError('hold');
+  const originalInput = readRetainedDesktopOwnerOriginal(retainedDescriptor, owner);
+  if (!originalInput) throw new BackendRoutingError('hold');
   const promptOptions = options.clientOptions(definition.owner);
   let selected = original;
   const isCurrent = (client: CapturedHostClient) => {
@@ -76,6 +83,7 @@ export async function recoverCapturedHost(
     return (
       options.isCurrent() &&
       options.descriptor() === descriptor &&
+      options.retainedDescriptor() === retainedDescriptor &&
       options.router() === router &&
       options.clients.get(key) === selected &&
       selected.client === client &&
@@ -93,9 +101,15 @@ export async function recoverCapturedHost(
       isCurrent,
       async verify(assertCurrent) {
         assertCurrent();
+        assertRetainedDesktopBackendDescriptor(retainedDescriptor);
+        if (readRetainedDesktopOwnerOriginal(retainedDescriptor, owner) !== originalInput)
+          throw new BackendRoutingError('hold');
         const fresh = await loadDesktopBackendDescriptor(selection);
         assertCurrent();
         if (JSON.stringify(fresh) !== capturedDescriptor || !readMainWindowsCustodySource(profile))
+          throw new BackendRoutingError('hold');
+        assertRetainedDesktopBackendDescriptor(retainedDescriptor);
+        if (readRetainedDesktopOwnerOriginal(retainedDescriptor, owner) !== originalInput)
           throw new BackendRoutingError('hold');
         assertCurrent();
       },

@@ -1,6 +1,10 @@
 import type { CapturedHostClient } from './CapturedHostClient';
 import type { NativePromptSettingsSelection } from './CapturedNativePromptOptions';
 import type { HostClientError } from './selectedHostProfile';
+import type {
+  CapturedDesktopOwnerOriginal,
+  RetainedDesktopBackendDescriptor,
+} from './loadDesktopBackendDescriptor';
 import type { JsonValue } from '@agent-teams/legacy-agent-host/contracts';
 import type {
   HostCustodyCall,
@@ -25,6 +29,10 @@ export interface PendingRequest {
 }
 
 export interface CapturedHostClientOptions extends NativePromptSettingsSelection {
+  readonly sourceInstallation?: Readonly<{
+    descriptor: RetainedDesktopBackendDescriptor;
+    owner: CapturedDesktopOwnerOriginal['owner'];
+  }>;
   readonly reviewFlowDefaultsDirectory?: string;
   readonly onNativePromptSuggestion?: (value: unknown, source: CapturedHostClient) => void;
 }

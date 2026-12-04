@@ -22,6 +22,7 @@ import { RuntimeSourceNativeVersion } from '../dist/adapters/providers/RuntimeSo
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { createManagementCommandReads } from '../dist/composition/prepareManagementCommandRead.js';
 import { RuntimeSourceRecipeOriginal } from '../dist/composition/RuntimeSourcePreparation.js';
+import { applyLaunchConfiguration, selectedLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { providerManagementProfileSchema } from '../dist/management/profile.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
@@ -177,11 +178,16 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
   const target = (await warm.prepareProfileTarget(selected, f.assertWriter)).target;
   // The real owner writes the original settled receipt; this fixture supplies only its native outcome.
   const commands = new CredentialCommandOwner({ store, assertCurrent: f.assertWriter,
-    select: () => target, perform: async () => ({ ok: true, settled: true }) });
+    select: () => target, perform: async command => ({
+      ok: command.commandId !== 'TEST-original-pending', settled: true,
+    }) });
   const input = { profileId: selected.profileId, configRevision: selected.configRevision, providerId: 'TEST-provider' };
   const set = { ...input, kind: 'credential.set' as const, commandId: 'TEST-original-set', key: 'TEST-original-key' };
   const forget = { ...input, kind: 'credential.forget' as const, commandId: 'TEST-original-forget' };
   const setReceipt = await commands.execute(set), forgetReceipt = await commands.execute(forget);
+  const pendingSet = { ...set, commandId: 'TEST-original-pending' };
+  const pendingReceipt = await commands.execute(pendingSet);
+  assert.equal(pendingReceipt.phase, 'held');
   await commands.close();
   await warm.close();
   await warmSource.close();
@@ -198,7 +204,8 @@ async function retainedOpenCodeCredentialFixture(t: TestContext) {
     opened.push(owner);
     return owner;
   };
-  return { ...f, selected, account, store, set, forget, setReceipt, forgetReceipt, cold, close };
+  return { ...f, selected, account, store, set, forget, setReceipt, forgetReceipt,
+    pendingSet, pendingReceipt, cold, close };
 }
 
 const openCodeSourceTuple = process.platform === 'linux' && process.arch === 'x64' ||
@@ -232,6 +239,17 @@ test('cold retained OpenCode V2 credential resume checks originals before catalo
         assertOriginal();
         assert.deepEqual(management.credentials.lookup(lookup), f.forgetReceipt);
         assert.deepEqual(await management.credentials.execute(f.forget), f.forgetReceipt);
+        const pending = { profileId: f.pendingSet.profileId, configRevision: f.pendingSet.configRevision,
+          providerId: f.pendingSet.providerId };
+        const assertPending = await management.prepareCredentialRead(pending, true);
+        assertPending();
+        assert.deepEqual(management.pendingCredential(pending), { generation: 'v2', receipt: f.pendingReceipt },
+          'cold pending projects the actual source generation without admitting runnable material');
+        const absent = { ...pending, providerId: 'TEST-no-pending-provider' };
+        const assertAbsent = await management.prepareCredentialRead(absent, true);
+        assertAbsent();
+        assert.deepEqual(management.pendingCredential(absent), { generation: 'v2', receipt: null },
+          'an empty exact pending selection still checks the actual retained namespace');
         assert.equal(noKdf.mock.callCount(), 0);
       } finally {
         noKdf.mock.restore();
@@ -372,6 +390,8 @@ test('cold selected metadata and genuine absence perform no KDF or Header creati
   owner.initializeMetadata();
   const original = owner.captureRecipeSelection(f.selection);
   assert.equal(original.reference, undefined);
+  assert.deepEqual(owner.projectRecipeConfiguration(original, selectedLaunchConfiguration),
+    selectedLaunchConfiguration(f.recipe));
   assert.throws(() => owner.resolvePreparedRecipe(original, f.recipe), { code: 'held' });
   const selected = owner.prepareRecipeSelection(original, () => {});
   const proof = await selected.result;
@@ -410,6 +430,83 @@ test('selected protected originals stay metadata-only until one actual seed is p
   await owner.close();
 });
 
+test('cold source UI projection is finite original metadata without material preparation or writes', async t => {
+  const f = selectedFixture(t), warm = f.open(), published = await f.publish(warm, 'TEST-cold-ui-original');
+  await warm.close();
+  const owner = f.open(), original = owner.captureRecipeSelection({ ...f.selection,
+    selection: { kind: 'reference', reference: { sourceId: f.grant.targetId, revision: published.selection!.revision } } });
+  const before = f.files(), derive = t.mock.method(PreparedRuntimeSourceSeed, 'create', PreparedRuntimeSourceSeed.create);
+  const createHeader = t.mock.method(FileHostFingerprintIdentity.prototype, 'createInitial',
+    FileHostFingerprintIdentity.prototype.createInitial);
+  const scrypt = t.mock.method(crypto, 'scrypt', crypto.scrypt);
+  syncBuiltinESMExports();
+  try {
+    const choices = { model: 'TEST-selected-model', effort: 'high' as const, permissions: 'manual' as const };
+    const project = (recipe: typeof f.recipe) => selectedLaunchConfiguration(applyLaunchConfiguration(recipe, choices));
+    const expected = project(f.recipe), selected = owner.projectRecipeConfiguration(original, project);
+    assert.deepEqual(selected, expected);
+    assert.equal(selected.workspace, f.root);
+    assert.equal(selected.model, choices.model);
+    assert.equal(selected.effort, choices.effort);
+    assert.equal(selected.permissions, choices.permissions);
+    assert.equal(JSON.stringify(selected).includes('TEST-private-original'), false);
+    selected.model = 'TEST-mutated-copy';
+    assert.deepEqual(owner.projectRecipeConfiguration(original, project), expected);
+    for (const invalid of [
+      { ...expected, environment: f.recipe.environment },
+      { ...expected, provider: 'claude' },
+      { ...expected, workspace: 'relative-workspace' },
+      { ...expected, model: 'x'.repeat(257) },
+      { ...expected, capabilities: ['model', 'model'] },
+      Promise.resolve(expected),
+    ]) assert.throws(() => owner.projectRecipeConfiguration(original, () => invalid as typeof expected), { code: 'held' });
+    assert.throws(() => owner.resolvePreparedRecipe(original, f.recipe), { code: 'held' },
+      'reading exact public configuration does not issue a prepared profile');
+    assert.throws(() => owner.retainedManagementState(), { code: 'held' },
+      'reading one original does not initialize the global source material');
+    original.assertCurrent();
+    assert.deepEqual(owner.projectRecipeConfiguration(original, project), expected);
+    assert.equal(derive.mock.callCount(), 0);
+    assert.equal(scrypt.mock.callCount(), 0);
+    assert.equal(createHeader.mock.callCount(), 0);
+    assert.equal(f.nativeChecks(), 0);
+    assert.deepEqual(f.files(), before);
+  } finally {
+    scrypt.mock.restore(); syncBuiltinESMExports();
+    await owner.close();
+  }
+});
+
+test('cold source UI projection rechecks its existing Header after the pure projection callback', async t => {
+  const f = selectedFixture(t), warm = f.open();
+  await f.publish(warm, 'TEST-cold-ui-header'); await warm.close();
+  const owner = f.open(), original = owner.captureRecipeSelection(f.selection);
+  const rows = [...f.commands().list()];
+  const createHeader = t.mock.method(FileHostFingerprintIdentity.prototype, 'createInitial',
+    FileHostFingerprintIdentity.prototype.createInitial);
+  const scrypt = t.mock.method(crypto, 'scrypt', crypto.scrypt);
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(owner.projectRecipeConfiguration(original, selectedLaunchConfiguration),
+      selectedLaunchConfiguration(f.recipe));
+    assert.throws(() => owner.projectRecipeConfiguration(original, recipe => {
+      const selected = selectedLaunchConfiguration(recipe);
+      rmSync(f.headerPath);
+      return selected;
+    }));
+    assert.throws(() => original.assertCurrent(), { code: 'held' });
+    assert.throws(() => owner.projectRecipeConfiguration(original, selectedLaunchConfiguration), { code: 'held' });
+    assert.equal(existsSync(f.headerPath), false);
+    assert.equal(scrypt.mock.callCount(), 0);
+    assert.equal(createHeader.mock.callCount(), 0);
+    assert.equal(f.nativeChecks(), 0);
+    assert.deepEqual([...f.commands().list()], rows);
+  } finally {
+    scrypt.mock.restore(); syncBuiltinESMExports();
+    await owner.close();
+  }
+});
+
 test('intact selected history remains observable when current private source material is unavailable', async t => {
   const f = selectedFixture(t), warm = f.open(), published = await f.publish(warm, 'TEST-unavailable-original');
   await warm.close();
@@ -420,6 +517,7 @@ test('intact selected history remains observable when current private source mat
   owner.initializeMetadata();
   const original = owner.captureRecipeSelection(f.selection);
   assert.equal(original.reference!.revision, published.selection!.revision);
+  assert.throws(() => owner.projectRecipeConfiguration(original, selectedLaunchConfiguration), { code: 'held' });
   const selected = owner.prepareRecipeSelection(original, () => {});
   await assert.rejects(selected.result, { code: 'held' });
   assert.deepEqual(await selected.settlement, { confirmed: true });
@@ -468,6 +566,7 @@ test('selected originals reject copied, forged and foreign holders without poiso
   const forged = Object.create(RuntimeSourceRecipeOriginal.prototype) as RuntimeSourceRecipeOriginal;
   for (const value of [{ ...original } as RuntimeSourceRecipeOriginal, forged,
     other.captureRecipeSelection(f.selection)]) {
+    assert.throws(() => owner.projectRecipeConfiguration(value, selectedLaunchConfiguration), { code: 'held' });
     const rejected = owner.prepareRecipeSelection(value, () => {});
     await assert.rejects(rejected.result, { code: 'held' });
     assert.deepEqual(await rejected.settlement, { confirmed: true });
@@ -527,6 +626,77 @@ test('captured source absence cannot turn into a later current selection', async
   assert.deepEqual(await selected.settlement, { confirmed: true });
   assert.equal(original.reference, undefined);
   assert.equal(owner.captureRecipeSelection(f.selection).reference!.revision, published.selection!.revision);
+  await owner.close();
+});
+
+test('adopted selected source proof retains its original after a new current publication', async t => {
+  const f = selectedFixture(t), owner = f.open();
+  const first = await f.publish(owner, 'TEST-adopted-source');
+  const original = owner.captureRecipeSelection(f.selection);
+  const selected = owner.prepareRecipeSelection(original, () => {});
+  const proof = await selected.result;
+  assert.deepEqual(await selected.settlement, { confirmed: true });
+  assert.deepEqual(owner.resolvePreparedRecipe(original, f.recipe), f.recipe);
+  original.assertCurrent(); // The original relation still gates actual publication.
+  const second = await f.publish(owner, 'TEST-next-current-source');
+  assert.notEqual(second.selection!.revision, first.selection!.revision);
+  assert.equal(owner.captureRecipeSelection(f.selection).reference!.revision, second.selection!.revision);
+  proof.assertCurrent(); // The admitted run keeps its immutable source, not the new pointer.
+  assert.equal(original.reference!.revision, first.selection!.revision);
+  await owner.close();
+});
+
+test('selected Windows process origin uses its owned raw source without global initialization', async t => {
+  const f = selectedFixture(t);
+  f.profile.processCustody = { kind: 'main-windows-v1' };
+  const warm = f.open(), published = await f.publish(warm, 'TEST-selected-windows-origin');
+  await warm.close();
+  const owner = f.open(), other = f.open();
+  const initialize = t.mock.method(owner, 'initialize', () => assert.fail('TEST selected origin cannot initialize all sources'));
+  const original = owner.captureRecipeSelection(f.selection);
+  assert.throws(() => owner.preparedProcessOrigin(original, f.recipe), { code: 'held' });
+  const preparation = owner.prepareRecipeSelection(original, () => {});
+  const proof = await preparation.result;
+  assert.deepEqual(await preparation.settlement, { confirmed: true });
+  const derive = t.mock.method(PreparedRuntimeSourceSeed, 'create', () =>
+    assert.fail('TEST prepared process origin cannot repeat source derivation'));
+  const before = f.files();
+  try {
+    const origin = owner.preparedProcessOrigin(original, f.recipe);
+    assert.ok(origin);
+    assert.equal(origin.sourceId, f.grant.targetId);
+    assert.equal(origin.revision, published.selection!.revision);
+    assert.equal(origin.origin.kind, 'runtime');
+    if (origin.origin.kind !== 'runtime') assert.fail('TEST runtime origin required');
+    assert.deepEqual(origin.origin.scope, f.selection.scope);
+    assert.equal(origin.origin.projectPath, f.selection.projectPath);
+    assert.equal(origin.origin.memberId, f.recipe.memberId);
+    assert.throws(() => owner.preparedProcessOrigin(original, { ...f.recipe,
+      environment: { ...f.recipe.environment, TEST_SECRET: 'TEST-other-material' } }), { code: 'held' });
+    assert.throws(() => other.preparedProcessOrigin(original, f.recipe), { code: 'held' });
+    assert.deepEqual(owner.preparedProcessOrigin(original, f.recipe), origin);
+    proof.assertCurrent();
+    assert.deepEqual(f.files(), before);
+    assert.equal(initialize.mock.callCount(), 0);
+    assert.equal(derive.mock.callCount(), 0);
+    assert.equal(f.nativeChecks(), 0);
+  } finally { await owner.close(); await other.close(); }
+});
+
+test('an explicit retained source absence never selects the current source', async t => {
+  const f = selectedFixture(t), warm = f.open();
+  await f.publish(warm, 'TEST-existing-current-source');
+  await warm.close();
+  const owner = f.open();
+  const derive = t.mock.method(PreparedRuntimeSourceSeed, 'create', PreparedRuntimeSourceSeed.create);
+  const original = owner.captureRecipeSelection({ ...f.selection, selection: { kind: 'absent' } });
+  assert.equal(original.reference, undefined);
+  const selected = owner.prepareRecipeSelection(original, () => {});
+  const proof = await selected.result;
+  assert.deepEqual(await selected.settlement, { confirmed: true });
+  proof.assertCurrent();
+  assert.deepEqual(owner.resolvePreparedRecipe(original, f.recipe), f.recipe);
+  assert.equal(derive.mock.callCount(), 0);
   await owner.close();
 });
 

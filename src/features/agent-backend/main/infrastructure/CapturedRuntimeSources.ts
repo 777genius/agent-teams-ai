@@ -6,6 +6,7 @@ import {
   runtimeSourcePublicationSchema,
   runtimeSourceRefusalSchema,
   runtimeSourceSummarySchema,
+  runtimeSourceManagementOriginalResponseSchema,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { BackendRoutingError } from '../application/backendBinding';
@@ -20,6 +21,7 @@ import type {
   RuntimeSourcePublishIntent,
   RuntimeSourceRefusal,
   RuntimeSourceSummary,
+  RuntimeSourceManagementOriginalResponse,
 } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 export class CapturedRuntimeSourceError extends BackendRoutingError {
@@ -31,6 +33,7 @@ export class CapturedRuntimeSourceError extends BackendRoutingError {
 
 /** Private Main port for an existing descriptor grant; it is never exposed through generic management invoke. */
 export interface CapturedRuntimeSources {
+  readonly sourceAuthority?: Readonly<{ version: 1; kind: 'desktop' | 'host-profile' }>;
   capturePreferences?(): Promise<OpenCodeManagedPreferences>;
   current(): Promise<RuntimeSourceSummary>;
   retained(): Promise<RuntimeSourceSummary[]>;
@@ -38,6 +41,7 @@ export interface CapturedRuntimeSources {
   refreshConfiguration(input: RuntimeConfigurationRefreshIntent): Promise<RuntimeSourcePublication>;
   recover(): Promise<RuntimeSourcePublication | null>;
   lookup(commandId: string): Promise<RuntimeSourcePublication | null>;
+  managementOriginal(operationId: string): Promise<RuntimeSourceManagementOriginalResponse>;
 }
 
 export function captureRuntimeSources(options: {
@@ -57,7 +61,9 @@ export function captureRuntimeSources(options: {
   const summary = (raw: unknown) => {
     const selected = runtimeSourceSummarySchema.parse(raw);
     if (
-      selected.sourceId !== grant.targetId ||
+      (selected.sourceId !== grant.targetId &&
+        (!('sourceAuthority' in grant) || selected.profileId !== `runtime-source:${selected.revision}` ||
+          selected.configRevision !== selected.profileId)) ||
       !(
         (selected.sourceKind === 'captured' &&
           selected.profileId === grant.profileId &&
@@ -70,7 +76,14 @@ export function captureRuntimeSources(options: {
     return selected;
   };
   const request = async (
-    operation: 'current' | 'retained' | 'publish' | 'lookup' | 'recover' | 'refreshConfiguration',
+    operation:
+      | 'current'
+      | 'retained'
+      | 'publish'
+      | 'lookup'
+      | 'recover'
+      | 'refreshConfiguration'
+      | 'management-original',
     payload: object = {},
     beforeDispatch?: () => Promise<() => void> | (() => void) | undefined
   ) => {
@@ -120,8 +133,23 @@ export function captureRuntimeSources(options: {
     }
   };
   return Object.freeze({
+    ...('sourceAuthority' in grant
+      ? { sourceAuthority: Object.freeze({ ...grant.sourceAuthority }) }
+      : {}),
     ...(options.capturePreferences ? { capturePreferences: options.capturePreferences } : {}),
     current: async () => summary(await request('current')),
+    managementOriginal: async (operationId: string) => {
+      const result = runtimeSourceManagementOriginalResponseSchema.parse(
+        await request('management-original', { operationId })
+      );
+      if (
+        result.operationId !== operationId ||
+        result.profileId !== `runtime-source:${result.revision}` ||
+        result.configRevision !== result.profileId
+      )
+        throw new BackendRoutingError('hold', 'unknown');
+      return result;
+    },
     retained: async () =>
       runtimeSourceSummarySchema
         .array()

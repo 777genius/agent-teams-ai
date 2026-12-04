@@ -4,6 +4,7 @@ import { memberBinding } from './DeliveryRecovery.js';
 import { teamRosterRevision } from './rosterSchema.js';
 import { assertTeamExecutionAllowed } from './teamLifecycleAdmission.js';
 import { nativeMemberCreationSchema } from './nativeMemberCreationContracts.js';
+import { validProfileDigestPairs } from '../management/commandIdentity.js';
 import type { JsonValue } from '../contracts.js';
 import type { TeamBinding, TeamGrant } from './contracts.js';
 import type { OwnerState } from './ownerState.js';
@@ -206,7 +207,7 @@ export class TeamNativeMemberCreation {
         !delivery.generation ||
         !selection.principalId ||
         state.grants.some((row) => row.principalId === selection.principalId) ||
-        !/^[a-f0-9]{64}$/.test(selection.configurationDigest)
+        !/^[a-f0-9]{64}$/.test(selection.configurationDigest) || !validProfileDigestPairs(selection)
       )
         throw new TeamOwnerError('forbidden');
       const next = structuredClone(state),

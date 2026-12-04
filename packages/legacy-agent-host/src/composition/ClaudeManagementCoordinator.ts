@@ -1,4 +1,7 @@
-import { observeManagementNamespace, readLegacyManagementTarget } from '../management/readLegacyManagementTarget.js';
+import {
+  observeManagementNamespace,
+  readLegacyManagementTarget,
+} from '../management/readLegacyManagementTarget.js';
 import { z } from 'zod';
 import { realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,6 +44,11 @@ export class ClaudeManagementCoordinator {
     return this.profiles.has(profileId);
   }
 
+  /** Trusted operation capture; the existing profile map remains the sole selector. */
+  selectedProfile(profileId: string, configRevision: string): Readonly<ClaudeManagementProfile> {
+    return this.select(profileId, configRevision);
+  }
+
   /** Trusted composition only: immutable digest-keyed probes may select a fresh draft cwd. */
   admitProbeProfile(raw: ClaudeManagementProfile): void {
     this.assertWriter();
@@ -70,7 +78,9 @@ export class ClaudeManagementCoordinator {
       selected,
       () => this.captureCoordinates(selected),
       () => {
-        if (!managementValuesEqual(this.select(selected.profileId, selected.configRevision), selected))
+        if (
+          !managementValuesEqual(this.select(selected.profileId, selected.configRevision), selected)
+        )
           throw new ManagementCommandError('conflict');
       },
       assertOperation
@@ -83,9 +93,14 @@ export class ClaudeManagementCoordinator {
 
   observeSelection(profileId: string, configRevision: string) {
     const profile = this.select(profileId, configRevision);
-    return observeManagementNamespace(profile, () => this.captureCoordinates(profile), () => {
-      if (this.select(profileId, configRevision) !== profile) throw new ManagementCommandError('held');
-    });
+    return observeManagementNamespace(
+      profile,
+      () => this.captureCoordinates(profile),
+      () => {
+        if (this.select(profileId, configRevision) !== profile)
+          throw new ManagementCommandError('held');
+      }
+    );
   }
 
   target(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget {
@@ -95,9 +110,10 @@ export class ClaudeManagementCoordinator {
       : this.targets.current(profile).target;
   }
 
-  private captureCoordinates(
-    profile: ClaudeManagementProfile
-  ): { resourceId: string; directories: unknown } {
+  private captureCoordinates(profile: ClaudeManagementProfile): {
+    resourceId: string;
+    directories: unknown;
+  } {
     const config =
       profile.configNamespace === 'native-default'
         ? join(profile.environment.HOME!, '.claude')
@@ -120,10 +136,18 @@ export class ClaudeManagementCoordinator {
     };
   }
 
-  prepareProbe(input: ModelProbeInput, isCurrent: () => boolean = () => true,
-    createProcess = this.createProcess): NativeModelProbe {
+  prepareProbe(
+    input: ModelProbeInput,
+    isCurrent: () => boolean = () => true,
+    createProcess = this.createProcess
+  ): NativeModelProbe {
     const profile = this.select(input.profileId, input.configRevision);
-    if (input.providerId !== 'anthropic' || input.limits || input.modelId.length > 256 || /[\0\r\n]/u.test(input.modelId))
+    if (
+      input.providerId !== 'anthropic' ||
+      input.limits ||
+      input.modelId.length > 256 ||
+      /[\0\r\n]/u.test(input.modelId)
+    )
       throw new ManagementCommandError('invalid');
     const effort = input.effort;
     if (effort === 'none' || effort === 'minimal' || effort === 'ultra')
@@ -200,7 +224,7 @@ export class ClaudeManagementCoordinator {
     return clean;
   }
 
-  async read(raw: unknown): Promise<ClaudeMetadataSnapshot> {
+  async read(raw: unknown, createProcess = this.createProcess): Promise<ClaudeMetadataSnapshot> {
     const input = z
       .object({ profileId: z.string().min(1).max(256), configRevision: z.string().min(1).max(256) })
       .strict()
@@ -208,14 +232,18 @@ export class ClaudeManagementCoordinator {
     const profile = this.select(input.profileId, input.configRevision);
     const key = JSON.stringify([profile.environment.HOME, profile.environment.CLAUDE_CONFIG_DIR]);
     if (this.live.has(key) || this.held.has(key)) throw new ManagementCommandError('held');
-    const host = new ClaudeManagementHost(profile, () => {
-      try {
-        this.assertWriter();
-        return !this.sealed;
-      } catch {
-        return false;
-      }
-    }, this.createProcess);
+    const host = new ClaudeManagementHost(
+      profile,
+      () => {
+        try {
+          this.assertWriter();
+          return !this.sealed;
+        } catch {
+          return false;
+        }
+      },
+      createProcess
+    );
     let finished!: () => void;
     const reading = new Promise<void>((resolve) => {
       finished = resolve;

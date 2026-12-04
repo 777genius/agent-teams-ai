@@ -1,3 +1,7 @@
+import {
+  decodeCompletedProviderConnection,
+  completedOriginalConnectionNotice,
+} from '../../../../src/features/runtime-provider-management/renderer/hooks/runtimeProviderConnectionUi';
 import React, { act } from 'react';
 import { createRoot as createReactRoot } from 'react-dom/client';
 
@@ -36,6 +40,8 @@ import type {
   RuntimeProviderManagementDirectoryResponse,
   RuntimeProviderManagementModelTestResponse,
   RuntimeProviderManagementProviderResponse,
+  RuntimeProviderManagementConnectResponse,
+  RuntimeProviderManagementConnectInput,
   RuntimeProviderManagementSetupFormResponse,
   RuntimeProviderManagementViewDto,
   RuntimeProviderManagementViewResponse,
@@ -83,7 +89,10 @@ function createRuntimeView(
 function captureViewLoadDiagnostics() {
   const raw: string[] = [];
   const debug = vi.spyOn(console, 'debug').mockImplementation((message: unknown) => {
-    if (typeof message === 'string' && message.startsWith('{"kind":"runtime-provider-view-load-v1",')) {
+    if (
+      typeof message === 'string' &&
+      message.startsWith('{"kind":"runtime-provider-view-load-v1",')
+    ) {
       raw.push(message);
     }
   });
@@ -300,10 +309,9 @@ describe('useRuntimeProviderManagement', () => {
                 ...createEmptyDirectoryResponse(input.query),
                 directory: {
                   ...createEmptyDirectoryResponse(input.query).directory!,
-                  entries:
-                    !input.query
-                      ? [connectedNow ? connectedEntry : disconnected, unrelated]
-                      : [connectedNow ? connectedEntry : disconnected],
+                  entries: !input.query
+                    ? [connectedNow ? connectedEntry : disconnected, unrelated]
+                    : [connectedNow ? connectedEntry : disconnected],
                   totalCount: !input.query ? 2 : 1,
                   fetchedAt: '2026-11-04T10:00:00.000Z',
                 },
@@ -1632,9 +1640,10 @@ describe('useRuntimeProviderManagement', () => {
     const provider = createOpenAiLocalProvider();
     let resolveForget!: (response: RuntimeProviderManagementProviderResponse) => void;
     const forgetCredential = vi.fn(
-      () => new Promise<RuntimeProviderManagementProviderResponse>((resolve) => {
-        resolveForget = resolve;
-      })
+      () =>
+        new Promise<RuntimeProviderManagementProviderResponse>((resolve) => {
+          resolveForget = resolve;
+        })
     );
     const loadView = vi.fn(async () => ({
       schemaVersion: 1 as const,
@@ -1652,11 +1661,14 @@ describe('useRuntimeProviderManagement', () => {
     const root = createRoot(host);
     const render = async (runtimeRevision: string) => {
       await act(async () => {
-        root.render(React.createElement(ConfigurableHarness, {
-          enabled: true, runtimeRevision,
-          projectPath: '/tmp/TEST-runtime-credential-race',
-          onProviderChanged,
-        }));
+        root.render(
+          React.createElement(ConfigurableHarness, {
+            enabled: true,
+            runtimeRevision,
+            projectPath: '/tmp/TEST-runtime-credential-race',
+            onProviderChanged,
+          })
+        );
       });
     };
     await render('runtime-a');
@@ -1670,7 +1682,8 @@ describe('useRuntimeProviderManagement', () => {
     expect(state?.view?.providers[0]?.state).toBe('connected');
     await act(async () => {
       resolveForget({
-        schemaVersion: 1, runtimeId: 'opencode',
+        schemaVersion: 1,
+        runtimeId: 'opencode',
         provider: { ...provider, state: 'not-connected' },
       });
       await pending;
@@ -2411,16 +2424,22 @@ describe('useRuntimeProviderManagement', () => {
         let settled = false;
         await act(async () => {
           pending = refresh();
-          void pending.then(() => { settled = true; });
+          void pending.then(() => {
+            settled = true;
+          });
         });
         expect(settled).toBe(false);
         expect(loadView).toHaveBeenCalledTimes(1);
-        expect(loadView).toHaveBeenCalledWith(expect.objectContaining({ runtimeId: 'opencode', projectPath }));
+        expect(loadView).toHaveBeenCalledWith(
+          expect.objectContaining({ runtimeId: 'opencode', projectPath })
+        );
         expect(state?.loading).toBe(true);
         expect(trace.rows().map((row) => row.phase)).toEqual(['start']);
         const beforeUnmount = state;
         if (outcome === 'unmounted') {
-          await act(async () => { root.unmount(); });
+          await act(async () => {
+            root.unmount();
+          });
         }
         const view = {
           ...createRuntimeView(),
@@ -2475,40 +2494,60 @@ describe('useRuntimeProviderManagement', () => {
         calls++;
         return calls === 1
           ? first
-          : Promise.resolve({ schemaVersion: 1 as const, runtimeId: 'opencode' as const, view: currentView });
+          : Promise.resolve({
+              schemaVersion: 1 as const,
+              runtimeId: 'opencode' as const,
+              view: currentView,
+            });
       });
       Object.defineProperty(window, 'electronAPI', {
         configurable: true,
-        value: { runtimeProviderManagement: {
-          loadView,
-          loadProviderDirectory: vi.fn(async () => createEmptyDirectoryResponse()),
-        } } as unknown as ElectronAPI,
+        value: {
+          runtimeProviderManagement: {
+            loadView,
+            loadProviderDirectory: vi.fn(async () => createEmptyDirectoryResponse()),
+          },
+        } as unknown as ElectronAPI,
       });
       const root = createRoot(host);
       await act(async () => {
-        root.render(React.createElement(ConfigurableHarness, { enabled: true, loadViewOnEnable: false }));
+        root.render(
+          React.createElement(ConfigurableHarness, { enabled: true, loadViewOnEnable: false })
+        );
       });
       let pending!: Promise<boolean>;
-      await act(async () => { pending = actions!.refresh(); });
+      await act(async () => {
+        pending = actions!.refresh();
+      });
       expect(state?.loading).toBe(true);
-      await act(async () => { await actions!.refreshDirectory(); });
+      await act(async () => {
+        await actions!.refreshDirectory();
+      });
       expect(loadView).toHaveBeenCalledTimes(2);
       expect(state?.view?.defaultModel).toBe(currentView.defaultModel);
       expect(state?.loading).toBe(false);
       await act(async () => {
-        resolve({ schemaVersion: 1, runtimeId: 'opencode',
-          view: { ...createRuntimeView(), defaultModel: 'TEST-stale-model' } });
+        resolve({
+          schemaVersion: 1,
+          runtimeId: 'opencode',
+          view: { ...createRuntimeView(), defaultModel: 'TEST-stale-model' },
+        });
         expect(await pending).toBe(false);
       });
       expect(state?.view?.defaultModel).toBe(currentView.defaultModel);
       // The stale completion cannot restore the loading state cleared by the current request.
       expect(state?.loading).toBe(false);
       const rows = trace.rows();
-      expect(rows.find((row) => row.phase === 'response-checked' && row.silent === false)).toMatchObject({
-        sequenceCurrent: false, contextCurrent: null,
+      expect(
+        rows.find((row) => row.phase === 'response-checked' && row.silent === false)
+      ).toMatchObject({
+        sequenceCurrent: false,
+        contextCurrent: null,
       });
       expect(rows.find((row) => row.phase === 'finished' && row.silent === true)).toMatchObject({
-        sequenceCurrent: true, contextCurrent: true, loadingFalseSet: true,
+        sequenceCurrent: true,
+        contextCurrent: true,
+        loadingFalseSet: true,
       });
       expect(new Set(rows.map((row) => row.owner)).size).toBe(1);
       expect(new Set(rows.map((row) => row.request)).size).toBe(2);
@@ -2537,34 +2576,49 @@ describe('useRuntimeProviderManagement', () => {
         const loadView = vi.fn(() => {
           calls++;
           if (calls === 1) return first;
-          return outcome === 'rejection' ? Promise.reject(failure) : Promise.resolve(failedResponse);
+          return outcome === 'rejection'
+            ? Promise.reject(failure)
+            : Promise.resolve(failedResponse);
         });
         Object.defineProperty(window, 'electronAPI', {
           configurable: true,
-          value: { runtimeProviderManagement: {
-            loadView,
-            loadProviderDirectory: vi.fn(async () => createEmptyDirectoryResponse()),
-          } } as unknown as ElectronAPI,
+          value: {
+            runtimeProviderManagement: {
+              loadView,
+              loadProviderDirectory: vi.fn(async () => createEmptyDirectoryResponse()),
+            },
+          } as unknown as ElectronAPI,
         });
         const root = createRoot(host);
         await act(async () => {
-          root.render(React.createElement(ConfigurableHarness, { enabled: true, loadViewOnEnable: false }));
+          root.render(
+            React.createElement(ConfigurableHarness, { enabled: true, loadViewOnEnable: false })
+          );
         });
         let pendingFirst!: Promise<boolean>;
-        await act(async () => { pendingFirst = actions!.refresh(); });
+        await act(async () => {
+          pendingFirst = actions!.refresh();
+        });
         expect(state?.loading).toBe(true);
-        await act(async () => { await actions!.refreshDirectory(); });
+        await act(async () => {
+          await actions!.refreshDirectory();
+        });
         expect(loadView).toHaveBeenCalledTimes(2);
         expect(state?.loading).toBe(false);
         expect(state?.view).toBeNull();
         expect(state?.error).toBe(failure.message);
         expect(state?.errorDiagnostics).toBeNull();
-        expect(trace.rows().find((row) => row.phase === 'finished' && row.silent === true)).toMatchObject({
-          sequenceCurrent: true, contextCurrent: true, loadingFalseSet: true,
+        expect(
+          trace.rows().find((row) => row.phase === 'finished' && row.silent === true)
+        ).toMatchObject({
+          sequenceCurrent: true,
+          contextCurrent: true,
+          loadingFalseSet: true,
         });
         await act(async () => {
           resolveFirst({
-            schemaVersion: 1, runtimeId: 'opencode',
+            schemaVersion: 1,
+            runtimeId: 'opencode',
             view: { ...createRuntimeView(), defaultModel: 'TEST-stale-after-silent-error' },
           });
           expect(await pendingFirst).toBe(false);
@@ -2603,30 +2657,43 @@ describe('useRuntimeProviderManagement', () => {
         });
         Object.defineProperty(window, 'electronAPI', {
           configurable: true,
-          value: { runtimeProviderManagement: {
-            loadView,
-            loadProviderDirectory: vi.fn(async () => createEmptyDirectoryResponse()),
-          } } as unknown as ElectronAPI,
+          value: {
+            runtimeProviderManagement: {
+              loadView,
+              loadProviderDirectory: vi.fn(async () => createEmptyDirectoryResponse()),
+            },
+          } as unknown as ElectronAPI,
         });
         const root = createRoot(host);
         await act(async () => {
-          root.render(React.createElement(ConfigurableHarness, { enabled: true, loadViewOnEnable: false }));
+          root.render(
+            React.createElement(ConfigurableHarness, { enabled: true, loadViewOnEnable: false })
+          );
         });
         let pendingFirst!: Promise<boolean>;
         let pendingSilent!: Promise<void>;
         let pendingLatest!: Promise<boolean>;
-        await act(async () => { pendingFirst = actions!.refresh(); });
-        await act(async () => { pendingSilent = actions!.refreshDirectory(); });
+        await act(async () => {
+          pendingFirst = actions!.refresh();
+        });
+        await act(async () => {
+          pendingSilent = actions!.refreshDirectory();
+        });
         expect(state?.loading).toBe(true);
         const beforeUnmount = state;
         if (outcome === 'newer-request') {
-          await act(async () => { pendingLatest = actions!.refresh(); });
+          await act(async () => {
+            pendingLatest = actions!.refresh();
+          });
         } else {
-          await act(async () => { root.unmount(); });
+          await act(async () => {
+            root.unmount();
+          });
         }
         await act(async () => {
           resolveSilent({
-            schemaVersion: 1, runtimeId: 'opencode',
+            schemaVersion: 1,
+            runtimeId: 'opencode',
             view: { ...createRuntimeView(), defaultModel: 'TEST-refused-silent-view' },
           });
           await pendingSilent;
@@ -2635,7 +2702,9 @@ describe('useRuntimeProviderManagement', () => {
         expect(state?.loading).toBe(true);
         expect(state?.view).toBeNull();
         if (outcome === 'unmounted') expect(state).toBe(beforeUnmount);
-        expect(trace.rows().find((row) => row.phase === 'finished' && row.silent === true)).toMatchObject({
+        expect(
+          trace.rows().find((row) => row.phase === 'finished' && row.silent === true)
+        ).toMatchObject({
           sequenceCurrent: outcome === 'unmounted',
           contextCurrent: outcome === 'unmounted' ? false : null,
           loadingFalseSet: false,
@@ -2648,7 +2717,8 @@ describe('useRuntimeProviderManagement', () => {
         if (outcome === 'newer-request') {
           await act(async () => {
             resolveLatest({
-              schemaVersion: 1, runtimeId: 'opencode',
+              schemaVersion: 1,
+              runtimeId: 'opencode',
               view: { ...createRuntimeView(), defaultModel: 'TEST-latest-view' },
             });
             expect(await pendingLatest).toBe(true);
@@ -2677,30 +2747,44 @@ describe('useRuntimeProviderManagement', () => {
       try {
         const realFailure = new Error('TEST-private-original-load-error');
         const success: RuntimeProviderManagementViewResponse = {
-          schemaVersion: 1, runtimeId: 'opencode',
+          schemaVersion: 1,
+          runtimeId: 'opencode',
           view: { ...createRuntimeView(), defaultModel: 'TEST-private-original-model' },
         };
         const failure: RuntimeProviderManagementViewResponse = {
-          schemaVersion: 1, runtimeId: 'opencode',
+          schemaVersion: 1,
+          runtimeId: 'opencode',
           error: {
-            code: 'runtime-misconfigured', message: realFailure.message, recoverable: true,
+            code: 'runtime-misconfigured',
+            message: realFailure.message,
+            recoverable: true,
             diagnostics: {
-              summary: realFailure.message, likelyCause: 'TEST-private-original-cause',
-              binaryPath: '/tmp/TEST-private-original-binary', command: 'TEST-private-original-command',
-              projectPath: null, exitCode: null, stderrPreview: null, stdoutPreview: null, hints: [],
+              summary: realFailure.message,
+              likelyCause: 'TEST-private-original-cause',
+              binaryPath: '/tmp/TEST-private-original-binary',
+              command: 'TEST-private-original-command',
+              projectPath: null,
+              exitCode: null,
+              stderrPreview: null,
+              stdoutPreview: null,
+              hints: [],
             },
           },
         };
-        const loadView = vi.fn(() => outcome === 'rejection'
-          ? Promise.reject(realFailure)
-          : Promise.resolve(outcome === 'response-error' ? failure : success));
+        const loadView = vi.fn(() =>
+          outcome === 'rejection'
+            ? Promise.reject(realFailure)
+            : Promise.resolve(outcome === 'response-error' ? failure : success)
+        );
         Object.defineProperty(window, 'electronAPI', {
           configurable: true,
           value: { runtimeProviderManagement: { loadView } } as unknown as ElectronAPI,
         });
         const root = createRoot(host);
         await act(async () => {
-          root.render(React.createElement(ConfigurableHarness, { enabled: true, loadViewOnEnable: false }));
+          root.render(
+            React.createElement(ConfigurableHarness, { enabled: true, loadViewOnEnable: false })
+          );
         });
         await act(async () => {
           expect(await actions!.refresh()).toBe(outcome === 'view');
@@ -2713,7 +2797,9 @@ describe('useRuntimeProviderManagement', () => {
         } else {
           expect(state?.view).toBeNull();
           expect(state?.error).toBe(realFailure.message);
-          expect(state?.errorDiagnostics).toBe(outcome === 'response-error' ? failure.error!.diagnostics : null);
+          expect(state?.errorDiagnostics).toBe(
+            outcome === 'response-error' ? failure.error!.diagnostics : null
+          );
         }
         expect(raw.length).toBeGreaterThan(0);
         expect(raw.join('\n')).not.toContain('TEST-private');
@@ -3627,7 +3713,10 @@ describe('useRuntimeProviderManagement', () => {
         diagnostics: [],
       },
     };
-    const loadView = vi.fn().mockResolvedValueOnce(initialViewResponse).mockResolvedValue(refreshedViewResponse);
+    const loadView = vi
+      .fn()
+      .mockResolvedValueOnce(initialViewResponse)
+      .mockResolvedValue(refreshedViewResponse);
     const loadProviderDirectory = vi.fn().mockResolvedValue(directoryResponse);
     const loadSetupForm = vi.fn(() =>
       Promise.resolve({
@@ -6599,4 +6688,242 @@ describe('useRuntimeProviderManagement', () => {
       expect(loadView).toHaveBeenCalledTimes(outcome === 'newer-request' ? 3 : 2);
     }
   );
+  async function originalCompletionHarness() {
+    const entry: RuntimeProviderDirectoryEntryDto = {
+      ...createOpenAiLocalDirectoryEntry(),
+      state: 'available',
+      setupKind: 'connect-oauth',
+      ownership: [],
+      actions: [{ id: 'connect', label: 'Connect', enabled: true }],
+    };
+    let entries: readonly RuntimeProviderDirectoryEntryDto[] = [entry];
+    const loadProviderDirectory = vi.fn(async () => ({
+      ...createEmptyDirectoryResponse(),
+      directory: {
+        ...createEmptyDirectoryResponse().directory!,
+        totalCount: entries.length,
+        returnedCount: entries.length,
+        entries,
+      },
+    }));
+    const loadSetupForm = vi.fn(async () => ({
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      setupForm: {
+        runtimeId: 'opencode',
+        providerId: 'openai',
+        displayName: 'OpenAI',
+        method: 'oauth',
+        supported: true,
+        title: 'Sign in',
+        description: null,
+        submitLabel: 'Connect',
+        disabledReason: null,
+        source: 'curated',
+        secret: null,
+        authOptions: [
+          {
+            id: 'oauth:2',
+            label: 'OAuth',
+            method: 'oauth',
+            methodIndex: 2,
+            supported: true,
+            disabledReason: null,
+            secret: null,
+            prompts: [],
+          },
+        ],
+        defaultAuthOptionId: 'oauth:2',
+        prompts: [],
+      },
+    }));
+    const submitted: {
+      input: RuntimeProviderManagementConnectInput;
+      done: ReturnType<typeof Promise.withResolvers<RuntimeProviderManagementConnectResponse>>;
+    }[] = [];
+    const connectProvider = vi.fn((input: RuntimeProviderManagementConnectInput) => {
+      const done = Promise.withResolvers<RuntimeProviderManagementConnectResponse>();
+      submitted.push({ input, done });
+      return done.promise;
+    });
+    const loadModels = vi.fn(),
+      testModel = vi.fn(),
+      changed = vi.fn();
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: {
+        runtimeProviderManagement: {
+          loadProviderDirectory,
+          loadSetupForm,
+          connectProvider,
+          loadModels,
+          testModel,
+          cancelOAuth: vi.fn(async () => ({ ok: true })),
+          onOAuthProgress: vi.fn(() => () => {}),
+        },
+      } as unknown as ElectronAPI,
+    });
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        React.createElement(ConfigurableHarness, {
+          enabled: true,
+          loadViewOnEnable: false,
+          onProviderChanged: changed,
+          runtimeRevision: 'TEST-r1',
+        })
+      )
+    );
+    await vi.waitFor(async () => {
+      await act(async () => new Promise((resolve) => window.setTimeout(resolve, 0)));
+      expect(state?.directoryLoaded).toBe(true);
+      expect(state?.directoryEntries.map((row) => row.providerId)).toEqual(['openai']);
+    });
+    await act(async () => actions?.startConnect('openai'));
+    expect(state?.setupForm?.providerId).toBe('openai');
+    const completion = (index = 0): RuntimeProviderManagementConnectResponse => ({
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      completion: {
+        kind: 'completed-original',
+        operationId: submitted[index]!.input.oauthOperationId!,
+        providerId: 'openai',
+        methodIndex: 2,
+        authOptionId: 'oauth:2',
+      },
+    });
+    const submit = async () => {
+      let pending: ReturnType<RuntimeProviderManagementActions['submitConnect']> | undefined;
+      await act(async () => {
+        pending = actions?.submitConnect('openai');
+      });
+      return { pending: pending! };
+    };
+    return {
+      root,
+      entry,
+      submitted,
+      completion,
+      submit,
+      loadProviderDirectory,
+      loadSetupForm,
+      loadModels,
+      testModel,
+      changed,
+      setEntries: (value: readonly RuntimeProviderDirectoryEntryDto[]) => {
+        entries = value;
+      },
+    };
+  }
+
+  it('shows completed-original without current provider mutation, refresh, model work or connection telemetry', async () => {
+    const f = await originalCompletionHarness();
+    const rows = state?.directoryEntries;
+    const initialReads = f.loadProviderDirectory.mock.calls.length;
+    const { pending } = await f.submit();
+    await act(async () => {
+      f.submitted[0]!.done.resolve(f.completion());
+      expect(await pending).toEqual({ status: 'completed-needs-refresh', verifiedModelId: null });
+    });
+    expect(state?.completedConnection).toMatchObject({ needsRefresh: true });
+    expect(state?.warningMessage).toBe(completedOriginalConnectionNotice);
+    expect(state?.directoryEntries).toBe(rows);
+    expect(state?.activeFormProviderId).toBeNull();
+    expect(state?.setupForm).toBeNull();
+    expect(state?.apiKeyValue).toBe('');
+    expect(state?.oauthCodeValue).toBe('');
+    expect(state?.savingProviderId).toBeNull();
+    expect(f.loadProviderDirectory).toHaveBeenCalledTimes(initialReads);
+    expect(f.changed).not.toHaveBeenCalled();
+    expect(f.loadModels).not.toHaveBeenCalled();
+    expect(f.testModel).not.toHaveBeenCalled();
+    expect(
+      posthogMocks.capturePostHogEvent.mock.calls.filter(
+        ([event]) => event === 'provider_setup:connection_end'
+      )
+    ).toEqual([]);
+    await act(async () => actions?.openModelPicker('openai', 'use'));
+    expect(state?.modelPickerProviderId).toBeNull();
+  });
+
+  it('only an actual explicit replacement with the same provider clears needsRefresh and preserves the completed marker', async () => {
+    const f = await originalCompletionHarness();
+    const { pending } = await f.submit();
+    await act(async () => {
+      f.submitted[0]!.done.resolve(f.completion());
+      await pending;
+    });
+    f.setEntries([]);
+    await act(async () => actions?.refreshDirectory());
+    expect(state?.completedConnection?.needsRefresh).toBe(true);
+    f.setEntries([{ ...f.entry, providerId: 'foreign' }]);
+    await act(async () => actions?.refreshDirectory());
+    expect(state?.completedConnection?.needsRefresh).toBe(true);
+    f.setEntries([f.entry]);
+    await act(async () => actions?.refreshDirectory());
+    expect(state?.completedConnection?.needsRefresh).toBe(false);
+    expect(state?.completedConnection?.completion.providerId).toBe('openai');
+    expect(f.loadSetupForm).toHaveBeenCalledTimes(1);
+    expect(f.loadModels).not.toHaveBeenCalled();
+    act(() => expect(actions?.acknowledgeCompletedConnection('openai')).toBe(false));
+    expect(state?.completedConnection).not.toBeNull();
+    await act(async () => actions?.startConnect('openai'));
+    expect(state?.completedConnection).toBeNull();
+    expect(f.loadSetupForm).toHaveBeenCalledTimes(2);
+  });
+
+  it('a stale original response and finally cannot clear or publish over a successor attempt', async () => {
+    const f = await originalCompletionHarness();
+    const first = await f.submit();
+    await act(async () => actions?.startConnect('openai'));
+    const second = await f.submit();
+    await act(async () => {
+      f.submitted[0]!.done.resolve(f.completion(0));
+      expect(await first.pending).toBeNull();
+    });
+    expect(state?.savingProviderId).toBe('openai');
+    expect(state?.completedConnection).toBeNull();
+    expect(state?.activeFormProviderId).toBe('openai');
+    await act(async () => {
+      f.submitted[1]!.done.resolve(f.completion(1));
+      await second.pending;
+    });
+    expect(state?.completedConnection?.completion.operationId).toBe(
+      f.submitted[1]!.input.oauthOperationId
+    );
+    expect(state?.savingProviderId).toBeNull();
+  });
+
+  it.each([
+    'provider',
+    'error',
+    'extra',
+    'operation',
+    'option',
+    'runtime',
+    'missing',
+    'undefined',
+  ] as const)('strictly refuses mixed or uncorrelated completed responses: %s', async (variant) => {
+    const f = await originalCompletionHarness();
+    const { pending } = await f.submit();
+    const response = f.completion() as unknown as Record<string, unknown>;
+    const tuple = response.completion as Record<string, unknown>;
+    if (variant === 'provider') response.provider = createOpenAiLocalProvider();
+    if (variant === 'error') response.error = { message: 'mixed' };
+    if (variant === 'extra') tuple.extra = true;
+    if (variant === 'operation') tuple.operationId = 'TEST-foreign';
+    if (variant === 'option') tuple.authOptionId = 'oauth:1';
+    if (variant === 'runtime') response.runtimeId = 'claude';
+    if (variant === 'missing') delete tuple.methodIndex;
+    if (variant === 'undefined') response.completion = undefined;
+    expect(() => decodeCompletedProviderConnection(response, f.submitted[0]!.input)).toThrow();
+    await act(async () => {
+      f.submitted[0]!.done.resolve(response as unknown as RuntimeProviderManagementConnectResponse);
+      expect(await pending).toBeNull();
+    });
+    expect(state?.completedConnection).toBeNull();
+    expect(state?.setupSubmitError).not.toBeNull();
+    expect(f.changed).not.toHaveBeenCalled();
+    expect(f.loadModels).not.toHaveBeenCalled();
+  });
 });

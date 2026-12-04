@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
+import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import { CapturedClaudeMcpCatalogReader } from '../dist/mcp-catalog/captureClaudeCatalog.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +10,9 @@ import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinat
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import { nativeMemberRuntimeCaptureSchema } from '../dist/composition/nativeMemberRuntimeCapture.js';
+import { restoreNativeRuntimeEntries } from '../dist/composition/restoreNativeRuntimeEntries.js';
+import { readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { managementValuesEqual } from '../dist/management/identity.js';
 import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
@@ -28,11 +33,11 @@ import type { Event, Input, Session } from '@agent-teams/provider-session-contra
 import type { TestContext } from 'node:test';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
-import type { HostedTeam } from '../dist/composition/MemberEntry.js';
+import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { MemberProviderContext } from '../dist/adapters/providers/MemberProvider.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
-import type { NativeMemberModelPreflight } from '../dist/composition/createRuntimeNativeMemberCreation.js';
+import type { NativeMemberModelPreflight, RetainedNativeLaunch } from '../dist/composition/createRuntimeNativeMemberCreation.js';
 import type { ProviderManagementProfile } from '../dist/management/profile.js';
 
 class ControlledSession implements Session {
@@ -444,6 +449,7 @@ async function fixture(
     profile,
     probeStore,
     probeAdmissions,
+    captureFingerprintIdentity,
     probe: () => probe,
     coordinator: () => coordinator,
     async cold() {
@@ -465,6 +471,20 @@ test('finite MCP create uses original Session DO, same launch and factory; peers
   assert.equal(f.contexts.length, 3);
   assert.equal(f.probe(), 1);
   const target = f.contexts[2]!;
+  const originalAddition = f.store.read<TeamLaunchRecord>(f.path)!.nativeAdditions![0]!;
+  const capturedProfile = nativeMemberRuntimeCaptureSchema.parse(originalAddition.capture);
+  assert.ok(capturedProfile.recipeIdentity && originalAddition.member.configurationIdentity);
+  assert.deepEqual(capturedProfile.recipeIdentity.fingerprintKdf, f.captureFingerprintIdentity().value.fingerprintKdf);
+  assert.deepEqual(capturedProfile.templateIdentity?.fingerprintKdf, capturedProfile.recipeIdentity.fingerprintKdf);
+  assert.deepEqual(originalAddition.member.baseConfigurationIdentity, originalAddition.member.configurationIdentity);
+  const entries = (f.coordinator() as unknown as { entries: Map<string, MemberEntry> }).entries;
+  const created = [...entries.values()].find(row => row.profile.memberId === target.profile.memberId)!;
+  assert.ok(created, 'the actual creation owner installs its already qualified entry');
+  const pairs = readMemberProfilePairs(created);
+  assert.equal(pairs.configurationDigest, originalAddition.member.configurationDigest);
+  assert.deepEqual(pairs.configurationIdentity, originalAddition.member.configurationIdentity);
+  assert.notEqual(pairs.configurationDigest, runtimeDigest(target.profile));
+  assert.equal(created.readProcessOrigin?.(), undefined);
   assert.equal(target.profile.cwd, f.root, 'canonical team root, never lead/template cwd');
   assert.equal(target.profile.accountBinding, 'TEST-template-account');
   assert.equal(target.profile.environment.TEST_CAPTURE, 'preserved');
@@ -513,7 +533,10 @@ test('finite MCP create uses original Session DO, same launch and factory; peers
   await until(() => f.sessions[2]!.submits.length === 1);
   assert.equal(target.canAllocate(), true);
   assert.match(String(f.sessions[2]!.submits[0]!.content), /TEST newcomer real input/);
-  await f.cold();
+  const derive = t.mock.method(crypto, 'scrypt', () => assert.fail('cold native metadata cannot derive material'));
+  syncBuiltinESMExports();
+  try { await f.cold(); assert.equal(derive.mock.callCount(), 0); }
+  finally { derive.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(f.contexts.length, 3, 'cold metadata reconstruction must never open Sessions');
   assert.equal(
     f.owner.nativeRoster.nativeCreation().retained('human')[0]?.nativeCreation.phase,
@@ -530,6 +553,39 @@ test('finite MCP create uses original Session DO, same launch and factory; peers
     true,
     'explicit native successor retains the same original active capture'
   );
+});
+
+test('native original metadata survives Header loss without preparing material or granting a runnable entry', async t => {
+  const f = await fixture(t);
+  await f.tool.callAsync('team_member_create', f.input);
+  const actual = f.coordinator() as unknown as { retainedLaunches: Map<string, RetainedNativeLaunch> };
+  const retained = [...actual.retainedLaunches.values()].find(row => row.team.launchId ===
+    f.store.read<TeamLaunchRecord>(f.path)!.definition.launchId)!;
+  assert.ok(retained);
+  const original = structuredClone(f.store.read<TeamLaunchRecord>(f.path));
+  const derive = t.mock.method(crypto, 'scrypt', () => assert.fail('original metadata must not derive material'));
+  syncBuiltinESMExports();
+  try {
+    const rows = restoreNativeRuntimeEntries({ profile: f.profile, team: retained.team,
+      assertCurrent() { assert.equal([...actual.retainedLaunches.values()].includes(retained), true); },
+      captureFingerprintIdentity: f.captureFingerprintIdentity });
+    assert.equal(rows.length, 1);
+    const observation = rows[0]!.observation;
+    observation.assertOriginal(); observation.assertProfileIdentity();
+    assert.equal(observation.configuration?.model, 'TEST-selected-model');
+    assert.equal(observation.configuration?.workspace, f.root);
+    unlinkSync(join(f.root, '.host-fingerprint-identity.json'));
+    assert.doesNotThrow(() => observation.assertOriginal());
+    assert.throws(() => observation.assertProfileIdentity());
+    assert.doesNotThrow(() => rows[0]!.observation.assertOriginal());
+    await assert.rejects(async () => rows[0]!.prepare(() => {}));
+    assert.equal(derive.mock.callCount(), 0);
+    assert.equal(existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+    assert.deepEqual(f.store.read<TeamLaunchRecord>(f.path), original);
+    assert.equal(f.contexts.length, 3);
+  } finally { derive.mock.restore(); syncBuiltinESMExports(); }
+  await f.coordinator().close();
+  assert.equal(f.sessions.every(session => session.closed), true, 'existing native custody still closes');
 });
 
 test('original lead grant revoked during asynchronous model preflight cannot reach target factory or fall back to human admin', async (t) => {

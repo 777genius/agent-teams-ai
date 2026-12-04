@@ -10,12 +10,14 @@ import type { TeamLaunchDefinition } from '../dist/team-launch/contracts.js';
 
 const read = (path: string) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const scenario = read('tools/owned-process-broker/nativeEmulatedSourceScenario.ts');
+const epoch = read('tools/owned-process-broker/nativeCapturedScenario.ts');
+const launch = read('tools/owned-process-broker/nativeEmulatedProfile.ts');
 const profile = read('tools/owned-process-broker/nativeEmulatedSourceProfile.ts');
 const readiness = read('tools/owned-process-broker/nativeEmulatedSourceReadiness.ts');
 const clientSource = read('src/features/agent-backend/main/infrastructure/CapturedHostClient.ts');
 const mainReadiness = read('src/features/agent-backend/main/infrastructure/CapturedLocalModelReadiness.ts');
 const selectedProfile = read('src/features/agent-backend/main/infrastructure/selectedHostProfile.ts');
-const custody = read('packages/legacy-agent-host/src/owned-process/hostCustody.ts');
+const custody = read('packages/legacy-agent-host/src/owned-process/retainedServiceContracts.ts');
 const between = (source: string, start: string, end: string) => {
   assert.equal(source.split(start).length, 2); assert.equal(source.split(end).length, 2);
   return source.slice(source.indexOf(start), source.indexOf(end));
@@ -33,10 +35,10 @@ const pollSource = readiness.includes('export async function pollEmulatedSource(
   ? javascript(between(readiness, 'export async function pollEmulatedSource(', '// Match the existing desktop'))
     .replace('function pollEmulatedSource(', 'function poll(')
   : javascript(between(scenario, 'async function poll(', 'function validateSourceRefusal('));
-const rpcSource = javascript(between(scenario, '    const rpc = async (', '    const management = ('));
-const observerSource = javascript(between(scenario,
-  '      // Original readiness observation starts once after the Start acknowledgement.',
-  '      const jobs = epoch.jobs.slice(before);'));
+const rpcSource = javascript(between(epoch, '    const rpc = async (', '    const management = ('));
+const observerSource = javascript(between(launch,
+  '    // Original readiness observation starts once after the Start acknowledgement.',
+  '    const jobs = epoch.jobs.slice(before);'));
 
 type Provider = 'codex' | 'claude' | 'opencode';
 type Row = Record<string, unknown>;
@@ -129,6 +131,7 @@ function fixture(input: {
     const epoch={rpc};
     return { rpc, captureBudget:()=>captureRequestReadinessBudget(fixture.host.requestTimeoutMs), run:async()=>{
       let memberReadinessDeadline,lastRuntimeViewDigest;
+      const options={get lastRuntimeViewDigest(){return lastRuntimeViewDigest;},set lastRuntimeViewDigest(value){lastRuntimeViewDigest=value;}};
       await afterAck();
       { ${observerSource} }
     }};
@@ -226,9 +229,9 @@ test('source Claude and unrelated OpenCode RPCs keep their original observation 
   await f.rpc(0, 'runtime.stop', 'TEST-stop', { memberId: 'alice-id' });
   assert.equal(f.sent[0]!.timeoutMs, 60000); assert.equal(f.optionsSeen[0]!.remainingMs, undefined);
   assert.equal(f.sent[0]!.control, true);
-  assert.ok(scenario.includes("}, 'Original B model probe', 30000)"));
-  assert.ok(scenario.includes("}, 'Original source input terminal')"));
-  assert.ok(scenario.includes("else evidence.standalone = { supported: false, reason: 'Original scheduledRunProfile rejects OpenCode' }"));
+  assert.match(scenario, /},\s*'Original B model probe',\s*30000\s*\)/);
+  assert.match(scenario, /},\s*'Original source input terminal'\s*\)/);
+  assert.match(scenario, /else\s+evidence\.standalone\s*=\s*\{\s*supported:\s*false,\s*reason:\s*'Original scheduledRunProfile rejects OpenCode'\s*,?\s*\}/);
 });
 
 test('source Codex original Start projection accepts 15201ms within the same captured attempt', async () => {

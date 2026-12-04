@@ -1,15 +1,29 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { isDeepStrictEqual } from 'node:util';
+import { deriveHostLauncherIdentity } from './readCapturedProfile.js';
 
 import { decodeLaunch } from './codec.js';
 import { createWindowsOwnedLaunchPort } from './windowsBroker.js';
-import { HOST_CUSTODY_CHUNK_BYTES, HOST_CUSTODY_MAX_ALLOCATIONS, hostCustodyCleanup } from './hostCustody.js';
+import {
+  HOST_CUSTODY_CHUNK_BYTES,
+  HOST_CUSTODY_MAX_ALLOCATIONS,
+  hostCustodyCleanup,
+  hostLauncherPairSchema,
+} from './hostCustody.js';
 import { RetainedWindowsServices } from './RetainedWindowsServices.js';
 import { isHostServiceCall } from './retainedServiceContracts.js';
 
 import type { Readable } from 'node:stream';
 import type { NativeProcessProfile } from '../composition/nativeProcessProfile.js';
-import type { RuntimeSourceProcessOrigin } from '../composition/runtimeSourceProcessOrigin.js';
+import type {
+  HostLauncherSourceSelection,
+  RuntimeSourceProcessOrigin,
+} from '../composition/runtimeSourceProcessOrigin.js';
+import type {
+  CapturedHostFingerprintIdentity,
+  HostFingerprintIdentity,
+} from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type {
   OwnedLaunchPort,
   PendingOwnedProcess,
@@ -26,6 +40,10 @@ import type {
   HostCustodyOwner,
   HostCustodyPort,
   HostCustodyResult,
+  HostCustodyRequestContext,
+  HostCustodySettlement,
+  HostLauncherPair,
+  HostLauncherSelectionPreparation,
 } from './hostCustody.js';
 
 type Selection = NonNullable<NativeProcessProfile['windowsBroker']>;
@@ -64,6 +82,14 @@ interface Allocation {
   readonly receipts: Map<string, TreeReceipt>;
 }
 
+interface LauncherMaterial {
+  readonly identity: CapturedHostFingerprintIdentity;
+  readonly result: Promise<HostLauncherPair>;
+  readonly settlement: Promise<void>;
+  settled: boolean;
+  value?: HostLauncherPair;
+}
+
 function unavailable(): never {
   throw new Error('Original native custody unavailable');
 }
@@ -77,11 +103,29 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
   private shuttingDown = false;
   private closing: Promise<boolean> | undefined;
   private pumping = false;
+  private launcherMaterial: LauncherMaterial | undefined;
+  private launcherLost = false;
+  private materialDeadline: number | undefined;
+  private readonly originalLauncherSource: unknown;
 
   constructor(
     private readonly options: {
       profileId: string;
-      profileDigest: string;
+      originalLauncherSource: unknown;
+      fingerprintOwner: Readonly<Pick<HostFingerprintIdentity, 'ownerId' | 'profileId'>>;
+      readFingerprintIdentity(): CapturedHostFingerprintIdentity;
+      assertOriginal(): void;
+      prepareLauncherSelection?(
+        selection: HostLauncherSourceSelection,
+        identity: CapturedHostFingerprintIdentity,
+        context: HostCustodyRequestContext
+      ): HostLauncherSelectionPreparation;
+      assertPreparedSelection?(
+        origin: RuntimeSourceProcessOrigin,
+        identity: CapturedHostFingerprintIdentity
+      ): void;
+      sealPreparations?(): void;
+      settlePreparations?(): Promise<HostCustodySettlement>;
       /** Captured before Host start; no renderer or caller-provided executable selection. */
       selectBroker(reference: string): Selection;
       /** Fresh selected source/broker/executable admission, before prepare and resume. */
@@ -89,13 +133,18 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
         spec: ResolvedLaunchSpec,
         executableSha256: string,
         broker: Selection,
-        admission: { capability: string; phase: 'prepare' | 'resume' | 'service';
-          runtimeSourceOrigin?: RuntimeSourceProcessOrigin | undefined }
+        admission: {
+          capability: string;
+          phase: 'prepare' | 'resume' | 'service';
+          runtimeSourceOrigin?: RuntimeSourceProcessOrigin | undefined;
+        }
       ): Promise<void>;
       /** Existing launch primitive dependency; production composition leaves this absent. */
       createPort?(selection: Selection): OwnedLaunchPort;
     }
-  ) {}
+  ) {
+    this.originalLauncherSource = structuredClone(options.originalLauncherSource);
+  }
 
   attach(context: Parameters<HostCustodyOwner['attach']>[0]): HostCustodyPort {
     if (
@@ -103,10 +152,11 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       context.signal.aborted ||
       context.profileId !== this.options.profileId ||
       context.binding.mainEpoch !== this.mainEpoch ||
-      context.binding.profileDigest !== this.options.profileDigest ||
+      !isDeepStrictEqual(context.originalLauncherSource, this.originalLauncherSource) ||
       (this.attachment && (!this.attachment.signal.aborted || !this.attachment.exited))
     )
       unavailable();
+    this.assertLauncherOriginal();
     const attached: Attachment = {
       binding: Object.freeze({ ...context.binding }),
       signal: context.signal,
@@ -128,7 +178,7 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       { once: true }
     );
     return {
-      handle: (call) => this.handle(attached, call),
+      handle: (call, admission) => this.handle(attached, call, admission),
       onReadable: (observer) => {
         this.assertAttached(attached);
         if (attached.observer) unavailable();
@@ -164,6 +214,143 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
           (!allocation.running && performance.now() >= allocation.deadline)))
     )
       unavailable();
+    if (allocation)
+      this.assertLauncher(allocation.call.launcher, allocation.call.runtimeSourceOrigin);
+  }
+
+  private assertLauncherOriginal(identity?: CapturedHostFingerprintIdentity): void {
+    if (this.launcherLost) unavailable();
+    try {
+      const result: unknown = this.options.assertOriginal();
+      if (result !== undefined) {
+        void Promise.resolve(result).catch(() => {});
+        unavailable();
+      }
+      if (!isDeepStrictEqual(this.options.originalLauncherSource, this.originalLauncherSource))
+        unavailable();
+      identity?.assertCurrent();
+    } catch {
+      this.launcherLost = true;
+      unavailable();
+    }
+  }
+
+  private material(identity: CapturedHostFingerprintIdentity): LauncherMaterial {
+    this.assertLauncherOriginal(identity);
+    const previous = this.launcherMaterial;
+    if (previous) {
+      this.assertLauncherOriginal(previous.identity);
+      if (previous.identity.value !== identity.value) unavailable();
+      if (!previous.settled || previous.value) return previous;
+    }
+    let cell: LauncherMaterial;
+    const result = Promise.resolve()
+      .then(() =>
+        deriveHostLauncherIdentity(this.originalLauncherSource, identity, () =>
+          this.assertLauncherOriginal(identity)
+        )
+      )
+      .then((value) => {
+        this.assertLauncherOriginal(identity);
+        if (this.launcherMaterial !== cell) unavailable();
+        cell.value = value;
+        return value;
+      });
+    const settlement = result
+      .then(
+        () => {},
+        () => {}
+      )
+      .finally(() => {
+        cell.settled = true;
+      });
+    cell = { identity, result, settlement, settled: false };
+    this.launcherMaterial = cell; // Retain the actual callback before its first asynchronous turn.
+    return cell;
+  }
+
+  private assertLauncher(raw: HostLauncherPair, origin?: RuntimeSourceProcessOrigin): void {
+    const pair = hostLauncherPairSchema.parse(raw),
+      cell = this.launcherMaterial;
+    if (!cell?.settled || !cell.value || !isDeepStrictEqual(pair, cell.value)) unavailable();
+    this.assertLauncherOriginal(cell.identity);
+    if (origin) {
+      const assert = this.options.assertPreparedSelection ?? unavailable();
+      const result: unknown = assert(origin, cell.identity);
+      if (result !== undefined) {
+        void Promise.resolve(result).catch(() => {});
+        unavailable();
+      }
+    }
+    this.assertLauncherOriginal(cell.identity);
+  }
+
+  private async qualify(
+    attached: Attachment,
+    call: Extract<HostCustodyCall, { operation: 'qualify-launcher' }>,
+    context?: HostCustodyRequestContext
+  ): Promise<HostCustodyResult> {
+    let material: LauncherMaterial | undefined,
+      selected: HostLauncherSelectionPreparation | undefined;
+    let prepared = false;
+    const current = () => {
+      this.input(attached);
+      if (!context || !Number.isFinite(context.deadline) || performance.now() >= context.deadline)
+        unavailable();
+      const result: unknown = context.assertCurrent();
+      if (result !== undefined) {
+        void Promise.resolve(result).catch(() => {});
+        unavailable();
+      }
+    };
+    try {
+      current();
+      if (
+        call.header.ownerId !== this.options.fingerprintOwner.ownerId ||
+        call.header.profileId !== this.options.fingerprintOwner.profileId ||
+        (call.selection && !this.options.prepareLauncherSelection)
+      )
+        unavailable();
+      const identity = this.options.readFingerprintIdentity();
+      // A foreign request cannot poison the actual reader or a valid shared material cell.
+      if (!isDeepStrictEqual(call.header, identity.value)) unavailable();
+      this.assertLauncherOriginal(identity);
+      current();
+      material = this.material(identity);
+      if (call.selection)
+        selected = this.options.prepareLauncherSelection!(call.selection, identity, context!);
+      const results = await Promise.allSettled([
+        material.result,
+        ...(selected ? [selected.result] : []),
+      ]);
+      prepared = results.every((result) => result.status === 'fulfilled');
+    } catch {
+      /* A closed unavailable result is emitted only after any admitted work settles. */
+    }
+    if (material) await material.settlement;
+    if (selected) {
+      const settled = await selected.settlement.catch(() => ({ confirmed: false }));
+      if (!settled.confirmed) unavailable();
+    }
+    if (prepared && material?.value) {
+      try {
+        current();
+        this.assertLauncher(material.value);
+        const result: unknown = selected?.assertCurrent();
+        if (result !== undefined) {
+          void Promise.resolve(result).catch(() => {});
+          unavailable();
+        }
+        current();
+        return {
+          operation: call.operation,
+          outcome: { state: 'prepared', launcher: material.value },
+        };
+      } catch {
+        /* Retirement denies adoption without disguising actual callback settlement. */
+      }
+    }
+    return { operation: call.operation, outcome: { state: 'unavailable' } };
   }
 
   private allocation(key: string): Allocation {
@@ -229,8 +416,11 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
   private async prepare(allocation: Allocation): Promise<void> {
     this.input(allocation.attachment, allocation);
     const spec = allocation.spec ?? unavailable();
-    await this.options.verifyLaunch(spec, allocation.call.executableSha256, allocation.selection,
-      { capability: allocation.call.capability, phase: 'prepare', runtimeSourceOrigin: allocation.call.runtimeSourceOrigin });
+    await this.options.verifyLaunch(spec, allocation.call.executableSha256, allocation.selection, {
+      capability: allocation.call.capability,
+      phase: 'prepare',
+      runtimeSourceOrigin: allocation.call.runtimeSourceOrigin,
+    });
     this.input(allocation.attachment, allocation);
     const result = await allocation.port.prepare(allocation.pending, spec);
     if (result.kind !== 'prepared') unavailable();
@@ -238,15 +428,25 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     if (allocation.selection.capability === 'service-scopes-v1') {
       if (!result.process.services) unavailable();
       allocation.services = new RetainedWindowsServices({
-        source: { mainEpoch: this.mainEpoch, providerCapability: allocation.call.capability,
-          providerGeneration: allocation.pending.owner.processGeneration, root: result.process.root },
+        source: {
+          mainEpoch: this.mainEpoch,
+          providerCapability: allocation.call.capability,
+          providerGeneration: allocation.pending.owner.processGeneration,
+          root: result.process.root,
+        },
         owner: allocation.pending.owner,
         port: result.process.services,
-        wholeProof: () => allocation.wholeJobReceipt && allocation.prepared ? {
-          mainEpoch: this.mainEpoch, capability: allocation.call.capability,
-          generation: allocation.pending.owner.processGeneration, root: allocation.prepared.root,
-          receipt: allocation.wholeJobReceipt, released: allocation.released,
-        } : undefined,
+        wholeProof: () =>
+          allocation.wholeJobReceipt && allocation.prepared
+            ? {
+                mainEpoch: this.mainEpoch,
+                capability: allocation.call.capability,
+                generation: allocation.pending.owner.processGeneration,
+                root: allocation.prepared.root,
+                receipt: allocation.wholeJobReceipt,
+                released: allocation.released,
+              }
+            : undefined,
       });
     }
     allocation.subscriptions.push(
@@ -277,10 +477,16 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     this.input(allocation.attachment, allocation);
   }
 
-  private async handle(attached: Attachment, call: HostCustodyCall): Promise<HostCustodyResult> {
+  private async handle(
+    attached: Attachment,
+    call: HostCustodyCall,
+    context?: HostCustodyRequestContext
+  ): Promise<HostCustodyResult> {
+    if (call.operation === 'qualify-launcher') return this.qualify(attached, call, context);
     this.assertAttached(attached);
     if (!hostCustodyCleanup(call)) this.input(attached);
     if (call.operation === 'allocate') {
+      this.assertLauncher(call.launcher, call.runtimeSourceOrigin);
       this.trimReleased();
       if (
         !call.budgetMs ||
@@ -292,8 +498,13 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
         unavailable();
       const selection = Object.freeze({ ...this.options.selectBroker(call.brokerRef) });
       const port =
-        this.options.createPort?.(selection) ?? createWindowsOwnedLaunchPort(
-          selection.path, 'job-membership', undefined, selection.capability ?? 'whole-job-v1');
+        this.options.createPort?.(selection) ??
+        createWindowsOwnedLaunchPort(
+          selection.path,
+          'job-membership',
+          undefined,
+          selection.capability ?? 'whole-job-v1'
+        );
       const pending = port.allocate(Object.freeze({ ...call.owner }));
       const allocation: Allocation = {
         call: structuredClone(call),
@@ -325,12 +536,25 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
       return services.handle(call, async () => {
         const current = () => {
           this.input(attached, allocation);
-          if (!allocation.running || allocation.exit || allocation.transportFailed || !allocation.spec)
+          if (
+            !allocation.running ||
+            allocation.exit ||
+            allocation.transportFailed ||
+            !allocation.spec
+          )
             unavailable();
         };
         current();
-        await this.options.verifyLaunch(allocation.spec!, allocation.call.executableSha256, allocation.selection,
-          { capability: allocation.call.capability, phase: 'service', runtimeSourceOrigin: allocation.call.runtimeSourceOrigin });
+        await this.options.verifyLaunch(
+          allocation.spec!,
+          allocation.call.executableSha256,
+          allocation.selection,
+          {
+            capability: allocation.call.capability,
+            phase: 'service',
+            runtimeSourceOrigin: allocation.call.runtimeSourceOrigin,
+          }
+        );
         current();
       });
     }
@@ -366,7 +590,11 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
               allocation.spec!,
               allocation.call.executableSha256,
               allocation.selection,
-              { capability: allocation.call.capability, phase: 'resume', runtimeSourceOrigin: allocation.call.runtimeSourceOrigin }
+              {
+                capability: allocation.call.capability,
+                phase: 'resume',
+                runtimeSourceOrigin: allocation.call.runtimeSourceOrigin,
+              }
             );
             this.input(attached, allocation);
           })
@@ -426,7 +654,8 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
         }
         const outcome = await retained.outcome;
         if (outcome.kind !== 'confirmed') return { operation: call.operation, state: 'unknown' };
-        if (outcome.receipt.coverage === 'job-membership') allocation.wholeJobReceipt = outcome.receipt;
+        if (outcome.receipt.coverage === 'job-membership')
+          allocation.wholeJobReceipt = outcome.receipt;
         if (!retained.receiptRef) {
           retained.receiptRef = randomUUID();
           allocation.receipts.set(retained.receiptRef, outcome.receipt);
@@ -487,12 +716,46 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
     }
   }
 
+  private async settleMaterial(): Promise<boolean> {
+    const cell = this.launcherMaterial;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const settled = Promise.all([
+        cell?.settlement,
+        this.options.settlePreparations?.() ?? { confirmed: true },
+      ]).then(
+        ([, selected]) =>
+          selected.confirmed && this.launcherMaterial === cell && (!cell || cell.settled)
+      );
+      return await Promise.race([
+        settled,
+        new Promise<false>((resolve) => {
+          timer = setTimeout(
+            () => resolve(false),
+            Math.max(0, this.materialDeadline! - performance.now())
+          );
+        }),
+      ]);
+    } catch {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   /** Called by the original Main on Quit; independent of availability or identity of a replacement Host. */
   close(): Promise<boolean> {
     this.shuttingDown = true;
+    this.materialDeadline ??= performance.now() + 13000;
     if (this.closing) return this.closing;
+    let sealed = true;
+    try {
+      this.options.sealPreparations?.();
+    } catch {
+      sealed = false;
+    }
     const attemptId = `main-owner-quit-${randomUUID()}`;
-    this.closing = Promise.all(
+    const physical = Promise.all(
       [...this.allocations.values()].map(async (allocation) => {
         if (allocation.released) return true;
         try {
@@ -503,7 +766,8 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
             deadlineMs: performance.now() + 10000,
           });
           if (outcome.kind !== 'confirmed') return false;
-          if (outcome.receipt.coverage === 'job-membership') allocation.wholeJobReceipt = outcome.receipt;
+          if (outcome.receipt.coverage === 'job-membership')
+            allocation.wholeJobReceipt = outcome.receipt;
           await allocation.pending.drain(performance.now() + 3000);
           await allocation.pending.release(outcome.receipt, 'job-membership');
           this.retire(allocation);
@@ -512,8 +776,10 @@ export class RetainedWindowsCustody implements HostCustodyOwner {
           return false;
         }
       })
-    ).then((results) => {
-      const released = results.every(Boolean);
+    ).then((results) => results.every(Boolean));
+    // Native Stop starts at its original phase; material observation never delays physical cleanup.
+    this.closing = Promise.all([physical, this.settleMaterial()]).then(([physical, material]) => {
+      const released = sealed && physical && material;
       if (!released) this.closing = undefined;
       return released;
     });

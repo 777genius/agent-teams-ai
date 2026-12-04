@@ -11,6 +11,7 @@ export function createTeamReviewComposition(options: {
   profile: TeamHostProfile;
   select(raw: unknown): Selected;
   assertCurrent(): void;
+  readInitialRuntimeObservations?(): readonly import('./MemberEntry.js').RuntimeMemberObservation[];
 }) {
   const services = new Map<
     string,
@@ -56,6 +57,7 @@ export function createTeamReviewComposition(options: {
               ownerStorageRoot: options.profile.owner.storageRoot,
               currentProjectPath: () => workspace(team),
               ...(options.profile.runtime ? { initialRuntimeMembers: options.profile.runtime.members } : {}),
+              ...(options.readInitialRuntimeObservations ? { readInitialRuntimeObservations: options.readInitialRuntimeObservations } : {}),
               processStartProbe: readProcessStartTimeMs,
               assertCurrent() {
                 assertCurrent();

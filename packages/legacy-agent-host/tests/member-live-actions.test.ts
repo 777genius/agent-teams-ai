@@ -248,7 +248,8 @@ async function setup(openA = true, unconfigured = false) {
         retired++;
         return true;
       },
-      installSelected() {
+      installSelected(publish) {
+        publish();
         installed++;
       },
       startSelected() {

@@ -1,22 +1,34 @@
-import { lstatSync } from 'node:fs';
-import { join } from 'node:path';
+import { assertRuntimeRosterReleased } from './runtimeControlAuthority.js';
 import { z } from 'zod';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
-import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { runtimeDigest } from '../runtime/identity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
-import { ManagementCommandError } from '../management/commandRecords.js';
-import { HostFingerprintIdentityUnavailable } from '../adapters/profile/FileHostFingerprintIdentity.js';
-import { settledRuntimeInput } from '../runtime/settledRuntimeInput.js';
-import { liveRosterSegment } from '../team-launch/liveRosterMembership.js';
-import { createMemberEntry } from './createMemberEntry.js';
-import { restoreNativeRuntimeEntries, validateRetainedNativeRuntimeEntries } from './restoreNativeRuntimeEntries.js';
-import { restoreLiveRosterRuntimeEntries, validateRetainedLiveRuntimeEntries } from './captureLiveRosterMember.js';
-import { RuntimeSourceUnavailable } from './runtimeSourceGrantAuthority.js';
-import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
-import { readRuntimeCaptureRecord, assertRuntimeCaptureRecordScope,
-  readRetainedRuntimeCaptureSource } from './retainedRuntimeCapture.js';
-import type { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
-import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
+import {
+  createRuntimeMetadataInventory,
+  createCapturedRuntimePreparation,
+} from './RuntimeTeamInitialization.js';
+import type {
+  RuntimeOriginalInventory,
+  RuntimeTeamCaptureOptions,
+} from './RuntimeTeamInitialization.js';
+import { prepareRuntimeCaptureProfiles } from './createRuntimeTeamLaunch.js';
+import {
+  resolveRuntimeSelectedPreparation,
+  isRuntimeInventoryActive,
+  isNativeRuntimeSuccessor,
+} from './resolveRuntimeControlEntry.js';
+import { hasRuntimeOpening, prepareCapturedRuntimeEntries } from './createRuntimeLifecyclePorts.js';
+import { assertUnavailableRuntimeReleased } from './runtimeControlAuthority.js';
+import { restoreNativeRuntimeEntries } from './restoreNativeRuntimeEntries.js';
+import { restoreLiveRosterRuntimeEntries } from './captureLiveRosterMember.js';
+import {
+  readRuntimeCaptureRecord,
+  assertRuntimeCaptureRecordScope,
+  readRuntimeCaptureSourceOriginal,
+  readOriginalRuntimeBindings as readOriginalBindings,
+  assertInitialRuntimeInventory,
+} from './retainedRuntimeCapture.js';
 import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import { effectId } from '../team/identity.js';
 import { prepareWorktreeLaunch } from '../team-launch/worktreePreparation.js';
@@ -24,9 +36,7 @@ import { prepareReadinessCapture } from '../team-launch/launchReadiness.js';
 import { captureLaunchModelReadiness } from './prepareTeamModelReadiness.js';
 import type { CaptureModelReadinessTransfer } from './prepareTeamModelReadiness.js';
 import type { LiveReadinessCapture } from '../team-launch/launchReadiness.js';
-import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import { prepareCapturedRuntimeMcpRecipes } from './capturedRuntimeMcpRecipes.js';
-import { captureRuntimeSourceProcessOrigin } from './captureRuntimeProcessOrigin.js';
 import {
   hasRuntimeWorktrees,
   runtimeWorktreeGit,
@@ -36,23 +46,20 @@ import {
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import {
   capturedTeam,
-  captureRuntimeSource,
-  compileRuntimeCapture,
   runtimeCaptureSourceSchema,
+  runtimeCaptureMaterialSchema,
   runtimeCaptureRegistration,
   runtimeCaptureBaseRecipes,
   runtimeCaptureRecipeCandidates,
-  captureRuntimeRecipeSources,
-  runtimeCaptureUsesTemplates,
 } from './runtimeCaptureSource.js';
-import type { HostedTeam } from './MemberEntry.js';
-import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
-import type { TeamHostProfile } from './TeamHost.js';
-import type { RuntimeMemberProfile } from './runtimeProfile.js';
-import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
-import type { TeamLaunchRecord } from '../team-launch/contracts.js';
+import type {
+  HostedTeam,
+  MemberEntry,
+  RuntimeMemberObservation,
+  RuntimeMemberPreparation,
+} from './MemberEntry.js';
+
 import type { TeamRuntimeCapture } from '../team/runtimeRegistrationContracts.js';
-import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
 
 const id = z
   .string()
@@ -60,92 +67,117 @@ const id = z
   .max(256)
   .refine((value) => !value.includes('\0'));
 export const captureTeamRuntimeSchema = z.object({ rosterCommandId: id }).strict();
+export type { RuntimeOriginalInventory } from './RuntimeTeamInitialization.js';
 
 /** Reuses Team's registration receipt and the existing immutable launch record; no native effects. */
 export class RuntimeTeamCaptures {
   private readonly unavailable = new Map<string, readonly TeamRuntimeCapture[]>();
   private prepared = false;
-  constructor(
-    private readonly options: {
-      profile: TeamHostProfile;
-      hostIncarnation: string;
-      modelReadiness?: ReadinessManagement;
-      sources?: RuntimeRecipeSources;
-      captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
-      retainedWindowsLaunch?: HostWindowsLaunch;
-      teams: ReadonlyMap<string, HostedTeam>;
-      assertCurrent(): void;
-      readRuntimeSiblings(binding: RuntimeBinding): RuntimeSessionRecord[];
-      install(
-        team: HostedTeam,
-        profiles: RuntimeMemberProfile[],
-        mode: 'prepare' | 'retain' | 'activate',
-        liveReadinessCapture?: LiveReadinessCapture
-      ): void;
-    }
-  ) {}
+  private readonly originals: RuntimeOriginalInventory[] = [];
+  constructor(private readonly options: RuntimeTeamCaptureOptions) {}
 
-  /** Validate every original reference before any seed or retained entry enters a runnable map. */
-  prepareRestore(): void {
+  /** Startup retains actual original inventory without a template, source or material derivation. */
+  initializeMetadata(): void {
     if (this.prepared) return;
-    for (const team of this.options.teams.values()) {
-      const teamId = team.definition.binding.teamId;
-      if (!needsRuntimeRestore(this.options.profile, team)) continue;
-      const registrations = team.owner.runtimeCaptures(this.options.profile.principalId);
-      const sourceRows = registrations.map(registration => ({
-        registration, source: this.source(team, registration),
-      }));
-      const seedRecord = this.record(this.store(team), team.definition.scope.runId);
-      this.assertRecordScope(team, seedRecord);
-      validateRetainedNativeRuntimeEntries(this.options.profile, team);
-      validateRetainedLiveRuntimeEntries(this.options.profile, team);
-      for (const row of sourceRows) {
-        const captured = capturedTeam(team, row.source, row.registration);
-        validateRetainedNativeRuntimeEntries(this.options.profile, captured);
-        validateRetainedLiveRuntimeEntries(this.options.profile, captured);
-      }
-      try {
-        const seeds = this.options.profile.runtime?.members.filter(row => row.teamId === teamId) ?? [];
-        const liveSelected = new Set(seedRecord?.liveMembership?.flatMap(row =>
-          row.selected && ['selected', 'compensated'].includes(row.phase) ? [row.selected.memberId] : []));
-        if (seedRecord?.definition.members.some(member => member.configurationDigest !== null &&
-            !seedRecord.nativeAdditions?.some(row => row.member.memberId === member.memberId) &&
-            !liveSelected.has(member.memberId) &&
-            !seeds.some(seed => seed.memberId === member.memberId)))
-          throw new RuntimeSourceUnavailable();
-        this.preflightEntries(team, seeds, seedRecord);
-        for (const row of sourceRows) {
-          const templates = this.templateIdentity(team, row.source, () => this.source(team, row.registration), true);
-          const compiled = compileRuntimeCapture(this.options.profile, team, row.source, 'restore', this.options.sources, templates);
-          this.preflightEntries(capturedTeam(team, row.source, row.registration), compiled.profiles,
-            this.record(this.store(team), row.registration.launchId));
-        }
-      } catch (error) {
-        if (!(error instanceof RuntimeSourceUnavailable)) throw error;
-        this.unavailable.set(teamId, structuredClone(registrations));
-      }
-    }
+    this.options.assertCurrent();
+    const next = createRuntimeMetadataInventory({
+      ...this.options,
+      readRecord: (team, launchId) =>
+        team.owner.withLaunchAuthority(
+          this.options.profile.principalId,
+          'read',
+          (_revision, original) =>
+            readRuntimeCaptureRecord(
+              { directory: this.store(team).directory, read: original.read },
+              launchId
+            )
+        ),
+      assertRecordScope: assertRuntimeCaptureRecordScope,
+      readSource: (team, registration) => this.source(team, registration),
+      capturedPreparation: (base, team, registration, memberId) =>
+        this.capturedPreparation(base, team, registration, memberId),
+    });
+    this.originals.push(...next);
     this.prepared = true;
   }
 
-  private preflightEntries(team: HostedTeam, profiles: RuntimeMemberProfile[], record?: TeamLaunchRecord): void {
-    const projected = { ...team, definition: structuredClone(team.definition) };
-    const entries = profiles.map(baseProfile => createMemberEntry({
-      root: this.options.profile.owner.storageRoot, ownerId: this.options.profile.owner.ownerId,
-      team: projected, baseProfile, restoring: true,
-    }));
-    for (const entry of entries) {
-      const expected = (record ? liveRosterSegment(record, entry.binding)?.member : undefined) ??
-        record?.definition.members.find(member => member.memberId === entry.profile.memberId);
-      if (expected && expected.configurationDigest !== runtimeDigest(entry.profile))
-        throw new RuntimeSourceUnavailable();
-    }
-    const registry = new Map(entries.map(entry => [runtimeDigest(normalizeBinding(entry.binding)), entry]));
-    restoreNativeRuntimeEntries({ profile: this.options.profile, team: projected, entries, registry, restoring: true,
-      captureTemplates: () => this.preparedTemplates(true) });
-    restoreLiveRosterRuntimeEntries({ profile: this.options.profile, team: projected, entries, registry,
-      ...(this.options.sources ? { sources: this.options.sources } : {}), restoring: true,
-      captureTemplates: () => this.preparedTemplates(true) });
+  prepareRestore(): void {
+    this.initializeMetadata();
+  }
+
+  private rows(original: RuntimeOriginalInventory): RuntimeMemberPreparation[] {
+    const options = {
+      ...this.options,
+      team: original.team,
+      assertCurrent: this.options.assertOriginal,
+    };
+    return [
+      ...original.rows,
+      ...restoreNativeRuntimeEntries(options),
+      ...restoreLiveRosterRuntimeEntries(options),
+    ];
+  }
+
+  readObservations(teamId: string, launchId?: string): readonly RuntimeMemberObservation[] {
+    this.options.assertOriginal();
+    this.initializeMetadata();
+    return this.originals
+      .filter(
+        (original) =>
+          original.team.definition.binding.teamId === teamId &&
+          (launchId === undefined ||
+            (original.team.launchId ?? original.team.definition.scope.runId) === launchId)
+      )
+      .flatMap((original) => {
+        const observations = this.rows(original).map((row) => row.observation);
+        if (original.initial)
+          assertInitialRuntimeInventory({ ...this.options, team: original.team, observations });
+        return observations;
+      });
+  }
+
+  readOriginalRuntimeBindings() {
+    return readOriginalBindings(this.options);
+  }
+
+  readInitialRuntimeObservations(): readonly RuntimeMemberObservation[] {
+    this.options.assertOriginal();
+    this.initializeMetadata();
+    return this.originals
+      .filter((original) => original.initial)
+      .flatMap((original) => original.readInitial?.() ?? []);
+  }
+
+  private active(original: RuntimeOriginalInventory): boolean {
+    return isRuntimeInventoryActive(
+      {
+        teams: this.options.teams,
+        principalId: this.options.profile.principalId,
+        originals: this.originals,
+        nativeSuccessor: (team, registration) => this.nativeSuccessor(team, registration),
+      },
+      original
+    );
+  }
+
+  async prepareSelected(input: {
+    teamId: string;
+    launchId?: string;
+    memberIds?: readonly string[];
+    assertPreparationCurrent(): void;
+  }): Promise<{ team: HostedTeam; entries: MemberEntry[] }> {
+    this.initializeMetadata();
+    return resolveRuntimeSelectedPreparation(
+      {
+        ...this.options,
+        originals: this.originals,
+        active: (original) => this.active(original),
+        store: (team) => this.store(team),
+        rows: (original) => this.rows(original),
+        record: readRuntimeCaptureRecord,
+      },
+      input
+    );
   }
 
   available(teamId: string): boolean {
@@ -157,85 +189,48 @@ export class RuntimeTeamCaptures {
   }
 
   restore(): void {
-    this.prepareRestore();
-    for (const team of this.options.teams.values()) {
-      if (!this.available(team.definition.binding.teamId) ||
-          !needsRuntimeRestore(this.options.profile, team)) continue;
-      const selected = team.owner.runtimeCapture(this.options.profile.principalId);
-      for (const registration of team.owner.runtimeCaptures(this.options.profile.principalId))
-        this.restoreCapture(team, registration, selected?.launchId === registration.launchId ||
-          (!selected && this.nativeSuccessor(team, registration)));
-    }
+    this.initializeMetadata();
+    for (const original of this.originals)
+      this.options.installMetadata(
+        original.team,
+        this.rows(original).map((row) => row.observation),
+        this.active(original)
+      );
+  }
+
+  /** Aggregate release uses the actual original launches and Runtime owner, without profile derivation. */
+  assertRosterReleased(input: Parameters<typeof assertRuntimeRosterReleased>[1]): void {
+    return assertRuntimeRosterReleased(
+      {
+        options: this.options,
+        store: (team) => this.store(team),
+        hasRuntimeOpening,
+        readRuntimeCaptureRecord,
+        assertRuntimeCaptureRecordScope,
+      },
+      input
+    );
   }
 
   /** Read original debt only. A missing profile never grants cleanup or creates an empty Runtime record. */
   assertUnavailableReleased(): void {
-    for (const [teamId, registrations] of this.unavailable) {
-      const team = this.options.teams.get(teamId)!;
-      const store = this.store(team);
-      const original = new Map<string, { binding: RuntimeBinding; absentAllowed: boolean }>();
-      const retain = (binding: RuntimeBinding | null | undefined, absentAllowed: boolean) => {
-        if (!binding) return;
-        const value = normalizeBinding(binding);
-        if (value.backendId !== team.definition.binding.backendId || value.teamId !== teamId)
-          throw new RuntimeOwnerError('hold');
-        const key = runtimeDigest(value), previous = original.get(key);
-        original.set(key, { binding: value, absentAllowed: absentAllowed && (previous?.absentAllowed ?? true) });
-      };
-      const inspect = (record: TeamLaunchRecord | undefined, bindings: readonly RuntimeBinding[]) => {
-        const settled = record && !record.memberActions?.some(row => !['selected', 'refused'].includes(row.phase)) &&
-          !record.liveMembership?.some(row => !['selected', 'removed', 'compensated', 'rejected'].includes(row.phase)) &&
-          !record.resumePreparations?.some(row => row.members.some(member => !member.refused &&
-            !record.restorations?.some(selected => selected.commandId === member.commandId))) &&
-          (!record.worktreePreparation || record.worktreePreparation.completedSourceDigest !== undefined);
-        if (record && !settled) throw new RuntimeOwnerError('hold');
-        const unclaimed = !!record && !!settled && record.startCommandId === undefined &&
-          record.startedAtMs === undefined && record.preparation === undefined &&
-          record.members.every(member => member.attempts.every(attempt => attempt.claimed === false));
-        for (const binding of bindings) retain(binding, unclaimed);
-        for (const member of [
-          ...(record?.definition.members ?? []),
-          ...(record?.memberActions?.flatMap(row => [row.source, row.selected]) ?? []),
-          ...(record?.restorations?.map(row => row.member) ?? []),
-          ...(record?.nativeAdditions?.map(row => row.member) ?? []),
-          ...(record?.liveMembership?.flatMap(row => [row.intent.source, row.selected].filter(
-            (member): member is NonNullable<typeof member> => member !== undefined && member !== null)) ?? []),
-        ]) {
-          retain(member.binding, unclaimed);
-          retain(member.restore?.sourceBinding, false);
-        }
-      };
-      const seedRecord = this.record(store, team.definition.scope.runId);
-      this.assertRecordScope(team, seedRecord);
-      inspect(seedRecord, team.definition.members.flatMap(member =>
-        member.delivery && !registrations.some(row => row.launchId === member.delivery!.runId)
-          ? [normalizeBinding(member.delivery)] : []));
-      for (const registration of registrations) {
-        this.source(team, registration); // Recheck the original registration/source, never a current seed.
-        inspect(this.record(store, registration.launchId), registration.members.map(member => normalizeBinding(member.delivery)));
-      }
-      const checked = new Map<string, RuntimeSessionRecord[]>();
-      for (const { binding, absentAllowed } of original.values()) {
-        const key = runtimeDigest({ backendId: binding.backendId, teamId: binding.teamId, memberId: binding.memberId });
-        let siblings = checked.get(key);
-        if (!siblings) {
-          siblings = this.options.readRuntimeSiblings(binding);
-          for (const row of siblings)
-            if (row.phase !== 'closed' || row.custody !== 'released' || row.control ||
-                row.inputs.some(input => !settledRuntimeInput(input)) ||
-                row.interactions.some(item => item.phase !== 'resolved') ||
-                row.checkpoints?.some(checkpoint => checkpoint.status === 'capturing'))
-              throw new RuntimeOwnerError('hold');
-          checked.set(key, siblings);
-        }
-        if (!siblings.some(row => runtimeDigest(normalizeBinding(row.binding)) === runtimeDigest(binding)) && !absentAllowed)
-          throw new RuntimeOwnerError('hold');
-      }
-    }
+    assertUnavailableRuntimeReleased({
+      unavailable: this.unavailable,
+      teams: this.options.teams,
+      store: (team) => this.store(team),
+      record: readRuntimeCaptureRecord,
+      assertRecordScope: assertRuntimeCaptureRecordScope,
+      source: (team, registration) => this.source(team, registration),
+      readRuntimeSiblings: this.options.readRuntimeSiblings,
+    });
   }
 
-  async capture(teamId: string, commandId: string, raw: unknown,
-    readiness?: CaptureModelReadinessTransfer): Promise<string> {
+  async capture(
+    teamId: string,
+    commandId: string,
+    raw: unknown,
+    readiness?: CaptureModelReadinessTransfer
+  ): Promise<string> {
     const admittedAt = Date.now();
     id.parse(commandId);
     const input = captureTeamRuntimeSchema.parse(raw),
@@ -247,21 +242,28 @@ export class RuntimeTeamCaptures {
     const prior = team.owner.runtimeCaptures(operator).find((row) => row.commandId === commandId);
     if (prior) {
       // A repeated capture cannot regain the first invocation's continuation after an uncertain ACK.
-      const store = this.store(team), retained = this.record(store, prior.launchId);
-      if (retained?.readiness?.capture) team.owner.withLaunchAuthority(operator, 'control', () =>
-        store.write(`launches/${runtimeDigest(prior.launchId)}.json`, { ...retained,
-          readiness: { ...retained.readiness, capture: { ...retained.readiness!.capture!, phase: 'retired' } } }));
+      const store = this.store(team),
+        retained = readRuntimeCaptureRecord(store, prior.launchId);
+      if (retained?.readiness?.capture)
+        team.owner.withLaunchAuthority(operator, 'control', () =>
+          store.write(`launches/${runtimeDigest(prior.launchId)}.json`, {
+            ...retained,
+            readiness: {
+              ...retained.readiness,
+              capture: { ...retained.readiness!.capture!, phase: 'retired' },
+            },
+          })
+        );
       const source = this.source(team, prior);
       if (source.rosterCommandId !== input.rosterCommandId)
         throw new TeamLaunchError('conflict', 'capture-command');
       // Registration replay rechecks current admin authority and the exact original payload.
-      const templates = this.templateIdentity(team, source, () => this.source(team, prior));
-      const compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources, templates);
-      team.owner.registerRuntime(operator, compiled.registration);
+      team.owner.registerRuntime(operator, runtimeCaptureRegistration(team, source));
       this.restoreCapture(
         team,
         prior,
-        team.owner.runtimeCapture(operator)?.launchId === prior.launchId || this.nativeSuccessor(team, prior)
+        team.owner.runtimeCapture(operator)?.launchId === prior.launchId ||
+          this.nativeSuccessor(team, prior)
       );
       return prior.launchId;
     }
@@ -271,95 +273,198 @@ export class RuntimeTeamCaptures {
       throw new TeamLaunchError('conflict', 'capture-source-revision');
     const store = this.store(team),
       launchId = effectId('team-launch', teamId, commandId);
-    const original = this.record(store, launchId);
+    const original = readRuntimeCaptureRecord(store, launchId);
     if (original?.readiness?.capture?.phase === 'capturing') {
-      team.owner.withLaunchAuthority(operator, 'control', () => store.write(`launches/${runtimeDigest(launchId)}.json`,
-        { ...original, readiness: { ...original.readiness,
-          capture: { ...original.readiness!.capture!, phase: 'retired' } } }));
+      team.owner.withLaunchAuthority(operator, 'control', () =>
+        store.write(`launches/${runtimeDigest(launchId)}.json`, {
+          ...original,
+          readiness: {
+            ...original.readiness,
+            capture: { ...original.readiness!.capture!, phase: 'retired' },
+          },
+        })
+      );
       throw new TeamLaunchError('hold', 'capture-readiness-continuation-lost');
     }
     if (original?.readiness?.capture?.phase === 'retired')
       throw new TeamLaunchError('hold', 'capture-readiness-retired');
-    const freshTemplates = !original && runtimeCaptureUsesTemplates(this.options.profile, teamId, roster)
-      ? this.options.captureTemplates?.() : undefined;
-    let intent = original
+    const seed = original
       ? runtimeCaptureSourceSchema.parse(
           original.worktreePreparation?.intent ?? original.definition.capture
         )
-      : captureRuntimeSource(this.options.profile, team, commandId, input.rosterCommandId, roster, {
-          deferMcp: true, templates: freshTemplates,
-          ...(this.options.sources ? { sources: this.options.sources } : {}),
+      : runtimeCaptureMaterialSchema.parse({
+          commandId,
+          rosterCommandId: input.rosterCommandId,
+          configurationRevision: roster.revision,
+          savedSettings: roster.savedSettings,
+          members: roster.members.map((member) => ({
+            memberId: member.memberId,
+            name: member.name,
+            role: member.role,
+            settings: member.settings,
+          })),
         });
-    const templates = original ? this.templateIdentity(team, intent, () => {
-      const record = this.record(store, launchId);
-      this.assertRecordScope(team, record);
-      if (!record) throw new TeamLaunchError('hold', 'capture-record');
-      return runtimeCaptureSourceSchema.parse(record.worktreePreparation?.intent ?? record.definition.capture);
-    }) : freshTemplates;
     if (
-      intent.commandId !== commandId ||
-      intent.rosterCommandId !== input.rosterCommandId ||
-      intent.configurationRevision !== roster.revision
+      seed.commandId !== commandId ||
+      seed.rosterCommandId !== input.rosterCommandId ||
+      seed.configurationRevision !== roster.revision
     )
       throw new TeamLaunchError('conflict', 'capture-source-revision');
     const expectedAdmission =
       original?.worktreePreparation?.admission ??
-      team.owner.assertRuntimeRegistration(operator, runtimeCaptureRegistration(team, intent));
-    const assertCurrent = () => {
+      team.owner.assertRuntimeRegistration(operator, runtimeCaptureRegistration(team, seed));
+    const expectedSources: RuntimeCaptureSource[] = original
+      ? [runtimeCaptureSourceSchema.parse(seed)]
+      : [];
+    const capturedScope = structuredClone(team.definition.scope),
+      owner = team.owner;
+    let sourceSeen = original !== undefined;
+    let selectedSource: RuntimeCaptureSource | undefined;
+    let selectedSeen = false;
+    const stable = () => {
+      this.options.assertOriginal();
+      if (team.owner !== owner || !managementValuesEqual(team.definition.scope, capturedScope))
+        throw new TeamLaunchError('hold', 'capture-owner-changed');
+      const retained = readRuntimeCaptureRecord(store, launchId);
+      if (!retained) {
+        if (sourceSeen) throw new TeamLaunchError('hold', 'capture-record-lost');
+        return;
+      }
+      assertRuntimeCaptureRecordScope(team, retained);
+      if (selectedSeen && retained.definition.members.length === 0)
+        throw new TeamLaunchError('hold', 'capture-selection-lost');
+      if (selectedSource && retained.definition.members.length) {
+        if (!managementValuesEqual(retained.definition.capture, selectedSource))
+          throw new TeamLaunchError('hold', 'capture-selection-changed');
+        selectedSeen = true;
+      }
+      for (const value of [retained.worktreePreparation?.intent, retained.definition.capture])
+        if (
+          value !== undefined &&
+          !expectedSources.some((source) => managementValuesEqual(source, value))
+        )
+          throw new TeamLaunchError('hold', 'capture-source-changed');
+      sourceSeen = true;
+    };
+    const assertAuthority = () => {
       this.options.assertCurrent();
+      stable();
       this.assertAvailable(teamId);
-      if (!original && runtimeDigest(intent.recipeSources ?? []) !== runtimeDigest(
-        captureRuntimeRecipeSources(this.options.profile, team, roster, this.options.sources, templates)))
-        throw new TeamLaunchError('hold', 'capture-source-selection-changed');
       if (
-        team.connection.readRoster().revision !== intent.configurationRevision ||
-        team.owner.assertRuntimeRegistration(operator, runtimeCaptureRegistration(team, intent)) !==
+        team.connection.readRoster().revision !== seed.configurationRevision ||
+        team.owner.assertRuntimeRegistration(operator, runtimeCaptureRegistration(team, seed)) !==
           expectedAdmission
       )
         throw new TeamLaunchError('hold', 'capture-authority-changed');
-      // Initial intent binds original templates/accounts/options; final MCP reads wait for the actual cwd.
-      compileRuntimeCapture(this.options.profile, team, intent, 'model-preflight', this.options.sources, templates);
-      const retained = this.record(store, launchId)?.readiness?.capture;
+      const retained = readRuntimeCaptureRecord(store, launchId)?.readiness?.capture;
       if (retained && (retained.phase === 'retired' || Date.now() >= retained.cutoff))
         throw new TeamLaunchError('hold', 'capture-readiness-expired');
+    };
+    const readIntent = () => {
+      stable();
+      const retained = readRuntimeCaptureRecord(store, launchId);
+      if (!retained) throw new TeamLaunchError('hold', 'capture-record');
+      return runtimeCaptureSourceSchema.parse(
+        retained.worktreePreparation?.intent ?? retained.definition.capture
+      );
+    };
+    let prepared = await prepareRuntimeCaptureProfiles({
+      ...this.options,
+      team,
+      source: seed,
+      mode: 'model-preflight',
+      ...(original ? { readOriginal: readIntent } : {}),
+      assertStableOriginal: stable,
+      assertPreparationCurrent: assertAuthority,
+    });
+    let intent = prepared.source;
+    if (!expectedSources.some((source) => managementValuesEqual(source, intent)))
+      expectedSources.push(structuredClone(intent));
+    const assertCurrent = () => {
+      assertAuthority();
+      prepared.assertPreparationCurrent();
     };
     assertCurrent();
     let liveReadinessCapture: LiveReadinessCapture | undefined;
     if (!original && readiness) {
-      if (!this.options.modelReadiness) throw new TeamLaunchError('hold', 'capture-readiness-unavailable');
-      const initial = compileRuntimeCapture(this.options.profile, team, intent, 'model-preflight', this.options.sources, templates);
-      const prepared = await captureLaunchModelReadiness({ management: this.options.modelReadiness,
-        team, source: intent, profiles: initial.profiles, principalId: operator,
-        hostIncarnation: this.options.hostIncarnation, transfer: readiness, admittedAt,
-        isCurrent: () => { try { assertCurrent(); return true; } catch { return false; } } });
-      prepared.capture.admission = expectedAdmission;
+      if (!this.options.modelReadiness)
+        throw new TeamLaunchError('hold', 'capture-readiness-unavailable');
+      const captured = await captureLaunchModelReadiness({
+        management: this.options.modelReadiness,
+        team,
+        source: intent,
+        profiles: prepared.profiles,
+        principalId: operator,
+        hostIncarnation: this.options.hostIncarnation,
+        transfer: readiness,
+        admittedAt,
+        isCurrent: () => {
+          try {
+            assertCurrent();
+            return true;
+          } catch {
+            return false;
+          }
+        },
+      });
+      captured.capture.admission = expectedAdmission;
       team.owner.withLaunchAuthority(operator, 'control', () => {
         assertCurrent();
-        prepareReadinessCapture(store, { launchId, rosterRevision: intent.configurationRevision,
-          intent: JSON.parse(JSON.stringify(intent)), ...prepared });
+        prepareReadinessCapture(store, {
+          launchId,
+          rosterRevision: intent.configurationRevision,
+          intent: JSON.parse(JSON.stringify(intent)),
+          ...captured,
+        });
       });
-      liveReadinessCapture = { commandId, associationDigest: prepared.capture.associationDigest,
-        cutoff: prepared.capture.cutoff };
+      liveReadinessCapture = {
+        commandId,
+        associationDigest: captured.capture.associationDigest,
+        cutoff: captured.capture.cutoff,
+      };
     }
-    const finalizeSource = async (
-      context: NonNullable<Parameters<typeof captureRuntimeSource>[5]> = {}
+    const finalize = async (
+      context: Pick<
+        RuntimeCaptureSource,
+        'worktrees' | 'worktreeIntentDigest' | 'worktreeBindings'
+      > = {}
     ) => {
-      const prepared = { ...intent, ...context };
-      const selection = this.options.sources ? { sources: this.options.sources, scope: team.definition.scope } : undefined;
-      const baseRecipes = runtimeCaptureBaseRecipes(this.options.profile, teamId, prepared, selection, templates);
-      const selectedRecipes = runtimeCaptureRecipeCandidates(this.options.profile, teamId, {
-        ...prepared,
-        mcpCaptureVersion: 1,
-      }, selection, templates);
+      const material = { ...intent, ...context },
+        templates = prepared.templates;
+      const selection = prepared.sources
+        ? { sources: prepared.sources, scope: team.definition.scope }
+        : undefined;
+      const baseRecipes = runtimeCaptureBaseRecipes(
+        this.options.profile,
+        teamId,
+        material,
+        selection,
+        templates
+      );
+      const selectedRecipes = runtimeCaptureRecipeCandidates(
+        this.options.profile,
+        teamId,
+        { ...material, mcpCaptureVersion: 1 },
+        selection,
+        templates
+      );
       const mcpRecipeReferences = await prepareCapturedRuntimeMcpRecipes({
         store,
         commandId,
         baseRecipes,
-        selectedRecipes, templates,
+        selectedRecipes,
+        templates,
+        profileIdentity: prepared.profileIdentity,
         assertCurrent,
-        processOrigin: member => captureRuntimeSourceProcessOrigin(this.options.profile,
-          team.definition.scope, teamId, intent, member, this.options.sources, templates),
-        ...(this.options.retainedWindowsLaunch ? { retainedWindowsLaunch: this.options.retainedWindowsLaunch } : {}),
+        processOrigin: (member) => prepared.readProcessOrigin(member.memberId),
+        ...(this.options.retainedWindowsLaunch
+          ? {
+              retainedWindowsLaunch: this.options.retainedWindowsLaunch,
+              prepareLauncher: (member, current) =>
+                prepared.prepareLauncher(member, this.options.retainedWindowsLaunch!, current),
+              preparedLauncher: (member) => prepared.preparedLauncher(member),
+            }
+          : {}),
         withAuthority: (action) =>
           team.owner.withLaunchAuthority(operator, 'control', () => {
             assertCurrent();
@@ -367,17 +472,21 @@ export class RuntimeTeamCaptures {
           }),
       });
       assertCurrent();
-      return captureRuntimeSource(
-        this.options.profile,
+      const final = await prepareRuntimeCaptureProfiles({
+        ...this.options,
         team,
-        commandId,
-        input.rosterCommandId,
-        roster,
-        { ...context, templates, mcpRecipeReferences, sourceReferences: intent.recipeSources ?? [],
-          ...(this.options.sources ? { sources: this.options.sources } : {}) }
-      );
+        source: { ...material, mcpCaptureVersion: 1, mcpRecipeReferences },
+        templates,
+        previous: prepared.profileProofs,
+        ...(original ? { readSelectionOriginal: readIntent } : {}),
+        assertStableOriginal: stable,
+        assertPreparationCurrent: assertCurrent,
+      });
+      assertCurrent();
+      expectedSources.push(structuredClone(final.source));
+      return final;
     };
-    let source;
+    let final: Awaited<ReturnType<typeof prepareRuntimeCaptureProfiles>>;
     if (hasRuntimeWorktrees(intent)) {
       const git = runtimeWorktreeGit(this.options.profile);
       if (!original) {
@@ -385,12 +494,9 @@ export class RuntimeTeamCaptures {
           .runtimeCaptures(operator)
           .toReversed()
           .map((registration) => {
-            const record = this.record(store, registration.launchId);
+            const record = readRuntimeCaptureRecord(store, registration.launchId);
             if (!record) throw new TeamLaunchError('hold', 'capture-record');
-            return {
-              record,
-              source: runtimeCaptureSourceSchema.parse(record.definition.capture),
-            };
+            return { record, source: runtimeCaptureSourceSchema.parse(record.definition.capture) };
           });
         const worktrees = await planRuntimeWorktrees({
           team,
@@ -400,15 +506,18 @@ export class RuntimeTeamCaptures {
           assertCurrent,
         });
         assertCurrent();
-        intent = captureRuntimeSource(
-          this.options.profile,
+        prepared = await prepareRuntimeCaptureProfiles({
+          ...this.options,
           team,
-          commandId,
-          input.rosterCommandId,
-          roster,
-          { worktrees, deferMcp: true, templates, sourceReferences: intent.recipeSources ?? [],
-            ...(this.options.sources ? { sources: this.options.sources } : {}) }
-        );
+          source: { ...intent, worktrees },
+          templates: prepared.templates,
+          previous: prepared.profileProofs,
+          mode: 'model-preflight',
+          assertStableOriginal: stable,
+          assertPreparationCurrent: assertAuthority,
+        });
+        intent = prepared.source;
+        expectedSources.push(structuredClone(intent));
         team.owner.withLaunchAuthority(operator, 'control', () => {
           assertCurrent();
           prepareWorktreeLaunch(store, {
@@ -425,7 +534,19 @@ export class RuntimeTeamCaptures {
           runtimeDigest(original.definition.capture)
         )
           throw new TeamLaunchError('hold', 'capture-worktree-finalization');
-        source = runtimeCaptureSourceSchema.parse(original.definition.capture);
+        const source = runtimeCaptureSourceSchema.parse(original.definition.capture);
+        final = await prepareRuntimeCaptureProfiles({
+          ...this.options,
+          team,
+          source,
+          readOriginal: () =>
+            runtimeCaptureSourceSchema.parse(
+              readRuntimeCaptureRecord(store, launchId)?.definition.capture
+            ),
+          previous: prepared.profileProofs,
+          assertStableOriginal: stable,
+          assertPreparationCurrent: assertCurrent,
+        });
       } else {
         await materializeRuntimeWorktrees({
           profile: this.options.profile,
@@ -437,141 +558,132 @@ export class RuntimeTeamCaptures {
           assertCurrent,
         });
         assertCurrent();
-        source = await finalizeSource({
+        final = await finalize({
           worktrees: intent.worktrees,
           worktreeIntentDigest: runtimeDigest(intent),
-          worktreeBindings: this.record(store, launchId)!.worktrees!.map((receipt) => {
+          worktreeBindings: readRuntimeCaptureRecord(store, launchId)!.worktrees!.map((receipt) => {
             if (receipt.state !== 'completed' || !receipt.binding)
               throw new TeamLaunchError('hold', 'worktree-receipt-incomplete');
             return receipt.binding;
           }),
         });
-        assertCurrent();
       }
-    } else {
-      source = original
-        ? runtimeCaptureSourceSchema.parse(original.definition.capture)
-        : await finalizeSource();
-    }
-    const compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources, templates);
+    } else if (original) {
+      final = await prepareRuntimeCaptureProfiles({
+        ...this.options,
+        team,
+        source: runtimeCaptureSourceSchema.parse(original.definition.capture),
+        previous: prepared.profileProofs,
+        readOriginal: () =>
+          runtimeCaptureSourceSchema.parse(
+            readRuntimeCaptureRecord(store, launchId)?.definition.capture
+          ),
+        assertStableOriginal: stable,
+        assertPreparationCurrent: assertCurrent,
+      });
+    } else final = await finalize();
+    const source = final.source,
+      registration: TeamRuntimeCapture = {
+        commandId,
+        configurationRevision: source.configurationRevision,
+        launchId: final.registration.launchId,
+        members: final.registration.members,
+      };
+    const target = capturedTeam(team, source, registration);
+    const entries = await prepareCapturedRuntimeEntries({
+      root: this.options.profile.owner.storageRoot,
+      ownerId: this.options.profile.owner.ownerId,
+      principalId: operator,
+      team: target,
+      prepared: final,
+      captureFingerprintIdentity: this.options.captureFingerprintIdentity,
+      assertOriginal: stable,
+      assertPreparationCurrent: assertCurrent,
+    });
     assertCurrent();
-    const registration: TeamRuntimeCapture = {
-      commandId,
-      configurationRevision: source.configurationRevision,
-      launchId: compiled.registration.launchId,
-      members: compiled.registration.members,
-    };
-    // Finalize the same launch record only after materialization and actual-cwd catalog capture.
-    // Expected native configuration still precedes Team selection and every native allocation.
-    this.options.install(capturedTeam(team, source, registration), compiled.profiles, 'prepare');
+    final.assertPreparationCurrent();
+    selectedSource = structuredClone(source);
+    this.options.install(target, entries, 'prepare');
     assertCurrent();
-    team.owner.registerRuntime(operator, compiled.registration);
-    this.options.install(capturedTeam(team, source, registration), compiled.profiles, 'activate', liveReadinessCapture);
+    team.owner.registerRuntime(operator, final.registration);
+    this.originals.push({
+      team: target,
+      rows: source.members.map((member) =>
+        this.capturedPreparation(team, target, registration, member.memberId)
+      ),
+      registration,
+      initial: false,
+    });
+    this.options.install(target, entries, 'activate', liveReadinessCapture);
     return registration.launchId;
   }
 
-  /** Native append receipts preserve this one original run; never register a replacement roster. */
   private nativeSuccessor(team: HostedTeam, registration: TeamRuntimeCapture): boolean {
-    const record = this.record(this.store(team), registration.launchId);
-    if (!record?.nativeAdditions?.length && !record?.liveMembership?.length) return false;
-    const source = this.source(team, registration), lead = source.members.find(member => member.role === 'lead');
-    const selected = registration.members.find(member => member.memberId === lead?.memberId);
-    if (!lead || !selected) return false;
-    return team.owner.nativeRoster.capturedMemberCurrent(this.options.profile.principalId,
-      source.configurationRevision, { memberId: lead.memberId, name: lead.name, role: lead.role,
-        settings: lead.settings, delivery: selected.delivery }, source.savedSettings);
+    return isNativeRuntimeSuccessor({
+      team,
+      registration,
+      principalId: this.options.profile.principalId,
+      readRecord: () => readRuntimeCaptureRecord(this.store(team), registration.launchId),
+      readSource: () => this.source(team, registration),
+    });
   }
 
   private store(team: HostedTeam): TeamOwnerStore {
     return new TeamOwnerStore(
       this.options.profile.owner.storageRoot,
-      team.definition.binding.teamName
+      team.definition.binding.teamName,
+      { createNamespace: false }
     );
   }
 
-  private record(store: TeamOwnerStore, launchId: string): TeamLaunchRecord | undefined {
-    return readRuntimeCaptureRecord(store, launchId);
+  private source(team: HostedTeam, registration: TeamRuntimeCapture) {
+    return readRuntimeCaptureSourceOriginal(this.options.profile, team, registration);
   }
-  private assertRecordScope(team: HostedTeam, record: TeamLaunchRecord | undefined): void {
-    assertRuntimeCaptureRecordScope(team, record);
-  }
-  private preparedTemplates(restoring: boolean) {
-    try {
-      const templates = this.options.captureTemplates?.();
-      if (!templates && restoring) throw new RuntimeSourceUnavailable();
-      return templates;
-    } catch (error) {
-      this.options.assertCurrent();
-      if (restoring && (error instanceof HostFingerprintIdentityUnavailable ||
-          error instanceof ManagementCommandError && error.code === 'held' ||
-          error instanceof RuntimeOwnerError && error.code === 'hold' ||
-          error instanceof TeamLaunchError && error.code === 'hold'))
-        throw new RuntimeSourceUnavailable();
-      throw error;
-    }
-  }
-
-  private templateIdentity(team: HostedTeam, source: RuntimeCaptureSource,
-    readOriginal: () => RuntimeCaptureSource, restoring = false): RuntimeRecipeTemplateIdentity | undefined {
-    if (source.templateIdentity !== undefined) return this.preparedTemplates(restoring);
-    return RetainedRuntimeRecipeOriginal.capture({
-      teamId: team.definition.binding.teamId,
-      memberIds: source.members.map(member => member.memberId),
-      original: source, readOriginal,
-      assertCurrent: () => {
-        this.options.assertCurrent();
-        this.assertAvailable(team.definition.binding.teamId);
-      },
+  private capturedPreparation(
+    baseTeam: HostedTeam,
+    team: HostedTeam,
+    registration: TeamRuntimeCapture,
+    memberId: string
+  ): RuntimeMemberPreparation {
+    return createCapturedRuntimePreparation({
+      ...this.options,
+      team,
+      registration,
+      memberId,
+      assertCurrent: this.options.assertOriginal,
+      readSource: () => this.source(baseTeam, registration),
     });
   }
 
-  private source(team: HostedTeam, registration: TeamRuntimeCapture) {
-    return readRetainedRuntimeCaptureSource(this.options.profile, team, registration);
-  }
   private restoreCapture(
     team: HostedTeam,
     registration: TeamRuntimeCapture,
     activate: boolean
   ): void {
     const source = this.source(team, registration);
-    const templates = this.templateIdentity(team, source, () => this.source(team, registration));
-    const compiled = compileRuntimeCapture(this.options.profile, team, source, 'launch', this.options.sources, templates);
-    if (
-      compiled.registration.launchId !== registration.launchId ||
-      runtimeDigest(compiled.registration.members) !== runtimeDigest(registration.members)
-    )
-      throw new TeamLaunchError('hold', 'capture-binding');
-    this.options.install(
-      capturedTeam(team, source, registration),
-      compiled.profiles,
-      activate ? 'activate' : 'retain'
+    let original = this.originals.find(
+      (row) =>
+        row.team.definition.binding.teamId === team.definition.binding.teamId &&
+        row.registration?.launchId === registration.launchId
+    );
+    if (!original) {
+      const target = capturedTeam(team, source, registration);
+      original = {
+        team: target,
+        rows: source.members.map((member) =>
+          this.capturedPreparation(team, target, registration, member.memberId)
+        ),
+        initial: false,
+        registration,
+      };
+      this.originals.push(original);
+    }
+    this.options.installMetadata(
+      original.team,
+      this.rows(original).map((row) => row.observation),
+      activate
     );
   }
 }
 
-function needsRuntimeRestore(profile: TeamHostProfile, team: HostedTeam): boolean {
-  return !!profile.runtime?.members.some(member => member.teamId === team.definition.binding.teamId) ||
-    hasRetainedRuntime(profile, team);
-}
-
-/** Presence does not grant actor read or confirm that original custody was released. */
-function hasRetainedRuntime(profile: TeamHostProfile, team: HostedTeam): boolean {
-  if (team.owner.hasRetainedRuntime()) return true;
-  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
-  try {
-    const stat = lstatSync(join(store.directory, 'launches', runtimeDigest(team.definition.scope.runId) + '.json'));
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024)
-      throw new TeamLaunchError('hold', 'capture-record');
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  return false;
-}
-
-/** Missing current runtime does not erase original seed/capture history or its cleanup debt. */
-export function hasRetainedTeamRuntime(profile: TeamHostProfile, teams: ReadonlyMap<string, HostedTeam>): boolean {
-  for (const team of teams.values())
-    if (hasRetainedRuntime(profile, team)) return true;
-  return false;
-}
+export { hasRetainedTeamRuntime } from './retainedRuntimeCapture.js';

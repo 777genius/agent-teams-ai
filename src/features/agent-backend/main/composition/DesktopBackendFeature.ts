@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { crossTeamTeamResourceRef } from '@agent-teams/legacy-agent-host/cross-team';
 import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
@@ -16,12 +17,20 @@ import { prepareCapturedTeamModels } from '../application/prepareCapturedTeamMod
 import { refreshCapturedRuntimeConfiguration } from '../application/refreshCapturedRuntimeConfiguration';
 import { CapturedHostClient } from '../infrastructure/CapturedHostClient';
 import { captureCreatedTeamConversation } from '../infrastructure/CapturedLocalModelReadiness';
-import { capturedRuntimeSourceGrant } from '../infrastructure/capturedRuntimeSourceGrant';
+import {
+  capturedRuntimeSourceGrant,
+  capturedLegacyRuntimeSourceGrant,
+} from '../infrastructure/capturedRuntimeSourceGrant';
 import { CapturedScheduledRuns } from '../infrastructure/CapturedScheduledRuns';
 import { CapturedTeamRegistry } from '../infrastructure/CapturedTeamRegistry';
 import { captureMainWindowsCustody } from '../infrastructure/CapturedWindowsCustody';
 import { FileHandleBindingStore } from '../infrastructure/FileHandleBindingStore';
-import { loadDesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
+import {
+  captureDesktopHostSourceInstallation,
+  loadRetainedDesktopBackendDescriptor,
+  readRetainedDesktopOwnerOriginal,
+  assertRetainedDesktopBackendDescriptor,
+} from '../infrastructure/loadDesktopBackendDescriptor';
 import {
   type CapturedConnectionUnavailable,
   readCapturedConnectionAvailability,
@@ -44,7 +53,10 @@ import type {
 import type { CapturedBackendOwner } from '../application/BackendOwnerRouter';
 import type { CapturedTeamModelRequest } from '../application/prepareCapturedTeamModels';
 import type { CapturedProviderManagement } from '../infrastructure/CapturedProviderManagement';
-import type { DesktopBackendDescriptor } from '../infrastructure/loadDesktopBackendDescriptor';
+import type {
+  DesktopBackendDescriptor,
+  RetainedDesktopBackendDescriptor,
+} from '../infrastructure/loadDesktopBackendDescriptor';
 import type { DesktopBackendFeatureOptions, InitializationPhase } from './DesktopBackendOptions';
 import type {
   CreateTeamRegistryPayload,
@@ -59,6 +71,7 @@ export class DesktopBackendFeature {
   private readonly store: HandleBindingStore;
   private router?: BackendOwnerRouter;
   private descriptor?: DesktopBackendDescriptor;
+  private retainedDescriptor?: RetainedDesktopBackendDescriptor;
   private initializePromise?: Promise<void>;
   private sealed = false;
   private state: BackendConnectionSnapshot['state'] = 'unconfigured';
@@ -93,6 +106,7 @@ export class DesktopBackendFeature {
     });
     this.hostClientOptions = (owner) => ({
       ...promptOptions(owner),
+      ...captureDesktopHostSourceInstallation(this.retainedDescriptor, owner),
       ...(this.options.reviewFlowDefaultsDirectory
         ? { reviewFlowDefaultsDirectory: this.options.reviewFlowDefaultsDirectory }
         : {}),
@@ -102,6 +116,7 @@ export class DesktopBackendFeature {
     const readState = () => this.state;
     const readRouter = () => this.router;
     const readDescriptor = () => this.descriptor;
+    const readRetainedDescriptor = () => this.retainedDescriptor;
     const context = {
       get sealed() {
         return readSealed();
@@ -114,6 +129,9 @@ export class DesktopBackendFeature {
       },
       get descriptor() {
         return readDescriptor();
+      },
+      get retainedDescriptor() {
+        return readRetainedDescriptor();
       },
       clients: this.clients,
       options: this.options,
@@ -138,17 +156,41 @@ export class DesktopBackendFeature {
     if (!selection) return;
     let phase: InitializationPhase = 'descriptor';
     try {
-      const descriptor = await loadDesktopBackendDescriptor(selection);
+      const retainedDescriptor = await loadRetainedDesktopBackendDescriptor(selection);
+      const descriptor = retainedDescriptor.descriptor;
       if (this.sealed) return;
+      this.retainedDescriptor = retainedDescriptor;
       const router = new BackendOwnerRouter(this.store);
       this.router = router;
       phase = 'owner-registration';
       for (const owner of descriptor.owners) {
         const nativeCustody = captureMainWindowsCustody(
           owner.profile,
-          (descriptor.management ?? [])
-            .filter((entry) => ownerKey(entry.owner) === ownerKey(owner))
-            .map((entry) => capturedRuntimeSourceGrant(descriptor, entry))
+          (actualOriginal) => {
+            assertRetainedDesktopBackendDescriptor(retainedDescriptor);
+            const original = readRetainedDesktopOwnerOriginal(retainedDescriptor, owner);
+            if (!original) throw new BackendRoutingError('hold');
+            original.profile.assertCurrent();
+            original.descriptor.assertCurrent();
+            const selected = (descriptor.management ?? []).filter(
+              (entry) => ownerKey(entry.owner) === ownerKey(owner)
+            );
+            const grants =
+              actualOriginal === undefined
+                ? selected.map((entry) =>
+                    capturedRuntimeSourceGrant(descriptor, entry, retainedDescriptor)
+                  )
+                : selected
+                    .map((entry) => capturedLegacyRuntimeSourceGrant(descriptor, entry))
+                    .filter((grant) => isDeepStrictEqual(grant, actualOriginal));
+            if (actualOriginal !== undefined && grants.length !== 1)
+              throw new BackendRoutingError('hold');
+            original.profile.assertCurrent();
+            original.descriptor.assertCurrent();
+            assertRetainedDesktopBackendDescriptor(retainedDescriptor);
+            return grants;
+          },
+          readRetainedDesktopOwnerOriginal(retainedDescriptor, owner)
         );
         const captured = {
           ownerId: owner.ownerId,
@@ -642,23 +684,18 @@ export class DesktopBackendFeature {
     guard?: BackendRequestGuard,
     runtimeId: 'opencode' | 'codex' | 'claude' = 'opencode'
   ): Promise<CapturedProviderManagement> {
-    if (
-      projectPath !== null &&
-      (typeof projectPath !== 'string' || !isAbsolute(projectPath) || projectPath.includes('\0'))
-    )
-      throw new BackendRoutingError('invalid-binding');
-    const selectedPath = projectPath === null ? null : resolve(projectPath);
-    assertBackendRequestGuard(guard);
-    await this.initialize();
-    assertBackendRequestGuard(guard);
-    if (this.sealed) throw new BackendRoutingError('shutting-down');
-    const selected = this.descriptor?.management?.find(
-      (entry) =>
-        entry.runtimeId === runtimeId &&
-        entry.contextId === contextId &&
-        entry.projectPath === selectedPath
+    return this.managementTargets.captureSelectedManagement(
+      contextId,
+      projectPath,
+      guard,
+      runtimeId
     );
-    return this.managementTargets.captureCurrentManagementTarget(selected, guard);
+  }
+
+  createProviderManagementClient(
+    options: Parameters<DesktopBackendManagementTargets['createClient']>[0]
+  ) {
+    return this.managementTargets.createClient(options);
   }
 
   /** Main-only installer/config publication; renderer input cannot supply a grant or owner. */
@@ -668,18 +705,7 @@ export class DesktopBackendFeature {
     runtimeId: 'opencode' | 'codex' | 'claude',
     guard?: BackendRequestGuard
   ) {
-    if (projectPath !== null && (!isAbsolute(projectPath) || projectPath.includes('\0')))
-      throw new BackendRoutingError('invalid-binding');
-    await this.initialize();
-    const selected = this.descriptor?.management?.find(
-      (entry) =>
-        entry.runtimeId === runtimeId &&
-        entry.contextId === contextId &&
-        entry.projectPath === (projectPath === null ? null : resolve(projectPath))
-    );
-    const target = await this.managementTargets.captureSourceTarget(selected, guard);
-    if (!target) throw new BackendRoutingError('unavailable');
-    return target;
+    return this.managementTargets.captureRuntimeSources(contextId, projectPath, runtimeId, guard);
   }
 
   /** New preflight only; retained read/cancel/submit keep their original source revision. */
@@ -721,35 +747,7 @@ export class DesktopBackendFeature {
     projectPath: string | null,
     guard: BackendRequestGuard
   ) {
-    assertBackendRequestGuard(guard);
-    await this.initialize();
-    assertBackendRequestGuard(guard);
-    if (this.sealed || this.state !== 'ready') throw new BackendRoutingError('unavailable');
-    const selected =
-      this.descriptor?.management?.filter(
-        (entry) => entry.contextId === contextId && entry.projectPath === projectPath
-      ) ?? [];
-    const byRuntime = (runtime: 'claude' | 'codex' | 'opencode') => {
-      const matches = selected.filter((entry) => entry.runtimeId === runtime);
-      if (matches.length > 1) throw new BackendRoutingError('invalid-binding');
-      return matches[0];
-    };
-    const claude = byRuntime('claude'),
-      codex = byRuntime('codex');
-    const common = claude ?? codex ?? byRuntime('opencode');
-    if (!common) throw new BackendRoutingError('unavailable');
-    const choices = [
-      ...(claude ? [{ rootKind: 'claude' as const, selected: claude }] : []),
-      ...(codex ? [{ rootKind: 'codex' as const, selected: codex }] : []),
-      { rootKind: 'agents' as const, selected: common },
-      { rootKind: 'cursor' as const, selected: common },
-    ];
-    return Promise.all(
-      choices.map(async ({ rootKind, selected }) => ({
-        rootKind,
-        owner: await this.managementTargets.captureCurrentManagementTarget(selected, guard),
-      }))
-    );
+    return this.managementTargets.captureSkillsManagement(contextId, projectPath, guard);
   }
 
   /** Restore an original private intent; a changed descriptor cannot silently retarget it. */
@@ -758,25 +756,7 @@ export class DesktopBackendFeature {
     targetId: string,
     guard?: BackendRequestGuard
   ): Promise<CapturedProviderManagement> {
-    await this.initialize();
-    if (!/^[a-f0-9]{64}$/.test(targetId)) throw new BackendRoutingError('invalid-binding');
-    const selected = this.descriptor?.management?.find(
-      (entry) => this.managementTargets.managementTargetId(entry) === targetId
-    );
-    if (!selected) {
-      for (const original of this.descriptor?.management ?? []) {
-        if (original.contextId !== contextId) continue;
-        const sources = await this.managementTargets.captureSourceTarget(original);
-        if (!sources) continue;
-        for (const retained of await sources.retained()) {
-          const capture = this.managementTargets.captureManagementTarget(original, guard, retained);
-          if (capture.targetId === targetId) return capture;
-        }
-      }
-    }
-    return this.managementTargets.captureManagementTarget(selected, {
-      isCurrent: () => selected?.contextId === contextId && (guard?.isCurrent() ?? true),
-    });
+    return this.managementTargets.restoreProviderManagement(contextId, targetId, guard);
   }
 
   shutdown(): ReturnType<BackendOwnerRouter['shutdown']> {

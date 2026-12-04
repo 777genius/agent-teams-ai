@@ -1,7 +1,9 @@
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
-import type { MemberEntry } from './MemberEntry.js';
+import type { MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 import type { RetainedNativeLaunch } from './createRuntimeNativeMemberCreation.js';
 
 export interface RuntimeActivitySource extends Pick<MemberEntry, 'binding' | 'team'> {
@@ -13,32 +15,42 @@ export interface RuntimeActivitySource extends Pick<MemberEntry, 'binding' | 'te
   recordRequired?: boolean;
 }
 type Launches = ReadonlyMap<string, RetainedNativeLaunch>;
+export type RuntimeActivityEntry = MemberEntry | RuntimeMemberObservation;
 function fail(): never { throw new RuntimeOwnerError('hold'); }
 
 /** Project only selections already validated by the original launch owner; no runnable entries. */
 export function readEntryActivitySources(
-  entry: MemberEntry,
+  entry: RuntimeActivityEntry,
   launches: Launches,
   currentSessionOnly = false
 ): RuntimeActivitySource[] {
+  const observation = 'assertOriginal' in entry ? entry : undefined;
+  observation?.assertProfileIdentity();
+  const pairs = 'assertOriginal' in entry ? entry.profilePairs : readMemberProfilePairs(entry);
   const currentKey = runtimeDigest(entry.binding);
   const retained = launches.get(runtimeDigest({
     teamId: entry.binding.teamId, launchId: entry.binding.runId,
   }));
-  if (!retained) return [{ binding: entry.binding, team: entry.team,
-    provider: entry.profile.provider, costScope: currentKey }];
+  if (!retained) {
+    if (observation && pairs !== undefined) fail();
+    observation?.assertProfileIdentity();
+    return [{ binding: entry.binding, team: entry.team, provider: entry.profile.provider, costScope: currentKey }];
+  }
   if (retained.team.definition.binding.backendId !== entry.binding.backendId ||
       retained.team.definition.binding.teamId !== entry.binding.teamId) fail();
   const selected = retained.launch.readActivityLineage(entry.binding.memberId);
   const liveSelections = selected.liveSelections;
   const member = runtimeDigest(selected.member.binding) === currentKey ? selected.member
     : liveSelections.find(row => runtimeDigest(row.source.binding) === currentKey)?.source;
-  if (!member || !retained.entries.includes(entry) &&
+  if (!member || (observation ? retained.team !== entry.team : !retained.entries.some(row => row === entry)) &&
       !liveSelections.some(row => runtimeDigest(row.source.binding) === currentKey)) fail();
   if (selected.launchId !== entry.binding.runId ||
       runtimeDigest(member.binding) !== currentKey ||
-      member.configurationDigest !== runtimeDigest(entry.profile) ||
-      member.baseConfigurationDigest !== runtimeDigest(entry.baseProfile) ||
+      !pairs || !validProfileDigestPairs(member) || !validProfileDigestPairs(pairs) ||
+      !sameProfileDigestPair(member.configurationDigest, member.configurationIdentity,
+        pairs.configurationDigest, pairs.configurationIdentity) ||
+      !sameProfileDigestPair(member.baseConfigurationDigest, member.baseConfigurationIdentity,
+        pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity) ||
       member.runtimeGeneration !== entry.profile.generation ||
       member.configRevision !== entry.config.configRevision) fail();
   if (selected.restorations.length > 64 || selected.actions.length > 64 || liveSelections.length > 64) fail();
@@ -87,17 +99,19 @@ export function readEntryActivitySources(
       ...(edge.sameProvider && next.provider ? { provider: next.provider } : {}) });
   }
   let scope = '';
-  return reverse.reverse().map(({ binding, resumed, provider }) => {
+  const result = reverse.reverse().map(({ binding, resumed, provider }) => {
     if (!resumed) scope = runtimeDigest(binding);
     return { binding: structuredClone(binding), team: entry.team, costScope: scope,
       ...(provider ? { provider } : {}),
       ...(required.has(runtimeDigest(binding)) ? { recordRequired: true } : {}) };
   });
+  observation?.assertProfileIdentity();
+  return result;
 }
 
 /** Aggregate reads retain separate captures and fresh Restart segments without a second registry. */
 export function readRuntimeActivitySources(
-  entries: readonly MemberEntry[], launches: Launches, teamId: string
+  entries: readonly RuntimeActivityEntry[], launches: Launches, teamId: string
 ): RuntimeActivitySource[] {
   entries = entries.filter(entry => entry.binding.teamId === teamId);
   if (entries.length > 256) fail();
@@ -116,9 +130,8 @@ export function readRuntimeActivitySources(
 
 /** Historical authorization is exact membership plus the caller's existing current Team read grant. */
 export function isRetainedActivityBinding(
-  binding: RuntimeBinding, entry: MemberEntry, launches: Launches
+  binding: RuntimeBinding, entry: RuntimeActivityEntry, launches: Launches
 ): boolean {
   const key = runtimeDigest(binding);
-  return runtimeDigest(entry.binding) === key ||
-    readEntryActivitySources(entry, launches).some(source => runtimeDigest(source.binding) === key);
+  return readEntryActivitySources(entry, launches).some(source => runtimeDigest(source.binding) === key);
 }

@@ -2,10 +2,38 @@ import { z } from 'zod';
 
 import { isNativeProfilePath } from '../owned-process/nativePath.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 
 const id = z.string().min(1).max(256).refine(value => !value.includes('\0'));
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const scope = z.object({ teamId: id, projectId: id, workspaceId: id }).strict();
+
+/** Raw original selector captured before material preparation; it grants no source authority. */
+export const hostLauncherSourceSelectionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('runtime-source'),
+    sourceId: hash,
+    revision: hash,
+    role: z.enum(['member', 'template']),
+    index: z.number().int().min(0).max(255),
+    memberId: id,
+    scope,
+    projectPath: z.string().min(1).max(8192).refine(isNativeProfilePath),
+  }).strict(),
+  z.object({
+    kind: z.literal('management-source'),
+    sourceId: hash,
+    revision: hash,
+    index: z.number().int().min(0).max(255),
+    profileId: id,
+    configRevision: id,
+  }).strict(),
+]);
+export type HostLauncherSourceSelection = z.infer<typeof hostLauncherSourceSelectionSchema>;
+
+export const runtimeSourceBaseIdentitySchema = z.object({
+  version: z.literal(1), fingerprintKdf: secretFingerprintKdfSchema,
+}).strict();
 
 /** Private original-source selector. It carries no grant and is never a renderer/Runtime request. */
 export const runtimeSourceProcessOriginSchema = z.object({
@@ -15,12 +43,14 @@ export const runtimeSourceProcessOriginSchema = z.object({
     z.object({ kind: z.literal('management'), profileId: id, configRevision: id }).strict(),
     z.object({ kind: z.literal('runtime'), scope,
       projectPath: z.string().min(1).max(8192).refine(isNativeProfilePath),
-      teamId: id, memberId: id, recipeIdentity: hash }).strict(),
+      teamId: id, memberId: id, recipeIdentity: hash,
+      baseIdentity: runtimeSourceBaseIdentitySchema.optional() }).strict(),
   ]),
-}).strict();
+}).strict().refine(value => value.origin.kind !== 'runtime' ||
+  !Object.hasOwn(value.origin, 'baseIdentity') || value.origin.baseIdentity !== undefined);
 export type RuntimeSourceProcessOrigin = z.infer<typeof runtimeSourceProcessOriginSchema>;
 
-interface SourceRecipeIdentity {
+export interface SourceRecipeIdentity {
   provider: string;
   accountBinding: string;
   executable: { path: string; sha256: string };
@@ -32,10 +62,15 @@ interface SourceRecipeIdentity {
 
 /** Stable original recipe identity; model/run/worktree derivation cannot substitute account or code. */
 export function runtimeSourceRecipeIdentity(profile: SourceRecipeIdentity): string {
-  return runtimeDigest({ provider: profile.provider, accountBinding: profile.accountBinding,
+  return runtimeDigest(runtimeSourceRecipeMaterial(profile));
+}
+
+/** The exact historical BASE subset; full raw originals are guarded separately by their owner. */
+export function runtimeSourceRecipeMaterial(profile: SourceRecipeIdentity) {
+  return { provider: profile.provider, accountBinding: profile.accountBinding,
     executable: profile.executable,
     environment: Object.fromEntries(Object.entries(profile.environment).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)),
     windowsBroker: profile.windowsBroker ?? null,
     nativeGeneration: profile.provider === 'opencode' ? profile.nativeGeneration ?? 'v1' : null,
-    configNamespace: profile.provider === 'claude' ? profile.configNamespace ?? 'custom-directory' : null });
+    configNamespace: profile.provider === 'claude' ? profile.configNamespace ?? 'custom-directory' : null };
 }

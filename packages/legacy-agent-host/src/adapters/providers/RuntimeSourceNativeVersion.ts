@@ -18,6 +18,13 @@ import type { RegisteredProcessRootSource } from '../../process/registeredProces
 import type { RuntimeSourceGrant } from '../../composition/runtimeSourceContracts.js';
 import type { RuntimeSourceRecord } from '../profile/FileRuntimeSourceIndex.js';
 import type { StoredManagementCommand, StoredRuntimeSourceCommand } from '../../management/commandRecords.js';
+import type { PreparedRuntimeSourceSeed, PreparedRuntimeSourceCandidate } from '../../composition/PreparedRuntimeSourceSeed.js';
+import type { ProtectedRuntimeSourceInput } from '../../composition/runtimeSourceContracts.js';
+
+export interface PreparedRuntimeSourceNativeCheck {
+  create(isCurrent: () => boolean): RuntimeSourceNativeCheck;
+  assertCurrent(): void;
+}
 
 /** State belongs to RuntimeSourceIndex's existing checks map, never to this stateless helper. */
 export interface RuntimeSourceCustody {
@@ -32,6 +39,9 @@ export interface RuntimeSourceCustody {
   originalLost: boolean;
   operations: Set<Promise<void>>;
   check?: RuntimeSourceNativeCheck;
+  nativePreparation?: PreparedRuntimeSourceNativeCheck;
+  sourceMaterial?: Readonly<{ seed: PreparedRuntimeSourceSeed; candidate: PreparedRuntimeSourceCandidate;
+    input: ProtectedRuntimeSourceInput }>;
   clean?: boolean;
   closing?: Promise<boolean>;
 }
@@ -148,6 +158,10 @@ export async function qualifyRuntimeSourcePublication(
   let receipt = entry.receipt;
   if (!receipt) throw new ManagementCommandError('held');
   const assertCurrent = () => ports.assertCurrent();
+  const indexed = entry.record !== undefined && Object.hasOwn(entry.record, 'sourceIdentity');
+  if (indexed && (receipt.resourceHeld || receipt.phase === 'verifying' ||
+      (candidate.nativeCli && !runtimeSourceNativeIdentityMatches(seed, candidate, receipt))))
+    return { commandId: entry.commandId, phase: 'held', reason: 'native-outcome-unknown' };
   try {
     await verifyRuntimeSourceCandidate(seed, candidate, assertCurrent);
   } catch (error) {
@@ -157,11 +171,11 @@ export async function qualifyRuntimeSourcePublication(
     ports.write({ ...entry.receipt!, phase: 'held', resourceHeld: false, reason }, true);
     throw new RuntimeSourceAdmissionError(reason);
   }
-  if (candidate.nativeCli && receipt.phase !== 'verified') {
+  if (!indexed && candidate.nativeCli && receipt.phase !== 'verified') {
     ports.assertReleased();
     receipt = await verifyRuntimeSourceNative(entry, seed, candidate, ports);
   }
-  if (receipt.phase === 'held')
+  if (!indexed && receipt.phase === 'held')
     return { commandId: entry.commandId, phase: 'held', ...(receipt.reason ? { reason: receipt.reason } : {}) };
   assertCurrent();
   const checks: Awaited<ReturnType<typeof verifyRuntimeSourceExecutable>>[] = [];

@@ -4,7 +4,10 @@ import { TeamLaunchError } from '../team-launch/contracts.js';
 import { runtimeMemberProfileSchema } from './runtimeProfile.js';
 import { selectOpenCodeV2LaunchModel } from './openCodeV2ModelSelection.js';
 import { withOpenCodeModelLimits } from '../adapters/providers/withOpenCodeModelLimits.js';
-import { openCodeManagedPreferencesDigest, selectedOpenCodeManagedLimits } from './openCodeManagedPreferences.js';
+import {
+  openCodeManagedPreferencesDigest,
+  selectedOpenCodeManagedLimits,
+} from './openCodeManagedPreferences.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 
 const id = z
@@ -14,7 +17,11 @@ const id = z
   .refine((value) => !value.includes('\0'));
 // A V2 catalog alias can contain two independently captured 256-character IDs
 // plus a separator. Native components are validated separately below.
-const launchModelId = z.string().min(1).max(513).refine((value) => !value.includes('\0'));
+const launchModelId = z
+  .string()
+  .min(1)
+  .max(513)
+  .refine((value) => !value.includes('\0'));
 const options = z
   .object({
     model: launchModelId.optional(),
@@ -53,28 +60,32 @@ export function applyLaunchConfiguration(
   // A slash inside a custom provider ID makes the flattened catalog alias
   // ambiguous with another provider's model path. Without structured catalog
   // provenance, an explicit choice cannot attest that captured native pair.
-  const qualifiedCapturedModel = v2 && !base.nativeOptions.providerId.includes('/')
-    ? `${base.nativeOptions.providerId}/${base.model}`
-    : undefined;
-  if (selected.model !== undefined && selected.model.length > 256 &&
-      (!embeddedV2 && (!v2 || selected.model !== qualifiedCapturedModel)))
+  const qualifiedCapturedModel =
+    v2 && !base.nativeOptions.providerId.includes('/')
+      ? `${base.nativeOptions.providerId}/${base.model}`
+      : undefined;
+  if (
+    selected.model !== undefined &&
+    selected.model.length > 256 &&
+    !embeddedV2 &&
+    (!v2 || selected.model !== qualifiedCapturedModel)
+  )
     throw new TeamLaunchError('invalid', 'launch-option-unsupported');
   if (v2 && !embeddedV2) {
     // Only an exact provider-qualified catalog alias identifies the captured
     // model. A bare model ID, even when its spelling matches, has no provider
     // provenance and must not select another native session by accident.
-    const modelMatches = selected.model === undefined ||
-      selected.model === qualifiedCapturedModel;
+    const modelMatches = selected.model === undefined || selected.model === qualifiedCapturedModel;
     if (selected.permissions !== undefined || selected.effort !== undefined || !modelMatches)
       throw new TeamLaunchError('invalid', 'launch-option-unsupported');
   }
-  const profile = embeddedV2
-    ? selectOpenCodeV2LaunchModel(base, selected)
-    : structuredClone(base);
+  const profile = embeddedV2 ? selectOpenCodeV2LaunchModel(base, selected) : structuredClone(base);
   // V2 is already a structured native pair: either the captured external pair
   // or the fresh embedded candidate above. Never flatten it again here.
-  if (selected.model !== undefined &&
-      !(profile.provider === 'opencode' && profile.nativeGeneration === 'v2')) {
+  if (
+    selected.model !== undefined &&
+    !(profile.provider === 'opencode' && profile.nativeGeneration === 'v2')
+  ) {
     const prefix = profile.provider === 'opencode' ? `${profile.nativeOptions.providerId}/` : null;
     // App selections are qualified aliases; private OpenCode defaults omit model.
     // Native IDs may themselves contain slashes, so decode exactly one provider prefix.
@@ -82,8 +93,11 @@ export function applyLaunchConfiguration(
       prefix && selected.model.startsWith(prefix)
         ? selected.model.slice(prefix.length)
         : selected.model;
-    if (profile.provider === 'opencode' && selected.model.includes('/') &&
-        !selected.model.startsWith(prefix!)) {
+    if (
+      profile.provider === 'opencode' &&
+      selected.model.includes('/') &&
+      !selected.model.startsWith(prefix!)
+    ) {
       const separator = selected.model.indexOf('/');
       if (profile.nativeOptions.providerId.includes('/') || separator < 1)
         throw new TeamLaunchError('invalid', 'launch-option-unsupported');
@@ -140,12 +154,93 @@ export function applyLaunchConfiguration(
 
   const preferences = profile.provider === 'opencode' ? profile.managedPreferences : undefined;
   if (profile.provider === 'opencode' && profile.nativeGeneration !== 'v2') {
-    const limits = selectedOpenCodeManagedLimits(preferences, `${profile.nativeOptions.providerId}/${profile.model}`);
-    if (limits) profile.environment = withOpenCodeModelLimits(profile, {
-      providerId: profile.nativeOptions.providerId, modelId: `${profile.nativeOptions.providerId}/${profile.model}`, limits,
-    }).environment;
+    const limits = selectedOpenCodeManagedLimits(
+      preferences,
+      `${profile.nativeOptions.providerId}/${profile.model}`
+    );
+    if (limits)
+      profile.environment = withOpenCodeModelLimits(profile, {
+        providerId: profile.nativeOptions.providerId,
+        modelId: `${profile.nativeOptions.providerId}/${profile.model}`,
+        limits,
+      }).environment;
   }
-  profile.configRevision = `launch-${runtimeDigest({ revision: base.configRevision, options: selected,
-    ...(preferences ? { preferences: openCodeManagedPreferencesDigest(preferences) } : {}) })}`;
+  profile.configRevision = `launch-${runtimeDigest({
+    revision: base.configRevision,
+    options: selected,
+    ...(preferences ? { preferences: openCodeManagedPreferencesDigest(preferences) } : {}),
+  })}`;
   return runtimeMemberProfileSchema.parse(profile);
+}
+
+export function selectedLaunchConfiguration(
+  profile: RuntimeMemberProfile,
+  workspaceInherited?: boolean
+) {
+  const permissions =
+    profile.provider === 'claude'
+      ? profile.nativeOptions?.permissionMode === 'bypassPermissions'
+        ? 'bypass'
+        : profile.nativeOptions?.permissionMode === 'default'
+          ? 'manual'
+          : undefined
+      : profile.provider === 'codex'
+        ? profile.nativeOptions.approvalPolicy === 'never' &&
+          profile.nativeOptions.sandbox === 'danger-full-access'
+          ? 'bypass'
+          : profile.nativeOptions.approvalPolicy === 'on-request' &&
+              profile.nativeOptions.sandbox === 'workspace-write'
+            ? 'manual'
+            : undefined
+        : profile.nativeOptions.toolApprovalMode === 'auto'
+          ? 'bypass'
+          : profile.nativeOptions.toolApprovalMode === 'manual'
+            ? 'manual'
+            : undefined;
+  const nativeEffort =
+    profile.provider === 'codex'
+      ? profile.nativeOptions.reasoningEffort
+      : profile.provider === 'opencode'
+        ? profile.nativeOptions.variant
+        : undefined;
+  // Native model IDs may contain slashes or repeat the provider prefix. Keep
+  // the private selection untouched and qualify the original pair for display.
+  const qualifiedModel =
+    profile.provider === 'opencode' &&
+    /^[a-z0-9._-]+$/i.test(profile.nativeOptions.providerId) &&
+    !/\s/u.test(profile.model) &&
+    profile.model.split('/').every(Boolean)
+      ? `${profile.nativeOptions.providerId}/${profile.model}`
+      : undefined;
+  return {
+    provider: profile.provider,
+    workspace: profile.cwd,
+    ...(workspaceInherited === undefined ? {} : { workspaceInherited }),
+    model: profile.model,
+    ...(qualifiedModel === undefined ? {} : { qualifiedModel }),
+    capabilities:
+      profile.provider === 'claude'
+        ? ['model', 'effort', 'fastMode', 'permissions', 'context']
+        : profile.provider === 'codex'
+          ? ['model', 'effort', 'fastMode', 'permissions']
+          : ['model', 'effort', 'permissions'],
+    ...(profile.provider === 'claude'
+      ? {
+          ...(profile.nativeOptions?.effort === undefined
+            ? {}
+            : { effort: profile.nativeOptions.effort }),
+          ...(profile.nativeOptions?.fastMode === undefined
+            ? {}
+            : { fastMode: profile.nativeOptions.fastMode }),
+          ...(profile.nativeOptions?.context === undefined
+            ? {}
+            : { context: profile.nativeOptions.context }),
+        }
+      : {}),
+    ...(nativeEffort === undefined ? {} : { effort: nativeEffort }),
+    ...(profile.provider === 'codex' && profile.nativeOptions.fastMode !== undefined
+      ? { fastMode: profile.nativeOptions.fastMode }
+      : {}),
+    ...(permissions === 'manual' || permissions === 'bypass' ? { permissions } : {}),
+  };
 }

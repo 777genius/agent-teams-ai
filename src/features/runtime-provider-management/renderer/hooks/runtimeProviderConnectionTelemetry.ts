@@ -12,6 +12,34 @@ import type {
 } from '../../contracts';
 import type { AnalyticsProviderConnectionIntent } from '@renderer/analytics/productAnalytics';
 
+/** Request-local telemetry shares its captured metadata and the hook's actual cancellation set. */
+export function createRuntimeProviderConnectRecorder(
+  input: Omit<
+    Parameters<typeof recordRuntimeProviderConnectFailure>[0],
+    'error' | 'previouslyCancelled'
+  > & {
+    readonly oauthOperationId: string | null;
+    readonly cancelledOperationIds: ReadonlySet<string>;
+    isScopeCurrent(): boolean;
+  }
+) {
+  const { oauthOperationId, cancelledOperationIds, isScopeCurrent, ...telemetry } = input;
+  const wasCancelled = () =>
+    oauthOperationId !== null && cancelledOperationIds.has(oauthOperationId);
+  const recordUnsuccessfulConnection = (error: unknown): boolean =>
+    recordRuntimeProviderConnectFailure({
+      ...telemetry,
+      error,
+      previouslyCancelled: wasCancelled(),
+    });
+  const recordOriginalCancellation = (error: unknown): void => {
+    if (wasCancelled() && isScopeCurrent()) recordUnsuccessfulConnection(error);
+  };
+  const recordSuccessfulConnection = (verifiedModelId: string | null | undefined): void =>
+    recordRuntimeProviderConnectSuccess({ ...telemetry, verifiedModelId });
+  return { recordUnsuccessfulConnection, recordOriginalCancellation, recordSuccessfulConnection };
+}
+
 /** Preserve the existing cancellation classification and connection telemetry around the original request. */
 export function recordRuntimeProviderConnectFailure(input: {
   readonly error: unknown;

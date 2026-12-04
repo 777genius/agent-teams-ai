@@ -56,7 +56,7 @@ export interface HostServerOptions {
   /** Synchronous work seal, before any abort/cleanup await, including pending allocations. */
   onSeal?(): void;
   /** Caller must retain durable obligations; called once even after transport failure. */
-  onDispose?(reason: HostCloseReason): void | Promise<void>;
+  onDispose?(reason: HostCloseReason, deadlineMs: number): void | Promise<void>;
 }
 
 export interface HostServer {
@@ -274,6 +274,7 @@ export function createHostServer(options: HostServerOptions): HostServer {
 
   function prepareCleanup(reason: HostCloseReason): Promise<HostCloseResult['cleanup']> {
     if (cleanup) return cleanup;
+    const deadlineMs = Date.now() + limits.disposeTimeoutMs;
     let complete!: (status: HostCloseResult['cleanup']) => void;
     cleanup = new Promise(resolve => { complete = resolve; });
     quiescing = true;
@@ -282,10 +283,10 @@ export function createHostServer(options: HostServerOptions): HostServer {
     abort.abort(reason);
     let timer: ReturnType<typeof setTimeout>;
     const timeout = new Promise<HostCloseResult['cleanup']>((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), limits.disposeTimeoutMs);
+      timer = setTimeout(() => resolve('timeout'), Math.max(0, deadlineMs - Date.now()));
     });
     const original = Promise.resolve().then(async () => {
-      await options.onDispose?.(reason);
+      await options.onDispose?.(reason, deadlineMs);
       if (sealFailed) throw new Error('Seal failed');
     }).then(() => 'completed' as const, () => 'failed' as const);
     void Promise.race([original, timeout]).then(status => { clearTimeout(timer); complete(status); });

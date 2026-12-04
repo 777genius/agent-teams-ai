@@ -3,6 +3,7 @@ import { digest } from '../team/identity.js';
 import { normalizeBinding } from '../runtime/identity.js';
 
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
+import type { HostServerOptions } from '../index.js';
 import type { MemberEntry } from './MemberEntry.js';
 
 export const PROMPT_SUGGESTION_PROVIDERS = ['claude', 'codex'] as const;
@@ -12,7 +13,8 @@ export type PromptSuggestionProvider = (typeof PROMPT_SUGGESTION_PROVIDERS)[numb
 export function parsePromptSuggestionProviders(value: string): PromptSuggestionProvider[] {
   const names = value === '' ? [] : value.split(',');
   const providers = names.filter((name): name is PromptSuggestionProvider =>
-    (PROMPT_SUGGESTION_PROVIDERS as readonly string[]).includes(name));
+    (PROMPT_SUGGESTION_PROVIDERS as readonly string[]).includes(name)
+  );
   if (providers.length !== names.length || new Set(providers).size !== providers.length)
     throw new Error('Invalid native suggestion providers');
   return providers;
@@ -49,12 +51,16 @@ export interface CapturedPromptSuggestionNotice {
 // from a Host operation ID. This boundary is deliberately stricter than TS types.
 const invalidSuggestionControl = /[\u0000-\u001f\u007f]/u;
 function boundedNativeReference(value: unknown): value is string {
-  return typeof value === 'string' &&
-    value.length > 0 && value.length <= 256 &&
-    !invalidSuggestionControl.test(value);
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 256 &&
+    !invalidSuggestionControl.test(value)
+  );
 }
 function validProviderCandidate(candidate: CapturedPromptSuggestion): boolean {
-  return boundedNativeReference(candidate.sessionRef) &&
+  return (
+    boundedNativeReference(candidate.sessionRef) &&
     boundedNativeReference(candidate.inputId) &&
     boundedNativeReference(candidate.operationRef) &&
     boundedNativeReference(candidate.nativeSessionRef) &&
@@ -64,7 +70,8 @@ function validProviderCandidate(candidate: CapturedPromptSuggestion): boolean {
     typeof candidate.text === 'string' &&
     candidate.text.trim().length > 0 &&
     !invalidSuggestionControl.test(candidate.text) &&
-    Buffer.byteLength(candidate.text, 'utf8') <= 512;
+    Buffer.byteLength(candidate.text, 'utf8') <= 512
+  );
 }
 
 /**
@@ -85,8 +92,7 @@ export function createCapturedPromptSuggestionBinding(input: {
   // Retain only one volatile candidate and retry on the existing event-drain callback.
   let pending: CapturedPromptSuggestion | undefined;
   let lastPublishedOperation: string | undefined;
-  const current = () => input.isCurrent() &&
-    digest(normalizeBinding(entry.binding)) === identity;
+  const current = () => input.isCurrent() && digest(normalizeBinding(entry.binding)) === identity;
 
   function locate(original: Readonly<{ inputId: string; operationRef: string }>) {
     if (!current()) return null;
@@ -100,9 +106,10 @@ export function createCapturedPromptSuggestionBinding(input: {
       record.phase !== 'allocated' ||
       record.sessionRef !== entry.profile.sessionId ||
       digest(normalizeBinding(record.binding)) !== identity
-    ) return null;
-    const selected = record.inputs.find((row) =>
-      row.intent.inputId === original.inputId && row.operationRef === original.operationRef
+    )
+      return null;
+    const selected = record.inputs.find(
+      (row) => row.intent.inputId === original.inputId && row.operationRef === original.operationRef
     );
     if (!selected || !['claimed', 'consumed', 'terminal'].includes(selected.phase)) return null;
     if (!entry.team.owner.isOriginalHumanDirectDelivery(selected.intent)) return null;
@@ -115,13 +122,17 @@ export function createCapturedPromptSuggestionBinding(input: {
       candidate.sessionRef !== entry.profile.sessionId ||
       candidate.provider !== entry.profile.provider ||
       lastPublishedOperation === candidate.operationRef
-    ) return;
+    )
+      return;
     const found = locate(candidate);
     if (!found) return;
     const index = found.record.inputs.indexOf(found.selected);
-    if (found.record.inputs.slice(index + 1).some((row) =>
-      !['admitted', 'cancelled', 'rejected', 'not-sent'].includes(row.phase)
-    )) return;
+    if (
+      found.record.inputs
+        .slice(index + 1)
+        .some((row) => !['admitted', 'cancelled', 'rejected', 'not-sent'].includes(row.phase))
+    )
+      return;
     // Provider result is known, but Runtime's result feed may not be settled yet.
     if (found.selected.phase === 'claimed' || found.selected.phase === 'consumed') {
       pending = Object.freeze({ ...candidate });
@@ -129,41 +140,69 @@ export function createCapturedPromptSuggestionBinding(input: {
     }
     if (found.selected.phase !== 'terminal' || found.selected.terminal !== 'succeeded') return;
     if (!current()) return;
-    const member = entry.team.definition.members.find(row => row.memberId === binding.memberId);
+    const member = entry.team.definition.members.find((row) => row.memberId === binding.memberId);
     if (!member) return;
-    input.publish(Object.freeze({
-      provider: candidate.provider,
-      teamId: binding.teamId,
-      runId: binding.runId,
-      memberId: binding.memberId,
-      memberName: member.name,
-      generation: binding.generation,
-      suggestionId: randomUUID(),
-      messageId: found.selected.intent.messageId,
-      operationRef: candidate.operationRef,
-      inputId: candidate.inputId,
-      completedTurnRef: candidate.nativeTurnRef ?? candidate.operationRef,
-      text: candidate.text,
-    }));
+    input.publish(
+      Object.freeze({
+        provider: candidate.provider,
+        teamId: binding.teamId,
+        runId: binding.runId,
+        memberId: binding.memberId,
+        memberName: member.name,
+        generation: binding.generation,
+        suggestionId: randomUUID(),
+        messageId: found.selected.intent.messageId,
+        operationRef: candidate.operationRef,
+        inputId: candidate.inputId,
+        completedTurnRef: candidate.nativeTurnRef ?? candidate.operationRef,
+        text: candidate.text,
+      })
+    );
     lastPublishedOperation = candidate.operationRef;
     pending = undefined;
   }
 
   return Object.freeze({
     eligible(original: Readonly<{ inputId: string; operationRef: string }>): boolean {
-      try { return locate(original) !== null; } catch { return false; }
+      try {
+        return locate(original) !== null;
+      } catch {
+        return false;
+      }
     },
     offer(candidate: CapturedPromptSuggestion): void {
-      try { publishCandidate(candidate); }
-      catch { pending = undefined; /* Auxiliary output must never change a native terminal. */ }
+      try {
+        publishCandidate(candidate);
+      } catch {
+        pending = undefined; /* Auxiliary output must never change a native terminal. */
+      }
     },
     /** One existing provider event-drain callback, never a new timer/poll. */
     flushPending(): void {
       const candidate = pending;
       if (!candidate) return;
       pending = undefined;
-      try { publishCandidate(candidate); }
-      catch { pending = undefined; }
+      try {
+        publishCandidate(candidate);
+      } catch {
+        pending = undefined;
+      }
     },
   });
+}
+
+/** Only the original process transport receives Main's captured startup preferences. */
+export function captureTeamHostStartupOptions(
+  streams: Pick<HostServerOptions, 'input' | 'output'>,
+  env: NodeJS.ProcessEnv = process.env
+) {
+  if (streams.input !== process.stdin || streams.output !== process.stdout) return undefined;
+  const providers = env.AGENT_TEAMS_NATIVE_NEXT_PROMPT_PROVIDERS;
+  const directory = env.AGENT_TEAMS_REVIEW_FLOW_DEFAULTS_DIRECTORY;
+  return {
+    ...(providers === undefined
+      ? {}
+      : { promptSuggestionProviders: parsePromptSuggestionProviders(providers) }),
+    ...(directory ? { reviewFlowDefaultsDirectory: directory } : {}),
+  };
 }

@@ -4,10 +4,17 @@ import { assertManagementTarget, ManagementCommandError } from './commandRecords
 import { managementDigest, managementValuesEqual } from './identity.js';
 import { ManagementResourceFence } from './ManagementResourceFence.js';
 import { advanceOpenCodeV2Credential } from './openCodeV2CredentialRecord.js';
-import { deriveSecretFingerprint, SecretFingerprintError, secretFingerprintsEqual } from './secretFingerprint.js';
+import {
+  deriveSecretFingerprint,
+  SecretFingerprintError,
+  secretFingerprintsEqual,
+} from './secretFingerprint.js';
 import type { OpenCodeV2CredentialProgress } from './openCodeV2CredentialRecord.js';
 import type { SecretFingerprint, SecretFingerprintKdf } from './secretFingerprint.js';
-import type { CaptureManagementCommandRead, OriginalManagementRead } from './readLegacyManagementTarget.js';
+import type {
+  CaptureManagementCommandRead,
+  OriginalManagementRead,
+} from './readLegacyManagementTarget.js';
 
 import type { ProviderCredentialReceipt } from './contracts.js';
 import type {
@@ -32,12 +39,14 @@ export const credentialCommandSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
   z.object({ ...common, kind: z.literal('credential.forget') }).strict(),
-  z.object({
-    ...common,
-    kind: z.literal('credential.refresh'),
-    // Consumer-owned reuse policy; the Host applies it to the actual credential namespace.
-    reuseWindowMs: z.number().int().min(0).max(300_000).optional(),
-  }).strict(),
+  z
+    .object({
+      ...common,
+      kind: z.literal('credential.refresh'),
+      // Consumer-owned reuse policy; the Host applies it to the actual credential namespace.
+      reuseWindowMs: z.number().int().min(0).max(300_000).optional(),
+    })
+    .strict(),
 ]);
 export type CredentialCommand = z.infer<typeof credentialCommandSchema>;
 
@@ -45,6 +54,12 @@ export type CredentialCommandReceipt = ProviderCredentialReceipt;
 export type CredentialCommandStore = ManagementCommandStore;
 export type CredentialTarget = ManagementTarget;
 export type CredentialProgressWriter = (value: OpenCodeV2CredentialProgress) => void;
+export type CredentialCommandEffect = (
+  command: CredentialCommand,
+  target: CredentialTarget,
+  progress: CredentialProgressWriter,
+  assertOriginal: () => void
+) => Promise<{ ok: boolean; settled: boolean; rejected?: boolean }>;
 
 /** Durable management intents. Secrets are hashed for matching, never persisted in the journal. */
 export class CredentialCommandOwner {
@@ -58,17 +73,21 @@ export class CredentialCommandOwner {
       store: CredentialCommandStore;
       assertCurrent(): void;
       captureRead?: CaptureManagementCommandRead;
-      restoreOriginalSelection?(input: Pick<ManagementTarget, 'profileId' | 'configRevision'>,
-        originals: readonly StoredManagementCommand[]): Promise<void> | undefined;
-      select(profileId: string, configRevision: string, original?: ManagementTarget): CredentialTarget;
-      prepareSelection?(input: { profileId: string; configRevision: string },
-        assertOriginal: () => void, original?: StoredManagementCommand): Promise<void>;
-      perform(
-        command: CredentialCommand,
-        target: CredentialTarget,
-        progress: CredentialProgressWriter,
+      restoreOriginalSelection?(
+        input: Pick<ManagementTarget, 'profileId' | 'configRevision'>,
+        originals: readonly StoredManagementCommand[]
+      ): Promise<void> | undefined;
+      select(
+        profileId: string,
+        configRevision: string,
+        original?: ManagementTarget
+      ): CredentialTarget;
+      prepareSelection?(
+        input: CredentialCommand,
         assertOriginal: () => void,
-      ): Promise<{ ok: boolean; settled: boolean; rejected?: boolean }>;
+        original?: StoredManagementCommand
+      ): Promise<void | CredentialCommandEffect>;
+      perform: CredentialCommandEffect;
       fence?: ManagementResourceFence;
       validate?(command: CredentialCommand, assertOriginal: () => void): void | Promise<void>;
       assertPrepared?(command: CredentialCommand): void;
@@ -77,7 +96,9 @@ export class CredentialCommandOwner {
     this.fence = options.fence ?? new ManagementResourceFence(options.store.list());
   }
 
-  sealPreparations(): void { this.sealed = true; }
+  sealPreparations(): void {
+    this.sealed = true;
+  }
 
   async settlePreparations(): Promise<void> {
     while (this.preparations.size) await Promise.allSettled([...this.preparations]);
@@ -86,11 +107,18 @@ export class CredentialCommandOwner {
   async close(): Promise<void> {
     this.sealPreparations();
     await this.settlePreparations();
-    if (this.cleanupDebt || [...this.options.store.list()].some(row =>
-      row.kind.startsWith('credential.') && row.resourceHeld)) throw new ManagementCommandError('held');
+    if (
+      this.cleanupDebt ||
+      [...this.options.store.list()].some(
+        (row) => row.kind.startsWith('credential.') && row.resourceHeld
+      )
+    )
+      throw new ManagementCommandError('held');
   }
 
-  private retainPreparation(action: () => Promise<CredentialCommandReceipt>): Promise<CredentialCommandReceipt> {
+  private retainPreparation(
+    action: () => Promise<CredentialCommandReceipt>
+  ): Promise<CredentialCommandReceipt> {
     const settlement = Promise.withResolvers<void>();
     this.preparations.add(settlement.promise);
     return action().finally(() => {
@@ -112,7 +140,8 @@ export class CredentialCommandOwner {
     this.assertCurrent();
     const saved = this.options.store.read(input.commandId);
     if (
-      saved && saved.kind !== 'credential.set' &&
+      saved &&
+      saved.kind !== 'credential.set' &&
       saved.kind !== 'credential.forget' &&
       saved.kind !== 'credential.refresh'
     )
@@ -129,20 +158,34 @@ export class CredentialCommandOwner {
 
   /** Original unfinished set only; no credentials, replay, inferred completion or new journal. */
   pending(raw: unknown): CredentialCommandReceipt | null {
-    const input = z.object({ profileId: id, configRevision: id, providerId: id }).strict().parse(raw);
+    const input = z
+      .object({ profileId: id, configRevision: id, providerId: id })
+      .strict()
+      .parse(raw);
     this.assertCurrent();
     const matches: StoredCredentialCommand[] = [];
     for (const row of this.options.store.list()) {
-      if (row.kind !== 'credential.set' || row.profileId !== input.profileId ||
-          row.configRevision !== input.configRevision || row.providerId !== input.providerId ||
-          row.phase === 'completed' || row.terminalRejection === true) continue;
+      if (
+        row.kind !== 'credential.set' ||
+        row.profileId !== input.profileId ||
+        row.configRevision !== input.configRevision ||
+        row.providerId !== input.providerId ||
+        row.phase === 'completed' ||
+        row.terminalRejection === true
+      )
+        continue;
       const original = this.observeRead(input, row);
-      if (!original) assertManagementTarget(row, this.options.select(input.profileId, input.configRevision, row));
+      if (!original)
+        assertManagementTarget(
+          row,
+          this.options.select(input.profileId, input.configRevision, row)
+        );
       original?.assertOriginal();
       matches.push(row);
     }
     if (matches.length > 1) throw new ManagementCommandError('conflict');
-    if (!matches.length && !this.observeRead(input)) this.options.select(input.profileId, input.configRevision);
+    if (!matches.length && !this.observeRead(input))
+      this.options.select(input.profileId, input.configRevision);
     return matches[0] ? this.receipt(matches[0]) : null;
   }
 
@@ -159,19 +202,28 @@ export class CredentialCommandOwner {
     return this.replayOriginal(command, original);
   }
 
-  private async replayOriginal(command: CredentialCommand, original: StoredManagementCommand): Promise<CredentialCommandReceipt> {
+  private async replayOriginal(
+    command: CredentialCommand,
+    original: StoredManagementCommand
+  ): Promise<CredentialCommandReceipt> {
     // A cold derived source may not yet be registered. Join only its existing restoration,
     // while retaining the exact journal row. This does not prepare a fresh credential target.
-    if (this.options.restoreOriginalSelection && original.profileId === command.profileId &&
-        original.configRevision === command.configRevision && original.kind === command.kind &&
-        original.providerId === command.providerId) {
+    if (
+      this.options.restoreOriginalSelection &&
+      original.profileId === command.profileId &&
+      original.configRevision === command.configRevision &&
+      original.kind === command.kind &&
+      original.providerId === command.providerId
+    ) {
       const retained = structuredClone(original);
       const restoring = this.options.restoreOriginalSelection(command, [original]);
       if (restoring) {
         await restoring;
         this.assertCurrent();
-        if (!managementValuesEqual(original, retained) ||
-            !managementValuesEqual(this.options.store.read(command.commandId) ?? null, retained))
+        if (
+          !managementValuesEqual(original, retained) ||
+          !managementValuesEqual(this.options.store.read(command.commandId) ?? null, retained)
+        )
           throw new ManagementCommandError('held');
       }
     }
@@ -188,20 +240,31 @@ export class CredentialCommandOwner {
 
   private async executeOriginal(raw: unknown): Promise<CredentialCommandReceipt> {
     const command = credentialCommandSchema.parse(raw);
+    const input = structuredClone(command);
     this.assertCurrent();
     const previous = this.options.store.read(command.commandId);
     if (previous) return this.replayOriginal(command, previous);
-    if (this.options.prepareSelection) await this.prepareSelection(command);
+    const preparedPerform = this.options.prepareSelection
+      ? await this.prepareSelection(command)
+      : undefined;
     const target = { ...this.options.select(command.profileId, command.configRevision) };
     let preparationLost = false;
     const assertUnclaimed = () => {
       if (preparationLost) throw new ManagementCommandError('held');
       try {
         this.assertCurrent();
-        assertManagementTarget(target, this.options.select(command.profileId, command.configRevision));
-        if (this.options.store.read(command.commandId)) throw new ManagementCommandError('conflict');
+        if (!managementValuesEqual(command, input)) throw new ManagementCommandError('conflict');
+        assertManagementTarget(
+          target,
+          this.options.select(command.profileId, command.configRevision)
+        );
+        if (this.options.store.read(command.commandId))
+          throw new ManagementCommandError('conflict');
         this.assertCurrent();
-      } catch (error) { preparationLost = true; throw error; }
+      } catch (error) {
+        preparationLost = true;
+        throw error;
+      }
     };
     const validation = this.options.validate?.(command, assertUnclaimed);
     if (validation) await validation;
@@ -212,9 +275,10 @@ export class CredentialCommandOwner {
     let saved: StoredCredentialCommand;
     let claimWriteAttempted = false;
     try {
-      const proof = command.kind === 'credential.set'
-        ? await this.fingerprint(command)
-        : { fingerprint: managementDigest(command) };
+      const proof =
+        command.kind === 'credential.set'
+          ? await this.fingerprint(command)
+          : { fingerprint: managementDigest(command) };
       assertUnclaimed();
       this.options.assertPrepared?.(command);
       assertUnclaimed();
@@ -226,8 +290,9 @@ export class CredentialCommandOwner {
         kind: command.kind,
         providerId: command.providerId,
         selectionDigest: target.selectionDigest,
-        ...(target.selectionFingerprintKdf ?
-          { selectionFingerprintKdf: structuredClone(target.selectionFingerprintKdf) } : {}),
+        ...(target.selectionFingerprintKdf
+          ? { selectionFingerprintKdf: structuredClone(target.selectionFingerprintKdf) }
+          : {}),
         resourceId: target.resourceId,
         ...proof,
         phase: 'claimed',
@@ -241,22 +306,35 @@ export class CredentialCommandOwner {
       if (claimWriteAttempted) this.cleanupDebt = true;
       throw error;
     }
-    let settled = false, publicationUnknown = false;
+    let settled = false,
+      publicationUnknown = false;
     // saved remains the last acknowledged original. Uncertainty cannot be healed by a catch write.
     const assertOriginal = () => {
       if (publicationUnknown) throw new ManagementCommandError('held');
       try {
         this.assertCurrent();
-        assertManagementTarget(saved, this.options.select(command.profileId, command.configRevision));
+        if (!managementValuesEqual(command, input)) throw new ManagementCommandError('conflict');
+        assertManagementTarget(
+          saved,
+          this.options.select(command.profileId, command.configRevision)
+        );
         const original = this.options.store.read(command.commandId);
-        if (!original || !managementValuesEqual(saved, original)) throw new ManagementCommandError('conflict');
+        if (!original || !managementValuesEqual(saved, original))
+          throw new ManagementCommandError('conflict');
         this.assertCurrent();
-      } catch (error) { publicationUnknown = true; throw error; }
+      } catch (error) {
+        publicationUnknown = true;
+        throw error;
+      }
     };
     const publish = (next: StoredCredentialCommand) => {
       assertOriginal();
-      try { this.options.store.write(next); }
-      catch (error) { publicationUnknown = true; throw error; }
+      try {
+        this.options.store.write(next);
+      } catch (error) {
+        publicationUnknown = true;
+        throw error;
+      }
       saved = next;
     };
     try {
@@ -264,17 +342,27 @@ export class CredentialCommandOwner {
       const reused = this.reusableRefresh(command, target);
       const result = reused
         ? { ok: true, settled: true }
-        : await this.options.perform(command, target, (progress) => {
-          assertOriginal();
-          const next = advanceOpenCodeV2Credential(saved.openCodeV2, progress);
-          if (command.kind !== 'credential.set' || !next) throw new ManagementCommandError('conflict');
-          publish({ ...saved, openCodeV2: next });
-        }, assertOriginal);
+        : await (preparedPerform ?? this.options.perform.bind(this.options))(
+            command,
+            target,
+            (progress) => {
+              assertOriginal();
+              const next = advanceOpenCodeV2Credential(saved.openCodeV2, progress);
+              if (command.kind !== 'credential.set' || !next)
+                throw new ManagementCommandError('conflict');
+              publish({ ...saved, openCodeV2: next });
+            },
+            assertOriginal
+          );
       settled = result.settled;
       assertOriginal();
       const completedAt = Date.now();
-      const next: StoredCredentialCommand = { ...saved, phase: result.ok && settled ? 'completed' : 'held',
-        resourceHeld: !settled, finishedAtMs: this.finishTime(target.resourceId) };
+      const next: StoredCredentialCommand = {
+        ...saved,
+        phase: result.ok && settled ? 'completed' : 'held',
+        resourceHeld: !settled,
+        finishedAtMs: this.finishTime(target.resourceId),
+      };
       if (!result.ok && settled && 'rejected' in result && result.rejected === true)
         next.terminalRejection = true;
       if (next.phase === 'completed' && command.kind === 'credential.refresh')
@@ -298,23 +386,40 @@ export class CredentialCommandOwner {
     }
   }
 
-  private async prepareSelection(command: CredentialCommand, original?: StoredManagementCommand): Promise<void> {
+  private async prepareSelection(
+    command: CredentialCommand,
+    original?: StoredManagementCommand
+  ): Promise<void | CredentialCommandEffect> {
     const captured = structuredClone(original);
+    const input = structuredClone(command);
     let lost = false;
     const check = () => {
       if (lost) throw new ManagementCommandError('held');
       try {
         this.assertCurrent();
-        if (!managementValuesEqual(captured ?? null, this.options.store.read(command.commandId) ?? null))
+        if (!managementValuesEqual(command, input)) throw new ManagementCommandError('conflict');
+        if (
+          !managementValuesEqual(
+            captured ?? null,
+            this.options.store.read(command.commandId) ?? null
+          )
+        )
           throw new ManagementCommandError('conflict');
-      } catch (error) { lost = true; throw error; }
+      } catch (error) {
+        lost = true;
+        throw error;
+      }
     };
     check();
-    await this.options.prepareSelection?.(command, check, original);
+    const effect = await this.options.prepareSelection?.(command, check, original);
     check();
+    return effect;
   }
 
-  private async fingerprint(command: CredentialCommand, original?: SecretFingerprintKdf): Promise<SecretFingerprint> {
+  private async fingerprint(
+    command: CredentialCommand,
+    original?: SecretFingerprintKdf
+  ): Promise<SecretFingerprint> {
     try {
       return await deriveSecretFingerprint(command, original);
     } catch (error) {
@@ -334,28 +439,42 @@ export class CredentialCommandOwner {
     if ('read' in observation) observation.read.assertOriginal();
     else assertManagementTarget(original, observation.target);
     const identity = this.commandIdentity(original);
-    const fingerprint = identity.fingerprintKdf === undefined
-      ? managementDigest(command)
-      : (await this.fingerprint(command, identity.fingerprintKdf)).fingerprint;
+    const fingerprint =
+      identity.fingerprintKdf === undefined
+        ? managementDigest(command)
+        : (await this.fingerprint(command, identity.fingerprintKdf)).fingerprint;
     this.assertCurrent();
     if ('read' in observation) observation.read.assertNamespace();
-    else assertManagementTarget(observation.target, this.options.select(command.profileId, command.configRevision, original));
+    else
+      assertManagementTarget(
+        observation.target,
+        this.options.select(command.profileId, command.configRevision, original)
+      );
     const latest = this.options.store.read(command.commandId);
-    if (!latest || latest.kind !== command.kind ||
-        !managementValuesEqual(identity, this.commandIdentity(latest)) ||
-        !secretFingerprintsEqual(identity.fingerprint, fingerprint))
+    if (
+      !latest ||
+      latest.kind !== command.kind ||
+      !managementValuesEqual(identity, this.commandIdentity(latest)) ||
+      !secretFingerprintsEqual(identity.fingerprint, fingerprint)
+    )
       throw new ManagementCommandError('conflict');
     if ('read' in observation) observation.read.assertNamespace();
     return this.receipt(latest);
   }
 
-  private observeRead(input: { profileId: string; configRevision: string }, original?: StoredManagementCommand) {
+  private observeRead(
+    input: { profileId: string; configRevision: string },
+    original?: StoredManagementCommand
+  ) {
     const capture = this.options.captureRead;
     if (!capture) return undefined;
     const read = capture(input, original);
     read.assertOriginal();
     if (original && original.selectionFingerprintKdf === undefined)
-      assertManagementTarget(original, this.options.select(input.profileId, input.configRevision, original));
+      assertManagementTarget(
+        original,
+        this.options.select(input.profileId, input.configRevision, original)
+      );
     return read;
   }
 
@@ -368,7 +487,9 @@ export class CredentialCommandOwner {
       kind: saved.kind,
       providerId: saved.providerId,
       selectionDigest: saved.selectionDigest,
-      selectionFingerprintKdf: saved.selectionFingerprintKdf ? { ...saved.selectionFingerprintKdf } : undefined,
+      selectionFingerprintKdf: saved.selectionFingerprintKdf
+        ? { ...saved.selectionFingerprintKdf }
+        : undefined,
       resourceId: saved.resourceId,
       fingerprint: saved.fingerprint,
       fingerprintKdf: saved.fingerprintKdf ? { ...saved.fingerprintKdf } : undefined,
@@ -394,8 +515,12 @@ export class CredentialCommandOwner {
     const elapsed = completedAt === undefined ? -1 : Date.now() - completedAt;
     // Wall-clock rollback must not immediately rotate a token again. Match the
     // consumer's existing conservative reuse policy until time catches up.
-    return latest?.kind === 'credential.refresh' && latest.phase === 'completed' &&
-      completedAt !== undefined && elapsed <= command.reuseWindowMs ? latest : undefined;
+    return latest?.kind === 'credential.refresh' &&
+      latest.phase === 'completed' &&
+      completedAt !== undefined &&
+      elapsed <= command.reuseWindowMs
+      ? latest
+      : undefined;
   }
 
   private finishTime(resourceId: string): number {
@@ -414,8 +539,11 @@ export class CredentialCommandOwner {
       kind: saved.kind,
       providerId: saved.providerId,
       phase: saved.phase === 'completed' ? 'completed' : 'held',
-      ...(saved.terminalRejection && saved.openCodeV2?.phase === 'probe-completed' &&
-        saved.openCodeV2.verification?.ok === false ? { reason: 'verification-rejected' as const } : {}),
+      ...(saved.terminalRejection &&
+      saved.openCodeV2?.phase === 'probe-completed' &&
+      saved.openCodeV2.verification?.ok === false
+        ? { reason: 'verification-rejected' as const }
+        : {}),
     };
   }
 }

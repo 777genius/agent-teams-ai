@@ -18,6 +18,9 @@ import { AcceptedOpenCodeV2FileKey, createOpenCodeV2FileMaterialization,
   openCodeV2SelectedSourceReference, selectedFilePaths } from '../dist/adapters/providers/OpenCodeV2SelectedFileKey.js';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { createMemberObservation, qualifyMemberObservation, readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { createRuntimeMemberProviderFactory } from '../dist/composition/createRuntimeMemberProviderFactory.js';
 import { createRuntimeTeamLaunch } from '../dist/composition/createRuntimeTeamLaunch.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -61,6 +64,10 @@ async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean 
   writeFileSync(join(root, 'opencode.json'), JSON.stringify({ provider: { 'test-local': {
     npm: '@ai-sdk/openai-compatible', options: { baseURL: 'http://127.0.0.1:9/v1', apiKey: '{file:TEST-selected.key}' },
     models: { 'TEST-model': { name: 'TEST-model' } } } } }), { mode: 0o600 });
+  const identity = new FileHostFingerprintIdentity(root,
+    { ownerId: binding.backendId, profileId: 'TEST-host' }, () => {}).createInitial(() => {});
+  const bindings = new FileTeamRuntimeBindings(new TeamOwnerStore(root, binding.teamName));
+  const assertOriginal = () => owner.withLaunchAuthority('TEST-human', 'read', () => {});
   const entries = new Map<string, MemberEntry>();
   for (const member of members) {
     const profile = runtimeMemberProfileSchema.parse({ provider: 'opencode', nativeGeneration: 'v2',
@@ -76,13 +83,13 @@ async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean 
         pendingInteractions: 1, timeoutMs: 30000 } });
     assert.equal(profile.provider, 'opencode'); if (profile.provider !== 'opencode') assert.fail();
     profile.embedded!.configurationSource = captureOpenCodeConfigurationSource(profile).reference;
-    const { teamName: _name, ...runtimeBinding } = member.delivery;
-    entries.set(member.memberId, { team, profile, baseProfile: structuredClone(profile), binding: runtimeBinding,
-      delivery: member.delivery, config: { tenantId: binding.backendId, projectId: 'TEST-project',
-        sessionId: profile.sessionId, generation: 1, configRevision: profile.configRevision, requiredCapabilities: ['tools'] } });
+    const readOriginal = () => owner.withLaunchAuthority('TEST-human', 'read',
+      () => bindings.profileOriginal(member.delivery));
+    const observation = createMemberObservation({ ownerId: binding.backendId, team, baseProfile: profile,
+      assertOriginal, readOriginal });
+    entries.set(member.memberId, await qualifyMemberObservation({ observation, baseProfile: profile,
+      identity, assertStableOriginal: assertOriginal, assertPreparationCurrent: assertOriginal, readOriginal }));
   }
-  const identity = new FileHostFingerprintIdentity(root,
-    { ownerId: 'TEST-owner', profileId: 'TEST-host' }, () => {}).createInitial(() => {});
   const parent = new ProviderManagementCoordinator([], () => {}, root,
     { captureFingerprintIdentity: () => identity });
   const profiles = new Map<string, OpenCodeManagementProfile>();
@@ -191,7 +198,7 @@ async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean 
     onProgress() {}, createProvider(context) {
       contexts.push(context); events.push(`factory-${context.profile.memberId}`);
       const driver = new Driver(context.profile.memberId); drivers.push(driver);
-      return { factory: { open: async () => ({ driver, capabilities: ['tools'] }) }, isReady: () => true,
+      return { factory: { open: async () => ({ driver, capabilities: ['text', 'tools'] }) }, isReady: () => true,
         seal() {}, cleanup: async () => true };
     } });
   const runtime: RuntimeOwner = new RuntimeOwner({
@@ -230,8 +237,11 @@ async function fixture(t: TestContext, setup: { anchorOnlyPreparation?: boolean 
     }
     await probes.close(); await parent.close(); rmSync(root, { recursive: true, force: true });
   });
-  const selected = (entry: MemberEntry) => ({ binding: entry.binding,
-    configRevision: entry.profile.configRevision, configurationDigest: digest(entry.profile) });
+  const selected = (entry: MemberEntry) => {
+    const { configurationDigest, configurationIdentity } = readMemberProfilePairs(entry);
+    return { binding: entry.binding, configRevision: entry.profile.configRevision, configurationDigest,
+      ...(configurationIdentity ? { configurationIdentity } : {}) };
+  };
   const options = (entry: MemberEntry) => ({ launch, entry, hostIncarnation: 'TEST-host', assertCurrent: () => assertCurrent(entry) });
   const attach = (entry: MemberEntry) => {
     const pair = prepared.get(entry.profile.memberId)!;
@@ -262,7 +272,7 @@ test('queued opening retains its original proof when an equal competing continua
     assert.throws(() => f.install(entry), { code: 'held' });
     assert.throws(() => f.install(entry, { reference: structuredClone(pair.reference), fileKey }), { code: 'held' });
     assert.throws(() => captureActionModelReadiness({ management: f.management, launch: f.launch,
-      targets: [{ entry, profile: entry.profile, binding: entry.binding }], commandId: 'TEST-competing-open',
+      targets: [{ entry, profile: entry.profile, binding: entry.binding, profileIdentity: entry.profileIdentity }], commandId: 'TEST-competing-open',
       payload: { memberId: 'A' }, actorDigest: digest('TEST-native'), nativeSource, assertCurrent() {} }), { code: 'held' });
     assert.deepEqual(f.launch.readModelReadiness(f.selected(entry)).consumer, before,
       'the refused admission-only publication must not retire the queued original consumer');
@@ -296,7 +306,7 @@ test('historical native Restart permits own retirement but never renews the orig
     'historical capture never replaces the fresh allocation cache');
   assert.equal(originalProbe.readinessRetired, undefined);
   captureActionModelReadiness({ management: f.management, launch: f.launch,
-    targets: [{ entry, profile: entry.profile, binding: entry.binding }], commandId: 'TEST-original-restart',
+    targets: [{ entry, profile: entry.profile, binding: entry.binding, profileIdentity: entry.profileIdentity }], commandId: 'TEST-original-restart',
     payload: { memberId: 'A' }, actorDigest: digest('TEST-native'), nativeSource, assertCurrent });
   assert.deepEqual(f.launch.readModelReadinessSource(selected), {
     ...before, consumer: { ...before!.consumer, disposition: 'retired' },
@@ -389,7 +399,7 @@ for (const loss of ['account', 'selected-file'] as const) {
     const options = { management: f.management, launch: f.launch, entry, isCurrent, cutoff: Date.now() + 30000 };
     const nativeSource = await captureNativeRestartReadiness(options);
     captureActionModelReadiness({ management: f.management, launch: f.launch,
-      targets: [{ entry, profile: entry.profile, binding: entry.binding }], commandId: 'TEST-retired-source-loss',
+      targets: [{ entry, profile: entry.profile, binding: entry.binding, profileIdentity: entry.profileIdentity }], commandId: 'TEST-retired-source-loss',
       payload: { memberId: 'A' }, actorDigest: digest('TEST-native'), nativeSource, assertCurrent });
     await f.management.probes.cancelRetained(nativeSource.reference.commandId, nativeSource.reference.context);
     assert.doesNotThrow(nativeSource.assertCurrent);
@@ -428,6 +438,45 @@ test('all-target reservation refuses before changing an earlier member and never
   assert.equal(b.modelReadinessFileHandoff, undefined);
   settleMemberModelReadinessFileHandoff({ ...f.options(a), handoff: original });
   assert.equal(a.modelReadinessFileHandoff, undefined, 'an unclaimed original is cleared');
+});
+
+test('file handoff retains both original profile companions and rejects descriptor substitution', async t => {
+  const f = await fixture(t), entry = f.entries.get('A')!, original = f.install(entry);
+  const pairs = readMemberProfilePairs(entry), consumer = f.launch.readModelReadiness(f.selected(entry)).consumer;
+  assert.deepEqual(original.configurationIdentity, pairs.configurationIdentity);
+  assert.deepEqual(original.baseConfigurationIdentity, pairs.baseConfigurationIdentity);
+  assert.deepEqual(consumer.configurationIdentity, pairs.configurationIdentity);
+  assert.deepEqual(consumer.baseConfigurationIdentity, pairs.baseConfigurationIdentity);
+  assert.equal(original.configurationDigest, pairs.configurationDigest);
+  assert.equal(original.baseConfigurationDigest, pairs.baseConfigurationDigest);
+  for (const field of ['configurationIdentity', 'baseConfigurationIdentity'] as const) {
+    for (const value of [undefined, { version: 1, fingerprintKdf: { version: 1, salt: '7'.repeat(32) } }]) {
+      const replaced = { ...original };
+      Object.defineProperty(replaced, field, { value, enumerable: true });
+      entry.modelReadinessFileHandoff = replaced;
+      try { assert.throws(() => readMemberModelReadinessFileKey(f.options(entry)), { code: 'held' }); }
+      finally { entry.modelReadinessFileHandoff = original; }
+      assert.equal(readMemberModelReadinessFileKey(f.options(entry)), original.prepared.fileKey);
+    }
+  }
+  assert.deepEqual(f.launch.readModelReadiness(f.selected(entry)).consumer, consumer);
+  assert.equal(f.contexts.length, 0);
+  assert.equal(f.runtime.readCapturedSession(entry.binding).record, undefined);
+});
+
+test('action admission refuses an unprepared target profile before replacing the original consumer', async t => {
+  const f = await fixture(t), entry = f.entries.get('A')!, source = f.launch.readModelReadiness(f.selected(entry));
+  const nativeSource = await captureNativeRestartReadiness({ management: f.management, launch: f.launch,
+    entry, isCurrent: () => true, cutoff: Date.now() + 30000 });
+  assert.throws(() => captureActionModelReadiness({ management: f.management, launch: f.launch,
+    targets: [{ entry, profile: { ...entry.profile, model: 'TEST-unprepared-target' },
+      binding: entry.binding, profileIdentity: entry.profileIdentity }],
+    commandId: 'TEST-unprepared-action', payload: { memberId: entry.profile.memberId },
+    actorDigest: digest('TEST-native'), nativeSource, assertCurrent() {},
+  }), { code: 'hold', reason: 'runtime-profile-original' });
+  assert.deepEqual(f.launch.readModelReadiness(f.selected(entry)), source);
+  assert.equal(f.launch.readModelReadinessAction('TEST-unprepared-action', entry.profile.memberId), undefined);
+  assert.equal(f.contexts.length, 0);
 });
 
 test('partial aggregate start keeps the claimed first proof and clears only the unclaimed second proof', async t => {
@@ -539,7 +588,7 @@ async function actionPreparationFixture(t: TestContext) {
   const action = captureActionModelReadiness({
     management: f.management,
     launch: f.launch,
-    targets: [{ entry, profile: entry.profile, binding: entry.binding }],
+    targets: [{ entry, profile: entry.profile, binding: entry.binding, profileIdentity: entry.profileIdentity }],
     commandId: 'TEST-action-context',
     payload: { memberId: entry.profile.memberId },
     actorDigest: digest('TEST-native-action'),

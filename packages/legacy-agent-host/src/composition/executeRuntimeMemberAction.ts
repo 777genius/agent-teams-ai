@@ -3,18 +3,22 @@ import type { NativeMemberActionSource } from './nativeMemberActionAdmission.js'
 import { z } from 'zod';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { sameProfileDigestPair } from '../management/commandIdentity.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import { assertRuntimeWorktree } from './runtimeWorktreeCapture.js';
 import { executeMemberAction, parseMemberAction } from './executeMemberAction.js';
-import { executeUnconfiguredSkip } from './executeUnconfiguredSkip.js';
+import { executeUnconfiguredSkip, executeObservedMemberSkip } from './executeUnconfiguredSkip.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { selectRuntimeObservation } from './resolveRuntimeControlEntry.js';
 import { readMemberActionView, readMemberActions } from './readMemberActions.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
-import type { HostedTeam, MemberEntry } from './MemberEntry.js';
+import type { HostedTeam, MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import type { TeamProbeManagement } from './captureTeamProbePreparation.js';
 import type { LocalModelReadinessAction } from './prepareTeamModelReadiness.js';
-import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
 const id = z
   .string()
   .min(1)
@@ -26,11 +30,18 @@ export async function executeRuntimeMemberAction(
   options: {
     retainedLaunches: ReadonlyMap<string, { team: HostedTeam; launch: TeamLaunchOwner }>;
     entries: Map<string, MemberEntry>;
+    readObservations?(teamId: string, launchId: string): readonly RuntimeMemberObservation[];
+    prepareSelected?(input: {
+      teamId: string;
+      launchId: string;
+      memberIds: string[];
+      assertPreparationCurrent(): void;
+    }): Promise<unknown>;
     runtime: RuntimeOwner;
     principalId: string;
     nativeSource?: NativeMemberActionSource;
     modelReadiness?: TeamProbeManagement & ReadinessManagement;
-    captureProcessOrigin?(entry: MemberEntry): RuntimeSourceProcessOrigin | undefined;
+    captureLauncherSource?(entry: MemberEntry): RuntimeLauncherSourceOriginal;
     assertCurrent(): void;
     isSealed(): boolean;
   },
@@ -40,7 +51,9 @@ export async function executeRuntimeMemberAction(
   raw: unknown,
   readiness?: LocalModelReadinessAction
 ) {
-  if (readiness && (operation !== 'execute' || options.nativeSource)) throw new RuntimeOwnerError('invalid');
+  const admittedAt = Date.now();
+  if (readiness && (operation !== 'execute' || options.nativeSource))
+    throw new RuntimeOwnerError('invalid');
   if (options.nativeSource)
     return executeNativeRuntimeMemberAction(
       options,
@@ -82,12 +95,91 @@ export async function executeRuntimeMemberAction(
   if (options.isSealed()) throw new RuntimeOwnerError('hold');
   assertCapturedRosterCurrent(team);
   const selected = actions.source(input.memberId);
-  const entry = selected.binding ? options.entries.get(runtimeDigest(selected.binding)) : undefined;
-  if (entry && (entry.team.owner !== team.owner ||
+  const revision = team.owner.withLaunchAuthority(options.principalId, 'control', (value) => value);
+  const current = () => {
+    options.assertCurrent();
+    if (
+      options.isSealed() ||
+      options.retainedLaunches.get(runtimeDigest({ teamId, launchId: input.launchId })) !== retained
+    )
+      throw new RuntimeOwnerError('hold');
+    assertCapturedRosterCurrent(team);
+    team.owner.withLaunchAuthority(options.principalId, 'control', (value) => {
+      if (value !== revision) throw new RuntimeOwnerError('forbidden');
+    });
+  };
+  current();
+  const known = actions.lookup(commandId);
+  if (known && !managementValuesEqual(known.input, input)) throw new RuntimeOwnerError('conflict');
+  if (known && (operation === 'prepare' || known.phase !== 'prepared'))
+    return readMemberActionView(actions.read(input.memberId), known, options.runtime);
+  if (operation === 'execute' && !known) throw new RuntimeOwnerError('conflict');
+  let entry = selected.binding ? options.entries.get(runtimeDigest(selected.binding)) : undefined;
+  if (!entry && selected.binding && input.action === 'skip' && options.readObservations) {
+    const readObservation = () => {
+      current();
+      return selectRuntimeObservation(
+        options.readObservations!(teamId, input.launchId),
+        selected.binding!
+      );
+    };
+    const result = await executeObservedMemberSkip(
+      {
+        observation: readObservation(),
+        readObservation,
+        actions,
+        runtime: options.runtime,
+        assertCurrent: current,
+      },
+      operation,
+      input
+    );
+    current();
+    return result
+      ? readMemberActionView(actions.read(input.memberId), result, options.runtime)
+      : null;
+  }
+  if (!entry && selected.binding && options.prepareSelected) {
+    const preparing = () => {
+      current();
+      if (
+        !managementValuesEqual(actions.source(input.memberId), selected) ||
+        !managementValuesEqual(actions.lookup(commandId), known)
+      )
+        throw new RuntimeOwnerError('hold');
+      if (input.action === 'restart') team.owner.assertExecutionAllowed(options.principalId);
+    };
+    preparing();
+    await options.prepareSelected({
+      teamId,
+      launchId: input.launchId,
+      memberIds: [input.memberId],
+      assertPreparationCurrent: preparing,
+    });
+    preparing();
+    entry = options.entries.get(runtimeDigest(selected.binding));
+    if (!entry) throw new RuntimeOwnerError('hold');
+  }
+  const pairs = entry ? readMemberProfilePairs(entry) : undefined;
+  if (
+    entry &&
+    (entry.team.owner !== team.owner ||
       runtimeDigest(entry.team.definition.binding) !== runtimeDigest(team.definition.binding) ||
-      entry.binding.runId !== input.launchId || entry.profile.memberId !== input.memberId ||
-      selected.configurationDigest !== runtimeDigest(entry.profile) ||
-      selected.baseConfigurationDigest !== runtimeDigest(entry.baseProfile)))
+      entry.binding.runId !== input.launchId ||
+      entry.profile.memberId !== input.memberId ||
+      !sameProfileDigestPair(
+        selected.configurationDigest,
+        selected.configurationIdentity,
+        pairs!.configurationDigest,
+        pairs!.configurationIdentity
+      ) ||
+      !sameProfileDigestPair(
+        selected.baseConfigurationDigest,
+        selected.baseConfigurationIdentity,
+        pairs!.baseConfigurationDigest,
+        pairs!.baseConfigurationIdentity
+      ))
+  )
     throw new RuntimeOwnerError('conflict');
   if (entry) {
     const action = await executeMemberAction(
@@ -96,8 +188,11 @@ export async function executeRuntimeMemberAction(
         launch,
         runtime: options.runtime,
         ...(options.modelReadiness ? { modelReadiness: options.modelReadiness } : {}),
-        ...(options.captureProcessOrigin ? { captureProcessOrigin: options.captureProcessOrigin } : {}),
+        ...(options.captureLauncherSource
+          ? { captureLauncherSource: options.captureLauncherSource }
+          : {}),
         principalId: options.principalId,
+        admittedAt,
         assertWriter: options.assertCurrent,
         isSealed: options.isSealed,
         rekey(before, selected) {
@@ -119,7 +214,6 @@ export async function executeRuntimeMemberAction(
       ? readMemberActionView(actions.read(input.memberId), action, options.runtime)
       : null;
   }
-  const revision = team.owner.withLaunchAuthority(options.principalId, 'control', (r) => r);
   const action = executeUnconfiguredSkip(
     {
       actions,

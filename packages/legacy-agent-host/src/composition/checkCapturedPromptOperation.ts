@@ -2,7 +2,7 @@ import { runtimeDigest } from '../runtime/identity.js';
 
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeSessionRecord } from '../runtime/contracts.js';
-import type { MemberEntry } from './MemberEntry.js';
+import type { MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 
 export interface CapturedPromptOperationProof {
   readonly inputId: string;
@@ -15,7 +15,7 @@ export interface CapturedPromptOperationProof {
  * Only the existing authorized runtime.read route can request this check.
  */
 export function checkCapturedPromptOperation(input: {
-  readonly entry: MemberEntry;
+  readonly entry: MemberEntry | RuntimeMemberObservation;
   readonly record: RuntimeSessionRecord | undefined;
   readonly projection: JsonValue;
   readonly hostIncarnation: string;

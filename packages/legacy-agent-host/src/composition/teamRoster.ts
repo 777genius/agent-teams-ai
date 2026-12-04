@@ -8,7 +8,7 @@ import { runtimeLaunchMembers } from './runtimeLaunchMembers.js';
 import type { RuntimeMemberBinding, TeamMember } from '../team/contracts.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
-import type { MemberEntry, HostedTeam } from './MemberEntry.js';
+import type { MemberEntry, HostedTeam, RuntimeMemberObservation } from './MemberEntry.js';
 import type { CapturedProviderCurrent } from '../team/TeamOwner.js';
 export interface RetainedLaunchInspection {
   team: HostedTeam;
@@ -62,7 +62,7 @@ export function assertCapturedRosterCurrent(team: HostedTeam, principalId?: stri
 /** Proves released/offline custody; this function never stops or allocates a provider. */
 export function assertRosterEditable(options: {
   members: readonly { memberId: string; delivery?: TeamMember['delivery'] }[];
-  entries: readonly MemberEntry[];
+  entries: readonly (MemberEntry | RuntimeMemberObservation)[];
   launch: TeamLaunchOwner;
   runtime: RuntimeOwner;
   action?: 'read' | 'control';
@@ -75,6 +75,8 @@ export function assertRosterEditable(options: {
     const entry = options.entries.find((entry) => entry.profile.memberId === member.memberId);
     if (!entry || runtimeDigest(entry.binding) !== runtimeDigest(memberBinding(member.delivery)))
       throw new TeamOwnerError('hold');
+    if ('assertOriginal' in entry) entry.assertOriginal();
+    options.runtime.assertMemberReleased(entry.binding);
     const observed = options.runtime.readCapturedSession(entry.binding),
       record = observed.record;
     const attempt = summary.members.find((item) => item.memberId === member.memberId)?.attempt;
@@ -112,6 +114,7 @@ export function readCreatedLaunchAdmission(options: {
   entries: readonly MemberEntry[];
   runtime: RuntimeOwner;
   commandId: string;
+  readObservations?(teamId: string, launchId: string): readonly RuntimeMemberObservation[];
 }) {
   const { selected, runtime, commandId } = options;
   if (!selected.team.capture) throw new TeamLaunchError('hold', 'creation-capture-pending');
@@ -119,7 +122,10 @@ export function readCreatedLaunchAdmission(options: {
   if (admitted) return { launch: admitted };
   const launch = selected.launch.read();
   if (!neverStarted(launch)) throw new TeamLaunchError('hold', 'creation-launch-unresolved');
-  const entries = selected.entries ?? options.entries.filter(entry => entry.team === selected.team);
+  const entries = options.readObservations
+    ? options.readObservations(selected.team.definition.binding.teamId,
+      selected.team.launchId ?? selected.team.definition.scope.runId)
+    : selected.entries ?? options.entries.filter(entry => entry.team === selected.team);
   assertRosterEditable({ members: runtimeLaunchMembers(selected.team, entries), entries,
     launch: selected.launch, runtime, action: 'read' });
   return { launch, partialCreated: true as const };
@@ -132,6 +138,7 @@ export function isUnstartedCaptureEditable(options: {
   retainedLaunches: ReadonlyMap<string, RetainedLaunchInspection>;
   entries: readonly MemberEntry[];
   runtime: RuntimeOwner;
+  readObservations?(teamId: string, launchId: string): readonly RuntimeMemberObservation[];
 }): boolean {
   const { team, launch } = options;
   if (!team || !launch) return false;
@@ -143,7 +150,10 @@ export function isUnstartedCaptureEditable(options: {
     assertCapturedRosterCurrent(team);
     for (const retained of options.retainedLaunches.values()) {
       if (retained.team.definition.binding.teamId !== team.definition.binding.teamId) continue;
-      const entries = retained.entries ?? options.entries.filter(entry => entry.team === retained.team);
+      const entries = options.readObservations
+        ? options.readObservations(retained.team.definition.binding.teamId,
+          retained.team.launchId ?? retained.team.definition.scope.runId)
+        : retained.entries ?? options.entries.filter(entry => entry.team === retained.team);
       assertRosterEditable({ members: runtimeLaunchMembers(retained.team, entries), entries,
         launch: retained.launch, runtime: options.runtime, action: 'read' });
     }

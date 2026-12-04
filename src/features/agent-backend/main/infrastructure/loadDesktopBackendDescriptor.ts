@@ -14,6 +14,7 @@ import type {
   DesktopBackendDescriptor,
   DesktopBackendDescriptorSelection,
 } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+import type { CapturedHostClientOptions } from './CapturedHostClientState';
 
 export type {
   DesktopBackendDescriptor,
@@ -41,6 +42,8 @@ const descriptorToken = Symbol('retained-desktop-descriptor');
 export class RetainedDesktopBackendDescriptor {
   readonly #original: CapturedProfileOriginal;
   readonly #owners: readonly OwnerOriginal[];
+  readonly #snapshot: DesktopBackendDescriptor;
+  #lost = false;
   readonly descriptor: DesktopBackendDescriptor;
 
   constructor(
@@ -53,6 +56,7 @@ export class RetainedDesktopBackendDescriptor {
     this.#original = original;
     this.#owners = Object.freeze([...owners]);
     this.descriptor = descriptor;
+    this.#snapshot = structuredClone(descriptor);
     Object.freeze(this);
   }
 
@@ -62,9 +66,17 @@ export class RetainedDesktopBackendDescriptor {
   }
 
   assertCurrent(): void {
+    this.#assertCurrent();
+  }
+
+  #assertCurrent(): void {
+    if (this.#lost) throw new BackendRoutingError('hold');
     try {
       this.#original.assertCurrent();
+      if (!isDeepStrictEqual(this.descriptor, this.#snapshot))
+        throw new BackendRoutingError('hold');
     } catch {
+      this.#lost = true;
       throw new BackendRoutingError('hold');
     }
   }
@@ -75,13 +87,50 @@ export class RetainedDesktopBackendDescriptor {
       // Caller row mismatch is outside either physical original's sticky loss state.
       if (!selected || !isDeepStrictEqual(selected.owner, owner))
         throw new BackendRoutingError('hold');
-      this.#original.assertCurrent();
+      this.#assertCurrent();
       selected.original?.profile.assertCurrent();
       return selected.original;
     } catch {
       throw new BackendRoutingError('hold');
     }
   }
+}
+
+const readActualOwnerOriginal = RetainedDesktopBackendDescriptor.prototype.ownerOriginal;
+const assertActualDescriptor = RetainedDesktopBackendDescriptor.prototype.assertCurrent;
+
+/** Consume the actual private holder, never an overridable callback-shaped issuer. */
+export function readRetainedDesktopOwnerOriginal(
+  issuer: RetainedDesktopBackendDescriptor,
+  owner: DescriptorOwner
+): CapturedDesktopOwnerOriginal | undefined {
+  return readActualOwnerOriginal.call(issuer, owner);
+}
+
+export function assertRetainedDesktopBackendDescriptor(
+  issuer: RetainedDesktopBackendDescriptor
+): void {
+  try {
+    assertActualDescriptor.call(issuer);
+  } catch {
+    throw new BackendRoutingError('hold');
+  }
+}
+
+/** Initial and explicit recovery clients receive the same actual descriptor/owner reference. */
+export function captureDesktopHostSourceInstallation(
+  issuer: RetainedDesktopBackendDescriptor | undefined,
+  reference: Readonly<{ ownerId: string; revision: string }>
+): Pick<CapturedHostClientOptions, 'sourceInstallation'> {
+  if (!issuer) return {};
+  assertRetainedDesktopBackendDescriptor(issuer);
+  const owners = issuer.descriptor.owners.filter(
+    (owner) => ownerKey(owner) === ownerKey(reference)
+  );
+  const owner = owners[0];
+  if (!owner || owners.length !== 1) throw new BackendRoutingError('hold');
+  if (!readRetainedDesktopOwnerOriginal(issuer, owner)) return {};
+  return { sourceInstallation: Object.freeze({ descriptor: issuer, owner }) };
 }
 
 function assertOwnerJoin(owner: DescriptorOwner, raw: CapturedHostOwner): void {

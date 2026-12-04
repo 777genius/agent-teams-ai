@@ -1,15 +1,32 @@
 import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FileRuntimeSourceIndex } from '../../dist/adapters/profile/FileRuntimeSourceIndex.js';
+import { FileManagementCommandStore } from '../../dist/adapters/providers/FileManagementCommandStore.js';
 import { RuntimeSourceIndex } from '../../dist/composition/RuntimeSourceIndex.js';
 import { teamModelProbeProfile } from '../../dist/composition/teamLaunchModelProbe.js';
+import { runtimeSourceProcessContextSchema } from '../../dist/owned-process/runtimeSourceSelections.js';
+import { runtimeSourceRecipeIdentity } from '../../dist/composition/runtimeSourceProcessOrigin.js';
+import { providerManagementProfileSchema } from '../../dist/management/profile.js';
+import { runtimeDigest } from '../../dist/runtime/identity.js';
+import { qualifiedHostLauncher } from './native-host.ts';
+import type { QualifiedLauncherSourceOwner } from './native-host.ts';
 import type { TeamHostProfile } from '../../dist/composition/TeamHost.js';
 import type { RuntimeSourceGrant } from '../../dist/composition/runtimeSourceContracts.js';
 import type { CapturedHostFingerprintIdentity } from '../../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import type { CodexMemberProfile } from '../../dist/composition/runtimeProfile.js';
+import type {
+  HostLauncherSourceSelection,
+  RuntimeSourceProcessOrigin,
+} from '../../dist/composition/runtimeSourceProcessOrigin.js';
 
 /** Real source journal with disposable equal-byte executables; no native provider is executed. */
-export async function runtimeSourceSelectionFixture(profile: TeamHostProfile, assertWriter: () => void,
-  captureFingerprintIdentity: () => CapturedHostFingerprintIdentity) {
+export async function runtimeSourceSelectionFixture(
+  profile: TeamHostProfile,
+  assertWriter: () => void,
+  captureFingerprintIdentity: () => CapturedHostFingerprintIdentity
+) {
   const template = profile.runtime!.providerTemplates![0]!;
   const bytes = '#!/bin/sh\nprintf TEST-source-selection\n';
   const executable = (name: string) => {
@@ -55,4 +72,164 @@ export async function runtimeSourceSelectionFixture(profile: TeamHostProfile, as
       return { executable: selected, selection: publication.selection! };
     },
   };
+}
+
+/** A real markerless Codex original and actual Main source owner; no native process is opened. */
+export async function qualifiedRuntimeSourceLauncher(
+  root: string,
+  identity: CapturedHostFingerprintIdentity,
+  profile: CodexMemberProfile,
+  assertOriginal: () => void
+) {
+  const { tsImport } = await import('tsx/esm/api');
+  const [{ CapturedWindowsRuntimeSources }, { captureWindowsSourceAssociation }] =
+    (await Promise.all([
+      tsImport(
+        new URL(
+          '../../../../src/features/agent-backend/main/infrastructure/CapturedWindowsRuntimeSources.ts',
+          import.meta.url
+        ).href,
+        { parentURL: import.meta.url, tsconfig: false }
+      ),
+      tsImport(
+        new URL(
+          '../../../../src/features/agent-backend/main/infrastructure/capturedWindowsSourceAssociation.ts',
+          import.meta.url
+        ).href,
+        { parentURL: import.meta.url, tsconfig: false }
+      ),
+    ])) as [
+      {
+        CapturedWindowsRuntimeSources: new (
+          context: unknown,
+          grants: readonly RuntimeSourceGrant[],
+          profiles: readonly unknown[],
+          assertCurrent: () => void,
+          plugin: undefined,
+          readHeader: () => CapturedHostFingerprintIdentity
+        ) => QualifiedLauncherSourceOwner;
+      },
+      {
+        captureWindowsSourceAssociation(
+          kind: 'member',
+          raw: CodexMemberProfile,
+          index: number
+        ): unknown;
+      },
+    ];
+  const seed = providerManagementProfileSchema.parse({
+    provider: 'codex',
+    profileId: 'TEST-source-management',
+    configRevision: 'TEST-source-management-config',
+    accountBinding: profile.accountBinding,
+    cwd: profile.cwd,
+    environment: profile.environment,
+    executable: profile.executable,
+    protocolRevision: profile.protocolRevision,
+    timeoutMs: profile.limits.timeoutMs,
+    ...(profile.windowsBroker ? { windowsBroker: profile.windowsBroker } : {}),
+  });
+  const scope = {
+    teamId: profile.teamId,
+    projectId: 'TEST-project',
+    workspaceId: 'TEST-workspace',
+  };
+  const context = runtimeSourceProcessContextSchema.parse({
+    owner: {
+      ownerId: identity.value.ownerId,
+      profileId: identity.value.profileId,
+      revision: 'TEST-owner-revision',
+      storageRoot: root,
+    },
+    teams: [{ scope }],
+    management: [seed],
+    runtime: { members: [profile] },
+  });
+  const snapshot = structuredClone(context),
+    originalProfile = structuredClone(profile);
+  const current = () => {
+    assertOriginal();
+    assert.deepEqual(context, snapshot);
+    assert.deepEqual(profile, originalProfile);
+  };
+  const grant: RuntimeSourceGrant = {
+    targetId: 'c'.repeat(64),
+    ownerId: context.owner.ownerId,
+    ownerRevision: context.owner.revision,
+    contextId: 'TEST-context',
+    projectPath: profile.cwd,
+    runtimeId: 'codex',
+    profileId: seed.profileId,
+    configRevision: seed.configRevision,
+    teamScopes: [scope],
+  };
+  const input = {
+    grant,
+    commandId: 'TEST-original-codex-source',
+    expectedRevision: runtimeDigest({ grant, seed }),
+    candidate: { sourceKind: 'captured' as const, executable: profile.executable },
+  };
+  const selected = {
+    previousRevision: input.expectedRevision,
+    commandId: input.commandId,
+    grant,
+    candidate: input.candidate,
+  };
+  const record = { ...selected, revision: runtimeDigest(selected) };
+  const commands = new FileManagementCommandStore(root);
+  commands.write({
+    schemaVersion: 1,
+    kind: 'runtime.source',
+    commandId: input.commandId,
+    profileId: seed.profileId,
+    configRevision: seed.configRevision,
+    providerId: seed.provider,
+    fingerprint: runtimeDigest(input),
+    selectionDigest: runtimeDigest({ grant, seed }),
+    resourceId: grant.targetId,
+    resourceHeld: false,
+    sourceId: grant.targetId,
+    revision: record.revision,
+    expectedRevision: input.expectedRevision,
+    publicationJson: JSON.stringify(input),
+    phase: 'published',
+  });
+  new FileRuntimeSourceIndex(root, current).publish(record, input.expectedRevision);
+  const origin: RuntimeSourceProcessOrigin = {
+    sourceId: grant.targetId,
+    revision: record.revision,
+    origin: {
+      kind: 'runtime',
+      scope,
+      projectPath: profile.cwd,
+      teamId: profile.teamId,
+      memberId: profile.memberId,
+      recipeIdentity: runtimeSourceRecipeIdentity(profile),
+    },
+  };
+  const selection: HostLauncherSourceSelection = {
+    kind: 'runtime-source',
+    sourceId: grant.targetId,
+    revision: record.revision,
+    role: 'member',
+    index: 0,
+    memberId: profile.memberId,
+    scope,
+    projectPath: profile.cwd,
+  };
+  const association = captureWindowsSourceAssociation('member', profile, 0);
+  assert.ok(association);
+  const launcher = await qualifiedHostLauncher(root, identity, context, current, {
+    selection,
+    createOwner: (readHeader) =>
+      new CapturedWindowsRuntimeSources(
+        context,
+        [grant],
+        [{ ...profile, association }],
+        current,
+        undefined,
+        readHeader
+      ),
+  });
+  return { ...launcher, origin };
 }

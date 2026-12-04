@@ -9,6 +9,18 @@ import type { TestContext } from 'node:test';
 
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
+import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
+import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import {
+  createMemberObservation,
+  qualifyMemberObservation,
+  readMemberProfilePairs,
+  prepareMemberProfile,
+  adoptMemberProfiles,
+} from '../dist/composition/createMemberEntry.js';
+import { applyLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
+import { createCapturedTeamLaunch } from '../dist/composition/TeamLaunchComposition.js';
 import {
   PreparedRuntimeRecipeTemplates,
   PreparedRuntimeProfileIdentity,
@@ -18,6 +30,12 @@ import {
 import { RetainedRuntimeRecipeOriginal } from '../dist/composition/RetainedRuntimeRecipeOriginal.js';
 import { resolveRuntimeRecipe } from '../dist/composition/runtimeRecipe.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { selectRuntimeObservation } from '../dist/composition/resolveRuntimeControlEntry.js';
+import { readOriginalRuntimeBindings } from '../dist/composition/retainedRuntimeCapture.js';
+import {
+  registerRuntimeOpening,
+  hasRuntimeOpening,
+} from '../dist/composition/createRuntimeLifecyclePorts.js';
 import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import {
   profileDigestIdentitySchema,
@@ -31,9 +49,21 @@ import {
 } from '../dist/management/identity.js';
 import { deriveSecretFingerprint } from '../dist/management/secretFingerprint.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
+import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { effectId } from '../dist/team/identity.js';
 import { TeamLaunchError } from '../dist/team-launch/contracts.js';
+import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
+import type {
+  HostedTeam,
+  MemberEntry,
+  MemberProfileOriginal,
+  MemberProfilePairs,
+} from '../dist/composition/MemberEntry.js';
+import type { PreparedMemberProfileChange } from '../dist/composition/createMemberEntry.js';
+import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
+import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+import type { TeamStore } from '../dist/team/ports.js';
 
 const options = { concurrency: false, timeout: 15_000 };
 const held = (error: unknown) => error instanceof TeamLaunchError && error.code === 'hold';
@@ -44,175 +74,990 @@ function fixture(t: TestContext) {
   const owner = { ownerId: 'TEST-owner', profileId: 'TEST-host' };
   const header = new FileHostFingerprintIdentity(root, owner, () => {}).createInitial(() => {});
   const common = {
-    cwd: root, executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
+    cwd: root,
+    executable: { path: realpathSync(process.execPath), sha256: 'a'.repeat(64) },
     environment: { HOME: root, TEST_KEY: 'TEST-private-template-key' },
-    teamId: 'TEST-template-team', memberId: 'TEST-template-member', principalId: 'TEST-template-principal',
-    sessionId: 'TEST-template-session', generation: 0, configRevision: 'TEST-template-revision',
-    model: 'TEST-model', accountBinding: 'TEST-account',
-    limits: { queuedInputs: 4, inputBytes: 65536, outputBytes: 8192,
-      outputEvents: 16, pendingInteractions: 4, timeoutMs: 1000 },
+    teamId: 'TEST-template-team',
+    memberId: 'TEST-template-member',
+    principalId: 'TEST-template-principal',
+    sessionId: 'TEST-template-session',
+    generation: 0,
+    configRevision: 'TEST-template-revision',
+    model: 'TEST-model',
+    accountBinding: 'TEST-account',
+    limits: {
+      queuedInputs: 4,
+      inputBytes: 65536,
+      outputBytes: 8192,
+      outputEvents: 16,
+      pendingInteractions: 4,
+      timeoutMs: 1000,
+    },
   };
   const claude = runtimeMemberProfileSchema.parse({
-    ...common, provider: 'claude', nativeTools: [], autoAllowedTools: [],
-    extraArgs: ['TEST-private-argument'], nativeOptions: { projectInstructions: { append: 'TEST-private-instructions' } },
+    ...common,
+    provider: 'claude',
+    nativeTools: [],
+    autoAllowedTools: [],
+    extraArgs: ['TEST-private-argument'],
+    nativeOptions: { projectInstructions: { append: 'TEST-private-instructions' } },
   });
   const opencode = runtimeMemberProfileSchema.parse({
-    ...common, provider: 'opencode', protocolRevision: '1.19.4',
-    environment: { ...common.environment, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root },
-    endpoint: 'http://127.0.0.1:12345', nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
+    ...common,
+    provider: 'opencode',
+    protocolRevision: '1.19.4',
+    environment: {
+      ...common.environment,
+      XDG_CONFIG_HOME: root,
+      XDG_DATA_HOME: root,
+      XDG_CACHE_HOME: root,
+    },
+    endpoint: 'http://127.0.0.1:12345',
+    nativeOptions: { providerId: 'TEST-provider', agent: 'build' },
   });
-  const prepare = (templates: readonly RuntimeMemberProfile[], current = () => {},
-    preparation?: () => void) => PreparedRuntimeRecipeTemplates.prepare({
-    templates, identity: header, assertCurrent: current,
-    ...(preparation ? { assertPreparationCurrent: preparation } : {}),
-  });
-  return { root, header, owner, claude, opencode, prepare,
-    bytes: () => readFileSync(join(root, '.host-fingerprint-identity.json')) };
+  const prepare = (
+    templates: readonly RuntimeMemberProfile[],
+    current = () => {},
+    preparation?: () => void
+  ) =>
+    PreparedRuntimeRecipeTemplates.prepare({
+      templates,
+      identity: header,
+      assertCurrent: current,
+      ...(preparation ? { assertPreparationCurrent: preparation } : {}),
+    });
+  return {
+    root,
+    header,
+    owner,
+    claude,
+    opencode,
+    prepare,
+    bytes: () => readFileSync(join(root, '.host-fingerprint-identity.json')),
+  };
 }
 
-test('fresh template selection requires a nominal raw proof; restoring alone grants no legacy path', options, async t => {
-  const f = fixture(t), runtime = { members: [], providerTemplates: [f.claude] };
-  for (const restoring of [false, true])
-    assert.throws(() => resolveRuntimeRecipe(runtime, 'TEST-team', 'TEST-member', 'anthropic', restoring), held);
-  const exact = resolveRuntimeRecipe({ members: [f.claude] }, f.claude.teamId, f.claude.memberId, 'anthropic');
-  assert.deepEqual(exact, f.claude);
-  assert.notEqual(exact, f.claude);
-  const prepared = await f.prepare(runtime.providerTemplates);
-  const material = {
-    domain: 'agent-teams/runtime-template/v2', ownerId: f.owner.ownerId,
-    profileId: f.owner.profileId, template: f.claude,
+function memberFixture(t: TestContext) {
+  const f = fixture(t),
+    base = f.claude,
+    principalId = 'TEST-human';
+  const binding = {
+    backendId: 'TEST-backend',
+    teamId: base.teamId,
+    teamName: 'TEST-profile-pairs',
   };
-  const expected = await deriveSecretFingerprint(material, { ...f.header.value.fingerprintKdf });
-  assert.equal(prepared.fingerprint(f.claude), expected.fingerprint, 'the exact raw template enters the KDF');
-  const selection = effectId('runtime-template', 'TEST-team', 'TEST-member', expected.fingerprint);
-  const recipe = resolveRuntimeRecipe(runtime, 'TEST-team', 'TEST-member', 'anthropic', false, prepared);
-  assert.equal(recipe.principalId, 'agent:' + selection);
-  assert.equal(recipe.sessionId, effectId('session', selection));
-  assert.equal(recipe.configRevision, 'template-' + selection);
-  assert.equal(recipe.environment.TEST_KEY, f.claude.environment.TEST_KEY);
-  assert.doesNotMatch(JSON.stringify(prepared), /TEST-private-template-key|TEST-private-argument|TEST-private-instructions/);
-  const forged = Object.create(Object.getPrototypeOf(prepared)) as PreparedRuntimeRecipeTemplates;
-  assert.throws(() => resolveRuntimeRecipe(runtime, 'TEST-team', 'TEST-member', 'anthropic', false, forged), held);
-});
-
-test('cold preparation and an unrelated provider retain the same original template identity', options, async t => {
-  const f = fixture(t), before = f.bytes();
-  const first = await f.prepare([f.claude]);
-  const both = await f.prepare([f.opencode, f.claude]);
-  const reopened = await PreparedRuntimeRecipeTemplates.prepare({
-    templates: [structuredClone(f.claude)],
-    identity: new FileHostFingerprintIdentity(f.root, f.owner, () => {}).readExisting()!,
-    assertCurrent() {},
+  const delivery = {
+    ...binding,
+    runId: 'TEST-run',
+    memberId: base.memberId,
+    generation: 'TEST-initial',
+  };
+  const definition: HostedTeam['definition'] = {
+    binding,
+    scope: {
+      projectId: 'TEST-project',
+      workspaceId: 'TEST-workspace',
+      teamId: base.teamId,
+      runId: delivery.runId,
+      memberId: principalId,
+      generation: '0',
+    },
+    members: [
+      { memberId: base.memberId, name: 'captain', role: 'lead', delivery, launchPolicy: 'launch' },
+    ],
+    grants: [
+      {
+        principalId,
+        memberName: 'user',
+        permissions: ['read', 'admin', 'task.write', 'message.write'],
+      },
+      {
+        principalId: base.principalId,
+        memberName: 'captain',
+        permissions: ['read', 'task.write', 'message.write'],
+      },
+    ],
+  };
+  const store = new TeamOwnerStore(f.root, binding.teamName);
+  const owner = createFilesystemTeamOwner({
+    root: f.root,
+    binding,
+    store,
+    members: definition.members,
+    grants: definition.grants,
   });
-  assert.equal(first.fingerprint(f.claude), both.fingerprint(f.claude));
-  assert.equal(first.fingerprint(f.claude), reopened.fingerprint(f.claude));
-  assert.notEqual(both.fingerprint(f.claude), both.fingerprint(f.opencode));
-  assert.equal(f.bytes().equals(before), true);
-  assert.equal(Reflect.set(first.fingerprintKdf, 'salt', 'f'.repeat(32)), false);
-});
+  const team: HostedTeam = {
+    definition,
+    owner,
+    connection: owner.connect(principalId),
+    operatorPrincipalId: principalId,
+  };
+  const sourcePath = join(f.root, 'TEST-base-profile.json'),
+    sourceBytes = JSON.stringify(base);
+  writeFileSync(sourcePath, sourceBytes);
+  const assertStableOriginal = () => {
+    if (readFileSync(sourcePath, 'utf8') !== sourceBytes)
+      throw new TeamLaunchError('hold', 'TEST-source-original');
+  };
+  const bindings = new FileTeamRuntimeBindings(store);
+  const readOriginal = (): MemberProfileOriginal =>
+    owner.withLaunchAuthority(principalId, 'read', () =>
+      store.fenced(() => bindings.profileOriginal(delivery))
+    );
+  const observe = () =>
+    createMemberObservation({
+      ownerId: f.owner.ownerId,
+      team,
+      baseProfile: base,
+      readOriginal,
+      assertOriginal: assertStableOriginal,
+      captureFingerprintIdentity: (descriptor) => {
+        f.header.assertCurrent();
+        assert.deepEqual(descriptor, f.header.value.fingerprintKdf);
+        return f.header;
+      },
+    });
+  const qualify = (assertPreparationCurrent = () => {}) =>
+    qualifyMemberObservation({
+      observation: observe(),
+      baseProfile: base,
+      identity: f.header,
+      assertStableOriginal,
+      assertPreparationCurrent,
+      readOriginal,
+    });
+  let opens = 0;
+  const runtime = {
+    read: () => ({ attached: false, nativeReady: false }),
+    async open() {
+      opens++;
+      throw new Error('TEST unexpected native open');
+    },
+  };
+  const fresh = (entry: MemberEntry) =>
+    createCapturedTeamLaunch({
+      root: f.root,
+      team,
+      principalId,
+      hostIncarnation: 'TEST-incarnation',
+      members: [{ entry, instructions: 'TEST instructions' }],
+      runtime,
+      onProgress() {},
+    });
+  const record = () =>
+    store.read<TeamLaunchRecord>(`launches/${runtimeDigest(delivery.runId)}.json`);
+  return {
+    ...f,
+    base,
+    team,
+    store,
+    bindings,
+    delivery,
+    principalId,
+    sourcePath,
+    assertStableOriginal,
+    readOriginal,
+    observe,
+    qualify,
+    fresh,
+    record,
+    runtime,
+    opens: () => opens,
+  };
+}
 
-test('raw template changes and observed lifetime loss cannot heal an already issued proof', options, async t => {
-  const f = fixture(t), templates = [f.claude];
-  let preparing = true;
-  const prepared = await f.prepare(templates, () => {}, () => {
-    if (!preparing) throw new Error('TEST template preparation ended');
+/** An actual stored historical fixture, not a fresh producer's algorithm fallback. */
+function historicalMember(f: ReturnType<typeof memberFixture>, withoutGeneration = false) {
+  const { base, delivery, store, runtime, team, principalId } = f;
+  return new TeamLaunchOwner({
+    definition: {
+      launchId: delivery.runId,
+      rosterRevision: 'TEST-original-roster',
+      rosterScope: team.definition.scope,
+      members: [
+        {
+          memberId: base.memberId,
+          binding: {
+            backendId: delivery.backendId,
+            teamId: base.teamId,
+            runId: delivery.runId,
+            memberId: base.memberId,
+            generation: delivery.generation,
+          },
+          configurationDigest: runtimeDigest(base),
+          baseConfigurationDigest: runtimeDigest(base),
+          contextDigest: 'b'.repeat(64),
+          configRevision: base.configRevision,
+          skipped: false,
+          timeoutMs: base.limits.timeoutMs,
+          ...(withoutGeneration ? {} : { runtimeGeneration: 0 }),
+        },
+      ],
+    },
+    store,
+    hostIncarnation: 'TEST-incarnation',
+    runtime,
+    onProgress() {},
+    authorized: (action, callback) => team.owner.withLaunchAuthority(principalId, action, callback),
+    captureActor: () =>
+      team.owner.withLaunchAuthority(principalId, 'control', (authorityRevision) => ({
+        principalId,
+        authorityRevision,
+      })),
   });
-  preparing = false;
-  assert.doesNotThrow(() => prepared.fingerprint(f.claude), 'completed preparation authority is not retained');
-  const other = structuredClone(f.claude);
-  other.environment.TEST_KEY = 'TEST-another-key';
-  assert.throws(() => prepared.fingerprint(other), held);
-  assert.doesNotThrow(() => prepared.fingerprint(f.claude), 'a foreign argument does not replace or poison the original');
-  const old = f.claude.environment.TEST_KEY;
-  f.claude.environment.TEST_KEY = 'TEST-replaced-key';
-  assert.throws(() => prepared.assertCurrent(), held);
-  f.claude.environment.TEST_KEY = old!;
-  assert.throws(() => prepared.assertCurrent(), held);
-});
+}
 
-test('duplicate or excessive private templates refuse before crypto admission', options, async t => {
-  const f = fixture(t);
-  const mock = t.mock.method(crypto, 'scrypt', () => assert.fail('TEST invalid templates cannot derive a proof'));
-  syncBuiltinESMExports();
-  try {
-    await assert.rejects(f.prepare([f.claude, structuredClone(f.claude)]), held);
-    await assert.rejects(f.prepare([f.claude, f.opencode, f.claude, f.opencode]), held);
-  } finally { mock.mock.restore(); syncBuiltinESMExports(); }
-});
+function adoptMember(change: PreparedMemberProfileChange, selection: MemberEntry['selection']) {
+  const entry = change.entry;
+  entry.profile = structuredClone(change.profile);
+  entry.binding = structuredClone(change.binding);
+  entry.delivery = { ...entry.delivery, ...change.binding };
+  entry.team.definition.members.find(
+    (member) => member.memberId === change.profile.memberId
+  )!.delivery = entry.delivery;
+  entry.config = structuredClone(change.config);
+  if (selection === undefined) delete entry.selection;
+  else entry.selection = structuredClone(selection);
+}
 
-test('only a full actual markerless original authorizes historical template reconstruction', options, async t => {
-  const f = fixture(t), teamId = 'TEST-retained-team', memberId = 'TEST-retained-member';
-  // Independent historical fixture formula, never used by a fresh production capture.
-  const selected = effectId('runtime-template', teamId, memberId, runtimeDigest(f.claude));
-  const legacy = runtimeMemberProfileSchema.parse({ ...f.claude, teamId, memberId,
-    principalId: 'agent:' + selected, sessionId: effectId('session', selected), configRevision: 'template-' + selected });
-  const profileId = 'team-probe-' + runtimeDigest(legacy);
-  const row = storedModelProbeSchema.parse({
-    schemaVersion: 1, kind: 'model.probe', commandId: 'TEST-retained-template-probe',
-    profileId, configRevision: profileId, resourceId: 'b'.repeat(64), selectionDigest: 'c'.repeat(64),
-    providerId: 'TEST-provider', modelId: 'TEST-model', fingerprint: 'd'.repeat(64),
-    phase: 'completed', ok: true, resourceHeld: false, context: 'e'.repeat(64), expiresAt: Date.now() + 60_000,
-  });
-  const store = new FileManagementCommandStore(f.root);
-  store.write(row);
-  const read = () => store.read(row.commandId);
-  const original = RetainedRuntimeRecipeOriginal.capture({
-    teamId, memberIds: [memberId], original: read(), readOriginal: read, assertCurrent() {},
-  });
-  const runtime = { members: [], providerTemplates: [f.claude] };
-  const result = resolveRuntimeRecipe(runtime, teamId, memberId, 'anthropic', true, original);
-  assert.deepEqual(result, legacy);
-  assert.equal('team-probe-' + runtimeDigest(result), row.profileId);
-  assert.throws(() => resolveRuntimeRecipe(runtime, teamId, 'TEST-new-member', 'anthropic', true, original), held);
-  assert.throws(() => resolveRuntimeRecipe(runtime, 'TEST-new-team', memberId, 'anthropic', true, original), held);
-  store.write({ ...row, expiresAt: row.expiresAt + 1 });
-  assert.throws(() => resolveRuntimeRecipe(runtime, teamId, memberId, 'anthropic', true, original), held);
-  store.write(row);
-  assert.throws(() => resolveRuntimeRecipe(runtime, teamId, memberId, 'anthropic', true, original), held);
-  const fresh = RetainedRuntimeRecipeOriginal.capture({
-    teamId, memberIds: [memberId], original: read(), readOriginal: read, assertCurrent() {},
-  });
-  assert.deepEqual(resolveRuntimeRecipe(runtime, teamId, memberId, 'anthropic', true, fresh), legacy);
-  assert.deepEqual(read(), row);
-  const protectedRow = { ...row, selectionFingerprintKdf: f.header.value.fingerprintKdf };
-  assert.throws(() => RetainedRuntimeRecipeOriginal.capture({
-    teamId, memberIds: [memberId], original: protectedRow, readOriginal: () => protectedRow, assertCurrent() {},
-  }), held);
-});
-
-for (const loss of ['template', 'cancel'] as const) {
-  test('template ' + loss + ' loss during KDF cannot issue synchronous recipe authority', options, async t => {
-    const f = fixture(t);
-    let callback: Parameters<typeof crypto.scrypt>[4] | undefined, current = true, issued = false;
-    const buffers: Buffer[] = [];
-    const mock = t.mock.method(crypto, 'scrypt', (...[input, salt, length, settings, next]: Parameters<typeof crypto.scrypt>) => {
-      assert.ok(Buffer.isBuffer(input)); assert.ok(Buffer.isBuffer(salt));
-      assert.equal(length, 32);
-      assert.deepEqual(settings, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
-      buffers.push(input, salt); callback = next;
+test(
+  'member metadata stays cold and fresh launch publication uses both real protected pairs',
+  options,
+  async (t) => {
+    const f = memberFixture(t),
+      original = crypto.scrypt;
+    let jobs = 0;
+    const mock = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+      jobs++;
+      original(...args);
     });
     syncBuiltinESMExports();
-    const pending = f.prepare([f.claude], () => {}, () => {
-      if (!current) throw new Error('TEST original template preparation cancelled');
-    });
-    const observed = pending.then(() => { issued = true; });
-    void observed.catch(() => {});
-    const finish = () => { const next = callback; callback = undefined; next?.(null, Buffer.alloc(32, 0x61)); };
     try {
-      assert.ok(callback, 'the actual bounded crypto queue owns the original operation');
-      if (loss === 'template') f.claude.environment.TEST_KEY = 'TEST-replaced-during-crypto';
-      else current = false;
-      assert.equal(issued, false);
-      assert.ok(buffers[0]!.some(byte => byte !== 0));
-      finish();
-      await assert.rejects(pending, loss === 'template' ? held : /TEST original template preparation cancelled/);
-      assert.equal(issued, false);
-      for (const buffer of buffers) assert.ok(buffer.every(byte => byte === 0));
+      const observation = f.observe();
+      observation.assertOriginal();
+      assert.equal(jobs, 0);
+      assert.equal(observation.profilePairs, undefined);
+      assert.equal(f.record(), undefined, 'metadata cannot synthesize a launch');
+      for (const key of ['environment', 'executable', 'accountBinding', 'limits', 'model'])
+        assert.equal(Object.hasOwn(observation.profile, key), false);
+      assert.equal(Object.hasOwn(observation, 'provider'), false);
+      const entry = await f.qualify();
+      assert.equal(jobs, 1, 'one actual base material, with effective material reuse');
+      const selected = readMemberProfilePairs(entry);
+      assert.ok(selected.baseConfigurationIdentity && selected.configurationIdentity);
+      assert.notEqual(selected.configurationDigest, runtimeDigest(f.base));
+      const launch = f.fresh(entry);
+      assert.equal(launch.read().members.length, 1);
+      const stored = f.readOriginal().pairs;
+      assert.deepEqual(stored, selected);
+      assert.deepEqual(readMemberProfilePairs(entry), selected);
+      assert.equal(jobs, 1, 'synchronous consumers do not derive another material proof');
+      assert.equal(JSON.stringify(f.record()).includes(f.base.environment.TEST_KEY!), false);
+      assert.equal(f.opens(), 0);
     } finally {
-      finish(); await observed.catch(() => {});
-      mock.mock.restore(); syncBuiltinESMExports();
+      mock.mock.restore();
+      syncBuiltinESMExports();
     }
-  });
+  }
+);
+
+test(
+  'actual historical pairs survive an undefined generation selection without becoming fresh',
+  options,
+  async (t) => {
+    const f = memberFixture(t);
+    historicalMember(f, true);
+    const before = JSON.stringify(f.record()),
+      observation = f.observe();
+    assert.equal(observation.selection, undefined);
+    assert.equal(observation.profilePairs?.configurationDigest, runtimeDigest(f.base));
+    assert.equal(Object.hasOwn(observation.profilePairs!, 'configurationIdentity'), false);
+    const entry = await f.qualify();
+    assert.ok(PreparedRuntimeProfileIdentity.is(entry.baseProfileIdentity));
+    assert.ok(PreparedRuntimeProfileIdentity.is(entry.profileIdentity));
+    assert.deepEqual(readMemberProfilePairs(entry), observation.profilePairs);
+    assert.equal(
+      JSON.stringify(f.record()),
+      before,
+      'qualification cannot relabel old stored bytes'
+    );
+    assert.equal(f.opens(), 0);
+  }
+);
+
+test(
+  'lost Header blocks a profile comparison without erasing structural original custody',
+  options,
+  async (t) => {
+    const f = memberFixture(t),
+      entry = await f.qualify();
+    f.fresh(entry);
+    const observation = f.observe();
+    observation.assertProfileIdentity();
+    rmSync(join(f.root, '.host-fingerprint-identity.json'));
+    assert.throws(() => observation.assertProfileIdentity());
+    assert.doesNotThrow(() => observation.assertOriginal());
+    assert.deepEqual(observation.binding, entry.binding);
+    assert.ok(f.record());
+    assert.equal(f.opens(), 0);
+  }
+);
+
+test(
+  'configured adoption preserves the actual old base pair and outlives its preparation caller',
+  options,
+  async (t) => {
+    const f = memberFixture(t),
+      launch = historicalMember(f),
+      entry = await f.qualify();
+    const base = readMemberProfilePairs(entry),
+      configuration = { model: 'TEST-next-model' };
+    const profile = applyLaunchConfiguration(entry.baseProfile, configuration);
+    let active = true,
+      publications = 0;
+    const guard = () => {
+      if (!active) throw new TeamLaunchError('hold', 'TEST-operation-retired');
+    };
+    const change = await prepareMemberProfile({
+      entry,
+      profile,
+      assertPreparationCurrent: guard,
+      readOriginal: entry.readProfileOriginal,
+    });
+    assert.equal(change.pairs.baseConfigurationDigest, base.baseConfigurationDigest);
+    assert.equal(Object.hasOwn(change.pairs, 'baseConfigurationIdentity'), false);
+    assert.ok(change.pairs.configurationIdentity);
+    const result = adoptMemberProfiles({
+      changes: [change],
+      assertCurrent: guard,
+      readOriginal: (target) => target.readProfileOriginal(),
+      adopt: adoptMember,
+      publish(adopt) {
+        publications++;
+        launch.prepare(
+          {
+            commandId: 'TEST-configure',
+            sourceRosterRevision: launch.read().rosterRevision,
+            members: [
+              {
+                memberId: profile.memberId,
+                configuration,
+                ...change.pairs,
+                configRevision: profile.configRevision,
+              },
+            ],
+          },
+          adopt
+        );
+        return 'TEST-published';
+      },
+    });
+    assert.equal(result, 'TEST-published');
+    assert.equal(publications, 1);
+    active = false;
+    assert.throws(() => change.assertCurrent(), held, 'retired operation cannot publish again');
+    assert.deepEqual(
+      readMemberProfilePairs(entry),
+      change.pairs,
+      'adopted source lifetime is independent'
+    );
+    assert.deepEqual(f.readOriginal().pairs, change.pairs);
+    assert.equal(entry.profile.model, configuration.model);
+    assert.equal(f.opens(), 0);
+  }
+);
+
+test(
+  'qualification retirement and missing nominal cannot authorize a fresh legacy witness',
+  options,
+  async (t) => {
+    const f = memberFixture(t);
+    let active = true;
+    const pending = f.qualify(() => {
+      if (!active) throw new TeamLaunchError('hold', 'TEST-retired');
+    });
+    active = false;
+    await assert.rejects(pending, held);
+    assert.equal(f.record(), undefined);
+    const entry = await f.qualify();
+    const forged = { ...entry, profileIdentity: { ...entry.profileIdentity } };
+    assert.throws(() => Reflect.apply(readMemberProfilePairs, undefined, [forged]), held);
+    assert.ok(
+      readMemberProfilePairs(entry).configurationIdentity,
+      'rejected caller does not poison shared material'
+    );
+    assert.equal(f.opens(), 0);
+  }
+);
+
+test(
+  'owned restart bookkeeping adopts its exact new binding without another material job',
+  options,
+  async (t) => {
+    const f = memberFixture(t),
+      original = crypto.scrypt;
+    let jobs = 0;
+    const mock = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+      jobs++;
+      original(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      const entry = await f.qualify(),
+        launch = f.fresh(entry),
+        actions = launch.memberActions();
+      const commandId = 'TEST-restart',
+        before = readMemberProfilePairs(entry);
+      const profile = {
+        ...structuredClone(entry.profile),
+        generation: entry.profile.generation + 1,
+      };
+      const binding = {
+        ...entry.binding,
+        generation: `restart-${runtimeDigest({ commandId, sourceBinding: entry.binding })}`,
+      };
+      let active = true,
+        receipt: string | undefined;
+      const guard = () => {
+        if (!active) throw new TeamLaunchError('hold', 'TEST-retired-action');
+        f.team.owner.withLaunchAuthority(f.principalId, 'control', () => {
+          if (receipt !== undefined && actions.lookup(commandId)?.fingerprint !== receipt)
+            throw new TeamLaunchError('hold', 'TEST-action-original');
+        });
+      };
+      const change = await prepareMemberProfile({
+        entry,
+        profile,
+        binding,
+        assertPreparationCurrent: guard,
+        readOriginal: entry.readProfileOriginal,
+      });
+      const source = actions.source(profile.memberId);
+      receipt = actions.prepare(
+        {
+          commandId,
+          launchId: launch.read().launchId,
+          rosterRevision: launch.read().rosterRevision,
+          memberId: profile.memberId,
+          expectedGeneration: entry.binding.generation,
+          action: 'restart',
+        },
+        {
+          ...source,
+          ...change.pairs,
+          binding,
+          runtimeGeneration: profile.generation,
+          skipped: false,
+        }
+      ).record.fingerprint;
+      actions.request(commandId);
+      assert.equal(f.readOriginal().selection?.workAllowed, false);
+      assert.doesNotThrow(() => change.assertCurrent());
+      assert.deepEqual(readMemberProfilePairs(entry), before);
+      actions.closed(commandId, () => f.opens() === 0 && !f.runtime.read().attached);
+      adoptMemberProfiles({
+        changes: [change],
+        assertCurrent: guard,
+        readOriginal: (target) => target.readProfileOriginal(),
+        adopt: adoptMember,
+        publish: (adopt) => actions.publish(commandId, adopt),
+      });
+      active = false;
+      assert.deepEqual(entry.binding, binding);
+      assert.deepEqual(entry.selection, f.readOriginal().selection);
+      assert.deepEqual(readMemberProfilePairs(entry), change.pairs);
+      assert.notEqual(change.pairs.configurationDigest, before.configurationDigest);
+      assert.equal(jobs, 1);
+      assert.equal(f.opens(), 0);
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+);
+
+for (const loss of ['profile', 'pair', 'binding', 'source', 'guard'] as const) {
+  test(
+    'prepared member adoption refuses ' + loss + ' drift before publication',
+    options,
+    async (t) => {
+      const f = memberFixture(t),
+        entry = await f.qualify();
+      f.fresh(entry);
+      let active = true,
+        publications = 0;
+      const guard = () => {
+        if (!active) throw new TeamLaunchError('hold', 'TEST-operation-lost');
+      };
+      const change = await prepareMemberProfile({
+        entry,
+        profile: { ...structuredClone(entry.profile), generation: entry.profile.generation + 1 },
+        assertPreparationCurrent: guard,
+        readOriginal: entry.readProfileOriginal,
+      });
+      if (loss === 'profile') entry.profile.environment.TEST_KEY = 'TEST-changed';
+      if (loss === 'binding') entry.binding.generation = 'TEST-other-binding';
+      if (loss === 'guard') active = false;
+      if (loss === 'source') writeFileSync(f.sourcePath, '{}');
+      if (loss === 'pair')
+        f.store.fenced(() => {
+          const record = f.record()!;
+          record.definition.members[0]!.configurationDigest = 'c'.repeat(64);
+          record.fingerprint = runtimeDigest(record.definition);
+          f.store.write(`launches/${runtimeDigest(f.delivery.runId)}.json`, record);
+        });
+      assert.throws(
+        () =>
+          adoptMemberProfiles({
+            changes: [change],
+            assertCurrent: guard,
+            readOriginal: (target) => target.readProfileOriginal(),
+            adopt: adoptMember,
+            publish: () => {
+              publications++;
+              throw new Error('TEST-unexpected-publication');
+            },
+          }),
+        held
+      );
+      assert.equal(publications, 0);
+      assert.equal(f.opens(), 0);
+    }
+  );
+}
+
+test(
+  'a retained action target keeps its actual legacy bytes while a fresh target stays protected',
+  options,
+  async (t) => {
+    const f = memberFixture(t),
+      launch = historicalMember(f),
+      entry = await f.qualify();
+    const actions = launch.memberActions(),
+      commandId = 'TEST-retained-restart';
+    const profile = { ...structuredClone(entry.profile), generation: entry.profile.generation + 1 };
+    const binding = {
+      ...entry.binding,
+      generation: `restart-${runtimeDigest({ commandId, sourceBinding: entry.binding })}`,
+    };
+    const source = actions.source(profile.memberId);
+    const saved = actions.prepare(
+      {
+        commandId,
+        launchId: launch.read().launchId,
+        rosterRevision: launch.read().rosterRevision,
+        memberId: profile.memberId,
+        expectedGeneration: entry.binding.generation,
+        action: 'restart',
+      },
+      {
+        ...source,
+        binding,
+        runtimeGeneration: profile.generation,
+        configurationDigest: runtimeDigest(profile),
+        skipped: false,
+      }
+    ).record;
+    const guard = () => assert.deepEqual(actions.lookup(commandId), saved);
+    const readRetainedTarget = (): MemberProfilePairs => {
+      const selected = actions.lookup(commandId)!.selected;
+      return {
+        configurationDigest: selected.configurationDigest!,
+        baseConfigurationDigest: selected.baseConfigurationDigest!,
+        ...(Object.hasOwn(selected, 'configurationIdentity')
+          ? { configurationIdentity: selected.configurationIdentity! }
+          : {}),
+        ...(Object.hasOwn(selected, 'baseConfigurationIdentity')
+          ? { baseConfigurationIdentity: selected.baseConfigurationIdentity! }
+          : {}),
+      };
+    };
+    const retained = await prepareMemberProfile({
+      entry,
+      profile,
+      binding,
+      readRetainedTarget,
+      assertPreparationCurrent: guard,
+      readOriginal: entry.readProfileOriginal,
+    });
+    assert.deepEqual(retained.pairs, readRetainedTarget());
+    assert.equal(Object.hasOwn(retained.pairs, 'configurationIdentity'), false);
+    assert.notEqual(retained.profileIdentity.digest(profile), retained.pairs.configurationDigest);
+    const fresh = await prepareMemberProfile({
+      entry,
+      profile,
+      binding,
+      assertPreparationCurrent: guard,
+      readOriginal: entry.readProfileOriginal,
+    });
+    assert.ok(fresh.pairs.configurationIdentity);
+    assert.notEqual(fresh.pairs.configurationDigest, retained.pairs.configurationDigest);
+    await assert.rejects(
+      Reflect.apply(prepareMemberProfile, undefined, [
+        {
+          entry,
+          profile,
+          binding,
+          readRetainedTarget: () => undefined,
+          assertPreparationCurrent: guard,
+          readOriginal: entry.readProfileOriginal,
+        },
+      ]),
+      held,
+      'a missing retained target cannot become fresh'
+    );
+    assert.equal(f.opens(), 0);
+  }
+);
+
+test(
+  'member qualification reuses only the same physical Header and retains its new source lifetime',
+  options,
+  async (t) => {
+    const f = memberFixture(t),
+      other = fixture(t),
+      original = crypto.scrypt;
+    let jobs = 0,
+      predecessorCurrent = true;
+    const mock = t.mock.method(crypto, 'scrypt', (...args: Parameters<typeof crypto.scrypt>) => {
+      jobs++;
+      original(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      const supplied = await PreparedRuntimeProfileIdentity.prepare({
+        profile: f.base,
+        identity: f.header,
+        assertPreparationCurrent() {},
+        assertCurrent() {
+          f.assertStableOriginal();
+          if (!predecessorCurrent) throw new TeamLaunchError('hold', 'TEST-old-preparation');
+        },
+      });
+      const args = {
+        observation: f.observe(),
+        baseProfile: f.base,
+        identity: f.header,
+        preparedBaseIdentity: supplied,
+        assertStableOriginal: f.assertStableOriginal,
+        assertPreparationCurrent() {},
+        readOriginal: f.readOriginal,
+      };
+      const entry = await qualifyMemberObservation(args);
+      assert.notEqual(entry.baseProfileIdentity, supplied);
+      assert.equal(jobs, 1);
+      writeFileSync(join(other.root, '.host-fingerprint-identity.json'), f.bytes(), {
+        mode: 0o600,
+      });
+      const copiedHeader = new FileHostFingerprintIdentity(
+        other.root,
+        f.owner,
+        () => {}
+      ).readExisting()!;
+      assert.deepEqual(copiedHeader.value, f.header.value);
+      assert.notEqual(copiedHeader.value, f.header.value);
+      await assert.rejects(qualifyMemberObservation({ ...args, identity: copiedHeader }), held);
+      assert.equal(jobs, 1, 'another physical header cannot borrow this supplied proof');
+      predecessorCurrent = false;
+      assert.ok(readMemberProfilePairs(entry).configurationIdentity);
+      assert.equal(f.opens(), 0);
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+);
+
+test(
+  'fresh template selection requires a nominal raw proof; restoring alone grants no legacy path',
+  options,
+  async (t) => {
+    const f = fixture(t),
+      runtime = { members: [], providerTemplates: [f.claude] };
+    for (const restoring of [false, true])
+      assert.throws(
+        () => resolveRuntimeRecipe(runtime, 'TEST-team', 'TEST-member', 'anthropic', restoring),
+        held
+      );
+    const exact = resolveRuntimeRecipe(
+      { members: [f.claude] },
+      f.claude.teamId,
+      f.claude.memberId,
+      'anthropic'
+    );
+    assert.deepEqual(exact, f.claude);
+    assert.notEqual(exact, f.claude);
+    const prepared = await f.prepare(runtime.providerTemplates);
+    const material = {
+      domain: 'agent-teams/runtime-template/v2',
+      ownerId: f.owner.ownerId,
+      profileId: f.owner.profileId,
+      template: f.claude,
+    };
+    const expected = await deriveSecretFingerprint(material, { ...f.header.value.fingerprintKdf });
+    assert.equal(
+      prepared.fingerprint(f.claude),
+      expected.fingerprint,
+      'the exact raw template enters the KDF'
+    );
+    const selection = effectId(
+      'runtime-template',
+      'TEST-team',
+      'TEST-member',
+      expected.fingerprint
+    );
+    const recipe = resolveRuntimeRecipe(
+      runtime,
+      'TEST-team',
+      'TEST-member',
+      'anthropic',
+      false,
+      prepared
+    );
+    assert.equal(recipe.principalId, 'agent:' + selection);
+    assert.equal(recipe.sessionId, effectId('session', selection));
+    assert.equal(recipe.configRevision, 'template-' + selection);
+    assert.equal(recipe.environment.TEST_KEY, f.claude.environment.TEST_KEY);
+    assert.doesNotMatch(
+      JSON.stringify(prepared),
+      /TEST-private-template-key|TEST-private-argument|TEST-private-instructions/
+    );
+    const forged = Object.create(Object.getPrototypeOf(prepared)) as PreparedRuntimeRecipeTemplates;
+    assert.throws(
+      () => resolveRuntimeRecipe(runtime, 'TEST-team', 'TEST-member', 'anthropic', false, forged),
+      held
+    );
+  }
+);
+
+test(
+  'cold preparation and an unrelated provider retain the same original template identity',
+  options,
+  async (t) => {
+    const f = fixture(t),
+      before = f.bytes();
+    const first = await f.prepare([f.claude]);
+    const both = await f.prepare([f.opencode, f.claude]);
+    const reopened = await PreparedRuntimeRecipeTemplates.prepare({
+      templates: [structuredClone(f.claude)],
+      identity: new FileHostFingerprintIdentity(f.root, f.owner, () => {}).readExisting()!,
+      assertCurrent() {},
+    });
+    assert.equal(first.fingerprint(f.claude), both.fingerprint(f.claude));
+    assert.equal(first.fingerprint(f.claude), reopened.fingerprint(f.claude));
+    assert.notEqual(both.fingerprint(f.claude), both.fingerprint(f.opencode));
+    assert.equal(f.bytes().equals(before), true);
+    assert.equal(Reflect.set(first.fingerprintKdf, 'salt', 'f'.repeat(32)), false);
+  }
+);
+
+test(
+  'raw template changes and observed lifetime loss cannot heal an already issued proof',
+  options,
+  async (t) => {
+    const f = fixture(t),
+      templates = [f.claude];
+    let preparing = true;
+    const prepared = await f.prepare(
+      templates,
+      () => {},
+      () => {
+        if (!preparing) throw new Error('TEST template preparation ended');
+      }
+    );
+    preparing = false;
+    assert.doesNotThrow(
+      () => prepared.fingerprint(f.claude),
+      'completed preparation authority is not retained'
+    );
+    const other = structuredClone(f.claude);
+    other.environment.TEST_KEY = 'TEST-another-key';
+    assert.throws(() => prepared.fingerprint(other), held);
+    assert.doesNotThrow(
+      () => prepared.fingerprint(f.claude),
+      'a foreign argument does not replace or poison the original'
+    );
+    const old = f.claude.environment.TEST_KEY;
+    f.claude.environment.TEST_KEY = 'TEST-replaced-key';
+    assert.throws(() => prepared.assertCurrent(), held);
+    f.claude.environment.TEST_KEY = old!;
+    assert.throws(() => prepared.assertCurrent(), held);
+  }
+);
+
+test(
+  'duplicate or excessive private templates refuse before crypto admission',
+  options,
+  async (t) => {
+    const f = fixture(t);
+    const mock = t.mock.method(crypto, 'scrypt', () =>
+      assert.fail('TEST invalid templates cannot derive a proof')
+    );
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(f.prepare([f.claude, structuredClone(f.claude)]), held);
+      await assert.rejects(f.prepare([f.claude, f.opencode, f.claude, f.opencode]), held);
+    } finally {
+      mock.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+);
+
+test(
+  'only a full actual markerless original authorizes historical template reconstruction',
+  options,
+  async (t) => {
+    const f = fixture(t),
+      teamId = 'TEST-retained-team',
+      memberId = 'TEST-retained-member';
+    // Independent historical fixture formula, never used by a fresh production capture.
+    const selected = effectId('runtime-template', teamId, memberId, runtimeDigest(f.claude));
+    const legacy = runtimeMemberProfileSchema.parse({
+      ...f.claude,
+      teamId,
+      memberId,
+      principalId: 'agent:' + selected,
+      sessionId: effectId('session', selected),
+      configRevision: 'template-' + selected,
+    });
+    const profileId = 'team-probe-' + runtimeDigest(legacy);
+    const row = storedModelProbeSchema.parse({
+      schemaVersion: 1,
+      kind: 'model.probe',
+      commandId: 'TEST-retained-template-probe',
+      profileId,
+      configRevision: profileId,
+      resourceId: 'b'.repeat(64),
+      selectionDigest: 'c'.repeat(64),
+      providerId: 'TEST-provider',
+      modelId: 'TEST-model',
+      fingerprint: 'd'.repeat(64),
+      phase: 'completed',
+      ok: true,
+      resourceHeld: false,
+      context: 'e'.repeat(64),
+      expiresAt: Date.now() + 60_000,
+    });
+    const store = new FileManagementCommandStore(f.root);
+    store.write(row);
+    const read = () => store.read(row.commandId);
+    const original = RetainedRuntimeRecipeOriginal.capture({
+      teamId,
+      memberIds: [memberId],
+      original: read(),
+      readOriginal: read,
+      assertCurrent() {},
+    });
+    const runtime = { members: [], providerTemplates: [f.claude] };
+    const result = resolveRuntimeRecipe(runtime, teamId, memberId, 'anthropic', true, original);
+    assert.deepEqual(result, legacy);
+    assert.equal('team-probe-' + runtimeDigest(result), row.profileId);
+    assert.throws(
+      () => resolveRuntimeRecipe(runtime, teamId, 'TEST-new-member', 'anthropic', true, original),
+      held
+    );
+    assert.throws(
+      () => resolveRuntimeRecipe(runtime, 'TEST-new-team', memberId, 'anthropic', true, original),
+      held
+    );
+    store.write({ ...row, expiresAt: row.expiresAt + 1 });
+    assert.throws(
+      () => resolveRuntimeRecipe(runtime, teamId, memberId, 'anthropic', true, original),
+      held
+    );
+    store.write(row);
+    assert.throws(
+      () => resolveRuntimeRecipe(runtime, teamId, memberId, 'anthropic', true, original),
+      held
+    );
+    const fresh = RetainedRuntimeRecipeOriginal.capture({
+      teamId,
+      memberIds: [memberId],
+      original: read(),
+      readOriginal: read,
+      assertCurrent() {},
+    });
+    assert.deepEqual(
+      resolveRuntimeRecipe(runtime, teamId, memberId, 'anthropic', true, fresh),
+      legacy
+    );
+    assert.deepEqual(read(), row);
+    const protectedRow = { ...row, selectionFingerprintKdf: f.header.value.fingerprintKdf };
+    assert.throws(
+      () =>
+        RetainedRuntimeRecipeOriginal.capture({
+          teamId,
+          memberIds: [memberId],
+          original: protectedRow,
+          readOriginal: () => protectedRow,
+          assertCurrent() {},
+        }),
+      held
+    );
+  }
+);
+
+for (const loss of ['template', 'cancel'] as const) {
+  test(
+    'template ' + loss + ' loss during KDF cannot issue synchronous recipe authority',
+    options,
+    async (t) => {
+      const f = fixture(t);
+      let callback: Parameters<typeof crypto.scrypt>[4] | undefined,
+        current = true,
+        issued = false;
+      const buffers: Buffer[] = [];
+      const mock = t.mock.method(
+        crypto,
+        'scrypt',
+        (...[input, salt, length, settings, next]: Parameters<typeof crypto.scrypt>) => {
+          assert.ok(Buffer.isBuffer(input));
+          assert.ok(Buffer.isBuffer(salt));
+          assert.equal(length, 32);
+          assert.deepEqual(settings, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+          buffers.push(input, salt);
+          callback = next;
+        }
+      );
+      syncBuiltinESMExports();
+      const pending = f.prepare(
+        [f.claude],
+        () => {},
+        () => {
+          if (!current) throw new Error('TEST original template preparation cancelled');
+        }
+      );
+      const observed = pending.then(() => {
+        issued = true;
+      });
+      void observed.catch(() => {});
+      const finish = () => {
+        const next = callback;
+        callback = undefined;
+        next?.(null, Buffer.alloc(32, 0x61));
+      };
+      try {
+        assert.ok(callback, 'the actual bounded crypto queue owns the original operation');
+        if (loss === 'template') f.claude.environment.TEST_KEY = 'TEST-replaced-during-crypto';
+        else current = false;
+        assert.equal(issued, false);
+        assert.ok(buffers[0]!.some((byte) => byte !== 0));
+        finish();
+        await assert.rejects(
+          pending,
+          loss === 'template' ? held : /TEST original template preparation cancelled/
+        );
+        assert.equal(issued, false);
+        for (const buffer of buffers) assert.ok(buffer.every((byte) => byte === 0));
+      } finally {
+        finish();
+        await observed.catch(() => {});
+        mock.mock.restore();
+        syncBuiltinESMExports();
+      }
+    }
+  );
 }
 
 test(
@@ -773,3 +1618,122 @@ for (const extraByte of [0, 1]) {
     }
   );
 }
+
+test('cold aliases require the complete same original and preserve guard refusal', options, (t) => {
+  const f = memberFixture(t);
+  historicalMember(f);
+  const first = f.observe(),
+    second = f.observe();
+  const isHeld = (error: unknown) => error instanceof RuntimeOwnerError && error.code === 'hold';
+  assert.equal(selectRuntimeObservation([first, second], first.binding), first);
+  const extraBinding = { ...first.binding, unownedCoordinate: 'TEST-extra' };
+  assert.throws(() => selectRuntimeObservation([first], extraBinding), isHeld);
+  assert.throws(() => selectRuntimeObservation([], first.binding), isHeld);
+  for (const conflict of [
+    { ...second, profile: { ...second.profile, cwd: join(f.root, 'TEST-other') } },
+    { ...second, config: { ...second.config, sessionId: 'TEST-other-session' } },
+    { ...second, delivery: { ...second.delivery, generation: 'TEST-other-generation' } },
+    { ...second, profilePairs: { ...second.profilePairs!, configurationDigest: 'b'.repeat(64) } },
+    { ...second, selection: { ...second.selection!, workAllowed: !second.selection!.workAllowed } },
+  ])
+    assert.throws(() => selectRuntimeObservation([first, conflict], first.binding), isHeld);
+  writeFileSync(f.sourcePath, 'TEST-replaced-source');
+  assert.throws(() => selectRuntimeObservation([first, second], first.binding));
+});
+
+test(
+  'cleanup keeps actual delivery bindings when private material or a launch record is unavailable',
+  options,
+  (t) => {
+    const f = memberFixture(t);
+    historicalMember(f);
+    const observation = f.observe();
+    const profile: TeamHostProfile = {
+      schemaVersion: 1,
+      owner: {
+        ...f.owner,
+        storageRoot: f.root,
+        revision: 'TEST-revision',
+        protocolVersion: 1,
+        buildId: 'TEST-build',
+        nodeSha256: 'a'.repeat(64),
+        hostEntrySha256: 'b'.repeat(64),
+      },
+      principalId: f.principalId,
+      teams: [f.team.definition],
+    };
+    const input = { profile, teams: new Map([[f.base.teamId, f.team]]), assertOriginal() {} };
+    rmSync(f.sourcePath);
+    rmSync(join(f.root, '.host-fingerprint-identity.json'));
+    assert.throws(() => observation.assertOriginal());
+    const known = readOriginalRuntimeBindings(input);
+    assert.equal(known.complete, true);
+    assert.deepEqual(known.bindings, [observation.binding]);
+    writeFileSync(
+      join(f.store.directory, 'launches', runtimeDigest(f.delivery.runId) + '.json'),
+      '{'
+    );
+    const incomplete = readOriginalRuntimeBindings(input);
+    assert.equal(incomplete.complete, false);
+    assert.deepEqual(incomplete.bindings, [observation.binding]);
+  }
+);
+
+test(
+  'joined original reader retains the actual Team fence and cannot escape its callback',
+  options,
+  (t) => {
+    const f = memberFixture(t);
+    historicalMember(f);
+    let retained: Readonly<Pick<TeamStore, 'read'>> | undefined;
+    const original = f.team.owner.withLaunchAuthority(f.principalId, 'read', (_revision, read) => {
+      retained = read;
+      return new FileTeamRuntimeBindings(read).profileOriginal(f.delivery);
+    });
+    assert.equal(original.pairs?.configurationDigest, runtimeDigest(f.base));
+    assert.throws(
+      () => retained!.read('launches/' + runtimeDigest(f.delivery.runId) + '.json'),
+      (error: unknown) => error instanceof Error && 'code' in error && error.code === 'hold'
+    );
+  }
+);
+
+test(
+  'selected preparation registers its actual pending owner before invoking the callback',
+  options,
+  async () => {
+    const opening = new Set<Promise<unknown>>(),
+      work = Promise.withResolvers<string>();
+    const scope = { teamId: 'TEST-team', operation: 'open', commandId: 'TEST-command' };
+    let calls = 0;
+    const pending = registerRuntimeOpening(
+      opening,
+      (original) => {
+        calls++;
+        assert.equal(opening.has(original), true);
+        assert.equal(hasRuntimeOpening(opening, scope.teamId), true);
+        return work.promise;
+      },
+      scope
+    );
+    assert.equal(
+      calls,
+      1,
+      'the selected source is captured in this invocation, before another microtask'
+    );
+    assert.equal(opening.has(pending), true);
+    assert.equal(
+      registerRuntimeOpening(
+        opening,
+        () => {
+          throw new Error('TEST duplicate preparation must reuse its actual owner');
+        },
+        scope
+      ),
+      pending
+    );
+    work.resolve('TEST-complete');
+    assert.equal(await pending, 'TEST-complete');
+    assert.equal(opening.size, 0);
+  }
+);

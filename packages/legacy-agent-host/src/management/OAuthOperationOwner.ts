@@ -1,8 +1,18 @@
-import { z } from 'zod';
-
-import { assertManagementTarget, ManagementCommandError } from './commandRecords.js';
+import {
+  assertManagementTarget,
+  ManagementCommandError,
+  oauthStartSchema as startSchema,
+  oauthCompleteSchema as completeSchema,
+  projectOAuthSnapshot,
+  storedOAuthCommandSchema,
+} from './commandRecords.js';
+import type {
+  OAuthStart,
+  OAuthIdentity,
+  OAuthCompletionInput as CompletionInput,
+} from './commandRecords.js';
 import { managementDigest, managementValuesEqual } from './identity.js';
-import { deriveSecretFingerprint, SecretFingerprintError, secretFingerprintsEqual } from './secretFingerprint.js';
+import { createOAuthContinuations } from './PreparedManagementTargets.js';
 import type { SecretFingerprintKdf } from './secretFingerprint.js';
 
 import type {
@@ -12,22 +22,6 @@ import type {
 } from './commandRecords.js';
 import type { ProviderOAuthAuthorization, ProviderOAuthSnapshot } from './contracts.js';
 import type { ManagementResourceFence } from './ManagementResourceFence.js';
-
-const id = z.string().min(1).max(256);
-const identity = z.object({ operationId: id, profileId: id, configRevision: id }).strict();
-const startSchema = identity
-  .extend({
-    providerId: id,
-    methodIndex: z.number().int().min(0).max(10000),
-    fields: z.record(id, z.string().max(8192)).optional(),
-  })
-  .strict();
-type OAuthStart = z.infer<typeof startSchema>;
-const completeSchema = identity
-  .extend({ commandId: id, code: z.string().trim().min(1).max(16384).optional() })
-  .strict();
-type OAuthComplete = z.infer<typeof completeSchema>;
-type CompletionInput = { commandId: string; code: string | null };
 
 /** Captured native conversation. prepare() does not allocate; close seals even pending allocation. */
 export interface OAuthNativeConversation {
@@ -48,8 +42,10 @@ export interface OAuthNativeConversation {
   close(): Promise<boolean>;
 }
 
-interface PendingOAuthStart {
+export interface PendingOAuthStart {
+  mode: 'start';
   input: OAuthStart;
+  originalInput: OAuthStart;
   result: Promise<ProviderOAuthSnapshot>;
   settled: Promise<void>;
   abort: AbortController;
@@ -66,7 +62,19 @@ interface PendingOAuthStart {
   resourceHeld: boolean;
 }
 
-interface ActiveOAuth {
+export interface PendingOAuthOriginal {
+  mode: 'verify-original';
+  input: OAuthStart;
+  original?: StoredOAuthCommand;
+  result: Promise<ProviderOAuthSnapshot>;
+  settled: Promise<void>;
+  reject(error: unknown): void;
+  abort: AbortController;
+  retired: boolean;
+}
+export type PendingOAuth = PendingOAuthStart | PendingOAuthOriginal;
+
+export interface ActiveOAuth {
   saved: StoredOAuthCommand;
   native: OAuthNativeConversation;
   abort: AbortController;
@@ -83,103 +91,223 @@ interface ActiveOAuth {
   retired: boolean;
 }
 
+export interface OAuthOperationOptions {
+  store: ManagementCommandStore;
+  fence: ManagementResourceFence;
+  assertWriter(): void;
+  select(profileId: string, configRevision: string): ManagementTarget;
+  prepare(input: OAuthStart): OAuthNativeConversation;
+  prepareSelection?(
+    input: OAuthStart,
+    assertOriginal: () => void
+  ): Promise<(() => OAuthNativeConversation) | void>;
+  captureOriginal?(saved: StoredOAuthCommand): { assertCurrent(): void };
+  onProgress?(snapshot: ProviderOAuthSnapshot): void;
+}
+
 /** One flow per auth namespace. Reconnect, code submission and cancel never reselect a native host. */
 export class OAuthOperationOwner {
   private readonly active = new Map<string, ActiveOAuth>();
-  private readonly pendingStarts = new Map<string, PendingOAuthStart>();
+  private readonly pendingStarts = new Map<string, PendingOAuth>();
   private readonly cleanupDebt = new Set<string>();
   private sealed = false;
+  private readonly continuations: ReturnType<typeof createOAuthContinuations>;
 
-  constructor(
-    private readonly options: {
-      store: ManagementCommandStore;
-      fence: ManagementResourceFence;
-      assertWriter(): void;
-      select(profileId: string, configRevision: string): ManagementTarget;
-      prepare(input: OAuthStart): OAuthNativeConversation;
-      prepareSelection?(input: OAuthStart, assertOriginal: () => void): Promise<void>;
-      onProgress?(snapshot: ProviderOAuthSnapshot): void;
-    }
-  ) {}
+  constructor(private readonly options: OAuthOperationOptions) {
+    this.continuations = createOAuthContinuations({
+      options,
+      active: (id) => this.active.get(id),
+      pending: (id) => this.pendingStarts.get(id),
+      isSealed: () => this.sealed,
+      assertAdmission: () => this.assertAdmission(),
+      readOriginal: (input) => this.readOriginal(input),
+      fenceChangedReceipt: (entry, close) => this.fenceChangedReceipt(entry, close),
+      snapshot: (saved, preferLive) => this.snapshot(saved, preferLive),
+      assertBound: (entry) => this.assertBound(entry),
+      assertStoredOriginal: (entry) => this.assertStoredOriginal(entry),
+      assertCompletionCurrent: (entry) => this.assertCompletionCurrent(entry),
+      publishCompletion: (entry, commandId, proof) =>
+        this.publishCompletion(entry, commandId, proof),
+      retireVerification: (pending) => this.retireVerification(pending),
+      stopPendingStart: (pending, reason) => this.stopPendingStart(pending, reason),
+      stop: (entry, reason) => this.stop(entry, reason),
+      publish: (entry, phase, patch) => this.publish(entry, phase, patch),
+      retire: (entry, settled) => this.retire(entry, settled),
+    });
+  }
 
   start(raw: unknown): Promise<ProviderOAuthSnapshot> {
     try {
       const input = startSchema.parse(raw);
+      const operationId = input.operationId;
       this.assertAdmission();
-      const original = this.pendingStarts.get(input.operationId);
+      const original = this.pendingStarts.get(operationId);
       if (original) {
-        if (!managementValuesEqual(original.input, input)) throw new ManagementCommandError('conflict');
+        if (original.mode !== 'start' || !managementValuesEqual(original.input, input))
+          throw new ManagementCommandError('conflict');
         return original.result;
       }
       const result = Promise.withResolvers<ProviderOAuthSnapshot>();
       const settlement = Promise.withResolvers<void>();
-      const pending: PendingOAuthStart = { input, result: result.promise, settled: settlement.promise, abort: new AbortController(),
-        expiresAt: Date.now(), retired: false, transferred: false,
-        claimWriteAttempted: false, resourceHeld: false };
-      this.pendingStarts.set(input.operationId, pending);
+      const pending: PendingOAuthStart = {
+        mode: 'start',
+        input,
+        originalInput: structuredClone(input),
+        result: result.promise,
+        settled: settlement.promise,
+        abort: new AbortController(),
+        expiresAt: Date.now(),
+        retired: false,
+        transferred: false,
+        claimWriteAttempted: false,
+        resourceHeld: false,
+      };
+      this.pendingStarts.set(operationId, pending);
       const clear = () => {
-        if (this.pendingStarts.get(input.operationId) === pending) this.pendingStarts.delete(input.operationId);
+        if (this.pendingStarts.get(operationId) === pending) this.pendingStarts.delete(operationId);
         settlement.resolve();
       };
       void this.prepareStart(pending).then(
-        snapshot => { clear(); result.resolve(snapshot); },
-        error => { clear(); result.reject(error); },
+        (snapshot) => {
+          clear();
+          result.resolve(snapshot);
+        },
+        (error) => {
+          clear();
+          result.reject(error);
+        }
       );
       return result.promise;
-    } catch (error) { return Promise.reject(error); }
-  }
-
-  private startIdentity(saved: StoredOAuthCommand) {
-    const { phase: _phase, sequence: _sequence, reason: _reason, resourceHeld: _held,
-      completionMethod: _method, completionCommandId: _command,
-      completionFingerprint: _fingerprint, completionFingerprintKdf: _kdf, ...original } = saved;
-    return structuredClone(original);
-  }
-
-  private async replayStart(input: OAuthStart, saved: StoredOAuthCommand): Promise<ProviderOAuthSnapshot> {
-    const original = this.startIdentity(saved), active = this.active.get(input.operationId);
-    if (active && !managementValuesEqual(original, this.startIdentity(active.saved))) {
-      this.fenceChangedReceipt(active, false);
-      throw new ManagementCommandError('conflict');
+    } catch (error) {
+      return Promise.reject(error);
     }
-    const fingerprint = original.fingerprintKdf === undefined ? managementDigest(input)
-      : (await this.fingerprint(input, original.fingerprintKdf)).fingerprint;
+  }
+
+  /** Check one actual released original for the bounded source metadata join. */
+  assertCompletedOriginal(saved: StoredOAuthCommand): void {
     this.assertAdmission();
-    let latest: StoredOAuthCommand | undefined;
-    try { latest = this.readOriginal(input); }
-    catch (error) { this.fenceChangedReceipt(active, false); throw error; }
-    if (!latest || !managementValuesEqual(original, this.startIdentity(latest))) {
-      this.fenceChangedReceipt(active, false);
-      throw new ManagementCommandError('conflict');
+    const original = storedOAuthCommandSchema.parse(saved);
+    if (
+      original.phase !== 'completed' ||
+      original.resourceHeld ||
+      !original.completionMethod ||
+      this.pendingStarts.has(original.commandId)
+    )
+      throw new ManagementCommandError('held');
+    const current = this.readOriginal({
+      operationId: original.commandId,
+      profileId: original.profileId,
+      configRevision: original.configRevision,
+    });
+    const active = this.active.get(original.commandId);
+    if (
+      !current ||
+      !managementValuesEqual(current, original) ||
+      (active &&
+        (active.receiptConflict ||
+          active.publicationUnknown ||
+          !managementValuesEqual(active.saved, original)))
+    )
+      throw new ManagementCommandError('held');
+  }
+
+  /** Verify one completed durable original without preparing or claiming a current target. */
+  verifyOriginal(raw: unknown): Promise<ProviderOAuthSnapshot> {
+    try {
+      const input = startSchema.parse(raw);
+      this.assertAdmission();
+      const previous = this.pendingStarts.get(input.operationId);
+      if (previous) {
+        if (
+          previous.mode !== 'verify-original' ||
+          previous.retired ||
+          !managementValuesEqual(previous.input, input)
+        )
+          throw new ManagementCommandError('conflict');
+        return previous.result;
+      }
+      const result = Promise.withResolvers<ProviderOAuthSnapshot>();
+      const settlement = Promise.withResolvers<void>();
+      const pending: PendingOAuthOriginal = {
+        mode: 'verify-original',
+        input,
+        result: result.promise,
+        settled: settlement.promise,
+        reject: result.reject,
+        abort: new AbortController(),
+        retired: false,
+      };
+      this.pendingStarts.set(input.operationId, pending);
+      const clear = () => {
+        if (this.pendingStarts.get(input.operationId) === pending)
+          this.pendingStarts.delete(input.operationId);
+        settlement.resolve();
+      };
+      void this.continuations.verifyCapturedOriginal(pending).then(
+        (snapshot) => {
+          clear();
+          result.resolve(snapshot);
+        },
+        (error) => {
+          clear();
+          result.reject(error);
+        }
+      );
+      return pending.result;
+    } catch (error) {
+      return Promise.reject(error);
     }
-    if (!secretFingerprintsEqual(original.fingerprint, fingerprint)) throw new ManagementCommandError('conflict');
-    return this.snapshot(latest, false);
+  }
+
+  private retireVerification(pending: PendingOAuthOriginal): void {
+    pending.retired = true;
+    pending.abort.abort();
+    pending.reject(new ManagementCommandError('held'));
   }
 
   private async prepareStart(pending: PendingOAuthStart): Promise<ProviderOAuthSnapshot> {
     const input = pending.input;
     try {
       const active = this.active.get(input.operationId);
-      if (active && (active.saved.profileId !== input.profileId ||
-          active.saved.configRevision !== input.configRevision)) throw new ManagementCommandError('conflict');
+      if (
+        active &&
+        (active.saved.profileId !== input.profileId ||
+          active.saved.configRevision !== input.configRevision)
+      )
+        throw new ManagementCommandError('conflict');
       let previous: StoredOAuthCommand | undefined;
-      try { previous = this.readOriginal(input); }
-      catch (error) { this.fenceChangedReceipt(active, false); throw error; }
-      if (previous) return await this.replayStart(input, previous);
-      if (active) { this.fenceChangedReceipt(active, false); throw new ManagementCommandError('conflict'); }
+      try {
+        previous = this.readOriginal(input);
+      } catch (error) {
+        this.fenceChangedReceipt(active, false);
+        throw error;
+      }
+      if (previous) return await this.continuations.replayStart(input, previous);
+      if (active) {
+        this.fenceChangedReceipt(active, false);
+        throw new ManagementCommandError('conflict');
+      }
       if (this.cleanupDebt.has(input.operationId)) throw new ManagementCommandError('held');
+      let construct: (() => OAuthNativeConversation) | void = undefined;
       if (this.options.prepareSelection) {
         const assertUnclaimed = () => {
           try {
             this.assertAdmission();
-            if (pending.retired || pending.abort.signal.aborted ||
-                this.pendingStarts.get(input.operationId) !== pending ||
-                this.options.store.read(input.operationId))
+            if (
+              pending.retired ||
+              pending.abort.signal.aborted ||
+              this.pendingStarts.get(input.operationId) !== pending ||
+              !managementValuesEqual(input, pending.originalInput) ||
+              this.options.store.read(input.operationId)
+            )
               throw new ManagementCommandError('held');
-          } catch (error) { pending.retired = true; throw error; }
+          } catch (error) {
+            pending.retired = true;
+            throw error;
+          }
         };
         assertUnclaimed();
-        await this.options.prepareSelection(input, assertUnclaimed);
+        construct = await this.options.prepareSelection(input, assertUnclaimed);
         assertUnclaimed();
       }
       const target = structuredClone(this.options.select(input.profileId, input.configRevision));
@@ -187,27 +315,43 @@ export class OAuthOperationOwner {
       pending.target = target;
       pending.resourceHeld = true;
       const admittedAt = Date.now();
-      const native = this.options.prepare(input); // Construction only, no native allocation.
+      const native = construct ? construct() : this.options.prepare(input); // Construction only, no native allocation.
       pending.native = native;
       const timeout = native.timeoutMs;
       if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 17 * 60_000)
         throw new ManagementCommandError('invalid');
       pending.expiresAt = admittedAt + timeout;
-      pending.timer = setTimeout(() => { void this.stopPendingStart(pending, 'expired'); },
-        Math.max(0, pending.expiresAt - Date.now()));
+      pending.timer = setTimeout(
+        () => {
+          void this.stopPendingStart(pending, 'expired');
+        },
+        Math.max(0, pending.expiresAt - Date.now())
+      );
       pending.timer.unref();
       this.assertPendingStart(pending);
-      const proof = await this.fingerprint(input);
+      const proof = await this.continuations.fingerprint(input);
       this.assertPendingStart(pending);
       try {
-        if (this.options.store.read(input.operationId)) throw new ManagementCommandError('conflict');
-      } catch (error) { pending.receiptConflict = true; throw error; }
+        if (this.options.store.read(input.operationId))
+          throw new ManagementCommandError('conflict');
+      } catch (error) {
+        pending.receiptConflict = true;
+        throw error;
+      }
       this.assertPendingStart(pending);
       const saved: StoredOAuthCommand = {
-        schemaVersion: 1, ...target, commandId: input.operationId, kind: 'oauth',
-        providerId: input.providerId, methodIndex: input.methodIndex, ...proof,
-        phase: 'authorizing', completionMethod: null, resourceHeld: true,
-        sequence: 1, expiresAt: pending.expiresAt,
+        schemaVersion: 1,
+        ...target,
+        commandId: input.operationId,
+        kind: 'oauth',
+        providerId: input.providerId,
+        methodIndex: input.methodIndex,
+        ...proof,
+        phase: 'authorizing',
+        completionMethod: null,
+        resourceHeld: true,
+        sequence: 1,
+        expiresAt: pending.expiresAt,
       };
       pending.claimWriteAttempted = true;
       this.options.store.write(saved);
@@ -217,29 +361,45 @@ export class OAuthOperationOwner {
       pending.resourceHeld = false;
       if (pending.timer) clearTimeout(pending.timer);
       this.active.set(input.operationId, entry);
-      entry.timer = setTimeout(() => { void this.stop(entry, 'expired'); },
-        Math.max(0, saved.expiresAt - Date.now()));
+      entry.timer = setTimeout(
+        () => {
+          void this.stop(entry, 'expired');
+        },
+        Math.max(0, saved.expiresAt - Date.now())
+      );
       entry.timer.unref();
-      this.emit(entry);
-      void this.authorize(entry, input.fields);
+      this.continuations.emit(entry);
+      void this.continuations.authorize(entry, input.fields);
       return this.snapshot(saved);
     } catch (error) {
-      await this.stopPendingStart(pending,
-        pending.timer && Date.now() >= pending.expiresAt ? 'expired' : 'native-outcome-unknown');
+      await this.stopPendingStart(
+        pending,
+        pending.timer && Date.now() >= pending.expiresAt ? 'expired' : 'native-outcome-unknown'
+      );
       throw error;
     }
   }
 
   private assertPendingStart(pending: PendingOAuthStart): void {
     this.assertAdmission();
-    if (!pending.target || pending.retired || pending.transferred ||
-        this.pendingStarts.get(pending.input.operationId) !== pending || Date.now() >= pending.expiresAt)
+    if (
+      !pending.target ||
+      !managementValuesEqual(pending.input, pending.originalInput) ||
+      pending.retired ||
+      pending.transferred ||
+      this.pendingStarts.get(pending.originalInput.operationId) !== pending ||
+      Date.now() >= pending.expiresAt
+    )
       throw new ManagementCommandError('held');
-    assertManagementTarget(pending.target, this.options.select(pending.input.profileId, pending.input.configRevision));
+    assertManagementTarget(
+      pending.target,
+      this.options.select(pending.input.profileId, pending.input.configRevision)
+    );
   }
 
   private stopPendingStart(
-    pending: PendingOAuthStart, reason: NonNullable<StoredOAuthCommand['reason']>
+    pending: PendingOAuthStart,
+    reason: NonNullable<StoredOAuthCommand['reason']>
   ): Promise<void> {
     if (pending.transferred) return Promise.resolve();
     if (pending.closing) return pending.closing;
@@ -248,78 +408,76 @@ export class OAuthOperationOwner {
     if (pending.timer) clearTimeout(pending.timer);
     pending.closing = Promise.resolve().then(async () => {
       let clean = !pending.native;
-      try { if (pending.native) clean = await pending.native.close(); } catch { clean = false; }
-      if (pending.target && this.pendingStarts.get(pending.input.operationId) === pending && !pending.transferred) {
+      try {
+        if (pending.native) clean = await pending.native.close();
+      } catch {
+        clean = false;
+      }
+      if (
+        pending.target &&
+        this.pendingStarts.get(pending.originalInput.operationId) === pending &&
+        !pending.transferred
+      ) {
         try {
-          if (this.options.store.read(pending.input.operationId)) pending.receiptConflict = true;
-        } catch { pending.receiptConflict = true; }
+          if (this.options.store.read(pending.originalInput.operationId))
+            pending.receiptConflict = true;
+        } catch {
+          pending.receiptConflict = true;
+        }
         clean = clean && !pending.claimWriteAttempted && !pending.receiptConflict;
-        this.options.fence.release(pending.target.resourceId, pending.input.operationId, clean);
+        this.options.fence.release(
+          pending.target.resourceId,
+          pending.originalInput.operationId,
+          clean
+        );
         pending.resourceHeld = !clean;
-        if (!clean) this.cleanupDebt.add(pending.input.operationId);
+        if (!clean) this.cleanupDebt.add(pending.originalInput.operationId);
       }
     });
     pending.abort.abort();
     return pending.closing;
   }
 
-  private pendingSnapshot(pending: PendingOAuthStart): ProviderOAuthSnapshot {
-    const input = pending.input;
-    return { operationId: input.operationId, profileId: input.profileId, configRevision: input.configRevision,
-      providerId: input.providerId, methodIndex: input.methodIndex,
-      phase: pending.resourceHeld ? 'held' : 'cancelled', completionMethod: null,
-      sequence: 1, expiresAt: pending.expiresAt, ...(pending.reason ? { reason: pending.reason } : {}) };
-  }
-
   read(raw: unknown): ProviderOAuthSnapshot | null {
-    const input = identity.parse(raw);
-    this.assertAdmission();
-    const saved = this.readOriginal(input);
-    return saved ? this.snapshot(saved) : null;
+    return this.continuations.read(raw);
   }
 
   /** Private Host→Main reply. Never emit this payload as public progress or journal it. */
   authorization(raw: unknown): ProviderOAuthAuthorization | null {
-    const input = identity.parse(raw);
-    this.assertAdmission();
-    const entry = this.active.get(input.operationId);
-    if (entry && (entry.saved.profileId !== input.profileId ||
-        entry.saved.configRevision !== input.configRevision)) throw new ManagementCommandError('conflict');
-    const saved = this.readOriginal(input);
-    if (!saved) return null;
-    if (
-      !entry ||
-      entry.retired ||
-      !['waiting-for-code', 'waiting-for-browser'].includes(entry.saved.phase)
-    )
-      return null;
-    this.assertBound(entry);
-    this.assertStoredOriginal(entry);
-    if (Date.now() >= entry.saved.expiresAt) throw new ManagementCommandError('held');
-    return entry.authorization ? { ...entry.authorization } : null;
+    return this.continuations.authorization(raw);
   }
-
   complete(raw: unknown): Promise<ProviderOAuthSnapshot> {
     try {
       const input = completeSchema.parse(raw);
       this.assertAdmission();
       const entry = this.active.get(input.operationId);
-      const captured = entry && entry.saved.profileId === input.profileId &&
-        entry.saved.configRevision === input.configRevision ? entry : undefined;
+      const captured =
+        entry &&
+        entry.saved.profileId === input.profileId &&
+        entry.saved.configRevision === input.configRevision
+          ? entry
+          : undefined;
       if (entry && !captured) throw new ManagementCommandError('conflict');
-      const closeChanged = captured !== undefined && !captured.retired && !captured.saved.completionCommandId;
+      const closeChanged =
+        captured !== undefined && !captured.retired && !captured.saved.completionCommandId;
       let saved: StoredOAuthCommand | undefined;
-      try { saved = this.readOriginal(input); }
-      catch (error) { this.fenceChangedReceipt(captured, closeChanged); throw error; }
+      try {
+        saved = this.readOriginal(input);
+      } catch (error) {
+        this.fenceChangedReceipt(captured, closeChanged);
+        throw error;
+      }
       if (!saved) {
         this.fenceChangedReceipt(captured, closeChanged);
         throw new ManagementCommandError(captured ? 'conflict' : 'invalid');
       }
-      if (saved.completionCommandId) return this.replayCompletion(input, saved);
+      if (saved.completionCommandId) return this.continuations.replayCompletion(input, saved);
       if (!entry || entry.retired) return Promise.resolve(this.snapshot(saved));
       this.assertCompletionCurrent(entry);
-      if (!['waiting-for-code', 'waiting-for-browser'].includes(entry.saved.phase) ||
-          (entry.saved.completionMethod === 'code') !== (input.code !== undefined))
+      if (
+        !['waiting-for-code', 'waiting-for-browser'].includes(entry.saved.phase) ||
+        (entry.saved.completionMethod === 'code') !== (input.code !== undefined)
+      )
         throw new ManagementCommandError('invalid');
       const value = { commandId: input.commandId, code: input.code ?? null };
       if (entry.pendingCompletion) {
@@ -329,17 +487,27 @@ export class OAuthOperationOwner {
       }
       if (input.code === undefined) {
         this.publishCompletion(entry, input.commandId, { fingerprint: managementDigest(value) });
-        void this.finish(entry, undefined);
+        void this.continuations.finish(entry, undefined);
         return Promise.resolve(this.snapshot(entry.saved));
       }
       const result = Promise.withResolvers<ProviderOAuthSnapshot>();
       const settled = Promise.withResolvers<void>();
       const pending = { input: value, result: result.promise, settled: settled.promise };
       entry.pendingCompletion = pending;
-      const clear = () => { if (entry.pendingCompletion === pending) delete entry.pendingCompletion; };
-      void this.prepareCompletion(entry, input, saved).then(
-        snapshot => { clear(); result.resolve(snapshot); settled.resolve(); },
-        error => { clear(); result.reject(error); settled.resolve(); },
+      const clear = () => {
+        if (entry.pendingCompletion === pending) delete entry.pendingCompletion;
+      };
+      void this.continuations.prepareCompletion(entry, input, saved).then(
+        (snapshot) => {
+          clear();
+          result.resolve(snapshot);
+          settled.resolve();
+        },
+        (error) => {
+          clear();
+          result.reject(error);
+          settled.resolve();
+        }
       );
       return pending.result;
     } catch (error) {
@@ -347,69 +515,14 @@ export class OAuthOperationOwner {
     }
   }
 
-  private async fingerprint(input: OAuthComplete | OAuthStart, original?: SecretFingerprintKdf) {
-    try {
-      return await deriveSecretFingerprint('commandId' in input
-        ? { commandId: input.commandId, code: input.code ?? null } : input, original);
-    } catch (error) {
-      if (error instanceof SecretFingerprintError)
-        throw new ManagementCommandError(error.code === 'failed' ? 'held' : error.code);
-      throw error;
-    }
-  }
-
-  private completionIdentity(saved: StoredOAuthCommand) {
-    const { phase: _phase, sequence: _sequence, reason: _reason, resourceHeld: _held, ...original } = saved;
-    return structuredClone(original);
-  }
-
-  private async replayCompletion(input: OAuthComplete, saved: StoredOAuthCommand): Promise<ProviderOAuthSnapshot> {
-    const original = this.completionIdentity(saved);
-    if (original.completionCommandId !== input.commandId || !original.completionFingerprint)
-      throw new ManagementCommandError('conflict');
-    const active = this.active.get(saved.commandId);
-    const same = active && managementValuesEqual(original, this.completionIdentity(active.saved));
-    if (active && !active.retired && !same) {
-      this.fenceChangedReceipt(active, false);
-      throw new ManagementCommandError('conflict');
-    }
-    const captured = same ? active : undefined;
-    const fingerprint = original.completionFingerprintKdf === undefined
-      ? managementDigest({ commandId: input.commandId, code: input.code ?? null })
-      : (await this.fingerprint(input, original.completionFingerprintKdf)).fingerprint;
-    this.assertAdmission();
-    let latest: StoredOAuthCommand | undefined;
-    try { latest = this.readOriginal(input); }
-    catch (error) { this.fenceChangedReceipt(captured, false); throw error; }
-    if (!latest || !managementValuesEqual(original, this.completionIdentity(latest))) {
-      this.fenceChangedReceipt(captured, false);
-      throw new ManagementCommandError('conflict');
-    }
-    if (!secretFingerprintsEqual(original.completionFingerprint, fingerprint))
-      throw new ManagementCommandError('conflict');
-    return this.snapshot(latest, false);
-  }
-
-  private async prepareCompletion(
-    entry: ActiveOAuth, input: OAuthComplete, saved: StoredOAuthCommand
-  ): Promise<ProviderOAuthSnapshot> {
-    const original = structuredClone(saved);
-    const proof = await this.fingerprint(input);
-    this.assertBound(entry);
-    if (!managementValuesEqual(original, entry.saved)) {
-      this.fenceChangedReceipt(entry, true);
-      throw new ManagementCommandError('conflict');
-    }
-    this.assertCompletionCurrent(entry);
-    this.publishCompletion(entry, input.commandId, proof);
-    void this.finish(entry, input.code);
-    return this.snapshot(entry.saved);
-  }
-
   /** Pure original-record gate, also usable after seal while cleanup owns the capture. */
   private assertStoredOriginal(entry: ActiveOAuth, expected = entry.saved): void {
     this.options.assertWriter();
-    if (this.active.get(expected.commandId) !== entry || entry.receiptConflict || entry.publicationUnknown)
+    if (
+      this.active.get(expected.commandId) !== entry ||
+      entry.receiptConflict ||
+      entry.publicationUnknown
+    )
       throw new ManagementCommandError('held');
     let stored;
     try {
@@ -424,16 +537,28 @@ export class OAuthOperationOwner {
     }
   }
 
-  private writeOriginal(entry: ActiveOAuth, expected: StoredOAuthCommand, next: StoredOAuthCommand): void {
+  private writeOriginal(
+    entry: ActiveOAuth,
+    expected: StoredOAuthCommand,
+    next: StoredOAuthCommand
+  ): void {
     this.assertStoredOriginal(entry, expected);
-    try { this.options.store.write(next); }
-    catch (error) { entry.publicationUnknown = true; throw error; }
+    try {
+      this.options.store.write(next);
+    } catch (error) {
+      entry.publicationUnknown = true;
+      throw error;
+    }
   }
 
   private assertCompletionCurrent(entry: ActiveOAuth): void {
     this.assertBound(entry);
-    try { this.assertStoredOriginal(entry); }
-    catch (error) { void this.stop(entry, 'native-outcome-unknown'); throw error; }
+    try {
+      this.assertStoredOriginal(entry);
+    } catch (error) {
+      void this.stop(entry, 'native-outcome-unknown');
+      throw error;
+    }
     if (Date.now() >= entry.saved.expiresAt) {
       void this.stop(entry, 'expired');
       throw new ManagementCommandError('held');
@@ -447,66 +572,43 @@ export class OAuthOperationOwner {
   }
 
   private publishCompletion(
-    entry: ActiveOAuth, commandId: string,
+    entry: ActiveOAuth,
+    commandId: string,
     proof: { fingerprint: string; fingerprintKdf?: SecretFingerprintKdf }
   ): void {
     this.assertBound(entry);
-    const next: StoredOAuthCommand = { ...entry.saved, phase: 'completing', sequence: entry.saved.sequence + 1,
-      completionCommandId: commandId, completionFingerprint: proof.fingerprint,
-      ...(proof.fingerprintKdf ? { completionFingerprintKdf: proof.fingerprintKdf } : {}) };
-    try { this.writeOriginal(entry, entry.saved, next); }
-    catch (error) {
+    const next: StoredOAuthCommand = {
+      ...entry.saved,
+      phase: 'completing',
+      sequence: entry.saved.sequence + 1,
+      completionCommandId: commandId,
+      completionFingerprint: proof.fingerprint,
+      ...(proof.fingerprintKdf ? { completionFingerprintKdf: proof.fingerprintKdf } : {}),
+    };
+    try {
+      this.writeOriginal(entry, entry.saved, next);
+    } catch (error) {
       void this.stop(entry, 'native-outcome-unknown');
       throw error;
     }
     entry.saved = next;
-    this.emit(entry);
+    this.continuations.emit(entry);
   }
 
   async cancel(raw: unknown): Promise<ProviderOAuthSnapshot> {
-    const input = identity.parse(raw);
-    this.assertAdmission();
-    const pending = this.pendingStarts.get(input.operationId);
-    const entry = this.active.get(input.operationId);
-    const captured = entry && entry.saved.profileId === input.profileId &&
-      entry.saved.configRevision === input.configRevision ? entry : undefined;
-    if (entry && !captured) throw new ManagementCommandError('conflict');
-    let saved: StoredOAuthCommand | undefined;
-    try { saved = this.readOriginal(input); }
-    catch (error) { this.fenceChangedReceipt(captured, true); throw error; }
-    if (!saved) {
-      if (!captured && pending && !pending.transferred) {
-        if (pending.input.profileId !== input.profileId || pending.input.configRevision !== input.configRevision)
-          throw new ManagementCommandError('conflict');
-        await this.stopPendingStart(pending, 'cancelled');
-        return this.pendingSnapshot(pending);
-      }
-      this.fenceChangedReceipt(captured, true);
-      throw new ManagementCommandError(captured ? 'conflict' : 'invalid');
-    }
-    if (captured && !managementValuesEqual(captured.saved, saved)) {
-      this.fenceChangedReceipt(captured, true);
-      throw new ManagementCommandError('conflict');
-    }
-    if (pending && !pending.transferred) {
-      pending.retired = true;
-      void this.stopPendingStart(pending, 'cancelled');
-    }
-    if (!entry) return this.snapshot(saved);
-    // Close only the original capture; never reselect a replacement after conflict.
-    await this.stop(entry, 'cancelled');
-    return this.snapshot(entry.saved);
+    return this.continuations.cancel(raw);
   }
-
   sealPreparations(): void {
     this.sealed = true;
-    for (const pending of this.pendingStarts.values())
-      if (!pending.transferred) void this.stopPendingStart(pending, 'owner-changed');
+    for (const pending of this.pendingStarts.values()) {
+      if (pending.mode === 'verify-original') this.retireVerification(pending);
+      else if (!pending.transferred) void this.stopPendingStart(pending, 'owner-changed');
+    }
   }
 
   async settlePreparations(): Promise<void> {
     while (this.pendingStarts.size)
-      await Promise.allSettled([...this.pendingStarts.values()].map(pending => pending.settled));
+      await Promise.allSettled([...this.pendingStarts.values()].map((pending) => pending.settled));
   }
 
   seal(): void {
@@ -521,13 +623,22 @@ export class OAuthOperationOwner {
   async close(): Promise<void> {
     this.seal();
     const entries = [...this.active.values()];
-    const pending = [...this.pendingStarts.values()].filter(entry => !entry.transferred);
-    await Promise.allSettled([...entries.map(entry => this.stop(entry, 'cancelled')),
-      ...pending.map(entry => this.stopPendingStart(entry, 'cancelled')), this.settlePreparations()]);
+    const pending = [...this.pendingStarts.values()].filter(
+      (entry): entry is PendingOAuthStart => entry.mode === 'start' && !entry.transferred
+    );
+    await Promise.allSettled([
+      ...entries.map((entry) => this.stop(entry, 'cancelled')),
+      ...pending.map((entry) => this.stopPendingStart(entry, 'cancelled')),
+      this.settlePreparations(),
+    ]);
     const remaining = [...this.active.values()];
-    await Promise.allSettled(remaining.map(entry => this.stop(entry, 'cancelled')));
-    if (this.cleanupDebt.size || entries.some(entry => entry.saved.resourceHeld) ||
-        remaining.some(entry => entry.saved.resourceHeld) || pending.some(entry => entry.resourceHeld))
+    await Promise.allSettled(remaining.map((entry) => this.stop(entry, 'cancelled')));
+    if (
+      this.cleanupDebt.size ||
+      entries.some((entry) => entry.saved.resourceHeld) ||
+      remaining.some((entry) => entry.saved.resourceHeld) ||
+      pending.some((entry) => entry.resourceHeld)
+    )
       throw new ManagementCommandError('held');
   }
 
@@ -538,7 +649,12 @@ export class OAuthOperationOwner {
 
   private assertBound(entry: ActiveOAuth): void {
     this.assertAdmission();
-    if (entry.retired || entry.receiptConflict || entry.publicationUnknown || this.active.get(entry.saved.commandId) !== entry)
+    if (
+      entry.retired ||
+      entry.receiptConflict ||
+      entry.publicationUnknown ||
+      this.active.get(entry.saved.commandId) !== entry
+    )
       throw new ManagementCommandError('held');
     assertManagementTarget(
       entry.saved,
@@ -546,8 +662,21 @@ export class OAuthOperationOwner {
     );
   }
 
-  private readOriginal(input: z.infer<typeof identity>): StoredOAuthCommand | undefined {
-    const saved = this.options.store.read(input.operationId);
+  private readOriginal(input: OAuthIdentity): StoredOAuthCommand | undefined {
+    const pending = this.pendingStarts.get(input.operationId);
+    let saved;
+    try {
+      saved = this.options.store.read(input.operationId);
+    } catch (error) {
+      if (pending?.mode === 'verify-original') this.retireVerification(pending);
+      throw error;
+    }
+    if (
+      pending?.mode === 'verify-original' &&
+      pending.original &&
+      !managementValuesEqual(saved, pending.original)
+    )
+      this.retireVerification(pending);
     if (!saved) return undefined;
     if (
       saved.kind !== 'oauth' ||
@@ -559,37 +688,7 @@ export class OAuthOperationOwner {
   }
 
   private snapshot(saved: StoredOAuthCommand, preferLive = true): ProviderOAuthSnapshot {
-    const active = this.active.get(saved.commandId);
-    const current = (preferLive ? active?.saved : undefined) ?? saved;
-    const unavailable =
-      (!active || !preferLive && active.retired) &&
-      !['completed', 'cancelled', 'failed', 'held'].includes(current.phase);
-    return {
-      operationId: current.commandId,
-      profileId: current.profileId,
-      configRevision: current.configRevision,
-      providerId: current.providerId,
-      methodIndex: current.methodIndex,
-      phase: unavailable ? 'held' : current.phase,
-      completionMethod: current.completionMethod,
-      sequence: current.sequence,
-      expiresAt: current.expiresAt,
-      ...(unavailable
-        ? { reason: 'native-outcome-unknown' as const }
-        : current.reason
-          ? { reason: current.reason }
-          : {}),
-    };
-  }
-
-  private emit(entry: ActiveOAuth): void {
-    if (this.sealed) return;
-    try {
-      this.options.assertWriter();
-      this.options.onProgress?.(this.snapshot(entry.saved));
-    } catch {
-      /* Original snapshot/sequence remains available after a delivery gap. */
-    }
+    return projectOAuthSnapshot(saved, this.active.get(saved.commandId), preferLive);
   }
 
   private publish(
@@ -606,95 +705,7 @@ export class OAuthOperationOwner {
       throw error;
     }
     entry.saved = next;
-    this.emit(entry);
-  }
-
-  private async authorize(
-    entry: ActiveOAuth,
-    fields: Record<string, string> | undefined
-  ): Promise<void> {
-    try {
-      this.assertCompletionCurrent(entry);
-      const result = await entry.native.authorize(fields, entry.abort.signal);
-      this.assertCompletionCurrent(entry);
-      const url = new URL(result.authorizationUrl);
-      if (
-        url.username ||
-        url.password ||
-        !(
-          url.protocol === 'https:' ||
-          (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
-        ) ||
-        result.authorizationUrl.length > 16384 ||
-        typeof result.instructions !== 'string' ||
-        result.instructions.length > 16384 ||
-        !['auto', 'code'].includes(result.completionMethod) ||
-        (result.browserOwner !== undefined && result.browserOwner !== 'native') ||
-        (result.userCode !== undefined &&
-          (typeof result.userCode !== 'string' ||
-            !result.userCode.trim() ||
-            result.userCode.length > 256 ||
-            Array.from(result.userCode).some((character) => {
-              const code = character.charCodeAt(0);
-              return code < 32 || code === 127;
-            })))
-      )
-        throw new ManagementCommandError('invalid');
-      entry.authorization = {
-        authorizationUrl: url.href,
-        instructions: result.instructions,
-        ...(result.browserOwner ? { browserOwner: result.browserOwner } : {}),
-        ...(result.userCode === undefined ? {} : { userCode: result.userCode }),
-      };
-      this.publish(
-        entry,
-        result.completionMethod === 'code' ? 'waiting-for-code' : 'waiting-for-browser',
-        { completionMethod: result.completionMethod }
-      );
-      if (entry.native.nativeCompletion) void this.observeNativeCompletion(entry);
-    } catch {
-      if (!entry.retired) await this.stop(entry, 'native-outcome-unknown');
-    }
-  }
-
-  private async observeNativeCompletion(entry: ActiveOAuth): Promise<void> {
-    try {
-      const ok = await entry.native.nativeCompletion;
-      this.assertCompletionCurrent(entry);
-      while (entry.pendingCompletion) {
-        await entry.pendingCompletion.settled;
-        this.assertCompletionCurrent(entry);
-      }
-      // An explicit code submission owns its original completion command and native outcome.
-      if (entry.saved.completionCommandId) return;
-      if (!ok) {
-        await this.stop(entry, entry.native.nativeRejectionConfirmed === true
-          ? 'native-rejected' : 'native-outcome-unknown');
-        return;
-      }
-      if (!['waiting-for-code', 'waiting-for-browser'].includes(entry.saved.phase)) return;
-      const commandId = `native:${managementDigest({ operationId: entry.saved.commandId })}`;
-      this.publishCompletion(entry, commandId, { fingerprint: managementDigest({ commandId, code: null }) });
-      await this.finish(entry, undefined);
-    } catch {
-      if (!entry.retired) await this.stop(entry, 'native-outcome-unknown');
-    }
-  }
-
-  private async finish(entry: ActiveOAuth, code: string | undefined): Promise<void> {
-    try {
-      this.assertCompletionCurrent(entry);
-      const ok = await entry.native.complete(code, entry.abort.signal);
-      this.assertCompletionCurrent(entry);
-      if (!ok) {
-        await this.stop(entry, 'native-outcome-unknown');
-        return;
-      }
-      this.publish(entry, 'completed', { resourceHeld: false });
-      this.retire(entry, true);
-    } catch {
-      if (!entry.retired) await this.stop(entry, 'native-outcome-unknown');
-    }
+    this.continuations.emit(entry);
   }
 
   private stop(
@@ -702,7 +713,8 @@ export class OAuthOperationOwner {
     reason: NonNullable<StoredOAuthCommand['reason']>
   ): Promise<void> {
     if (entry.closing) return entry.closing;
-    let expected = structuredClone(entry.saved), publicationAllowed = true;
+    let expected = structuredClone(entry.saved),
+      publicationAllowed = true;
     entry.retired = true; // Fence before abort/await; late native replies cannot publish.
     entry.closing = Promise.resolve().then(async () => {
       let clean = false;
@@ -714,9 +726,13 @@ export class OAuthOperationOwner {
       if (!publicationAllowed || entry.publicationUnknown || entry.receiptConflict) clean = false;
       const final: StoredOAuthCommand = {
         ...entry.saved,
-        phase: !clean ? 'held'
-          : reason === 'native-rejected' ? 'failed'
-            : reason === 'cancelled' || reason === 'expired' ? 'cancelled' : 'held',
+        phase: !clean
+          ? 'held'
+          : reason === 'native-rejected'
+            ? 'failed'
+            : reason === 'cancelled' || reason === 'expired'
+              ? 'cancelled'
+              : 'held',
         resourceHeld: !clean,
         sequence: entry.saved.sequence + 1,
       };
@@ -731,7 +747,7 @@ export class OAuthOperationOwner {
       if (!clean) {
         entry.saved = { ...final, phase: 'held', resourceHeld: true };
       }
-      this.emit(entry);
+      this.continuations.emit(entry);
       this.retire(entry, clean);
     });
     entry.abort.abort();
@@ -753,7 +769,7 @@ export class OAuthOperationOwner {
     }
     // Live cleanup progress is separate from the last confirmed durable predecessor.
     entry.saved = cancelling;
-    this.emit(entry);
+    this.continuations.emit(entry);
     return entry.closing;
   }
 

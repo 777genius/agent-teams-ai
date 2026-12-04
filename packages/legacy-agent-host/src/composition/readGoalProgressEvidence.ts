@@ -32,6 +32,7 @@ export async function readGoalProgressEvidence(options: {
   allowActive?: boolean;
   ownerStorageRoot: string;
   initialRuntimeMembers?: readonly RuntimeMemberProfile[];
+  readInitialRuntimeObservations?(): readonly import('./MemberEntry.js').RuntimeMemberObservation[];
   readRuntime: RuntimeOwner['readCapturedSession'];
   assertCurrent(): void;
 }): Promise<readonly string[]> {
@@ -144,6 +145,7 @@ export async function readGoalProgressEvidence(options: {
     files,
     principalId: readerPrincipalId,
     ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
+    ...(options.readInitialRuntimeObservations ? { readInitialRuntimeObservations: options.readInitialRuntimeObservations } : {}),
   });
   captured.assertCurrent();
   if (digest(assertSource()) !== digest(original)) throw new GoalEvidenceError('evidence-changed', 'Goal progress authority changed');

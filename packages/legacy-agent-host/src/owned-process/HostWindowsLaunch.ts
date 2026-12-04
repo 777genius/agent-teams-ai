@@ -1,25 +1,55 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { performance } from 'node:perf_hooks';
-import { Readable, Writable } from 'node:stream';
+import { Writable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
 
-import { encodeLaunch } from './codec.js';
 import { sameOwner } from './contract.js';
-import { HOST_CUSTODY_CHUNK_BYTES, HOST_CUSTODY_LAUNCH_MS } from './hostCustody.js';
-import { HostWindowsServices } from './HostWindowsServices.js';
-import { captureWindowsLauncher, matchesCapturedWindowsLauncher } from './capturedWindowsLauncher.js';
-import { runtimeSourceProcessOriginSchema } from '../composition/runtimeSourceProcessOrigin.js';
+import {
+  assertProspectiveHostAllocation,
+  hostLauncherPairSchema,
+  HOST_CUSTODY_CHUNK_BYTES,
+  HOST_CUSTODY_LAUNCH_MS,
+} from './hostCustody.js';
+import {
+  HostWindowsServices,
+  RemoteOutput,
+  captureRemoteLaunchSpec,
+  stageRemoteLaunch,
+  prepareRemoteLaunch,
+} from './HostWindowsServices.js';
+import type {
+  LaunchPhase,
+  LaunchRefusal,
+  LaunchCheckSite,
+  RemoteLaunchPreparation,
+} from './HostWindowsServices.js';
+export { windowsBrokerReference } from './HostWindowsServices.js';
+import { captureWindowsLauncher } from './capturedWindowsLauncher.js';
+import {
+  hostLauncherSourceSelectionSchema,
+  runtimeSourceProcessOriginSchema,
+} from '../composition/runtimeSourceProcessOrigin.js';
 
 import type { NativeProcessProfile } from '../composition/nativeProcessProfile.js';
-import type { RuntimeSourceProcessOrigin } from '../composition/runtimeSourceProcessOrigin.js';
+import type {
+  HostLauncherSourceSelection,
+  RuntimeSourceProcessOrigin,
+} from '../composition/runtimeSourceProcessOrigin.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { CapturedWindowsLauncher } from './capturedWindowsLauncher.js';
-import type { WindowsRegisteredProcessPort, WindowsServiceSource } from './retainedServiceContracts.js';
+import type {
+  WindowsRegisteredProcessPort,
+  WindowsServiceSource,
+} from './retainedServiceContracts.js';
 import type {
   HostCustodyCall,
   HostCustodyClient,
   HostCustodyHint,
   HostCustodyResult,
+  HostCustodyDispatchObservation,
+  HostCustodySettlement,
+  HostLauncherPair,
 } from './hostCustody.js';
 import type {
   ControlDiagnostics,
@@ -36,32 +66,127 @@ import type {
   TreeReceipt,
 } from './contract.js';
 
-export function windowsBrokerReference(
-  broker: NonNullable<NativeProcessProfile['windowsBroker']>
-): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        path: broker.path,
-        sha256: broker.sha256,
-        arch: broker.arch,
-        protocol: broker.protocol,
-        ...(broker.capability === undefined ? {} : { capability: broker.capability }),
-      })
-    )
-    .digest('hex');
-}
 function unavailable(): never {
   throw new Error('Original Main custody unavailable');
 }
+const preparedLauncherIssuer = Symbol('prepared-host-launcher');
+function assertVoid(guard: () => void): void {
+  const result: unknown = guard();
+  if (result !== undefined) {
+    void Promise.resolve(result).catch(() => {});
+    unavailable();
+  }
+}
+/** Issued only by this actual bridge after its matching terminal qualification. */
+export class PreparedHostLauncher {
+  readonly launcher: Readonly<HostLauncherPair>;
+  readonly #owner: HostWindowsLaunch;
+  readonly #client: HostCustodyClient;
+  readonly #header: CapturedHostFingerprintIdentity;
+  readonly #selection: HostLauncherSourceSelection | undefined;
+  readonly #assertOriginal: () => void;
+  #lost = false;
+
+  constructor(
+    issuer: symbol,
+    owner: HostWindowsLaunch,
+    client: HostCustodyClient,
+    header: CapturedHostFingerprintIdentity,
+    launcher: HostLauncherPair,
+    selection: HostLauncherSourceSelection | undefined,
+    assertOriginal: () => void
+  ) {
+    if (issuer !== preparedLauncherIssuer) unavailable();
+    this.#owner = owner;
+    this.#client = client;
+    this.#header = header;
+    this.#selection = selection === undefined ? undefined : structuredClone(selection);
+    this.#assertOriginal = assertOriginal;
+    const pair = hostLauncherPairSchema.parse(launcher);
+    this.launcher = Object.freeze({
+      digest: pair.digest,
+      identity: Object.freeze({
+        version: pair.identity.version,
+        fingerprintKdf: Object.freeze({ ...pair.identity.fingerprintKdf }),
+      }),
+    });
+    this.assertCurrent = this.assertCurrent.bind(this);
+    this.assertProcessOrigin = this.assertProcessOrigin.bind(this);
+    Object.freeze(this);
+    this.assertCurrent();
+  }
+
+  assertCurrent(): void {
+    if (this.#lost) unavailable();
+    try {
+      this.#header.assertCurrent();
+      assertVoid(this.#assertOriginal);
+      this.#client.originalBinding();
+      this.#header.assertCurrent();
+    } catch {
+      this.#lost = true;
+      unavailable();
+    }
+  }
+
+  /** Pure preclaim admission of the complete prospective allocation envelope. */
+  assertProcessOrigin(raw?: RuntimeSourceProcessOrigin): void {
+    const origin = raw === undefined ? undefined : runtimeSourceProcessOriginSchema.parse(raw);
+    const selected = this.#selection;
+    if ((selected === undefined) !== (origin === undefined)) unavailable();
+    if (selected && origin) {
+      if (selected.sourceId !== origin.sourceId || selected.revision !== origin.revision)
+        unavailable();
+      if (selected.kind === 'management-source') {
+        if (
+          origin.origin.kind !== 'management' ||
+          selected.profileId !== origin.origin.profileId ||
+          selected.configRevision !== origin.origin.configRevision
+        )
+          unavailable();
+      } else if (
+        origin.origin.kind !== 'runtime' ||
+        !isDeepStrictEqual(selected.scope, origin.origin.scope) ||
+        selected.memberId !== origin.origin.memberId ||
+        selected.projectPath !== origin.origin.projectPath ||
+        selected.scope.teamId !== origin.origin.teamId
+      )
+        unavailable();
+      if (
+        origin.origin.kind === 'runtime' &&
+        origin.origin.baseIdentity &&
+        !isDeepStrictEqual(
+          origin.origin.baseIdentity.fingerprintKdf,
+          this.#header.value.fingerprintKdf
+        )
+      )
+        unavailable();
+    }
+    this.assertCurrent();
+    assertProspectiveHostAllocation(this.#client.originalBinding(), this.launcher, origin);
+    this.assertCurrent();
+  }
+
+  static require(
+    owner: HostWindowsLaunch,
+    value: PreparedHostLauncher | undefined,
+    origin?: RuntimeSourceProcessOrigin
+  ): PreparedHostLauncher {
+    if (typeof value !== 'object' || value === null || !(#owner in value) || value.#owner !== owner)
+      unavailable();
+    value.assertProcessOrigin(origin);
+    return value;
+  }
+}
+
+export interface HostLauncherPreparation {
+  readonly result: Promise<PreparedHostLauncher>;
+  readonly settlement: Promise<HostCustodySettlement>;
+  assertOriginal(): void;
+}
+
 const DRAIN_REPLY_RESERVE_MS = 100;
 const refusalChannel = channel('agent-teams.legacy-host.first-refusal');
-type LaunchPhase = 'capture' | 'staging' | 'allocate' | 'launch-chunk' | 'launch-commit' |
-  'post-commit' | 'prepare' | 'post-prepare' | 'resume';
-type LaunchRefusal = 'sealed' | 'current-false' | 'current-threw' | 'launch-deadline' |
-  'refused' | 'unknown' | 'result-mismatch' | 'preparation-failed';
-type LaunchCheckSite = 'before-owner' | 'after-owner' | 'request-builder' | 'after-reply' | null;
-
 export interface RetainedWindowsLaunchPort extends OwnedLaunchPort {
   readonly registeredProcesses: WindowsRegisteredProcessPort;
   originalLauncher(profile: NativeProcessProfile): CapturedWindowsLauncher;
@@ -78,7 +203,7 @@ export class HostWindowsLaunch {
   constructor(private readonly client: () => HostCustodyClient | undefined) {
     this.registeredProcesses = new HostWindowsServices({
       client: () => this.connected(),
-      captureSource: original => {
+      captureSource: (original) => {
         if (!(original instanceof RemotePending) || this.allocations.get(original.key) !== original)
           unavailable();
         return original.registrationSource(this.connected().originalBinding().mainEpoch);
@@ -96,37 +221,133 @@ export class HostWindowsLaunch {
     return client;
   }
 
+  prepareLauncher(input: {
+    identity: CapturedHostFingerprintIdentity;
+    selection?: HostLauncherSourceSelection;
+    assertOriginal(): void;
+    assertPreparing(): void;
+    /** Actual parent epoch cutoff, converted once before the private queue. */
+    parentDeadlineMs?: number;
+  }): HostLauncherPreparation {
+    const now = performance.now(),
+      epoch = Date.now();
+    const deadline =
+      input.parentDeadlineMs === undefined ? undefined : now + input.parentDeadlineMs - epoch;
+    if (deadline !== undefined && !Number.isFinite(deadline)) unavailable();
+    if (Object.hasOwn(input, 'selection') && input.selection === undefined) unavailable();
+    const header = input.identity,
+      assertOriginal = input.assertOriginal,
+      assertPreparing = input.assertPreparing;
+    const selection =
+      input.selection === undefined
+        ? undefined
+        : hostLauncherSourceSelectionSchema.parse(structuredClone(input.selection));
+    const stable = () => {
+      header.assertCurrent();
+      assertVoid(assertOriginal);
+      header.assertCurrent();
+    };
+    const preparing = () => {
+      stable();
+      assertVoid(assertPreparing);
+      if (deadline !== undefined && performance.now() >= deadline) unavailable();
+      stable();
+    };
+    preparing();
+    const client = this.connected(),
+      capability = randomUUID();
+    const flight = client.qualifyLauncher(() => {
+      preparing();
+      return {
+        operation: 'qualify-launcher',
+        capability,
+        header: header.value,
+        ...(selection === undefined ? {} : { selection }),
+      };
+    }, deadline);
+    const result = flight.result.then(async (reply) => {
+      if (
+        reply.status !== 'completed' ||
+        reply.value.operation !== 'qualify-launcher' ||
+        reply.value.outcome.state !== 'prepared'
+      )
+        return unavailable();
+      const settlement = await flight.settlement;
+      if (!settlement.confirmed) unavailable();
+      preparing();
+      return new PreparedHostLauncher(
+        preparedLauncherIssuer,
+        this,
+        client,
+        header,
+        reply.value.outcome.launcher,
+        selection,
+        stable
+      );
+    });
+    return Object.freeze({ result, settlement: flight.settlement, assertOriginal: stable });
+  }
+
   async request(
-    operation: HostCustodyCall['operation'], build: (deadlineMs: number) => HostCustodyCall, deadline?: number,
-    onRefusal?: (reason: 'refused' | 'unknown' | 'result-mismatch') => void
+    operation: HostCustodyCall['operation'],
+    build: (deadlineMs: number) => HostCustodyCall,
+    deadline?: number,
+    onRefusal?: (reason: 'refused' | 'unknown' | 'result-mismatch') => void,
+    dispatch?: HostCustodyDispatchObservation
   ): Promise<HostCustodyResult> {
-    const reply = await this.connected().requestWhenReady(operation, build, deadline);
+    const reply = await this.connected().requestWhenReady(operation, build, deadline, dispatch);
     if (reply.status !== 'completed' || reply.value.operation !== operation) {
-      try { onRefusal?.(reply.status === 'completed' ? 'result-mismatch' : reply.status); } catch { /* Passive only. */ }
+      try {
+        onRefusal?.(reply.status === 'completed' ? 'result-mismatch' : reply.status);
+      } catch {
+        /* Passive only. */
+      }
       unavailable();
     }
     return reply.value;
   }
 
-  port(profile: NativeProcessProfile, current: () => boolean,
-    captureCurrent?: () => boolean, processOrigin?: RuntimeSourceProcessOrigin): RetainedWindowsLaunchPort {
+  port(
+    profile: NativeProcessProfile,
+    current: () => boolean,
+    captureCurrent?: () => boolean,
+    processOrigin?: RuntimeSourceProcessOrigin,
+    preparedLauncher?: PreparedHostLauncher
+  ): RetainedWindowsLaunchPort {
+    const prepared = PreparedHostLauncher.require(this, preparedLauncher, processOrigin);
     const selected = structuredClone(profile);
-    const origin = processOrigin === undefined ? undefined :
-      runtimeSourceProcessOriginSchema.parse(structuredClone(processOrigin));
+    const origin =
+      processOrigin === undefined
+        ? undefined
+        : runtimeSourceProcessOriginSchema.parse(structuredClone(processOrigin));
     if (!selected.windowsBroker) unavailable();
     const launcher = captureWindowsLauncher(selected);
     const originals = new WeakSet<RemotePending>();
     return {
       registeredProcesses: this.registeredProcesses,
       originalLauncher: (profile) => {
-        if (profile.cwd !== selected.cwd || !isDeepStrictEqual(profile.environment, selected.environment) ||
-            !isDeepStrictEqual(profile.executable, selected.executable) ||
-            !isDeepStrictEqual(profile.windowsBroker, selected.windowsBroker)) unavailable();
+        if (
+          profile.cwd !== selected.cwd ||
+          !isDeepStrictEqual(profile.environment, selected.environment) ||
+          !isDeepStrictEqual(profile.executable, selected.executable) ||
+          !isDeepStrictEqual(profile.windowsBroker, selected.windowsBroker)
+        )
+          unavailable();
         return launcher;
       },
       allocate: (owner) => {
+        prepared.assertProcessOrigin(origin);
         if (this.allocations.size >= 256) unavailable();
-        const pending = new RemotePending(this, selected, launcher, Object.freeze({ ...owner }), current, captureCurrent, origin);
+        const pending = new RemotePending(
+          this,
+          selected,
+          launcher,
+          Object.freeze({ ...owner }),
+          current,
+          prepared,
+          captureCurrent,
+          origin
+        );
         this.allocations.set(pending.key, pending);
         originals.add(pending);
         return pending;
@@ -160,58 +381,13 @@ export class HostWindowsLaunch {
   }
 }
 
-class RemoteOutput extends Readable {
-  private waiting = false;
-  private demand = false;
-  private hinted = false;
-
-  constructor(
-    private readonly pull: () => Promise<Extract<HostCustodyResult, { operation: 'read' }>>
-  ) {
-    super({ highWaterMark: 64 * 1024 });
-    this.on('error', () => {});
-  }
-  override _read(): void {
-    this.demand = true;
-    void this.pump();
-  }
-  ready(): void {
-    this.hinted = true;
-    void this.pump();
-  }
-
-  private async pump(): Promise<void> {
-    if (this.waiting || !this.demand || this.destroyed || this.readableEnded) return;
-    this.waiting = true;
-    try {
-      do {
-        this.hinted = false;
-        const result = await this.pull();
-        if (this.destroyed) return;
-        if (result.state === 'eof') {
-          this.demand = false;
-          this.push(null);
-          return;
-        }
-        if (result.state === 'empty') return;
-        this.demand = this.push(Buffer.from(result.bytes, 'base64'));
-        if (!result.more && !this.hinted) return;
-      } while (this.demand);
-    } catch {
-      this.destroy(new Error('Original native output unavailable'));
-    } finally {
-      this.waiting = false;
-      if (this.hinted && this.demand && !this.destroyed) void this.pump();
-    }
-  }
-}
-
 /** SDK-side reference only. The actual pending object/Job and genuine receipts stay in Main. */
 class RemotePending implements PreparedOwnedProcess {
   readonly key = randomUUID();
   readonly stdin: Writable;
   readonly stdout: RemoteOutput;
   readonly stderr: RemoteOutput;
+  private readonly preparation: RemoteLaunchPreparation;
   private readonly deadline = performance.now() + HOST_CUSTODY_LAUNCH_MS;
   private rootIdentity: PreparedOwnedProcess['root'] | undefined;
   private dispatched = false;
@@ -236,14 +412,19 @@ class RemotePending implements PreparedOwnedProcess {
   constructor(
     private readonly source: HostWindowsLaunch,
     private readonly profile: NativeProcessProfile,
-    private readonly launcher: CapturedWindowsLauncher,
+    launcher: CapturedWindowsLauncher,
     readonly owner: ProcessOwner,
     private readonly current: () => boolean,
+    private readonly preparedLauncher: PreparedHostLauncher,
     private readonly captureCurrent?: () => boolean,
     private readonly processOrigin?: RuntimeSourceProcessOrigin
   ) {
     const read = (stream: 'stdout' | 'stderr') => async () => {
-      const value = await source.request('read', () => ({ operation: 'read', capability: this.key, stream }));
+      const value = await source.request('read', () => ({
+        operation: 'read',
+        capability: this.key,
+        stream,
+      }));
       return value.operation === 'read' ? value : unavailable();
     };
     this.stdout = new RemoteOutput(read('stdout'));
@@ -264,6 +445,41 @@ class RemotePending implements PreparedOwnedProcess {
       },
     });
     this.stdin.on('error', () => {});
+    this.preparation = {
+      source,
+      profile,
+      launcher,
+      owner,
+      preparedLauncher,
+      processOrigin,
+      key: this.key,
+      deadline: this.deadline,
+      process: this,
+      phase: (value) => {
+        this.phase = value;
+      },
+      isQueued: () => this.stageQueued,
+      markQueued: () => {
+        this.stageQueued = true;
+      },
+      isDispatched: () => this.dispatched,
+      markDispatched: (value) => {
+        this.dispatched = value;
+      },
+      isStaged: () => this.staged,
+      markStaged: () => {
+        this.staged = true;
+      },
+      readRoot: () => this.rootIdentity,
+      captureRoot: (value) => {
+        this.rootIdentity = value;
+      },
+      hasStateHint: () => this.stateHint,
+      assertInput: (preparing) => this.assertInput(preparing),
+      refuse: this.refuse,
+      observeState: () => this.observeState(),
+      failed: () => this.failed(),
+    };
   }
 
   get root(): PreparedOwnedProcess['root'] {
@@ -272,11 +488,20 @@ class RemotePending implements PreparedOwnedProcess {
 
   registrationSource(mainEpoch: string): WindowsServiceSource {
     // Pure Team-fenced intent must not call the launch guard, which may enter Runtime.
-    if (this.sealed || !this.captureCurrent?.() || !this.resumed || this.exit ||
-        this.profile.windowsBroker?.capability !== 'service-scopes-v1')
+    if (
+      this.sealed ||
+      !this.captureCurrent?.() ||
+      !this.resumed ||
+      this.exit ||
+      this.profile.windowsBroker?.capability !== 'service-scopes-v1'
+    )
       unavailable();
-    return { mainEpoch, providerCapability: this.key, providerGeneration: this.owner.processGeneration,
-      root: { ...this.root } };
+    return {
+      mainEpoch,
+      providerCapability: this.key,
+      providerGeneration: this.owner.processGeneration,
+      root: { ...this.root },
+    };
   }
   diagnostics(): ControlDiagnostics {
     return { writeCompleted: false };
@@ -287,75 +512,59 @@ class RemotePending implements PreparedOwnedProcess {
     throw new Error('Original Main retains physical cleanup');
   }
 
-  private readonly refuse = (reason: LaunchRefusal, deadlineExpired: true | null = null, checkSite: LaunchCheckSite = null): void => {
+  private readonly refuse = (
+    reason: LaunchRefusal,
+    deadlineExpired: true | null = null,
+    checkSite: LaunchCheckSite = null
+  ): void => {
     if (this.refusalObserved) return;
     this.refusalObserved = true;
-    if (refusalChannel.hasSubscribers) try {
-      refusalChannel.publish({ kind: 'native', capability: this.key, phase: this.phase, reason,
-        dispatched: this.dispatched, staged: this.staged, rootCaptured: this.rootIdentity !== undefined, deadlineExpired, checkSite });
-    } catch { /* The original refusal remains authoritative. */ }
+    if (refusalChannel.hasSubscribers)
+      try {
+        refusalChannel.publish({
+          kind: 'native',
+          capability: this.key,
+          phase: this.phase,
+          reason,
+          dispatched: this.dispatched,
+          staged: this.staged,
+          rootCaptured: this.rootIdentity !== undefined,
+          deadlineExpired,
+          checkSite,
+        });
+      } catch {
+        /* The original refusal remains authoritative. */
+      }
   };
   private assertInput(preparing = false, checkSite: LaunchCheckSite = null): void {
-    if (this.sealed) { if (preparing) this.refuse('sealed', null, checkSite); unavailable(); }
+    if (this.sealed) {
+      if (preparing) this.refuse('sealed', null, checkSite);
+      unavailable();
+    }
     let current: boolean;
-    try { current = this.current(); } catch (error) { if (preparing) this.refuse('current-threw', null, checkSite); throw error; }
-    if (!current) { if (preparing) this.refuse('current-false', null, checkSite); unavailable(); }
-    if (preparing && performance.now() >= this.deadline) { this.refuse('launch-deadline', true, checkSite); unavailable(); }
+    try {
+      current = this.current();
+    } catch (error) {
+      if (preparing) this.refuse('current-threw', null, checkSite);
+      throw error;
+    }
+    if (!current) {
+      if (preparing) this.refuse('current-false', null, checkSite);
+      unavailable();
+    }
+    this.preparedLauncher.assertProcessOrigin(this.processOrigin);
+    if (preparing && performance.now() >= this.deadline) {
+      this.refuse('launch-deadline', true, checkSite);
+      unavailable();
+    }
   }
 
   captureSpec(spec: ResolvedLaunchSpec): ResolvedLaunchSpec {
-    this.phase = 'capture'; this.assertInput(true);
-    if (this.stageQueued || !matchesCapturedWindowsLauncher(this.launcher, spec)) {
-      this.refuse('preparation-failed'); unavailable();
-    }
-    this.stageQueued = true;
-    return Object.freeze({ ...spec, environment: Object.freeze([...spec.environment]) });
+    return captureRemoteLaunchSpec(this.preparation, spec);
   }
 
-  async stage(spec: ResolvedLaunchSpec): Promise<void> {
-    this.phase = 'staging'; this.assertInput(true);
-    if (this.dispatched) { this.refuse('preparation-failed'); unavailable(); }
-    const bytes = encodeLaunch(spec);
-    const launchSha256 = createHash('sha256').update(bytes).digest('hex');
-    this.phase = 'allocate';
-    await this.source.request(
-      'allocate',
-      () => {
-        this.assertInput(true);
-        this.dispatched = true; // Set only at actual admission; a lost reply is never known-not-created.
-        return {
-          operation: 'allocate', capability: this.key, owner: this.owner,
-          brokerRef: windowsBrokerReference(this.profile.windowsBroker!),
-          executableSha256: this.launcher.executable.sha256,
-          ...(this.processOrigin ? { runtimeSourceOrigin: structuredClone(this.processOrigin) } : {}),
-          launchSha256, launchBytes: bytes.length,
-          budgetMs: Math.max(0, Math.floor(this.deadline - performance.now())),
-        };
-      },
-      this.deadline, this.refuse
-    );
-    for (let offset = 0; offset < bytes.length; offset += HOST_CUSTODY_CHUNK_BYTES) {
-      this.phase = 'launch-chunk'; this.assertInput(true);
-      const chunk = bytes.subarray(offset, offset + HOST_CUSTODY_CHUNK_BYTES);
-      const result = await this.source.request(
-        'launch-chunk',
-        () => {
-          this.assertInput(true);
-          return { operation: 'launch-chunk', capability: this.key, offset, bytes: chunk.toString('base64') };
-        },
-        this.deadline, this.refuse
-      );
-      if (result.operation !== 'launch-chunk' || result.offset !== offset + chunk.length) {
-        this.refuse('result-mismatch'); unavailable();
-      }
-    }
-    this.phase = 'launch-commit'; this.assertInput(true);
-    await this.source.request('launch-commit', () => {
-      this.assertInput(true);
-      return { operation: 'launch-commit', capability: this.key };
-    }, this.deadline, this.refuse);
-    this.phase = 'post-commit'; this.assertInput(true);
-    this.staged = true;
+  stage(spec: ResolvedLaunchSpec): Promise<void> {
+    return stageRemoteLaunch(this.preparation, spec);
   }
 
   failed(): Preparation {
@@ -368,42 +577,37 @@ class RemotePending implements PreparedOwnedProcess {
     };
   }
 
-  async prepare(): Promise<Preparation> {
-    this.phase = 'prepare';
-    try {
-      this.assertInput(true);
-      if (!this.staged || this.rootIdentity) unavailable();
-      const prepared = await this.source.request(
-        'prepare', () => {
-          this.assertInput(true);
-          return { operation: 'prepare', capability: this.key };
-        }, this.deadline, this.refuse
-      );
-      if (prepared.operation !== 'prepare') { this.refuse('result-mismatch'); unavailable(); }
-      this.rootIdentity = Object.freeze({ ...prepared.root });
-      if (this.stateHint) void this.observeState();
-      this.phase = 'post-prepare'; this.assertInput(true);
-      return { kind: 'prepared', process: this };
-    } catch {
-      return this.failed();
-    }
+  prepare(): Promise<Preparation> {
+    return prepareRemoteLaunch(this.preparation);
   }
 
   async resume(expectedOwner: ProcessOwner, installOwner: () => Promise<void>): Promise<void> {
     this.phase = 'resume';
     if (!sameOwner(expectedOwner, this.owner) || !this.rootIdentity || this.resumed) {
-      this.refuse('preparation-failed'); unavailable();
+      this.refuse('preparation-failed');
+      unavailable();
     }
     this.assertInput(true, 'before-owner');
-    try { await installOwner(); } catch (error) { this.refuse('preparation-failed'); throw error; }
+    try {
+      await installOwner();
+    } catch (error) {
+      this.refuse('preparation-failed');
+      throw error;
+    }
     this.assertInput(true, 'after-owner');
     const result = await this.source.request(
-      'resume', () => {
+      'resume',
+      () => {
         this.assertInput(true, 'request-builder');
         return { operation: 'resume', capability: this.key };
-      }, this.deadline, this.refuse
+      },
+      this.deadline,
+      this.refuse
     );
-    if (result.operation !== 'resume') { this.refuse('result-mismatch'); unavailable(); }
+    if (result.operation !== 'resume') {
+      this.refuse('result-mismatch');
+      unavailable();
+    }
     this.assertInput(true, 'after-reply');
     this.resumed = true;
     this.readable('state');
@@ -415,8 +619,11 @@ class RemotePending implements PreparedOwnedProcess {
       this.assertInput();
       await this.source.request('write', () => {
         this.assertInput();
-        return { operation: 'write', capability: this.key,
-          bytes: bytes.subarray(offset, offset + HOST_CUSTODY_CHUNK_BYTES).toString('base64') };
+        return {
+          operation: 'write',
+          capability: this.key,
+          bytes: bytes.subarray(offset, offset + HOST_CUSTODY_CHUNK_BYTES).toString('base64'),
+        };
       });
     }
     this.assertInput();
@@ -459,7 +666,10 @@ class RemotePending implements PreparedOwnedProcess {
     try {
       do {
         this.stateHint = false;
-        const value = await this.source.request('observe', () => ({ operation: 'observe', capability: this.key }));
+        const value = await this.source.request('observe', () => ({
+          operation: 'observe',
+          capability: this.key,
+        }));
         if (value.operation !== 'observe') unavailable();
         if (value.exit && !this.exit) {
           if (value.exit.birth !== this.rootIdentity.birth) unavailable();
@@ -517,7 +727,8 @@ class RemotePending implements PreparedOwnedProcess {
     }
     try {
       const value = await this.source.request(
-        'stop', () => ({
+        'stop',
+        () => ({
           operation: 'stop',
           capability: this.key,
           attemptRef: request.attemptId,
@@ -552,12 +763,16 @@ class RemotePending implements PreparedOwnedProcess {
   async drain(deadlineMs: number): Promise<TargetDrain> {
     if (!this.dispatched) return { kind: 'complete' };
     const value = await this.source.request(
-      'drain', admittedDeadline => ({
+      'drain',
+      (admittedDeadline) => ({
         operation: 'drain',
         capability: this.key,
         // Incomplete output still needs an ACK before the original Host deadline. Leave
         // room for that reply after queueing and the client's own timeout clamp.
-        budgetMs: Math.max(0, Math.min(3000, Math.floor(admittedDeadline - performance.now()) - DRAIN_REPLY_RESERVE_MS)),
+        budgetMs: Math.max(
+          0,
+          Math.min(3000, Math.floor(admittedDeadline - performance.now()) - DRAIN_REPLY_RESERVE_MS)
+        ),
       }),
       deadlineMs
     );
@@ -573,7 +788,9 @@ class RemotePending implements PreparedOwnedProcess {
     const reference = this.receipts.get(receipt);
     if (reference) {
       const value = await this.source.request('release', () => ({
-        operation: 'release', capability: this.key, receiptRef: reference,
+        operation: 'release',
+        capability: this.key,
+        receiptRef: reference,
       }));
       if (value.operation !== 'release' || value.state !== 'released') unavailable();
     }

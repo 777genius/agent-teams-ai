@@ -851,3 +851,79 @@ host owner, legacy publication sentinel не вызывается; backup/prune 
 Task file → restart не воскрешает задачу и сохраняет original receipt; соседняя
 команда работает. Аналогичный newer update не публикует старую backup revision:
 получается доказанно актуальное состояние либо scoped degraded/HOLD.
+
+## 12. Выбранная подготовка и исходные identity-пары — Family C
+
+Эта добавочная часть уточняет существующие Stage1 записи и приватные composition
+ports. Она не меняет Stage2, стандартный backend или правила выпуска. Реализация
+и проверка всей Family C остаются отдельными обязательными этапами; наличие
+контракта не означает успешную сборку, native-приёмку или завершение миграции.
+
+### Сохранённые пары
+
+Полный приватный Runtime profile сравнивается через `PreparedRuntimeProfileIdentity`.
+Все его поля, кроме `teamId`, `memberId`, `principalId`, `sessionId`, `generation`
+и `configRevision`, входят в защищённый material. Изменение только этих шести
+публичных labels может использовать тот же реальный prepared material. Изменение
+рабочего дерева, MCP, account/configuration или применённого source проверяется
+как соответствующее изменение исходного material.
+
+| Исходная запись | Digest и companion | Условие чтения и продолжения |
+| --- | --- | --- |
+| Launch/member recipe | `recipeDigest` и `recipeIdentity` | Новая запись требует реальный prepared profile; исторический алгоритм выбирается только по фактическому сохранённому original. |
+| Base/effective member selection | `baseConfigurationDigest` / `baseConfigurationIdentity` и `configurationDigest` / `configurationIdentity` | Обе пары проверяются вместе. Restart/configuration не заменяет историческую base-пару новым алгоритмом. |
+| Captured MCP recipe artifact | `baseRecipeDigest` и `baseRecipeIdentity` | Companion относится к исходному base profile. Проверка целостности самого файла и существующий reference checksum остаются отдельными проверками. |
+| Native/live member publication | `configurationDigest` и `configurationIdentity` в существующем receipt/selection | Опубликованный target и установленный entry должны совпадать по той же паре; отсутствие companion нельзя использовать для нового слабого digest. |
+| Initial model admission V2 | Aggregate и выбранные recipe proofs с обязательным `sourceFingerprintKdf` | Сохраняется исходный одноразовый inline descriptor производителя. Это не Host Header и не замена Host-side qualification. V1 читается только как настоящий исторический original. |
+
+Companion имеет строгую форму `{version: 1, fingerprintKdf}`. Отсутствие поля в
+новом request, скопированный DTO, одинаковый salt или строка digest сами по себе
+не дают prepared authority. Для Host-side proof проверяется тот же фактический
+Header и его физический original. Отсутствующий или заменённый обязательный Header
+не создаётся заново чтением истории, Stop, Skip или закрытием Host.
+
+### Metadata и запуск
+
+Холодный inventory хранит исходные bindings, публичную конфигурацию и сохранённые
+пары независимо от наличия пригодного приватного profile. Он не устанавливает
+неподготовленный `MemberEntry` в runnable registry. `prepareSelected` выбирает
+фактических участников и исходные source/template slots до начала асинхронной
+подготовки, затем проверяет те же originals до установки entries и до native claim.
+Исторический reference и исходное отсутствие reference остаются разными явно
+зафиксированными вариантами; поздний current-source lookup не заменяет их.
+
+Для нового native work существующий owner удерживает всю preparation promise до
+фактического завершения callbacks/finalizers. Original Header/material guards
+живут отдельно от срока конкретного запроса и admission seal. Публикация нового
+profile и adoption того же entry выполняются внутри существующей финальной
+owner fence. Между durable write и adoption не появляется второй владелец или
+новый lifecycle registry.
+
+`readProcessOrigin` — приватный reader исходного выбранного entry. Наличие этого
+reader авторитетно и тогда, когда он возвращает `undefined`: global current source
+не используется для восстановления отсутствующего origin. Reader сохраняет
+проверки исходных profile-пар и фактического source owner.
+
+`projectRecipeConfiguration` возвращает только существующую конечную UI-проекцию:
+provider, workspace/inheritance, model/qualifiedModel, capabilities, effort,
+fastMode, permissions и context. Она выполняется над фактическим исходным slot
+и source record с проверками до и после projection. Это не выдача raw recipe,
+prepared profile, account proof или разрешения на запуск; она не выполняет KDF
+и не создаёт Header или namespace.
+
+### Recovery и закрытие
+
+Начальная команда без Launch может сохранять Runtime custody. Проверка допустимости
+редактирования рассматривает исходный Team slot, текущий read grant, bounded
+owner inventory, первоначальные и удалённые deliveries, реальные записи и
+незавершённые handle/preparation операции Runtime по всем generation/run этого
+участника. Отсутствие строки Runtime либо приватного material не доказывает
+освобождение ресурсов. Dynamic save-only Team допускается только по её настоящему
+`runtimeNeverLaunched` marker и исходному отсутствию deliveries.
+
+Восстановление сохранённых Team commands и Goal finalization использует существующие
+prepared-input/owner APIs и выбранные исходные bindings. Наблюдение уже принятого
+input не выполняет повторный admit или автоматическое открытие native session.
+Закрытие начинает физическую очистку всех известных originals и одновременно
+дожидается уже начатой подготовки; дефект одной записи не пропускает независимую
+очистку остальных. Неустановленная custody остаётся HOLD.

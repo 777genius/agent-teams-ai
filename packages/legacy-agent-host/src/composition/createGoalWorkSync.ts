@@ -20,6 +20,7 @@ export function createGoalWorkSync(options: {
   entries: ReadonlyMap<string, MemberEntry>;
   ownerStorageRoot: string;
   initialRuntimeMembers?: readonly RuntimeMemberProfile[];
+  readInitialRuntimeObservations?(): readonly import('./MemberEntry.js').RuntimeMemberObservation[];
   readRuntime(binding: RuntimeBinding): { record: RuntimeSessionRecord | undefined; attached: boolean };
   delivery(): TeamRuntimeDeliveryPort;
   isCurrent(entry: MemberEntry): boolean;
@@ -179,6 +180,7 @@ export function createGoalWorkSync(options: {
         const artifactFingerprint = await captureGoalCompletionEvidence({ team, entries: () => options.entries.values(),
           ownerStorageRoot: options.ownerStorageRoot,
           ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
+          ...(options.readInitialRuntimeObservations ? { readInitialRuntimeObservations: options.readInitialRuntimeObservations } : {}),
           readRuntime: options.readRuntime, isCurrent: options.isCurrent, assertCurrent: () => {
             options.assertWriter();
             const current = goals.snapshot();
@@ -312,6 +314,7 @@ export function createGoalWorkSync(options: {
         try {
           evidence = await readGoalProgressEvidence({ entry, source, ownerStorageRoot: options.ownerStorageRoot,
             ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
+            ...(options.readInitialRuntimeObservations ? { readInitialRuntimeObservations: options.readInitialRuntimeObservations } : {}),
             readRuntime: options.readRuntime, assertCurrent });
         } catch { attention ??= 'A member needs its original progress evidence before automatic continuation.'; continue; }
         decisionInput = readDecisionInput(evidence);

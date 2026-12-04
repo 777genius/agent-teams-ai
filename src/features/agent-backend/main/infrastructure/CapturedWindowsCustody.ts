@@ -2,17 +2,24 @@ import { createHash } from 'node:crypto';
 import { constants, lstatSync, realpathSync } from 'node:fs';
 import { lstat, open, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   captureWindowsLauncher,
+  captureExistingHostFingerprintIdentityReader,
   matchesCapturedWindowsLauncher,
   nativeProcessProfileSchema,
   readCapturedMcpBytes,
-  readCapturedProfile,
   RetainedWindowsCustody,
   verifyStagedBroker,
   windowsBrokerReference,
 } from '@agent-teams/legacy-agent-host/owned-process';
+import {
+  captureProfileOriginal,
+  CapturedProfileOriginal,
+  decodeDesktopBackendDescriptor,
+  hostOwnerSchema,
+} from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
 
 import {
   bindMainWindowsRuntimeSources,
@@ -23,7 +30,7 @@ import {
   captureWindowsEnvironmentRecipe,
   matchesWindowsLaunchEnvironment,
 } from './matchesWindowsLaunchEnvironment';
-import { capturedHostProfileDigest } from './selectedHostProfile';
+import { captureHostLauncherSource } from './selectedHostProfile';
 
 import type {
   SelectedWindowsProcessProfile,
@@ -31,6 +38,7 @@ import type {
 } from './CapturedWindowsRuntimeSources';
 import type { WindowsPolicyPlugin } from './matchesWindowsLaunchEnvironment';
 import type { SelectedHostProfile } from './selectedHostProfile';
+import type { CapturedDesktopOwnerOriginal } from './loadDesktopBackendDescriptor';
 import type { RuntimeSourceGrant } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 function unavailable(): never {
@@ -40,14 +48,44 @@ const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : unavailable();
+const assertPhysicalOriginal = CapturedProfileOriginal.prototype.assertCurrent;
 
 /** Composition-only opt-in read from the very file/hash passed to the original Host. */
-export function readMainWindowsCustodySource(profile: SelectedHostProfile) {
+export function readMainWindowsCustodySource(
+  profile: SelectedHostProfile,
+  retained?: CapturedDesktopOwnerOriginal
+) {
   if (process.platform !== 'win32') return;
   const path = profile.env.LEGACY_AGENT_HOST_PROFILE_PATH;
   const sha256 = profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256;
   if (!path || !sha256) return;
-  const source = record(readCapturedProfile(path, sha256));
+  const original =
+    retained?.profile ?? captureProfileOriginal({ path, sha256, role: 'host-profile' });
+  const assertOriginal = () => {
+    assertPhysicalOriginal.call(original);
+    if (
+      original.selection.path !== path ||
+      original.selection.sha256 !== sha256 ||
+      original.selection.role !== 'host-profile'
+    )
+      unavailable();
+    if (retained) {
+      assertPhysicalOriginal.call(retained.descriptor);
+      const descriptor = decodeDesktopBackendDescriptor(retained.descriptor.value);
+      const owners = descriptor.owners.filter(
+        (owner) =>
+          owner.ownerId === retained.owner.ownerId && owner.revision === retained.owner.revision
+      );
+      if (
+        owners.length !== 1 ||
+        !isDeepStrictEqual(owners[0], retained.owner) ||
+        !isDeepStrictEqual(retained.owner.profile, profile)
+      )
+        unavailable();
+    }
+  };
+  assertOriginal();
+  const source = record(original.value);
   const custody = source.processCustody;
   if (
     !custody ||
@@ -57,6 +95,8 @@ export function readMainWindowsCustodySource(profile: SelectedHostProfile) {
   )
     return;
   if (Object.keys(custody).length !== 1) unavailable();
+  const rawOwner = Object.freeze(hostOwnerSchema.parse(source.owner));
+  if (retained && !isDeepStrictEqual(rawOwner, retained.rawOwner)) unavailable();
   const runtime = source.runtime === undefined ? {} : record(source.runtime);
   const selected: SelectedWindowsProcessProfile[] = [];
   for (const [kind, raw] of [
@@ -65,7 +105,7 @@ export function readMainWindowsCustodySource(profile: SelectedHostProfile) {
     ['management', source.management ?? []],
   ] as const) {
     if (!Array.isArray(raw) || raw.length > 256) unavailable();
-    for (const candidate of raw) {
+    for (const [index, candidate] of raw.entries()) {
       const member = record(candidate);
       if (
         (member.provider !== 'claude' &&
@@ -78,7 +118,7 @@ export function readMainWindowsCustodySource(profile: SelectedHostProfile) {
         continue;
       const parsed = nativeProcessProfileSchema.parse(candidate);
       if (!parsed.windowsBroker || parsed.windowsBroker.arch !== process.arch) unavailable();
-      const association = captureWindowsSourceAssociation(kind, member);
+      const association = captureWindowsSourceAssociation(kind, member, index);
       const environmentRecipe = captureWindowsEnvironmentRecipe(kind, member);
       selected.push({
         ...structuredClone(parsed),
@@ -91,7 +131,8 @@ export function readMainWindowsCustodySource(profile: SelectedHostProfile) {
       });
     }
   }
-  return { path, sha256, source, selected };
+  assertOriginal();
+  return { path, sha256, source, selected, rawOwner, assertOriginal };
 }
 
 /** One original shipped-artifact projection; custom wrappers use their existing explicit pin. */
@@ -122,13 +163,23 @@ function captureDefaultPolicyPlugin(profile: SelectedHostProfile): WindowsPolicy
 /** Original Main creates this physical owner once; recovery only re-reads its source. */
 export function captureMainWindowsCustody(
   profile: SelectedHostProfile,
-  sourceGrants: readonly RuntimeSourceGrant[] = []
+  sourceGrants:
+    | readonly RuntimeSourceGrant[]
+    | ((actualOriginal?: RuntimeSourceGrant) => readonly RuntimeSourceGrant[]) = [],
+  retained?: CapturedDesktopOwnerOriginal
 ): RetainedWindowsCustody | undefined {
-  const captured = readMainWindowsCustodySource(profile);
+  const captured = readMainWindowsCustodySource(profile, retained);
   if (!captured) return;
-  const { path, sha256, source, selected } = captured;
-  const assertOriginal = () => {
-    readCapturedProfile(path, sha256);
+  const { source, selected, rawOwner, assertOriginal } = captured;
+  let identityReader: ReturnType<typeof captureExistingHostFingerprintIdentityReader> | undefined;
+  const readFingerprintIdentity = () => {
+    assertOriginal();
+    identityReader ??= captureExistingHostFingerprintIdentityReader(
+      rawOwner.storageRoot,
+      { ownerId: rawOwner.ownerId, profileId: rawOwner.profileId },
+      assertOriginal
+    );
+    return identityReader.readExisting() ?? unavailable();
   };
   const plugin = selected.some((value) => {
     const recipe = value.environmentRecipe;
@@ -142,9 +193,17 @@ export function captureMainWindowsCustody(
   })
     ? captureDefaultPolicyPlugin(profile)
     : undefined;
-  const sources = sourceGrants.length
-    ? new CapturedWindowsRuntimeSources(source, sourceGrants, selected, assertOriginal, plugin)
-    : undefined;
+  const sources =
+    typeof sourceGrants === 'function' || sourceGrants.length
+      ? new CapturedWindowsRuntimeSources(
+          source,
+          sourceGrants,
+          selected,
+          assertOriginal,
+          plugin,
+          readFingerprintIdentity
+        )
+      : undefined;
   const sourceBrokers = sources?.versionBrokers() ?? [];
   if (!selected.length && !sourceBrokers.length) unavailable();
   const recipes = selected.map((value) => ({
@@ -158,11 +217,22 @@ export function captureMainWindowsCustody(
   );
   const owner = new RetainedWindowsCustody({
     profileId: profile.profileId,
-    profileDigest: capturedHostProfileDigest(profile),
+    originalLauncherSource: captureHostLauncherSource(profile),
+    fingerprintOwner: rawOwner,
+    readFingerprintIdentity,
+    assertOriginal,
+    ...(sources
+      ? {
+          prepareLauncherSelection: sources.prepareLauncherSelection.bind(sources),
+          assertPreparedSelection: sources.assertPreparedSelection.bind(sources),
+          sealPreparations: sources.sealPreparations.bind(sources),
+          settlePreparations: sources.settlePreparations.bind(sources),
+        }
+      : {}),
     selectBroker: (reference) => brokers.get(reference) ?? unavailable(),
     async verifyLaunch(spec, executableSha256, broker, admission) {
       // A changed source refuses new work without discarding original cleanup capabilities.
-      readCapturedProfile(path, sha256);
+      assertOriginal();
       const originalRecipe =
         admission.runtimeSourceOrigin === undefined
           ? recipes.find(
@@ -174,8 +244,7 @@ export function captureMainWindowsCustody(
                 matchesWindowsLaunchEnvironment(value, spec, plugin)
             )
           : undefined;
-      if (!originalRecipe) await sources?.prepareSelection(admission);
-      readCapturedProfile(path, sha256);
+      assertOriginal();
       const selectedRecipe: WindowsSourceLaunchSelection | undefined = originalRecipe
         ? {
             ...originalRecipe,
@@ -195,7 +264,7 @@ export function captureMainWindowsCustody(
       for (const file of selectedRecipe.launcher.files)
         await verifyFile(file.path, file.sha256, false);
       selectedRecipe.assertCurrent();
-      readCapturedProfile(path, sha256);
+      assertOriginal();
     },
   });
   if (sources) bindMainWindowsRuntimeSources(owner, sources);

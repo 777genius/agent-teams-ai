@@ -26,7 +26,9 @@ import { ClaudeManagementCoordinator } from '../dist/composition/ClaudeManagemen
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
 import { captureSavedTeamModelProbe, readSavedTeamModelConfiguration } from '../dist/composition/savedTeamModelProbe.js';
 import { executeTeamModelProbe, teamModelProbeProfile } from '../dist/composition/teamLaunchModelProbe.js';
-import { captureRuntimeSource, compileRuntimeCapture } from '../dist/composition/runtimeCaptureSource.js';
+import { captureRuntimeSourceMaterial, runtimeCaptureMaterialRecipes } from '../dist/composition/runtimeCaptureSource.js';
+import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntimeTeamLaunch.js';
+import { RuntimeSourceRecipeOriginal } from '../dist/composition/RuntimeSourcePreparation.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
 import { ModelProbeOwner } from '../dist/management/ModelProbeOwner.js';
 import { ManagementCommandError, storedModelProbeSchema } from '../dist/management/commandRecords.js';
@@ -43,10 +45,15 @@ import { captureOpenCodeProbeAccount, capturePreparedModelReference, captureNati
   attachMemberModelReadiness, prepareMemberModelReadiness, inspectMemberModelReadiness, consumeMemberModelReadiness, captureLaunchModelReadiness } from '../dist/composition/prepareTeamModelReadiness.js';
 import type { LocalModelReadinessTransfer } from '../dist/composition/prepareTeamModelReadiness.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
+import { createMemberObservation, qualifyMemberObservation } from '../dist/composition/createMemberEntry.js';
+import type { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
+import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { TeamRosterTransitions } from '../dist/team/TeamRosterTransitions.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
-import { attachInitialRuntimeModelAdmission, captureInitialRuntimeModelAdmission,
+import { attachInitialRuntimeModelAdmission } from '../dist/composition/PreparedModelReadinessSource.js';
+import { captureInitialRuntimeModelAdmission,
   captureInitialRuntimeMemberAdmission, initialRuntimeModelProbeScope } from '../dist/composition/initialRuntimeModelAdmission.js';
 import { resolveTeamModelProbeRecipe, applyTeamModelProbeSelection } from '../dist/composition/teamModelProbeRecipe.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
@@ -284,6 +291,64 @@ async function fixture(t: TestContext, withSources = false, configure?: (profile
   };
 }
 
+/** A real historical Team/launch original for private readiness inspection; no Runtime is allocated. */
+async function readinessMemberOriginal(options: {
+  fixture: Awaited<ReturnType<typeof fixture>>;
+  profile: RuntimeMemberProfile;
+  binding: MemberEntry['binding'];
+  rosterRevision: string;
+  hostIncarnation: string;
+  definition?: HostedTeam['definition'];
+  preparedBaseIdentity?: PreparedRuntimeProfileIdentity;
+  open(): Promise<never>;
+}) {
+  const f = options.fixture, definition = structuredClone(options.definition ?? f.team.definition);
+  const member = definition.members.find(row => row.memberId === options.profile.memberId);
+  assert.ok(member);
+  member.delivery = { ...definition.binding, ...options.binding };
+  const grant = definition.grants.find(row => row.principalId === options.profile.principalId);
+  if (grant) assert.equal(grant.memberName, member.name);
+  else definition.grants.push({ principalId: options.profile.principalId, memberName: member.name, permissions: ['read'] });
+  const root = join(f.root, 'TEST-readiness-original-' + runtimeDigest(options.binding));
+  mkdirSync(root, { mode: 0o700 });
+  const store = new TeamOwnerStore(root, definition.binding.teamName);
+  const owner = createFilesystemTeamOwner({ root, store, binding: definition.binding,
+    ...(definition.savedSettings ? { savedSettings: definition.savedSettings } : {}),
+    members: definition.members.map(row => ({ memberId: row.memberId, name: row.name, role: row.role,
+      ...(row.settings === undefined ? {} : { settings: row.settings }),
+      ...(row.delivery === undefined ? {} : { delivery: row.delivery }) })),
+    grants: definition.grants });
+  const team: HostedTeam = { definition, owner, connection: owner.connect(f.profile.principalId) };
+  const bindings = new FileTeamRuntimeBindings(store);
+  const launch = new TeamLaunchOwner({ definition: { launchId: options.binding.runId, rosterRevision: options.rosterRevision,
+    members: [{ memberId: options.profile.memberId, binding: options.binding,
+      configurationDigest: runtimeDigest(options.profile), baseConfigurationDigest: runtimeDigest(options.profile),
+      runtimeGeneration: options.profile.generation, contextDigest: runtimeDigest('TEST-no-input'),
+      configRevision: options.profile.configRevision, skipped: false, timeoutMs: 1000 }] },
+    hostIncarnation: options.hostIncarnation, store,
+    authorized: (action, callback) => owner.withLaunchAuthority(f.profile.principalId, action, callback),
+    runtime: { read: () => ({ attached: false, nativeReady: false }), open: options.open } });
+  const current = () => {
+    f.captureFingerprintIdentity().assertCurrent();
+    owner.withLaunchAuthority(f.profile.principalId, 'read', () => {});
+    if (!owner.authorizeMemberBinding(options.binding, 'read')) throw new ManagementCommandError('held');
+  };
+  const readOriginal = () => owner.withLaunchAuthority(f.profile.principalId, 'read', () =>
+    store.fenced(() => bindings.profileOriginal(options.binding)));
+  const observation = createMemberObservation({ ownerId: f.profile.owner.ownerId, team,
+    baseProfile: options.profile, assertOriginal: current, readOriginal,
+    captureFingerprintIdentity: f.captureFingerprintIdentity });
+  const entry = await qualifyMemberObservation({ observation, baseProfile: options.profile,
+    identity: f.captureFingerprintIdentity(),
+    ...(options.preparedBaseIdentity ? { preparedBaseIdentity: options.preparedBaseIdentity } : {}),
+    assertStableOriginal: current, assertPreparationCurrent: current, readOriginal });
+  assert.deepEqual(entry.binding, options.binding);
+  assert.deepEqual(entry.readProfileOriginal().pairs, {
+    configurationDigest: runtimeDigest(options.profile), baseConfigurationDigest: runtimeDigest(options.profile),
+  });
+  return { entry, launch };
+}
+
 /** Real protected targets/accounts with a controlled native adapter; no synthetic credential capability. */
 function controlledProbeManagement(
   f: Awaited<ReturnType<typeof fixture>>,
@@ -470,6 +535,7 @@ test('saved source shares only adjacent Team reads while retaining every origina
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
+  const captureSelection = sources.captureRecipeSelection, resolvePreparedRecipe = sources.resolvePreparedRecipe;
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       const result = link(...args); if (observing && args[1] === lock) publications++; return result;
@@ -501,6 +567,12 @@ test('saved source shares only adjacent Team reads while retaining every origina
     }),
     t.mock.method(sources, 'resolveRecipe', (...args: Parameters<typeof resolveRecipe>) => {
       outside('recipe'); return resolveRecipe.apply(sources, args);
+    }),
+    t.mock.method(sources, 'captureRecipeSelection', (...args: Parameters<typeof captureSelection>) => {
+      outside('source'); return captureSelection.apply(sources, args);
+    }),
+    t.mock.method(sources, 'resolvePreparedRecipe', (...args: Parameters<typeof resolvePreparedRecipe>) => {
+      outside('recipe'); return resolvePreparedRecipe.apply(sources, args);
     }),
   ];
   syncBuiltinESMExports();
@@ -582,6 +654,7 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   const order = ['NS1', 'NS2', 'stateA', 'current', 'NS3', 'NS4', 'stateB', 'NS5', 'NS6', 'stateC', 'stateD'];
   let observing = false, namespaces = 0, fullCensuses = 0, states = 0, publications = 0, ownerCurrent = true;
   let trace: string[] = [], tokens: string[] = [], outsideCalls: string[] = [];
+  let selectedOriginals = new Set<RuntimeSourceRecipeOriginal>(), globalSelections = 0;
   let failAt: string | undefined, afterA: (() => void) | undefined;
   const fault = new Error('TEST original currentness failure');
   const point = (name: string) => { trace.push(name); if (failAt === name) throw fault; };
@@ -600,6 +673,8 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
   const link = fs.linkSync, directories = fs.readdirSync, read = TeamOwnerStore.prototype.read;
   const roster = TeamRosterTransitions.prototype.read, sources = f.sources!.index;
   const currentSource = sources.currentForRecipe, resolveRecipe = sources.resolveRecipe;
+  const resolvePreparedRecipe = sources.resolvePreparedRecipe;
+  const assertSelectedOriginal = RuntimeSourceRecipeOriginal.prototype.assertCurrent;
   const mocks = [
     t.mock.method(fs, 'linkSync', (...args: Parameters<typeof fs.linkSync>) => {
       const result = link(...args); if (observing && args[1] === lock) publications++; return result;
@@ -627,18 +702,26 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
       outside('roster'); return roster.call(this, actor);
     }),
     t.mock.method(sources, 'currentForRecipe', (...args: Parameters<typeof currentSource>) => {
+      globalSelections++;
       outside('source'); return currentSource.apply(sources, args);
     }),
     t.mock.method(sources, 'resolveRecipe', (...args: Parameters<typeof resolveRecipe>) => {
       outside('recipe'); return resolveRecipe.apply(sources, args);
     }),
+    t.mock.method(RuntimeSourceRecipeOriginal.prototype, 'assertCurrent', function(this: RuntimeSourceRecipeOriginal) {
+      outside('source'); selectedOriginals.add(this); return assertSelectedOriginal.call(this);
+    }),
+    t.mock.method(sources, 'resolvePreparedRecipe', (...args: Parameters<typeof resolvePreparedRecipe>) => {
+      outside('recipe'); return resolvePreparedRecipe.apply(sources, args);
+    }),
   ];
   syncBuiltinESMExports();
   const measure = (action: () => unknown, failure?: string, mutate?: () => void) => {
     trace = []; tokens = []; outsideCalls = []; namespaces = fullCensuses = states = publications = 0;
+    selectedOriginals = new Set(); globalSelections = 0;
     failAt = failure; afterA = mutate; observing = true;
-    try { return { value: action(), trace, tokens, outsideCalls, publications, fullCensuses }; }
-    catch { return { value: false, trace, tokens, outsideCalls, publications, fullCensuses }; }
+    try { return { value: action(), trace, tokens, outsideCalls, publications, fullCensuses, selectedOriginals, globalSelections }; }
+    catch { return { value: false, trace, tokens, outsideCalls, publications, fullCensuses, selectedOriginals, globalSelections }; }
     finally { observing = false; failAt = undefined; afterA = undefined; ownerCurrent = true;
       assert.equal(fs.existsSync(lock), false, 'every synchronous exit releases its Team lock'); for (const mock of mocks) mock.mock.resetCalls(); }
   };
@@ -663,10 +746,10 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
           options.assertRuntimeHistory();
         const roster = f.team.connection.readRoster();
         const templates = f.captureTemplates();
-        const source = captureRuntimeSource(f.profile, f.team, 'model-preflight', 'model-preflight',
+        const { source } = captureRuntimeSourceMaterial(f.profile, f.team, 'model-preflight', 'model-preflight',
           roster, { sources, ...(templates ? { templates } : {}) });
         options.assertCurrent();
-        compileRuntimeCapture(f.profile, f.team, source, 'model-preflight', sources, f.captureTemplates());
+        runtimeCaptureMaterialRecipes(f.profile, f.team, source, sources, f.captureTemplates());
         options.assertCurrent();
         return true;
       };
@@ -698,9 +781,10 @@ test('saved probe currentness joins only adjacent Team authority reads and reobs
       assert.notEqual(old.tokens[0], old.tokens[1]);
       assert.equal(new Set(joined.tokens).size, 1); assert.equal(joined.tokens.length, 4);
       for (const boundary of ['history', 'roster', 'source', 'recipe']) assert.ok(joined.outsideCalls.includes(boundary));
-      assert.equal(joined.outsideCalls.filter(value => value === 'source').length,
-        old.outsideCalls.filter(value => value === 'source').length,
-        'every fresh source selection remains observed on each currentness call');
+      assert.equal(joined.globalSelections, 0, 'currentness never substitutes a new global source selection');
+      assert.equal(old.globalSelections, f.team.definition.members.length);
+      assert.equal(joined.selectedOriginals.size, f.team.definition.members.length,
+        'every exact selected source original rechecks its current relation outside Team authority');
       assert.equal(old.outsideCalls.filter(value => value === 'recipe').length -
         joined.outsideCalls.filter(value => value === 'recipe').length, f.team.definition.members.length,
         'only the unused second full-roster compilation is removed');
@@ -1451,20 +1535,10 @@ test('Team probe read rejects completed evidence after physical config-directory
         }
         const binding = { backendId: own.team.definition.binding.backendId, teamId: member.teamId,
           runId: 'TEST-file-run', memberId: member.memberId, generation: '1' };
-        const entry: MemberEntry = { profile: member, baseProfile: structuredClone(member),
-          team: initialProfile ? { ...own.team, definition: initialProfile.teams[0]! } : own.team,
-          binding, delivery: { ...binding, teamName: own.team.definition.binding.teamName },
-          config: { tenantId: own.profile.owner.ownerId, projectId: own.team.definition.scope.projectId,
-            sessionId: member.sessionId, generation: member.generation, configRevision: member.configRevision,
-            requiredCapabilities: ['text'] } };
-        const launch = new TeamLaunchOwner({ definition: { launchId: binding.runId, rosterRevision: runtimeDigest(scope),
-          members: [{ memberId: member.memberId, binding, configurationDigest: runtimeDigest(member),
-            baseConfigurationDigest: runtimeDigest(member), runtimeGeneration: member.generation,
-            contextDigest: runtimeDigest('TEST-no-input'), configRevision: member.configRevision, skipped: false, timeoutMs: 1000 }] },
-          hostIncarnation: 'TEST-file-host', store: new TeamOwnerStore(own.root, own.team.definition.binding.teamName),
-          authorized: (action, callback) => own.owner.withLaunchAuthority('TEST-human', action, callback),
-          runtime: { read: () => ({ attached: false, nativeReady: false }),
-            open: async () => { throw Error('TEST no business allocation in account proof'); } } });
+        const { entry, launch } = await readinessMemberOriginal({ fixture: own, profile: member, binding,
+          rosterRevision: runtimeDigest(scope), hostIncarnation: 'TEST-file-host',
+          ...(initialProfile ? { definition: initialProfile.teams[0]! } : {}),
+          open: async () => { throw Error('TEST no business allocation in account proof'); } });
         try {
           if (initialProfile) {
             const captured = captureInitialRuntimeMemberAdmission(initialProfile, entry, assertInitialParent); assert.ok(captured);
@@ -2089,9 +2163,17 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
   own.team.connection.replaceRoster({ commandId: transfer.roster.commandId, ...transfer.roster.expected });
   const published = own.team.connection.readRoster();
   const templates = own.captureTemplates();
-  const source = captureRuntimeSource(own.profile, own.team, 'TEST-retained-capture', transfer.roster.commandId,
+  const material = captureRuntimeSourceMaterial(own.profile, own.team, 'TEST-retained-capture', transfer.roster.commandId,
     published, { deferMcp: true, ...(templates ? { templates } : {}) });
-  const compiled = compileRuntimeCapture(own.profile, own.team, source, 'model-preflight', undefined, own.captureTemplates());
+  const compiled = await prepareRuntimeCaptureProfiles({ profile: own.profile, team: own.team,
+    source: material.source, mode: 'model-preflight',
+    captureFingerprintIdentity: own.captureFingerprintIdentity, captureTemplates: own.captureTemplates,
+    assertStableOriginal: () => own.captureFingerprintIdentity().assertCurrent(),
+    assertPreparationCurrent() {
+      own.owner.withLaunchAuthority(own.profile.principalId, 'read', () => {});
+      assert.deepEqual(own.team.connection.readRoster(), published);
+    } });
+  const source = compiled.source;
   const options = { management, team: own.team, source, profiles: compiled.profiles,
     principalId: own.profile.principalId, hostIncarnation: 'TEST-retained-host', transfer,
     admittedAt: Date.now(), isCurrent: () => true };
@@ -2151,19 +2233,10 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
     t.mock.timers.setTime(original.expiresAt - 1);
     const binding: MemberEntry['binding'] = { backendId: own.team.definition.binding.backendId, teamId: member.teamId,
       runId: 'TEST-private-origin-' + change, memberId: member.memberId, generation: '1' };
-    const entry: MemberEntry = { profile: member, baseProfile: structuredClone(member), team: own.team,
-      binding, delivery: { ...binding, teamName: own.team.definition.binding.teamName },
-      config: { tenantId: own.profile.owner.ownerId, projectId: own.team.definition.scope.projectId,
-        sessionId: member.sessionId, generation: member.generation, configRevision: member.configRevision,
-        requiredCapabilities: ['text'] } };
-    const launch = new TeamLaunchOwner({ definition: { launchId: binding.runId, rosterRevision: published.revision,
-      members: [{ memberId: member.memberId, binding, configurationDigest: runtimeDigest(member),
-        baseConfigurationDigest: runtimeDigest(member), runtimeGeneration: member.generation,
-        contextDigest: runtimeDigest('TEST-no-input'), configRevision: member.configRevision, skipped: false, timeoutMs: 1000 }] },
-      hostIncarnation: 'TEST-retained-host', store: new TeamOwnerStore(own.root, own.team.definition.binding.teamName),
-      authorized: (action, callback) => own.owner.withLaunchAuthority('TEST-human', action, callback),
-      runtime: { read: () => ({ attached: false, nativeReady: false }),
-        open: async () => { businessOpens++; throw Error('TEST no business allocation during readiness inspection'); } } });
+    const { entry, launch } = await readinessMemberOriginal({ fixture: own, profile: member, binding,
+      rosterRevision: published.revision, hostIncarnation: 'TEST-retained-host',
+      preparedBaseIdentity: compiled.identities.get(member.memberId),
+      open: async () => { businessOpens++; throw Error('TEST no business allocation during readiness inspection'); } });
     let active = true, targetReads = 0, changed = false, preparing = true;
     let diagnosticNow = 0, performanceReads = 0, authorityCalls = 0, authorityCost = 11;
     let failDiagnosticClock = false, diagnosticReadsAfterUnsubscribe = 0;

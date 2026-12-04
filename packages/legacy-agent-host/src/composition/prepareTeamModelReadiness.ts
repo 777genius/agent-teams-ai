@@ -1,6 +1,19 @@
-export { captureActionModelReadiness } from './captureActionModelReadiness.js';
-export { prepareTeamModelReadiness } from './prepareOwnedTeamModelReadiness.js';
-import { PreparedModelReadinessSource } from './PreparedModelReadinessSource.js';
+export {
+  captureActionModelReadiness,
+  captureNativeRestartReadiness,
+} from './captureActionModelReadiness.js';
+export {
+  prepareTeamModelReadiness,
+  prepareMemberModelReadiness,
+  prepareInitialMemberModelReadinessSource,
+  attachMemberModelReadiness,
+  prepareCapturedLaunchReadiness,
+  captureLaunchModelReadiness,
+} from './prepareOwnedTeamModelReadiness.js';
+import {
+  PreparedModelReadinessSource,
+  inspectInitialRuntimeModelAdmission,
+} from './PreparedModelReadinessSource.js';
 import type { ReadinessManagement } from './PreparedModelReadinessSource.js';
 import { channel } from 'node:diagnostics_channel';
 import { z } from 'zod';
@@ -8,134 +21,215 @@ import { createModelReadinessTiming } from '../diagnostics/modelReadinessTiming.
 import type { ModelReadinessAuthorityTiming } from '../diagnostics/modelReadinessTiming.js';
 import { replaceRosterPayloadSchema } from '../team/rosterSchema.js';
 import { teamModelProbeSelectionSchema } from './teamLaunchModelProbe.js';
-import { teamModelProbeEffort, teamModelProbeActionDigest, teamModelProbeMechanism } from './teamLaunchModelProbe.js';
-import { actualCaptureReadinessCommandId, modelReadinessMechanismDigest } from '../team-launch/launchReadiness.js';
+
 import { captureOpenCodeReadinessOrigin } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { captureOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
 import { selectOpenCodeV2CapturedConfiguration } from '../adapters/providers/OpenCodeV2ConfigurationSelection.js';
 import { isOpenCodeV2ManagedFileSpelling } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
-import { RetainedOpenCodeProbeOriginal } from '../adapters/providers/OpenCodeV2CredentialScope.js';
+
 import { ManagementCommandError } from '../management/commandRecords.js';
-import { ModelReadinessPreparationRequired, nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
+import {
+  ModelReadinessPreparationRequired,
+  nativeLocalReadinessPurpose,
+} from '../management/ModelProbeOwner.js';
 import { managementDigest, managementValuesEqual } from '../management/identity.js';
 import { runtimeDigest } from '../runtime/identity.js';
-import { inspectInitialRuntimeModelAdmission, prepareInitialRuntimeModelAdmissionSource } from './initialRuntimeModelAdmission.js';
-import { hasV1NativeModelProbeIdentity } from './captureTeamProbePreparation.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
 
-import type { ModelReadinessReference, StoredModelProbe } from '../management/commandRecords.js';
+import { hasV1NativeModelProbeIdentity } from './prepareTeamModelIdentity.js';
+
+import type { ModelReadinessReference } from '../management/commandRecords.js';
 import type { LocalModelReadinessPreparation } from '../management/commandRecords.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-import type { HostedTeam } from './MemberEntry.js';
-import type { MemberEntry } from './MemberEntry.js';
+
+import type { MemberEntry, MemberProfilePairs } from './MemberEntry.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
-import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
-import type { LaunchReadinessCaptureAdmission } from '../team-launch/launchReadiness.js';
+
+import type { LaunchReadinessConsumer } from '../team-launch/launchReadiness.js';
 import type { CreateTeamLaunchPreparationInput } from '../team-registry/createLaunchContracts.js';
-import { captureOpenCodeProbeAccount, captureOpenCodeProbeAccountInspection, prepareRetainedOpenCodeProbeAccount } from './openCodeProbeAccount.js';
+import {
+  captureOpenCodeProbeAccount,
+  captureOpenCodeProbeAccountInspection,
+} from './openCodeProbeAccount.js';
 import type { PreparedModelFileKey } from './openCodeProbeAccount.js';
 import type { PreparedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
 export { captureOpenCodeProbeAccount } from './openCodeProbeAccount.js';
 export type { PreparedModelFileKey } from './openCodeProbeAccount.js';
 import { projectReadinessLocatorSchema } from '../team-project-context/contracts.js';
-import { assertProjectReadinessTransfer } from '../team-project-context/projectReadinessTransfer.js';
-import { readCreatedProjectReadinessTransfer } from '../team-project-context/projectReadinessTransfer.js';
+
 import type { ProjectModelReadinessTransfer } from '../team-project-context/projectReadinessTransfer.js';
 
 const readinessRefusal = channel('agent-teams.legacy-host.first-refusal');
-const id = z.string().min(1).max(256).refine(value => !/[\0\r\n]/u.test(value));
+const id = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => !/[\0\r\n]/u.test(value));
 
 /** Main resolves these exact retained intents; Host validates every receipt and publication join. */
-export const localModelReadinessTransferSchema = z.object({
-  preparationId: id,
-  remainingMs: z.number().int().min(1).max(100000),
-  probes: z.array(z.object({ commandId: id, selection: z.lazy(() => teamModelProbeSelectionSchema) }).strict())
-    .min(1).max(256),
-  roster: z.object({ commandId: id, expected: replaceRosterPayloadSchema }).strict(),
-  projectContext: projectReadinessLocatorSchema.optional(),
-}).strict().refine(value =>
-  new Set(value.probes.map(row => JSON.stringify([row.commandId, row.selection]))).size === value.probes.length &&
-  Buffer.byteLength(JSON.stringify(value)) <= 256 * 1024);
+export const localModelReadinessTransferSchema = z
+  .object({
+    preparationId: id,
+    remainingMs: z.number().int().min(1).max(100000),
+    probes: z
+      .array(
+        z.object({ commandId: id, selection: z.lazy(() => teamModelProbeSelectionSchema) }).strict()
+      )
+      .min(1)
+      .max(256),
+    roster: z.object({ commandId: id, expected: replaceRosterPayloadSchema }).strict(),
+    projectContext: projectReadinessLocatorSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      new Set(value.probes.map((row) => JSON.stringify([row.commandId, row.selection]))).size ===
+        value.probes.length && Buffer.byteLength(JSON.stringify(value)) <= 256 * 1024
+  );
 export type LocalModelReadinessTransfer = z.infer<typeof localModelReadinessTransferSchema>;
 
 /** Only CreateTeamLaunchCoordinator constructs this internal mapping after exact registry/roster publication. */
 export type CreationModelReadinessTransfer = {
-  kind: 'create'; input: CreateTeamLaunchPreparationInput; draftDigest: string; cutoff: number;
+  kind: 'create';
+  input: CreateTeamLaunchPreparationInput;
+  draftDigest: string;
+  cutoff: number;
   roster: LocalModelReadinessTransfer['roster'];
   probes: { memberName: string; commandId: string; context: string }[];
 };
-export type CaptureModelReadinessTransfer = LocalModelReadinessTransfer | CreationModelReadinessTransfer | ProjectModelReadinessTransfer;
+export type CaptureModelReadinessTransfer =
+  | LocalModelReadinessTransfer
+  | CreationModelReadinessTransfer
+  | ProjectModelReadinessTransfer;
 export type LocalModelReadinessAction = {
-  preparation: LocalModelReadinessPreparation; owner: unknown; handleId: string; scope: unknown;
+  preparation: LocalModelReadinessPreparation;
+  owner: unknown;
+  handleId: string;
+  scope: unknown;
 };
 export interface PreparedModelReadinessReference {
   readonly reference: ModelReadinessReference;
   readonly fileKey?: PreparedModelFileKey;
 }
-const preparedReferences = new WeakMap<PreparedModelReadinessReference,
-  { source: PreparedModelReadinessSource; lost: boolean }>();
+const preparedReferences = new WeakMap<
+  PreparedModelReadinessReference,
+  { source: PreparedModelReadinessSource; lost: boolean }
+>();
 type ReadinessLaunch = Pick<TeamLaunchOwner, 'readModelReadiness'>;
 type FileHandoffOptions = {
-  launch: ReadinessLaunch; entry: MemberEntry; hostIncarnation: string; assertCurrent(): void;
+  launch: ReadinessLaunch;
+  entry: MemberEntry;
+  hostIncarnation: string;
+  assertCurrent(): void;
 };
-export interface MemberModelReadinessFileHandoff {
+export interface MemberModelReadinessFileHandoff extends Readonly<MemberProfilePairs> {
   readonly launch: ReadinessLaunch;
   readonly entry: MemberEntry;
   readonly prepared: PreparedModelReadinessReference & { readonly fileKey: PreparedModelFileKey };
   readonly bindingDigest: string;
-  readonly configurationDigest: string;
-  readonly baseConfigurationDigest: string;
   readonly requestDigest: string;
   readonly expectedAttemptId: string;
   readonly hostIncarnation: string;
   readonly cutoff: number;
 }
-
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-function held(): never { throw new ManagementCommandError('held'); }
+function held(): never {
+  throw new ManagementCommandError('held');
+}
+type ReadinessProfilePairs = Pick<LaunchReadinessConsumer, keyof MemberProfilePairs>;
+export function sameReadinessPairs(
+  left: ReadinessProfilePairs,
+  right: ReadinessProfilePairs
+): boolean {
+  return (
+    validProfileDigestPairs(left) &&
+    validProfileDigestPairs(right) &&
+    sameProfileDigestPair(
+      left.configurationDigest,
+      left.configurationIdentity,
+      right.configurationDigest,
+      right.configurationIdentity
+    ) &&
+    sameProfileDigestPair(
+      left.baseConfigurationDigest,
+      left.baseConfigurationIdentity,
+      right.baseConfigurationDigest,
+      right.baseConfigurationIdentity
+    )
+  );
+}
+export function memberReadinessSelection(entry: MemberEntry) {
+  const { configurationDigest, configurationIdentity } = readMemberProfilePairs(entry);
+  return {
+    binding: structuredClone(entry.binding),
+    configRevision: entry.profile.configRevision,
+    configurationDigest,
+    ...(configurationIdentity ? { configurationIdentity } : {}),
+  };
+}
 
 /** A competing invocation cannot retire a consumer while its original factory is queued. */
-export function assertMemberModelReadinessFileHandoffsAvailable(entries: readonly MemberEntry[]): void {
-  if (entries.some(entry => entry.modelReadinessFileHandoff !== undefined)) held();
+export function assertMemberModelReadinessFileHandoffsAvailable(
+  entries: readonly MemberEntry[]
+): void {
+  if (entries.some((entry) => entry.modelReadinessFileHandoff !== undefined)) held();
 }
 
 function checkFileHandoff(options: FileHandoffOptions, handoff: MemberModelReadinessFileHandoff) {
   const { entry } = options;
   options.assertCurrent();
-  if (handoff.launch !== options.launch || handoff.entry !== entry ||
-      handoff.hostIncarnation !== options.hostIncarnation ||
-      handoff.bindingDigest !== runtimeDigest(entry.binding) ||
-      handoff.configurationDigest !== runtimeDigest(entry.profile) ||
-      handoff.baseConfigurationDigest !== runtimeDigest(entry.baseProfile) ||
-      handoff.requestDigest !== runtimeDigest(entry.config)) held();
-  const current = options.launch.readModelReadiness({ binding: entry.binding,
-    configRevision: entry.profile.configRevision, configurationDigest: handoff.configurationDigest });
-  if (!current.reference || !managementValuesEqual(current.reference, handoff.prepared.reference) ||
-      current.consumer.baseConfigurationDigest !== handoff.baseConfigurationDigest ||
-      current.consumer.cutoff !== handoff.cutoff || Date.now() >= handoff.cutoff ||
-      !handoff.prepared.fileKey.proof.filesCurrent()) held();
+  if (
+    handoff.launch !== options.launch ||
+    handoff.entry !== entry ||
+    handoff.hostIncarnation !== options.hostIncarnation ||
+    handoff.bindingDigest !== runtimeDigest(entry.binding) ||
+    !sameReadinessPairs(handoff, readMemberProfilePairs(entry)) ||
+    handoff.requestDigest !== runtimeDigest(entry.config)
+  )
+    held();
+  const current = options.launch.readModelReadiness(memberReadinessSelection(entry));
+  if (
+    !current.reference ||
+    !managementValuesEqual(current.reference, handoff.prepared.reference) ||
+    !sameReadinessPairs(current.consumer, handoff) ||
+    current.consumer.cutoff !== handoff.cutoff ||
+    Date.now() >= handoff.cutoff ||
+    !handoff.prepared.fileKey.proof.filesCurrent()
+  )
+    held();
   options.assertCurrent();
   return current;
 }
 
-export function installMemberModelReadinessFileKey(options: FileHandoffOptions & {
-  prepared: PreparedModelReadinessReference; expectedAttemptId: string;
-}): MemberModelReadinessFileHandoff | undefined {
+export function installMemberModelReadinessFileKey(
+  options: FileHandoffOptions & {
+    prepared: PreparedModelReadinessReference;
+    expectedAttemptId: string;
+  }
+): MemberModelReadinessFileHandoff | undefined {
   options.assertCurrent();
   assertMemberModelReadinessFileHandoffsAvailable([options.entry]);
-  const { fileKey, reference } = options.prepared, entry = options.entry;
+  const { fileKey, reference } = options.prepared,
+    entry = options.entry;
   if (!fileKey) return undefined;
   if (fileKey.commandId !== reference.commandId || fileKey.context !== reference.context) held();
-  const current = options.launch.readModelReadiness({ binding: entry.binding,
-    configRevision: entry.profile.configRevision, configurationDigest: runtimeDigest(entry.profile) });
+  const pairs = readMemberProfilePairs(entry),
+    current = options.launch.readModelReadiness(memberReadinessSelection(entry));
   if (current.consumer.cutoff === undefined) held();
   const handoff: MemberModelReadinessFileHandoff = Object.freeze({
-    launch: options.launch, entry, hostIncarnation: options.hostIncarnation,
-    expectedAttemptId: options.expectedAttemptId, cutoff: current.consumer.cutoff,
-    prepared: Object.freeze({ reference: Object.freeze(structuredClone(reference)), fileKey: Object.freeze({ ...fileKey }) }),
-    bindingDigest: runtimeDigest(entry.binding), configurationDigest: runtimeDigest(entry.profile),
-    baseConfigurationDigest: runtimeDigest(entry.baseProfile), requestDigest: runtimeDigest(entry.config),
+    launch: options.launch,
+    entry,
+    hostIncarnation: options.hostIncarnation,
+    expectedAttemptId: options.expectedAttemptId,
+    cutoff: current.consumer.cutoff,
+    prepared: Object.freeze({
+      reference: Object.freeze(structuredClone(reference)),
+      fileKey: Object.freeze({ ...fileKey }),
+    }),
+    bindingDigest: runtimeDigest(entry.binding),
+    ...pairs,
+    requestDigest: runtimeDigest(entry.config),
   });
   checkFileHandoff(options, handoff);
   assertMemberModelReadinessFileHandoffsAvailable([entry]);
@@ -143,49 +237,80 @@ export function installMemberModelReadinessFileKey(options: FileHandoffOptions &
   return handoff;
 }
 
-export function readMemberModelReadinessFileKey(options: FileHandoffOptions): PreparedModelFileKey | undefined {
+export function readMemberModelReadinessFileKey(
+  options: FileHandoffOptions
+): PreparedModelFileKey | undefined {
   const handoff = options.entry.modelReadinessFileHandoff;
   if (!handoff) return undefined;
   checkFileHandoff(options, handoff);
   return handoff.prepared.fileKey;
 }
 
-function pendingFileHandoff(current: ReturnType<ReadinessLaunch['readModelReadiness']>, handoff: MemberModelReadinessFileHandoff): boolean {
+function pendingFileHandoff(
+  current: ReturnType<ReadinessLaunch['readModelReadiness']>,
+  handoff: MemberModelReadinessFileHandoff
+): boolean {
   const { attempt, consumer } = current;
-  return consumer.disposition === 'pending' && attempt.attemptId === handoff.expectedAttemptId &&
-    attempt.hostIncarnation === handoff.hostIncarnation && attempt.claimed && !attempt.noAllocation &&
-    attempt.status === 'pending-bootstrap' && attempt.reason === 'opening' && attempt.startedAtMs > 0 &&
-    attempt.deadlineMs > attempt.startedAtMs && Date.now() < attempt.deadlineMs;
+  return (
+    consumer.disposition === 'pending' &&
+    attempt.attemptId === handoff.expectedAttemptId &&
+    attempt.hostIncarnation === handoff.hostIncarnation &&
+    attempt.claimed &&
+    !attempt.noAllocation &&
+    attempt.status === 'pending-bootstrap' &&
+    attempt.reason === 'opening' &&
+    attempt.startedAtMs > 0 &&
+    attempt.deadlineMs > attempt.startedAtMs &&
+    Date.now() < attempt.deadlineMs
+  );
 }
 
-export function takeMemberModelReadinessFileKey(options: FileHandoffOptions & {
-  config: MemberEntry['config'];
-}): PreparedModelFileKey | undefined {
+export function takeMemberModelReadinessFileKey(
+  options: FileHandoffOptions & {
+    config: MemberEntry['config'];
+  }
+): PreparedModelFileKey | undefined {
   const handoff = options.entry.modelReadinessFileHandoff;
   if (!handoff) return undefined;
-  if (runtimeDigest(options.config) !== handoff.requestDigest ||
-      !pendingFileHandoff(checkFileHandoff(options, handoff), handoff) ||
-      options.entry.modelReadinessFileHandoff !== handoff) held();
+  if (
+    runtimeDigest(options.config) !== handoff.requestDigest ||
+    !pendingFileHandoff(checkFileHandoff(options, handoff), handoff) ||
+    options.entry.modelReadinessFileHandoff !== handoff
+  )
+    held();
   delete options.entry.modelReadinessFileHandoff;
   return handoff.prepared.fileKey;
 }
 
-export function settleMemberModelReadinessFileHandoff(options: FileHandoffOptions & {
-  handoff: MemberModelReadinessFileHandoff | undefined;
-}): void {
+export function settleMemberModelReadinessFileHandoff(
+  options: FileHandoffOptions & {
+    handoff: MemberModelReadinessFileHandoff | undefined;
+  }
+): void {
   const { entry, handoff } = options;
   if (!handoff || entry.modelReadinessFileHandoff !== handoff) return;
-  try { if (pendingFileHandoff(checkFileHandoff(options, handoff), handoff)) return; }
-  catch { /* A failed read only discards this invocation's unused material. */ }
+  try {
+    if (pendingFileHandoff(checkFileHandoff(options, handoff), handoff)) return;
+  } catch {
+    /* A failed read only discards this invocation's unused material. */
+  }
   if (entry.modelReadinessFileHandoff === handoff) delete entry.modelReadinessFileHandoff;
 }
 
-function sameCapturedModel(profile: OpenCodeManagementProfile, providerId: string,
-  actual: string, expected: string): boolean {
+export function sameCapturedModel(
+  profile: OpenCodeManagementProfile,
+  providerId: string,
+  actual: string,
+  expected: string
+): boolean {
   // Private producers persist profile.model unchanged. A pre-fix V1 probe could have
   // tested the suffix despite retaining the nested native input, so it cannot qualify.
-  return actual === expected && (profile.nativeGeneration === 'v2' ||
-    !expected.startsWith(providerId + '/') || hasV1NativeModelProbeIdentity(profile));
+  return (
+    actual === expected &&
+    (profile.nativeGeneration === 'v2' ||
+      !expected.startsWith(providerId + '/') ||
+      hasV1NativeModelProbeIdentity(profile))
+  );
 }
 
 /** Caller already validated its exact product publication; this never admits a replacement profile. */
@@ -201,18 +326,34 @@ export async function capturePreparedModelReference(options: {
 }): Promise<PreparedModelReadinessReference> {
   let source: PreparedModelReadinessSource | undefined, reference: ModelReadinessReference;
   try {
-    reference = readPreparedModelReference(options, false, undefined, undefined,
-      value => { source = value; }, true);
+    reference = readPreparedModelReference(
+      options,
+      false,
+      undefined,
+      undefined,
+      (value) => {
+        source = value;
+      },
+      true
+    );
   } catch (error) {
     if (!(error instanceof ModelReadinessPreparationRequired)) throw error;
     source = await PreparedModelReadinessSource.prepare({
-      management: options.management, profile: options.profile, original: error.original,
-      assertCurrent: () => { if (!options.isCurrent()) held(); },
+      management: options.management,
+      profile: options.profile,
+      original: error.original,
+      assertCurrent: () => {
+        if (!options.isCurrent()) held();
+      },
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
     });
     if (!options.isCurrent()) held();
-    reference = readPreparedModelReference({ ...options, ...(source.fileKey ? { fileKey: source.fileKey } : {}) },
-      false, undefined, source);
+    reference = readPreparedModelReference(
+      { ...options, ...(source.fileKey ? { fileKey: source.fileKey } : {}) },
+      false,
+      undefined,
+      source
+    );
   }
   if (!source) held();
   const result = { reference, ...(source.fileKey ? { fileKey: source.fileKey } : {}) };
@@ -220,284 +361,312 @@ export async function capturePreparedModelReference(options: {
   return result;
 }
 
-function readPreparedModelReference(options: Parameters<typeof capturePreparedModelReference>[0] & { fileKey?: PreparedModelFileKey },
-  memberInspection = false, accountTiming?: () => () => void,
+function readPreparedModelReference(
+  options: Parameters<typeof capturePreparedModelReference>[0] & { fileKey?: PreparedModelFileKey },
+  memberInspection = false,
+  accountTiming?: () => () => void,
   preparedSource?: PreparedModelReadinessSource,
   observeSource?: (source: PreparedModelReadinessSource) => void,
-  captureMetadata = false): ModelReadinessReference {
-  return options.management.probes.captureReadinessReference(options.commandId, options.context, saved => {
-    if (captureMetadata && !PreparedModelReadinessSource.metadataOnly(saved))
-      throw new ModelReadinessPreparationRequired(saved);
-    const inspect = () => {
-    // The qualified invocation's fresh receipt also supplies candidate validation.
-    // Its source/authority checks share the account fence before every expiry gate.
-    const original = saved;
-    const source = preparedSource ?? (captureMetadata
-      ? PreparedModelReadinessSource.captureMetadata(options.management, options.profile, original)
-      : PreparedModelReadinessSource.read(options.management, options.profile, original));
-    if (preparedSource) source.assertMatches(options.profile, original);
-    observeSource?.(source);
-    const candidate = source.profile;
-    if (candidate.provider !== 'opencode' || options.profile.provider !== 'opencode' || !options.isCurrent() ||
-        original.providerId !== options.profile.nativeOptions.providerId ||
-        !sameCapturedModel(candidate, original.providerId, original.modelId, options.profile.model) ||
-        original.effort !== options.profile.nativeOptions.variant ||
-        (options.kind !== 'native' && original.purpose !== nativeLocalReadinessPurpose) ||
-        (original.purpose === undefined && original.readinessScope?.kind !== 'native') ||
-        source.mechanismDigest !== original.readinessScope?.mechanismDigest) held();
-    let inspected: ReturnType<typeof captureOpenCodeProbeAccountInspection> = undefined;
-    if (saved.readiness || saved.readinessScope?.accountDigest !== undefined || saved.nativeFileKeyWitness !== undefined) {
-      const endAccount = accountTiming?.();
-      try {
-        inspected = captureOpenCodeProbeAccountInspection(candidate, saved, options.isCurrent, saved,
-          saved.localModelReadinessOrigin, memberInspection ? () => options.management.readinessTarget(candidate, saved) : undefined,
-          options.fileKey ?? source.fileKey, undefined, source.account);
-      } finally { endAccount?.(); }
-    } else if (candidate.nativeGeneration === 'v2' && candidate.embedded?.configurationSource) {
-      const configuration = captureOpenCodeConfigurationSource(candidate,
-        candidate.embedded.configurationSource, options.isCurrent);
-      const selected = selectOpenCodeV2CapturedConfiguration(candidate,
-        { providerId: saved.providerId, modelId: saved.modelId }, configuration.read());
-      const home = candidate.environment.HOME;
-      if (selected.apiKeyFile !== undefined &&
-          (!home || !isOpenCodeV2ManagedFileSpelling(selected.apiKeyFile, home))) held();
-      if (!configuration.isCurrent()) held();
+  captureMetadata = false
+): ModelReadinessReference {
+  return options.management.probes.captureReadinessReference(
+    options.commandId,
+    options.context,
+    (saved) => {
+      if (captureMetadata && !PreparedModelReadinessSource.metadataOnly(saved))
+        throw new ModelReadinessPreparationRequired(saved);
+      const inspect = () => {
+        // The qualified invocation's fresh receipt also supplies candidate validation.
+        // Its source/authority checks share the account fence before every expiry gate.
+        const original = saved;
+        const source =
+          preparedSource ??
+          (captureMetadata
+            ? PreparedModelReadinessSource.captureMetadata(
+                options.management,
+                options.profile,
+                original
+              )
+            : PreparedModelReadinessSource.read(options.management, options.profile, original));
+        if (preparedSource) source.assertMatches(options.profile, original);
+        observeSource?.(source);
+        const candidate = source.profile;
+        if (
+          candidate.provider !== 'opencode' ||
+          options.profile.provider !== 'opencode' ||
+          !options.isCurrent() ||
+          original.providerId !== options.profile.nativeOptions.providerId ||
+          !sameCapturedModel(
+            candidate,
+            original.providerId,
+            original.modelId,
+            options.profile.model
+          ) ||
+          original.effort !== options.profile.nativeOptions.variant ||
+          (options.kind !== 'native' && original.purpose !== nativeLocalReadinessPurpose) ||
+          (original.purpose === undefined && original.readinessScope?.kind !== 'native') ||
+          source.mechanismDigest !== original.readinessScope?.mechanismDigest
+        )
+          held();
+        let inspected: ReturnType<typeof captureOpenCodeProbeAccountInspection> = undefined;
+        if (
+          saved.readiness ||
+          saved.readinessScope?.accountDigest !== undefined ||
+          saved.nativeFileKeyWitness !== undefined
+        ) {
+          const endAccount = accountTiming?.();
+          try {
+            inspected = captureOpenCodeProbeAccountInspection(
+              candidate,
+              saved,
+              options.isCurrent,
+              saved,
+              saved.localModelReadinessOrigin,
+              memberInspection
+                ? () => options.management.readinessTarget(candidate, saved)
+                : undefined,
+              options.fileKey ?? source.fileKey,
+              undefined,
+              source.account
+            );
+          } finally {
+            endAccount?.();
+          }
+        } else if (candidate.nativeGeneration === 'v2' && candidate.embedded?.configurationSource) {
+          const configuration = captureOpenCodeConfigurationSource(
+            candidate,
+            candidate.embedded.configurationSource,
+            options.isCurrent
+          );
+          const selected = selectOpenCodeV2CapturedConfiguration(
+            candidate,
+            { providerId: saved.providerId, modelId: saved.modelId },
+            configuration.read()
+          );
+          const home = candidate.environment.HOME;
+          if (
+            selected.apiKeyFile !== undefined &&
+            (!home || !isOpenCodeV2ManagedFileSpelling(selected.apiKeyFile, home))
+          )
+            held();
+          if (!configuration.isCurrent()) held();
+        }
+        if (inspected?.memberReference) {
+          options.observeAccount?.(inspected.account);
+          return inspected.memberReference;
+        }
+        const account = inspected?.account;
+        const origin =
+          inspected?.origin ??
+          (saved.localModelReadinessOrigin
+            ? captureOpenCodeReadinessOrigin(
+                saved.localModelReadinessOrigin,
+                candidate,
+                saved.providerId,
+                options.isCurrent
+              )
+            : undefined);
+        if (
+          !options.isCurrent() ||
+          (account && !account.isCurrent()) ||
+          (saved.nativeFileKeyWitness !== undefined && !account)
+        )
+          held();
+        options.observeAccount?.(account);
+        return {
+          target: options.management.readinessTarget(candidate, saved),
+          originCurrent: (!origin || origin.isCurrent()) && options.isCurrent(),
+          ...(account ? { accountDigest: account.digest } : {}),
+        };
+      };
+      return options.withAccountRead ? options.withAccountRead(inspect) : inspect();
     }
-    if (inspected?.memberReference) {
-      options.observeAccount?.(inspected.account);
-      return inspected.memberReference;
-    }
-    const account = inspected?.account;
-    const origin = inspected?.origin ?? (saved.localModelReadinessOrigin
-      ? captureOpenCodeReadinessOrigin(saved.localModelReadinessOrigin, candidate, saved.providerId,
-        options.isCurrent) : undefined);
-    if (!options.isCurrent() || account && !account.isCurrent() || saved.nativeFileKeyWitness !== undefined && !account) held();
-    options.observeAccount?.(account);
-    return { target: options.management.readinessTarget(candidate, saved),
-      originCurrent: (!origin || origin.isCurrent()) && options.isCurrent(),
-      ...(account ? { accountDigest: account.digest } : {}) };
-    };
-    return options.withAccountRead ? options.withAccountRead(inspect) : inspect();
-  });
+  );
 }
 
 export function assertPreparedMemberModelReadiness(options: {
   management: ReadinessManagement;
-  profile: RuntimeMemberProfile; prepared: PreparedModelReadinessReference; isCurrent(): boolean;
+  profile: RuntimeMemberProfile;
+  prepared: PreparedModelReadinessReference;
+  isCurrent(): boolean;
   withAccountRead?: <T>(read: () => T) => T;
 }): void {
-  const { reference, fileKey } = options.prepared, issued = preparedReferences.get(options.prepared);
+  const { reference, fileKey } = options.prepared,
+    issued = preparedReferences.get(options.prepared);
   if (issued?.lost) held();
   try {
-    const current = readPreparedModelReference({ ...options, commandId: reference.commandId, context: reference.context,
-      ...(reference.purpose === 'ordinary' ? { kind: 'native' as const } : {}), ...(fileKey ? { fileKey } : {}) },
-      false, undefined, issued?.source);
+    const current = readPreparedModelReference(
+      {
+        ...options,
+        commandId: reference.commandId,
+        context: reference.context,
+        ...(reference.purpose === 'ordinary' ? { kind: 'native' as const } : {}),
+        ...(fileKey ? { fileKey } : {}),
+      },
+      false,
+      undefined,
+      issued?.source
+    );
     if (!managementValuesEqual(reference, current)) held();
-  } catch (error) { if (issued) issued.lost = true; throw error; }
-}
-
-/** An existing consumer is observed only; a retry advances it solely in the launch owner. */
-export async function prepareMemberModelReadiness(options: {
-  management?: ReadinessManagement;
-  launch: TeamLaunchOwner; entry: MemberEntry; isCurrent(): boolean;
-  withAccountRead?: <T>(read: () => T) => T;
-}): Promise<PreparedModelReadinessReference | undefined> {
-  if (!options.isCurrent()) held();
-  const selected = { binding: structuredClone(options.entry.binding), configRevision: options.entry.profile.configRevision,
-    configurationDigest: runtimeDigest(options.entry.profile) };
-  const original = options.launch.readModelReadiness(selected);
-  if (original.consumer.initialProfile) {
-    await prepareInitialMemberModelReadinessSource(options);
-    if (!options.isCurrent() || !managementValuesEqual(original, options.launch.readModelReadiness(selected))) held();
-    return undefined;
+  } catch (error) {
+    if (issued) issued.lost = true;
+    throw error;
   }
-  if (original.consumer.continuation) return undefined;
-  if (!options.management || !original.reference) held();
-  const prepared = await capturePreparedModelReference({ ...options, management: options.management,
-    profile: options.entry.profile, commandId: original.reference.commandId, context: original.reference.context,
-    ...(original.reference.purpose === 'ordinary' ? { kind: 'native' as const } : {}) });
-  if (!options.isCurrent() || !managementValuesEqual(original, options.launch.readModelReadiness(selected)) ||
-      !managementValuesEqual(original.reference, prepared.reference)) held();
-  return prepared;
-}
-
-/** Targeted cold preparation; no initial source is derived from a caller-supplied capture digest. */
-export async function prepareInitialMemberModelReadinessSource(options: {
-  launch: Pick<TeamLaunchOwner, 'readModelReadiness'>;
-  entry: MemberEntry;
-  isCurrent(): boolean;
-}): Promise<void> {
-  if (!options.isCurrent()) held();
-  const { entry } = options, admission = entry.initialModelAdmission;
-  const material = structuredClone({ binding: entry.binding, profile: entry.profile,
-    baseProfile: entry.baseProfile, config: entry.config, initial: admission });
-  const selected = { binding: material.binding, configRevision: material.profile.configRevision,
-    configurationDigest: runtimeDigest(material.profile) };
-  const original = options.launch.readModelReadiness(selected);
-  if (!original.consumer.initialProfile) return;
-  let lost = false;
-  const current = () => {
-    if (lost) held();
-    try {
-      if (!options.isCurrent() || entry.initialModelAdmission !== admission ||
-          !managementValuesEqual(material, { binding: entry.binding, profile: entry.profile,
-            baseProfile: entry.baseProfile, config: entry.config, initial: entry.initialModelAdmission }) ||
-          !managementValuesEqual(original, options.launch.readModelReadiness(selected))) held();
-    } catch (error) { lost = true; throw error; }
-  };
-  current();
-  await prepareInitialRuntimeModelAdmissionSource(entry, original.consumer.initialProfile.captureDigest, current);
-  current();
-}
-
-export function attachMemberModelReadiness(options: {
-  launch: Pick<TeamLaunchOwner, 'attachModelReadiness'>; entry: MemberEntry; reference: ModelReadinessReference;
-  commandId: string; actorDigest: string; inputDigest: string; cutoff: number;
-  policyCommandId?: string;
-  authorized?: <T>(operation: () => T) => T;
-}): void {
-  const { entry, launch, reference } = options;
-  launch.attachModelReadiness({ reference, consumer: {
-    memberId: entry.profile.memberId, actionId: options.commandId,
-    actorDigest: options.actorDigest, inputDigest: options.inputDigest,
-    binding: entry.binding,
-    baseConfigurationDigest: runtimeDigest(entry.baseProfile),
-    configurationDigest: runtimeDigest(entry.profile), configRevision: entry.profile.configRevision,
-    cutoff: Math.min(options.cutoff, reference.expiresAt), groupCommandId: reference.commandId,
-    ...(options.policyCommandId ? { policyCommandId: options.policyCommandId } : {}),
-  } }, options.authorized);
-}
-
-/** Await only groups already admitted by the original first capture/Main child calls. */
-export async function prepareCapturedLaunchReadiness(options: {
-  management: ReadinessManagement;
-  launch: TeamLaunchOwner; entries: readonly MemberEntry[]; commandId: string; payload: unknown;
-  principalId: string; isCurrent(): boolean;
-}): Promise<{ references: Map<string, PreparedModelReadinessReference>; cutoff: number } | undefined> {
-  const summary = options.launch.read();
-  const eligible = new Set(options.launch.readModelProbeSelection('read').memberIds);
-  const selected = options.entries.filter(entry => entry.profile.provider === 'opencode' &&
-    eligible.has(entry.profile.memberId) &&
-    summary.members.some(row => row.memberId === entry.profile.memberId &&
-      runtimeDigest(row.binding) === runtimeDigest(entry.binding) &&
-      row.attempt.status !== 'skipped' && !row.attempt.claimed));
-  if (!selected.length) return;
-  const capture = options.launch.readModelReadinessAdmission();
-  if (!capture) held();
-  options.launch.assertModelReadinessCapture();
-  const current = () => {
-    try {
-      for (const entry of selected) options.launch.assertModelReadinessCapture(entry.profile.memberId);
-      return options.isCurrent() && Date.now() < capture.cutoff;
-    }
-    catch { return false; }
-  };
-  const references = new Map<string, PreparedModelReadinessReference>();
-  for (const entry of selected) {
-    const target = capture.targets.find(row => row.memberId === entry.profile.memberId);
-    if (!target || target.retired || runtimeDigest(entry.team.definition.binding) !== capture.teamBindingDigest) held();
-    const changed = target.originalWorkspace !== entry.profile.cwd;
-    const commandId = changed
-      ? actualCaptureReadinessCommandId(capture.preparationId, capture.commandId, entry.profile.memberId)
-      : target.originalProbeCommandId;
-    const selection = { launchId: summary.launchId,
-      rosterRevision: object(options.payload) ? options.payload.rosterRevision : undefined,
-      memberId: entry.profile.memberId, model: entry.profile.model,
-      ...(teamModelProbeEffort(entry.profile) === undefined ? {} : { effort: teamModelProbeEffort(entry.profile) }) };
-    const original = changed
-      ? options.management.probes.readScopedProbe(commandId, capture.teamBindingDigest, runtimeDigest(selection))
-      : options.management.probes.readRetainedProbe(commandId, target.originalContext);
-    if (changed) await options.management.probes.awaitPrepared(commandId, original.context!);
-    if (!current()) held();
-    const prepared = await capturePreparedModelReference({ management: options.management, profile: entry.profile,
-      commandId, context: original.context!, isCurrent: current });
-    if (!changed && runtimeDigest(options.launch.readModelReadinessGroup(commandId) ?? null) !== runtimeDigest(prepared.reference)) held();
-    references.set(entry.profile.memberId, prepared);
-  }
-  if (!current()) held();
-  return { references, cutoff: capture.cutoff };
 }
 
 /** Synchronous allocation check; no preparation/native effects are allowed at this boundary. */
 export function inspectMemberModelReadiness(options: {
   management?: ReadinessManagement;
-  launch: TeamLaunchOwner; entry: MemberEntry; assertCurrent(): void;
+  launch: TeamLaunchOwner;
+  entry: MemberEntry;
+  assertCurrent(): void;
   withAccountRead?: <T>(read: () => T) => T;
   authorityTiming?: ModelReadinessAuthorityTiming;
   fileKey?: PreparedModelFileKey;
   preparedAccount?: PreparedOpenCodeAccount;
-  hostIncarnation: string; phase?: 'preclaim' | 'allocation';
-}): { assertCurrent(): void; consumerId: string; kind: 'preparation' | 'continuation' | 'initial';
-  reference?: ModelReadinessReference; assertReadinessCredential?(scopeDigest: string): void } {
+  hostIncarnation: string;
+  phase?: 'preclaim' | 'allocation';
+}): {
+  assertCurrent(): void;
+  consumerId: string;
+  kind: 'preparation' | 'continuation' | 'initial';
+  reference?: ModelReadinessReference;
+  assertReadinessCredential?(scopeDigest: string): void;
+} {
   const { entry, launch, preparedAccount } = options;
-  const selected = { binding: entry.binding, configRevision: entry.profile.configRevision,
-    configurationDigest: runtimeDigest(entry.profile) };
+  const selected = memberReadinessSelection(entry);
   const original = launch.readModelReadiness(selected);
-  if (original.consumer.initialProfile) return inspectInitialRuntimeModelAdmission({ ...options,
-    phase: options.phase ?? 'preclaim' });
-  const observedAccount: { value?: NonNullable<ReturnType<typeof captureOpenCodeProbeAccount>> } = {};
+  if (original.consumer.initialProfile)
+    return inspectInitialRuntimeModelAdmission({ ...options, phase: options.phase ?? 'preclaim' });
+  const observedAccount: { value?: NonNullable<ReturnType<typeof captureOpenCodeProbeAccount>> } =
+    {};
   let refusalObserved = false;
   let preparedSource: PreparedModelReadinessSource | undefined;
   const timings = createModelReadinessTiming(readinessRefusal);
   let authorityTiming: ModelReadinessAuthorityTiming | undefined;
-  try { authorityTiming = options.authorityTiming; } catch { /* Optional observation cannot replace an authority check. */ }
+  try {
+    authorityTiming = options.authorityTiming;
+  } catch {
+    /* Optional observation cannot replace an authority check. */
+  }
   const current = () => {
     if (refusalObserved) held();
-    let phase = 'initial-authority', reason: 'held' | 'threw' = 'threw';
-    let cutoff: number | null = null, observedAt: number | null = null;
+    let phase = 'initial-authority',
+      reason: 'held' | 'threw' = 'threw';
+    let cutoff: number | null = null,
+      observedAt: number | null = null;
     let failed = false;
     const timing = timings.begin(!refusalObserved, authorityTiming);
     const { boundary, beginAccount } = timing;
     try {
-      options.assertCurrent(); phase = 'read-consumer';
+      options.assertCurrent();
+      phase = 'read-consumer';
       boundary?.('readConsumer');
-      const current = launch.readModelReadiness(selected), consumer = current.consumer;
+      const current = launch.readModelReadiness(selected),
+        consumer = current.consumer;
       boundary?.();
       phase = 'identity';
-      if (consumer.consumerId !== original.consumer.consumerId ||
-          consumer.baseConfigurationDigest !== runtimeDigest(entry.baseProfile)) { reason = 'held'; held(); }
+      if (
+        consumer.consumerId !== original.consumer.consumerId ||
+        !sameReadinessPairs(consumer, readMemberProfilePairs(entry))
+      ) {
+        reason = 'held';
+        held();
+      }
       phase = 'continuation';
       if (consumer.continuation) {
         const restore = entry.selection?.restore;
-        if (!restore || restore.reference !== consumer.continuation.reference ||
-            runtimeDigest(restore.sourceBinding) !== runtimeDigest(consumer.continuation.sourceBinding)) { reason = 'held'; held(); }
+        if (
+          !restore ||
+          restore.reference !== consumer.continuation.reference ||
+          runtimeDigest(restore.sourceBinding) !==
+            runtimeDigest(consumer.continuation.sourceBinding)
+        ) {
+          reason = 'held';
+          held();
+        }
         return;
       }
       phase = 'requirements';
-      if (!options.management || !current.reference || consumer.cutoff === undefined) { reason = 'held'; held(); }
+      if (!options.management || !current.reference || consumer.cutoff === undefined) {
+        reason = 'held';
+        held();
+      }
       phase = 'cutoff';
-      if ((observedAt = Date.now()) >= (cutoff = consumer.cutoff)) { reason = 'held'; held(); }
+      if ((observedAt = Date.now()) >= (cutoff = consumer.cutoff)) {
+        reason = 'held';
+        held();
+      }
       phase = 'reference';
       boundary?.('reference');
-      const observed = readPreparedModelReference({ management: options.management, profile: entry.profile,
-        commandId: current.reference.commandId, context: current.reference.context,
-        ...(options.fileKey ? { fileKey: options.fileKey } : {}),
-        ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
-        ...(current.reference.purpose === 'ordinary' ? { kind: 'native' as const } : {}),
-        observeAccount: value => { if (value) observedAccount.value = value; else delete observedAccount.value; },
-        isCurrent: () => {
-          const endAuthority = timing.beginAccountAuthority();
-          try { options.assertCurrent(); return true; } catch { return false; }
-          finally { endAuthority(); }
-        } }, true, beginAccount, preparedSource, source => { preparedSource = source; });
+      const observed = readPreparedModelReference(
+        {
+          management: options.management,
+          profile: entry.profile,
+          commandId: current.reference.commandId,
+          context: current.reference.context,
+          ...(options.fileKey ? { fileKey: options.fileKey } : {}),
+          ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
+          ...(current.reference.purpose === 'ordinary' ? { kind: 'native' as const } : {}),
+          observeAccount: (value) => {
+            if (value) observedAccount.value = value;
+            else delete observedAccount.value;
+          },
+          isCurrent: () => {
+            const endAuthority = timing.beginAccountAuthority();
+            try {
+              options.assertCurrent();
+              return true;
+            } catch {
+              return false;
+            } finally {
+              endAuthority();
+            }
+          },
+        },
+        true,
+        beginAccount,
+        preparedSource,
+        (source) => {
+          preparedSource = source;
+        }
+      );
       boundary?.();
       phase = 'equality';
-      if (runtimeDigest(observed) !== runtimeDigest(current.reference)) { reason = 'held'; held(); }
+      if (runtimeDigest(observed) !== runtimeDigest(current.reference)) {
+        reason = 'held';
+        held();
+      }
       boundary?.('finalAuthority');
-      phase = 'final-authority'; options.assertCurrent();
+      phase = 'final-authority';
+      options.assertCurrent();
     } catch (error) {
-      failed = true; throw error;
+      failed = true;
+      throw error;
     } finally {
       timing.finish();
       if (failed && !refusalObserved) {
         refusalObserved = true;
-        try { if (readinessRefusal.hasSubscribers) readinessRefusal.publish({
-          kind: 'consumer', actionDigest: runtimeDigest(original.consumer.actionId),
-          groupDigest: runtimeDigest({ commandDigest: runtimeDigest(original.consumer.groupCommandId ?? null),
-            contextDigest: runtimeDigest(original.reference?.context ?? null) }), bindingDigest: managementDigest(selected.binding),
-          consumerId: original.consumer.consumerId, phase, reason, cutoff, observedAt,
-          currentCalls: timings.snapshot(),
-        }); } catch { /* Original TEST subscriber handles its own errors; preserve this refusal. */ }
+        try {
+          if (readinessRefusal.hasSubscribers)
+            readinessRefusal.publish({
+              kind: 'consumer',
+              actionDigest: runtimeDigest(original.consumer.actionId),
+              groupDigest: runtimeDigest({
+                commandDigest: runtimeDigest(original.consumer.groupCommandId ?? null),
+                contextDigest: runtimeDigest(original.reference?.context ?? null),
+              }),
+              bindingDigest: managementDigest(selected.binding),
+              consumerId: original.consumer.consumerId,
+              phase,
+              reason,
+              cutoff,
+              observedAt,
+              currentCalls: timings.snapshot(),
+            });
+        } catch {
+          /* Original TEST subscriber handles its own errors; preserve this refusal. */
+        }
       }
     }
   };
@@ -508,232 +677,84 @@ export function inspectMemberModelReadiness(options: {
       preparedAccount.assertIdentity();
       retainedAccount.assertPreparedCredential!(preparedAccount.credential);
     };
-    if (options.withAccountRead) options.withAccountRead(read); else read();
+    if (options.withAccountRead) options.withAccountRead(read);
+    else read();
   }
-  return { assertCurrent: current, consumerId: original.consumer.consumerId,
+  return {
+    assertCurrent: current,
+    consumerId: original.consumer.consumerId,
     kind: original.consumer.continuation ? 'continuation' : 'preparation',
     ...(original.reference ? { reference: original.reference } : {}),
-    ...(!original.consumer.continuation && (observedAccount.value?.nativeCredentialScopeDigest !== undefined ||
-      observedAccount.value?.assertPreparedCredential !== undefined &&
-        (!preparedAccount || preparedAccount.nativeCredentialScopeDigest !== undefined)) ? {
-      assertReadinessCredential(scopeDigest: string) {
-        current();
-        const account = observedAccount.value;
-        if (!account) held();
-        const read = () => {
-          if (!account.isCurrent()) return false;
-          if (account.assertPreparedCredential) {
-            if (!preparedAccount) held();
-            preparedAccount.assertIdentity();
-            account.assertPreparedCredential(preparedAccount.credential);
-            return preparedAccount.nativeCredentialScopeDigest === scopeDigest;
-          }
-          return account.nativeCredentialScopeDigest === scopeDigest;
-        };
-        if (!(options.withAccountRead ? options.withAccountRead(read) : read())) held();
-      },
-    } : {}) };
+    ...(!original.consumer.continuation &&
+    (observedAccount.value?.nativeCredentialScopeDigest !== undefined ||
+      (observedAccount.value?.assertPreparedCredential !== undefined &&
+        (!preparedAccount || preparedAccount.nativeCredentialScopeDigest !== undefined)))
+      ? {
+          assertReadinessCredential(scopeDigest: string) {
+            current();
+            const account = observedAccount.value;
+            if (!account) held();
+            const read = () => {
+              if (!account.isCurrent()) return false;
+              if (account.assertPreparedCredential) {
+                if (!preparedAccount) held();
+                preparedAccount.assertIdentity();
+                account.assertPreparedCredential(preparedAccount.credential);
+                return preparedAccount.nativeCredentialScopeDigest === scopeDigest;
+              }
+              return account.nativeCredentialScopeDigest === scopeDigest;
+            };
+            if (!(options.withAccountRead ? options.withAccountRead(read) : read())) held();
+          },
+        }
+      : {}),
+  };
 }
 
-export function consumeMemberModelReadiness(options: Parameters<typeof inspectMemberModelReadiness>[0]) {
+export function consumeMemberModelReadiness(
+  options: Parameters<typeof inspectMemberModelReadiness>[0]
+) {
   const captured = inspectMemberModelReadiness({ ...options, phase: 'allocation' });
   options.launch.consumeModelReadiness(captured.consumerId);
   return captured;
 }
 
 /** The existing Runtime checkpoint validator owns continuation; this adds no fresh proof or clock. */
-export function attachCheckpointModelReadiness(launch: TeamLaunchOwner, entry: MemberEntry,
-  commandId: string, assertCurrent: () => void, policyCommandId?: string): void {
+export function attachCheckpointModelReadiness(
+  launch: TeamLaunchOwner,
+  entry: MemberEntry,
+  commandId: string,
+  assertCurrent: () => void,
+  policyCommandId?: string
+): void {
   if (entry.profile.provider !== 'opencode') return;
   assertCurrent();
   const restore = entry.selection?.restore;
   if (!restore || restore.commandId !== commandId) held();
-  const previous = launch.readModelReadinessSource({ binding: entry.binding,
-    configRevision: entry.profile.configRevision, configurationDigest: runtimeDigest(entry.profile) });
+  const pairs = readMemberProfilePairs(entry),
+    previous = launch.readModelReadinessSource(memberReadinessSelection(entry));
   if (previous?.consumer.continuation) {
-    if (previous.consumer.disposition === 'retired' ||
-        runtimeDigest(previous.consumer.continuation) !== runtimeDigest({ reference: restore.reference,
-          sourceBinding: restore.sourceBinding })) held();
+    if (
+      previous.consumer.disposition === 'retired' ||
+      !sameReadinessPairs(previous.consumer, pairs) ||
+      runtimeDigest(previous.consumer.continuation) !==
+        runtimeDigest({ reference: restore.reference, sourceBinding: restore.sourceBinding })
+    )
+      held();
     return;
   }
-  launch.attachModelReadiness({ consumer: {
-    memberId: entry.profile.memberId, actionId: commandId,
-    actorDigest: runtimeDigest({ restore, binding: entry.binding }), inputDigest: runtimeDigest(restore),
-    binding: entry.binding, baseConfigurationDigest: runtimeDigest(entry.baseProfile),
-    configurationDigest: runtimeDigest(entry.profile), configRevision: entry.profile.configRevision,
-    continuation: { reference: restore.reference, sourceBinding: restore.sourceBinding },
-    ...(policyCommandId ? { policyCommandId } : {}),
-  } });
-  assertCurrent();
-}
-
-/** Only the original captured native action can use these unchanged source facts for a new Restart. */
-export async function captureNativeRestartReadiness(options: {
-  management: ReadinessManagement;
-  launch: Pick<TeamLaunchOwner, 'readModelReadinessSource'>; entry: MemberEntry; isCurrent(): boolean;
-  cutoff: number;
-}) {
-  const { entry, management } = options;
-  const selected = { binding: structuredClone(entry.binding), configRevision: entry.profile.configRevision,
-    configurationDigest: runtimeDigest(entry.profile) };
-  const readSource = () => options.launch.readModelReadinessSource(selected);
-  const source = readSource();
-  if (!source?.reference || source.consumer.baseConfigurationDigest !== runtimeDigest(entry.baseProfile)) held();
-  const reference = source.reference;
-  if (entry.profile.provider !== 'opencode') held();
-  const providerId = entry.profile.nativeOptions.providerId, model = entry.profile.model;
-  // Historical source facts survive only monotonic retirement by the admitted action.
-  let retired = source.consumer.disposition === 'retired';
-  const sameSource = (latest: ReturnType<typeof readSource>) => {
-    if (!latest || retired && latest.consumer.disposition !== 'retired' ||
-        latest.consumer.disposition !== source.consumer.disposition && latest.consumer.disposition !== 'retired' ||
-        !managementValuesEqual(source, {
-          ...latest, consumer: { ...latest.consumer, disposition: source.consumer.disposition },
-        })) return false;
-    if (latest.consumer.disposition === 'retired') retired = true;
-    return true;
-  };
-  const current = () => options.isCurrent() && Date.now() < options.cutoff &&
-    selected.configurationDigest === runtimeDigest(entry.profile) &&
-    runtimeDigest(selected.binding) === runtimeDigest(entry.binding) &&
-    source.consumer.baseConfigurationDigest === runtimeDigest(entry.baseProfile) && sameSource(readSource());
-  const readOriginal = () => management.probes.readRetainedProbe(reference.commandId, reference.context);
-  const initial = readOriginal();
-  const mechanism = teamModelProbeMechanism(entry.profile);
-  if (mechanism.provider !== 'opencode') held();
-  const profile = { ...mechanism, profileId: initial.profileId, configRevision: initial.configRevision };
-  const provenance = RetainedOpenCodeProbeOriginal.captureHistorical(profile, initial, readOriginal, current);
-  const assertCurrent = () => provenance.assertCurrent();
-  const target = initial.selectionFingerprintKdf === undefined ? undefined
-    : await management.prepareProfileTarget(profile, assertCurrent);
-  assertCurrent();
-  if (target && !managementValuesEqual(target.fingerprintKdf, initial.selectionFingerprintKdf) ||
-      management.readinessTarget(profile, initial).selectionDigest !== initial.selectionDigest) held();
-  const mechanismDigest = target?.mechanismDigest ?? modelReadinessMechanismDigest(profile);
-  if (mechanismDigest !== reference.mechanismDigest ||
-      initial.readinessScope && initial.readinessScope.mechanismDigest !== mechanismDigest) held();
-  const prepared = await prepareRetainedOpenCodeProbeAccount({
-    profile, input: initial, original: initial, readOriginal, provenance,
-    ...(target ? { target } : {}), isCurrent: current, assertOperationOriginal: assertCurrent,
+  launch.attachModelReadiness({
+    consumer: {
+      memberId: entry.profile.memberId,
+      actionId: commandId,
+      actorDigest: runtimeDigest({ restore, binding: entry.binding }),
+      inputDigest: runtimeDigest(restore),
+      binding: entry.binding,
+      ...pairs,
+      configRevision: entry.profile.configRevision,
+      continuation: { reference: restore.reference, sourceBinding: restore.sourceBinding },
+      ...(policyCommandId ? { policyCommandId } : {}),
+    },
   });
   assertCurrent();
-  const read = () => management.probes.readReadinessProvenance(reference, saved => {
-    if (!current() || saved.providerId !== providerId ||
-        !sameCapturedModel(profile, providerId, saved.modelId, model) ||
-        saved.effort !== profile.variant) held();
-    const policy = saved.localModelReadinessOrigin
-      ? captureOpenCodeReadinessOrigin(saved.localModelReadinessOrigin, profile, providerId, current)
-      : undefined;
-    const account = saved.readiness || saved.readinessScope?.accountDigest !== undefined || saved.nativeFileKeyWitness !== undefined
-      ? captureOpenCodeProbeAccount(profile, saved, current, saved, undefined, prepared.fileKey, prepared.account) : undefined;
-    if (saved.nativeFileKeyWitness !== undefined && !account) held();
-    return { target: management.readinessTarget(profile, saved),
-      originCurrent: current() && (policy?.isCurrent() ?? true) && (account?.isCurrent() ?? true),
-      ...(account ? { accountDigest: account.digest } : {}) };
-  });
-  const original = read();
-  if (!managementValuesEqual(initial, original) || !managementValuesEqual(source, readSource())) held();
-  return { reference, original, assertCurrent: () => provenance.assertCurrent(read) };
-}
-
-/** Exact original publication bridge; the old pre-CAS roster callback is deliberately not re-run. */
-export async function captureLaunchModelReadiness(options: {
-  management: ReadinessManagement;
-  team: HostedTeam; source: RuntimeCaptureSource; profiles: RuntimeMemberProfile[];
-  principalId: string; hostIncarnation: string; transfer: CaptureModelReadinessTransfer;
-  admittedAt: number; isCurrent(): boolean;
-}): Promise<{ capture: LaunchReadinessCaptureAdmission; groups: ModelReadinessReference[] }> {
-  const { team, source, transfer } = options;
-  const creating = 'kind' in transfer && transfer.kind === 'create';
-  const createdProjectSettings = creating ? readCreatedProjectReadinessTransfer(transfer) : undefined;
-  const project = 'kind' in transfer && transfer.kind === 'project' ? transfer : undefined;
-  const savedTransfer = transfer as LocalModelReadinessTransfer | ProjectModelReadinessTransfer;
-  if (project) assertProjectReadinessTransfer(project);
-  if (!creating && !project) localModelReadinessTransferSchema.parse(transfer);
-  const teamBindingDigest = runtimeDigest(team.definition.binding);
-  const actor = team.owner.withLaunchAuthority(options.principalId, 'control', revision => revision);
-  const receipt = team.connection.lookupRoster(transfer.roster.commandId, transfer.roster.expected);
-  if (!receipt || transfer.roster.commandId !== source.rosterCommandId ||
-      receipt.revision !== source.configurationRevision ||
-      team.connection.readRoster().revision !== receipt.revision) held();
-  const current = () => {
-    try { if (project) assertProjectReadinessTransfer(project);
-      if (creating) readCreatedProjectReadinessTransfer(transfer);
-      return options.isCurrent() && team.connection.readRoster().revision === receipt.revision &&
-      team.owner.withLaunchAuthority(options.principalId, 'control', revision => revision) === actor; }
-    catch { return false; }
-  };
-  const groups: ModelReadinessReference[] = [];
-  const preparations: { profile: RuntimeMemberProfile; prepared: PreparedModelReadinessReference }[] = [];
-  const targets: LaunchReadinessCaptureAdmission['targets'] = [];
-  const expected = options.profiles.filter(row => row.provider === 'opencode');
-  for (const profile of expected) {
-    const destination = source.members.find(row => row.memberId === profile.memberId);
-    if (!destination) held();
-    let saved: Readonly<StoredModelProbe>;
-    if (creating) {
-      const probe = transfer.probes.find(row => row.memberName === destination.name);
-      if (!probe) held();
-      saved = options.management.probes.readRetainedProbe(probe.commandId, probe.context);
-      if (saved.readinessScope?.kind !== 'create' ||
-          saved.readinessScope.sourceRevision !== transfer.draftDigest ||
-          saved.readinessScope.selectionDigest !== runtimeDigest(transfer.input) ||
-          !saved.readinessScope.destinationKeys.includes(runtimeDigest(destination.name))) held();
-      const intended = destination.role === 'lead' ? {}
-        : transfer.input.draft.members.find(row => row.name === destination.name)?.memberSettings;
-      if (!intended || runtimeDigest(intended) !== runtimeDigest(destination.settings) ||
-          runtimeDigest(source.savedSettings) !== runtimeDigest(createdProjectSettings ?? transfer.input.draft.savedSettings)) held();
-    } else {
-      const logicalMemberId = project?.logicalMembers.find(row => row.name === destination.name && row.role === destination.role)?.memberId;
-      if (project && !logicalMemberId) held();
-      const intendedMemberId = logicalMemberId ?? destination.memberId;
-      const matches = savedTransfer.probes.filter(({ selection }) => {
-        const target = selection.draft?.target;
-        return !target ? selection.memberId === intendedMemberId
-          : target.kind === 'lead' ? destination.role === 'lead'
-          : destination.role === 'member' && target.name === destination.name &&
-            (selection.memberId === intendedMemberId ||
-              !target.originalName && selection.memberId === `draft:${target.name}`);
-      });
-      if (matches.length !== 1) held();
-      const original = matches[0]!, input = original.selection;
-      if (input.draft && input.draft.providerId !== 'opencode') held();
-      saved = options.management.probes.readScopedProbe(original.commandId, project?.logicalBindingDigest ?? teamBindingDigest, runtimeDigest(input));
-      if (saved.readinessScope?.kind !== 'team' || saved.readinessScope.sourceRevision !== input.launchId ||
-          saved.readinessScope.rosterRevision !== input.rosterRevision ||
-          !saved.readinessScope.destinationKeys.includes(runtimeDigest(input.draft?.target ?? {
-            launchId: input.launchId, memberId: input.memberId }))) held();
-      if (input.draft && !input.launchId.startsWith('saved-model-') &&
-          saved.readinessScope.actionDigest !== teamModelProbeActionDigest(original.commandId, saved.context!)) {
-        if (saved.readinessScope.actionDigest !== teamModelProbeActionDigest(original.commandId, saved.context!,
-          project?.probeRevision ?? transfer.roster.expected.expectedRevision)) held();
-      } else if (input.rosterRevision !== (project?.probeRevision ?? transfer.roster.expected.expectedRevision)) held();
-      if (input.draft?.target.kind === 'member') {
-        const intended = transfer.roster.expected.members.find(row => row.name === destination.name);
-        if (!intended) held();
-        const { name: _name, ...settings } = intended;
-        if (runtimeDigest(settings) !== runtimeDigest(destination.settings)) held();
-      }
-    }
-    const prepared = await capturePreparedModelReference({ management: options.management, profile,
-      commandId: saved.commandId, context: saved.context!, isCurrent: current });
-    preparations.push({ profile, prepared });
-    const { reference } = prepared;
-    if (!groups.some(row => row.commandId === reference.commandId)) groups.push(reference);
-    targets.push({ memberId: profile.memberId, originalProbeCommandId: saved.commandId,
-      originalContext: saved.context!, originalWorkspace: saved.readinessScope!.workspace });
-  }
-  for (const { profile, prepared } of preparations)
-    assertPreparedMemberModelReadiness({ management: options.management, profile, prepared, isCurrent: current });
-  if (!targets.length || !current()) held();
-  const cutoff = Math.min(creating ? transfer.cutoff : options.admittedAt + savedTransfer.remainingMs,
-    ...groups.map(row => row.expiresAt));
-  if (Date.now() >= cutoff) held();
-  return { capture: {
-    commandId: source.commandId, preparationId: creating ? transfer.input.preparationId : savedTransfer.preparationId,
-    rosterCommandId: source.rosterCommandId, rosterRevision: source.configurationRevision,
-    teamBindingDigest, actorDigest: runtimeDigest({ principalId: options.principalId, actor }),
-    associationDigest: runtimeDigest(transfer), sourceDigest: runtimeDigest(source), admission: '',
-    hostIncarnation: options.hostIncarnation, cutoff, phase: 'capturing', targets,
-  }, groups };
 }

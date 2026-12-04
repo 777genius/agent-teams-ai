@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
-import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'vitest';
 
 import { removeDisposablePeerRoot } from '../../scripts/e2e/opencode-native-desktop-environment.ts';
-import { hasCommittedPeerRead, selectCorrelatedPeerReplies } from '../../scripts/e2e/opencode-peer-read-proof.ts';
+import {
+  hasCommittedPeerRead,
+  selectCorrelatedPeerReplies,
+} from '../../scripts/e2e/opencode-peer-read-proof.ts';
 
 type Row = Record<string, unknown>;
 type Kind = 'seed' | 'challenge' | 'ack';
@@ -333,8 +347,18 @@ test('a missing or malformed original ID never collects unrelated physical rows'
 const disposableRoot = async () => realpath(await mkdtemp(path.join(tmpdir(), 'TEST-oc-')));
 const retireDisposableRoot = async (root: string, allowUnseal = true) =>
   removeDisposablePeerRoot(root, await lstat(root, { bigint: true }), allowUnseal);
-const authorityImage = (root: string, digit = 'a') => path.join(root, 'runtime-data', 'opencode',
-  'profiles', 'scope-' + 'b'.repeat(64), 'host-authority', 'c'.repeat(64), 'images', digit.repeat(64));
+const authorityImage = (root: string, digit = 'a') =>
+  path.join(
+    root,
+    'runtime-data',
+    'opencode',
+    'profiles',
+    'scope-' + 'b'.repeat(64),
+    'host-authority',
+    'c'.repeat(64),
+    'images',
+    digit.repeat(64)
+  );
 async function readonlyImage(directory: string) {
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, 'native-exit.json'), '{}');
@@ -352,7 +376,9 @@ async function removeFixture(root: string, directories: string[]) {
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'retired peer TEST cleanup removes both immutable image directories without weakening the original rm check',
   async () => {
-    const root = await disposableRoot(), first = authorityImage(root), second = authorityImage(root, 'd');
+    const root = await disposableRoot(),
+      first = authorityImage(root),
+      second = authorityImage(root, 'd');
     try {
       await readonlyImage(first);
       await readonlyImage(second);
@@ -368,7 +394,8 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'retired peer TEST cleanup refuses unrelated permission failures',
   async () => {
-    const root = await disposableRoot(), unrelated = path.join(root, 'unrelated');
+    const root = await disposableRoot(),
+      unrelated = path.join(root, 'unrelated');
     try {
       await readonlyImage(unrelated);
       await assert.rejects(retireDisposableRoot(root), { code: 'EACCES' });
@@ -382,7 +409,9 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
 test.skipIf(process.platform === 'win32')(
   'retired peer TEST cleanup never changes a foreign symlink target',
   async () => {
-    const root = await disposableRoot(), outside = await disposableRoot(), target = path.join(outside, 'image');
+    const root = await disposableRoot(),
+      outside = await disposableRoot(),
+      target = path.join(outside, 'image');
     try {
       await readonlyImage(target);
       const link = authorityImage(root);
@@ -401,7 +430,8 @@ test.skipIf(process.platform === 'win32')(
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'unqualified peer TEST cleanup never unseals the original image',
   async () => {
-    const root = await disposableRoot(), image = authorityImage(root);
+    const root = await disposableRoot(),
+      image = authorityImage(root);
     try {
       await readonlyImage(image);
       await assert.rejects(retireDisposableRoot(root, false), { code: 'EACCES' });
@@ -415,14 +445,18 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
 test.skipIf(process.platform === 'win32')(
   'peer TEST cleanup refuses a replaced root before deleting any replacement bytes',
   async () => {
-    const root = await disposableRoot(), prior = root + '-original';
+    const root = await disposableRoot(),
+      prior = root + '-original';
     try {
       const original = await lstat(root, { bigint: true });
       await rename(root, prior);
       await mkdir(root, { mode: 0o700 });
       const marker = path.join(root, 'replacement');
       await writeFile(marker, 'TEST-foreign');
-      await assert.rejects(removeDisposablePeerRoot(root, original, true), /Original disposable peer TEST root changed/);
+      await assert.rejects(
+        removeDisposablePeerRoot(root, original, true),
+        /Original disposable peer TEST root changed/
+      );
       assert.equal(await readFile(marker, 'utf8'), 'TEST-foreign');
     } finally {
       await removeFixture(root, []);
@@ -434,7 +468,8 @@ test.skipIf(process.platform === 'win32')(
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'peer TEST cleanup refuses a non-producer directory mode even at an exact epoch path',
   async () => {
-    const root = await disposableRoot(), image = authorityImage(root);
+    const root = await disposableRoot(),
+      image = authorityImage(root);
     try {
       await readonlyImage(image);
       await chmod(image, 0o555);
@@ -449,13 +484,16 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'retired peer TEST cleanup accepts the original immutable image rmdir failure on probe',
   async () => {
-    const root = await disposableRoot(), image = authorityImage(root);
+    const root = await disposableRoot(),
+      image = authorityImage(root);
     const probe = path.join(image, 'probe');
     try {
       await mkdir(probe, { recursive: true });
       await chmod(image, 0o500);
       await assert.rejects(rm(root, { recursive: true, force: true }), {
-        code: 'EACCES', syscall: 'rmdir', path: probe,
+        code: 'EACCES',
+        syscall: 'rmdir',
+        path: probe,
       });
       await retireDisposableRoot(root);
       await assert.rejects(lstat(root), { code: 'ENOENT' });
@@ -468,13 +506,16 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'an unqualified peer cannot repair an immutable image rmdir failure',
   async () => {
-    const root = await disposableRoot(), image = authorityImage(root);
+    const root = await disposableRoot(),
+      image = authorityImage(root);
     const probe = path.join(image, 'probe');
     try {
       await mkdir(probe, { recursive: true });
       await chmod(image, 0o500);
       await assert.rejects(retireDisposableRoot(root, false), {
-        code: 'EACCES', syscall: 'rmdir', path: probe,
+        code: 'EACCES',
+        syscall: 'rmdir',
+        path: probe,
       });
       assert.equal((await lstat(image)).mode & 0o777, 0o500);
     } finally {
@@ -483,11 +524,50 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   }
 );
 
+test.skipIf(process.platform === 'win32')(
+  'retired peer TEST cleanup preserves a foreign image behind an ancestor symlink',
+  async () => {
+    const root = await disposableRoot(),
+      outside = await disposableRoot();
+    const image = authorityImage(outside),
+      marker = path.join(image, 'native-exit.json');
+    try {
+      await readonlyImage(image);
+      const imageBefore = await lstat(image, { bigint: true });
+      const markerBefore = await lstat(marker, { bigint: true });
+      const bytes = await readFile(marker);
+      const ancestor = path.join(root, 'runtime-data', 'opencode');
+      await mkdir(path.dirname(ancestor), { recursive: true });
+      await symlink(path.join(outside, 'runtime-data', 'opencode'), ancestor, 'dir');
+      await retireDisposableRoot(root);
+      await assert.rejects(lstat(root), { code: 'ENOENT' });
+      const imageAfter = await lstat(image, { bigint: true });
+      const markerAfter = await lstat(marker, { bigint: true });
+      const identities = [
+        [imageBefore, imageAfter],
+        [markerBefore, markerAfter],
+      ] as const;
+      for (const [before, after] of identities) {
+        assert.equal(after.dev, before.dev);
+        assert.equal(after.ino, before.ino);
+        assert.equal(after.uid, before.uid);
+        assert.equal(after.mode, before.mode);
+      }
+      assert.deepEqual(await readFile(marker), bytes);
+    } finally {
+      await removeFixture(root, []);
+      await removeFixture(outside, [image]);
+    }
+  }
+);
+
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'a nested or unrelated rmdir failure cannot unseal its directory',
   async () => {
-    const root = await disposableRoot(), unrelated = path.join(root, 'unrelated');
-    const image = authorityImage(root), nested = path.join(image, 'probe');
+    const root = await disposableRoot(),
+      unrelated = path.join(root, 'unrelated');
+    const image = authorityImage(root),
+      nested = path.join(image, 'probe');
     try {
       await mkdir(path.join(unrelated, 'probe'), { recursive: true });
       await chmod(unrelated, 0o500);

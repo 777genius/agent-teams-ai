@@ -9,9 +9,10 @@ import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import { initialContextDigest } from '../team-launch/context.js';
 import { runtimeDigest } from '../runtime/identity.js';
-import type { HostedTeam } from './RuntimeTeamCoordinator.js';
-import type { RuntimeBinding } from '../runtime/contracts.js';
-import type { RuntimeLaunchPort } from '../team-launch/contracts.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
+import type { HostedTeam, MemberEntry } from './MemberEntry.js';
+import type { ExpectedLaunchMember, RuntimeLaunchPort, TeamLaunchOptions } from '../team-launch/contracts.js';
+import type { TeamStore } from '../team/ports.js';
 
 export function memberInitialInstructions(
   name: string,
@@ -34,34 +35,98 @@ export function readCapturedTeamModelReadiness(launch: TeamLaunchOwner, owner: H
   return read(owner, input);
 }
 
-/** Static descriptor roster only. Future dynamic UI membership is a separate explicit intent. */
-export function createCapturedTeamLaunch(options: {
+interface CapturedTeamLaunchOptions {
   root: string;
   team: HostedTeam;
   principalId: string;
   hostIncarnation: string;
-  members: {
-    memberId: string;
-    binding: RuntimeBinding;
-    configurationDigest: string;
-    instructions: string;
-    configRevision: string;
-    timeoutMs: number;
-    runtimeGeneration: number;
-    baseConfigurationDigest: string;
-    restore?: import('../team-launch/contracts.js').ExpectedLaunchMember['restore'];
-  }[];
   runtime: RuntimeLaunchPort;
   onProgress(): void;
+}
+
+function capturedLaunchPorts(options: CapturedTeamLaunchOptions, createNamespace: boolean) {
+  const owner = options.team.owner;
+  const store = new TeamOwnerStore(options.root, options.team.definition.binding.teamName,
+    { createNamespace });
+  let readinessRead = false;
+  let originalRead: Readonly<Pick<TeamStore, 'read'>> | undefined;
+  const boundedStore: TeamLaunchOptions['store'] = {
+    fenced: <T>(callback: () => T) => readinessRead || !createNamespace
+      ? owner.withLaunchAuthority(options.principalId, 'read', (_revision, original) => {
+          const previous = originalRead;
+          originalRead = original;
+          try { return callback(); }
+          finally { originalRead = previous; }
+        }) : store.fenced(callback),
+    read: <T>(name: string): T | undefined => {
+      try {
+        const stat = lstatSync(join(store.directory, name));
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024)
+          throw new TeamLaunchError('hold', 'record-budget');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      return originalRead ? originalRead.read<T>(name) : store.read<T>(name);
+    },
+    write: (name: string, value: unknown) => store.write(name, value),
+  };
+  const ports: Omit<TeamLaunchOptions, 'definition'> = {
+    store: boundedStore,
+    hostIncarnation: options.hostIncarnation,
+    authorized: (action, callback) =>
+      options.team.owner.withLaunchAuthority(options.principalId, action, callback),
+    captureActor: () =>
+      options.team.owner.withLaunchAuthority(
+        options.principalId,
+        'control',
+        (authorityRevision) => ({ principalId: options.principalId, authorityRevision })
+      ),
+    runtime: options.runtime,
+    onProgress: options.onProgress,
+  };
+  return {
+    ports,
+    retainReadiness(launch: TeamLaunchOwner) {
+      capturedReadinessReads.set(launch, (selectedOwner, input) => {
+        if (selectedOwner !== owner || options.team.owner !== owner)
+          throw new TeamLaunchError('hold', 'readiness-owner');
+        const previous = readinessRead;
+        readinessRead = true;
+        try { return launch.readModelReadiness(input); }
+        finally { readinessRead = previous; }
+      });
+    },
+  };
+}
+
+/** Check the actual original record without preparing profiles or publishing a fresh launch. */
+export function reopenCapturedTeamLaunch(options: CapturedTeamLaunchOptions & {
+  assertOriginal(): void;
+}): TeamLaunchOwner | undefined {
+  const { ports, retainReadiness } = capturedLaunchPorts(options, false);
+  const launch = TeamLaunchOwner.reopenOriginal({
+    ...ports,
+    launchId: options.team.launchId ?? options.team.definition.scope.runId,
+    assertOriginal: options.assertOriginal,
+  });
+  if (launch) retainReadiness(launch);
+  return launch;
+}
+
+/** Static descriptor roster only. Future dynamic UI membership is a separate explicit intent. */
+export function createCapturedTeamLaunch(options: CapturedTeamLaunchOptions & {
+  members: { entry: MemberEntry; instructions: string }[];
 }): TeamLaunchOwner {
-  const definition = options.team.definition, owner = options.team.owner;
-  const members = definition.members.map((member) => {
-    const configured = options.members.find((item) => item.memberId === member.memberId);
+  const definition = options.team.definition;
+  const members: ExpectedLaunchMember[] = definition.members.map((member) => {
+    const configured = options.members.find((item) => item.entry.profile.memberId === member.memberId);
+    const entry = configured?.entry;
+    const pairs = entry ? readMemberProfilePairs(entry) : undefined;
     const delivery = member.delivery;
     return {
       memberId: member.memberId,
       binding:
-        configured?.binding ??
+        entry?.binding ??
         (delivery
           ? {
               backendId: delivery.backendId,
@@ -71,38 +136,21 @@ export function createCapturedTeamLaunch(options: {
               generation: delivery.generation,
             }
           : null),
-      configurationDigest: configured?.configurationDigest ?? null,
+      ...(pairs ?? { configurationDigest: null }),
       contextDigest: configured ? initialContextDigest(configured.instructions) : null,
-      configRevision: configured?.configRevision ?? null,
+      configRevision: entry?.config.configRevision ?? null,
       skipped: member.launchPolicy === 'skip',
-      timeoutMs: configured?.timeoutMs ?? 30_000,
-      ...(configured
+      timeoutMs: entry?.profile.limits.timeoutMs ?? 30_000,
+      ...(entry
         ? {
-            runtimeGeneration: configured.runtimeGeneration,
-            baseConfigurationDigest: configured.baseConfigurationDigest,
-            ...(configured.restore ? { restore: configured.restore } : {}),
+            runtimeGeneration: entry.profile.generation,
+            ...(entry.selection?.restore ? { restore: entry.selection.restore } : {}),
           }
         : {}),
     };
   });
-  const store = new TeamOwnerStore(options.root, definition.binding.teamName);
-  let readinessRead = false;
-  const boundedStore = {
-    fenced: <T>(callback: () => T) => readinessRead
-      ? owner.withLaunchAuthority(options.principalId, 'read', callback) : store.fenced(callback),
-    read: <T>(name: string): T | undefined => {
-      try {
-        const stat = lstatSync(join(store.directory, name));
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024)
-          throw new TeamLaunchError('hold', 'record-budget');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-      return store.read<T>(name);
-    },
-    write: (name: string, value: unknown) => store.write(name, value),
-  };
-  const original = boundedStore.read<ActionLaunchRecord>(`launches/${runtimeDigest(options.team.launchId ?? definition.scope.runId)}.json`);
+  const { ports, retainReadiness } = capturedLaunchPorts(options, true);
+  const original = ports.store.read<ActionLaunchRecord>(`launches/${runtimeDigest(options.team.launchId ?? definition.scope.runId)}.json`);
   const preparedDefinition = applyUnconfiguredMemberSelections(
       {
         launchId: options.team.launchId ?? definition.scope.runId,
@@ -126,26 +174,8 @@ export function createCapturedTeamLaunch(options: {
     selectedDefinition = nativeAdditionDefinition(preparedDefinition, original);
   const launch = new TeamLaunchOwner({
     definition: selectedDefinition,
-    store: boundedStore,
-    hostIncarnation: options.hostIncarnation,
-    authorized: (action, callback) =>
-      options.team.owner.withLaunchAuthority(options.principalId, action, callback),
-    captureActor: () =>
-      options.team.owner.withLaunchAuthority(
-        options.principalId,
-        'control',
-        (authorityRevision) => ({ principalId: options.principalId, authorityRevision })
-      ),
-    runtime: options.runtime,
-    onProgress: options.onProgress,
+    ...ports,
   });
-  capturedReadinessReads.set(launch, (selectedOwner, input) => {
-    if (selectedOwner !== owner || options.team.owner !== owner)
-      throw new TeamLaunchError('hold', 'readiness-owner');
-    const previous = readinessRead;
-    readinessRead = true;
-    try { return launch.readModelReadiness(input); }
-    finally { readinessRead = previous; }
-  });
+  retainReadiness(launch);
   return launch;
 }

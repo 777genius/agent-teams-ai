@@ -27,10 +27,10 @@ export function createHostScheduledRunComposition(options: ConstructorParameters
           if (operation === 'start') {
             const selected = scheduledRunInputSchema.parse(input.payload);
             if (selected.runId !== input.commandId) throw new RuntimeOwnerError('conflict');
-            if (options.initializeSources) await options.initializeSources();
+            if (!options.prepareTemplates && options.initializeSources) await options.initializeSources();
             options.assertWriter();
             if (options.teams.get(input.binding.scope.teamId) !== team) throw new RuntimeOwnerError('forbidden');
-            return { ok: true, value: json(runs.start(team, selected)) };
+            return { ok: true, value: json(await runs.start(team, selected)) };
           }
           const { runId, scheduleId } = scheduledRunKeySchema.parse(input.payload);
           return { ok: true, value: json(operation === 'read' ? runs.read(team, runId, scheduleId) : await runs.cancel(team, runId, scheduleId)) };

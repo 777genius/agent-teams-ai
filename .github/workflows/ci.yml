@@ -277,7 +277,7 @@ jobs:
         if: matrix.shard == 1
         run: |
           set -o pipefail
-          node --test test/scripts/auditDependencies.test.mjs test/scripts/installDependenciesWithRetry.test.mjs test/scripts/proveOpenCode*.test.mjs test/scripts/opencodeProofVitest.integration.test.mjs scripts/e2e/native-prompt-suggestions-real/local-goal-check.test.mjs 2>&1 | tail -20
+          node --test test/scripts/auditDependencies.test.mjs test/scripts/installDependenciesWithRetry.test.mjs test/scripts/proveOpenCode*.test.mjs test/scripts/opencodeProofVitest.integration.test.mjs packages/legacy-agent-host/tests/autonomous-goal-real-runner.test.ts 2>&1 | tail -20
 
       - name: Build MCP server for root integration tests
         run: pnpm --filter agent-teams-mcp build
@@ -3027,7 +3027,19 @@ jobs:
   # authenticated complete success. See docs/ci-qualification.md.
   full-qualification:
     name: Full qualification
-    needs: [plan, validate, test, lint, task-change-ledger-windows, focused, source, dmg-artwork, retained-opencode-coexistence, codex-login-desktop]
+    needs:
+      [
+        plan,
+        validate,
+        test,
+        lint,
+        task-change-ledger-windows,
+        focused,
+        source,
+        dmg-artwork,
+        retained-opencode-coexistence,
+        codex-login-desktop,
+      ]
     if: always() && !cancelled()
     runs-on: ${{ vars.CI_LINUX_RUNNER || 'ubuntu-latest' }}
     steps:

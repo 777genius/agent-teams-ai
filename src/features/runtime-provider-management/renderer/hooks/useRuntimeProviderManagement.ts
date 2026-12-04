@@ -6,7 +6,6 @@ import { PROVIDER_UI_TIMEOUT_MS } from '@shared/constants/runtimeLoading';
 
 import {
   getRuntimeProviderConnectTimeoutMs as connectTimeoutMs,
-  getRuntimeProviderCredentialUrl,
   selectRuntimeProviderSetupAuthOptionId,
   supportsScopedDefaultModelInheritance,
 } from '../../core/domain';
@@ -27,7 +26,14 @@ import * as connectionForm from './runtimeProviderConnectInput';
 import * as connectionTelemetry from './runtimeProviderConnectionTelemetry';
 import {
   getProviderConnectErrorDiagnostics,
-  normalizeGitHubDeviceAuthorizationUrl,
+  completedOriginalConnectionNotice,
+  decodeCompletedProviderConnection,
+  createProviderConnectionFormReset,
+  canConnectCompletedProvider,
+  canVerifyCompletedProvider,
+  createProviderCredentialPageActions,
+  providerConnectionScope,
+  presentCompletedConnection,
 } from './runtimeProviderConnectionUi';
 import {
   commitDirectoryPageLoad,
@@ -71,6 +77,10 @@ import { useRuntimeProviderProjectContext } from './useRuntimeProviderProjectCon
 import type { RuntimeProviderConnectionIntent } from '../../core/domain';
 import type {
   RuntimeProviderModelPickerMode,
+  RuntimeProviderManagementState,
+  RuntimeProviderManagementActions,
+  RuntimeProviderConnectOutcome,
+  RuntimeProviderCompletedConnection,
   UseRuntimeProviderManagementOptions,
 } from './runtimeProviderManagementTypes';
 import type {
@@ -89,103 +99,6 @@ import type {
 const MODEL_PAGE_SIZE = 250;
 const MODEL_SEARCH_DEBOUNCE_MS = 300;
 const OAUTH_UI_TIMEOUT_MS = 18 * 60_000;
-export interface RuntimeProviderManagementState {
-  view: RuntimeProviderManagementViewDto | null;
-  providers: readonly RuntimeProviderConnectionDto[];
-  selectedProviderId: string | null;
-  providerQuery: string;
-  directoryLoading: boolean;
-  directoryRefreshing: boolean;
-  directoryError: string | null;
-  directoryErrorDiagnostics: RuntimeProviderManagementErrorDiagnosticsDto | null;
-  directoryEntries: readonly RuntimeProviderDirectoryEntryDto[];
-  directoryTotalCount: number | null;
-  directoryNextCursor: string | null;
-  directoryLoaded: boolean;
-  directorySummary: boolean;
-  directorySelectedProviderId: string | null;
-  directorySupported: boolean;
-  activeFormProviderId: string | null;
-  connectionIntent: RuntimeProviderConnectionIntent | null;
-  setupForm: RuntimeProviderSetupFormDto | null;
-  setupFormLoading: boolean;
-  setupFormError: string | null;
-  setupFormErrorDiagnostics: RuntimeProviderManagementErrorDiagnosticsDto | null;
-  setupSubmitError: string | null;
-  setupSubmitErrorDiagnostics: RuntimeProviderManagementErrorDiagnosticsDto | null;
-  setupMetadata: Readonly<Record<string, string>>;
-  apiKeyValue: string;
-  selectedAuthOptionId: string | null;
-  oauthProgress: RuntimeProviderOAuthProgressDto | null;
-  oauthCodeValue: string;
-  modelPickerProviderId: string | null;
-  modelPickerMode: RuntimeProviderModelPickerMode | null;
-  modelQuery: string;
-  models: readonly RuntimeProviderModelDto[];
-  modelsLoading: boolean;
-  modelsLoadingMore: boolean;
-  modelsTotalCount: number | null;
-  modelsNextCursor: string | null;
-  modelsError: string | null;
-  modelsErrorDiagnostics: RuntimeProviderManagementErrorDiagnosticsDto | null;
-  selectedModelId: string | null;
-  testingModelIds: readonly string[];
-  cancelledModelTestIds?: readonly string[];
-  modelTestStartedAt?: Readonly<Record<string, number>>;
-  savingDefaultModelId: string | null;
-  clearingProjectDefault: boolean;
-  modelResults: Readonly<Record<string, RuntimeProviderModelTestResultDto>>;
-  loading: boolean;
-  savingProviderId: string | null;
-  error: string | null;
-  errorDiagnostics: RuntimeProviderManagementErrorDiagnosticsDto | null;
-  successMessage: string | null;
-  warningMessage: string | null;
-}
-
-export interface RuntimeProviderManagementActions {
-  refresh: () => Promise<boolean>;
-  selectProvider: (providerId: string) => void;
-  setProviderQuery: (value: string) => void;
-  loadMoreDirectory: () => Promise<void>;
-  refreshDirectory: () => Promise<void>;
-  hydrateDirectory: () => Promise<boolean>;
-  selectDirectoryProvider: (providerId: string) => void;
-  searchAllProviders: (query: string) => void;
-  startConnect: (providerId: string) => void;
-  startReconnect: (providerId: string) => void;
-  cancelConnect: () => void;
-  setApiKeyValue: (value: string) => void;
-  setAuthOption: (authOptionId: string) => void;
-  setSetupMetadataValue: (key: string, value: string) => void;
-  setOAuthCodeValue: (value: string) => void;
-  submitOAuthCode: () => Promise<void>;
-  submitConnect: (providerId: string) => Promise<RuntimeProviderConnectOutcome | null>;
-  forgetProvider: (providerId: string) => Promise<void>;
-  openProviderCredentialPage: (providerId: string) => Promise<void>;
-  openOAuthAuthorizationUrl: (url: string) => Promise<void>;
-  openModelPicker: (providerId: string, mode: RuntimeProviderModelPickerMode) => void;
-  closeModelPicker: () => void;
-  setModelQuery: (value: string) => void;
-  loadMoreModels: () => Promise<void>;
-  selectModel: (modelId: string) => void;
-  useModelForNewTeams: (modelId: string) => void;
-  stopModelTest?: (providerId: string, modelId: string) => Promise<boolean>;
-  testModel: (providerId: string, modelId: string) => Promise<RuntimeProviderModelTestResultDto>;
-  setDefaultModel: (
-    providerId: string,
-    modelId: string,
-    scope?: RuntimeProviderDefaultScopeDto,
-    intendedProjectPath?: string | null
-  ) => Promise<boolean>;
-  clearProjectDefault: (projectPath: string) => Promise<void>;
-}
-
-export interface RuntimeProviderConnectOutcome {
-  readonly status: 'connected' | 'cancelled';
-  readonly verifiedModelId: string | null;
-}
-
 export function useRuntimeProviderManagement(
   options: UseRuntimeProviderManagementOptions
 ): [RuntimeProviderManagementState, RuntimeProviderManagementActions] {
@@ -230,6 +143,25 @@ export function useRuntimeProviderManagement(
   const [selectedAuthOptionId, setSelectedAuthOptionId] = useState<string | null>(null);
   const [oauthProgress, setOAuthProgress] = useState<RuntimeProviderOAuthProgressDto | null>(null);
   const [oauthCodeValue, setOAuthCodeValue] = useState('');
+  const resetConnectionForm = useMemo(
+    () =>
+      createProviderConnectionFormReset({
+        setActiveFormProviderId,
+        setConnectionIntent,
+        setApiKeyValue,
+        setSelectedAuthOptionId,
+        setOAuthProgress,
+        setOAuthCodeValue,
+        setSetupMetadata,
+        setSetupForm,
+        setSetupFormLoading,
+        setSetupFormError,
+        setSetupFormErrorDiagnostics,
+        setSetupSubmitError,
+        setSetupSubmitErrorDiagnostics,
+      }),
+    []
+  );
   const [modelPickerProviderId, setModelPickerProviderId] = useState<string | null>(null);
   const [modelPickerMode, setModelPickerMode] = useState<RuntimeProviderModelPickerMode | null>(
     null
@@ -261,6 +193,20 @@ export function useRuntimeProviderManagement(
     useState<RuntimeProviderManagementErrorDiagnosticsDto | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
+  const [completedConnection, setCompletedConnection] =
+    useState<RuntimeProviderCompletedConnection | null>(null);
+  const completedConnectionRef = useRef(completedConnection);
+  const completedFrameRef = useRef(-1);
+  completedConnectionRef.current = completedConnection;
+  const updateCompletedConnection = useCallback(
+    (value: RuntimeProviderCompletedConnection | null) => {
+      if (value === null) completedFrameRef.current = -1;
+      completedConnectionRef.current = value;
+      setCompletedConnection(value);
+    },
+    []
+  );
+  const connectAttemptRef = useRef(0);
   const viewLoadRequestSeq = useRef(0);
   const viewRequestedRef = useRef(false);
   const directoryRequestSeq = useRef(0);
@@ -273,6 +219,7 @@ export function useRuntimeProviderManagement(
   const activeModelPickerProviderRef = useRef<string | null>(null);
   const appliedInitialProviderRef = useRef<string | null>(null);
   const activeOAuthOperationRef = useRef<string | null>(null);
+  const activeOAuthAttemptRef = useRef(0);
   const defaultMutationInFlightRef = useRef(false);
   const activeOAuthPhaseRef = useRef<RuntimeProviderOAuthProgressDto['phase'] | null>(null);
   const cancelledOAuthOperationIdsRef = useRef(new Set<string>());
@@ -311,6 +258,24 @@ export function useRuntimeProviderManagement(
     setSettledRuntimeRevision(options.runtimeRevision);
   const currentRuntimeRevision = useRef(settledRuntimeRevision);
   currentRuntimeRevision.current = settledRuntimeRevision;
+  const connectFrameKey = providerConnectionScope(
+    options,
+    currentProjectPath,
+    settledRuntimeRevision
+  );
+  const connectFrameRef = useRef({ key: connectFrameKey, epoch: 0 });
+  if (connectFrameRef.current.key !== connectFrameKey)
+    connectFrameRef.current = { key: connectFrameKey, epoch: connectFrameRef.current.epoch + 1 };
+  useEffect(() => {
+    updateCompletedConnection(null);
+    setWarningMessage(null);
+    connectAttemptRef.current += 1;
+  }, [
+    options.enabled,
+    options.connectionContextToken,
+    options.connectionUiScope,
+    updateCompletedConnection,
+  ]);
   const cancelModelTestBestEffort = useCallback((): void => {
     const requestGroupIds = [...activeModelTestRequestGroupsRef.current.entries()];
     if (requestGroupIds.length === 0) return;
@@ -326,37 +291,7 @@ export function useRuntimeProviderManagement(
     options.runtimeId,
     settledRuntimeRevision
   );
-  const openModelPickerState = useCallback(
-    (providerId: string, mode: RuntimeProviderModelPickerMode): void => {
-      cancelModelTestBestEffort();
-      modelLoadRequestSeq.current += 1;
-      modelProbeGenerationRef.current += 1;
-      activeModelPickerProviderRef.current = providerId;
-      setModelPickerProviderId(providerId);
-      setModelPickerMode(mode);
-      setModelQuery('');
-      setDebouncedModelQuery('');
-      setModels([]);
-      setModelsLoading(false);
-      setModelsLoadingMore(false);
-      setModelsTotalCount(null);
-      setModelsNextCursor(null);
-      setModelsError(null);
-      setModelsErrorDiagnostics(null);
-      setSelectedModelId(null);
-      setModelResults({});
-      setTestingModelIds([]);
-      setModelTestStartedAt({});
-    },
-    [cancelModelTestBestEffort]
-  );
-  const closeModelPickerState = useCallback((): void => {
-    cancelModelTestBestEffort();
-    modelLoadRequestSeq.current += 1;
-    modelProbeGenerationRef.current += 1;
-    activeModelPickerProviderRef.current = null;
-    setModelPickerProviderId(null);
-    setModelPickerMode(null);
+  const resetModelPickerFields = useCallback(() => {
     setModelQuery('');
     setDebouncedModelQuery('');
     setModels([]);
@@ -370,7 +305,29 @@ export function useRuntimeProviderManagement(
     setModelResults({});
     setTestingModelIds([]);
     setModelTestStartedAt({});
-  }, [cancelModelTestBestEffort]);
+  }, []);
+  const openModelPickerState = useCallback(
+    (providerId: string, mode: RuntimeProviderModelPickerMode): void => {
+      if (completedConnectionRef.current?.completion.providerId === providerId) return;
+      cancelModelTestBestEffort();
+      modelLoadRequestSeq.current += 1;
+      modelProbeGenerationRef.current += 1;
+      activeModelPickerProviderRef.current = providerId;
+      setModelPickerProviderId(providerId);
+      setModelPickerMode(mode);
+      resetModelPickerFields();
+    },
+    [cancelModelTestBestEffort, resetModelPickerFields]
+  );
+  const closeModelPickerState = useCallback((): void => {
+    cancelModelTestBestEffort();
+    modelLoadRequestSeq.current += 1;
+    modelProbeGenerationRef.current += 1;
+    activeModelPickerProviderRef.current = null;
+    setModelPickerProviderId(null);
+    setModelPickerMode(null);
+    resetModelPickerFields();
+  }, [cancelModelTestBestEffort, resetModelPickerFields]);
   useEffect(() => {
     observeRuntimeProviderDirectoryRevision(settledRuntimeRevision);
     setRenderedProjectPath(currentProjectPath);
@@ -378,6 +335,8 @@ export function useRuntimeProviderManagement(
     cancelModelTestBestEffort();
     directoryRequestSeq.current += 1;
     setupFormRequestSeq.current += 1;
+    connectAttemptRef.current += 1;
+    updateCompletedConnection(null);
     modelLoadRequestSeq.current += 1;
     modelProbeGenerationRef.current += 1;
     setDirectoryLoading(false);
@@ -392,20 +351,8 @@ export function useRuntimeProviderManagement(
     setDirectoryLoaded(false);
     setDirectorySupported(true);
     setDirectorySummary(options.directorySummaryOnEnable === true);
-    setSetupForm(null);
-    setSetupFormLoading(false);
-    setSetupFormError(null);
-    setSetupFormErrorDiagnostics(null);
-    setSetupSubmitError(null);
-    setSetupSubmitErrorDiagnostics(null);
-    setActiveFormProviderId(null);
-    setConnectionIntent(null);
-    setApiKeyValue('');
-    setSelectedAuthOptionId(null);
-    setOAuthProgress(null);
-    setOAuthCodeValue('');
+    resetConnectionForm();
     void cancelActiveOAuthBestEffort();
-    setSetupMetadata({});
     setModels([]);
     setModelsLoading(false);
     setModelsLoadingMore(false);
@@ -427,9 +374,16 @@ export function useRuntimeProviderManagement(
     currentProjectPath,
     options.directorySummaryOnEnable,
     settledRuntimeRevision,
+    resetConnectionForm,
+    updateCompletedConnection,
   ]);
   const refresh = useCallback(
-    (input: { silent?: boolean } = {}): Promise<boolean> =>
+    (
+      input: {
+        silent?: boolean;
+        onReplacement?(providers: readonly RuntimeProviderConnectionDto[]): void;
+      } = {}
+    ): Promise<boolean> =>
       refreshRuntimeProviderView(
         {
           enabled: options.enabled,
@@ -442,7 +396,10 @@ export function useRuntimeProviderManagement(
           setLoading,
           setError,
           setErrorDiagnostics,
-          setView,
+          setView: (next) => {
+            setView(next);
+            if (next && typeof next !== 'function') input.onReplacement?.(next.providers);
+          },
           setSelectedModelId,
           setSelectedProviderId,
         },
@@ -465,6 +422,7 @@ export function useRuntimeProviderManagement(
         filter?: RuntimeProviderDirectoryFilterDto;
         cursor?: string | null;
         summary?: boolean;
+        onReplacement?(entries: readonly RuntimeProviderDirectoryEntryDto[]): void;
       } = {}
     ): Promise<boolean> => {
       if (!options.enabled || !directorySupported) {
@@ -551,7 +509,7 @@ export function useRuntimeProviderManagement(
           readToken,
         });
         if (commit.action === 'retain') {
-          setWarningMessage(EMPTY_FULL_CATALOG_WARNING);
+          if (!completedConnectionRef.current) setWarningMessage(EMPTY_FULL_CATALOG_WARNING);
           return true;
         }
         setDirectoryLoaded(true);
@@ -561,6 +519,7 @@ export function useRuntimeProviderManagement(
         setDirectoryEntries((current) =>
           append ? [...current, ...commit.nextEntries] : commit.nextEntries
         );
+        if (!append && refreshDirectoryData && !summary) input.onReplacement?.(commit.nextEntries);
         return true;
       } catch (loadError) {
         if (
@@ -627,19 +586,8 @@ export function useRuntimeProviderManagement(
       setDirectorySummary(options.directorySummaryOnEnable === true);
       setDirectorySelectedProviderId(null);
       setDirectorySupported(true);
-      setApiKeyValue('');
-      setSelectedAuthOptionId(null);
-      setOAuthProgress(null);
-      setOAuthCodeValue('');
+      resetConnectionForm({ intent: true });
       void cancelActiveOAuthBestEffort();
-      setSetupMetadata({});
-      setSetupForm(null);
-      setSetupFormLoading(false);
-      setSetupFormError(null);
-      setSetupFormErrorDiagnostics(null);
-      setSetupSubmitError(null);
-      setSetupSubmitErrorDiagnostics(null);
-      setActiveFormProviderId(null);
       closeModelPickerState();
       return;
     }
@@ -661,7 +609,10 @@ export function useRuntimeProviderManagement(
   useEffect(() => {
     if (!options.enabled) return;
     return api.runtimeProviderManagement.onOAuthProgress?.((event) => {
-      if (event.operationId !== activeOAuthOperationRef.current) {
+      if (
+        event.operationId !== activeOAuthOperationRef.current ||
+        activeOAuthAttemptRef.current !== connectAttemptRef.current
+      ) {
         return;
       }
       activeOAuthPhaseRef.current = event.phase;
@@ -903,19 +854,60 @@ export function useRuntimeProviderManagement(
   }, [loadModelsPage, modelsLoading, modelsLoadingMore, modelsNextCursor]);
   const refreshDirectory = useCallback(async (): Promise<void> => {
     setSuccessMessage(null);
-    setWarningMessage(null);
+    const original = completedConnectionRef.current;
+    if (!original) setWarningMessage(null);
+    const projectContext = getProjectContextSnapshot(),
+      epoch = connectFrameRef.current.epoch;
+    const onReplacement = (rows: readonly { providerId: string }[]) => {
+      if (
+        !original ||
+        completedConnectionRef.current !== original ||
+        epoch !== connectFrameRef.current.epoch ||
+        !isProjectContextCurrent(projectContext) ||
+        !rows.some((row) => row.providerId === original.completion.providerId)
+      )
+        return;
+      updateCompletedConnection({ ...original, needsRefresh: false });
+    };
     await Promise.all([
-      viewRequestedRef.current ? refresh({ silent: true }) : Promise.resolve(),
+      viewRequestedRef.current ? refresh({ silent: true, onReplacement }) : Promise.resolve(),
       loadDirectoryPage({
         summary: false,
         refresh: true,
         cursor: null,
+        onReplacement,
       }),
     ]);
-    if (modelPickerProviderId) {
+    if (modelPickerProviderId && !completedConnectionRef.current) {
       await loadModelsPage();
     }
-  }, [loadDirectoryPage, loadModelsPage, modelPickerProviderId, refresh]);
+  }, [
+    loadDirectoryPage,
+    loadModelsPage,
+    modelPickerProviderId,
+    refresh,
+    getProjectContextSnapshot,
+    isProjectContextCurrent,
+    updateCompletedConnection,
+  ]);
+  const acknowledgeCompletedConnection = useCallback(
+    (providerId: string): boolean => {
+      const original = completedConnectionRef.current;
+      if (!original) return true;
+      const provider =
+        directoryEntriesRef.current.find((row) => row.providerId === providerId) ??
+        providerViewRef.current?.providers.find((row) => row.providerId === providerId);
+      if (
+        !canVerifyCompletedProvider(options.enabled, original, providerId, provider) ||
+        completedFrameRef.current !== connectFrameRef.current.epoch
+      )
+        return false;
+      updateCompletedConnection(null);
+      setWarningMessage(null);
+      return true;
+    },
+    [options.enabled, updateCompletedConnection]
+  );
   const hydrateDirectory = useCallback(async (): Promise<boolean> => {
     if (!options.enabled || !directorySupported || !directorySummary) {
       return false;
@@ -928,19 +920,12 @@ export function useRuntimeProviderManagement(
   }, [directorySummary, directorySupported, loadDirectoryPage, options.enabled]);
   const selectDirectoryProvider = useCallback(
     (providerId: string): void => {
+      setupFormRequestSeq.current += 1;
+      connectAttemptRef.current += 1;
+      setSavingProviderId(null);
       setDirectorySelectedProviderId(providerId);
       setSelectedProviderId(providerId);
-      setActiveFormProviderId(null);
-      setSetupForm(null);
-      setSetupFormError(null);
-      setSetupFormErrorDiagnostics(null);
-      setSetupSubmitError(null);
-      setSetupSubmitErrorDiagnostics(null);
-      setSetupMetadata({});
-      setApiKeyValue('');
-      setSelectedAuthOptionId(null);
-      setOAuthProgress(null);
-      setOAuthCodeValue('');
+      resetConnectionForm({ intent: true, loading: true });
       void cancelActiveOAuthBestEffort();
 
       const compactProvider = view?.providers.find(
@@ -961,6 +946,7 @@ export function useRuntimeProviderManagement(
     [
       cancelActiveOAuthBestEffort,
       closeModelPickerState,
+      resetConnectionForm,
       directoryEntries,
       openModelPickerState,
       view,
@@ -975,21 +961,22 @@ export function useRuntimeProviderManagement(
   }, []);
   const startConnection = useCallback(
     (providerId: string, intent: RuntimeProviderConnectionIntent): void => {
+      const original = completedConnectionRef.current;
+      if (original?.completion.providerId === providerId) {
+        const provider =
+          directoryEntriesRef.current.find((row) => row.providerId === providerId) ??
+          providerViewRef.current?.providers.find((row) => row.providerId === providerId);
+        if (!canConnectCompletedProvider(options.enabled, provider)) return;
+      }
+      connectAttemptRef.current += 1;
+      updateCompletedConnection(null);
+      setSavingProviderId(null);
       setSelectedProviderId(providerId);
       setActiveFormProviderId(providerId);
       setConnectionIntent(intent);
       closeModelPickerState();
-      setApiKeyValue('');
-      setSelectedAuthOptionId(null);
-      setOAuthProgress(null);
-      setOAuthCodeValue('');
+      resetConnectionForm({ provider: true, intent: true, loading: true });
       void cancelActiveOAuthBestEffort();
-      setSetupMetadata({});
-      setSetupForm(null);
-      setSetupFormError(null);
-      setSetupFormErrorDiagnostics(null);
-      setSetupSubmitError(null);
-      setSetupSubmitErrorDiagnostics(null);
       setSetupFormLoading(true);
       setError(null);
       setErrorDiagnostics(null);
@@ -1058,6 +1045,9 @@ export function useRuntimeProviderManagement(
         });
     },
     [
+      options.enabled,
+      updateCompletedConnection,
+      resetConnectionForm,
       cancelActiveOAuthBestEffort,
       closeModelPickerState,
       getProjectContextSnapshot,
@@ -1102,31 +1092,23 @@ export function useRuntimeProviderManagement(
   const cancelConnect = useCallback((): void => {
     const cancellation = cancelActiveOAuthBestEffort();
     setupFormRequestSeq.current += 1;
-    setActiveFormProviderId(null);
-    setConnectionIntent(null);
-    setApiKeyValue('');
-    setSelectedAuthOptionId(null);
-    setOAuthProgress(null);
-    setOAuthCodeValue('');
-    setSetupMetadata({});
-    setSetupForm(null);
-    setSetupFormLoading(false);
-    setSetupFormError(null);
-    setSetupFormErrorDiagnostics(null);
-    setSetupSubmitError(null);
-    setSetupSubmitErrorDiagnostics(null);
+    connectAttemptRef.current += 1;
+    setSavingProviderId(null);
+    resetConnectionForm();
     setError(null);
     setErrorDiagnostics(null);
     if (cancellation) {
       void cancellation.then(() => onProviderChanged?.('oauth_cancelled')).catch(() => undefined);
     }
-  }, [cancelActiveOAuthBestEffort, onProviderChanged]);
+  }, [cancelActiveOAuthBestEffort, onProviderChanged, resetConnectionForm]);
   const updateApiKeyValue = useCallback((value: string): void => {
     setApiKeyValue(value);
     setSetupSubmitError(null);
     setSetupSubmitErrorDiagnostics(null);
   }, []);
   const setAuthOption = useCallback((authOptionId: string): void => {
+    connectAttemptRef.current += 1;
+    setSavingProviderId(null);
     setSelectedAuthOptionId(authOptionId);
     setApiKeyValue('');
     setSetupMetadata({});
@@ -1177,6 +1159,10 @@ export function useRuntimeProviderManagement(
         setSetupSubmitErrorDiagnostics(diagnostics);
         return null;
       }
+      if (form.providerId !== providerId) return null;
+      const attempt = ++connectAttemptRef.current;
+      const formEpoch = setupFormRequestSeq.current,
+        frameEpoch = connectFrameRef.current.epoch;
       setSavingProviderId(providerId);
       setError(null);
       setErrorDiagnostics(null);
@@ -1185,48 +1171,72 @@ export function useRuntimeProviderManagement(
       setSuccessMessage(null);
       setWarningMessage(null);
       const projectContext = getProjectContextSnapshot();
+      const requestIsCurrent = () =>
+        connectAttemptRef.current === attempt &&
+        setupFormRequestSeq.current === formEpoch &&
+        connectFrameRef.current.epoch === frameEpoch &&
+        isProjectContextCurrent(projectContext);
       const method = authOption?.method ?? form.method;
       const connectionStartedAtMs = Date.now();
       const connectionAttemptIntent = connectionIntent ?? 'unknown';
       const oauthOperationId = method === 'oauth' ? createOAuthOperationId() : null;
-      const recordUnsuccessfulConnection = (error: unknown): boolean =>
-        connectionTelemetry.recordRuntimeProviderConnectFailure({
-          error,
-          runtime: options.runtimeId,
-          provider: providerId,
-          method,
-          previouslyCancelled:
-            oauthOperationId !== null &&
-            cancelledOAuthOperationIdsRef.current.has(oauthOperationId),
-          intent: connectionAttemptIntent,
-          startedAtMs: connectionStartedAtMs,
-        });
+      const {
+        recordUnsuccessfulConnection,
+        recordOriginalCancellation,
+        recordSuccessfulConnection,
+      } = connectionTelemetry.createRuntimeProviderConnectRecorder({
+        runtime: options.runtimeId,
+        provider: providerId,
+        method,
+        oauthOperationId,
+        cancelledOperationIds: cancelledOAuthOperationIdsRef.current,
+        intent: connectionAttemptIntent,
+        startedAtMs: connectionStartedAtMs,
+        isScopeCurrent: () =>
+          connectFrameRef.current.epoch === frameEpoch && isProjectContextCurrent(projectContext),
+      });
       activeOAuthOperationRef.current = oauthOperationId;
+      activeOAuthAttemptRef.current = attempt;
       activeOAuthPhaseRef.current = null;
       setOAuthProgress(null);
+      const request = connectionForm.runtimeProviderConnectInput({
+        ...connectionForm.runtimeProviderContext(
+          options.runtimeId,
+          projectContext.path,
+          options.connectionContextToken ?? form.connectionContextToken
+        ),
+        providerId,
+        method,
+        apiKey: apiKey || null,
+        metadata: setupMetadata,
+        authOption,
+        ...(oauthOperationId ? { oauthOperationId } : {}),
+      });
       try {
         const response = await withUiTimeout(
-          api.runtimeProviderManagement.connectProvider(
-            connectionForm.runtimeProviderConnectInput({
-              ...connectionForm.runtimeProviderContext(
-                options.runtimeId,
-                projectContext.path,
-                options.connectionContextToken ?? form.connectionContextToken
-              ),
-              providerId,
-              method,
-              apiKey: apiKey || null,
-              metadata: setupMetadata,
-              authOption,
-              ...(oauthOperationId ? { oauthOperationId } : {}),
-            })
-          ),
+          api.runtimeProviderManagement.connectProvider(request),
           'Provider connect timed out',
           method === 'oauth' ? OAUTH_UI_TIMEOUT_MS : connectTimeoutMs(options.runtimeId) + 10_000
         );
+        if (!requestIsCurrent()) {
+          if (!Object.hasOwn(response, 'completion')) recordOriginalCancellation(response.error);
+          return null;
+        }
+        const completion = decodeCompletedProviderConnection(response, request);
+        if (completion) {
+          if (!options.enabled) return null;
+          completedFrameRef.current = frameEpoch;
+          updateCompletedConnection({ completion, needsRefresh: true });
+          resetConnectionForm();
+          activeOAuthOperationRef.current = null;
+          activeOAuthPhaseRef.current = null;
+          setSuccessMessage(null);
+          setWarningMessage(completedOriginalConnectionNotice);
+          return { status: 'completed-needs-refresh', verifiedModelId: null };
+        }
         if (response.error) {
           const cancelled = recordUnsuccessfulConnection(response.error);
-          if (!isProjectContextCurrent(projectContext)) {
+          if (!requestIsCurrent()) {
             return null;
           }
           setSetupSubmitError(
@@ -1245,7 +1255,7 @@ export function useRuntimeProviderManagement(
             : null;
         if (!connectedProvider) {
           const cancelled = recordUnsuccessfulConnection(null);
-          if (!isProjectContextCurrent(projectContext)) {
+          if (!requestIsCurrent()) {
             return null;
           }
           setSetupSubmitError(
@@ -1256,48 +1266,30 @@ export function useRuntimeProviderManagement(
           setSetupSubmitErrorDiagnostics(null);
           return cancelled ? { status: 'cancelled', verifiedModelId: null } : null;
         }
-        connectionTelemetry.recordRuntimeProviderConnectSuccess({
-          runtime: options.runtimeId,
-          provider: providerId,
-          method,
-          intent: connectionAttemptIntent,
-          startedAtMs: connectionStartedAtMs,
-          verifiedModelId: connectedProvider.verifiedModelId,
-        });
-        if (!isProjectContextCurrent(projectContext)) {
+        recordSuccessfulConnection(connectedProvider.verifiedModelId);
+        if (!requestIsCurrent()) {
           return null;
         }
         setView((current) => replaceProvider(current, connectedProvider));
         setDirectoryEntries((current) =>
           replaceDirectoryProvider(current, connectedProvider, method === 'manual' ? null : method)
         );
-        setActiveFormProviderId(null);
-        setConnectionIntent(null);
-        setApiKeyValue('');
-        setSelectedAuthOptionId(null);
-        setOAuthProgress(null);
-        setOAuthCodeValue('');
+        resetConnectionForm({ loading: true });
         activeOAuthOperationRef.current = null;
         activeOAuthPhaseRef.current = null;
-        setSetupMetadata({});
-        setSetupForm(null);
-        setSetupFormError(null);
-        setSetupFormErrorDiagnostics(null);
-        setSetupSubmitError(null);
-        setSetupSubmitErrorDiagnostics(null);
         const success = formatProviderConnectSuccess(connectedProvider);
         const refreshOutcome = await refreshRuntimeProviderConnection({
           runtimeId: options.runtimeId,
           projectPath: projectContext.path,
           runtimeRevision: settledRuntimeRevision,
           directorySupported,
-          isContextCurrent: () => isProjectContextCurrent(projectContext),
+          isContextCurrent: requestIsCurrent,
           isRuntimeRevisionCurrent: () => currentRuntimeRevision.current === settledRuntimeRevision,
           refreshExternal: () => options.onProviderChanged?.('connection'),
           refreshView: () => !viewRequestedRef.current || refresh({ silent: true }),
           refreshDirectory: () => loadDirectoryPage({ refresh: true, cursor: null }),
         });
-        if (refreshOutcome === 'stale' || !isProjectContextCurrent(projectContext)) return null;
+        if (refreshOutcome === 'stale' || !requestIsCurrent()) return null;
         if (refreshOutcome === 'warning') {
           setError(null);
           setErrorDiagnostics(null);
@@ -1314,8 +1306,12 @@ export function useRuntimeProviderManagement(
           verifiedModelId: connectedProvider.verifiedModelId ?? null,
         };
       } catch (connectError) {
+        if (!requestIsCurrent()) {
+          recordOriginalCancellation(connectError);
+          return null;
+        }
         const cancelled = recordUnsuccessfulConnection(connectError);
-        if (!isProjectContextCurrent(projectContext)) {
+        if (!requestIsCurrent()) {
           return null;
         }
         setSetupSubmitError(
@@ -1331,11 +1327,18 @@ export function useRuntimeProviderManagement(
         if (oauthOperationId) {
           cancelledOAuthOperationIdsRef.current.delete(oauthOperationId);
         }
-        if (activeOAuthOperationRef.current === oauthOperationId) {
+        if (
+          connectAttemptRef.current === attempt &&
+          activeOAuthOperationRef.current === oauthOperationId
+        ) {
           activeOAuthOperationRef.current = null;
           activeOAuthPhaseRef.current = null;
         }
-        if (isProjectContextCurrent(projectContext)) {
+        if (
+          connectAttemptRef.current === attempt &&
+          connectFrameRef.current.epoch === frameEpoch &&
+          isProjectContextCurrent(projectContext)
+        ) {
           setSavingProviderId(null);
         }
       }
@@ -1355,6 +1358,8 @@ export function useRuntimeProviderManagement(
       setupMetadata,
       selectedAuthOptionId,
       settledRuntimeRevision,
+      updateCompletedConnection,
+      resetConnectionForm,
     ]
   );
   const forgetProvider = useCallback(
@@ -1438,6 +1443,7 @@ export function useRuntimeProviderManagement(
   );
   const openModelPicker = useCallback(
     (providerId: string, mode: RuntimeProviderModelPickerMode): void => {
+      if (completedConnectionRef.current && !acknowledgeCompletedConnection(providerId)) return;
       setSelectedProviderId(providerId);
       setActiveFormProviderId(null);
       setConnectionIntent(null);
@@ -1447,19 +1453,12 @@ export function useRuntimeProviderManagement(
       setSuccessMessage(null);
       setWarningMessage(null);
     },
-    [openModelPickerState]
+    [openModelPickerState, acknowledgeCompletedConnection]
   );
-  const openProviderCredentialPage = useCallback(async (providerId: string): Promise<void> => {
-    const credentialUrl = getRuntimeProviderCredentialUrl(providerId);
-    if (credentialUrl) {
-      await api.openExternal(credentialUrl);
-    }
-  }, []);
-  const openOAuthAuthorizationUrl = useCallback(async (value: string): Promise<void> => {
-    const url = normalizeGitHubDeviceAuthorizationUrl(value);
-    if (url) await api.openExternal(url);
-  }, []);
-  const closeModelPicker = closeModelPickerState;
+  const { openProviderCredentialPage, openOAuthAuthorizationUrl } = useMemo(
+    () => createProviderCredentialPageActions((value) => api.openExternal(value)),
+    []
+  );
   const useModelForNewTeams = useCallback((modelId: string): void => {
     saveOpenCodeModelForNewTeams(modelId);
     setSelectedModelId(modelId);
@@ -1758,25 +1757,16 @@ export function useRuntimeProviderManagement(
   const selectProvider = useCallback(
     (providerId: string): void => {
       setupFormRequestSeq.current += 1;
+      connectAttemptRef.current += 1;
+      setSavingProviderId(null);
       setSelectedProviderId(providerId);
-      setActiveFormProviderId(null);
-      setConnectionIntent(null);
-      setSetupForm(null);
-      setSetupFormError(null);
-      setSetupFormErrorDiagnostics(null);
-      setSetupSubmitError(null);
-      setSetupSubmitErrorDiagnostics(null);
-      setSetupMetadata({});
-      setApiKeyValue('');
-      setSelectedAuthOptionId(null);
-      setOAuthProgress(null);
-      setOAuthCodeValue('');
+      resetConnectionForm({ loading: true });
       void cancelActiveOAuthBestEffort();
       if (activeModelPickerProviderRef.current !== providerId) {
         closeModelPickerState();
       }
     },
-    [cancelActiveOAuthBestEffort, closeModelPickerState]
+    [cancelActiveOAuthBestEffort, closeModelPickerState, resetConnectionForm]
   );
 
   useEffect(() => {
@@ -1823,6 +1813,7 @@ export function useRuntimeProviderManagement(
     startConnection,
     updateProviderQuery,
   ]);
+  const currentCompletion = completedFrameRef.current === connectFrameRef.current.epoch;
   const state = useMemo<RuntimeProviderManagementState>(
     () => ({
       view,
@@ -1875,7 +1866,7 @@ export function useRuntimeProviderManagement(
       error,
       errorDiagnostics,
       successMessage,
-      warningMessage,
+      ...presentCompletedConnection(completedConnection, warningMessage, currentCompletion),
     }),
     [
       activeFormProviderId,
@@ -1924,6 +1915,8 @@ export function useRuntimeProviderManagement(
       selectedProviderId,
       successMessage,
       warningMessage,
+      completedConnection,
+      currentCompletion,
       testingModelIds,
       cancelledModelTestIds,
       modelTestStartedAt,
@@ -1937,6 +1930,7 @@ export function useRuntimeProviderManagement(
       setProviderQuery: updateProviderQuery,
       loadMoreDirectory,
       refreshDirectory,
+      acknowledgeCompletedConnection,
       hydrateDirectory,
       selectDirectoryProvider,
       searchAllProviders,
@@ -1953,7 +1947,7 @@ export function useRuntimeProviderManagement(
       openProviderCredentialPage,
       openOAuthAuthorizationUrl,
       openModelPicker,
-      closeModelPicker,
+      closeModelPicker: closeModelPickerState,
       setModelQuery: updateModelQuery,
       loadMoreModels,
       selectModel: setSelectedModelId,
@@ -1965,7 +1959,7 @@ export function useRuntimeProviderManagement(
     }),
     [
       cancelConnect,
-      closeModelPicker,
+      closeModelPickerState,
       forgetProvider,
       hydrateDirectory,
       loadMoreDirectory,
@@ -1975,6 +1969,7 @@ export function useRuntimeProviderManagement(
       openModelPicker,
       refresh,
       refreshDirectory,
+      acknowledgeCompletedConnection,
       searchAllProviders,
       selectDirectoryProvider,
       selectProvider,
@@ -2006,4 +2001,10 @@ export function useRuntimeProviderManagement(
 export type {
   RuntimeProviderChangeKind,
   RuntimeProviderModelPickerMode,
+} from './runtimeProviderManagementTypes';
+
+export type {
+  RuntimeProviderManagementState,
+  RuntimeProviderManagementActions,
+  RuntimeProviderConnectOutcome,
 } from './runtimeProviderManagementTypes';

@@ -53,6 +53,7 @@ import type {
   RuntimeProviderManagementConfigureModelLimitsInput,
   RuntimeProviderManagementConnectApiKeyInput,
   RuntimeProviderManagementConnectInput,
+  RuntimeProviderManagementConnectResponse,
   RuntimeProviderManagementDirectoryResponse,
   RuntimeProviderManagementErrorDto,
   RuntimeProviderManagementForgetInput,
@@ -456,9 +457,18 @@ export function registerRuntimeProviderManagementIpc(
     async (
       event,
       input: RuntimeProviderManagementConnectInput
-    ): Promise<RuntimeProviderManagementProviderResponse> => {
+    ): Promise<RuntimeProviderManagementConnectResponse> => {
       try {
-        return await feature.connectProvider(input, authScope(event, input.runtimeId));
+        return await feature.connectProvider(
+          input,
+          input.runtimeId === 'opencode' && captureSender
+            ? (() => {
+                const isCurrent = captureSender(event);
+                if (!isCurrent?.()) throw new Error('Original provider sender is unavailable');
+                return { isCurrent };
+              })()
+            : authScope(event, input.runtimeId)
+        );
       } catch (error) {
         const message = getRuntimeProviderIpcErrorMessage(error, 'Failed to connect provider');
         logger.error(

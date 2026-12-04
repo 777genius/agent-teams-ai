@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
+import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import type { RuntimeBinding, RuntimeDelivery } from '../dist/runtime/contracts.js';
 import type { CommandReceipt, DeliveryIntent } from '../dist/team/contracts.js';
+import type { GoalStatus } from '../dist/team/goalContracts.js';
 import { eventually, goalHost, success } from './fixtures/autonomous-goal-host.ts';
 
 const intake = (attempts = 3) => ({ operation: 'message.send', payload: { to: 'lead',
@@ -111,9 +113,21 @@ for (const boundary of ['prepared-receipt', 'goal-state', 'outbox', 'completed-r
     assert.ok(faults > 0, 'actual filesystem boundary was reached');
     const before = f.teamStore.fenced(() => f.teamStore.list<CommandReceipt>('commands')).find(row => row.commandId === commandId)!;
     assert.ok(before); armed = false; fault.mock.restore();
+    const prepare = PreparedRuntimeProfileIdentity.prepare, preparedMembers: string[] = [], opened = f.opens();
+    t.mock.method(PreparedRuntimeProfileIdentity, 'prepare', (input: Parameters<typeof prepare>[0]) => {
+      preparedMembers.push(input.profile.memberId);
+      return prepare(input);
+    });
     await f.restart(boundary === 'outbox' ? 'lead' : undefined);
+    await eventually(() => f.teamStore.fenced(() => f.teamStore.list<CommandReceipt>('commands'))
+      .some(row => row.commandId === commandId && row.phase === 'completed'),
+    'the original startup pump completes its saved Goal command without another request');
     const after = f.teamStore.fenced(() => f.teamStore.list<CommandReceipt>('commands')).filter(row => row.commandId === commandId);
     assert.equal(after.length, 1); assert.equal(after[0]!.phase, 'completed'); assert.deepEqual(after[0]!.effects, before.effects);
+    assert.equal(after[0]!.createdAt, before.createdAt, 'recovery preserves the original Goal deadline origin');
+    assert.equal(f.opens(), opened, 'selected original preparation never opens a native provider');
+    assert.ok(preparedMembers.every(memberId => memberId === 'lead-id'), 'the unrelated worker is not prepared');
+    if (before.phase !== 'completed') assert.deepEqual(preparedMembers, ['lead-id']);
     assert.equal(f.goal()!.rootCommandId, commandId); assert.equal(f.goal()!.goalId, before.goal!.goalId);
     assert.equal(Object.keys(f.goal()!.debits).length, 0);
     const outbox = f.teamStore.fenced(() => f.teamStore.list<DeliveryIntent>('outbox')).filter(row => row.commandId === commandId);
@@ -122,3 +136,56 @@ for (const boundary of ['prepared-receipt', 'goal-state', 'outbox', 'completed-r
     assert.deepEqual(repeated.effects, before.effects);
   });
 }
+
+test('cold finalization verifies only original Goal inputs and publishes without reopening native sessions', async t => {
+  const f = await goalHost(t, { capture: true });
+  await f.open('lead'); await f.open('worker');
+  success(await f.rpc('team.execute', intake(), 'TEST-cold-finalization-intake'));
+  await eventually(() => f.session().submits.length === 1, 'the original Goal input starts');
+  await f.captureWrite('lead', 0, 'TEST durable final artifact\n');
+  const result = 'TEST verified original artifact survives Host restart';
+  const proposed = await f.tool('lead', 'goal_propose', {
+    commandId: 'TEST-cold-finalization-proposal', result,
+  }) as GoalStatus;
+  assert.equal(proposed.disposition, 'finalizing');
+  const write = TeamOwnerStore.prototype.write;
+  let faults = 0;
+  const fault = t.mock.method(TeamOwnerStore.prototype, 'write', function (this: TeamOwnerStore,
+    path: string, value: unknown) {
+    const goal = (value as { autonomousGoal?: { rootCommandId?: string; disposition?: string } })?.autonomousGoal;
+    if (path === 'state.json' && goal?.rootCommandId === 'TEST-cold-finalization-intake' &&
+        goal.disposition === 'accepted') {
+      faults++;
+      throw new Error('TEST loss before the original final acceptance publication');
+    }
+    write.call(this, path, value);
+  });
+  f.session().finish(0);
+  await eventually(() => faults > 0, 'actual final verification reaches its durable acceptance write');
+  assert.equal(f.runtime('lead')!.inputs[0]!.terminal, 'succeeded');
+  const original = structuredClone(f.goal()!);
+  assert.equal(original.disposition, 'finalizing');
+  assert.equal(original.published, undefined);
+  const opened = f.opens(), prepare = PreparedRuntimeProfileIdentity.prepare, selected: string[] = [];
+  t.mock.method(PreparedRuntimeProfileIdentity, 'prepare', (input: Parameters<typeof prepare>[0]) => {
+    selected.push(input.profile.memberId);
+    return prepare(input);
+  });
+  fault.mock.restore();
+  await f.restart();
+  await eventually(() => f.goal()?.published === true,
+    'startup verifies the actual retained candidate without another command');
+  const accepted = f.goal()!;
+  assert.equal(accepted.disposition, 'accepted');
+  assert.equal(accepted.goalId, original.goalId);
+  assert.equal(accepted.deadlineAt, original.deadlineAt);
+  assert.deepEqual(accepted.debits, original.debits);
+  assert.deepEqual(accepted.proposal, original.proposal);
+  assert.deepEqual(selected, ['lead-id'], 'only the actual saved input member is qualified');
+  assert.equal(f.opens(), opened, 'finalization never allocates a replacement native Session');
+  assert.equal(f.session().submits.length, 1, 'the retained native input is never re-admitted');
+  const page = success<{ messages: { messageId?: string; text: string }[] }>(
+    await f.rpc('team.messages.page', {}));
+  assert.deepEqual(page.messages.filter(row => row.messageId === original.proposal!.resultMessageId)
+    .map(row => row.text), [result]);
+});

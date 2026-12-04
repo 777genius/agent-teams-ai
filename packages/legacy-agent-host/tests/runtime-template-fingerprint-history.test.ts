@@ -10,7 +10,7 @@ import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFi
 import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWriterLease.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { RuntimeFingerprintHistory } from '../dist/composition/RuntimeFingerprintHistory.js';
-import { readCapturedRuntimeMcpRecipeArtifact } from '../dist/composition/capturedRuntimeMcpRecipes.js';
+import { capturedRuntimeMcpRecipeArtifactSchema, readCapturedRuntimeMcpRecipeArtifact } from '../dist/composition/capturedRuntimeMcpRecipes.js';
 import { liveRuntimeCaptureSchema, liveRuntimeCaptureSeedSchema } from '../dist/composition/liveRuntimeCaptureSchema.js';
 import { nativeMemberRuntimeCaptureSchema } from '../dist/composition/nativeMemberRuntimeCapture.js';
 import { runtimeCaptureSourceSchema } from '../dist/composition/runtimeCaptureSource.js';
@@ -258,6 +258,8 @@ const pairedHolders: readonly PairHolder[] = [
     digest: 'recipeDigest', identity: 'recipeIdentity', schema: nativeMemberRuntimeCaptureSchema },
   { name: 'scheduled recipe', family: 'scheduled', parent: [],
     digest: 'recipeDigest', identity: 'recipeIdentity', schema: scheduledRunCaptureSchema },
+  { name: 'private MCP base recipe', family: 'mcp', parent: [],
+    digest: 'baseRecipeDigest', identity: 'baseRecipeIdentity', schema: capturedRuntimeMcpRecipeArtifactSchema },
   { name: 'expected effective configuration', family: 'source', parent: ['definition', 'members', 0],
     digest: 'configurationDigest', identity: 'configurationIdentity', schema: liveExpectedMemberSchema },
   { name: 'expected base configuration', family: 'source', parent: ['definition', 'members', 0],

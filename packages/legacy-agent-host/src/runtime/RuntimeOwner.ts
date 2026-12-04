@@ -1,10 +1,13 @@
+import {
+  allocateRuntimeSession,
+  openFreshRuntimeMemberSession,
+  runtimeAuthorityCurrent,
+} from './prepareSessionOpen.js';
 import { normalizeRuntimeDelivery, findRuntimeInput, runtimeAdmission } from './runtimeDelivery.js';
 import { commitRuntimeInput } from './commitRuntimeInput.js';
-import { RuntimeOpenPreparation } from './RuntimeOpenPreparation.js';
-import { preparedInputProof, prepareRuntimeInput, recordContextEpoch } from './inputPreparation.js';
+import { hasRuntimeMemberHandle, RuntimeOpenPreparation } from './RuntimeOpenPreparation.js';
+import { preparedInputProof, prepareRuntimeInput } from './inputPreparation.js';
 import { randomUUID } from 'node:crypto';
-import { createRuntimeOpenDiagnostic } from '../diagnostics/runtimeOpenDiagnostic.js';
-import type { RuntimeOpenPhase } from '../diagnostics/runtimeOpenDiagnostic.js';
 
 import type { RuntimeProcessOutput, RuntimeProviderActivity } from './providerActivityContracts.js';
 import { RuntimeOwnerError } from './contracts.js';
@@ -18,6 +21,8 @@ import type {
 } from './activityContracts.js';
 import {
   activeInput as active,
+  applyRuntimeEvent,
+  createRuntimeSessionReads,
   emptySession,
   normalizeOpenConfig,
 } from './sessionState.js';
@@ -46,14 +51,19 @@ import type {
 
 /** One durable technical dispatch owner; no Task policy or provider protocol implementation. */
 export class RuntimeOwner {
+  private readonly sessionReads: ReturnType<typeof createRuntimeSessionReads>;
   private readonly drivers = new Map<string, Session>();
   private readonly closes = new Map<string, Promise<RuntimeSessionRecord>>();
   private readonly controls = new Map<string, Set<Promise<unknown>>>();
   private readonly checkpoints: CheckpointCoordinator;
   private readonly opening: RuntimeOpenPreparation;
 
-  sealPreparations(): void { this.opening.sealPreparations(); }
-  settlePreparations(): Promise<void> { return this.opening.settlePreparations(); }
+  sealPreparations(): void {
+    this.opening.sealPreparations();
+  }
+  settlePreparations(): Promise<void> {
+    return this.opening.settlePreparations();
+  }
   private readonly activity: RuntimeActivityCoordinator;
   private readonly maxQueued: number;
   private readonly maxBytes: number;
@@ -72,7 +82,8 @@ export class RuntimeOwner {
       !options.hostIncarnation ||
       [this.maxQueued, this.maxBytes, this.maxInteractions, this.interactionTtl].some(
         (value) => !Number.isSafeInteger(value) || value <= 0
-      ) || (this.maxQueuedBytes !== undefined &&
+      ) ||
+      (this.maxQueuedBytes !== undefined &&
         (!Number.isSafeInteger(this.maxQueuedBytes) || this.maxQueuedBytes <= 0))
     )
       throw new RuntimeOwnerError('invalid');
@@ -83,18 +94,38 @@ export class RuntimeOwner {
       hostIncarnation: options.hostIncarnation,
       authorize: options.authorize,
       driver: (binding) => this.drivers.get(this.key(binding)),
-      ...(options.checkpointBeforeClose ? { checkpointBeforeClose: options.checkpointBeforeClose } : {}),
+      ...(options.checkpointBeforeClose
+        ? { checkpointBeforeClose: options.checkpointBeforeClose }
+        : {}),
       ...(options.checkpoints ? { storage: options.checkpoints } : {}),
       ...(options.checkpointIdleTimeoutMs === undefined
         ? {}
         : { idleTimeoutMs: options.checkpointIdleTimeoutMs }),
     });
-    this.opening = new RuntimeOpenPreparation({ ...options, store: this.activity }, this.checkpoints, {
-      empty: binding => this.empty(binding),
-      hasInFlight: binding => this.drivers.has(this.key(binding)) ||
-        !!this.controls.get(this.key(binding))?.size || this.closes.has(this.key(binding)),
-      allocate: (binding, config, authority, prepared) => this.allocate(binding, config, authority, prepared),
-    });
+    this.sessionReads = createRuntimeSessionReads(
+      this.activity,
+      this.authorize.bind(this),
+      (binding) => this.drivers.has(this.key(binding))
+    );
+    this.opening = new RuntimeOpenPreparation(
+      { ...options, store: this.activity },
+      this.checkpoints,
+      {
+        empty: (binding) => this.empty(binding),
+        hasInFlight: (binding) =>
+          this.drivers.has(this.key(binding)) ||
+          !!this.controls.get(this.key(binding))?.size ||
+          this.closes.has(this.key(binding)),
+        hasMemberHandle: (binding) =>
+          hasRuntimeMemberHandle(binding, [
+            ...this.drivers.keys(),
+            ...this.closes.keys(),
+            ...[...this.controls].filter(([, pending]) => pending.size > 0).map(([key]) => key),
+          ]),
+        allocate: (binding, config, authority, prepared) =>
+          this.allocate(binding, config, authority, prepared),
+      }
+    );
   }
 
   readActivitySnapshot(binding: RuntimeBinding): RuntimeActivitySnapshot {
@@ -104,24 +135,45 @@ export class RuntimeOwner {
     return this.activity.feed(binding, cursor);
   }
   /** Trusted composition read, under the original member authority and fence. */
-  readConversation(binding: RuntimeBinding, mode: 'metadata' | 'messages', requireRecord = false): RuntimeConversationRead {
+  readConversation(
+    binding: RuntimeBinding,
+    mode: 'metadata' | 'messages',
+    requireRecord = false
+  ): RuntimeConversationRead {
     return this.activity.conversation(binding, mode, requireRecord);
   }
 
   /** Private Host composition input, not exposed by RPC or the provider Session SPI. */
-  observeProviderActivity(binding: RuntimeBinding, sessionRef: string, observation: RuntimeProviderActivity): void {
+  observeProviderActivity(
+    binding: RuntimeBinding,
+    sessionRef: string,
+    observation: RuntimeProviderActivity
+  ): void {
     this.activity.observeProviderActivity(normalizeBinding(binding), sessionRef, observation);
   }
 
   /** Original process observation, including startup before a Session reference exists. */
-  observeProcessOutput(binding: RuntimeBinding, config: OpenConfig, observation: RuntimeProcessOutput, assertSourceCurrent: () => void): void {
-    this.activity.observeProcessOutput(normalizeBinding(binding), normalizeOpenConfig(config, true), observation, assertSourceCurrent);
+  observeProcessOutput(
+    binding: RuntimeBinding,
+    config: OpenConfig,
+    observation: RuntimeProcessOutput,
+    assertSourceCurrent: () => void
+  ): void {
+    this.activity.observeProcessOutput(
+      normalizeBinding(binding),
+      normalizeOpenConfig(config, true),
+      observation,
+      assertSourceCurrent
+    );
   }
 
-  captureCheckpoint(input: {
-    binding: RuntimeBinding;
-    checkpointId: string;
-  }, assertAuthority?: () => void): Promise<CheckpointReceipt> {
+  captureCheckpoint(
+    input: {
+      binding: RuntimeBinding;
+      checkpointId: string;
+    },
+    assertAuthority?: () => void
+  ): Promise<CheckpointReceipt> {
     return this.checkpoints.capture(input.binding, input.checkpointId, assertAuthority);
   }
   lookupCheckpoint(binding: RuntimeBinding, checkpointId: string): CheckpointReceipt {
@@ -137,32 +189,33 @@ export class RuntimeOwner {
   validateRestoreSource(request: RestoreSessionRequest): void {
     this.checkpoints.validateRestoreSource(request);
   }
-  async restoreSession(request: RestoreSessionRequest, assertAuthority?: () => void): Promise<RuntimeSessionRecord> {
+  async restoreSession(
+    request: RestoreSessionRequest,
+    assertAuthority?: () => void
+  ): Promise<RuntimeSessionRecord> {
     assertAuthority?.();
     return this.opening.restore(request, assertAuthority);
   }
 
-  readSession(binding: RuntimeBinding): {
-    record: RuntimeSessionRecord | undefined;
-    attached: boolean;
-  } {
-    binding = normalizeBinding(binding);
-    return this.activity.fenced(binding, (tx) => {
-      this.authorize(binding, 'read');
-      return { record: tx.get(), attached: this.drivers.has(this.key(binding)) };
-    });
+  readSession(binding: RuntimeBinding) {
+    return this.sessionReads.readSession(binding);
   }
 
   /** Trusted composition custody inspection, like stopCapturedSession; never expose over RPC. */
-  readCapturedSession(binding: RuntimeBinding): {
-    record: RuntimeSessionRecord | undefined;
-    attached: boolean;
-  } {
+  readCapturedSession(binding: RuntimeBinding) {
+    return this.sessionReads.readCapturedSession(binding);
+  }
+
+  /** Checking-only initial Team release; composition retains and rechecks its actual Team authority. */
+  assertMemberReleased(binding: RuntimeBinding): void {
     binding = normalizeBinding(binding);
-    return this.activity.fenced(binding, (tx) => ({
-      record: tx.get(),
-      attached: this.drivers.has(this.key(binding)),
-    }));
+    this.activity.fenced(binding, (tx) => {
+      try {
+        this.opening.assertMemberReleased(binding, tx);
+      } catch {
+        throw new RuntimeOwnerError('hold');
+      }
+    });
   }
 
   fingerprintDelivery(intent: RuntimeDelivery): string {
@@ -175,8 +228,15 @@ export class RuntimeOwner {
   ): Promise<RuntimeSessionRecord> {
     return this.open(input, assertAuthority);
   }
+  prepareSession(
+    input: import('./RuntimeOpenPreparation.js').RuntimeSessionPreparationRequest,
+    assertAuthority?: () => void,
+    launch?: import('./contracts.js').RuntimeLaunchPreparationEvidence
+  ) {
+    return this.opening.prepareSession(input, assertAuthority, launch);
+  }
   /** Private explicit fresh intent only. Ordinary open/restore retain unresolved-history guards. */
-  async openFreshMemberSession(
+  openFreshMemberSession(
     input: {
       sourceBinding: RuntimeBinding;
       binding: RuntimeBinding;
@@ -184,17 +244,7 @@ export class RuntimeOwner {
     },
     assertAuthority: () => void
   ): Promise<RuntimeSessionRecord> {
-    const source = normalizeBinding(input.sourceBinding),
-      target = normalizeBinding(input.binding);
-    if (
-      typeof assertAuthority !== 'function' ||
-      source.generation === target.generation ||
-      ['backendId', 'teamId', 'runId', 'memberId'].some(
-        (k) => source[k as 'memberId'] !== target[k as 'memberId']
-      )
-    )
-      throw new RuntimeOwnerError('invalid');
-    return this.open(input, assertAuthority, source);
+    return openFreshRuntimeMemberSession(this.open.bind(this), input, assertAuthority);
   }
   private async open(
     input: { binding: RuntimeBinding; config: OpenConfig },
@@ -204,62 +254,27 @@ export class RuntimeOwner {
     return this.opening.open(input, assertAuthority, freshSource);
   }
 
-  private async allocate(
+  private allocate(
     binding: RuntimeBinding,
     config: OpenConfig,
     assertAuthority?: () => void,
     prepared?: RuntimePreparedOpen
   ): Promise<RuntimeSessionRecord> {
-    const observeOpen = createRuntimeOpenDiagnostic({
-      profileId: this.options.profileId, configuration: config, source: 'runtime',
-    });
-    let openPhase: RuntimeOpenPhase = 'authority';
-    try {
-      assertAuthority?.();
-      openPhase = 'driver-open';
-      const opened = await (prepared ?? this.options.driverFactory).open(config, assertAuthority);
-      openPhase = 'session-ref';
-      this.drivers.set(this.key(binding), opened.driver);
-      if (
-        typeof opened.driver.sessionRef !== 'string' ||
-        !opened.driver.sessionRef ||
-        opened.driver.sessionRef.length > 1024
-      )
-        throw new RuntimeOwnerError('hold');
-      openPhase = 'publish';
-      let record = this.publish(binding, (current) => {
-        if (!this.options.authorize(binding, 'admit') || !this.authorityCurrent(assertAuthority)) current.sealed = true;
-        current.sessionRef = opened.driver.sessionRef;
-        current.custody = 'owned';
-        current.phase = current.sealed ? 'closing' : 'allocated';
-      });
-      openPhase = 'observe';
-      void this.observe(binding, opened.driver);
-      openPhase = 'sealed-close';
-      if (record.sealed) return await this.stopOwned(binding, true);
-      openPhase = 'readiness';
-      const ready = await opened.driver.checkReadiness();
-      openPhase = 'readiness-publish';
-      record = this.publish(binding, (current) => {
-        if (current.phase !== 'allocated' || current.sealed) return;
-        current.nativeReady =
-          ready.ok &&
-          config.requiredCapabilities.every((capability) =>
-            opened.capabilities.includes(capability)
-          );
-        if (!current.nativeReady) current.diagnostic = 'readiness-unavailable';
-      });
-      return record;
-    } catch (error) {
-      observeOpen(openPhase, error);
-      return this.publish(binding, (current) => {
-        if (current.phase === 'closed') return;
-        current.phase = 'held';
-        current.nativeReady = false;
-        current.custody = 'unknown';
-        current.diagnostic = 'open-unknown';
-      });
-    }
+    return allocateRuntimeSession.call(
+      {
+        options: this.options,
+        retainDriver: (binding, driver) => {
+          this.drivers.set(this.key(binding), driver);
+        },
+        publish: (binding, mutate) => this.publish(binding, mutate),
+        observe: (binding, driver) => this.observe(binding, driver),
+        stopOwned: (binding, captured) => this.stopOwned(binding, captured),
+      },
+      binding,
+      config,
+      assertAuthority,
+      prepared
+    );
   }
 
   async admitDelivery(raw: RuntimeDelivery): Promise<RuntimeAdmission> {
@@ -272,12 +287,13 @@ export class RuntimeOwner {
       if (record.sealed) return { inputId: intent.inputId, outcome: 'not_admitted' };
       if (this.options.inputPreflight && !this.options.inputPreflight(intent))
         throw new RuntimeOwnerError('invalid');
-      const queued = record.inputs.filter(input => input.phase === 'admitted' || active(input));
+      const queued = record.inputs.filter((input) => input.phase === 'admitted' || active(input));
       if (
         queued.length >= this.maxQueued ||
         (this.maxQueuedBytes !== undefined &&
           queued.reduce((bytes, input) => bytes + Buffer.byteLength(input.intent.content), 0) +
-            Buffer.byteLength(intent.content) > this.maxQueuedBytes)
+            Buffer.byteLength(intent.content) >
+            this.maxQueuedBytes)
       ) {
         throw new RuntimeOwnerError('busy');
       }
@@ -307,7 +323,10 @@ export class RuntimeOwner {
     });
   }
 
-  async cancelDelivery(raw: RuntimeDelivery, withAuthority?: (commit: () => void) => void): Promise<RuntimeAdmission> {
+  async cancelDelivery(
+    raw: RuntimeDelivery,
+    withAuthority?: (commit: () => void) => void
+  ): Promise<RuntimeAdmission> {
     const intent = normalizeRuntimeDelivery(raw, this.maxBytes);
     return this.activity.fenced(intent.binding, (tx) => {
       this.authorize(intent.binding, 'control', intent);
@@ -316,10 +335,16 @@ export class RuntimeOwner {
       const priorPhase = input?.phase;
       commitRuntimeInput(() => {
         if (!input) {
-          input = { intent, fingerprint: deliveryFingerprint(intent), operationRef: randomUUID(), phase: 'cancelled' };
+          input = {
+            intent,
+            fingerprint: deliveryFingerprint(intent),
+            operationRef: randomUUID(),
+            phase: 'cancelled',
+          };
           record.inputs.push(input);
         } else if (input.phase === 'admitted') input.phase = 'cancelled';
-        if (input.phase !== priorPhase) tx.put(record, priorPhase === undefined ? 'growth' : undefined);
+        if (input.phase !== priorPhase)
+          tx.put(record, priorPhase === undefined ? 'growth' : undefined);
       }, withAuthority);
       if (!input) throw new RuntimeOwnerError('hold');
       return active(input)
@@ -333,11 +358,17 @@ export class RuntimeOwner {
     const claimed = this.activity.fenced(binding, (tx) => {
       const record = this.record(tx);
       const next = record.inputs.find((item) => item.phase === 'admitted');
-      if (!this.options.authorize(normalizeBinding(binding), 'dispatch', next?.intent, () => tx.siblings())) {
+      if (
+        !this.options.authorize(normalizeBinding(binding), 'dispatch', next?.intent, () =>
+          tx.siblings()
+        )
+      ) {
         for (const input of record.inputs) {
           if (
             input.phase === 'admitted' &&
-            !this.options.authorize(normalizeBinding(binding), 'dispatch', input.intent, () => tx.siblings())
+            !this.options.authorize(normalizeBinding(binding), 'dispatch', input.intent, () =>
+              tx.siblings()
+            )
           )
             input.phase = 'rejected';
         }
@@ -359,17 +390,32 @@ export class RuntimeOwner {
       if (!input) return { record, driver, input: undefined };
       if (!this.options.canDispatch?.(binding, input.intent)) throw new RuntimeOwnerError('hold');
       const selected = this.options.prepareInput?.(binding, {
-        sessionRef: record.sessionRef!, inputId: input.intent.inputId, operationRef: input.operationRef,
-        intentFingerprint: input.fingerprint, originalContent: input.intent.content, originalContentBytes: Buffer.byteLength(input.intent.content), epochs: structuredClone(record.contextEpochs ?? []),
-        ...(input.intent.attachments?.length ? { attachments: structuredClone(input.intent.attachments) } : {}),
-        priorProofs: record.inputs.flatMap(value => value.preparation ? [preparedInputProof(value.preparation)] : []),
+        sessionRef: record.sessionRef!,
+        inputId: input.intent.inputId,
+        operationRef: input.operationRef,
+        intentFingerprint: input.fingerprint,
+        originalContent: input.intent.content,
+        originalContentBytes: Buffer.byteLength(input.intent.content),
+        epochs: structuredClone(record.contextEpochs ?? []),
+        ...(input.intent.attachments?.length
+          ? { attachments: structuredClone(input.intent.attachments) }
+          : {}),
+        priorProofs: record.inputs.flatMap((value) =>
+          value.preparation ? [preparedInputProof(value.preparation)] : []
+        ),
       });
-      if (selected) input.preparation = prepareRuntimeInput(binding, input, selected, this.maxBytes);
-      commitRuntimeInput(() => {
-        input.phase = 'claimed';
-        tx.put(record); // The only submit claim; exact native supplement is durable before handoff.
-        if (input.preparation) this.options.inputPrepared?.(binding, preparedInputProof(input.preparation));
-      }, this.options.withDispatchAuthority && (commit => this.options.withDispatchAuthority!(binding, input.intent, commit)));
+      if (selected)
+        input.preparation = prepareRuntimeInput(binding, input, selected, this.maxBytes);
+      commitRuntimeInput(
+        () => {
+          input.phase = 'claimed';
+          tx.put(record); // The only submit claim; exact native supplement is durable before handoff.
+          if (input.preparation)
+            this.options.inputPrepared?.(binding, preparedInputProof(input.preparation));
+        },
+        this.options.withDispatchAuthority &&
+          ((commit) => this.options.withDispatchAuthority!(binding, input.intent, commit))
+      );
       return { record, driver, input };
     });
     const input = claimed.input;
@@ -398,7 +444,11 @@ export class RuntimeOwner {
     });
   }
 
-  async interrupt(binding: RuntimeBinding, inputId: string, assertAuthority?: () => void): Promise<RuntimeSessionRecord> {
+  async interrupt(
+    binding: RuntimeBinding,
+    inputId: string,
+    assertAuthority?: () => void
+  ): Promise<RuntimeSessionRecord> {
     binding = normalizeBinding(binding);
     const target = this.activity.fenced(binding, (tx) => {
       assertAuthority?.();
@@ -421,11 +471,15 @@ export class RuntimeOwner {
         try {
           const permitted = this.activity.fenced(binding, (tx) => {
             const record = this.record(tx);
-            return !record.sealed && record.phase === 'allocated' &&
+            return (
+              !record.sealed &&
+              record.phase === 'allocated' &&
               record.control?.operationRef === operationRef &&
               record.control.phase === 'pending' &&
               record.inputs.some((input) => input.operationRef === operationRef && active(input)) &&
-              this.options.authorize(binding, 'control') && this.authorityCurrent(assertAuthority);
+              this.options.authorize(binding, 'control') &&
+              runtimeAuthorityCurrent(assertAuthority)
+            );
           });
           if (permitted) requested = (await target.driver.interrupt(operationRef)).ok;
         } catch {
@@ -495,7 +549,7 @@ export class RuntimeOwner {
             input.operationRef === interaction.operationRef &&
             active(input) &&
             this.options.authorize(binding, 'control') &&
-            this.authorityCurrent(assertAuthority)
+            runtimeAuthorityCurrent(assertAuthority)
           );
         });
         try {
@@ -514,7 +568,10 @@ export class RuntimeOwner {
     );
   }
 
-  async stopSession(binding: RuntimeBinding, assertAuthority?: () => void): Promise<RuntimeSessionRecord> {
+  async stopSession(
+    binding: RuntimeBinding,
+    assertAuthority?: () => void
+  ): Promise<RuntimeSessionRecord> {
     return this.stopOwned(normalizeBinding(binding), false, assertAuthority);
   }
 
@@ -537,13 +594,20 @@ export class RuntimeOwner {
       if (!capturedCleanup) this.authorize(binding, 'control');
       const preparing = this.opening.retire(binding);
       const saved = tx.get();
-      const record = saved ?? (capturedCleanup || preparing ? this.empty(binding) : this.record(tx));
+      const record =
+        saved ?? (capturedCleanup || preparing ? this.empty(binding) : this.record(tx));
       const before = saved ? runtimeDigest(saved) : undefined;
       // Repeated cleanup preserves settled debt bytes without skipping any owned control/close work.
-      const persistStop = () => { if (runtimeDigest(record) !== before) tx.put(record); };
-      if (record.phase === 'closed' && record.sealed && !record.nativeReady &&
-        !record.inputs.some(input => input.phase === 'admitted') &&
-        !record.interactions.some(interaction => interaction.phase === 'pending'))
+      const persistStop = () => {
+        if (runtimeDigest(record) !== before) tx.put(record);
+      };
+      if (
+        record.phase === 'closed' &&
+        record.sealed &&
+        !record.nativeReady &&
+        !record.inputs.some((input) => input.phase === 'admitted') &&
+        !record.interactions.some((interaction) => interaction.phase === 'pending')
+      )
         return { record, driver: undefined };
       record.sealed = true;
       record.nativeReady = false;
@@ -692,38 +756,7 @@ export class RuntimeOwner {
   }
 
   private applyEvent(record: RuntimeSessionRecord, event: Event): void {
-    if (event.kind === 'compaction') { recordContextEpoch(record, event); return; }
-    const input = record.inputs.find(
-      (item) => item.intent.inputId === event.inputId && item.operationRef === event.operationRef
-    );
-    if (!input || !active(input)) return;
-    if (event.kind === 'result') {
-      if (event.outcome === 'unknown') input.phase = 'unknown';
-      else {
-        input.phase = 'terminal';
-        input.terminal = event.outcome;
-      }
-      for (const interaction of record.interactions)
-        if (interaction.inputId === input.intent.inputId && interaction.phase !== 'resolved')
-          interaction.phase = 'unknown';
-    } else if (event.kind === 'interaction' && !record.sealed) {
-      if (record.interactions.some((item) => item.interactionRef === event.interactionRef)) return;
-      if (
-        record.interactions.filter((item) => ['pending', 'responding'].includes(item.phase))
-          .length >= this.maxInteractions
-      ) {
-        record.nativeReady = false;
-        return;
-      }
-      record.interactions.push({
-        interactionRef: event.interactionRef,
-        inputId: input.intent.inputId,
-        operationRef: input.operationRef,
-        kind: event.request.kind,
-        expiresAt: Date.now() + this.interactionTtl,
-        phase: 'pending',
-      });
-    }
+    applyRuntimeEvent(record, event, this.maxInteractions, this.interactionTtl);
   }
 
   private publish(
@@ -737,10 +770,6 @@ export class RuntimeOwner {
       this.checkpoints.signal(binding);
       return record;
     });
-  }
-  private authorityCurrent(assertAuthority?: () => void): boolean {
-    try { assertAuthority?.(); return true; }
-    catch { return false; }
   }
   private authorize(
     binding: RuntimeBinding,
@@ -766,7 +795,6 @@ export class RuntimeOwner {
     return emptySession(binding, this.options.profileId, this.options.hostIncarnation);
   }
   private key(binding: RuntimeBinding): string {
-    return runtimeDigest(normalizeBinding(binding));
+    return JSON.stringify(normalizeBinding(binding));
   }
-
 }
