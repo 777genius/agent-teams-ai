@@ -357,7 +357,15 @@ export async function qualifyObservedAccuracy(
   const previousPrefs = await s.client().evaluate(prefs);
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
-  assert(isRecord(saved) && saved.group === 'stage' && saved.order === 'number');
+  assert(
+    isRecord(saved) &&
+      saved.group === 'stage' &&
+      saved.order === 'number' &&
+      typeof saved.pxPerMin === 'number' &&
+      Number.isFinite(saved.pxPerMin) &&
+      typeof saved.leftBeforeNowMs === 'number' &&
+      Number.isFinite(saved.leftBeforeNowMs)
+  );
   const restarted = await input.restart();
   assert.equal(
     (await s.audit()).length,
@@ -380,7 +388,12 @@ export async function qualifyObservedAccuracy(
   const restoredPrefs = await s.client().evaluate(prefs);
   assert(typeof restoredPrefs === 'string');
   const restored: unknown = JSON.parse(restoredPrefs);
-  assert(isRecord(restored), 'Restart did not restore scoped view preferences');
+  assert(
+    isRecord(restored) &&
+      typeof restored.leftBeforeNowMs === 'number' &&
+      Number.isFinite(restored.leftBeforeNowMs),
+    'Restart did not restore scoped view preferences'
+  );
   for (const key of ['pxPerMin', 'scrollTop', 'group', 'order'] as const) {
     assert.equal(
       restored[key],
@@ -389,7 +402,7 @@ export async function qualifyObservedAccuracy(
     );
   }
   const horizontalDriftCssPx =
-    (Math.abs(Number(restored.leftBeforeNowMs) - Number(saved.leftBeforeNowMs)) *
+    (Math.abs(restored.leftBeforeNowMs - saved.leftBeforeNowMs) *
       saved.pxPerMin) /
     60_000;
   assert(
