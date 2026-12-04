@@ -892,6 +892,7 @@ test('CLI auth and identity probes succeed without the repository fixture graph'
   try {
     const fixtureRoot = path.join(root, 'isolated');
     fs.mkdirSync(fixtureRoot);
+    await writeFile(path.join(fixtureRoot, 'package.json'), JSON.stringify({ type: 'module' }));
     const executable = path.join(fixtureRoot, 'gh-fixture.ts');
     fs.copyFileSync(fileURLToPath(new URL('./gh-fixture.ts', import.meta.url)), executable);
     fs.copyFileSync(
