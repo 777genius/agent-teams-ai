@@ -60,7 +60,7 @@ async function waitForNativeReadsToSettle(s: NativeScenario): Promise<void> {
     for (const event of await s.audit()) {
       if (
         !isRecord(event) ||
-        event.provider !== 'native-board-read' ||
+        (event.provider !== 'native-board-read' && event.provider !== 'native-board-abort') ||
         typeof event.requestId !== 'string'
       )
         continue;
