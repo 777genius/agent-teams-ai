@@ -1,5 +1,59 @@
 # Inflight implementation qualification
 
+## Current continuation checkpoint — 2026-12-05
+
+This is the authoritative status for the current continuation. Earlier sections below are historical checkpoints and must not override these exact HEADs or current run states.
+
+### Producer PR #3 — qualified source cohort
+
+- PR: https://github.com/777genius/pr-monitor/pull/3
+- Exact HEAD: `796bb8576836bfbdcc3eb77005035527cb5b1dc6`; PR remains open and mergeable.
+- Normal CI run [47395494396](https://github.com/777genius/pr-monitor/actions/runs/47395494396): Ubuntu, Windows, macOS and required aggregate all completed SUCCESS (4/4).
+- Immutable publisher run [47395482669](https://github.com/777genius/pr-monitor/actions/runs/47395482669): completed SUCCESS, including pinned-source replay and immutable archive publication.
+- Three archive bytes, SHA-256 values, sizes and Git blob identities were independently verified against the producer manifest and SHA256SUMS.
+- Exact-head Codex technical review comment [7426335442](https://github.com/777genius/pr-monitor/pull/3#issuecomment-7426335442): no major issues. This is a technical comment, not a formal GitHub APPROVED review.
+- Producer review threads: 1/1 resolved. No formal independent APPROVED is recorded.
+
+### Desktop PR #1339 — current integration candidate
+
+- PR: https://github.com/777genius/agent-teams-ai/pull/1339
+- Exact HEAD: `851097deec0c4d30fb10394e027a074754551cb9` on `fix/inflight-native-qualification`; PR remains open and mergeable.
+- `vendor/pr-monitor/manifest.json` pins producer source `796bb8576836bfbdcc3eb77005035527cb5b1dc6`, version 0.2.0 and the three independently verified SHA-256 archive digests. `pnpm-lock.yaml` resolves the three packages from those local archives. Vendor updater run [47416168879](https://github.com/777genius/agent-teams-ai/actions/runs/47416168879) completed SUCCESS.
+- The incorrect E09 experiment that treated `native-board-abort` as a terminal read was reverted. The three harness files `scenario.ts`, `accuracy-scenario.ts` and `provider-fixture.test.ts` are byte-for-byte restored to the previously reviewed `4543c0ad` versions (blobs `702580692688d3a710ddbdf2ace395ab2775b095`, `50e1e731f3e910980287ac77ff8d259f945fb23e`, `547d1a3a166626c157ac5536353df1c9a85b3017`). AbortSignal remains a cancellation request, not proof that the underlying `feature.read` has settled; E16 holds the raw response until release and asserts actual completion afterward.
+- The native runner calls `qualifyProjectScope`, which calls `qualifyPendingRevocation`; E16 is in the actual native execution path.
+- Native workflow deliberately preserves CLI, Device Flow, visual and rollback receipts even on failure, but its final aggregate step requires all four outcomes to be SUCCESS. Intermediate green steps do not qualify the run.
+- Exact-head Codex technical review comment [7426326085](https://github.com/777genius/agent-teams-ai/pull/1339#issuecomment-7426326085): no major issues. This is not a formal GitHub APPROVED review.
+- Desktop review threads: 16/16 resolved. No formal independent APPROVED is recorded.
+
+### Exact-head workflow status — do not count queued as PASS
+
+The following current-head checks were last observed QUEUED with `runner_id=0` and no assigned runner; there are no Native, visual-gallery, packaged-matrix, Full CI, CodeQL or Dependency Review PASS receipts for HEAD `851097de` yet.
+
+| Check | Run | Last observed state |
+|---|---:|---|
+| Native Electron CLI, Device Flow, paired visual and rollback aggregate | [47440447230](https://github.com/777genius/agent-teams-ai/actions/runs/47440447230) | Queued |
+| Packaged E2E (five-platform matrix) | [47440447579](https://github.com/777genius/agent-teams-ai/actions/runs/47440447579) | Queued |
+| Full CI proof | [47440447189](https://github.com/777genius/agent-teams-ai/actions/runs/47440447189) | Queued |
+| CodeQL | [47440447209](https://github.com/777genius/agent-teams-ai/actions/runs/47440447209) | Queued |
+| Dependency Review | [47440447202](https://github.com/777genius/agent-teams-ai/actions/runs/47440447202) | Queued |
+| OpenCode native macOS lifecycle | [47440447382](https://github.com/777genius/agent-teams-ai/actions/runs/47440447382) | Queued |
+| Metadata-triggered additional CI/package runs | [47440568172](https://github.com/777genius/agent-teams-ai/actions/runs/47440568172), [47440568167](https://github.com/777genius/agent-teams-ai/actions/runs/47440568167), [47441212415](https://github.com/777genius/agent-teams-ai/actions/runs/47441212415), [47441212341](https://github.com/777genius/agent-teams-ai/actions/runs/47441212341) | Queued |
+
+Additional consumer workflows for the same HEAD are also queued; they do not replace the mandatory gates above. Do not rerun or cancel queued/running jobs merely to obtain new IDs. The Native run has no artifacts until its job actually executes and uploads them.
+
+### Remaining acceptance
+
+- [ ] Exact-head frozen install, TypeScript checks and focused regressions.
+- [ ] Real Electron CLI, Device Flow/system keychain and E01–E18, including E09 restart/tooltip and E16 held-response revocation.
+- [ ] Full original/embedded visual gallery: 67 strict paired captures, 40 tooltip families, 2 equivalent triggers and 1 accessibility correction; preserve existing pixel and 1 CSS-pixel geometry thresholds.
+- [ ] Packaged E2E on Linux x64, Windows x64/ARM64 and macOS x64/ARM64.
+- [ ] Full CI, CodeQL, Dependency Review and relevant consumer checks at exact current HEAD.
+- [ ] Independent formal GitHub APPROVED review for both PRs, owner review of the actual visual gallery, protected merges and post-merge verification of both main branches.
+
+Do not infer that a current gate passed from an older head, an earlier partial receipt, a Codex comment, a resolved review thread, a queued job, a skipped job or a metadata-only workflow.
+
+---
+
 This record accompanies the [approved full-parity plan](pr-monitor-inflight-full-parity.md).
 The plan describes acceptance; this file records executed evidence and remaining work.
 
