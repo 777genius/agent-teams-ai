@@ -887,6 +887,69 @@ test('two TEST repositories remain separate raw identities; foreign endpoints ar
   );
 });
 
+test('CLI auth and identity probes succeed without the repository fixture graph', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-cli-probes-TEST-'));
+  try {
+    const fixtureRoot = path.join(root, 'isolated');
+    fs.mkdirSync(fixtureRoot);
+    const executable = path.join(fixtureRoot, 'gh-fixture.ts');
+    fs.copyFileSync(fileURLToPath(new URL('./gh-fixture.ts', import.meta.url)), executable);
+    fs.copyFileSync(
+      fileURLToPath(new URL('./fixture-state.ts', import.meta.url)),
+      path.join(fixtureRoot, 'fixture-state.ts')
+    );
+    assert.equal(fs.existsSync(path.join(fixtureRoot, 'provider-actions-fixture.ts')), false);
+
+    const statePath = path.join(root, 'state.json');
+    const auditPath = path.join(root, 'audit.ndjson');
+    await writeFile(statePath, JSON.stringify(scenario().state));
+    await writeFile(auditPath, '');
+    const env = {
+      ...process.env,
+      GH_TOKEN: 'TEST_PRIVATE_CLI_ACCESS',
+      PR_MONITOR_E2E_STATE: statePath,
+      PR_MONITOR_E2E_AUDIT: auditPath,
+    };
+    const auth = await promisify(execFile)(
+      process.execPath,
+      [executable, 'auth', 'token', '--hostname', 'github.com'],
+      { env }
+    );
+    assert.equal(auth.stdout.trim(), 'TEST_PRIVATE_CLI_ACCESS');
+
+    const identity = await promisify(execFile)(
+      process.execPath,
+      [
+        executable,
+        'api',
+        '--hostname',
+        'github.com',
+        '--method',
+        'GET',
+        '--include',
+        '/user',
+        '--jq',
+        '{id: .id}',
+      ],
+      { env }
+    );
+    assert.match(identity.stdout, /HTTP\\/2.0 200/);
+    assert.match(identity.stdout, /"id":123/);
+
+    const audit = (await readFile(auditPath, 'utf8'))
+      .trim()
+      .split('\\n')
+      .map((line): Record<string, unknown> => JSON.parse(line));
+    assert.equal(audit.length, 2);
+    assert.deepEqual(
+      audit.map((entry) => (entry.args as string[])[0]),
+      ['auth', 'api']
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('external CLI process returns conditional raw source responses and audits only owned repository requests', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-provider-TEST-'));
   try {
