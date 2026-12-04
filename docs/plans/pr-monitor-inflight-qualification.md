@@ -70,46 +70,48 @@ regeneration, **not** the final frozen install or full Desktop qualification.
 
 ### Exact-head validation — 2026-12-04
 
-The current PR branch is a documentation-only continuation of the fully qualified
-product source `37a28bf6ab226d3da8844255430a53dd8a289fa0`. The product changes
-since the earlier `92f6084` checkpoint are limited to the packaged workflow's
-exact-diff selector: `electron.vite.config.ts` is now included so a Vite-only
-renderer fix cannot be omitted from packaged acceptance. No product behavior,
-dependency, timeout, polling interval, visual threshold or credential scope changed.
+The qualified product-source HEAD is Desktop `37a28bf6ab226d3da8844255430a53dd8a289fa0`.
+The current branch head before this ledger correction, `09655104b5a75443cd705432152ce92d13ee398c`,
+contains only documentation changes after that product-source commit. The product
+source and workflow selector fix are unchanged by this ledger correction.
 
 - [x] Vite resolves `use-sync-external-store/shim/index.js` through its pnpm
   dependency owner: `@pr-monitor/react > react-aria > use-sync-external-store/shim/index.js`.
-  No direct dependency or package-version change was added.
-- [x] The isolated CLI regression proves auth and `/user` probes work without
-  `provider-actions-fixture.ts`; the temporary fixture explicitly declares
-  `type: module`.
+  No direct dependency or package-version change was added. The previous raw-CommonJS
+  renderer failure is retained as historical evidence in native run 47362111051.
+- [x] The isolated CLI regression copies only `gh-fixture.ts` and
+  `fixture-state.ts` into a temporary ESM fixture, deliberately omits
+  `provider-actions-fixture.ts`, and exercises both CLI auth and `/user` probes.
 - [x] The packaged exact-diff selector includes `electron.vite.config.ts`
-  (product-source commit `37a28bf6`).
-- [x] Native Electron E2E on exact product source `37a28bf6`:
-  [run 47373255044](https://github.com/777genius/agent-teams-ai/actions/runs/47373255044)
-  completed **PASS**. Its artifact
-  `pr-monitor-native-e2e-37a28bf.zip` contains the native CLI/Device receipts
-  and original/embedded visual-acceptance gallery.
-- [x] Five-platform packaged CI on exact product source `37a28bf6`:
-  [run 47373255057](https://github.com/777genius/agent-teams-ai/actions/runs/47373255057)
-  completed **PASS**.
-- [x] Full CI qualification on exact product source `37a28bf6`:
-  [run 47373255031](https://github.com/777genius/agent-teams-ai/actions/runs/47373255031)
-  completed **PASS**.
-- [x] Codex reviewed exact product source `92f6084c58` with no major findings.
-  A fresh review of the later packaged-selector change `37a28bf6` has been
-  requested. CodeRabbit's earlier test-coverage nitpick was addressed by the
-  isolated CLI regression; its latest full re-review is pending.
-- [ ] Formal independent GitHub `APPROVED` review for Producer #3 and Desktop #1339.
-- [ ] Owner review of the actual visual gallery linked from native run 47373255044.
-- [ ] Ordinary protected merges of Producer #3 and Desktop #1339, followed by
+  as well as all existing feature, vendor and package paths. This ensures the
+  packaged PR Monitor scenario and evidence upload run for a config-only change.
+- [x] Codex reviewed branch HEAD `b039e2100b70b3eb01fbdfadeacd0bf30e758813`
+  (the same product source plus a documentation checkpoint) and reported no major
+  findings. A formal GitHub `APPROVED` review has not been recorded.
+- [ ] CodeRabbit's fresh full review after the packaged-selector correction.
+- [ ] Exact-head frozen install, `pnpm typecheck:pr-monitor`, focused tests and
+  required Full CI qualification.
+- [ ] Actual native Electron CLI and Device Flow journeys E01–E18, including
+  E09 restart/polling and E18 current → rollback → recovery.
+- [ ] Complete original/embedded visual gallery: 67 paired captures, 40 tooltip
+  families, 2 equivalent triggers and 1 accessibility correction, with unchanged
+  pixel and 1 CSS-pixel geometry limits.
+- [ ] Actual packaged E2E on all five platforms; metadata-only jobs do not qualify.
+- [ ] Formal independent GitHub `APPROVED` review for Producer #3 and Desktop
+  #1339; owner review of the actual gallery; ordinary protected merges and
   verification of both resulting `main` branches.
 
-The later native run `47373469031` on the documentation-only continuation was
-cancelled by the owner account and is not counted as PASS. This does not replace
-or invalidate the completed native qualification on the unchanged product source
-`37a28bf6`. Packaged and Full CI on the documentation-only continuation remain
-separate queued checks; no queued or cancelled result is counted as success.
+Correction to the prior checkpoint: run IDs `47373255044`, `47373255057` and
+`47373255031` could not be found in GitHub Actions for either repository and are
+not valid evidence. Their PASS claims are withdrawn. The current exact-head runs
+on the pre-correction documentation head were still pending; this ledger-only
+correction triggers normal PR synchronization again. No queued, cancelled,
+skipped, missing or unverified run is counted as PASS.
+
+The earlier native run `47373469031` was cancelled and is not counted. No
+product assertion, timeout, polling interval, visual threshold, credential scope
+or branch-protection rule was relaxed. The PR remains Ready for Review and
+unmerged.
 
 ## Historical continuation checkpoint — 2026-12-02
 
