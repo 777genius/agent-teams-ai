@@ -25,6 +25,7 @@ on:
       - 'scripts/tsconfig/tsconfig.desktop-e2e.json'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'electron.vite.config.ts'
       - 'pnpm-workspace.yaml'
   workflow_dispatch:
 

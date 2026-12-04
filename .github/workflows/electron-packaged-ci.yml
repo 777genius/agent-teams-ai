@@ -15,6 +15,7 @@ on:
       - 'scripts/tsconfig/tsconfig.packaged-ci.json'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'electron.vite.config.ts'
       - 'pnpm-workspace.yaml'
       - 'vendor/pr-monitor/**'
       - 'src/features/pr-monitor/**'
