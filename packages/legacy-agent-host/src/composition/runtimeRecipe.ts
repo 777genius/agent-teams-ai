@@ -5,8 +5,11 @@ import {
 } from './runtimeSourceGrantAuthority.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import { sameRuntimeSourceGrantAuthority } from './runtimeSourceGrantAuthority.js';
-import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
-import { runtimeSourceProcessOriginSchema } from './runtimeSourceProcessOrigin.js';
+import { sourceFailure, runtimeSourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
+export {
+  legacyRuntimeSourceProcessOrigin,
+  runtimeSourceManagementOrigin,
+} from './runtimeSourceProcessOrigin.js';
 import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import {
   publishRuntimeSourceSchema,
@@ -27,7 +30,6 @@ import type { ProviderManagementProfile } from '../management/profile.js';
 import type { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
-import { ManagementCommandError } from '../management/commandRecords.js';
 import {
   protectedRuntimeSourceInputSchema,
   protectedRuntimeSourceGrantSchema,
@@ -43,10 +45,123 @@ import type { ProtectedRuntimeSourceInput } from './runtimeSourceContracts.js';
 import type { RuntimeSourcePublicationPorts } from './createRuntimeSourceMethods.js';
 import type { RuntimeSourceCustody } from '../adapters/providers/RuntimeSourceNativeVersion.js';
 import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate.js';
+import {
+  PreparedRuntimeSourceCandidate,
+  assertOriginalRuntimeSourcePredecessor,
+} from './PreparedRuntimeSourceSeed.js';
 type PublishRuntimeSourceRequest = z.infer<typeof publishRuntimeSourceRequestSchema>;
 function sourceRequest(input: ProtectedRuntimeSourceInput): PublishRuntimeSource {
   const { sourceIdentity: _identity, predecessor: _predecessor, ...request } = input;
   return publishRuntimeSourceSchema.parse(request);
+}
+
+function publicationPredecessor(
+  state: RuntimeSourcePublicationPorts,
+  input: PublishRuntimeSource,
+  entry: RuntimeSourceCustody
+) {
+  const original = entry.receipt
+    ? readStoredProtectedRuntimeSourcePublication(entry.receipt, entry.record)
+    : undefined;
+  if (original && !isDeepStrictEqual(sourceRequest(original), input)) sourceFailure('held');
+  const frame = state.familyOriginals(input.grant);
+  frame.assertReleased(input.commandId);
+  const selected = original?.predecessor;
+  const previous =
+    selected && selected.kind !== 'seed'
+      ? state
+          .read()
+          .records.find(
+            (row) =>
+              row.revision === selected.revision &&
+              row.commandId === selected.commandId &&
+              row.grant.targetId === selected.sourceId
+          )
+      : original
+        ? undefined
+        : frame.tail;
+  if (original && original.predecessor.kind !== 'seed' && !previous) sourceFailure('held');
+  return { original, previous };
+}
+
+/** Capture and qualify only the actual selected historical C before other material awaits. */
+export async function prepareRuntimeSourcePredecessor(
+  state: RuntimeSourcePublicationPorts,
+  requested: PublishRuntimeSource,
+  entry: RuntimeSourceCustody
+): Promise<void> {
+  state.assertOriginal(entry);
+  if (
+    !('sourceAuthority' in requested.grant) ||
+    (entry.receipt && !Object.hasOwn(entry.receipt, 'sourceIdentity'))
+  )
+    return;
+  const { previous } = publicationPredecessor(state, requested, entry);
+  if (!previous || !('sourceIdentity' in previous)) return;
+  const saved = state.commands.read(previous.commandId);
+  if (
+    !saved ||
+    saved.kind !== 'runtime.source' ||
+    saved.phase !== 'published' ||
+    saved.resourceHeld
+  )
+    return sourceFailure('held');
+  const input = readStoredProtectedRuntimeSourcePublication(saved, previous);
+  const header = state.options.captureOriginalFingerprintIdentity?.(saved) ?? sourceFailure('held');
+  const stable = () => {
+    state.assertOriginal(entry, true);
+    header.assertCurrent();
+    if (
+      !isDeepStrictEqual(state.commands.read(saved.commandId), saved) ||
+      !isDeepStrictEqual(
+        state.read(true).records.find((row) => row.commandId === previous.commandId),
+        previous
+      ) ||
+      !isDeepStrictEqual(header.value.fingerprintKdf, input.sourceIdentity.fingerprintKdf)
+    )
+      sourceFailure('held');
+    state.assertOriginal(entry, true);
+  };
+  stable();
+  if (entry.predecessorMaterial) {
+    if (!isDeepStrictEqual(entry.predecessorMaterial.input, input)) sourceFailure('held');
+    entry.predecessorMaterial.assertCurrent();
+    return;
+  }
+  const retained = [...state.checks].find(
+    (row) => row.commandId === previous.commandId && row.sourceMaterial
+  );
+  const material = retained?.sourceMaterial;
+  if (retained && material) {
+    const assertCurrent = () => {
+      stable();
+      state.assertOriginal(retained, true);
+      if (
+        !isDeepStrictEqual(material.input, input) ||
+        !isDeepStrictEqual(
+          material.seed.candidateIdentity(material.candidate, input.grant, input.candidate),
+          input.sourceIdentity
+        )
+      )
+        sourceFailure('held');
+    };
+    assertCurrent();
+    entry.predecessorMaterial = Object.freeze({ input, assertCurrent });
+    return;
+  }
+  const candidate = await PreparedRuntimeSourceCandidate.prepareOriginalPredecessor(
+    input,
+    header,
+    stable,
+    () => state.assertOriginal(entry)
+  );
+  const assertCurrent = () => {
+    stable();
+    assertOriginalRuntimeSourcePredecessor(candidate, input, header);
+    stable();
+  };
+  assertCurrent();
+  entry.predecessorMaterial = Object.freeze({ input, assertCurrent });
 }
 
 /** Same publication custody retains the actual selected candidate proof and exact predecessor. */
@@ -56,9 +171,7 @@ export async function prepareRuntimeSourcePublicationIdentity(
   seed: ProviderManagementProfile,
   entry: RuntimeSourceCustody
 ) {
-  const fail = (): never => {
-    throw new ManagementCommandError('held');
-  };
+  const fail = (): never => sourceFailure('held');
   state.assertOriginal(entry);
   let input = requested;
   const prior = entry.receipt;
@@ -95,30 +208,11 @@ export async function prepareRuntimeSourcePublicationIdentity(
     return {
       input,
       fingerprint: runtimeDigest(input),
+      assertCurrent: () => state.assertOriginal(entry),
       record: { ...selection, revision: runtimeDigest(selection) },
     };
   }
-  const original = prior
-    ? readStoredProtectedRuntimeSourcePublication(prior, entry.record)
-    : undefined;
-  if (original && !isDeepStrictEqual(sourceRequest(original), input)) fail();
-  const frame = state.familyOriginals(input.grant);
-  frame.assertReleased(input.commandId);
-  const priorSelection = original?.predecessor;
-  const previous =
-    priorSelection && priorSelection.kind !== 'seed'
-      ? state
-          .read()
-          .records.find(
-            (row) =>
-              row.revision === priorSelection.revision &&
-              row.commandId === priorSelection.commandId &&
-              row.grant.targetId === priorSelection.sourceId
-          )
-      : original
-        ? undefined
-        : frame.tail;
-  if (original?.predecessor.kind !== 'seed' && original && !previous) fail();
+  const { original, previous } = publicationPredecessor(state, input, entry);
   const predecessor: ProtectedRuntimeSourceInput['predecessor'] =
     original?.predecessor ??
     (previous
@@ -172,6 +266,7 @@ export async function prepareRuntimeSourcePublicationIdentity(
     const captured = structuredClone(input);
     const stable = () => {
       state.assertOriginal(entry, true);
+      entry.predecessorMaterial?.assertCurrent();
       proof.assertCurrent();
       if (!isDeepStrictEqual(input, captured)) fail();
       state.assertOriginal(entry, true);
@@ -195,33 +290,38 @@ export async function prepareRuntimeSourcePublicationIdentity(
     entry.sourceMaterial = Object.freeze({ seed: proof, candidate, input: value });
   }
   const material = entry.sourceMaterial;
-  material.seed.assertMatches(seed, proof.fingerprintKdf);
-  if (
-    !isDeepStrictEqual(sourceRequest(material.input), input) ||
-    !isDeepStrictEqual(material.input.predecessor, predecessor) ||
-    !isDeepStrictEqual(
-      material.seed.candidateIdentity(
-        material.candidate,
-        material.input.grant,
-        material.input.candidate
-      ),
-      material.input.sourceIdentity
-    ) ||
-    (original && !isDeepStrictEqual(original, material.input))
-  )
-    fail();
-  assertProtectedRuntimeSourcePredecessorRelation(
-    material.input,
-    previous
-      ? {
-          record: previous,
-          receipt: state.commands.read(previous.commandId),
-        }
-      : undefined
-  );
-  state.assertOriginal(entry);
+  const assertCurrent = () => {
+    entry.predecessorMaterial?.assertCurrent();
+    material.seed.assertMatches(seed, proof.fingerprintKdf);
+    if (
+      !isDeepStrictEqual(sourceRequest(material.input), input) ||
+      !isDeepStrictEqual(material.input.predecessor, predecessor) ||
+      !isDeepStrictEqual(
+        material.seed.candidateIdentity(
+          material.candidate,
+          material.input.grant,
+          material.input.candidate
+        ),
+        material.input.sourceIdentity
+      ) ||
+      (original && !isDeepStrictEqual(original, material.input))
+    )
+      fail();
+    assertProtectedRuntimeSourcePredecessorRelation(
+      material.input,
+      previous
+        ? {
+            record: previous,
+            receipt: state.commands.read(previous.commandId),
+          }
+        : undefined
+    );
+    state.assertOriginal(entry);
+  };
+  assertCurrent();
   return {
     input: material.input,
+    assertCurrent,
     fingerprint: protectedRuntimeSourceFingerprint(material.input),
     record: runtimeSourcePublicationRecord(material.input),
   };
@@ -237,7 +337,6 @@ import {
   originalRuntimeSourceSelectionDigest,
   runtimeSourceNativeIdentityMatches,
 } from './runtimeSourceGrantAuthority.js';
-import { runtimeSourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
 import type { RuntimeMemberProfile, RuntimeProfile } from './runtimeProfile.js';
 import type { TeamMemberSettings } from '../team/rosterContracts.js';
 import type {
@@ -605,51 +704,6 @@ export function bindLegacyRuntimeSourceGrant(
   }
   if (!sameRuntimeSourceGrantAuthority(original, grant)) return sourceFailure('conflict');
   return original;
-}
-
-/** Projection after the actual legacy reference was resolved by its existing owner. */
-export function legacyRuntimeSourceProcessOrigin(
-  reference: RuntimeSourceReference,
-  scope: RuntimeSourceTeamScope,
-  projectPath: string,
-  recipe: RuntimeMemberProfile,
-  native: boolean
-): RuntimeSourceProcessOrigin | undefined {
-  if (recipe.teamId !== scope.teamId) sourceFailure('held');
-  if (!native) return undefined;
-  if (recipe.provider === 'opencode') sourceFailure('held');
-  return runtimeSourceProcessOriginSchema.parse({
-    sourceId: reference.sourceId,
-    revision: reference.revision,
-    origin: {
-      kind: 'runtime',
-      scope: { teamId: scope.teamId, projectId: scope.projectId, workspaceId: scope.workspaceId },
-      projectPath,
-      teamId: recipe.teamId,
-      memberId: recipe.memberId,
-      recipeIdentity: runtimeSourceRecipeIdentity(recipe),
-    },
-  });
-}
-
-/** The original base management slot is the source of these public coordinates. */
-export function runtimeSourceManagementOrigin(
-  record: RuntimeSourceRecord,
-  seed: ProviderManagementProfile
-): RuntimeSourceProcessOrigin {
-  return runtimeSourceProcessOriginSchema.parse({
-    sourceId: record.grant.targetId,
-    revision: record.revision,
-    origin: {
-      kind: 'management',
-      profileId: seed.profileId,
-      configRevision: seed.configRevision,
-    },
-  });
-}
-
-function sourceFailure(code: 'invalid' | 'conflict' | 'held'): never {
-  throw new ManagementCommandError(code);
 }
 
 /** Explicit compatibility projection after the existing owner initialization. */

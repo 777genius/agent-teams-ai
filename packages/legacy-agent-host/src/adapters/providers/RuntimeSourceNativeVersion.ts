@@ -5,10 +5,19 @@ import { RuntimeSourceAdmissionError } from '../../composition/runtimeSourceQual
 import { ManagementCommandError } from '../../management/commandRecords.js';
 import { managementValuesEqual } from '../../management/identity.js';
 import { runtimeSourceNativeIdentityMatches } from '../../composition/runtimeSourceGrantAuthority.js';
-import { captureOpenCodeConfigurationSource, OpenCodeConfigurationError } from './OpenCodeConfigurationSource.js';
-import { verifyRuntimeSourceCandidate, verifyRuntimeSourceExecutable } from '../../composition/verifyRuntimeSourceCandidate.js';
+import {
+  captureOpenCodeConfigurationSource,
+  OpenCodeConfigurationError,
+} from './OpenCodeConfigurationSource.js';
+import {
+  verifyRuntimeSourceCandidate,
+  verifyRuntimeSourceExecutable,
+} from '../../composition/verifyRuntimeSourceCandidate.js';
 import type { CapturedProcessPort, CapturedProcessProfile } from './CapturedProcess.js';
-import type { RuntimeSourceCandidate, RuntimeSourcePublication } from '../../composition/runtimeSourceContracts.js';
+import type {
+  RuntimeSourceCandidate,
+  RuntimeSourcePublication,
+} from '../../composition/runtimeSourceContracts.js';
 import type { ProviderManagementProfile } from '../../management/profile.js';
 import type {
   RuntimeSourceNativeCheck,
@@ -17,8 +26,14 @@ import type {
 import type { RegisteredProcessRootSource } from '../../process/registeredProcessContracts.js';
 import type { RuntimeSourceGrant } from '../../composition/runtimeSourceContracts.js';
 import type { RuntimeSourceRecord } from '../profile/FileRuntimeSourceIndex.js';
-import type { StoredManagementCommand, StoredRuntimeSourceCommand } from '../../management/commandRecords.js';
-import type { PreparedRuntimeSourceSeed, PreparedRuntimeSourceCandidate } from '../../composition/PreparedRuntimeSourceSeed.js';
+import type {
+  StoredManagementCommand,
+  StoredRuntimeSourceCommand,
+} from '../../management/commandRecords.js';
+import type {
+  PreparedRuntimeSourceSeed,
+  PreparedRuntimeSourceCandidate,
+} from '../../composition/PreparedRuntimeSourceSeed.js';
 import type { ProtectedRuntimeSourceInput } from '../../composition/runtimeSourceContracts.js';
 
 export interface PreparedRuntimeSourceNativeCheck {
@@ -40,8 +55,12 @@ export interface RuntimeSourceCustody {
   operations: Set<Promise<void>>;
   check?: RuntimeSourceNativeCheck;
   nativePreparation?: PreparedRuntimeSourceNativeCheck;
-  sourceMaterial?: Readonly<{ seed: PreparedRuntimeSourceSeed; candidate: PreparedRuntimeSourceCandidate;
-    input: ProtectedRuntimeSourceInput }>;
+  sourceMaterial?: Readonly<{
+    seed: PreparedRuntimeSourceSeed;
+    candidate: PreparedRuntimeSourceCandidate;
+    input: ProtectedRuntimeSourceInput;
+  }>;
+  predecessorMaterial?: Readonly<{ input: ProtectedRuntimeSourceInput; assertCurrent(): void }>;
   clean?: boolean;
   closing?: Promise<boolean>;
 }
@@ -63,7 +82,8 @@ export function assertRuntimeSourceOriginal(
     const records = ports.records();
     if (Object.hasOwn(entry.grant, 'sourceAuthority') && !entry.projectFamily)
       throw new ManagementCommandError('held');
-    const family = entry.projectFamily ? entry.projectFamily(records)
+    const family = entry.projectFamily
+      ? entry.projectFamily(records)
       : records.filter((row) => row.grant.targetId === entry.grant.targetId);
     if (
       !managementValuesEqual(ports.receipt() ?? null, entry.receipt ?? null) ||
@@ -90,12 +110,18 @@ export function closeRuntimeSourceCheck(entry: RuntimeSourceCustody): Promise<bo
   const done = Promise.withResolvers<boolean>();
   entry.closing = done.promise;
   let result: Promise<boolean>;
-  try { result = entry.check.close(); } catch { result = Promise.resolve(false); }
-  void result.catch(() => false).then(clean => {
-    entry.clean = clean;
-    if (!clean && entry.closing === done.promise) delete entry.closing;
-    done.resolve(clean);
-  });
+  try {
+    result = entry.check.close();
+  } catch {
+    result = Promise.resolve(false);
+  }
+  void result
+    .catch(() => false)
+    .then((clean) => {
+      entry.clean = clean;
+      if (!clean && entry.closing === done.promise) delete entry.closing;
+      done.resolve(clean);
+    });
   return done.promise;
 }
 
@@ -106,14 +132,23 @@ type SourceTransitions = {
 };
 
 export async function verifyRuntimeSourceNative(
-  entry: RuntimeSourceCustody, seed: ProviderManagementProfile,
-  candidate: RuntimeSourceCandidate, ports: SourceTransitions
+  entry: RuntimeSourceCustody,
+  seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate,
+  ports: SourceTransitions
 ): Promise<StoredRuntimeSourceCommand> {
   ports.assertCurrent();
   if (!entry.receipt) throw new ManagementCommandError('held');
   ports.write({ ...entry.receipt, phase: 'verifying', resourceHeld: true });
   let identity: RuntimeSourceNativeIdentity | undefined, failure: unknown;
-  const current = () => { try { ports.assertCurrent(); return true; } catch { return false; } };
+  const current = () => {
+    try {
+      ports.assertCurrent();
+      return true;
+    } catch {
+      return false;
+    }
+  };
   try {
     if (entry.check) throw new ManagementCommandError('held');
     entry.check = ports.create(current);
@@ -121,37 +156,54 @@ export async function verifyRuntimeSourceNative(
     ports.assertCurrent();
     identity = await entry.check.run();
     ports.assertCurrent();
-  } catch (error) { failure = error; }
+  } catch (error) {
+    failure = error;
+  }
   const clean = await closeRuntimeSourceCheck(entry);
   ports.assertCurrent(true);
-  const accepted = current() && clean && runtimeSourceNativeIdentityMatches(seed, candidate, identity);
+  const accepted =
+    current() && clean && runtimeSourceNativeIdentityMatches(seed, candidate, identity);
   ports.assertCurrent(true);
   const receipt = entry.receipt;
   const next: StoredRuntimeSourceCommand = accepted
     ? { ...receipt, ...identity, phase: 'verified', resourceHeld: false }
-    : { ...receipt, ...identity, phase: 'held', resourceHeld: !clean,
-      reason: !clean ? 'cleanup-unconfirmed' : failure instanceof RuntimeSourceAdmissionError
-        ? failure.reason : 'native-outcome-unknown' };
+    : {
+        ...receipt,
+        ...identity,
+        phase: 'held',
+        resourceHeld: !clean,
+        reason: !clean
+          ? 'cleanup-unconfirmed'
+          : failure instanceof RuntimeSourceAdmissionError
+            ? failure.reason
+            : 'native-outcome-unknown',
+      };
   ports.write(next, true);
   return next;
 }
 
 export async function settleRuntimeSourceCleanup(
-  entry: RuntimeSourceCustody, seed: ProviderManagementProfile,
-  candidate: RuntimeSourceCandidate, ports: Pick<SourceTransitions, 'assertCurrent' | 'write'>
+  entry: RuntimeSourceCustody,
+  seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate,
+  ports: Pick<SourceTransitions, 'assertCurrent' | 'write'>
 ): Promise<void> {
   if (!entry.check || !(await closeRuntimeSourceCheck(entry))) return;
   ports.assertCurrent();
   if (!entry.receipt) throw new ManagementCommandError('held');
   const { reason: _reason, ...released } = entry.receipt;
-  ports.write(runtimeSourceNativeIdentityMatches(seed, candidate, entry.receipt)
-    ? { ...released, phase: 'verified', resourceHeld: false }
-    : { ...released, phase: 'held', resourceHeld: false, reason: 'native-outcome-unknown' });
+  ports.write(
+    runtimeSourceNativeIdentityMatches(seed, candidate, entry.receipt)
+      ? { ...released, phase: 'verified', resourceHeld: false }
+      : { ...released, phase: 'held', resourceHeld: false, reason: 'native-outcome-unknown' }
+  );
 }
 
 /** The same original fd guards stay open through the Index-owned synchronous transition. */
 export async function qualifyRuntimeSourcePublication(
-  entry: RuntimeSourceCustody, seed: ProviderManagementProfile, candidate: RuntimeSourceCandidate,
+  entry: RuntimeSourceCustody,
+  seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate,
   ports: SourceTransitions & { assertReleased(): void },
   finalize: () => RuntimeSourcePublication
 ): Promise<RuntimeSourcePublication> {
@@ -159,8 +211,12 @@ export async function qualifyRuntimeSourcePublication(
   if (!receipt) throw new ManagementCommandError('held');
   const assertCurrent = () => ports.assertCurrent();
   const indexed = entry.record !== undefined && Object.hasOwn(entry.record, 'sourceIdentity');
-  if (indexed && (receipt.resourceHeld || receipt.phase === 'verifying' ||
-      (candidate.nativeCli && !runtimeSourceNativeIdentityMatches(seed, candidate, receipt))))
+  if (
+    indexed &&
+    (receipt.resourceHeld ||
+      receipt.phase === 'verifying' ||
+      (candidate.nativeCli && !runtimeSourceNativeIdentityMatches(seed, candidate, receipt)))
+  )
     return { commandId: entry.commandId, phase: 'held', reason: 'native-outcome-unknown' };
   try {
     await verifyRuntimeSourceCandidate(seed, candidate, assertCurrent);
@@ -176,15 +232,22 @@ export async function qualifyRuntimeSourcePublication(
     receipt = await verifyRuntimeSourceNative(entry, seed, candidate, ports);
   }
   if (!indexed && receipt.phase === 'held')
-    return { commandId: entry.commandId, phase: 'held', ...(receipt.reason ? { reason: receipt.reason } : {}) };
+    return {
+      commandId: entry.commandId,
+      phase: 'held',
+      ...(receipt.reason ? { reason: receipt.reason } : {}),
+    };
   assertCurrent();
   const checks: Awaited<ReturnType<typeof verifyRuntimeSourceExecutable>>[] = [];
   try {
     checks.push(await verifyRuntimeSourceExecutable(candidate.executable, assertCurrent));
     if (candidate.nativeCli)
-      checks.push(await verifyRuntimeSourceExecutable(candidate.nativeCli.executable, assertCurrent));
+      checks.push(
+        await verifyRuntimeSourceExecutable(candidate.nativeCli.executable, assertCurrent)
+      );
     for (const check of checks) check.assertCurrent();
-    if (candidate.openCodeConfiguration) captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration);
+    if (candidate.openCodeConfiguration)
+      captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration);
   } catch (error) {
     for (const check of checks) check.close();
     ports.assertCurrent(true);

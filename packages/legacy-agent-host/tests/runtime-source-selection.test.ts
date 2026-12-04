@@ -22,7 +22,12 @@ import {
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { createTestRuntimeSourceIndex } from './fixtures/protected-runtime-source-index.ts';
-import { PreparedRuntimeSourceSeed } from '../dist/composition/PreparedRuntimeSourceSeed.js';
+import {
+  PreparedRuntimeSourceSeed,
+  PreparedRuntimeSourceSeeds,
+  PreparedRuntimeSourceCandidate,
+  assertOriginalRuntimeSourcePredecessor,
+} from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
 import { installRuntimeSourceAuthority } from '../dist/composition/readProfile.js';
@@ -2175,11 +2180,8 @@ function installedSourceFixture(t: TestContext) {
     }),
   ];
   const profile = teamHostProfileSchema.parse(base.profile);
-  const lease = acquireProfileWriterLease(base.root),
-    assertWriter = () => lease.assertCurrent();
-  const issuer = installRuntimeSourceAuthority(profile, lease, {
-    kind: 'programmatic-host-profile',
-  });
+  let lease = acquireProfileWriterLease(base.root);
+  const assertWriter = () => lease.assertCurrent();
   const authority = {
     version: 1 as const,
     kind: 'host-profile' as const,
@@ -2203,33 +2205,41 @@ function installedSourceFixture(t: TestContext) {
     commands = new FileManagementCommandStore(base.root);
   let nativeRuns = 0,
     nativeCloses = 0;
-  const identity = new ManagementFingerprintIdentity(
-    base.root,
-    { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
-    assertWriter,
-    commands,
-    () => owner.assertFingerprintIdentityCreationEligible()
-  );
-  const owner: RuntimeSourceIndex = new RuntimeSourceIndex(profile, assertWriter, {
-    sourceAuthority: issuer,
-    captureFingerprintIdentity: () => identity.capture(),
-    captureOriginalFingerprintIdentity: (saved) => identity.captureOriginal(saved),
-    createNativeCheck: (_seed, candidate, current) => ({
-      run: async () => {
-        assert.equal(current(), true);
-        nativeRuns++;
-        assert.ok(candidate.nativeCli);
-        return { nativeVersion: candidate.nativeCli.version };
-      },
-      close: async () => {
-        nativeCloses++;
-        return true;
-      },
-    }),
-  });
+  function open(ownedLease: typeof lease) {
+    const current = () => ownedLease.assertCurrent();
+    const issuer = installRuntimeSourceAuthority(profile, ownedLease, {
+      kind: 'programmatic-host-profile',
+    });
+    const identity = new ManagementFingerprintIdentity(
+      base.root,
+      { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId },
+      current,
+      commands,
+      () => owner.assertFingerprintIdentityCreationEligible()
+    );
+    const owner: RuntimeSourceIndex = new RuntimeSourceIndex(profile, current, {
+      sourceAuthority: issuer,
+      captureFingerprintIdentity: () => identity.capture(),
+      captureOriginalFingerprintIdentity: (saved) => identity.captureOriginal(saved),
+      createNativeCheck: (_seed, candidate, isCurrent) => ({
+        run: async () => {
+          assert.equal(isCurrent(), true);
+          nativeRuns++;
+          assert.ok(candidate.nativeCli);
+          return { nativeVersion: candidate.nativeCli.version };
+        },
+        close: async () => {
+          nativeCloses++;
+          return true;
+        },
+      }),
+    });
+    return { owner, identity };
+  }
+  let epoch = open(lease);
   t.after(async () => {
     try {
-      await owner.close();
+      await epoch.owner.close();
     } finally {
       lease.release();
       rmSync(base.root, { recursive: true, force: true });
@@ -2239,12 +2249,19 @@ function installedSourceFixture(t: TestContext) {
   return {
     ...base,
     profile,
-    owner,
+    get owner() { return epoch.owner; },
     grant,
     grantFor,
     commands,
     candidate,
-    identity,
+    get identity() { return epoch.identity; },
+    async restart(beforeOpen?: () => void) {
+      await epoch.owner.close();
+      lease.release();
+      lease = acquireProfileWriterLease(base.root);
+      beforeOpen?.();
+      epoch = open(lease);
+    },
     records: () => new FileRuntimeSourceIndex(base.root, assertWriter).read(),
     commandBytes: (id: string) =>
       readFileSync(join(base.root, 'management-commands', managementDigest(id) + '.json'), 'utf8'),

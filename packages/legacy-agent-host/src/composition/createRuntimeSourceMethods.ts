@@ -19,6 +19,7 @@ import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate
 import {
   assembleRuntimeSourcePublication,
   prepareRuntimeSourcePublicationIdentity,
+  prepareRuntimeSourcePredecessor,
 } from './runtimeRecipe.js';
 import {
   publishRuntimeSourceRequestSchema,
@@ -309,12 +310,47 @@ export function readRuntimeSourceManagementOriginal(
   return result;
 }
 
+/** Exact completed replay returns metadata only, without re-admission or material preparation. */
+function completedRuntimeSourceReplay(
+  state: RuntimeSourcePublicationPorts,
+  requested: PublishRuntimeSource,
+  entry: RuntimeSourceCustody
+): RuntimeSourcePublication | undefined {
+  const saved = entry.receipt,
+    record = entry.record;
+  if (!('sourceAuthority' in requested.grant) || saved?.phase !== 'published') return;
+  state.assertOriginal(entry);
+  if (!record || saved.resourceHeld) return fail('held');
+  if (saved.publicationJson) readStoredRuntimeSourcePublication(saved, record);
+  else if ('sourceIdentity' in saved || 'sourceIdentity' in record) fail('held');
+  const original = {
+    grant: record.grant,
+    commandId: saved.commandId,
+    expectedRevision: saved.expectedRevision,
+    candidate: record.candidate,
+    ...(record.intent ? { intent: record.intent } : {}),
+  };
+  state.assertOriginalGrant(requested.grant, original.grant);
+  if (!isDeepStrictEqual({ ...requested, grant: original.grant }, original)) fail('conflict');
+  const result = state.lookupPrepared({ grant: entry.grant, commandId: saved.commandId }, entry);
+  state.assertOriginal(entry);
+  if (result?.phase !== 'published') return fail('held');
+  return result;
+}
+
 export async function publishRuntimeSourceCandidate(
   state: RuntimeSourcePublicationPorts,
   requested: PublishRuntimeSource,
   admit: (profile: ProviderManagementProfile) => void,
   entry: RuntimeSourceCustody
 ): Promise<RuntimeSourcePublication> {
+  state.assertOriginal(entry);
+  const completed = completedRuntimeSourceReplay(state, requested, entry);
+  if (completed) return completed;
+  await prepareRuntimeSourcePredecessor(state, requested, entry);
+  await state.preparation.prepare(requested.grant, requested.commandId, true, () =>
+    state.assertOriginal(entry)
+  );
   state.assertOriginal(entry);
   const seed = state.seed(requested.grant);
   if (
@@ -323,12 +359,12 @@ export async function publishRuntimeSourceCandidate(
       requested.expectedRevision
   )
     fail('conflict');
-  const { input, fingerprint, record } = await prepareRuntimeSourcePublicationIdentity(
-    state,
-    requested,
-    seed,
-    entry
-  );
+  const {
+    input,
+    fingerprint,
+    record,
+    assertCurrent: assertMaterial,
+  } = await prepareRuntimeSourcePublicationIdentity(state, requested, seed, entry);
   state.assertOriginal(entry);
   const prior = state.commands.read(input.commandId);
   if (prior) {
@@ -376,6 +412,7 @@ export async function publishRuntimeSourceCandidate(
     entry.nativePreparation.assertCurrent();
     state.assertOriginal(entry);
   }
+  assertMaterial();
   const receipt: StoredRuntimeSourceCommand =
     prior ??
     storedRuntimeSourceCommandSchema.parse({
@@ -408,6 +445,10 @@ export async function publishRuntimeSourceCandidate(
     input.candidate,
     {
       ...state.transitions(entry),
+      assertCurrent: (cleanup = false) => {
+        state.assertOriginal(entry, cleanup);
+        if (!cleanup) assertMaterial();
+      },
       assertReleased: () => state.assertSourceReleased(input.grant.targetId, input.commandId),
       create: (current) => {
         if (state.options.prepareNativeCheck) {
@@ -433,20 +474,20 @@ export async function publishRuntimeSourceCandidate(
       if (known?.phase === 'published') return known;
       // No await separates original fd/path checks from the existing atomic publication.
       // Admission preserves auth/config bindings and cannot replace an admitted profile ID.
-      state.assertOriginal(entry);
+      assertMaterial();
       if ('sourceIdentity' in input) {
         if (!entry.record) state.writeIndex(entry, record, state.seedRevision(input.grant, seed));
         else if (!isDeepStrictEqual(entry.record, record)) fail('held');
-        state.assertOriginal(entry);
+        assertMaterial();
         admit(managementProfile);
-        state.assertOriginal(entry);
+        assertMaterial();
       } else {
         admit(managementProfile);
         state.writeIndex(entry, record, state.seedRevision(input.grant, seed));
       }
       const { reason: _reason, ...ack } = entry.receipt ?? fail('held');
       state.writeReceipt(entry, { ...ack, phase: 'published', resourceHeld: false });
-      state.assertOriginal(entry);
+      assertMaterial();
       return {
         commandId: input.commandId,
         phase: 'published',

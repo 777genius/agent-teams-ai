@@ -1992,171 +1992,279 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
 });
 
 for (const outcome of ['confirmed', 'readiness-held', 'native-unknown'] as const)
-test(`live OpenCode Remove starts physical Stop before joining original readiness cleanup: ${outcome}`, async t => {
-  const live = await openCodeInitialFixture(t, { key: 'TEST-key', liveRemove: true });
-  assert.equal((await live.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
-  const admitted = await live.rpc('runtime.open', live.target, live.command) as { ok: boolean };
-  assert.equal(admitted.ok, true, JSON.stringify(admitted));
-  assert.equal(live.opens(), 2);
-  const target = live.contexts[1]!, driver = live.sessions[1]!, peer = live.sessions[0]!;
-  const binding = normalizeBinding(target.endpoint.binding), runtime = new FileRuntimeStore(live.root);
-  assert.equal(target.profile.provider, 'opencode');
-  assert.equal(runtime.fenced(binding, tx => tx.get()?.phase), 'allocated');
-  if (outcome === 'native-unknown') driver.cleanup = 'unknown';
-  const before = await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration };
-  const payload = { expectedRevision: before.value.revision, members: [] };
-  const envelope = { commandId: 'TEST-live-stop-order-remove',
-    liveRoster: { phase: 'capture' as const, remainingMs: 100_000 } };
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const originalCancel = ModelProbeOwner.prototype.cancelTeamPreparations;
-  const teamDigest = runtimeDigest(live.selected.teams[0]!.binding);
-  const destination = runtimeDigest({ launchId: binding.runId, memberId: binding.memberId });
-  let cancellations = 0, settled = false;
-  const cancellation = t.mock.method(ModelProbeOwner.prototype, 'cancelTeamPreparations', async function (
-    this: ModelProbeOwner, ...args: Parameters<typeof originalCancel>
-  ) {
-    if (args[0] !== teamDigest || args[2] !== destination) return originalCancel.apply(this, args);
-    assert.equal(args[1], undefined);
-    cancellations++;
-    // Delay only the existing cleanup boundary after its real original receipt traversal.
-    await originalCancel.apply(this, args);
-    entered.resolve();
-    await release.promise;
-    if (outcome === 'readiness-held') throw new Error('TEST original readiness cleanup remains held');
+  test(`live OpenCode Remove starts physical Stop before joining original readiness cleanup: ${outcome}`, async (t) => {
+    const live = await openCodeInitialFixture(t, { key: 'TEST-key', liveRemove: true });
+    assert.equal(
+      ((await live.rpc('runtime.open', { memberId: 'alice-id' })) as { ok: boolean }).ok,
+      true
+    );
+    const admitted = (await live.rpc('runtime.open', live.target, live.command)) as { ok: boolean };
+    assert.equal(admitted.ok, true, JSON.stringify(admitted));
+    assert.equal(live.opens(), 2);
+    const target = live.contexts[1]!,
+      driver = live.sessions[1]!,
+      peer = live.sessions[0]!;
+    const binding = normalizeBinding(target.endpoint.binding),
+      runtime = new FileRuntimeStore(live.root);
+    assert.equal(target.profile.provider, 'opencode');
+    assert.equal(
+      runtime.fenced(binding, (tx) => tx.get()?.phase),
+      'allocated'
+    );
+    if (outcome === 'native-unknown') driver.cleanup = 'unknown';
+    const before = (await live.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration };
+    const payload = { expectedRevision: before.value.revision, members: [] };
+    const envelope = {
+      commandId: 'TEST-live-stop-order-remove',
+      liveRoster: { phase: 'capture' as const, remainingMs: 100_000 },
+    };
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const originalCancel = ModelProbeOwner.prototype.cancelTeamPreparations;
+    const teamDigest = runtimeDigest(live.selected.teams[0]!.binding);
+    const destination = runtimeDigest({ launchId: binding.runId, memberId: binding.memberId });
+    let cancellations = 0,
+      settled = false;
+    const cancellation = t.mock.method(
+      ModelProbeOwner.prototype,
+      'cancelTeamPreparations',
+      async function (this: ModelProbeOwner, ...args: Parameters<typeof originalCancel>) {
+        if (args[0] !== teamDigest || args[2] !== destination)
+          return originalCancel.apply(this, args);
+        assert.equal(args[1], undefined);
+        cancellations++;
+        // Delay only the existing cleanup boundary after its real original receipt traversal.
+        await originalCancel.apply(this, args);
+        entered.resolve();
+        await release.promise;
+        if (outcome === 'readiness-held')
+          throw new Error('TEST original readiness cleanup remains held');
+      }
+    );
+    t.after(() => cancellation.mock.restore());
+    const pending = live.rpc('team.roster.replace', payload, envelope).then((value) => {
+      settled = true;
+      return value as LiveRosterResponse;
+    });
+    let result: LiveRosterResponse;
+    try {
+      await Promise.race([
+        entered.promise,
+        pending.then(() => assert.fail('Remove must reach original readiness cleanup')),
+      ]);
+      await eventually(
+        () => driver.closeCalls === 1,
+        'pending readiness cleanup cannot postpone original physical Stop'
+      );
+      assert.equal(
+        settled,
+        false,
+        'physical Stop alone cannot publish completed membership cleanup'
+      );
+      assert.equal(cancellations, 1);
+      assert.equal(peer.closeCalls, 0, 'the original peer remains attached');
+      assert.equal(live.opens(), 2, 'Stop and readiness cleanup allocate no successor');
+      assert.deepEqual(await live.rpc('team.roster.read', {}), before);
+      await eventually(
+        () =>
+          runtime.fenced(binding, (tx) => tx.get()?.custody) ===
+          (outcome === 'native-unknown' ? 'unknown' : 'released'),
+        'the actual physical closure result is retained'
+      );
+    } finally {
+      release.resolve();
+      result = await pending;
+    }
+    if (outcome === 'confirmed') {
+      assert.ok(result.ok && 'value' in result, JSON.stringify(result));
+      const after = (await live.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration };
+      assert.equal(
+        after.value.members.some((row) => row.memberId === binding.memberId),
+        false
+      );
+      assert.equal(
+        after.value.removedMembers.find((row) => row.memberId === binding.memberId)?.name,
+        'bob'
+      );
+    } else {
+      assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
+      assert.equal(result.liveRosterPending.phase, 'held');
+      assert.deepEqual(await live.rpc('team.roster.read', {}), before);
+    }
+    assert.deepEqual(await live.rpc('team.roster.replace', payload, envelope), result);
+    assert.equal(driver.closeCalls, 1, 'retained Remove never repeats physical Stop');
+    assert.equal(cancellations, 1, 'retained Remove never admits another readiness cleanup');
+    assert.equal(peer.closeCalls, 0);
+    assert.equal(live.opens(), 2);
+    cancellation.mock.restore();
   });
-  t.after(() => cancellation.mock.restore());
-  const pending = live.rpc('team.roster.replace', payload, envelope).then(value => {
-    settled = true;
-    return value as LiveRosterResponse;
-  });
-  let result: LiveRosterResponse;
-  try {
-    await Promise.race([entered.promise, pending.then(() => assert.fail('Remove must reach original readiness cleanup'))]);
-    await eventually(() => driver.closeCalls === 1, 'pending readiness cleanup cannot postpone original physical Stop');
-    assert.equal(settled, false, 'physical Stop alone cannot publish completed membership cleanup');
-    assert.equal(cancellations, 1);
-    assert.equal(peer.closeCalls, 0, 'the original peer remains attached');
-    assert.equal(live.opens(), 2, 'Stop and readiness cleanup allocate no successor');
-    assert.deepEqual(await live.rpc('team.roster.read', {}), before);
-    await eventually(() => runtime.fenced(binding, tx => tx.get()?.custody) ===
-      (outcome === 'native-unknown' ? 'unknown' : 'released'), 'the actual physical closure result is retained');
-  } finally {
-    release.resolve();
-    result = await pending;
-  }
-  if (outcome === 'confirmed') {
-    assert.ok(result.ok && 'value' in result, JSON.stringify(result));
-    const after = await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration };
-    assert.equal(after.value.members.some(row => row.memberId === binding.memberId), false);
-    assert.equal(after.value.removedMembers.find(row => row.memberId === binding.memberId)?.name, 'bob');
-  } else {
-    assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
-    assert.equal(result.liveRosterPending.phase, 'held');
-    assert.deepEqual(await live.rpc('team.roster.read', {}), before);
-  }
-  assert.deepEqual(await live.rpc('team.roster.replace', payload, envelope), result);
-  assert.equal(driver.closeCalls, 1, 'retained Remove never repeats physical Stop');
-  assert.equal(cancellations, 1, 'retained Remove never admits another readiness cleanup');
-  assert.equal(peer.closeCalls, 0);
-  assert.equal(live.opens(), 2);
-  cancellation.mock.restore();
-});
 
 for (const outcome of ['confirmed', 'readiness-held', 'native-unknown'] as const)
-test(`live Remove starts current Stop while historical OpenCode readiness cleanup is pending: ${outcome}`, async t => {
-  const live = await openCodeInitialFixture(t, { key: 'TEST-key', liveRemove: true, liveRestore: true });
-  assert.equal((await live.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
-  assert.equal((await live.rpc('runtime.open', live.target, live.command) as { ok: boolean }).ok, true);
-  const historical = live.contexts[1]!, historicalDriver = live.sessions[1]!, peer = live.sessions[0]!;
-  const oldBinding = normalizeBinding(historical.endpoint.binding), runtime = new FileRuntimeStore(live.root);
-  assert.equal(historical.profile.provider, 'opencode');
-  const roster = async () => (await live.rpc('team.roster.read', {}) as { value: TeamRosterConfiguration }).value;
-  const initial = await roster();
-  const removed = await live.rpc('team.roster.replace', {
-    expectedRevision: initial.revision, members: [],
-  }, { commandId: 'TEST-multi-stop-first-remove',
-    liveRoster: { phase: 'capture', remainingMs: 100_000 } }) as LiveRosterResponse;
-  assert.ok(removed.ok && 'value' in removed, JSON.stringify(removed));
-  assert.equal(historicalDriver.closeCalls, 1);
-  assert.equal(runtime.fenced(oldBinding, tx => tx.get()?.custody), 'released');
-  const afterRemove = await roster(), retired = afterRemove.removedMembers.find(row => row.memberId === oldBinding.memberId);
-  assert.ok(retired);
-  const restorePayload = { expectedRevision: afterRemove.revision,
-    members: [{ name: retired.name, ...retired.settings }] };
-  const restoreId = 'TEST-multi-stop-restore';
-  const captured = await live.rpc('team.roster.replace', restorePayload, { commandId: restoreId,
-    liveRoster: { phase: 'capture', remainingMs: 100_000 } }) as LiveRosterResponse;
-  assert.ok(captured.ok && 'liveRosterCapture' in captured, JSON.stringify(captured));
-  assert.equal(live.opens(), 2, 'actual Restore capture allocates no native successor');
-  const restored = await live.rpc('team.roster.replace', restorePayload, { commandId: restoreId,
-    liveRoster: { phase: 'continue', captureDigest: captured.liveRosterCapture.captureDigest,
-      remainingMs: 100_000 } }) as LiveRosterResponse;
-  assert.ok(restored.ok && 'value' in restored, JSON.stringify(restored));
-  assert.equal(live.opens(), 3);
-  const current = live.contexts[2]!, driver = live.sessions[2]!;
-  const binding = normalizeBinding(current.endpoint.binding);
-  assert.equal(current.profile.provider, 'claude', 'unchanged retired settings inherit the original saved Team provider');
-  assert.equal(binding.memberId, oldBinding.memberId);
-  assert.notEqual(runtimeDigest(binding), runtimeDigest(oldBinding));
-  assert.notEqual(driver, historicalDriver, 'the two actual Runtime originals have distinct physical drivers');
-  assert.equal(runtime.fenced(binding, tx => tx.get()?.phase), 'allocated');
-  if (outcome === 'native-unknown') driver.cleanup = 'unknown';
-  const before = await roster(), payload = { expectedRevision: before.revision, members: [] };
-  const envelope = { commandId: 'TEST-multi-stop-second-remove',
-    liveRoster: { phase: 'capture' as const, remainingMs: 100_000 } };
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const originalCancel = ModelProbeOwner.prototype.cancelTeamPreparations;
-  const teamDigest = runtimeDigest(live.selected.teams[0]!.binding);
-  const destination = runtimeDigest({ launchId: oldBinding.runId, memberId: oldBinding.memberId });
-  let cancellations = 0, settled = false;
-  const cancellation = t.mock.method(ModelProbeOwner.prototype, 'cancelTeamPreparations', async function (
-    this: ModelProbeOwner, ...args: Parameters<typeof originalCancel>
-  ) {
-    if (args[0] !== teamDigest || args[2] !== destination) return originalCancel.apply(this, args);
-    assert.equal(args[1], undefined);
-    cancellations++;
-    await originalCancel.apply(this, args);
-    entered.resolve();
-    await release.promise;
-    if (outcome === 'readiness-held') throw new Error('TEST historical readiness cleanup remains held');
-  });
-  t.after(() => cancellation.mock.restore());
-  const pending = live.rpc('team.roster.replace', payload, envelope).then(value => {
-    settled = true;
-    return value as LiveRosterResponse;
-  });
-  let result: LiveRosterResponse;
-  try {
-    await Promise.race([entered.promise, pending.then(() => assert.fail('Remove must retain the historical cleanup target'))]);
-    await eventually(() => driver.closeCalls === 1, 'historical readiness debt cannot postpone current physical Stop');
-    assert.equal(settled, false, 'all original cleanup outcomes precede roster publication');
-    assert.equal(cancellations, 1);
-    assert.equal(historicalDriver.closeCalls, 1, 'historical released Stop is not repeated');
+  test(`live Remove starts current Stop while historical OpenCode readiness cleanup is pending: ${outcome}`, async (t) => {
+    const live = await openCodeInitialFixture(t, {
+      key: 'TEST-key',
+      liveRemove: true,
+      liveRestore: true,
+    });
+    assert.equal(
+      ((await live.rpc('runtime.open', { memberId: 'alice-id' })) as { ok: boolean }).ok,
+      true
+    );
+    assert.equal(
+      ((await live.rpc('runtime.open', live.target, live.command)) as { ok: boolean }).ok,
+      true
+    );
+    const historical = live.contexts[1]!,
+      historicalDriver = live.sessions[1]!,
+      peer = live.sessions[0]!;
+    const oldBinding = normalizeBinding(historical.endpoint.binding),
+      runtime = new FileRuntimeStore(live.root);
+    assert.equal(historical.profile.provider, 'opencode');
+    const roster = async () =>
+      ((await live.rpc('team.roster.read', {})) as { value: TeamRosterConfiguration }).value;
+    const initial = await roster();
+    const removed = (await live.rpc(
+      'team.roster.replace',
+      {
+        expectedRevision: initial.revision,
+        members: [],
+      },
+      {
+        commandId: 'TEST-multi-stop-first-remove',
+        liveRoster: { phase: 'capture', remainingMs: 100_000 },
+      }
+    )) as LiveRosterResponse;
+    assert.ok(removed.ok && 'value' in removed, JSON.stringify(removed));
+    assert.equal(historicalDriver.closeCalls, 1);
+    assert.equal(
+      runtime.fenced(oldBinding, (tx) => tx.get()?.custody),
+      'released'
+    );
+    const afterRemove = await roster(),
+      retired = afterRemove.removedMembers.find((row) => row.memberId === oldBinding.memberId);
+    assert.ok(retired);
+    const restorePayload = {
+      expectedRevision: afterRemove.revision,
+      members: [{ name: retired.name, ...retired.settings }],
+    };
+    const restoreId = 'TEST-multi-stop-restore';
+    const captured = (await live.rpc('team.roster.replace', restorePayload, {
+      commandId: restoreId,
+      liveRoster: { phase: 'capture', remainingMs: 100_000 },
+    })) as LiveRosterResponse;
+    assert.ok(captured.ok && 'liveRosterCapture' in captured, JSON.stringify(captured));
+    assert.equal(live.opens(), 2, 'actual Restore capture allocates no native successor');
+    const restored = (await live.rpc('team.roster.replace', restorePayload, {
+      commandId: restoreId,
+      liveRoster: {
+        phase: 'continue',
+        captureDigest: captured.liveRosterCapture.captureDigest,
+        remainingMs: 100_000,
+      },
+    })) as LiveRosterResponse;
+    assert.ok(restored.ok && 'value' in restored, JSON.stringify(restored));
+    assert.equal(live.opens(), 3);
+    const current = live.contexts[2]!,
+      driver = live.sessions[2]!;
+    const binding = normalizeBinding(current.endpoint.binding);
+    assert.equal(
+      current.profile.provider,
+      'claude',
+      'unchanged retired settings inherit the original saved Team provider'
+    );
+    assert.equal(binding.memberId, oldBinding.memberId);
+    assert.notEqual(runtimeDigest(binding), runtimeDigest(oldBinding));
+    assert.notEqual(
+      driver,
+      historicalDriver,
+      'the two actual Runtime originals have distinct physical drivers'
+    );
+    assert.equal(
+      runtime.fenced(binding, (tx) => tx.get()?.phase),
+      'allocated'
+    );
+    if (outcome === 'native-unknown') driver.cleanup = 'unknown';
+    const before = await roster(),
+      payload = { expectedRevision: before.revision, members: [] };
+    const envelope = {
+      commandId: 'TEST-multi-stop-second-remove',
+      liveRoster: { phase: 'capture' as const, remainingMs: 100_000 },
+    };
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const originalCancel = ModelProbeOwner.prototype.cancelTeamPreparations;
+    const teamDigest = runtimeDigest(live.selected.teams[0]!.binding);
+    const destination = runtimeDigest({
+      launchId: oldBinding.runId,
+      memberId: oldBinding.memberId,
+    });
+    let cancellations = 0,
+      settled = false;
+    const cancellation = t.mock.method(
+      ModelProbeOwner.prototype,
+      'cancelTeamPreparations',
+      async function (this: ModelProbeOwner, ...args: Parameters<typeof originalCancel>) {
+        if (args[0] !== teamDigest || args[2] !== destination)
+          return originalCancel.apply(this, args);
+        assert.equal(args[1], undefined);
+        cancellations++;
+        await originalCancel.apply(this, args);
+        entered.resolve();
+        await release.promise;
+        if (outcome === 'readiness-held')
+          throw new Error('TEST historical readiness cleanup remains held');
+      }
+    );
+    t.after(() => cancellation.mock.restore());
+    const pending = live.rpc('team.roster.replace', payload, envelope).then((value) => {
+      settled = true;
+      return value as LiveRosterResponse;
+    });
+    let result: LiveRosterResponse;
+    try {
+      await Promise.race([
+        entered.promise,
+        pending.then(() => assert.fail('Remove must retain the historical cleanup target')),
+      ]);
+      await eventually(
+        () => driver.closeCalls === 1,
+        'historical readiness debt cannot postpone current physical Stop'
+      );
+      assert.equal(settled, false, 'all original cleanup outcomes precede roster publication');
+      assert.equal(cancellations, 1);
+      assert.equal(historicalDriver.closeCalls, 1, 'historical released Stop is not repeated');
+      assert.equal(peer.closeCalls, 0);
+      assert.equal(live.opens(), 3);
+      assert.deepEqual(await roster(), before);
+      await eventually(
+        () =>
+          runtime.fenced(binding, (tx) => tx.get()?.custody) ===
+          (outcome === 'native-unknown' ? 'unknown' : 'released'),
+        'current physical custody outcome is retained'
+      );
+    } finally {
+      release.resolve();
+      result = await pending;
+    }
+    if (outcome === 'confirmed') {
+      assert.ok(result.ok && 'value' in result, JSON.stringify(result));
+      assert.equal(
+        (await roster()).members.some((row) => row.memberId === binding.memberId),
+        false
+      );
+    } else {
+      assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
+      assert.equal(result.liveRosterPending.phase, 'held');
+      assert.deepEqual(await roster(), before);
+    }
+    assert.deepEqual(await live.rpc('team.roster.replace', payload, envelope), result);
+    assert.equal(cancellations, 1, 'retained Remove cannot repeat historical readiness cleanup');
+    assert.equal(historicalDriver.closeCalls, 1);
+    assert.equal(driver.closeCalls, 1);
     assert.equal(peer.closeCalls, 0);
     assert.equal(live.opens(), 3);
-    assert.deepEqual(await roster(), before);
-    await eventually(() => runtime.fenced(binding, tx => tx.get()?.custody) ===
-      (outcome === 'native-unknown' ? 'unknown' : 'released'), 'current physical custody outcome is retained');
-  } finally {
-    release.resolve();
-    result = await pending;
-  }
-  if (outcome === 'confirmed') {
-    assert.ok(result.ok && 'value' in result, JSON.stringify(result));
-    assert.equal((await roster()).members.some(row => row.memberId === binding.memberId), false);
-  } else {
-    assert.ok(result.ok && 'liveRosterPending' in result, JSON.stringify(result));
-    assert.equal(result.liveRosterPending.phase, 'held');
-    assert.deepEqual(await roster(), before);
-  }
-  assert.deepEqual(await live.rpc('team.roster.replace', payload, envelope), result);
-  assert.equal(cancellations, 1, 'retained Remove cannot repeat historical readiness cleanup');
-  assert.equal(historicalDriver.closeCalls, 1);
-  assert.equal(driver.closeCalls, 1);
-  assert.equal(peer.closeCalls, 0);
-  assert.equal(live.opens(), 3);
-  cancellation.mock.restore();
-});
+    cancellation.mock.restore();
+  });
 
 test('NDJSON unknown native cleanup keeps the saved roster and its original grants bound', async (t) => {
   const f = await fixture(t, {

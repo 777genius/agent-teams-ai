@@ -12,6 +12,7 @@ import {
   protectedRuntimeSourceGrantSchema,
   runtimeSourceCandidateSchema,
   runtimeSourceIdentitySchema,
+  protectedRuntimeSourceInputSchema,
 } from './runtimeSourceContracts.js';
 import { runtimeSourceRecipeMaterial } from './runtimeSourceProcessOrigin.js';
 import type { SourceRecipeIdentity } from './runtimeSourceProcessOrigin.js';
@@ -23,6 +24,7 @@ import type {
   ProtectedRuntimeSourceGrant,
   RuntimeSourceCandidate,
   RuntimeSourceIdentity,
+  ProtectedRuntimeSourceInput,
 } from './runtimeSourceContracts.js';
 
 const held = (): never => {
@@ -305,28 +307,128 @@ export class PreparedRuntimeSourceSeed {
 
 /** Private completed material only. Copied companions cannot recreate this original. */
 export class PreparedRuntimeSourceCandidate {
-  readonly #seed: PreparedRuntimeSourceSeed;
+  readonly #purpose: 'fresh' | 'predecessor';
+  readonly #seed: PreparedRuntimeSourceSeed | undefined;
   readonly #grant: ProtectedRuntimeSourceGrant;
   readonly #candidate: RuntimeSourceCandidate;
   readonly #identity: RuntimeSourceIdentity;
   readonly #current: () => void;
+  readonly #original:
+    | Readonly<{
+        input: ProtectedRuntimeSourceInput;
+        header: CapturedHostFingerprintIdentity;
+      }>
+    | undefined;
   #lost = false;
 
   constructor(
     token: symbol,
-    seed: PreparedRuntimeSourceSeed,
+    seed: PreparedRuntimeSourceSeed | undefined,
     grant: ProtectedRuntimeSourceGrant,
     candidate: RuntimeSourceCandidate,
     identity: RuntimeSourceIdentity,
-    current: () => void
+    current: () => void,
+    original?: Readonly<{
+      input: ProtectedRuntimeSourceInput;
+      header: CapturedHostFingerprintIdentity;
+    }>
   ) {
-    if (token !== candidateToken) held();
+    if (token !== candidateToken || (original === undefined && seed === undefined)) held();
+    this.#purpose = original === undefined ? 'fresh' : 'predecessor';
     this.#seed = seed;
     this.#grant = grant;
     this.#candidate = candidate;
     this.#identity = identity;
     this.#current = current;
+    this.#original = original;
     Object.freeze(this);
+  }
+
+  /** Historical C only: the saved D is metadata, never a proof of a currently usable seed. */
+  static async prepareOriginalPredecessor(
+    input: ProtectedRuntimeSourceInput,
+    header: CapturedHostFingerprintIdentity,
+    assertOriginal: () => void,
+    assertPreparing: () => void
+  ): Promise<PreparedRuntimeSourceCandidate> {
+    const original = structuredClone(input),
+      bytes = JSON.stringify(input);
+    protectedRuntimeSourceInputSchema.parse(original);
+    const stable = () => {
+      checkVoid(assertOriginal);
+      header.assertCurrent();
+      if (
+        !isDeepStrictEqual(input, original) ||
+        JSON.stringify(input) !== bytes ||
+        !isDeepStrictEqual(original.sourceIdentity.fingerprintKdf, header.value.fingerprintKdf)
+      )
+        held();
+      checkVoid(assertOriginal);
+      header.assertCurrent();
+    };
+    const current = () => {
+      stable();
+      try {
+        checkVoid(assertPreparing);
+      } finally {
+        stable();
+      }
+    };
+    current();
+    const proof = await deriveProtectedMaterialFingerprint(
+      {
+        domain: 'agent-teams/runtime-source-candidate/v3',
+        grant: original.grant,
+        candidate: original.candidate,
+        seedMetadata: original.sourceIdentity.seedMetadata,
+      },
+      header.value.fingerprintKdf,
+      current
+    );
+    current();
+    if (
+      proof.fingerprint !== original.sourceIdentity.candidateFingerprint ||
+      !isDeepStrictEqual(proof.fingerprintKdf, original.sourceIdentity.fingerprintKdf)
+    )
+      held();
+    return new PreparedRuntimeSourceCandidate(
+      candidateToken,
+      undefined,
+      original.grant,
+      original.candidate,
+      original.sourceIdentity,
+      stable,
+      { input: original, header }
+    );
+  }
+
+  /** Checking-only original reader; it cannot return D, C, a descriptor or runnable authority. */
+  static assertOriginalPredecessor(
+    proof: PreparedRuntimeSourceCandidate,
+    input: ProtectedRuntimeSourceInput,
+    header: CapturedHostFingerprintIdentity
+  ): void {
+    if (
+      typeof proof !== 'object' ||
+      proof === null ||
+      !(#purpose in proof) ||
+      proof.#purpose !== 'predecessor' ||
+      !proof.#original ||
+      proof.#original.header.value !== header.value ||
+      !isDeepStrictEqual(proof.#original.input, input) ||
+      JSON.stringify(proof.#original.input) !== JSON.stringify(input)
+    )
+      held();
+    if (proof.#lost) held();
+    try {
+      proof.#current();
+      header.assertCurrent();
+      proof.#original.header.assertCurrent();
+      proof.#current();
+    } catch (error) {
+      proof.#lost = true;
+      throw error;
+    }
   }
 
   static identityFor(
@@ -340,6 +442,7 @@ export class PreparedRuntimeSourceCandidate {
       typeof proof !== 'object' ||
       proof === null ||
       !(#seed in proof) ||
+      proof.#purpose !== 'fresh' ||
       proof.#seed !== seed ||
       !isDeepStrictEqual(proof.#grant, grant) ||
       JSON.stringify(proof.#grant) !== JSON.stringify(grant) ||
@@ -364,6 +467,8 @@ export class PreparedRuntimeSourceCandidate {
 }
 
 const readActualCandidateIdentity = PreparedRuntimeSourceCandidate.identityFor;
+export const assertOriginalRuntimeSourcePredecessor =
+  PreparedRuntimeSourceCandidate.assertOriginalPredecessor;
 
 /** Material closure retained by one actual original row; it cannot select or publish a source. */
 export function captureOriginalRuntimeSourceMaterial(options: {

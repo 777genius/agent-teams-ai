@@ -497,25 +497,22 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       requested.grant = this.bindGrant(requested.grant, requested.commandId);
       if ('sourceAuthority' in requested.grant)
         this.familyOriginals(requested.grant).assertReleased(requested.commandId);
-      const entry = this.custody(requested.grant, requested.commandId);
       const input =
         'sourceAuthority' in requested.grant ? this.capturePublication(requested) : undefined;
+      const intent = captureRuntimeSourcePendingIntent(this.publicationPorts(), requested);
+      const entry = this.custody(requested.grant, requested.commandId);
       const completion = Promise.withResolvers<RuntimeSourcePublication>();
       const result = completion.promise;
       void result.catch(() => {});
       this.pending.set(requested.commandId, {
         request: originalRequest,
-        intent: captureRuntimeSourcePendingIntent(this.publicationPorts(), requested),
+        intent,
         result,
         custody: entry,
       });
-      const work = this.operation(entry, async () => {
-        await this.preparation.prepare(requested.grant, requested.commandId, true, () =>
-          this.assertOriginal(entry)
-        );
-        this.assertOriginal(entry);
-        return this.publishCandidate(input ?? this.capturePublication(requested), admit, entry);
-      });
+      const work = this.operation(entry, () =>
+        this.publishCandidate(input ?? intent, admit, entry)
+      );
       const finish = () => {
         if (this.pending.get(requested.commandId)?.result === result)
           this.pending.delete(requested.commandId);
