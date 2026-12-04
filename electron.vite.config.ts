@@ -266,6 +266,9 @@ export default defineConfig({
         '@pr-monitor/react > @heroui/react',
         '@pr-monitor/react > react-aria-components',
         '@pr-monitor/react > react-aria-components/Tooltip',
+        // OverlayContainer (root) and PortalProvider (subpath) must share one
+        // optimized React Aria context so board overlays stay inside the scoped root.
+        '@pr-monitor/react > react-aria',
         '@pr-monitor/react > react-aria/PortalProvider',
         // React Aria imports this CommonJS shim by explicit file subpath. Since
         // @pr-monitor/react is excluded to preserve asset-relative import.meta.url,

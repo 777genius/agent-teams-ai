@@ -256,6 +256,63 @@ async function text(): Promise<string> {
   return value;
 }
 
+async function qualifyCliConnection(): Promise<void> {
+  const events = await audit();
+  const calls = events.filter(
+    (event): event is Record<string, unknown> => isRecord(event) && Array.isArray(event.args)
+  );
+  const isUserProbe = (event: Record<string, unknown>) => {
+    const args = event.args;
+    return Array.isArray(args) && args[0] === 'api' && args[6] === '/user';
+  };
+  const initialUser = calls.findIndex(isUserProbe);
+  const credential = calls.findIndex((event) => {
+    const args = event.args;
+    return (
+      Array.isArray(args) &&
+      args[0] === 'auth' &&
+      args[1] === 'token' &&
+      args[2] === '--hostname' &&
+      args[3] === 'github.com'
+    );
+  });
+  const credentialUser = calls.findIndex(
+    (event, index) => index > credential && isUserProbe(event)
+  );
+  assert(
+    initialUser >= 0 && credential > initialUser,
+    'E02 did not probe the signed-in GitHub CLI identity before obtaining its short-lived credential'
+  );
+  assert(
+    credentialUser > credential,
+    'E02 did not rebind the short-lived CLI credential to the same /user identity'
+  );
+  assert(
+    events.some(
+      (event) =>
+        isRecord(event) &&
+        event.path === '/graphql' &&
+        event.method === 'POST' &&
+        event.operation === 'RepositoryBoardInventory' &&
+        event.repository === 'fixture'
+    ),
+    'E02 did not complete a repository-scoped GraphQL inventory read'
+  );
+  const auditText = JSON.stringify(events);
+  assert(
+    !auditText.includes('TEST_PRIVATE_CLI_ACCESS'),
+    'E02 leaked the CLI credential into its audit'
+  );
+  assert(
+    !(await text()).includes('TEST_PRIVATE_CLI_ACCESS'),
+    'E02 leaked the CLI credential into the renderer'
+  );
+  receipt.checks.push(
+    'E02: real gh auth token, initial and token-bound /user identity probes, repository GraphQL inventory, no credential in audit or renderer'
+  );
+}
+
+
 async function setup() {
   await Promise.all(
     [
@@ -613,6 +670,7 @@ async function run() {
       `document.querySelector('.inflight-board [data-pr]')`,
       'exact pinned demo in the actual Desktop board'
     );
+    if (!deviceFlow) await qualifyCliConnection();
     receipt.checks.push(
       ...(await qualifyVisualParity({
         embedded: client(),
@@ -650,6 +708,7 @@ async function run() {
     `document.querySelector('.inflight-board') && document.querySelector('.inflight-board').innerText.includes('TEST deterministic pull request')`,
     'original Inflight board rendered from repository-wide GraphQL evidence'
   );
+  if (!deviceFlow) await qualifyCliConnection();
   await client().waitFor(
     `(() => { const board = document.querySelector('.inflight-board'); if (!board) return false; const style = getComputedStyle(board); return style.display === 'flex' && style.getPropertyValue('--gutter').trim() !== '' && style.fontFamily.includes('Allo') && Array.from(document.fonts).some(font => font.family.replace(/["']/g, '') === 'Allo' && font.status === 'loaded'); })()`,
     'packed Inflight stylesheet and original Allo font are applied in real Electron'

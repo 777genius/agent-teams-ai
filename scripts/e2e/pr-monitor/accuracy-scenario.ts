@@ -53,6 +53,26 @@ async function waitLedger(directory: string, predicate: (log: InflightEstimateLo
   throw new Error('Actual mounted board did not record/score its displayed forecast');
 }
 
+async function waitForNativeReadsToSettle(s: NativeScenario): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const pending = new Set<string>();
+    for (const event of await s.audit()) {
+      if (
+        !isRecord(event) ||
+        event.provider !== 'native-board-read' ||
+        typeof event.requestId !== 'string'
+      )
+        continue;
+      if (event.event === 'started') pending.add(event.requestId);
+      else if (event.event === 'completed') pending.delete(event.requestId);
+    }
+    if (pending.size === 0) return;
+    await pause(150);
+  }
+  throw new Error('Native board reads did not settle before process restart');
+}
+
 function outerScrollGeometry(): string {
   return `(()=>{const outer=${projectSection()},root=${boardRoot()},row=root?.querySelector('[data-pr="${ETA_PR}"]'),scroller=root?.querySelector('.scroller');if(!outer||!root||!row||!scroller)return null;const box=e=>{const r=e.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:r.width,height:r.height};},o=box(outer),b=box(root),r=box(row),v=box(scroller),top=Math.max(0,o.top+outer.clientTop),bottom=Math.min(innerHeight,o.top+outer.clientTop+outer.clientHeight);return{outer:o,board:b,row:r,scroller:v,scrollTop:outer.scrollTop,clipTop:top,clipBottom:bottom,offscreen:r.bottom<=top||r.top>=bottom,insideOwnScroller:r.height>0&&r.width>0&&r.bottom>v.top&&r.top<v.bottom,documentVisible:!document.hidden};})()`;
 }
@@ -323,12 +343,14 @@ export async function qualifyObservedAccuracy(
   await s
     .client()
     .waitFor(
-      `(${hostButton('Disconnect')})?.disabled===false`,
+      `(${hostButton('Refresh')})?.disabled===false`,
       'retire the final native board refresh before reading restart preferences'
     );
+  await waitForNativeReadsToSettle(s);
   // The replacement process has no successful Actions response available to rebuild history.
   await s.phase('eta-completed', { actionsUnavailable: true });
   await board.settle();
+  await waitForNativeReadsToSettle(s);
   // A scroll committed by the last render uses the existing 300ms preference debounce.
   await pause(350);
   const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
