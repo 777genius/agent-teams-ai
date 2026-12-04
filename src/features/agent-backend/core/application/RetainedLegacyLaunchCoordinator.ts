@@ -1,3 +1,5 @@
+import { RETAINED_LEGACY_LAUNCH_CLEARABLE_FIELDS } from '../../contracts/retainedLegacyLaunch';
+
 import type {
   RetainedLegacyLaunchChoice,
   RetainedLegacyLaunchFailure,
@@ -449,7 +451,17 @@ export class RetainedLegacyLaunchCoordinator {
             throw new RetainedLegacyLaunchRefusal('source-changed');
           if (request.action === 'roster' || request.action === 'launch') {
             const original = scope.effects.get(request.action);
-            const nextSignature = signature(request);
+            const nextSignature = signature(
+              request.action === 'launch'
+                ? [
+                    request,
+                    RETAINED_LEGACY_LAUNCH_CLEARABLE_FIELDS.filter(
+                      (key) =>
+                        Object.hasOwn(request.request, key) && request.request[key] === undefined
+                    ),
+                  ]
+                : request
+            );
             if (original) {
               if (original.signature !== nextSignature)
                 throw new RetainedLegacyLaunchRefusal('intent-changed');

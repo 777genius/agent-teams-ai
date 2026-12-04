@@ -67,6 +67,7 @@ import type {
   LaunchPreparation,
 } from './contracts.js';
 
+type LaunchValidation = { text: string; fingerprint: string; memberCount: number };
 const originalLaunchIssuer = Symbol('original-launch');
 function checkOriginal(guard: () => void): void {
   const result: unknown = guard();
@@ -88,6 +89,7 @@ export class TeamLaunchOwner {
   private liveReadinessCapture: LiveReadinessCapture | undefined;
   private originalGuard: (() => void) | undefined;
   private originalLost = false;
+  private validatedRecord: LaunchValidation | undefined;
 
   /** Read the actual original without publishing a definition or completing a capture. */
   static reopenOriginal(
@@ -207,7 +209,7 @@ export class TeamLaunchOwner {
     const store = this.options.store,
       authorized = this.options.authorized;
     this.options.store = {
-      read: <T>(path: string) => store.read<T>(path),
+      read: <T>(path: string, decode?: (text: string) => T) => store.read<T>(path, decode),
       write: (path, value) => store.write(path, value),
       fenced: <T>(callback: () => T): T => {
         let callbackThrew = false,
@@ -659,38 +661,69 @@ export class TeamLaunchOwner {
     return attempt;
   }
   private load(sealing = false): TeamLaunchRecord {
-    let record: TeamLaunchRecord;
+    const previous = this.validatedRecord;
+    this.validatedRecord = undefined;
+    let completed: LaunchValidation | undefined;
     try {
-      if (this.originalLost) throw new TeamLaunchError('hold', 'original-lost');
-      if (this.originalGuard) checkOriginal(this.originalGuard);
-      record = this.options.store.read<TeamLaunchRecord>(this.path)!;
-      if (!record) throw new TeamLaunchError('hold', 'record-missing');
-      if (this.originalGuard) {
-        if (Buffer.byteLength(JSON.stringify(record)) > 1024 * 1024)
-          throw new TeamLaunchError('hold', 'record-budget');
-        this.validate(record, true);
-        checkOriginal(this.originalGuard);
+      let record: TeamLaunchRecord, text: string | undefined, validation = previous;
+      try {
+        if (this.originalLost) throw new TeamLaunchError('hold', 'original-lost');
+        if (this.originalGuard) checkOriginal(this.originalGuard);
+        const selected: {
+          token?: object;
+          entry?: { text: string; row: TeamLaunchRecord } | undefined;
+        } = {};
+        const value = this.options.store.read<unknown>(this.path, (bytes) => {
+          selected.token = Object.freeze({});
+          selected.entry = undefined;
+          selected.entry = { text: bytes, row: JSON.parse(bytes) as TeamLaunchRecord };
+          return selected.token;
+        });
+        const entry = value === selected.token ? selected.entry : undefined;
+        record = (entry ? entry.row : value) as TeamLaunchRecord;
+        text = entry?.text;
+        if (!record) throw new TeamLaunchError('hold', 'record-missing');
+        if (this.originalGuard) {
+          if (Buffer.byteLength(JSON.stringify(record)) > 1024 * 1024)
+            throw new TeamLaunchError('hold', 'record-budget');
+          validation = this.validate(record, true, text, validation);
+          checkOriginal(this.originalGuard);
+        }
+      } catch (error) {
+        if (this.originalGuard) this.originalLost = true;
+        throw error;
       }
-    } catch (error) {
-      if (this.originalGuard) this.originalLost = true;
-      throw error;
+      completed = this.validate(record, sealing, text, validation);
+      return record;
+    } finally {
+      // Fresh parsed rows escape; only successful pure validation of exact bytes is retained.
+      // An outer failure also discards any entry published by a reentrant read.
+      this.validatedRecord = completed;
     }
-    this.validate(record, sealing);
-    return record;
   }
-  private validate(record: TeamLaunchRecord, sealing = false): void {
+  private validate(
+    record: TeamLaunchRecord,
+    sealing = false,
+    text?: string,
+    previous?: LaunchValidation
+  ): LaunchValidation | undefined {
     const pending =
       sealing &&
       record.fingerprint !== this.fingerprint &&
       record.fingerprint === this.pendingPublication?.fingerprint
         ? this.pendingPublication
         : undefined;
-    validateLaunchRecord(
-      liveRosterValidationRecord(record),
-      pending?.fingerprint ?? this.fingerprint,
-      pending?.memberCount ?? this.options.definition.members.length
-    );
+    const fingerprint = pending?.fingerprint ?? this.fingerprint,
+      memberCount = pending?.memberCount ?? this.options.definition.members.length;
+    if (
+      text !== undefined && previous?.text === text &&
+      previous.fingerprint === fingerprint && previous.memberCount === memberCount
+    ) return previous;
+    validateLaunchRecord(liveRosterValidationRecord(record), fingerprint, memberCount);
     validateNativeLaunchAdditions(record);
+    if (text !== undefined && Buffer.byteLength(text, 'utf8') <= 1024 * 1024)
+      return { text, fingerprint, memberCount };
+    return undefined;
   }
   private publishSelection(record: TeamLaunchRecord): void {
     this.pendingPublication = {

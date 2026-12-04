@@ -2127,7 +2127,8 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
   const teams = [...new Set([team, capturedTeam, lead.team])];
   try {
     const first = measure();
-    assert.equal(first.current, true); assert.equal(first.segments.length, 2);
+    assert.equal(first.current, true); assert.equal(first.segments.length, 1,
+      'the actual captured guard owns the single original Team/lead Runtime prefix');
     t.diagnostic(JSON.stringify({ liveRosterAuthority: first.segments.map(row => ({
       publications: row.publications, namespaceReads: row.namespaceReads, fullCensuses: row.fullCensuses, stateReads: row.tokens.length })) }));
     for (const row of first.segments) {
@@ -2140,10 +2141,8 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
       assert.deepEqual(row.checks, ['read:' + principal, 'original:' + principal, 'execution:' + principal]);
     }
     assert.deepEqual(first.tail, empty());
-    assert.notEqual(first.segments[0]!.tokens[0], first.segments[1]!.tokens[0],
-      'captured-source recursion begins after the preceding Team lock is released');
     const later = measure(); assert.equal(later.current, true);
-    assert.equal(later.segments.length, 2);
+    assert.equal(later.segments.length, 1);
     assert.ok(later.segments.every(row => row.publications === 1 && row.namespaceReads === 4 && row.tokens.length === 6 &&
       row.fullCensuses >= 1 && row.fullCensuses <= row.namespaceReads));
     assert.notEqual(first.segments[0]!.tokens[0], later.segments[0]!.tokens[0], 'no token is reused by a later check');
@@ -2159,6 +2158,23 @@ function checkLiveRosterProbeAuthority(t: TestContext, live: Awaited<ReturnType<
     capturedTeam.capture = { TEST: 'different-original-source' };
     const stale = measure(); assert.equal(stale.current, false); assert.equal(stale.tail.publications, 0);
     capturedTeam.capture = changedSource;
+    const runtime = new FileRuntimeStore(live.root);
+    const originalLead = runtime.fenced(lead.binding, tx => tx.get());
+    assert.ok(originalLead); assert.equal(originalLead.phase, 'allocated');
+    assert.equal(originalLead.custody, 'owned'); assert.equal(originalLead.sealed, false);
+    const unknownLead = structuredClone(originalLead), sealedLead = structuredClone(originalLead);
+    unknownLead.custody = 'unknown'; sealedLead.sealed = true;
+    try {
+      for (const lost of [unknownLead, sealedLead]) {
+        runtime.fenced(lead.binding, tx => tx.put(lost));
+        const refused = measure(); assert.equal(refused.current, false);
+        assert.equal(refused.segments.length, 1,
+          'lost lead custody is checked by the actual Runtime read after the original Team fence');
+        assert.deepEqual(refused.tail, empty(), 'source continuation does not run after lead loss');
+        runtime.fenced(lead.binding, tx => tx.put(originalLead));
+        assert.equal(measure().current, true, 'a fresh check reads restored original lead custody');
+      }
+    } finally { runtime.fenced(lead.binding, tx => tx.put(originalLead)); }
     const changes: [string, (next: OwnerState) => void][] = [
       ['read-only', next => { next.grants.find(grant => grant.principalId === principal)!.permissions = ['read']; }],
       ['admin-only', next => { next.grants.find(grant => grant.principalId === principal)!.permissions = ['admin']; }],

@@ -46,6 +46,7 @@ export { createLaunchedHostTeam, prepareCreatedHostTeam } from './application/cr
 export {
   type CapturedRetainedLegacyRuntime,
   createRetainedLegacyLaunchScope,
+  stoppedLegacyImportCommandId,
 } from './application/createRetainedLegacyLaunchScope';
 export { ForegroundModelChecks } from './application/ForegroundModelChecks';
 export {
@@ -86,6 +87,7 @@ export {
 export {
   captureRetainedLegacyRuntimeIdentity,
   captureRetainedLegacySourceConfiguration,
+  retainedLegacyReservedSourceOperationKey,
   retainedLegacySourceOperationKey,
 } from './infrastructure/RetainedLegacyRuntimeScope';
 export { HostClientError, type SelectedHostProfile } from './infrastructure/selectedHostProfile';

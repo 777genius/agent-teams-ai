@@ -159,6 +159,13 @@ function assertFlight(
   fresh = false,
   checkCapture = true
 ): void {
+  const captured = fresh && checkCapture ? flight.captured : undefined;
+  if (captured) {
+    // This private capture starts with this same flight's nonrecursive guard.
+    // That boundary remains outside its source/material checks and Runtime stays outside Team.
+    captured.assertCurrent();
+    return;
+  }
   const assertTeam = () => {
     flight.owner.withOriginal(flight.original, () => {});
     if (fresh) {

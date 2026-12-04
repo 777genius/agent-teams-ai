@@ -123,7 +123,10 @@ function nativeConfigMatches(
 }
 
 /** Only a witnessed original Main write can replace the expected bytes. No observed drift is adopted. */
-export function captureRetainedLegacySourceConfiguration(source: CapturedLegacyStoppedSource) {
+export function captureRetainedLegacySourceConfiguration(
+  source: CapturedLegacyStoppedSource,
+  options: { newDraft?: true } = {}
+) {
   const root = source.roots.find((entry) => entry.category === 'team')?.path;
   if (!root) throw new RetainedLegacyLaunchRefusal('source-changed');
   const paths = new Map(names.map((name) => [resolve(join(root, name)), name] as const));
@@ -137,11 +140,19 @@ export function captureRetainedLegacySourceConfiguration(source: CapturedLegacyS
     } catch (error) {
       // Saved logical teams and fresh project drafts have no native config yet.
       // Absence is itself the original value; an observed file is never adopted.
-      if (name === 'config.json' && (error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      if (
+        (name === 'config.json' || options.newDraft) &&
+        (error as NodeJS.ErrnoException).code === 'ENOENT'
+      )
+        return;
       throw error;
     }
   };
   const expected = new Map(names.map((name) => [name, read(name)]));
+  // Only the actual Main draft creator uses this before its first metadata write.
+  // A surviving old file cannot be adopted as a newly created draft.
+  if (options.newDraft && [...expected.values()].some((bytes) => bytes !== undefined))
+    throw new RetainedLegacyLaunchRefusal('source-changed');
   const pending = new Map<(typeof names)[number], Buffer>();
   let poisoned = false,
     launch: TeamLaunchRequest | undefined;
@@ -173,6 +184,15 @@ export function captureRetainedLegacySourceConfiguration(source: CapturedLegacyS
   };
   return {
     assertCurrent,
+    hasConfig() {
+      assertCurrent();
+      return expected.get('config.json') !== undefined;
+    },
+    assertSavedDraft() {
+      assertCurrent();
+      if (!expected.get('team.meta.json') || !expected.get('members.meta.json'))
+        throw new RetainedLegacyLaunchRefusal('source-changed');
+    },
     async mutate<T>(operation: () => Promise<T>): Promise<T> {
       assertCurrent();
       const value = await operation();

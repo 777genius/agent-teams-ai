@@ -9,7 +9,7 @@ import type { CapturedLegacyStoppedSource } from './stopped-import/createLegacyS
 export { captureRetainedLegacySourceConfiguration } from './RetainedLegacySourceConfiguration';
 
 /** The operation namespace is physical and independent of profile/context aliases and receipt IDs. */
-export function retainedLegacySourceOperationKey(source: CapturedLegacyStoppedSource): string {
+function operationNamespaceKey(source: CapturedLegacyStoppedSource, destination?: string): string {
   if (!source.isCurrent()) throw new RetainedLegacyLaunchRefusal('source-changed');
   const team = source.roots.find((root) => root.category === 'team')?.path;
   if (!team || resolve(team) !== team) throw new RetainedLegacyLaunchRefusal('source-changed');
@@ -17,11 +17,30 @@ export function retainedLegacySourceOperationKey(source: CapturedLegacyStoppedSo
   const stat = lstatSync(team);
   if (!stat.isDirectory() || stat.isSymbolicLink())
     throw new RetainedLegacyLaunchRefusal('source-changed');
-  const namespace = join(root, basename(team).toLowerCase());
+  const namespace = join(root, (destination ?? basename(team)).toLowerCase());
   if (!source.isCurrent()) throw new RetainedLegacyLaunchRefusal('source-changed');
   return createHash('sha256')
     .update(process.platform === 'win32' ? namespace.toLowerCase() : namespace)
     .digest('hex');
+}
+
+export function retainedLegacySourceOperationKey(source: CapturedLegacyStoppedSource): string {
+  return operationNamespaceKey(source);
+}
+
+/** Exclusion namespace only. The reserved alias still requires a real source after creation. */
+export function retainedLegacyReservedSourceOperationKey(
+  original: CapturedLegacyStoppedSource,
+  executionTeamName: string
+): string {
+  if (
+    !executionTeamName ||
+    executionTeamName === '.' ||
+    executionTeamName === '..' ||
+    /[\\/\0]/.test(executionTeamName)
+  )
+    throw new RetainedLegacyLaunchRefusal('source-changed');
+  return operationNamespaceKey(original, executionTeamName);
 }
 
 /** Private bounded fingerprints. Values, credentials and paths never enter the public scope DTO. */

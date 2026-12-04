@@ -17,11 +17,23 @@ import {
   captureRetainedLegacyRuntimeIdentity,
   captureRetainedLegacySourceConfiguration,
   retainedLegacySourceOperationKey,
+  retainedLegacyReservedSourceOperationKey,
 } from '../../../src/features/agent-backend/main/infrastructure/RetainedLegacyRuntimeScope';
 import {
   captureDesktopRetainedLegacyRuntime,
   retainedLegacyAccountPaths,
 } from '../../../src/main/composition/captureDesktopRetainedLegacyRuntime';
+import { RetainedLegacyLaunchCoordinator } from '../../../src/features/agent-backend/core/application/RetainedLegacyLaunchCoordinator';
+import { validateRetainedLegacyLaunchRequest } from '../../../src/features/agent-backend/main/application/validateRetainedLegacyLaunchRequest';
+import { captureLegacyStoppedSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/captureLegacyStoppedSource';
+import { TeamProjectContextRegistry } from '../../../src/features/team-project-context/main';
+import { createDesktopStoppedTeamOperations } from '../../../src/main/composition/createDesktopStoppedTeamOperations';
+import { TeamDataService } from '../../../src/main/services/team/TeamDataService';
+import { writeOpenCodeTeamConfig } from '../../../src/main/services/team/provisioning/TeamProvisioningOpenCodeTeamConfigWriter';
+import {
+  readTeamOwnerProfileScope,
+  resolveThisAppProfileScope,
+} from '../../../src/main/services/team/provisioning/TeamProvisioningProfileOwnership';
 import { CodexBinaryResolver } from '../../../src/main/services/infrastructure/codexAppServer';
 import { readGeminiGlobalConfig } from '../../../src/main/services/runtime/geminiRuntimeAuth';
 import { readOriginalRuntimeScope } from '../../../src/main/services/runtime/OriginalRuntimeScope';
@@ -33,6 +45,8 @@ import {
 
 import type { CapturedLegacyStoppedSource } from '../../../src/features/agent-backend/main/infrastructure/stopped-import/createLegacyStoppedTeamSource';
 import type { RetainedLegacyRuntimeOwners } from '../../../src/main/composition/captureDesktopRetainedLegacyRuntime';
+import type { OriginalRuntimeScope } from '../../../src/main/services/runtime/OriginalRuntimeScope';
+import type { TeamCreateRequest, TeamProvisioningProgress } from '../../../src/shared/types';
 
 const roots: string[] = [];
 const paths = vi.hoisted(() => ({
@@ -47,6 +61,8 @@ vi.mock('../../../src/main/utils/pathDecoder', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/utils/pathDecoder')>()),
   getClaudeBasePath: () => join(paths.root, '.claude'),
   getAppDataPath: () => join(paths.root, 'app'),
+  getTeamsBasePath: () => join(paths.root, 'teams'),
+  getTasksBasePath: () => join(paths.root, 'tasks'),
 }));
 vi.mock('../../../src/main/utils/shellEnv', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/utils/shellEnv')>()),
@@ -105,7 +121,8 @@ function fixture() {
 /** Real scope capture and atomic Main publication; no runtime executable is invoked. */
 async function capturedRuntime(
   f: ReturnType<typeof fixture>,
-  prepare: RetainedLegacyRuntimeOwners['provisioning']['prepareForProvisioning']
+  prepare: RetainedLegacyRuntimeOwners['provisioning']['prepareForProvisioning'],
+  configure?: (owners: RetainedLegacyRuntimeOwners) => Promise<void>
 ) {
   vi.stubEnv('CLAUDE_TEAM_CONTROL_URL', process.env.CLAUDE_TEAM_CONTROL_URL);
   for (const [key, value] of Object.entries({
@@ -128,7 +145,11 @@ async function capturedRuntime(
   vi.spyOn(CodexBinaryResolver, 'resolve').mockResolvedValue(null);
   const owners: RetainedLegacyRuntimeOwners = {
     data: {
-      getSavedRequest: async () => ({ teamName: f.source.teamName, cwd: f.root, members: [] }),
+      getSavedRequest: async () => ({
+        teamName: f.source.teamName,
+        cwd: f.root,
+        members: [],
+      }),
       replaceMembers: async () => {
         throw new Error('TEST unexpected roster mutation');
       },
@@ -146,6 +167,7 @@ async function capturedRuntime(
       hasProvisioningRun: () => false,
     },
   };
+  await configure?.(owners);
   const runtime = await captureDesktopRetainedLegacyRuntime(f.source, () => true, owners);
   return {
     runtime,
@@ -167,6 +189,271 @@ async function capturedRuntime(
 }
 
 describe('retained legacy physical source and private account identity', () => {
+  it.each([
+    ['physical', 'selected'],
+    ['symlink', 'selected'],
+    ['physical', 'default'],
+    ['symlink', 'default'],
+  ] as const)(
+    'launches a retained logical draft through its actual owned %s project copy with %s settings',
+    async (spelling, settings) => {
+      const f = fixture();
+      const selectedProject = spelling === 'symlink' ? join(f.root, 'TEST-project-link') : f.root;
+      if (spelling === 'symlink')
+        symlinkSync(f.root, selectedProject, process.platform === 'win32' ? 'junction' : 'dir');
+      const data = new TeamDataService();
+      const request: TeamCreateRequest = {
+        teamName: f.source.teamName,
+        cwd: selectedProject,
+        projectContextMode: 'per_project',
+        runtimeSelectionVersion: 1,
+        providerId: 'opencode',
+        model: 'TEST/original-model',
+        effort: 'medium',
+        worktree: 'TEST-saved-worktree',
+        extraCliArgs: '--max-turns 5',
+        prompt: 'TEST original instructions',
+        syncModelsWithLead: false,
+        skipPermissions: false,
+        members: [
+          {
+            name: 'builder',
+            role: 'TEST original role',
+            model: 'TEST/member-model',
+          },
+        ],
+      };
+      const created: TeamCreateRequest[] = [];
+      const progress: TeamProvisioningProgress[] = [];
+      const fenced: string[] = [];
+      let originalScope: OriginalRuntimeScope | undefined;
+      let inAliasFence = false;
+      const coordinator = new RetainedLegacyLaunchCoordinator({
+        capture: async () => {
+          throw new Error('TEST import-only exclusion');
+        },
+        now: Date.now,
+        createId: () => 'TEST-unused',
+      });
+      createDesktopStoppedTeamOperations(() => undefined);
+      const replaceMembers = vi.spyOn(data, 'replaceMembers');
+      const captured = await capturedRuntime(
+        f,
+        async () => ({ ready: true, message: 'TEST' }),
+        async (owners) => {
+          rmSync(f.team, { recursive: true });
+          await data.createTeamConfig(request);
+          f.source = captureLegacyStoppedSource(request.teamName, 'TEST-context-one', () => true);
+          owners.data = data;
+          owners.onProgress = (entry) => progress.push(entry);
+          owners.project = {
+            data,
+            runtime: {
+              getRuntimeState: async (teamName) => ({
+                teamName,
+                runId: null,
+                isAlive: false,
+                progress: null,
+              }),
+            },
+            run: {
+              hasProvisioningRun: () => false,
+              isProvisioningLaunchActive: () => false,
+            },
+            withSource: (executionTeamName, operation) =>
+              coordinator.import(
+                retainedLegacyReservedSourceOperationKey(f.source, executionTeamName),
+                async () => {
+                  fenced.push(executionTeamName);
+                  inAliasFence = true;
+                  try {
+                    return await operation(async (selected) => {
+                      const scope = readOriginalRuntimeScope();
+                      expect(scope?.teamName).toBe(selected.teamName);
+                      expect(scope?.sourceKey).toBe(retainedLegacySourceOperationKey(selected));
+                      expect(scope?.processEnv.ANTHROPIC_API_KEY).toBe('TEST-captured-account');
+                      originalScope = scope;
+                    });
+                  } finally {
+                    inAliasFence = false;
+                  }
+                }
+              ),
+            createTeam: async (selected, deliver) => {
+              expect(inAliasFence).toBe(true);
+              expect(readOriginalRuntimeScope()).toBe(originalScope);
+              expect(selected.teamName).not.toBe(request.teamName);
+              expect(selected.projectContextMode).toBe('shared');
+              expect(selected.cwd).toBe(f.root);
+              created.push(structuredClone(selected));
+              await writeOpenCodeTeamConfig(selected, selected.members, 1);
+              deliver({
+                teamName: selected.teamName,
+                runId: 'TEST-project-run',
+                state: 'ready',
+                message: 'TEST finite Main-created config',
+                startedAt: '2026-12-04T00:00:00.000Z',
+                updatedAt: '2026-12-04T00:00:00.000Z',
+              });
+              return { runId: 'TEST-project-run' };
+            },
+          };
+        }
+      );
+      try {
+        const original = await data.getSavedRequest(request.teamName);
+        expect(original).not.toBeNull();
+        const before = readFileSync(join(f.team, 'members.meta.json'));
+        await expect(
+          captured.runtime.run({
+            action: 'roster',
+            scopeId: 'TEST-original-scope',
+            request: { members: original!.members },
+          })
+        ).resolves.toBeNull();
+        expect(readFileSync(join(f.team, 'members.meta.json'))).toEqual(before);
+        expect(replaceMembers).not.toHaveBeenCalled();
+        const selected =
+          settings === 'default'
+            ? { model: undefined, effort: undefined, worktree: undefined, extraCliArgs: undefined }
+            : { model: 'TEST/selected-model', effort: 'high' as const };
+        const launch = validateRetainedLegacyLaunchRequest(
+          structuredClone({
+            action: 'launch',
+            scopeId: 'TEST-original-scope',
+            request: {
+              teamName: request.teamName,
+              cwd: selectedProject,
+              providerId: 'opencode',
+              ...selected,
+              syncModelsWithLead: false,
+              skipPermissions: false,
+            },
+          })
+        );
+        if (launch.action !== 'launch') throw new Error('TEST expected actual launch DTO');
+        await expect(captured.runtime.run(launch)).resolves.toEqual({ runId: 'TEST-project-run' });
+        expect(created).toHaveLength(1);
+        const alias = created[0]!.teamName;
+        expect(fenced).toEqual([alias]);
+        expect(created[0]).toMatchObject({
+          syncModelsWithLead: false,
+          skipPermissions: false,
+          prompt: request.prompt,
+          members: [
+            {
+              name: 'builder',
+              role: 'TEST original role',
+              model: 'TEST/member-model',
+            },
+          ],
+        });
+        const expectedSettings = {
+          model: selected.model,
+          effort: selected.effort,
+          worktree: settings === 'default' ? undefined : request.worktree,
+          extraCliArgs: settings === 'default' ? undefined : request.extraCliArgs,
+        };
+        const savedAlias = await data.getSavedRequest(alias);
+        expect(savedAlias).not.toBeNull();
+        for (const key of ['model', 'effort', 'worktree', 'extraCliArgs'] as const) {
+          expect(created[0]?.[key]).toBe(expectedSettings[key]);
+          expect(savedAlias?.[key]).toBe(expectedSettings[key]);
+        }
+        expect(progress).toEqual([
+          expect.objectContaining({
+            teamName: request.teamName,
+            state: 'ready',
+          }),
+        ]);
+        expect(await readTeamOwnerProfileScope(join(f.root, 'teams', alias))).toBe(
+          resolveThisAppProfileScope()
+        );
+        await vi.waitFor(async () => {
+          expect(
+            await TeamProjectContextRegistry.fromCurrentApp().find(request.teamName, f.root)
+          ).toMatchObject({ executionTeamName: alias, state: 'ready' });
+        });
+        expect(() => readFileSync(join(f.team, 'config.json'))).toThrow(
+          expect.objectContaining({ code: 'ENOENT' })
+        );
+        const actualConfig = JSON.parse(
+          readFileSync(join(f.root, 'teams', alias, 'config.json'), 'utf8')
+        );
+        expect(actualConfig).toMatchObject({
+          projectPath: f.root,
+          members: [
+            { name: 'team-lead' },
+            { name: 'builder', model: 'TEST/member-model' },
+          ],
+        });
+        expect(actualConfig.members[0].model).toBe(selected.model);
+        const logical = await data.getSavedRequest(request.teamName);
+        expect(logical).toMatchObject({
+          syncModelsWithLead: false,
+          skipPermissions: false,
+        });
+        expect(logical?.model).toBe(selected.model);
+        expect(logical?.effort).toBe(selected.effort);
+        expect(logical?.worktree).toBe(request.worktree);
+        expect(logical?.extraCliArgs).toBe(request.extraCliArgs);
+        expect(captured.runtime.assertCurrent).not.toThrow();
+        if (spelling === 'symlink') {
+          const replacement = join(f.root, 'TEST-other-project');
+          mkdirSync(replacement);
+          rmSync(selectedProject);
+          symlinkSync(
+            replacement,
+            selectedProject,
+            process.platform === 'win32' ? 'junction' : 'dir'
+          );
+          expect(captured.runtime.assertCurrent).toThrow(
+            expect.objectContaining({ reason: 'account-changed' })
+          );
+        }
+      } finally {
+        await captured.close();
+      }
+    }
+  );
+  it('refuses a retained logical roster edit before any project copy or native dispatch exists', async () => {
+    const f = fixture();
+    const data = new TeamDataService();
+    const captured = await capturedRuntime(
+      f,
+      async () => ({ ready: true, message: 'TEST' }),
+      async (owners) => {
+        rmSync(f.team, { recursive: true });
+        await data.createTeamConfig({
+          teamName: f.source.teamName,
+          cwd: f.root,
+          projectContextMode: 'per_project',
+          members: [{ name: 'builder', role: 'TEST original' }],
+        });
+        f.source = captureLegacyStoppedSource(f.source.teamName, 'TEST-context-one', () => true);
+        owners.data = data;
+      }
+    );
+    try {
+      const before = readFileSync(join(f.team, 'members.meta.json'));
+      await expect(
+        captured.runtime.run({
+          action: 'roster',
+          scopeId: 'TEST-original-scope',
+          request: { members: [{ name: 'builder', role: 'TEST replacement' }] },
+        })
+      ).rejects.toThrow();
+      expect(readFileSync(join(f.team, 'members.meta.json'))).toEqual(before);
+      expect(
+        await TeamProjectContextRegistry.fromCurrentApp().find(f.source.teamName, f.root)
+      ).toBeNull();
+      expect(() => readFileSync(join(f.team, 'config.json'))).toThrow(
+        expect.objectContaining({ code: 'ENOENT' })
+      );
+    } finally {
+      await captured.close();
+    }
+  });
   it.each([undefined, 'http://127.0.0.1:4567'])(
     'keeps the original scope current across Main control publication (initial=%s)',
     async (initial) => {
@@ -184,8 +471,12 @@ describe('retained legacy physical source and private account identity', () => {
       });
       const captured = await capturedRuntime(f, prepare);
       try {
-        await expect(captured.prepare()).resolves.toMatchObject({ ready: true });
-        await expect(captured.prepare()).resolves.toMatchObject({ ready: true });
+        await expect(captured.prepare()).resolves.toMatchObject({
+          ready: true,
+        });
+        await expect(captured.prepare()).resolves.toMatchObject({
+          ready: true,
+        });
         expect(prepare).toHaveBeenCalledTimes(2);
         expect(
           JSON.parse(readFileSync(join(f.root, '.claude/team-control-api.json'), 'utf8'))
@@ -466,7 +757,10 @@ describe('retained legacy physical source and private account identity', () => {
       });
       writeFileSync(
         join(f.team, 'config.json'),
-        JSON.stringify({ ...config, members: [{ ...config.members[0], [key]: 'TEST-foreign' }] })
+        JSON.stringify({
+          ...config,
+          members: [{ ...config.members[0], [key]: 'TEST-foreign' }],
+        })
       );
       expect(captured.assertCurrent).toThrow();
     }

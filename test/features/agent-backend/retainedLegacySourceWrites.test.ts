@@ -53,6 +53,66 @@ function fixture(withConfig = true) {
   return { root, team, source, captured, scope };
 }
 describe('original atomic metadata write witnesses', () => {
+  it('retains a new canonical draft only through its original Main metadata writes', async () => {
+    const f = fixture(false);
+    for (const name of ['team.meta.json', 'members.meta.json']) rmSync(join(f.team, name));
+    const captured = captureRetainedLegacySourceConfiguration(f.source, { newDraft: true });
+    const scope: OriginalRuntimeScope = {
+      ...f.scope,
+      operation: 'launch',
+      assertCurrent: captured.assertCurrent,
+      beginSourceWrite: captured.beginWrite,
+    };
+    expect(captured.assertCurrent).not.toThrow();
+    expect(captured.assertSavedDraft).toThrow();
+    await withOriginalRuntimeScope(scope, async () => {
+      await atomicWriteAsync(join(f.team, 'team.meta.json'), '{"cwd":"/TEST/canonical-project"}');
+      expect(captured.assertSavedDraft).toThrow();
+      await atomicWriteAsync(
+        join(f.team, 'members.meta.json'),
+        '{"members":[{"name":"TEST-member"}]}'
+      );
+      expect(captured.assertSavedDraft).not.toThrow();
+      expect(captured.hasConfig()).toBe(false);
+    });
+    expect(() => readFileSync(join(f.team, 'config.json'))).toThrow(
+      expect.objectContaining({ code: 'ENOENT' })
+    );
+    rmSync(join(f.team, 'team.meta.json'));
+    expect(captured.assertCurrent).toThrow();
+  });
+  it.each(['config.json', 'team.meta.json', 'members.meta.json'])(
+    'does not reclassify an existing %s as a new draft',
+    (retained) => {
+      const f = fixture();
+      for (const name of ['config.json', 'team.meta.json', 'members.meta.json'])
+        if (name !== retained) rmSync(join(f.team, name));
+      expect(() =>
+        captureRetainedLegacySourceConfiguration(f.source, { newDraft: true })
+      ).toThrow();
+    }
+  );
+  it.each(['team.meta.json', 'members.meta.json'])(
+    'refuses foreign first %s publication before a canonical creator writes it',
+    async (name) => {
+      const f = fixture(false);
+      for (const file of ['team.meta.json', 'members.meta.json']) rmSync(join(f.team, file));
+      const captured = captureRetainedLegacySourceConfiguration(f.source, { newDraft: true });
+      const scope: OriginalRuntimeScope = {
+        ...f.scope,
+        operation: 'launch',
+        assertCurrent: captured.assertCurrent,
+        beginSourceWrite: captured.beginWrite,
+      };
+      writeFileSync(join(f.team, name), '{"TEST":"foreign"}');
+      expect(captured.assertCurrent).toThrow();
+      await expect(
+        (async () =>
+          withOriginalRuntimeScope(scope, async () => atomicWriteAsync(join(f.team, name), '{}')))()
+      ).rejects.toThrow();
+      expect(readFileSync(join(f.team, name), 'utf8')).toBe('{"TEST":"foreign"}');
+    }
+  );
   it('retains a saved draft without inventing config, then accepts only its actual Main write', async () => {
     const f = fixture(false),
       file = join(f.team, 'config.json');

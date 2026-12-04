@@ -19,6 +19,12 @@ const fetchCliProviderStatus = vi.fn<
 >(async () => true);
 const createSchedule = vi.fn();
 const updateSchedule = vi.fn();
+const retainedLaunchTeam = vi.fn<
+  (request: TeamLaunchRequest, dispatch?: TeamsAPI['launchTeam']) => Promise<void>
+>(async (request, dispatch) => {
+  if (!dispatch) throw new Error('TEST original launch dispatcher required');
+  await dispatch(request);
+});
 const teamRosterEditorSectionMock = vi.hoisted(() => ({ lastProps: null as any }));
 const retainedAccountControls = vi.hoisted(() => ({ fast: false, models: false }));
 const provisioningActivity = vi.hoisted(() => ({ active: false }));
@@ -116,6 +122,7 @@ const storeState = {
   fetchCliProviderStatus,
   createSchedule,
   updateSchedule,
+  launchTeam: retainedLaunchTeam,
   repositoryGroups: [],
   branchByPath: { '/tmp/project': 'main', '/tmp/project/.worktrees/jack': 'feature/current-work' },
   fetchBranches: vi.fn(async () => {}),
@@ -799,14 +806,18 @@ import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadines
 import { createDefaultCliExtensionCapabilities } from '@shared/utils/providerExtensionCapabilities';
 
 import { ForegroundModelChecks } from '../../../../../src/features/agent-backend/main/application/ForegroundModelChecks';
+import { validateRetainedLegacyLaunchRequest } from '../../../../../src/features/agent-backend/main/application/validateRetainedLegacyLaunchRequest';
 
 import type {
   CliInstallationStatus,
   CliProviderId,
   CliProviderStatus,
   TeamCreateRequest,
+  TeamLaunchRequest,
   TeamProviderId,
 } from '@shared/types';
+import type { TeamsAPI } from '@shared/types/api';
+import type { RetainedLegacyLaunchRequest } from '@features/agent-backend/contracts';
 
 async function flush(): Promise<void> {
   await Promise.resolve();
@@ -898,6 +909,178 @@ function createAuthoritativeProviderStatus(
 }
 
 describe('LaunchTeamDialog', () => {
+  it.each([
+    ['launch', 'readonly'],
+    ['relaunch', 'readonly'],
+    ['launch', 'defaults'],
+    ['relaunch', 'defaults'],
+  ] as const)(
+    'uses the original dispatcher for retained %s with %s settings',
+    async (mode, settings) => {
+      const clearDefaults = settings === 'defaults';
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      if (clearDefaults) {
+        const provider = storeState.cliStatus.providers.find(
+          (row) => row.providerId === 'anthropic'
+        );
+        if (!provider?.modelCatalog) throw new Error('TEST original model catalogue is missing');
+        for (const model of provider.modelCatalog.models) {
+          model.supportedReasoningEfforts = ['low', 'medium', 'high'];
+          model.defaultReasoningEffort = 'medium';
+        }
+      }
+      const teamName = `TEST-retained-${settings}-${mode}`;
+      const choice = {
+        scopeId: `${teamName}-scope`,
+        teamName,
+        mode: 'original-runtime' as const,
+        expiresAt: Date.now() + 60_000,
+        projectPath: '/tmp/project',
+      };
+      const original: TeamCreateRequest = {
+        teamName,
+        cwd: '/tmp/project',
+        projectContextMode: clearDefaults ? 'shared' : 'per_project',
+        providerId: 'anthropic',
+        model: 'sonnet',
+        ...(clearDefaults
+          ? { effort: 'high' as const, worktree: 'TEST-saved-worktree', extraCliArgs: '--max-turns 5' }
+          : {}),
+        skipPermissions: false,
+        syncModelsWithLead: false,
+        members: [{ name: 'original-inherited', role: 'TEST authored role' }],
+      };
+      const effects: RetainedLegacyLaunchRequest[] = [];
+      createRetainedLegacyLaunchClient(choice, async (submitted) => {
+        const request = validateRetainedLegacyLaunchRequest(structuredClone(submitted));
+        if (request.action === 'read') return { ok: true, action: 'read', value: original };
+        if (request.action === 'status')
+          return {
+            ok: true,
+            action: 'status',
+            value: {
+              flavor: 'agent_teams_orchestrator',
+              displayName: 'TEST captured runtime',
+              supportsSelfUpdate: false,
+              showVersionDetails: false,
+              showBinaryPath: false,
+              installed: true,
+              installedVersion: null,
+              binaryPath: null,
+              latestVersion: null,
+              updateAvailable: false,
+              authLoggedIn: true,
+              authStatusChecking: false,
+              authMethod: 'TEST',
+              providers: storeState.cliStatus.providers,
+            },
+          };
+        if (request.action === 'roster') {
+          effects.push(request);
+          return { ok: true, action: 'roster', value: null };
+        }
+        if (request.action === 'launch') {
+          effects.push(request);
+          return { ok: true, action: 'launch', value: { runId: 'TEST-retained-run' } };
+        }
+        if (request.action === 'close') return { ok: true, action: 'close', value: null };
+        return { ok: false, reason: 'unavailable', outcome: 'not-dispatched' };
+      });
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const onLaunch = vi.fn(async () => {}),
+        onRelaunch = vi.fn(async () => {}),
+        onClose = vi.fn();
+      const common = {
+        open: true,
+        teamName,
+        retainedLegacyLaunch: choice,
+        rosterReadOnly: !clearDefaults,
+        members: [],
+        defaultProjectPath: '/tmp/project',
+        provisioningError: null,
+        clearProvisioningError: vi.fn(),
+        activeTeams: [],
+        onClose,
+      };
+      try {
+        await act(async () => {
+          root.render(
+            mode === 'launch'
+              ? React.createElement(LaunchTeamDialog, { ...common, mode, onLaunch })
+              : React.createElement(LaunchTeamDialog, { ...common, mode, onRelaunch })
+          );
+          await flush();
+          await flush();
+        });
+        await flushCustomFolderProbe();
+        if (clearDefaults) {
+          expect(teamRosterEditorSectionMock.lastProps.model).toBe('sonnet');
+          expect(teamRosterEditorSectionMock.lastProps.effort).toBe('high');
+          expect(advancedCliMock.lastProps.worktreeEnabled).toBe(true);
+          expect(advancedCliMock.lastProps.customArgs).toBe('--max-turns 5');
+          await act(async () => {
+            teamRosterEditorSectionMock.lastProps.onModelChange('');
+            teamRosterEditorSectionMock.lastProps.onEffortChange('');
+            advancedCliMock.lastProps.onWorktreeEnabledChange(false);
+            advancedCliMock.lastProps.onCustomArgsChange('');
+            await flush();
+            await flush();
+          });
+        }
+        const button = await confirmLaunchPreflight(
+          host,
+          mode === 'launch' ? 'Launch team' : 'Relaunch team'
+        );
+        expect(button.disabled).toBe(false);
+        await act(async () => {
+          button.click();
+          await flush();
+          await flush();
+        });
+        expect(effects).toEqual([
+          {
+            action: 'roster',
+            scopeId: choice.scopeId,
+            request: clearDefaults
+              ? expect.objectContaining({
+                  members: [expect.objectContaining(original.members[0]!)],
+                })
+              : { members: original.members },
+          },
+          expect.objectContaining({
+            action: 'launch',
+            scopeId: choice.scopeId,
+            request: expect.objectContaining({
+              teamName,
+              cwd: '/tmp/project',
+              model: clearDefaults ? undefined : 'sonnet',
+              skipPermissions: false,
+              syncModelsWithLead: false,
+            }),
+          }),
+        ]);
+        if (clearDefaults) {
+          const launched = effects.find((effect) => effect.action === 'launch');
+          if (!launched || launched.action !== 'launch') throw new Error('TEST launch was not sent');
+          for (const key of ['model', 'effort', 'worktree', 'extraCliArgs'] as const) {
+            expect(Object.hasOwn(launched.request, key)).toBe(true);
+            expect(launched.request[key]).toBeUndefined();
+          }
+        }
+        expect(retainedLaunchTeam).toHaveBeenCalledTimes(1);
+        expect(api.teams.replaceMembers).not.toHaveBeenCalled();
+        expect(api.teams.getSavedRequest).not.toHaveBeenCalled();
+        expect(onLaunch).not.toHaveBeenCalled();
+        expect(onRelaunch).not.toHaveBeenCalled();
+        expect(onClose).toHaveBeenCalledTimes(1);
+      } finally {
+        await act(async () => root.unmount());
+        host.remove();
+      }
+    }
+  );
   describe('retained Codex account admission', () => {
     let sequence = 0;
     const snapshot = () => ({

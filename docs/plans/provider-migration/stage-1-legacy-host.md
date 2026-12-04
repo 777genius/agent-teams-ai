@@ -884,6 +884,8 @@ focused tests и затронутые source-size/provisioning guards. Итог�
 | M02: первый сохранённый capture | Prepared Launch уже имеет новый run, но Team до регистрации ещё хранит исходные delivery; финальная проверка ошибочно отвергала уже доказанное освобождение этих исходных ресурсов | Тот же вызов получает точные полные delivery только после повторного чтения Team и реальных Runtime release checks. Подмена member/backend/team/run/generation не получает это разрешение; существующий NDJSON suite проверяет переход и занятый initial Runtime. |
 | M02/M08: исходная cold metadata | Потеря исходных metadata/grant не должна исчезать после восстановления файлов | Отказ исходного наблюдения остаётся необратимым; отдельная Header-проверка не уничтожает structural custody. Проверка использует фактический worktree capture и registration. |
 | M16/M18: original Launch | Renderer import cycle и отказ после открытия оставляли ненадёжный маршрут и незакрытый выбор | API захватывается только при новом intent; поздний отказ закрывает именно исходный выбор. Existing client/dialog suites проверяют replay, capture и cleanup. |
+| M16/M18: Default и очистка полей Launch | Собственные `undefined` поля существующей формы терялись при JSON-copy и нормализации, затем возвращались сохранённые значения; replay не различал очистку и отсутствие выбора | Существующий desktop DTO сохраняет присутствие только семи известных optional полей после ограниченного копирования; значения по-прежнему проверяет существующий parser. Original coordinator различает эти intents. Actual dialog проверяет Launch/Relaunch и очистку model/effort/worktree/args; HTTP JSON не объявляется транспортом `undefined`. |
+| M16/M18: сохранённая команда с отдельной историей проектов | Original Launch должен использовать существующую canonical project copy, точный readonly roster, настройки и progress; история import/debt не исчезает вместе с каталогом | Existing Main continuation удерживает исходный owner до canonical alias materialization, проверяет все actual import receipts и новые metadata writes, сохраняет logical/physical settings и отображение progress. Пять полных существующих suites дают 288 PASS, включая physical/symlink project paths, source drift и повторную отправку. Первое появление native config и модель по умолчанию у native teammate остаются отдельным незакрытым участком; эти тесты не доказывают полную native `per_project` parity. |
 | M15: авторизация Claude | Claude публиковал данные в общий OpenCode cache; запоздалые ответы могли перезаписать текущий UI, завершение оставляло пустую форму | Изоляция общего cache, прекращение старых локальных чтений при подтверждённой мутации, сохранение последнего intent и видимые завершение/отмена. Existing hook/panel/action suites проверяют реальные handlers, отложенные ответы, вход, выход и retry. |
 | M15/M18: OpenCode Dashboard | Dashboard и настройки по-разному определяли источник при тех же version/path | Обе поверхности используют существующую полную runtime identity. Existing Dashboard/Quick Connect suites проверяют смену source revision и отказ позднего ответа. |
 
@@ -897,9 +899,16 @@ focused tests и затронутые source-size/provisioning guards. Итог�
 Team fence; все три physical reads, отдельные current grants и structural checks
 сохранены. Initial observation получает уже захваченное фактическое `captured.value`
 по существующему порту: повторный seed-read устранён, проверки текущего состояния
-и необратимой потери остаются. Host build и strict test types проходят, original
-authority suite — 17/17, namespace suite — 15/15. Контрольные runtime сценарии
-после этих изменений дают 10/16: cold initial, live Add, OpenCode live Add,
+и необратимой потери остаются. В actual live-flight устранён отдельно доказанный
+двойной проход одного private current callback: оставшийся проход сохраняет свои
+шесть state reads, четыре namespace checks и Runtime-чтение вне Team fence.
+Launch Owner переиспользует только чистую валидацию точных свежепрочитанных bytes
+при текущих expected fingerprint/memberCount; каждый JSON parse и проверки
+original до/после остаются. Existing tests проверяют реальный nested prepare,
+corruption/restoration, decoder fallback, копию token и ошибку записи после
+изменения возвращённого объекта. Host build и strict test types проходят, весь
+Launch suite — 53/53. Namespace suite — 15/15 на предыдущем проверенном варианте.
+Контрольные runtime сценарии после этих изменений дают 10/16: cold initial, live Add, OpenCode live Add,
 cold model-probe replay, Codex Restart и выбранный Restore пока не проходят.
 Эти результаты не подтверждают полную runtime/frontend parity.
 

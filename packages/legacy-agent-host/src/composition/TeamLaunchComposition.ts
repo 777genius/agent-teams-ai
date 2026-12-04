@@ -78,7 +78,7 @@ function capturedLaunchPorts(options: CapturedTeamLaunchOptions, createNamespace
             }
           })
         : store.fenced(callback),
-    read: <T>(name: string): T | undefined => {
+    read: <T>(name: string, decode?: (text: string) => T): T | undefined => {
       try {
         const stat = lstatSync(join(store.directory, name));
         if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024)
@@ -86,7 +86,7 @@ function capturedLaunchPorts(options: CapturedTeamLaunchOptions, createNamespace
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-      return originalRead ? originalRead.read<T>(name) : store.read<T>(name);
+      return originalRead ? originalRead.read<T>(name, decode) : store.read<T>(name, decode);
     },
     write: (name: string, value: unknown) => store.write(name, value),
   };

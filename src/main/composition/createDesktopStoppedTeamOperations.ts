@@ -9,10 +9,13 @@ import {
   RETAINED_LEGACY_OPEN_DIAGNOSTIC_NAMESPACE,
   RetainedLegacyLaunchCoordinator,
   RetainedLegacyLaunchRefusal,
+  retainedLegacyReservedSourceOperationKey,
   retainedLegacySourceOperationKey,
+  stoppedLegacyImportCommandId,
   validateRetainedLegacyLaunchRequest,
   validateStoppedImportAction,
 } from '@features/agent-backend/main';
+import { TeamProjectContextRegistry } from '@features/team-project-context/main';
 import {
   configureOriginalRuntimeLaunchAdmission,
   readOriginalRuntimeScope,
@@ -40,11 +43,16 @@ interface ShellOwner {
   feature: DesktopBackendFeature;
   selected: boolean;
 }
+export type RetainedLegacyProjectSource = <T>(
+  executionTeamName: string,
+  operation: (qualify: (source: CapturedLegacyStoppedSource) => Promise<void>) => Promise<T>
+) => Promise<T>;
 export type CaptureRetainedLegacyRuntime = (
   source: CapturedLegacyStoppedSource,
   isCurrent: () => boolean,
   onProgress?: (progress: TeamProvisioningProgress) => void,
-  projectPath?: string
+  projectPath?: string,
+  withProjectSource?: RetainedLegacyProjectSource
 ) => Promise<CapturedRetainedLegacyRuntime>;
 
 /** One Main authority survives context aliases and owns publication versus original Launch. */
@@ -65,7 +73,11 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
   };
   const captureDebts = new Map<
     string,
-    { runtime: CapturedRetainedLegacyRuntime; teamName: string; intentId: string }[]
+    {
+      runtime: CapturedRetainedLegacyRuntime;
+      teamName: string;
+      intentId: string;
+    }[]
   >();
   const coordinator = new RetainedLegacyLaunchCoordinator({
     capture: async () => {
@@ -160,6 +172,10 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         }
+        if (await TeamProjectContextRegistry.fromCurrentApp().isOwnedExecutionAlias(input.teamName))
+          throw new RetainedLegacyLaunchRefusal('not-eligible');
+        if (!isCurrent() || (source && !source.isCurrent()))
+          throw new RetainedLegacyLaunchRefusal('source-changed');
         // Receipt recovery after a deleted source cannot authorize an original Launch.
         const run = () =>
           importStoppedLegacyTeam({
@@ -170,7 +186,10 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
             owners: captured.value,
             observeFailure: observeImportFailure,
             captureSource: () => {
-              if (!source) throw Object.assign(new Error('Missing source'), { code: 'ENOENT' });
+              if (!source)
+                throw Object.assign(new Error('Missing source'), {
+                  code: 'ENOENT',
+                });
               return source;
             },
           });
@@ -236,6 +255,15 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
           request.action === 'open'
             ? captureLegacyStoppedSource(request.teamName, contextId, isCurrent)
             : undefined;
+        if (
+          selectedSource &&
+          (await TeamProjectContextRegistry.fromCurrentApp().isOwnedExecutionAlias(
+            selectedSource.teamName
+          ))
+        )
+          throw new RetainedLegacyLaunchRefusal('not-eligible');
+        if (!isCurrent() || (selectedSource && !selectedSource.isCurrent()))
+          throw new RetainedLegacyLaunchRefusal('source-changed');
         phase = 'source-key';
         const selectedKey = selectedSource
           ? retainedLegacySourceOperationKey(selectedSource)
@@ -259,11 +287,111 @@ export function createDesktopStoppedTeamOperations(readShell: () => ShellOwner |
                 throw new RetainedLegacyLaunchRefusal('source-changed');
               phase = 'runtime-capture';
               if (!captured.captureRuntime) throw new RetainedLegacyLaunchRefusal('unavailable');
+              const originalSource = {
+                contextId: source.contextId,
+                sourceId: source.sourceId,
+                sourceOwnerId: source.sourceOwnerId,
+                teamName: source.teamName,
+              };
               const runtime = await captured.captureRuntime(
                 source,
                 () => isCurrent() && !captureDebts.has(key),
                 onProgress,
-                projectPath
+                projectPath,
+                async (executionTeamName, operation) => {
+                  const executionKey = retainedLegacyReservedSourceOperationKey(
+                    source,
+                    executionTeamName
+                  );
+                  if (executionKey === key) throw new RetainedLegacyLaunchRefusal('source-changed');
+                  return coordinator.import(executionKey, async () => {
+                    let execution: CapturedLegacyStoppedSource | undefined;
+                    let executionId: string | undefined;
+                    const assertCurrent = () => {
+                      if (
+                        !isCurrent() ||
+                        !source.isCurrent() ||
+                        source.contextId !== originalSource.contextId ||
+                        source.sourceId !== originalSource.sourceId ||
+                        source.sourceOwnerId !== originalSource.sourceOwnerId ||
+                        source.teamName !== originalSource.teamName ||
+                        retainedLegacyReservedSourceOperationKey(source, executionTeamName) !==
+                          executionKey ||
+                        (execution &&
+                          (!execution.isCurrent() ||
+                            execution.teamName !== executionTeamName ||
+                            execution.sourceId !== executionId ||
+                            execution.contextId !== originalSource.contextId ||
+                            execution.sourceOwnerId !== originalSource.sourceOwnerId ||
+                            retainedLegacySourceOperationKey(execution) !== executionKey))
+                      )
+                        throw new RetainedLegacyLaunchRefusal('source-changed');
+                      target.authority.assertCurrent();
+                      if (importOutcomes.has(key) || importOutcomes.has(executionKey))
+                        throw new RetainedLegacyLaunchRefusal('import-not-absent');
+                      if (captureDebts.has(key) || captureDebts.has(executionKey))
+                        throw new RetainedLegacyLaunchRefusal('outcome-unknown');
+                    };
+                    assertCurrent();
+                    const owned =
+                      await TeamProjectContextRegistry.fromCurrentApp().resolveOwnedExecutionAlias(
+                        executionTeamName
+                      );
+                    assertCurrent();
+                    if (owned?.logicalTeamName !== source.teamName)
+                      throw new RetainedLegacyLaunchRefusal('source-changed');
+                    // This is only a list query ID. list includes every prepared/held import
+                    // for the context, including a historical source whose directory was deleted.
+                    const query = stoppedLegacyImportCommandId(
+                      undefined,
+                      source.contextId,
+                      executionTeamName
+                    );
+                    const entries = await target.client.list(query, source.contextId, {
+                      isCurrent,
+                    });
+                    assertCurrent();
+                    if (entries.some((entry) => entry.record.teamName === executionTeamName))
+                      throw new RetainedLegacyLaunchRefusal('import-not-absent');
+                    let active = true,
+                      qualified = false;
+                    try {
+                      const result = await operation(async (actual) => {
+                        if (!active) throw new RetainedLegacyLaunchRefusal('source-changed');
+                        assertCurrent();
+                        if (
+                          execution ||
+                          actual.teamName !== executionTeamName ||
+                          actual.contextId !== source.contextId ||
+                          actual.sourceOwnerId !== source.sourceOwnerId ||
+                          retainedLegacySourceOperationKey(actual) !== executionKey
+                        )
+                          throw new RetainedLegacyLaunchRefusal('source-changed');
+                        execution = actual;
+                        executionId = actual.sourceId;
+                        assertCurrent();
+                        const command = stoppedLegacyImportCommandId(
+                          actual,
+                          actual.contextId,
+                          actual.teamName
+                        );
+                        const receipt = await target.client.lookup(command, actual.contextId, {
+                          isCurrent,
+                        });
+                        if (!active) throw new RetainedLegacyLaunchRefusal('source-changed');
+                        assertCurrent();
+                        if (receipt !== null)
+                          throw new RetainedLegacyLaunchRefusal('import-not-absent');
+                        qualified = true;
+                      });
+                      if (!qualified) throw new RetainedLegacyLaunchRefusal('source-changed');
+                      assertCurrent();
+                      return result;
+                    } finally {
+                      active = false;
+                    }
+                  });
+                }
               );
               phase = 'scope-construction';
               try {

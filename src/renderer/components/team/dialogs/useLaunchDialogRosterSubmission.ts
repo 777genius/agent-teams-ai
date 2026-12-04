@@ -73,6 +73,15 @@ export function useLaunchDialogRosterSubmission(
           members
         );
     if (props.rosterReadOnly) {
+      if (retained) {
+        await props.validateMemberSettings?.();
+        const original = await retained.read();
+        if (original.teamName !== teamName || original.projectContextMode !== 'per_project')
+          throw new Error('Saved Team configuration unavailable. Close and reopen Launch.');
+        await retained.replaceMembers(teamName, { members: original.members });
+        await useStore.getState().launchTeam(request, retained.launch);
+        return;
+      }
       let launchRequest = request;
       let continuation: Metadata | undefined;
       if (isHostTeamSelectionKey(request.teamName)) {

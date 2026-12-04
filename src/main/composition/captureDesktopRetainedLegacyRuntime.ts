@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { lstatSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
+import { RETAINED_LEGACY_LAUNCH_CLEARABLE_FIELDS } from '@features/agent-backend/contracts';
 import {
+  captureLegacyStoppedSource,
   captureRetainedLegacyRuntimeIdentity,
   captureRetainedLegacySourceConfiguration,
   RetainedLegacyLaunchRefusal,
@@ -26,18 +30,27 @@ import {
 } from '@main/services/infrastructure/OpenCodeRuntimeInstallerService';
 import { getOpenCodeRuntimeResolverCacheGeneration } from '@main/services/infrastructure/openCodeRuntimeResolverCache';
 import { readOpenCodeBinaryOverride } from '@main/services/runtime/openCodeRuntimeBinaryEnv';
-import { withOriginalRuntimeScope } from '@main/services/runtime/OriginalRuntimeScope';
+import {
+  withOriginalRuntimeLaunchAdmission,
+  withOriginalRuntimeScope,
+} from '@main/services/runtime/OriginalRuntimeScope';
 import { ProviderConnectionService } from '@main/services/runtime/ProviderConnectionService';
 import { ClaudeBinaryResolver } from '@main/services/team/ClaudeBinaryResolver';
+import {
+  createTeamProfileOwnership,
+  TEAM_PROFILE_OWNER_MARKER_FILE,
+} from '@main/services/team/provisioning/TeamProvisioningProfileOwnership';
 import { TeamConfigReader } from '@main/services/team/TeamConfigReader';
 import { getTeamDataWorkerClient } from '@main/services/team/TeamDataWorkerClient';
 import {
   assertOptionalBoolean,
   parseCreateMembers,
+  parseDraftLaunchCreateRequest,
   parseLaunchRequest,
 } from '@main/services/team/TeamRequestValidation';
+import { createProjectTeamLaunch } from '@main/teamProjectContextLaunchPort';
 import { killProcessTreeAndWait } from '@main/utils/childProcess';
-import { getAppDataPath, getClaudeBasePath } from '@main/utils/pathDecoder';
+import { getAppDataPath, getClaudeBasePath, getTeamsBasePath } from '@main/utils/pathDecoder';
 import {
   getAmbientCachedShellEnv,
   resolveInteractiveShellEnvBestEffort,
@@ -47,6 +60,9 @@ import { parseTeamProvisioningContext } from '@shared/utils/teamProvisioningCont
 
 import { prepareLegacy } from '../ipc/teams/prepareLegacyProvisioningRequest';
 
+import type { ProjectTeamRuntimePorts } from '../ipc/teams/teamProjectContextCreate';
+import type { ProjectContextLaunchAdmission } from '../ipc/teams/teamProjectContextLaunch';
+import type { RetainedLegacyProjectSource } from './createDesktopStoppedTeamOperations';
 import type {
   RetainedLegacyLaunchRequest,
   RetainedLegacyLaunchValueMap,
@@ -83,6 +99,10 @@ export interface RetainedLegacyRuntimeOwners {
     | 'hasProvisioningRun'
   >;
   onProgress?: (progress: TeamProvisioningProgress) => void;
+  project?: ProjectTeamRuntimePorts & {
+    createTeam: TeamProvisioningService['createTeam'];
+    withSource: RetainedLegacyProjectSource;
+  };
 }
 
 export function retainedLegacyAccountPaths(env: NodeJS.ProcessEnv, project: string) {
@@ -145,7 +165,19 @@ export async function captureDesktopRetainedLegacyRuntime(
   sourceCurrent();
   if (!saved?.cwd || !isAbsolute(saved.cwd)) throw new RetainedLegacyLaunchRefusal('not-eligible');
   const savedRequest = saved;
-  const project = resolve(selectedProjectPath ?? saved.cwd);
+  const selectedProject = resolve(selectedProjectPath ?? saved.cwd);
+  const project =
+    saved.projectContextMode === 'per_project' ? realpathSync(selectedProject) : selectedProject;
+  const projectIdentity = (value: string) => {
+    const canonical =
+      savedRequest.projectContextMode === 'per_project'
+        ? realpathSync(resolve(value))
+        : resolve(value);
+    return savedRequest.projectContextMode === 'per_project' && process.platform === 'win32'
+      ? canonical.toLowerCase()
+      : canonical;
+  };
+  const projectKey = projectIdentity(project);
   const configManager = ConfigManager.getInstance();
   const ambientBefore = JSON.stringify([
     readOriginalProcessSelection(),
@@ -215,7 +247,10 @@ export async function captureDesktopRetainedLegacyRuntime(
   });
   const logger = createLogger('RetainedOriginalRuntime');
   const account = createCodexAccountFeature({ logger, configManager });
-  const codexModels = createCodexModelCatalogFeature({ logger, codexAccountFeature: account });
+  const codexModels = createCodexModelCatalogFeature({
+    logger,
+    codexAccountFeature: account,
+  });
   const connections = new ProviderConnectionService();
   connections.setCodexAccountFeature(account);
   connections.setCodexModelCatalogFeature(codexModels);
@@ -235,10 +270,48 @@ export async function captureDesktopRetainedLegacyRuntime(
     retiring = false;
   let pendingLaunch: TeamLaunchRequest | undefined;
   const children = new Set<ChildProcess>();
+  const projectOwnership = createTeamProfileOwnership({
+    isTrackedInThisProcess: () => false,
+  });
+  let execution:
+    | {
+        source: CapturedLegacyStoppedSource;
+        configuration: ReturnType<typeof captureRetainedLegacySourceConfiguration>;
+      }
+    | undefined;
+  const currentExecution = () => execution;
+  let creating: { request: TeamLaunchRequest; active: boolean; published: boolean } | undefined;
   const assertCurrent = () => {
     if (disposed) throw new RetainedLegacyLaunchRefusal('unavailable');
+    if (projectIdentity(selectedProject) !== projectKey)
+      throw new RetainedLegacyLaunchRefusal('account-changed');
     sourceCurrent();
     assertIdentity();
+    if (execution) {
+      execution.configuration.assertCurrent();
+      if (
+        !creating?.active &&
+        !projectOwnership.isManagedByThisProfileSync(execution.source.teamName)
+      )
+        throw new RetainedLegacyLaunchRefusal('source-changed');
+    }
+  };
+  const captureExecution = (teamName: string, newDraft = false) => {
+    if (execution || teamName === source.teamName)
+      throw new RetainedLegacyLaunchRefusal('source-changed');
+    const selected = captureLegacyStoppedSource(
+      teamName,
+      source.contextId,
+      () => current() && source.isCurrent()
+    );
+    execution = {
+      source: selected,
+      configuration: captureRetainedLegacySourceConfiguration(
+        selected,
+        newDraft ? { newDraft: true } : {}
+      ),
+    };
+    return execution;
   };
   const scopeBase = {
     sourceKey: retainedLegacySourceOperationKey(source),
@@ -255,20 +328,39 @@ export async function captureDesktopRetainedLegacyRuntime(
     assertCurrent,
     admitLaunch(teamName: string) {
       assertCurrent();
-      if (teamName !== source.teamName || launchAdmitted || !pendingLaunch)
+      const selected = execution ?? { source, configuration };
+      if (
+        teamName !== selected.source.teamName ||
+        launchAdmitted ||
+        !pendingLaunch ||
+        pendingLaunch.teamName !== teamName
+      )
         throw new RetainedLegacyLaunchRefusal('intent-changed');
-      configuration.admitLaunch(pendingLaunch);
+      selected.configuration.admitLaunch(pendingLaunch);
       launchAdmitted = true;
     },
     registerChild(child: ChildProcess) {
       children.add(child);
       child.once('close', () => children.delete(child));
     },
-    beginSourceWrite: (file: string, data: string | Buffer, permitted: boolean) =>
-      configuration.beginWrite(file, data, permitted),
+    beginSourceWrite(file: string, data: string | Buffer, permitted: boolean) {
+      if (creating?.active && !execution) {
+        const root = join(getTeamsBasePath(), creating.request.teamName);
+        if (
+          [TEAM_PROFILE_OWNER_MARKER_FILE, 'team.meta.json', 'members.meta.json'].some(
+            (name) => resolve(file) === join(root, name)
+          )
+        )
+          captureExecution(creating.request.teamName, true);
+      }
+      return (
+        configuration.beginWrite(file, data, permitted) ??
+        execution?.configuration.beginWrite(file, data, permitted)
+      );
+    },
   } satisfies Omit<OriginalRuntimeScope, 'operation'>;
   const projectPath = (value: string | null | undefined): string => {
-    if (value && resolve(value) !== project)
+    if (value && projectIdentity(value) !== projectKey)
       throw new RetainedLegacyLaunchRefusal('account-changed');
     return project;
   };
@@ -281,25 +373,195 @@ export async function captureDesktopRetainedLegacyRuntime(
     worker.invalidateTeamConfig(source.teamName);
     worker.invalidateMemberRuntimeAdvisory(source.teamName);
   };
+  const projectPorts = owners.project;
+  const withProjectRuntime: ProjectContextLaunchAdmission = async (selected, materialize, use) => {
+    assertCurrent();
+    if (
+      !projectPorts ||
+      execution ||
+      selected.teamName === source.teamName ||
+      projectIdentity(selected.cwd) !== projectKey
+    )
+      throw new RetainedLegacyLaunchRefusal('source-changed');
+    // The actual reserved namespace is excluded and its complete import history is
+    // checked before even the original draft creator may write to that namespace.
+    return projectPorts.withSource(selected.teamName, async (qualify) => {
+      assertCurrent();
+      let exists = false;
+      try {
+        lstatSync(join(getTeamsBasePath(), selected.teamName));
+        exists = true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      if (exists) {
+        const actual = captureExecution(selected.teamName);
+        assertCurrent();
+        await qualify(actual.source);
+        assertCurrent();
+        return actual.configuration.mutate(async () => {
+          const prepared = await materialize();
+          assertCurrent();
+          if (
+            prepared.request.teamName !== selected.teamName ||
+            projectIdentity(prepared.request.cwd) !== projectKey
+          )
+            throw new RetainedLegacyLaunchRefusal('source-changed');
+          return use(prepared);
+        });
+      }
+      const creation = { request: selected, active: false, published: false };
+      creating = creation;
+      try {
+        const prepared = await materialize();
+        const actual = currentExecution();
+        if (
+          !creation.published ||
+          !actual ||
+          prepared.request.teamName !== selected.teamName ||
+          projectIdentity(prepared.request.cwd) !== projectKey
+        )
+          throw new RetainedLegacyLaunchRefusal('source-changed');
+        assertCurrent();
+        actual.configuration.assertSavedDraft();
+        if (actual.configuration.hasConfig())
+          throw new RetainedLegacyLaunchRefusal('source-changed');
+        await qualify(actual.source);
+        assertCurrent();
+        return actual.configuration.mutate(() => use(prepared));
+      } finally {
+        creating = undefined;
+      }
+    });
+  };
+  const projectLaunch = projectPorts
+    ? createProjectTeamLaunch(
+        {
+          ...projectPorts,
+          data: {
+            getSavedRequest: async (teamName) => {
+              assertCurrent();
+              if (
+                creating &&
+                !creating.active &&
+                !creating.published &&
+                teamName === creating.request.teamName
+              ) {
+                try {
+                  lstatSync(join(getTeamsBasePath(), teamName));
+                } catch (error) {
+                  if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+                  throw error;
+                }
+                throw new RetainedLegacyLaunchRefusal('source-changed');
+              }
+              const result = await projectPorts.data.getSavedRequest(teamName);
+              assertCurrent();
+              return result;
+            },
+            createTeamConfig: async (request, options) => {
+              const creation = creating;
+              assertCurrent();
+              if (
+                !creation ||
+                creation.active ||
+                creation.published ||
+                execution ||
+                request.teamName !== creation.request.teamName ||
+                projectIdentity(request.cwd ?? '') !== projectKey ||
+                options?.claimOwnerOnCreate !== true
+              )
+                throw new RetainedLegacyLaunchRefusal('source-changed');
+              creation.active = true;
+              try {
+                await projectPorts.data.createTeamConfig(request, options);
+                const actual = currentExecution();
+                if (!actual || !projectOwnership.isManagedByThisProfileSync(request.teamName))
+                  throw new RetainedLegacyLaunchRefusal('source-changed');
+                actual.configuration.assertSavedDraft();
+                if (actual.configuration.hasConfig())
+                  throw new RetainedLegacyLaunchRefusal('source-changed');
+                creation.published = true;
+              } finally {
+                creation.active = false;
+              }
+              assertCurrent();
+            },
+            replaceMembers: (name, request) => projectPorts.data.replaceMembers(name, request),
+            runConfigurationOperation: (name, operation) =>
+              projectPorts.data.runConfigurationOperation(name, operation),
+            setReviewFlowSettings: (name, settings) =>
+              projectPorts.data.setReviewFlowSettings(name, settings),
+            updateConfig: (name, update) => projectPorts.data.updateConfig(name, update),
+          },
+        },
+        withProjectRuntime
+      )
+    : undefined;
+  async function launchSelected(
+    selected: TeamLaunchRequest,
+    deliver: (progress: TeamProvisioningProgress) => void
+  ) {
+    assertCurrent();
+    pendingLaunch = selected;
+    const selectedConfiguration = execution?.configuration ?? configuration;
+    if (selectedConfiguration.hasConfig()) return owners.provisioning.launchTeam(selected, deliver);
+    if (!projectPorts || selected.teamName !== (execution?.source.teamName ?? source.teamName))
+      throw new RetainedLegacyLaunchRefusal('not-eligible');
+    const draft = await projectPorts.data.getSavedRequest(selected.teamName);
+    assertCurrent();
+    if (
+      !draft ||
+      draft.teamName !== selected.teamName ||
+      draft.projectContextMode === 'per_project'
+    )
+      throw new RetainedLegacyLaunchRefusal('source-changed');
+    const request = parseDraftLaunchCreateRequest(
+      {
+        ...draft,
+        runtimeSelectionVersion: draft.runtimeSelectionVersion ?? selected.runtimeSelectionVersion,
+      },
+      selected
+    );
+    const syncModelsWithLead = selected.syncModelsWithLead ?? draft.syncModelsWithLead;
+    return withOriginalRuntimeLaunchAdmission(selected.teamName, async (current) => {
+      current();
+      const result = await projectPorts.createTeam(
+        {
+          ...request,
+          ...(syncModelsWithLead === undefined ? {} : { syncModelsWithLead }),
+        },
+        deliver
+      );
+      current();
+      return result;
+    });
+  }
   async function runOperation(request: Operation): Promise<unknown> {
     switch (request.action) {
       case 'read':
         return { ...structuredClone(savedRequest), cwd: project };
       case 'account':
-        return account.refreshSnapshot({ includeRateLimits: false, forceRefreshToken: false });
+        return account.refreshSnapshot({
+          includeRateLimits: false,
+          forceRefreshToken: false,
+        });
       case 'opencodeRuntime':
         return opencodeRuntime.getStatus();
       case 'codexRuntime':
         return codexRuntime.getStatus();
       case 'status': {
         projectPath(request.projectPath);
-        const status = await installer.getStatus({ providerStatusMode: 'defer' });
+        const status = await installer.getStatus({
+          providerStatusMode: 'defer',
+        });
         assertCurrent();
         const providers = await Promise.all(
           status.providers.map(
             async (provider) =>
-              (await installer.getProviderStatus(provider.providerId, { projectPath: project })) ??
-              provider
+              (await installer.getProviderStatus(provider.providerId, {
+                projectPath: project,
+              })) ?? provider
           )
         );
         assertCurrent();
@@ -363,6 +625,28 @@ export async function captureDesktopRetainedLegacyRuntime(
         return owners.data.runConfigurationOperation(source.teamName, () =>
           configuration.mutate(async () => {
             assertCurrent();
+            if (savedRequest.projectContextMode === 'per_project') {
+              if (request.request.memberSettingsRelaunch !== undefined)
+                throw new RetainedLegacyLaunchRefusal('not-eligible');
+              const original = await owners.data.getSavedRequest(source.teamName);
+              assertCurrent();
+              const expected = parseCreateMembers(
+                savedRequest.members,
+                savedRequest.providerId ?? 'anthropic'
+              );
+              if (
+                !original ||
+                original.teamName !== source.teamName ||
+                original.projectContextMode !== 'per_project' ||
+                !isDeepStrictEqual(members, expected) ||
+                !isDeepStrictEqual(
+                  parseCreateMembers(original.members, original.providerId ?? 'anthropic'),
+                  expected
+                )
+              )
+                throw new RetainedLegacyLaunchRefusal('source-changed');
+              return null;
+            }
             if (request.request.memberSettingsRelaunch !== undefined) {
               await persistNodeMemberSettingsRelaunch(
                 source.teamName,
@@ -393,7 +677,15 @@ export async function captureDesktopRetainedLegacyRuntime(
       case 'launch': {
         if (request.request.teamName !== source.teamName)
           throw new RetainedLegacyLaunchRefusal('source-changed');
-        const normalized = parseLaunchRequest(source.teamName, request.request);
+        const normalized = parseLaunchRequest(
+          source.teamName,
+          request.request,
+          savedRequest.providerId
+        );
+        // Keep validated clears distinct from omitted fields before merging a saved draft.
+        for (const key of RETAINED_LEGACY_LAUNCH_CLEARABLE_FIELDS)
+          if (Object.hasOwn(request.request, key) && !Object.hasOwn(normalized, key))
+            normalized[key] = undefined;
         const syncModelsWithLead = assertOptionalBoolean(
           request.request.syncModelsWithLead,
           'syncModelsWithLead'
@@ -406,7 +698,19 @@ export async function captureDesktopRetainedLegacyRuntime(
               ...normalized,
               ...(syncModelsWithLead === undefined ? {} : { syncModelsWithLead }),
             };
-            return owners.provisioning.launchTeam(pendingLaunch, owners.onProgress ?? (() => {}));
+            const deliver = owners.onProgress ?? (() => {});
+            if (savedRequest.projectContextMode !== 'per_project')
+              return launchSelected(pendingLaunch, deliver);
+            if (!projectLaunch) throw new RetainedLegacyLaunchRefusal('unavailable');
+            const result = await projectLaunch.launch(pendingLaunch, {
+              invoke: (selected, mapper) =>
+                launchSelected(selected, (progress) =>
+                  mapper ? mapper(progress, deliver) : deliver(progress)
+                ),
+              started: (response) => response,
+            });
+            if (result === null) throw new RetainedLegacyLaunchRefusal('source-changed');
+            return result;
           })
         );
       }
@@ -433,7 +737,20 @@ export async function captureDesktopRetainedLegacyRuntime(
     ): Promise<RetainedLegacyLaunchValueMap[K]> {
       assertCurrent();
       const result = await withOriginalRuntimeScope(
-        { ...scopeBase, operation: request.action },
+        {
+          ...scopeBase,
+          operation: request.action,
+          get teamName() {
+            return request.action === 'launch' && execution
+              ? execution.source.teamName
+              : source.teamName;
+          },
+          get sourceKey() {
+            return request.action === 'launch' && execution
+              ? retainedLegacySourceOperationKey(execution.source)
+              : scopeBase.sourceKey;
+          },
+        },
         () => runOperation(request)
       );
       assertCurrent();
@@ -443,8 +760,10 @@ export async function captureDesktopRetainedLegacyRuntime(
       if (retiring || disposed) return;
       retiring = true;
       const active = () =>
-        Object.values(owners.provisioning.readStoppedTeamImportRuntimeFacts(source.teamName)).some(
-          (value) => value !== 0
+        [source.teamName, ...(execution ? [execution.source.teamName] : [])].some((teamName) =>
+          Object.values(owners.provisioning.readStoppedTeamImportRuntimeFacts(teamName)).some(
+            (value) => value !== 0
+          )
         );
       if (!launchAdmitted || !active()) return dispose();
       // The accepted original Launch owns deferred startup. Closing its dialog cannot revoke it.

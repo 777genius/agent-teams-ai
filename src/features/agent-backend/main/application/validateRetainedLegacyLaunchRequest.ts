@@ -1,5 +1,7 @@
 import { isAbsolute } from 'node:path';
 
+import { RETAINED_LEGACY_LAUNCH_CLEARABLE_FIELDS } from '../../contracts/retainedLegacyLaunch';
+
 import type { RetainedLegacyLaunchRequest } from '../../contracts/retainedLegacyLaunch';
 
 const identifier = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
@@ -89,7 +91,17 @@ export function validateRetainedLegacyLaunchRequest(value: unknown): RetainedLeg
   if (action === 'prepare' && (!Array.isArray(raw.args) || raw.args.length > 8))
     throw new TypeError('invalid');
   if (action === 'roster' || action === 'launch') record(raw.request);
+  const launch = action === 'launch' ? record(raw.request) : undefined;
+  const defaults = launch
+    ? RETAINED_LEGACY_LAUNCH_CLEARABLE_FIELDS.filter(
+        (key) => Object.hasOwn(launch, key) && launch[key] === undefined
+      )
+    : [];
   const encoded = JSON.stringify(raw);
   if (encoded.length > 128 * 1024) throw new TypeError('invalid');
-  return JSON.parse(encoded) as RetainedLegacyLaunchRequest;
+  const copied = JSON.parse(encoded) as RetainedLegacyLaunchRequest;
+  if (copied.action === 'launch')
+    for (const key of defaults)
+      if (!Object.hasOwn(copied.request, key)) copied.request[key] = undefined;
+  return copied;
 }

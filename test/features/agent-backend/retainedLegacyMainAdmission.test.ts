@@ -1,10 +1,34 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  exportStoppedTeam,
+  FileStoppedTeamImport,
+} from '@agent-teams/legacy-agent-host/stopped-team-import';
+import type {
+  SnapshotHeader,
+  StoppedImportOptions,
+} from '@agent-teams/legacy-agent-host/stopped-team-import';
+import {
+  captureLegacyStoppedSource,
+  stoppedLegacyImportCommandId,
+} from '../../../src/features/agent-backend/main';
+import { TeamProjectContextRegistry } from '../../../src/features/team-project-context/main';
+import { claimTeamForThisProfile } from '../../../src/main/services/team/provisioning/TeamProvisioningProfileOwnership';
 
 import { RETAINED_LEGACY_LAUNCH_CHANNEL } from '../../../src/features/agent-backend/contracts';
 import { createDesktopStoppedTeamOperations } from '../../../src/main/composition/createDesktopStoppedTeamOperations';
@@ -72,9 +96,9 @@ function fixture() {
     feature: { captureStoppedImport } as unknown as DesktopBackendFeature,
     selected: true,
   };
-  const importTeam = () => {
+  const importTeam = (selectedTeamName = teamName) => {
     shell = importedOwner;
-    return owner.import(importedOwner, 'local', { action: 'prepare', teamName }, () => true);
+    return owner.import(importedOwner, 'local', { action: 'prepare', teamName: selectedTeamName }, () => true);
   };
   return {
     owner,
@@ -498,4 +522,339 @@ describe('actual Main original open diagnostic ownership and cleanup ordering', 
       }
     }
   );
+});
+
+async function reserveOwnedProjectAlias(f: ReturnType<typeof fixture>) {
+  const teamsBasePath = join(state.root, 'claude', 'teams');
+  const projectPath = join(state.root, 'TEST-project');
+  mkdirSync(projectPath);
+  await claimTeamForThisProfile({
+    teamsBasePath,
+    teamName: f.teamName,
+    reason: 'create',
+  });
+  const context = await TeamProjectContextRegistry.fromCurrentApp().reserve(
+    f.teamName,
+    projectPath
+  );
+  mkdirSync(join(teamsBasePath, context.executionTeamName));
+  await claimTeamForThisProfile({
+    teamsBasePath,
+    teamName: context.executionTeamName,
+    reason: 'create',
+  });
+  return context;
+}
+
+async function beforeOwnedAliasIndex<T>(
+  f: ReturnType<typeof fixture>,
+  operation: () => Promise<T>
+) {
+  const index = join(state.root, 'claude', 'teams', f.teamName, 'project-contexts.json');
+  renameSync(index, `${index}.TEST-before-index`);
+  try {
+    return await operation();
+  } finally {
+    renameSync(`${index}.TEST-before-index`, index);
+  }
+}
+
+async function heldAliasImport(alias: string, projectPath: string) {
+  const source = captureLegacyStoppedSource(alias, 'local', () => true);
+  for (const root of source.roots) mkdirSync(root.path, { recursive: true });
+  const team = source.roots.find((root) => root.category === 'team')!.path;
+  writeFileSync(
+    join(team, 'config.json'),
+    JSON.stringify({
+      name: alias,
+      members: [{ name: 'team-lead', agentType: 'team-lead', model: 'TEST-model' }],
+    })
+  );
+  // Finite source export for this import-admission test; this is not a native release claim.
+  const header: SnapshotHeader = {
+    sourceOwnerId: source.sourceOwnerId,
+    sourceId: source.sourceId,
+    sourceTeamName: alias,
+    sourceRevision: 'a'.repeat(64),
+    savedSettings: { cwd: projectPath, model: 'TEST-model', fastMode: 'off' },
+    members: [
+      {
+        memberId: 'team-lead',
+        name: 'team-lead',
+        role: 'lead',
+        settings: { model: 'TEST-model' },
+      },
+    ],
+    obligations: {
+      launch: 'released',
+      bootstrap: 'released',
+      lane: 'released',
+      session: 'released',
+      stop: 'released',
+      command: 'released',
+      delivery: 'released',
+      custody: 'released',
+      background: 'released',
+    },
+    gaps: [],
+  };
+  const snapshot = await exportStoppedTeam({
+    roots: source.roots,
+    fenced: (read) => read(),
+    describe: async () => structuredClone(header),
+  });
+  const destination = join(state.root, 'TEST-held-import-host');
+  mkdirSync(destination);
+  const commandId = stoppedLegacyImportCommandId(source, 'local', alias);
+  const intentPath = join(
+    destination,
+    '.host-team-registry',
+    'imports',
+    `${createHash('sha256').update(JSON.stringify(commandId)).digest('hex')}.json`
+  );
+  let interrupted = false;
+  const options: StoppedImportOptions = {
+    root: destination,
+    ownerId: 'TEST-host',
+    profileId: 'TEST-profile',
+    principalId: 'TEST-human',
+    contextIds: ['local'],
+    assertWriter() {
+      if (!interrupted && existsSync(intentPath)) {
+        interrupted = true;
+        throw new Error('TEST first actual installation interrupted after durable prepared intent');
+      }
+    },
+    existingRecords: () => [],
+    bindOrigin() {},
+    validateConfiguration() {},
+    attach() {
+      throw new Error('TEST import must remain unpublished');
+    },
+  };
+  const importer = new FileStoppedTeamImport(options);
+  const receipt = importer.import(
+    commandId,
+    {
+      contextId: 'local',
+      sourceId: source.sourceId,
+      snapshotDigest: snapshot.digest,
+      teamName: alias,
+    },
+    snapshot
+  );
+  expect(interrupted).toBe(true);
+  expect(receipt.phase).toBe('held');
+  expect(JSON.parse(readFileSync(intentPath, 'utf8')).phase).toBe('prepared');
+  const cold = new FileStoppedTeamImport(options);
+  expect(cold.listImports('local')).toEqual([receipt]);
+  return { cold, receipt, intentPath };
+}
+
+describe('actual Main retained project alias source admission', () => {
+  it('refuses public original-open and stopped-import requests naming an owned physical alias', async () => {
+    const f = fixture();
+    const context = await reserveOwnedProjectAlias(f);
+    const captureRuntime = vi.fn<CaptureRetainedLegacyRuntime>(async () =>
+      finiteRetainedRuntime(async () => {})
+    );
+    f.configureRuntime(captureRuntime);
+    try {
+      expect(
+        await f.retained({
+          action: 'open',
+          teamName: context.executionTeamName,
+          intentId: 'TEST-direct-alias',
+        })
+      ).toEqual({
+        ok: false,
+        reason: 'not-eligible',
+        outcome: 'not-dispatched',
+      });
+      expect(await f.importTeam(context.executionTeamName)).toEqual({
+        ok: false,
+        reason: 'held',
+        outcome: 'not-dispatched',
+      });
+      expect(captureRuntime).not.toHaveBeenCalled();
+      expect(f.captureStoppedImport).not.toHaveBeenCalled();
+      expect(state.import).not.toHaveBeenCalled();
+    } finally {
+      await f.owner.shutdown();
+    }
+  });
+
+  it.each(['published', 'unknown', 'cleanup-debt'] as const)(
+    'refuses an absent alias with a historical %s outcome before any materialization',
+    async (kind) => {
+      const f = fixture();
+      const context = await reserveOwnedProjectAlias(f);
+      const close = vi.fn(async () => {
+        throw new Error('TEST original alias cleanup remains unknown');
+      });
+      await beforeOwnedAliasIndex(f, async () => {
+        if (kind === 'cleanup-debt') {
+          f.configureRuntime(async () => {
+            const alias = join(state.root, 'claude', 'teams', context.executionTeamName);
+            renameSync(alias, `${alias}.TEST-old-source`);
+            mkdirSync(alias);
+            return finiteRetainedRuntime(close);
+          });
+          expect(
+            await f.retained({
+              action: 'open',
+              teamName: context.executionTeamName,
+              intentId: 'TEST-before-alias-index',
+            })
+          ).toEqual({
+            ok: false,
+            reason: 'outcome-unknown',
+            outcome: 'unknown',
+          });
+          expect(close).toHaveBeenCalledTimes(1);
+        } else {
+          state.import.mockResolvedValueOnce(
+            kind === 'published'
+              ? { ok: true, selection: 'host-team:TEST-historical-alias' }
+              : { ok: false, reason: 'held', outcome: 'unknown' }
+          );
+          await f.importTeam(context.executionTeamName);
+          expect(state.import).toHaveBeenCalledTimes(1);
+        }
+      });
+      const aliasPath = join(state.root, 'claude', 'teams', context.executionTeamName);
+      rmSync(aliasPath, { recursive: true });
+      const materialize = vi.fn(async () => {
+        mkdirSync(aliasPath);
+        return undefined;
+      });
+      const list = vi.fn(async () => []);
+      const lookup = vi.fn(async () => null);
+      f.captureStoppedImport.mockResolvedValue({
+        authority: { assertCurrent() {} },
+        client: { list, lookup },
+      });
+      f.configureRuntime(async (_source, _current, _progress, _project, withSource) => {
+        if (!withSource) throw new Error('Missing original alias continuation');
+        await withSource(context.executionTeamName, materialize);
+        throw new Error('Historical alias unexpectedly reached materialization');
+      });
+      try {
+        expect(
+          await f.retained({
+            action: 'open',
+            teamName: f.teamName,
+            intentId: 'TEST-logical-alias',
+          })
+        ).toEqual({
+          ok: false,
+          reason: kind === 'cleanup-debt' ? 'outcome-unknown' : 'import-not-absent',
+          outcome: kind === 'cleanup-debt' ? 'unknown' : 'not-dispatched',
+        });
+        expect(materialize).not.toHaveBeenCalled();
+        expect(existsSync(aliasPath)).toBe(false);
+        expect(list).not.toHaveBeenCalled();
+        expect(lookup).not.toHaveBeenCalled();
+      } finally {
+        await f.owner.shutdown();
+      }
+    }
+  );
+
+  it.each(['prepared', 'corrupt'] as const)(
+    'reads an actual cold %s import intent before recreating a deleted native alias',
+    async (kind) => {
+      const f = fixture();
+      const context = await reserveOwnedProjectAlias(f);
+      const historical = await heldAliasImport(context.executionTeamName, context.projectPath);
+      const aliasPath = join(state.root, 'claude', 'teams', context.executionTeamName);
+      rmSync(aliasPath, { recursive: true });
+      if (kind === 'corrupt')
+        writeFileSync(historical.intentPath, '{TEST malformed durable intent');
+      const materialize = vi.fn(async () => {
+        mkdirSync(aliasPath);
+        return undefined;
+      });
+      const list = vi.fn(async () => historical.cold.listImports('local'));
+      const lookup = vi.fn(async (command: string) => historical.cold.lookup(command, 'local'));
+      f.captureStoppedImport.mockResolvedValue({
+        authority: { assertCurrent() {} },
+        client: { list, lookup },
+      });
+      f.configureRuntime(async (_source, _current, _progress, _project, withSource) => {
+        if (!withSource) throw new Error('Missing original alias continuation');
+        await withSource(context.executionTeamName, materialize);
+        throw new Error('Durable alias intent unexpectedly reached materialization');
+      });
+      try {
+        expect(
+          await f.retained({
+            action: 'open',
+            teamName: f.teamName,
+            intentId: 'TEST-cold-alias',
+          })
+        ).toEqual({
+          ok: false,
+          reason: kind === 'prepared' ? 'import-not-absent' : 'unavailable',
+          outcome: 'not-dispatched',
+        });
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(lookup).not.toHaveBeenCalled();
+        expect(materialize).not.toHaveBeenCalled();
+        expect(existsSync(aliasPath)).toBe(false);
+      } finally {
+        await f.owner.shutdown();
+      }
+    }
+  );
+
+  it('rechecks the original selected owner after awaiting the complete alias history', async () => {
+    const f = fixture();
+    const context = await reserveOwnedProjectAlias(f);
+    const aliasPath = join(state.root, 'claude', 'teams', context.executionTeamName);
+    rmSync(aliasPath, { recursive: true });
+    const entered = deferred(),
+      gate = deferred();
+    const materialize = vi.fn(async () => {
+      mkdirSync(aliasPath);
+      return undefined;
+    });
+    const list = vi.fn(async () => {
+      entered.resolve();
+      await gate.promise;
+      return [];
+    });
+    const lookup = vi.fn(async () => null);
+    f.captureStoppedImport.mockResolvedValue({
+      authority: { assertCurrent() {} },
+      client: { list, lookup },
+    });
+    f.configureRuntime(async (_source, _current, _progress, _project, withSource) => {
+      if (!withSource) throw new Error('Missing original alias continuation');
+      await withSource(context.executionTeamName, materialize);
+      throw new Error('Revoked alias unexpectedly reached materialization');
+    });
+    try {
+      const opening = f.retained({
+        action: 'open',
+        teamName: f.teamName,
+        intentId: 'TEST-revoked-alias',
+      });
+      await entered.promise;
+      f.selectOriginal();
+      gate.resolve();
+      expect(await opening).toEqual({
+        ok: false,
+        reason: 'source-changed',
+        outcome: 'not-dispatched',
+      });
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(lookup).not.toHaveBeenCalled();
+      expect(materialize).not.toHaveBeenCalled();
+      expect(existsSync(aliasPath)).toBe(false);
+    } finally {
+      gate.resolve();
+      await f.owner.shutdown();
+    }
+  });
 });

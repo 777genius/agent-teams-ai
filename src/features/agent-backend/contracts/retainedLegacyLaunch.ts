@@ -25,6 +25,17 @@ import type {
 export const RETAINED_LEGACY_LAUNCH_CHANNEL = 'agentBackend:retainedLegacyLaunch';
 export const RETAINED_LEGACY_LAUNCH_ROUTE = '/api/agent-backend/retained-legacy-launch';
 
+/** Omitted keeps saved settings; an own undefined selects the existing runtime default. */
+export const RETAINED_LEGACY_LAUNCH_CLEARABLE_FIELDS = [
+  'providerBackendId',
+  'prompt',
+  'model',
+  'effort',
+  'fastMode',
+  'worktree',
+  'extraCliArgs',
+] as const satisfies readonly (keyof TeamLaunchRequest)[];
+
 /** A temporary Main-owned choice. Never a saved Team setting or a native release receipt. */
 export interface RetainedLegacyLaunchChoice {
   scopeId: string;

@@ -6,8 +6,10 @@ import { configureDesktopStoppedImportOwners } from '../ipc/agentBackend';
 import { captureDesktopRetainedLegacyRuntime } from './captureDesktopRetainedLegacyRuntime';
 import { createLegacySourceWriteAdmissionPolicy } from './legacySourceWriteAdmission';
 
+import type { ProjectTeamRuntimePorts } from '../ipc/teams/teamProjectContextCreate';
 import type { ServiceContext } from '../services/infrastructure/ServiceContext';
 import type { ServiceContextRegistry } from '../services/infrastructure/ServiceContextRegistry';
+import type { TeamProvisioningService } from '../services/team/TeamProvisioningService';
 import type { RetainedLegacyRuntimeOwners } from './captureDesktopRetainedLegacyRuntime';
 import type { LegacySourceWriteAdmissionPolicy } from '@agent-teams/legacy-agent-host/lifecycle';
 import type { MemberWorkSyncFeatureFacade } from '@features/member-work-sync/main';
@@ -15,8 +17,12 @@ import type { MemberWorkSyncFeatureFacade } from '@features/member-work-sync/mai
 type Owners = Parameters<typeof configureDesktopStoppedImportOwners>[0];
 type ContextOwners = readonly [
   backup: Owners['backup'] | null,
-  provisioning: Owners['provisioning'] & RetainedLegacyRuntimeOwners['provisioning'],
-  data: Owners['data'] & RetainedLegacyRuntimeOwners['data'],
+  provisioning: Owners['provisioning'] &
+    RetainedLegacyRuntimeOwners['provisioning'] &
+    ProjectTeamRuntimePorts['runtime'] &
+    ProjectTeamRuntimePorts['run'] &
+    Pick<TeamProvisioningService, 'createTeam'>,
+  data: Owners['data'] & RetainedLegacyRuntimeOwners['data'] & ProjectTeamRuntimePorts['data'],
   registry: Pick<ServiceContextRegistry, 'get' | 'getActive'>,
   workSync?: Pick<MemberWorkSyncFeatureFacade, 'withStoppedImportFence'> | null,
 ];
@@ -42,11 +48,26 @@ export function createDesktopStoppedImportContext(read: () => ContextOwners) {
           id === context.id && registry.get('local') === context && registry.getActive() === context
         );
       },
-      (source, current, onProgress, projectPath) =>
+      (source, current, onProgress, projectPath, withProjectSource) =>
         captureDesktopRetainedLegacyRuntime(
           source,
           current,
-          { provisioning, data, onProgress },
+          {
+            provisioning,
+            data,
+            onProgress,
+            ...(withProjectSource
+              ? {
+                  project: {
+                    data,
+                    runtime: provisioning,
+                    run: provisioning,
+                    createTeam: (request, deliver) => provisioning.createTeam(request, deliver),
+                    withSource: withProjectSource,
+                  },
+                }
+              : {}),
+          },
           projectPath
         )
     );

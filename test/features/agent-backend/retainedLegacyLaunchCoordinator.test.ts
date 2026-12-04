@@ -4,6 +4,7 @@ import {
   RetainedLegacyLaunchCoordinator,
   RetainedLegacyLaunchRefusal,
 } from '../../../src/features/agent-backend/core/application/RetainedLegacyLaunchCoordinator';
+import { validateRetainedLegacyLaunchRequest } from '../../../src/features/agent-backend/main/application/validateRetainedLegacyLaunchRequest';
 
 import type { RetainedLegacyLaunchAuthority } from '../../../src/features/agent-backend/core/application/RetainedLegacyLaunchCoordinator';
 
@@ -82,6 +83,41 @@ function deferred() {
 }
 
 describe('explicit retained original-runtime authority', () => {
+  it.each([
+    'model', 'effort', 'worktree', 'extraCliArgs', 'providerBackendId', 'prompt', 'fastMode',
+  ] as const)(
+    'keeps explicit %s defaults distinct from inheritance across the actual copied DTO and replay',
+    async (field) => {
+      for (const clearFirst of [false, true]) {
+        const f = fixture(),
+          scopeId = await f.open();
+        await f.owner.request({ action: 'roster', scopeId, request: { members: [] } });
+        const cleared = validateRetainedLegacyLaunchRequest(
+          structuredClone({ action: 'launch', scopeId, request: { ...request, [field]: undefined } })
+        );
+        const inherited = validateRetainedLegacyLaunchRequest(
+          structuredClone({ action: 'launch', scopeId, request: { ...request } })
+        );
+        if (cleared.action !== 'launch' || inherited.action !== 'launch')
+          throw new Error('TEST expected actual launch DTOs');
+        expect(Object.hasOwn(cleared.request, field)).toBe(true);
+        expect(cleared.request[field]).toBeUndefined();
+        expect(Object.hasOwn(inherited.request, field)).toBe(false);
+        const first = clearFirst ? cleared : inherited;
+        const different = clearFirst ? inherited : cleared;
+        const result = await f.owner.request(first);
+        expect(result).toMatchObject({ ok: true, action: 'launch' });
+        expect(await f.owner.request(structuredClone(first))).toEqual(result);
+        expect(await f.owner.request(different)).toEqual({
+          ok: false,
+          reason: 'intent-changed',
+          outcome: 'not-dispatched',
+        });
+        expect(f.calls).toEqual(['legacy:roster', 'legacy:launch']);
+        await f.owner.shutdown();
+      }
+    }
+  );
   it('keeps unknown physical cleanup debt when bounded cancellation history evicts an old intent', async () => {
     const f = fixture();
     f.setEligibility('other');

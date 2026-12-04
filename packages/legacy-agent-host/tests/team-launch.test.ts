@@ -281,6 +281,90 @@ test('checking-only launch reopen preserves the actual definition, attempts and 
   assert.deepEqual(await readdir(f.root, { recursive: true }), inventory);
 });
 
+test('checking-only launch reads fresh bytes and rejects changed valid-cache history without revival', async t => {
+  const f = await setup(t, ['A']); f.make();
+  const ports = originalLaunchPorts(f), owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+  const name = `launches/${runtimeDigest(f.definition.launchId)}.json`, path = join(f.store.directory, name);
+  const bytes = await readFile(path), read = f.store.read.bind(f.store);
+  let physical = 0;
+  const reads = t.mock.method(f.store, 'read', function<T>(target: string, decode?: (text: string) => T): T | undefined {
+    if (target === name) physical++;
+    return read<T>(target, decode);
+  });
+  const first = owner.readModelProbeSelection('read');
+  const count = physical; assert.ok(count > 0);
+  first.memberIds.length = 0;
+  assert.deepEqual(owner.readModelProbeSelection('read').memberIds, ['A']);
+  assert.ok(physical > count, 'the same bytes still require actual store reads');
+  const changed = read<TeamLaunchRecord>(name)!;
+  changed.members[0]!.attempts = [];
+  f.store.write(name, changed);
+  assert.throws(() => owner.readModelProbeSelection('read'), { code: 'hold' });
+  await writeFile(path, bytes);
+  assert.throws(() => owner.readModelProbeSelection('read'), { code: 'hold' });
+  reads.mock.restore();
+  assert.deepEqual(TeamLaunchOwner.reopenOriginal(ports.options)?.readModelProbeSelection('read').memberIds, ['A']);
+});
+
+test('checking-only launch revalidates a real selection published by its post-read original guard', async t => {
+  const f = await setup(t, ['A']);
+  f.definition.members[0]!.baseConfigurationDigest = 'a'.repeat(64);
+  f.definition.members[0]!.runtimeGeneration = 1;
+  f.make();
+  const ports = originalLaunchPorts(f), original = ports.options.assertOriginal;
+  let owner: TeamLaunchOwner | undefined, publish = false, published = false;
+  const input = { commandId: 'TEST-late-original-selection', sourceRosterRevision: f.definition.rosterRevision,
+    members: [{ memberId: 'A', configuration: { model: 'TEST-selected' }, configurationDigest: 'b'.repeat(64),
+      baseConfigurationDigest: 'a'.repeat(64), configRevision: 'TEST-selected-revision' }] };
+  ports.options.assertOriginal = () => {
+    original();
+    if (!publish) return;
+    publish = false;
+    assert.ok(owner);
+    published = owner.prepare(input);
+  };
+  owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+  owner.readModelProbeSelection('read');
+  const read = f.store.read.bind(f.store);
+  let armed = true;
+  const reads = t.mock.method(f.store, 'read', function<T>(name: string, decode?: (text: string) => T): T | undefined {
+    const value = read<T>(name, decode);
+    if (armed && decode) { armed = false; publish = true; }
+    return value;
+  });
+  assert.throws(() => owner!.readModelProbeSelection('read'), { code: 'hold' });
+  assert.equal(published, true, 'the actual nested owner operation published a new expected definition');
+  assert.equal(publish, false);
+  reads.mock.restore();
+  assert.throws(() => owner!.readModelProbeSelection('read'), { code: 'hold' });
+  const fresh = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(fresh);
+  assert.equal(fresh.read().admission?.commandId, input.commandId);
+});
+
+for (const mode of ['no-decoder', 'copied-token'] as const) {
+  test('checking-only launch retains strict validation for a store returning ' + mode, async t => {
+    const f = await setup(t, ['A']); f.make();
+    const ports = originalLaunchPorts(f), owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);
+    owner.readModelProbeSelection('read');
+    const name = `launches/${runtimeDigest(f.definition.launchId)}.json`, read = f.store.read.bind(f.store);
+    const bytes = await readFile(join(f.store.directory, name));
+    const reads = t.mock.method(f.store, 'read', function<T>(target: string, decode?: (text: string) => T): T | undefined {
+      return mode === 'no-decoder' ? read<T>(target) : structuredClone(read<T>(target, decode));
+    });
+    if (mode === 'no-decoder') {
+      assert.deepEqual(owner.readModelProbeSelection('read').memberIds, ['A']);
+      const changed = read<TeamLaunchRecord>(name)!;
+      changed.members[0]!.attempts = [];
+      f.store.write(name, changed);
+    }
+    assert.throws(() => owner.readModelProbeSelection('read'), { code: 'hold' });
+    reads.mock.restore();
+    await writeFile(join(f.store.directory, name), bytes);
+    assert.throws(() => owner.readModelProbeSelection('read'), { code: 'hold' });
+    assert.deepEqual(TeamLaunchOwner.reopenOriginal(ports.options)?.readModelProbeSelection('read').memberIds, ['A']);
+  });
+}
+
 test('checking-only launch reopen reports actual absence without creating a record or Header', async t => {
   const f = await setup(t, ['A']), ports = originalLaunchPorts(f);
   const inventory = await readdir(f.root, { recursive: true });
@@ -361,7 +445,11 @@ test('checking-only launch reopen keeps denied grants and ordinary callback erro
   assert.throws(() => owner.start(''), { code: 'invalid' });
   ports.allow(false); assert.throws(() => owner.read(), { code: 'forbidden' });
   ports.allow(true); assert.doesNotThrow(() => owner.read());
-  const write = t.mock.method(f.store, 'write', () => { throw undefined; });
+  const write = t.mock.method(f.store, 'write', (_name: string, value: unknown) => {
+    assert.ok(value && typeof value === 'object');
+    Reflect.set(value, 'members', []); // Failed consumer mutation must not poison an unchanged physical record.
+    throw undefined;
+  });
   let threw = false;
   try { owner.retireModelReadiness(); }
   catch (error) { threw = true; assert.equal(error, undefined); }
