@@ -16,7 +16,7 @@ import {
   redactSessionPreview,
   summarizeSessionMessages,
 } from '../../../src/features/pr-monitor/main/adapters/output/sessionActivity';
-import { classifyGateCommand } from '../../../src/features/pr-monitor/main/adapters/output/sessionGateCommand';
+import { classifyGateCommand } from '../../../src/features/pr-monitor/main/adapters/output/gateCommand';
 
 import type { ParsedMessage } from '@main/types/messages';
 
@@ -169,7 +169,7 @@ describe('native session activity', () => {
     { executable: 'go', args: ['test', '-n=true', './...'], expected: null },
     { executable: 'go', args: ['build', '-n', './...'], expected: null },
   ])('recognizes executed quality gates: $executable $args', ({ executable, args, expected }) => {
-    expect(classifyGateCommand(executable, args)).toBe(expected);
+    expect(classifyGateCommand([executable, ...args])).toBe(expected);
   });
 
   it('splits branch changes, unknown context, gaps and unrelated worktree events', () => {

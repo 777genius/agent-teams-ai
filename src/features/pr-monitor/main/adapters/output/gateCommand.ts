@@ -2,11 +2,14 @@
  * Recognize a quality-gate invocation by executable and command position, not by
  * keywords in arbitrary arguments. Unknown or informational forms are withheld.
  */
-export function classifyGateCommand(
-  executable: string,
-  argv: readonly string[]
-): 'tests' | 'quality check' | null {
-  const args = [...argv];
+export type GateLabel = 'tests' | 'quality check';
+
+export function classifyGateCommand(tokens: readonly string[]): GateLabel | null {
+  const [program, ...args] = tokens;
+  let executable = (program ?? '')
+    .replace(/^.*[\\/]/, '')
+    .replace(/\.exe$/i, '')
+    .toLowerCase();
   const managers = ['pnpm', 'npm', 'yarn', 'bun'];
   if (executable === 'corepack') {
     const manager = args.shift();
@@ -35,15 +38,35 @@ export function classifyGateCommand(
       } else break;
     }
   }
+  // The session branch cannot prove a different working directory belongs to
+  // the registered worktree. Keep explicit directory switches unclassified.
+  if (executable === 'cargo' && args[0]?.startsWith('+')) args.shift();
+  if (executable === 'yarn' && args[0] === 'workspace') {
+    const workspace = args[1];
+    if (!workspace || workspace.startsWith('-')) return null;
+    args.splice(0, 2);
+  }
   let command = args.shift();
   if (
     executable === 'npx' ||
+    executable === 'bunx' ||
     (executable === 'bun' && command === 'x') ||
-    (managers.includes(executable) && command === 'exec')
+    (managers.includes(executable) && ['exec', 'dlx'].includes(command ?? ''))
   ) {
-    if (executable === 'npx') {
-      while (command !== undefined && ['-y', '--yes', '--'].includes(command))
+    if (executable === 'npx' || executable === 'bunx') {
+      while (command !== undefined && command.startsWith('-')) {
+        if (command === '--') {
+          command = args.shift();
+          break;
+        }
+        if (['-p', '--package'].includes(command)) {
+          const value = args.shift();
+          if (!value || value.startsWith('-')) return null;
+        } else if (!['-y', '--yes'].includes(command) && !/^--package=.+$/.test(command)) {
+          return null;
+        }
         command = args.shift();
+      }
     } else {
       if (args[0] === '--') args.shift();
       command = args.shift();
@@ -63,7 +86,11 @@ export function classifyGateCommand(
     // A leading option may precede a non-running subcommand. Consume only known
     // option shapes; withhold ambiguous forms rather than invent test evidence.
     while (command?.startsWith('-')) {
-      if (/^(?:-c|-r|-t|--(?:config|root|dir|project|mode|environment|reporter|testNamePattern))$/.test(command)) {
+      if (
+        /^(?:-c|-r|-t|--(?:config|root|dir|project|mode|environment|reporter|testNamePattern))$/.test(
+          command
+        )
+      ) {
         const value = args.shift();
         if (value === undefined || value.startsWith('-')) return null;
       } else if (command === '--silent') {

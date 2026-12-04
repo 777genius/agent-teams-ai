@@ -17,7 +17,7 @@ import {
   collectWorktreeActivity,
 } from './branchActivity';
 import { observeOpenCodeSessions, readConductorSessionMetadata } from './externalSessionSources';
-import { classifyGateCommand } from './sessionGateCommand';
+import { classifyGateCommand } from './gateCommand';
 import {
   emptySessionObservation,
   MAX_SESSIONS,
@@ -389,10 +389,9 @@ function classifyLocalCommand(value: unknown): ClassifiedCommand | null {
   const gitCommands = commands.map((tokens) => tokens[gitCommandIndex(tokens)]);
   if (gitCommands.includes('commit')) return { kind: 'commit', label: 'git commit' };
   if (gitCommands.includes('push')) return { kind: 'push', label: 'git push' };
-  const tokens = commands[0];
-  if (!tokens) return null;
-  const label = classifyGateCommand(executableName(tokens[0]), tokens.slice(1));
-  return label === null ? null : { kind: 'gate', label };
+  const label = commands.map(classifyGateCommand).find((value) => value !== null);
+  if (label) return { kind: 'gate', label };
+  return null;
 }
 
 /** Extract safe labels and branch identities from paired tool calls/results; raw commands and output never cross IPC. */
