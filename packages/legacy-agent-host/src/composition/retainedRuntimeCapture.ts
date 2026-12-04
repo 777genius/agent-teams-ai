@@ -1,6 +1,7 @@
 import type {
   MemberEntry,
   MemberProfileOriginal,
+  RuntimeMemberOriginal,
 } from './MemberEntry.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
@@ -389,7 +390,7 @@ export function readOriginalRuntimeBindings(options: {
 export function assertInitialRuntimeInventory(options: {
   profile: TeamHostProfile;
   team: HostedTeam;
-  observations: readonly import('./MemberEntry.js').RuntimeMemberObservation[];
+  observations: readonly RuntimeMemberOriginal[];
   readRuntimeSiblings(
     binding: ReturnType<typeof normalizeBinding>
   ): import('../runtime/contracts.js').RuntimeSessionRecord[];

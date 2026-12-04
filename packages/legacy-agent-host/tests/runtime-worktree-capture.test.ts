@@ -984,7 +984,7 @@ test('captured metadata retains original loss while Header loss preserves struct
   observation.assertOriginal();
   const publicCloseReads = sourceReads - beforePublicClose;
   const beforePrivateClose = sourceReads;
-  closeOriginal();
+  closeOriginal.assertOriginal();
   assert.equal(sourceReads - beforePrivateClose, publicCloseReads);
   assert.ok(publicCloseReads > 0, 'each final close performs a fresh physical source read');
   observation.assertProfileIdentity();
@@ -1004,13 +1004,13 @@ test('captured metadata retains original loss while Header loss preserves struct
   try {
     f.connection.revoke(f.profile.principalId);
     assert.throws(() => revoked.assertOriginal(), { code: 'forbidden' });
-    assert.throws(() => revokedOriginal(), { code: 'forbidden' });
+    assert.throws(() => revokedOriginal.assertOriginal(), { code: 'forbidden' });
   } finally {
     f.store.fenced(() => writeFileSync(statePath, stateBytes));
   }
   assert.throws(() => revoked.assertOriginal(), { code: 'hold' },
     'restoring the original grant bytes cannot revive the observation that saw revocation');
-  assert.throws(() => revokedOriginal(), { code: 'hold' },
+  assert.throws(() => revokedOriginal.assertOriginal(), { code: 'hold' },
     'the private closing witness also retains its own observed original loss');
   const custody = preparation.observation, custodyOriginal = preparation.captureOriginal();
   custody.assertProfileIdentity();
@@ -1020,13 +1020,13 @@ test('captured metadata retains original loss while Header loss preserves struct
     rmSync(headerPath);
     assert.throws(() => custody.assertProfileIdentity());
     assert.doesNotThrow(() => custody.assertOriginal());
-    assert.doesNotThrow(() => custodyOriginal());
-    assert.doesNotThrow(() => preparation.captureOriginal!()());
+    assert.doesNotThrow(() => custodyOriginal.assertOriginal());
+    assert.doesNotThrow(() => preparation.captureOriginal!().assertOriginal());
   } finally {
     writeFileSync(headerPath, headerBytes, { mode: 0o600 });
   }
   assert.doesNotThrow(() => custody.assertOriginal());
-  assert.doesNotThrow(() => custodyOriginal());
+  assert.doesNotThrow(() => custodyOriginal.assertOriginal());
   assert.deepEqual(f.record(command), record);
   assert.deepEqual(readFileSync(statePath), stateBytes);
   assert.equal(f.observed.length, 0);

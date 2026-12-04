@@ -8,6 +8,7 @@ import {
   captureMetadataOriginal,
   sameMetadataOriginal,
   createMemberObservation,
+  captureMemberOriginal,
   qualifyMemberObservation,
 } from './createMemberEntry.js';
 import { captureInitialRuntimeMemberAdmission } from './initialRuntimeModelAdmission.js';
@@ -280,7 +281,7 @@ export function createInitialRuntimePreparation(options: {
   const readOriginal = original.readOriginal;
   const observe = () => {
     const captured = original.captureCurrent();
-    return createMemberObservation({
+    return {
       ownerId: options.profile.owner.ownerId,
       team,
       baseProfile: base,
@@ -288,12 +289,13 @@ export function createInitialRuntimePreparation(options: {
       observedOriginal: captured.value,
       readOriginal,
       captureFingerprintIdentity: options.captureFingerprintIdentity,
-    });
+    };
   };
   return {
     get observation() {
-      return observe();
+      return createMemberObservation(observe());
     },
+    captureOriginal: () => captureMemberOriginal(observe()),
     initialObservation() {
       const captured = original.captureInitial();
       if (!captured.value) return undefined;
@@ -324,7 +326,7 @@ export function createInitialRuntimePreparation(options: {
       });
     },
     async prepare(assertPreparationCurrent) {
-      const observation = observe(),
+      const observation = createMemberObservation(observe()),
         raw = structuredClone(options.profile.runtime?.members ?? held());
       if (!managementValuesEqual(raw[options.index], base)) held();
       const sourceOwner = options.sources;
@@ -611,7 +613,7 @@ export function createCapturedRuntimePreparation(options: {
       captureFingerprintIdentity: options.captureFingerprintIdentity,
     } satisfies Parameters<typeof observeRuntimeMemberMetadata>[0];
     return {
-      captureOriginal: () => captureMetadataOriginal(metadata),
+      captureOriginal: () => captureMetadataOriginal(metadata, binding),
       get observation() {
         const observation = observeRuntimeMemberMetadata(metadata);
         const assertPairs = observation.assertProfileIdentity;

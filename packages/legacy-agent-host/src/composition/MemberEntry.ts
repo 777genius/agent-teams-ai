@@ -12,6 +12,8 @@ import type { PreparedRuntimeProfileIdentity } from './PreparedRuntimeRecipeTemp
 import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 import type { TeamRuntimeSelection } from '../team/ports.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
+import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 
 export interface HostedTeam {
   definition: TeamHostProfile['teams'][number];
@@ -35,6 +37,23 @@ export interface MemberProfilePairs {
 export interface MemberProfileOriginal {
   selection: TeamRuntimeSelection | undefined;
   pairs: MemberProfilePairs | undefined;
+}
+
+export interface MemberObservationProjection {
+  ownerId: string;
+  team: HostedTeam;
+  baseProfile: RuntimeMemberProfile;
+  assertOriginal(): void;
+  captureFingerprintIdentity?(
+    descriptor: Readonly<SecretFingerprintKdf>
+  ): CapturedHostFingerprintIdentity;
+  /** Error routing only; this flag never grants historical digest compatibility. */
+  restoring?: boolean;
+}
+
+export interface MemberObservationOptions extends MemberObservationProjection {
+  observedOriginal?: MemberProfileOriginal;
+  readOriginal(): MemberProfileOriginal;
 }
 
 export type RuntimeMemberProfileMetadata = Pick<
@@ -65,12 +84,15 @@ export interface RuntimeMemberObservation {
   assertProfileIdentity(): void;
 }
 
+/** A fresh private inventory witness; it contains no material or execution authority. */
+export type RuntimeMemberOriginal = Pick<RuntimeMemberObservation, 'binding' | 'assertOriginal'>;
+
 /** Selected preparation stays with the same original inventory owner; this row is never runnable. */
 export interface RuntimeMemberPreparation {
   /** An actual owner getter refreshes this view after its own selected transitions. */
   readonly observation: RuntimeMemberObservation;
-  /** Fresh private closing check; no DTO, material proof or execution authority is issued. */
-  captureOriginal?(): () => void;
+  /** Fresh private binding and close; never retained across inventory passes. */
+  captureOriginal?(): RuntimeMemberOriginal;
   prepare(assertPreparationCurrent: () => void): Promise<MemberEntry>;
 }
 

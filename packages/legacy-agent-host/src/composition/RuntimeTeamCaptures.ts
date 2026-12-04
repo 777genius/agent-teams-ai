@@ -143,16 +143,10 @@ export class RuntimeTeamCaptures {
   /** Keep all member captures before any final close; witnesses never outlive this invocation. */
   assertOriginals(teamId: string, launchId: string): void {
     const closing = this.originalsFor(teamId, launchId).flatMap((original) => {
-      if (original.initial) {
-        const observations = this.rows(original).map((row) => row.observation);
+      const observations = this.rows(original).map((row) => row.captureOriginal?.() ?? row.observation);
+      if (original.initial)
         assertInitialRuntimeInventory({ ...this.options, team: original.team, observations });
-        return observations.map((observation) => () => observation.assertOriginal());
-      }
-      return this.rows(original).map((row) => {
-        if (row.captureOriginal) return row.captureOriginal();
-        const observation = row.observation;
-        return () => observation.assertOriginal();
-      });
+      return observations.map((observation) => () => observation.assertOriginal());
     });
     for (const close of closing) close();
   }

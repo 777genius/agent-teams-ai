@@ -13,6 +13,9 @@ import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHo
 import type {
   HostedTeam,
   MemberEntry,
+  MemberObservationProjection,
+  MemberObservationOptions,
+  RuntimeMemberOriginal,
   MemberProfileOriginal,
   MemberProfilePairs,
   RuntimeMemberObservation,
@@ -21,19 +24,6 @@ import type {
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { TeamRuntimeSelection } from '../team/ports.js';
 import type { RuntimeBinding } from '../runtime/contracts.js';
-import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
-
-interface MemberObservationProjection {
-  ownerId: string;
-  team: HostedTeam;
-  baseProfile: RuntimeMemberProfile;
-  assertOriginal(): void;
-  captureFingerprintIdentity?(
-    descriptor: Readonly<SecretFingerprintKdf>
-  ): CapturedHostFingerprintIdentity;
-  /** Error routing only; this flag never grants historical digest compatibility. */
-  restoring?: boolean;
-}
 
 const held = (): never => {
   throw new TeamLaunchError('hold', 'runtime-profile-original');
@@ -151,7 +141,7 @@ export function captureMetadataOriginal(options: {
   observedOriginal: MemberProfileOriginal;
   readOriginal(): MemberProfileOriginal;
   assertOriginal(): void;
-}): () => void {
+}, binding: RuntimeBinding): RuntimeMemberOriginal {
   options.assertOriginal();
   const original = options.observedOriginal,
     team = options.team,
@@ -169,16 +159,20 @@ export function captureMetadataOriginal(options: {
     }
   };
   close();
-  return close;
+  return Object.freeze({ binding: Object.freeze({ ...binding }), assertOriginal: close });
 }
 
 /** Read actual selection metadata without preparing material, mutating the Team or granting work. */
-export function createMemberObservation(
-  options: MemberObservationProjection & {
-    observedOriginal?: MemberProfileOriginal;
-    readOriginal(): MemberProfileOriginal;
-  }
-): RuntimeMemberObservation {
+export function createMemberObservation(options: MemberObservationOptions): RuntimeMemberObservation {
+  return memberObservation(options, true);
+}
+/** Only the canonical initial inventory requests a private binding and closing witness. */
+export function captureMemberOriginal(options: MemberObservationOptions): RuntimeMemberOriginal {
+  return memberObservation(options, false);
+}
+function memberObservation(options: MemberObservationOptions, project: true): RuntimeMemberObservation;
+function memberObservation(options: MemberObservationOptions, project: false): RuntimeMemberOriginal;
+function memberObservation(options: MemberObservationOptions, project: boolean): RuntimeMemberOriginal {
   check(options.assertOriginal);
   const base = runtimeMemberProfileSchema.parse(options.baseProfile),
     team = options.team;
@@ -220,16 +214,54 @@ export function createMemberObservation(
     member: canonicalManagementValue(member),
     grant: canonicalManagementValue(originalGrant),
     original: canonicalManagementValue(capturedOriginal),
-    pairs: canonicalManagementValue({ pairs: capturedOriginal.pairs }),
-    profile: canonicalManagementValue(metadata(profile)),
-    configuration: canonicalManagementValue(selectedLaunchConfiguration(profile)),
-    binding: canonicalManagementValue(binding),
-    config: canonicalManagementValue(config),
-    delivery: canonicalManagementValue(delivery),
-    selection: canonicalManagementValue({ selection: capturedSelection }),
+    ...(project ? {
+      pairs: canonicalManagementValue({ pairs: capturedOriginal.pairs }),
+      profile: canonicalManagementValue(metadata(profile)),
+      configuration: canonicalManagementValue(selectedLaunchConfiguration(profile)),
+      binding: canonicalManagementValue(binding),
+      config: canonicalManagementValue(config),
+      delivery: canonicalManagementValue(delivery),
+      selection: canonicalManagementValue({ selection: capturedSelection }),
+    } : {}),
   });
-  let lost = false;
-  const observation: RuntimeMemberObservation = {
+  let lost = false, observation: RuntimeMemberObservation | undefined;
+  const assertOriginal = () => {
+    if (lost) held();
+    try {
+      check(options.assertOriginal);
+      if (
+        options.team !== team ||
+        (observation !== undefined && observation.team !== team) ||
+        !sameCapturedProfile(options.baseProfile, base) ||
+        canonicalManagementValue(team.definition.scope) !== expected.scope ||
+        canonicalManagementValue(
+          team.definition.members.find((row) => row.memberId === base.memberId)
+        ) !== expected.member ||
+        canonicalManagementValue(
+          team.definition.grants.find((row) => row.principalId === base.principalId)
+        ) !== expected.grant ||
+        canonicalManagementValue(original(options.readOriginal)) !== expected.original ||
+        (observation !== undefined && (
+          canonicalManagementValue({ pairs: observation.profilePairs }) !== expected.pairs ||
+          canonicalManagementValue(observation.profile) !== expected.profile ||
+          canonicalManagementValue(observation.configuration) !== expected.configuration ||
+          canonicalManagementValue(observation.binding) !== expected.binding ||
+          canonicalManagementValue(observation.config) !== expected.config ||
+          canonicalManagementValue(observation.delivery) !== expected.delivery ||
+          canonicalManagementValue({ selection: observation.selection }) !== expected.selection))
+      )
+        held();
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
+  };
+  if (!project) {
+    const witness = Object.freeze({ binding: Object.freeze(binding), assertOriginal });
+    assertOriginal();
+    return witness;
+  }
+  const projected: RuntimeMemberObservation = {
     profile: metadata(profile),
     profilePairs: structuredClone(capturedOriginal.pairs),
     configuration: selectedLaunchConfiguration(profile),
@@ -238,38 +270,9 @@ export function createMemberObservation(
     binding: structuredClone(binding),
     config: structuredClone(config),
     ...(selection ? { selection: structuredClone(selection) } : {}),
-    assertOriginal() {
-      if (lost) held();
-      try {
-        check(options.assertOriginal);
-        if (
-          options.team !== team ||
-          observation.team !== team ||
-          !sameCapturedProfile(options.baseProfile, base) ||
-          canonicalManagementValue(team.definition.scope) !== expected.scope ||
-          canonicalManagementValue(
-            team.definition.members.find((row) => row.memberId === base.memberId)
-          ) !== expected.member ||
-          canonicalManagementValue(
-            team.definition.grants.find((row) => row.principalId === base.principalId)
-          ) !== expected.grant ||
-          canonicalManagementValue(original(options.readOriginal)) !== expected.original ||
-          canonicalManagementValue({ pairs: observation.profilePairs }) !== expected.pairs ||
-          canonicalManagementValue(observation.profile) !== expected.profile ||
-          canonicalManagementValue(observation.configuration) !== expected.configuration ||
-          canonicalManagementValue(observation.binding) !== expected.binding ||
-          canonicalManagementValue(observation.config) !== expected.config ||
-          canonicalManagementValue(observation.delivery) !== expected.delivery ||
-          canonicalManagementValue({ selection: observation.selection }) !== expected.selection
-        )
-          held();
-      } catch (error) {
-        lost = true;
-        throw error;
-      }
-    },
+    assertOriginal,
     assertProfileIdentity() {
-      observation.assertOriginal();
+      projected.assertOriginal();
       for (const identity of [
         capturedOriginal.pairs?.baseConfigurationIdentity,
         capturedOriginal.pairs?.configurationIdentity,
@@ -283,13 +286,14 @@ export function createMemberObservation(
           !managementValuesEqual(header.value.fingerprintKdf, identity.fingerprintKdf)
         )
           held();
-        observation.assertOriginal();
+        projected.assertOriginal();
         header.assertCurrent();
       }
     },
   };
-  observation.assertOriginal();
-  return observation;
+  observation = projected;
+  projected.assertOriginal();
+  return projected;
 }
 
 /** Historical spelling retained for metadata callers. Qualification is explicitly asynchronous. */

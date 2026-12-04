@@ -1112,3 +1112,265 @@ for (const kind of ['file-desktop', 'file-host-profile', 'programmatic-host-prof
     } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
   });
 }
+
+
+function captureInitialPrivateWitness(row: ReturnType<typeof createInitialRuntimePreparation>) {
+  assert.ok(row.captureOriginal, 'the actual initial factory supplies its private inventory view');
+  return row.captureOriginal();
+}
+
+for (const loss of ['claimed', 'clock', 'member-removed', 'file-removed', 'pair-companion'] as const) {
+  test('initial private witness retains observed ' + loss + ' loss after original-byte restoration',
+    { concurrency: false, timeout: 15000 }, async t => {
+      const f = initialMemberFixture(t); await f.first();
+      const witness = captureInitialPrivateWitness(f.rows[1]!);
+      const path = join(f.store.directory, 'launches', runtimeDigest(f.team.definition.scope.runId) + '.json');
+      const bytes = fs.readFileSync(path);
+      try {
+        if (loss === 'file-removed') rmSync(path);
+        else f.mutate(value => {
+          const member = value.definition.members[1]!, state = value.members[1]!;
+          if (loss === 'claimed') state.attempts[0]!.claimed = true;
+          if (loss === 'clock') state.attempts[0]!.startedAtMs = 1;
+          if (loss === 'member-removed') { value.definition.members.pop(); value.members.pop(); }
+          if (loss === 'pair-companion') {
+            const identity = value.definition.members[0]!.configurationIdentity;
+            assert.ok(identity); member.configurationIdentity = identity;
+          }
+        });
+        // No public observation is consulted after mutation: this private close sees the loss first.
+        assert.throws(() => witness.assertOriginal(), { code: 'hold' });
+      } finally {
+        f.store.fenced(() => writeFileSync(path, bytes));
+      }
+      assert.deepEqual(fs.readFileSync(path), bytes);
+      assert.throws(() => witness.assertOriginal(), { code: 'hold' },
+        'restored durable bytes cannot revive this private witness');
+      await assert.rejects(f.worker());
+      assert.equal(f.native(), 0);
+    });
+}
+
+test('initial private witness freezes detached binding and preserves actual read and callback census',
+  { concurrency: false, timeout: 15000 }, async t => {
+    const f = initialMemberFixture(t); await f.first();
+    const before = f.read(); assert.ok(before);
+    const launchName = `launches/${runtimeDigest(f.team.definition.scope.runId)}.json`;
+    const events: string[] = [];
+    const actualRead = f.store.read.bind(f.store);
+    const reader = t.mock.method(f.store, 'read', function<T>(
+      this: TeamOwnerStore, name: string, decode?: (text: string) => T
+    ): T | undefined {
+      assert.equal(this, f.store, 'the original Team store remains the reader receiver');
+      const value = actualRead<T>(name, decode);
+      events.push(`read:${name}:${decode ? 'decoded' : 'json'}`);
+      return value;
+    });
+    const take = () => events.splice(0);
+    try {
+      // The real first publication leaves one configured and one deferred member.
+      for (const index of [0, 1]) {
+        const row = createInitialRuntimePreparation({
+          profile: f.selected, team: f.team, index,
+          assertCurrent() { f.guard(); events.push('current'); },
+          captureFingerprintIdentity: () => assert.fail('structural views do not acquire a Header'),
+        });
+        take();
+        const observation = row.observation, publicConstruction = take();
+        const witness = captureInitialPrivateWitness(row), privateConstruction = take();
+        assert.deepEqual(privateConstruction, publicConstruction,
+          'private construction delegates the same actual source/owner reads and callbacks');
+        assert.ok(publicConstruction.some(event => event.startsWith(`read:${launchName}:`)));
+        assert.ok(publicConstruction.includes('current'));
+        observation.assertOriginal();
+        const publicClose = take();
+        witness.assertOriginal();
+        assert.deepEqual(take(), publicClose,
+          'private final close still delegates both actual original inspections');
+        assert.ok(publicClose.some(event => event.startsWith(`read:${launchName}:`)));
+        assert.ok(publicClose.includes('current'));
+
+        const binding = structuredClone(witness.binding);
+        assert.deepEqual(witness.binding, observation.binding);
+        assert.notEqual(witness.binding, observation.binding);
+        assert.notEqual(witness.binding, f.team.definition.members[index]!.delivery);
+        assert.equal(Reflect.set(witness.binding, 'memberId', 'TEST-foreign-inventory-member'), false);
+        assert.equal(Reflect.set(witness, 'binding', { ...binding, memberId: 'TEST-foreign-inventory-member' }), false);
+        assert.deepEqual(witness.binding, binding, 'neither nested nor outer mutation changes inventory identity');
+        observation.binding.memberId = 'TEST-caller-only-member';
+        witness.assertOriginal();
+        assert.deepEqual(witness.binding, binding, 'the public DTO does not alias private inventory facts');
+        assert.throws(() => observation.assertOriginal(), { code: 'hold' });
+        assert.doesNotThrow(() => witness.assertOriginal(), 'public DTO loss does not poison valid private facts');
+        take();
+      }
+    } finally {
+      reader.mock.restore();
+    }
+    assert.deepEqual(f.read(), before);
+    for (const member of f.team.definition.members) {
+      assert.ok(member.delivery);
+      assert.equal(f.files.fenced(member.delivery, tx => tx.get()), undefined);
+    }
+    assert.equal(f.native(), 0);
+  });
+
+test('initial private witness follows genuine deferred publication without reviving its old baseline',
+  { concurrency: false, timeout: 15000 }, async t => {
+    const f = initialMemberFixture(t), launch = await f.first();
+    const before = f.read(); assert.ok(before);
+    const row = f.rows[1]!, old = captureInitialPrivateWitness(row);
+    const entry = await f.worker();
+    f.publish(entry);
+    const after = f.read(); assert.ok(after);
+    assert.throws(() => old.assertOriginal(), { code: 'hold' },
+      'the private deferred tuple must observe actual original-owner publication');
+    const current = captureInitialPrivateWitness(row);
+    current.assertOriginal();
+    assert.deepEqual(current.binding, entry.binding);
+    assert.throws(() => old.assertOriginal(), { code: 'hold' },
+      'a later valid capture cannot revive the issued old witness');
+    assert.equal(launch.read().rosterRevision, after.definition.rosterRevision);
+    assert.deepEqual(after.members[0], before.members[0]);
+    assert.deepEqual(after.definition.members[0], before.definition.members[0]);
+    assert.deepEqual(after.retries, before.retries);
+    const prior = before.members[1]!.attempts[0]!, attempt = after.members[1]!.attempts[0]!;
+    assert.equal(attempt.attemptId, prior.attemptId);
+    assert.equal(attempt.hostIncarnation, prior.hostIncarnation);
+    assert.equal(attempt.startedAtMs, prior.startedAtMs);
+    assert.equal(attempt.deadlineMs, prior.deadlineMs);
+    assert.equal(attempt.status, 'not-started');
+    assert.equal(attempt.claimed, false);
+    const original = f.team.owner.withLaunchAuthority(f.selected.principalId, 'read', (_revision, reader) =>
+      new FileTeamRuntimeBindings(reader).profileOriginal(entry.delivery));
+    assert.ok(original.pairs?.configurationIdentity);
+    assert.deepEqual(original.pairs.configurationIdentity,
+      after.definition.members[1]!.configurationIdentity);
+    for (const member of f.team.definition.members) {
+      assert.ok(member.delivery);
+      assert.equal(f.files.fenced(member.delivery, tx => tx.get()), undefined);
+    }
+    assert.equal(f.native(), 0);
+  });
+
+
+test('initial original inventory closes each row before later callbacks and then closes all members',
+  { concurrency: false, timeout: 30000 }, async t => {
+    const f = initialMemberFixture(t), launch = await f.first();
+    f.publish(await f.worker());
+    const before = f.read(); assert.ok(before);
+    assert.equal(before.definition.members.length, 2);
+    const first = before.definition.members[0]!, later = before.definition.members[1]!;
+    assert.ok(first.binding && first.configurationIdentity);
+    assert.ok(later.binding && later.configurationIdentity);
+    const teamId = f.team.definition.binding.teamId, launchId = f.team.definition.scope.runId;
+    const path = join(f.store.directory, 'launches', runtimeDigest(launchId) + '.json');
+    const originalBytes = fs.readFileSync(path);
+    const actions = launch.memberActions(), source = actions.read(first.memberId);
+    assert.ok(source.member.binding);
+    const commandId = 'TEST-initial-inventory-original-skip';
+    const prepared = actions.prepare({ commandId, launchId: source.launchId,
+      rosterRevision: source.rosterRevision, memberId: first.memberId,
+      expectedGeneration: source.member.binding.generation, action: 'skip' },
+      { ...source.member, skipped: true });
+    assert.equal(prepared.record.noAllocation, true);
+    assert.equal(actions.request(commandId).record.phase, 'requested');
+    assert.equal(actions.unallocated(commandId).phase, 'unallocated');
+    const receipt = actions.publish(commandId);
+    assert.equal(receipt.phase, 'selected');
+    assert.equal(receipt.noAllocation, true);
+    const selected = f.read(); assert.ok(selected);
+    assert.deepEqual(selected.memberActions?.find(row => row.input.commandId === commandId), receipt);
+    assert.equal(selected.definition.members.find(row => row.memberId === first.memberId)?.skipped, true);
+    assert.deepEqual(selected.definition.members.find(row => row.memberId === later.memberId), later);
+    const selectedBytes = fs.readFileSync(path);
+    assert.notDeepEqual(selectedBytes, originalBytes);
+    const statePath = join(f.store.directory, 'state.json'), stateBytes = fs.readFileSync(statePath);
+    const headerPath = join(f.root, '.host-fingerprint-identity.json'), headerBytes = fs.readFileSync(headerPath);
+    let headerReads = 0;
+    const header = new FileHostFingerprintIdentity(f.root,
+      { ownerId: f.selected.owner.ownerId, profileId: f.selected.owner.profileId }, f.guard);
+    const inventory = () => {
+      const captures = new RuntimeTeamCaptures({ profile: f.selected,
+        hostIncarnation: 'TEST-initial-host', teams: new Map([[teamId, f.team]]),
+        assertCurrent: f.guard, assertOriginal: f.guard,
+        readRuntimeSiblings: binding => f.files.fenced(binding, tx => tx.siblings()),
+        readQualified: binding => f.entries.find(entry => runtimeDigest(entry.binding) === runtimeDigest(binding)),
+        captureFingerprintIdentity(descriptor) {
+          headerReads++; f.guard();
+          const original = header.readExisting(); assert.ok(original);
+          if (descriptor) assert.deepEqual(original.value.fingerprintKdf, descriptor);
+          return original;
+        },
+        installMetadata() { assert.fail('An initial inventory check cannot publish metadata'); },
+        install() { assert.fail('An initial inventory check cannot install a runnable entry'); },
+      });
+      captures.initializeMetadata();
+      return captures;
+    };
+    const actualRead = FileTeamRuntimeBindings.prototype.profileOriginal;
+    // Both images were published by the real owner. Never reuse the selected Launch owner after rollback.
+    for (const boundary of ['row-local', 'all-members'] as const) {
+      f.store.fenced(() => writeFileSync(path, originalBytes));
+      const captures = inventory();
+      assert.doesNotThrow(() => captures.assertOriginals(teamId, launchId));
+      const reads: string[] = [];
+      let changed = false, healedByLater = false;
+      const reader = t.mock.method(FileTeamRuntimeBindings.prototype, 'profileOriginal', function (
+        this: FileTeamRuntimeBindings, ...args: Parameters<FileTeamRuntimeBindings['profileOriginal']>
+      ) {
+        const original = actualRead.apply(this, args), binding = args[0];
+        if (binding.teamId !== teamId || binding.runId !== launchId) return original;
+        reads.push(binding.memberId);
+        const ordinal = reads.filter(memberId => memberId === binding.memberId).length;
+        // #2 closes the constructor prefix; #4 is the later row's last local original read.
+        const trigger = boundary === 'row-local'
+          ? binding.memberId === first.memberId && ordinal === 2
+          : binding.memberId === later.memberId && ordinal === 4;
+        if (!changed && trigger) {
+          changed = true;
+          writeFileSync(path, selectedBytes);
+        } else if (boundary === 'row-local' && changed && binding.memberId === later.memberId) {
+          healedByLater = true;
+          writeFileSync(path, originalBytes);
+        }
+        return original;
+      });
+      try {
+        assert.throws(() => captures.assertOriginals(teamId, launchId),
+          error => error instanceof RuntimeOwnerError && error.code === 'hold');
+        assert.equal(changed, true, 'the delegated physical reader reaches the intended mutation');
+        if (boundary === 'row-local') {
+          assert.equal(healedByLater, false, 'the first row closes before a later callback can heal it');
+          assert.deepEqual(reads, [first.memberId, first.memberId, first.memberId]);
+        } else {
+          assert.deepEqual(reads, [first.memberId, first.memberId, first.memberId, first.memberId,
+            later.memberId, later.memberId, later.memberId, later.memberId, first.memberId],
+          'the final pass rechecks the earlier row after the later row has closed');
+        }
+        assert.deepEqual(fs.readFileSync(path), selectedBytes);
+        assert.deepEqual(fs.readFileSync(statePath), stateBytes);
+        assert.deepEqual(fs.readFileSync(headerPath), headerBytes);
+      } finally {
+        reader.mock.restore();
+        f.store.fenced(() => writeFileSync(path, originalBytes));
+      }
+    }
+    try {
+      f.store.fenced(() => writeFileSync(path, selectedBytes));
+      const fresh = inventory();
+      assert.doesNotThrow(() => fresh.assertOriginals(teamId, launchId));
+      const current = fresh.readObservations(teamId, launchId)
+        .find(row => row.profile.memberId === first.memberId);
+      assert.ok(current?.selection);
+      assert.equal(current.selection.skipped, true);
+      assert.deepEqual(f.read()?.memberActions?.find(row => row.input.commandId === commandId), receipt);
+    } finally { f.store.fenced(() => writeFileSync(path, originalBytes)); }
+    assert.equal(headerReads, 0, 'structural inventory checking does not qualify material');
+    assert.equal(f.native(), 0);
+    for (const entry of f.entries)
+      assert.deepEqual(f.files.fenced(entry.binding, tx => tx.siblings()), []);
+    assert.deepEqual(fs.readFileSync(path), originalBytes);
+    assert.deepEqual(fs.readFileSync(statePath), stateBytes);
+    assert.deepEqual(fs.readFileSync(headerPath), headerBytes);
+  });

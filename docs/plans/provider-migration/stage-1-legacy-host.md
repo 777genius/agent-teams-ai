@@ -946,7 +946,8 @@ strict types и strict Host test types проходят; это не full app bu
 В captured runtime private original check больше не создаёт публичный DTO только
 для немедленного сравнения его неизменённых полей. Сохраняются все исходные callbacks,
 physical reads, row-local close и отдельный финальный проход после всех участников.
-Initial/native/live fallback и публичная metadata/Header qualification сохранены.
+Эта captured-правка сохраняла initial/native/live fallback и публичную
+metadata/Header qualification.
 Два targeted worktree cases проходят: реальный Skip/journal callback не может
 изменить раннего участника и скрыть это поздним callback, а потеря original остаётся
 необратимой. Ошибка нового TEST lifecycle исправлена: прежний owner закрывается
@@ -955,13 +956,33 @@ Initial/native/live fallback и публичная metadata/Header qualification
 прогон двух исходных cold initial/probe cases по-прежнему даёт 0/2. Устранение
 temporary DTO не объявляется исправлением этих deadline/no-allocation failures.
 
-Фактический Linux management UI run остановился при сборке Main из-за V8 heap OOM
-до CDP/Host/UI; native SQLite probe прошёл, исходный cleanup не оставил процессов.
+Следующим ограниченным изменением initial inventory получает отдельный private
+witness с отделённым замороженным binding. Общий конструктор сохраняет фактические
+проверки Team/member/grant/profile/целого original, все шесть исходных inspections
+на участника, локальное закрытие и отдельный финальный проход. Публичный DTO и
+Header-проверки остаются полными; внутренний путь не выполняет 21 сериализацию
+публичных проекций. Восемь новых тестов проверяют private-first потерю пяти видов
+original, физические чтения и callbacks, immutable binding, настоящую deferred
+publication и изменение раннего участника поздним callback. Все они прошли;
+полный bootstrap suite дал 71/72. Исходный cold initial отдельно прошёл, но снова
+не открыл участника в полном наборе, поэтому его deadline failure не закрыт.
+Два targeted captured worktree cases, Host build и строгие Host test types
+проходят. Остальные business failures этим результатом не отменяются.
+
+Первый Linux management UI run остановился при сборке Main из-за V8 heap OOM
+до CDP/Host/UI; native SQLite probe прошёл, app process group был пуст после cleanup.
 Через существующее закрытое TEST окружение добавлен фиксированный heap 4096 MiB
 только для Linux/x64 management, Codex login и selection modes. Ambient Node flags
 не передаются; admission, исходный dev normalizer, source maps, deadlines и cleanup
 сохранены. Полный observations suite — 228 PASS, один предусмотренный skip,
 0 FAIL. Это проверка harness, а не успешный запуск самого Electron UI.
+В следующем фактическом management run Main/preload и свежий SQLite probe прошли,
+но dev-процесс Vite получил SIGKILL до startup deadline. Renderer остался на
+Preparing workspace и сообщил об ошибке загрузки динамического модуля; причина
+SIGKILL не установлена. Это не доказанная ошибка бизнес-логики renderer и не UI
+PASS. Login/selection не запускались. App process group был пуст, owned Xorg
+завершён; отсутствие emulated management peers не квалифицировано, потому что
+их observation завершилось ошибкой. Полный cleanup этого run остаётся открытым.
 
 Независимо опубликованный commit `704429a0196e2b079ca4a806e81830be0c0a34eb`
 сохранён целиком: он уточняет readiness predicate Retry, контекст обновления
