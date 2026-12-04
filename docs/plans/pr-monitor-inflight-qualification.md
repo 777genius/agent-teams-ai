@@ -17,7 +17,7 @@ This is the authoritative status for the current continuation. Earlier sections 
 ### Desktop PR #1339 — current integration candidate
 
 - PR: https://github.com/777genius/agent-teams-ai/pull/1339
-- Exact HEAD: `851097deec0c4d30fb10394e027a074754551cb9` on `fix/inflight-native-qualification`; PR remains open and mergeable.
+- Product-source HEAD: `851097deec0c4d30fb10394e027a074754551cb9`; current PR HEAD: `490407d1fc509b3eb2064a55d774551509a5fb30` on `fix/inflight-native-qualification`. The latter adds only this qualification-document checkpoint; no product or test source changed. PR remains open and mergeable.
 - `vendor/pr-monitor/manifest.json` pins producer source `796bb8576836bfbdcc3eb77005035527cb5b1dc6`, version 0.2.0 and the three independently verified SHA-256 archive digests. `pnpm-lock.yaml` resolves the three packages from those local archives. Vendor updater run [47416168879](https://github.com/777genius/agent-teams-ai/actions/runs/47416168879) completed SUCCESS.
 - The incorrect E09 experiment that treated `native-board-abort` as a terminal read was reverted. The three harness files `scenario.ts`, `accuracy-scenario.ts` and `provider-fixture.test.ts` are byte-for-byte restored to the previously reviewed `4543c0ad` versions (blobs `702580692688d3a710ddbdf2ace395ab2775b095`, `50e1e731f3e910980287ac77ff8d259f945fb23e`, `547d1a3a166626c157ac5536353df1c9a85b3017`). AbortSignal remains a cancellation request, not proof that the underlying `feature.read` has settled; E16 holds the raw response until release and asserts actual completion afterward.
 - The native runner calls `qualifyProjectScope`, which calls `qualifyPendingRevocation`; E16 is in the actual native execution path.
@@ -25,9 +25,9 @@ This is the authoritative status for the current continuation. Earlier sections 
 - Exact-head Codex technical review comment [7426326085](https://github.com/777genius/agent-teams-ai/pull/1339#issuecomment-7426326085): no major issues. This is not a formal GitHub APPROVED review.
 - Desktop review threads: 16/16 resolved. No formal independent APPROVED is recorded.
 
-### Exact-head workflow status — do not count queued as PASS
+### Workflow status — do not count queued as PASS
 
-The following current-head checks were last observed QUEUED with `runner_id=0` and no assigned runner; there are no Native, visual-gallery, packaged-matrix, Full CI, CodeQL or Dependency Review PASS receipts for HEAD `851097de` yet.
+The following runs were created for product-source HEAD `851097de` and were last observed QUEUED with `runner_id=0`; they are historical for the current documentation-only HEAD `490407d1` and do not qualify it. New runs for current HEAD `490407d1` are listed immediately afterward. Neither set contains Native, visual-gallery, packaged-matrix, Full CI, CodeQL or Dependency Review PASS receipts.
 
 | Check | Run | Last observed state |
 |---|---:|---|
@@ -40,6 +40,19 @@ The following current-head checks were last observed QUEUED with `runner_id=0` a
 | Metadata-triggered additional CI/package runs | [47440568172](https://github.com/777genius/agent-teams-ai/actions/runs/47440568172), [47440568167](https://github.com/777genius/agent-teams-ai/actions/runs/47440568167), [47441212415](https://github.com/777genius/agent-teams-ai/actions/runs/47441212415), [47441212341](https://github.com/777genius/agent-teams-ai/actions/runs/47441212341) | Queued |
 
 Additional consumer workflows for the same HEAD are also queued; they do not replace the mandatory gates above. Do not rerun or cancel queued/running jobs merely to obtain new IDs. The Native run has no artifacts until its job actually executes and uploads them.
+
+Current documentation HEAD `490407d1` has these newly created runs (queued/pending at last check, not PASS):
+
+| Check | Run | Last observed state |
+|---|---:|---|
+| Native Electron CLI, Device Flow, paired visual and rollback aggregate | [47442888223](https://github.com/777genius/agent-teams-ai/actions/runs/47442888223) | Queued |
+| Packaged E2E (five-platform matrix) | [47442888325](https://github.com/777genius/agent-teams-ai/actions/runs/47442888325) | Queued |
+| Full CI proof | [47442888466](https://github.com/777genius/agent-teams-ai/actions/runs/47442888466) | Queued |
+| CodeQL | [47442888210](https://github.com/777genius/agent-teams-ai/actions/runs/47442888210) | Queued |
+| Dependency Review | [47442889575](https://github.com/777genius/agent-teams-ai/actions/runs/47442889575) | Queued |
+| OpenCode native macOS lifecycle | [47442888376](https://github.com/777genius/agent-teams-ai/actions/runs/47442888376) | Queued |
+
+Additional consumer/updater checks for this HEAD are also queued or pending: `47442891833`, `47442891041`, `47442888228`, `47442888314`, `47442888589`, `47442888220`, `47442888672`, `47442888196`, `47442888493`, `47442888377`, `47442888690`, `47442888374`, `47442888801`, `47442888332`. Do not rerun or cancel queued/running jobs. The Native job is queued with no assigned runner and has no artifacts until it executes and uploads them.
 
 ### Remaining acceptance
 
