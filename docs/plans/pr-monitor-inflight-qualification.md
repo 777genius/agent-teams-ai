@@ -6,13 +6,96 @@ The plan describes acceptance; this file records executed evidence and remaining
 ## Scope and delivery
 
 The implementation remains in [PR Monitor #3](https://github.com/777genius/pr-monitor/pull/3)
-and [Desktop #1327](https://github.com/777genius/agent-teams-ai/pull/1327).
+and [Desktop #1339](https://github.com/777genius/agent-teams-ai/pull/1339); the earlier [Desktop #1327](https://github.com/777genius/agent-teams-ai/pull/1327) was merged before this follow-up.
 The original Inflight UI and pure engine are shared packages. This increment integrates
 Agent Teams Desktop; it does not add hosted Web, GitLab, a public package release or
 changes to Review Router. The upstream source remains pinned to
 `55f9859add5a5e968b5af95940d7ab7524abef64`.
 
-## Current continuation checkpoint — 2026-12-02
+## Current continuation checkpoint — 2026-12-04
+
+### Producer #3 exact-source qualification
+
+Producer [PR #3](https://github.com/777genius/pr-monitor/pull/3) is open at exact
+HEAD `7936ce0ec4d56fb642e1bad4c787f2d582411f82`. Its normal CI
+[47348530763](https://github.com/777genius/pr-monitor/actions/runs/47348530763)
+completed successfully: Ubuntu, macOS and Windows verification plus the required
+aggregate are **4/4 PASS**. The separate
+[publisher 47348521894](https://github.com/777genius/pr-monitor/actions/runs/47348521894)
+also passed its full source qualification, pinned-original replay, package packing
+and immutable publication steps. The pinned upstream source remains
+`55f9859add5a5e968b5af95940d7ab7524abef64`.
+
+The exact-head independent Codex review
+[7413607833](https://github.com/777genius/pr-monitor/pull/3#issuecomment-7413607833)
+reported no major issues. The producer's actionable pagination thread is resolved
+and the current thread census has no unresolved threads. This is an independent
+technical no-major-findings receipt, not a formal GitHub `APPROVED` review.
+
+### Immutable package cohort and Desktop integration
+
+The publisher created immutable artifact commit
+[`dac4760fe651040811300ab1797f777006969b31`](https://github.com/777genius/pr-monitor/commit/dac4760fe651040811300ab1797f777006969b31)
+under source-pinned branch
+`consumer-artifacts/7936ce0ec4d56fb642e1bad4c787f2d582411f82`. The manifest
+and checksum inventory agree. The actual downloaded archive bytes were hashed
+independently and matched the manifest; the exact Git blob identities were then
+confirmed identical in Desktop's vendor directory:
+
+| Package | Bytes | SHA-256 | Git blob |
+| --- | ---: | --- | --- |
+| Core | 124576 | `f145a48060463dee3825da16c7881a10cd1149191577c19ee0bfd67f4b532b02` | `06c201d0da81a1fbf8a5db2559f50931bab1a4c5` |
+| GitHub | 101813 | `b9d6421a6981b27427aa14bc6fb235e79b5a09e1785d41cca1ad32d130110fac` | `b31f52d921a35fe02006aad195cf87e4f55bc48f` |
+| React | 930519 | `5957c84eb3013105d4503181d30c8d17e3318109485d55445d905962664a58d3` | `c46189904c8188a6598f1093500c5c8e46916f1b` |
+
+All three packages are version `0.2.0`. Desktop
+[PR #1339](https://github.com/777genius/agent-teams-ai/pull/1339), branch
+`fix/inflight-native-qualification`, now pins producer source
+`7936ce0ec4d56fb642e1bad4c787f2d582411f82` and those exact archive digests.
+Expected-head non-force push `fdb70980` → `a02f940b42a627a7b7448642ac2b3058007196be`
+integrated the verified archives and prepared native tooltip-witness/diagnostic
+harness corrections. No product assertions, timeouts, polling intervals or visual
+tolerances were weakened.
+
+The normal branch-aware
+[lock updater 47357013526](https://github.com/777genius/agent-teams-ai/actions/runs/47357013526)
+completed successfully. It downloaded and verified the source-pinned manifest and
+all three archive hashes/metadata, confirmed the common package version, and ran
+`pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts` with pnpm
+11.22.0. The lockfile supply-chain policy check passed for **2,559 entries**;
+pnpm resolved **2,560 packages**. Its only resulting commit,
+`9009e226cb3b5fa4992d86217b5b905132ebeb0d`, changes `pnpm-lock.yaml`
+(8 insertions, 6 deletions). This proves verified cohort import and lockfile
+regeneration, **not** the final frozen install or full Desktop qualification.
+
+### Exact-head validation still required
+
+The initial pull-request check-suite records created on bot-updater commit
+`9009e226` concluded `action_required` and contain no jobs. They are not test
+results and are not counted as PASS. A substantive qualification-ledger update
+on this same PR branch is being used to trigger the normal PR synchronization
+checks; no empty commit, manual workflow bypass or weakened permission is used.
+
+The prior native and five-platform packaged failures at `fdb70980` used the old
+producer cohort and remain historical. The current cohort and strict tooltip
+witness correction have not yet passed real Electron execution. The PR remains
+draft. Required remaining evidence is unchanged:
+
+- Exact-head frozen install, typecheck, tests, required Full qualification and
+  independent review.
+- Actual native CLI and Device journeys for **E01–E18**, including final E09
+  restart/polling and E18 current → rollback → recovery receipts.
+- The complete original/embedded gallery: **67** paired captures, **40** tooltip
+  families, **2** equivalent triggers and **1** accessibility correction, with
+  the existing pixel and 1 CSS-pixel geometry limits unchanged.
+- Actual packaged E2E on all **five** platforms, not metadata-only smoke jobs.
+- Owner review of the actual gallery, ordinary protected merges of producer #3
+  and Desktop #1339, and verification of the resulting main branches.
+
+No production credentials, live user projects, branch-protection bypass or
+fabricated PASS is part of this qualification.
+
+## Historical continuation checkpoint — 2026-12-02
 
 ### Latest executed source checkpoint — `7c42283` / `d1d1270`
 
