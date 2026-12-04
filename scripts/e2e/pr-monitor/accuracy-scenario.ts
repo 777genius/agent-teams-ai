@@ -288,13 +288,31 @@ export async function qualifyObservedAccuracy(
   const localBefore = await captureLocalRestartHistory(s, input.local, 'before');
   const history = await waitForNativeHistory(s, input.userData, response);
 
+  // Retire the old renderer's polling through the normal visibility lifecycle before
+  // taking the last persisted layout. A final poll can change the snapshot-relative
+  // horizontal anchor between a storage read and process shutdown.
+  assert.equal(
+    await s.client().evaluate(
+      "(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));return document.hidden;})()"
+    ),
+    true
+  );
+  await s
+    .client()
+    .waitFor(
+      `(${hostButton('Disconnect')})?.disabled===false`,
+      'retire the final native board refresh before reading restart preferences'
+    );
+  // The replacement process has no successful Actions response available to rebuild history.
+  await s.phase('eta-completed', { actionsUnavailable: true });
+  await board.settle();
+  // A scroll committed by the last render uses the existing 300ms preference debounce.
+  await pause(350);
   const prefs = `localStorage.getItem('inflight:view:v1:'+encodeURIComponent(${JSON.stringify(JSON.stringify([s.request.contextId, s.request.projectId]))}))`;
   const previousPrefs = await s.client().evaluate(prefs);
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
   assert(isRecord(saved) && saved.group === 'stage' && saved.order === 'number');
-  // The replacement process has no successful Actions response available to rebuild history.
-  await s.phase('eta-completed', { actionsUnavailable: true });
   const restarted = await input.restart();
   assert.equal(
     (await s.audit()).length,
@@ -409,6 +427,8 @@ export async function qualifyObservedAccuracy(
         nativeProcessRestart: restarted,
         displayAcknowledgement: 'mounted visible InflightBoard',
         preferencesRestored: true,
+        preferencesBeforeRestart: saved,
+        preferencesAfterRestart: JSON.parse(restoredPrefs as string),
         durableHistory: {
           ...history.receipt,
           beforeConsent: historyBeforeConsent,
