@@ -22,6 +22,7 @@ import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesyste
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { RuntimeTeamCaptures } from '../dist/composition/RuntimeTeamCaptures.js';
 import { createCapturedRuntimePreparation } from '../dist/composition/RuntimeTeamInitialization.js';
 import { readRuntimeCaptureSourceOriginal } from '../dist/composition/retainedRuntimeCapture.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
@@ -310,8 +311,9 @@ async function fixture(t: TestContext) {
     stale: () => {
       current = false;
     },
-    restart: async () => {
+    restart: async (afterClose?: () => void) => {
       await runtime.close();
+      afterClose?.();
       templates = await prepareRuntimeTemplateFixture(profile, captureFingerprintIdentity, assertWriter);
       runtime = makeRuntime();
     },
@@ -849,6 +851,104 @@ test('historical capture remains readable while a fresh cold launch captures the
   assert.equal(f.observed.length, 0, 'proof and artifact verification allocate no native member');
 });
 
+test('captured original checks close each row and then all rows after actual member callbacks', async (t) => {
+  const f = await fixture(t), command = 'TEST-captured-original-closing-order';
+  await f.capture(command);
+  const record = f.record(command), launchId = record.definition.launchId;
+  const registration = f.owner.runtimeCaptures(f.profile.principalId)
+    .find((row) => row.launchId === launchId);
+  assert.ok(registration);
+  assert.equal(registration.members.length, 2);
+  const first = registration.members[0]!, later = registration.members[1]!;
+  const selected = record.definition.members.find((row) => row.memberId === first.memberId);
+  assert.ok(selected?.binding);
+  const launchPath = join(f.store.directory, 'launches', runtimeDigest(launchId) + '.json');
+  const originalBytes = readFileSync(launchPath);
+  const skipCommand = 'TEST-captured-original-real-skip';
+  const skip = { launchId, rosterRevision: record.definition.rosterRevision,
+    memberId: first.memberId, expectedGeneration: selected.binding.generation, action: 'skip' };
+  for (const operation of ['prepare', 'execute'] as const)
+    await f.runtime().executeMemberAction(f.team.definition.binding.teamId, operation, skipCommand, skip);
+  const skipped = f.record(command), selectedBytes = readFileSync(launchPath);
+  assert.equal(skipped.memberActions?.find((row) => row.input.commandId === skipCommand)?.phase, 'selected');
+  assert.equal(skipped.definition.members.find((row) => row.memberId === first.memberId)?.skipped, true);
+  assert.equal(f.observed.length, 0, 'the actual Skip publishes without allocating a native member');
+
+  // Both byte images come from the real transition; the old owner closes on its selected bytes.
+  const captured: { inventory?: RuntimeTeamCaptures } = {};
+  const restore = RuntimeTeamCaptures.prototype.restore;
+  const restoreObserver = t.mock.method(RuntimeTeamCaptures.prototype, 'restore', function (
+    this: RuntimeTeamCaptures, ...args: Parameters<RuntimeTeamCaptures['restore']>
+  ) {
+    const result = restore.apply(this, args);
+    captured.inventory = this;
+    return result;
+  });
+  // The coordinator constructor restores eagerly, so rollback belongs after close and before creation.
+  await f.restart(() => f.store.fenced(() => writeFileSync(launchPath, originalBytes)));
+  await f.runtime().initialize();
+  restoreObserver.mock.restore();
+  assert.ok(captured.inventory);
+  const inventory = captured.inventory, teamId = f.team.definition.binding.teamId;
+  const actualRead = FileTeamRuntimeBindings.prototype.profileOriginal;
+  for (const boundary of ['row-local', 'all-members'] as const) {
+    assert.doesNotThrow(() => inventory.assertOriginals(teamId, launchId));
+    const reads: string[] = [];
+    let changed = false, restoredFromLater = false;
+    const reader = t.mock.method(FileTeamRuntimeBindings.prototype, 'profileOriginal', function (
+      this: FileTeamRuntimeBindings, ...args: Parameters<FileTeamRuntimeBindings['profileOriginal']>
+    ) {
+      const original = actualRead.apply(this, args);
+      const binding = args[0];
+      if (binding.runId !== launchId) return original;
+      reads.push(binding.memberId);
+      const trigger = boundary === 'row-local' ? first.memberId : later.memberId;
+      if (!changed && binding.memberId === trigger) {
+        changed = true;
+        // This callback runs after the actual physical read, inside its original Team fence.
+        writeFileSync(launchPath, selectedBytes);
+      } else if (boundary === 'row-local' && changed && binding.memberId === later.memberId) {
+        restoredFromLater = true;
+        writeFileSync(launchPath, originalBytes);
+      }
+      return original;
+    });
+    try {
+      assert.throws(() => inventory.assertOriginals(teamId, launchId), { code: 'hold' },
+        'a later callback cannot leave an earlier captured original unchecked');
+      assert.equal(changed, true, 'the actual member reader reached the intended callback');
+      if (boundary === 'row-local') {
+        assert.equal(restoredFromLater, false, 'the first row closes before any later row can heal it');
+        assert.deepEqual(new Set(reads), new Set([first.memberId]));
+        assert.ok(reads.length >= 2, 'the local close performs its own physical original read');
+      } else {
+        assert.deepEqual(reads.slice(0, 4), [first.memberId, first.memberId, later.memberId, later.memberId]);
+        assert.equal(reads.at(-1), first.memberId,
+          'the final pass rechecks the earlier row after the later row has closed');
+      }
+      assert.deepEqual(readFileSync(launchPath), selectedBytes);
+    } finally {
+      reader.mock.restore();
+      f.store.fenced(() => writeFileSync(launchPath, originalBytes));
+    }
+  }
+  // A new invocation observes a genuine same-owner selection transition, not a retained old DTO.
+  try {
+    f.store.fenced(() => writeFileSync(launchPath, selectedBytes));
+    assert.doesNotThrow(() => inventory.assertOriginals(teamId, launchId));
+    const current = inventory.readObservations(teamId, launchId)
+      .find((row) => row.profile.memberId === first.memberId);
+    assert.ok(current?.selection);
+    assert.equal(current.selection.skipped, true);
+    assert.equal(current.profile.generation,
+      skipped.definition.members.find((row) => row.memberId === first.memberId)?.runtimeGeneration);
+  } finally {
+    f.store.fenced(() => writeFileSync(launchPath, originalBytes));
+  }
+  assert.deepEqual(f.record(command), record);
+  assert.equal(f.observed.length, 0);
+});
+
 test('captured metadata retains original loss while Header loss preserves structural custody', async (t) => {
   const f = await fixture(t), command = 'TEST-metadata-original-loss';
   await f.capture(command);
@@ -862,16 +962,31 @@ test('captured metadata retains original loss while Header loss preserves struct
   assert.ok(selected);
   assert.notEqual(record.definition.members.find((row) => row.memberId === selected.memberId)
     ?.runtimeGeneration, undefined, 'the actual captured member already owns its runtime generation');
+  let sourceReads = 0;
   const preparation = createCapturedRuntimePreparation({
     profile: f.profile, team, registration, memberId: selected.memberId,
     captureTemplates: f.captureTemplates,
     captureFingerprintIdentity: f.captureFingerprintIdentity,
     assertCurrent: () => f.owner.withLaunchAuthority(f.profile.principalId, 'read', () => undefined),
-    readSource: (withSource) =>
-      readRuntimeCaptureSourceOriginal(f.profile, f.team, registration, withSource),
+    readSource: (withSource) => {
+      sourceReads++;
+      return readRuntimeCaptureSourceOriginal(f.profile, f.team, registration, withSource);
+    },
     readRuntimeSiblings: () => assert.fail('captured metadata must use its actual published generation'),
   });
-  const observation = preparation.observation;
+  const beforePublic = sourceReads, observation = preparation.observation;
+  const publicConstructionReads = sourceReads - beforePublic;
+  assert.ok(preparation.captureOriginal);
+  const beforePrivate = sourceReads, closeOriginal = preparation.captureOriginal();
+  assert.equal(sourceReads - beforePrivate, publicConstructionReads,
+    'the private view preserves all source callbacks from public metadata construction');
+  const beforePublicClose = sourceReads;
+  observation.assertOriginal();
+  const publicCloseReads = sourceReads - beforePublicClose;
+  const beforePrivateClose = sourceReads;
+  closeOriginal();
+  assert.equal(sourceReads - beforePrivateClose, publicCloseReads);
+  assert.ok(publicCloseReads > 0, 'each final close performs a fresh physical source read');
   observation.assertProfileIdentity();
   const generation = observation.binding.generation;
   try {
@@ -883,18 +998,21 @@ test('captured metadata retains original loss while Header loss preserves struct
   assert.throws(() => observation.assertOriginal(), { code: 'hold' },
     'restoring mutable metadata cannot revive the same observation after original loss');
   assert.throws(() => observation.assertProfileIdentity(), { code: 'hold' });
-  const revoked = preparation.observation;
+  const revoked = preparation.observation, revokedOriginal = preparation.captureOriginal();
   revoked.assertOriginal();
   const statePath = join(f.store.directory, 'state.json'), stateBytes = readFileSync(statePath);
   try {
     f.connection.revoke(f.profile.principalId);
     assert.throws(() => revoked.assertOriginal(), { code: 'forbidden' });
+    assert.throws(() => revokedOriginal(), { code: 'forbidden' });
   } finally {
     f.store.fenced(() => writeFileSync(statePath, stateBytes));
   }
   assert.throws(() => revoked.assertOriginal(), { code: 'hold' },
     'restoring the original grant bytes cannot revive the observation that saw revocation');
-  const custody = preparation.observation;
+  assert.throws(() => revokedOriginal(), { code: 'hold' },
+    'the private closing witness also retains its own observed original loss');
+  const custody = preparation.observation, custodyOriginal = preparation.captureOriginal();
   custody.assertProfileIdentity();
   const headerPath = join(f.profile.owner.storageRoot, '.host-fingerprint-identity.json');
   const headerBytes = readFileSync(headerPath);
@@ -902,10 +1020,13 @@ test('captured metadata retains original loss while Header loss preserves struct
     rmSync(headerPath);
     assert.throws(() => custody.assertProfileIdentity());
     assert.doesNotThrow(() => custody.assertOriginal());
+    assert.doesNotThrow(() => custodyOriginal());
+    assert.doesNotThrow(() => preparation.captureOriginal!()());
   } finally {
     writeFileSync(headerPath, headerBytes, { mode: 0o600 });
   }
   assert.doesNotThrow(() => custody.assertOriginal());
+  assert.doesNotThrow(() => custodyOriginal());
   assert.deepEqual(f.record(command), record);
   assert.deepEqual(readFileSync(statePath), stateBytes);
   assert.equal(f.observed.length, 0);

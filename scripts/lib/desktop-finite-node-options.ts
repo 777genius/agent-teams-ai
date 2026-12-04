@@ -14,11 +14,12 @@ export function desktopFiniteHeapNodeOptions(
   environment: Readonly<NodeEnvironment> = process.env,
   platform: string = process.platform,
   arch: string = process.arch
-): '--max-old-space-size=1536' | undefined {
+): '--max-old-space-size=1536' | '--max-old-space-size=4096' | undefined {
   const selected = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536;
   const selectedUv4 = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4;
   const selectedGo600 = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600;
-  const selectors = [selected, selectedUv4, selectedGo600].filter(value => value !== undefined);
+  const selected4096 = environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_4096;
+  const selectors = [selected, selectedUv4, selectedGo600, selected4096].filter(value => value !== undefined);
   if (selectors.length === 0) return undefined;
   assert.equal(selectors.length, 1, 'finite TEST heap requires exactly one selector');
   assert.equal(selectors[0], '1', 'finite TEST heap requires its exact selector');
@@ -26,6 +27,14 @@ export function desktopFiniteHeapNodeOptions(
   assert.equal(arch, 'x64', 'finite TEST heap requires x64');
   assert.equal(environment.LEGACY_DESKTOP_BACKEND_GO, '1', 'finite TEST heap requires explicit launch admission');
   const mode = environment.LEGACY_DESKTOP_PROOF_MODE;
+  if (selected4096 !== undefined) {
+    assert.equal(environment.LEGACY_DESKTOP_EMULATED_ONLY, '1', '4096 MiB finite TEST heap requires provider emulation');
+    assert.ok(['emulated-management-ui', 'emulated-codex-login-ui', 'emulated-selection-ui'].includes(mode ?? ''),
+      '4096 MiB finite TEST heap requires an exact original finite UI mode');
+    assert.equal(environment.AGENT_TEAMS_DISABLE_SOURCEMAPS, undefined,
+      '4096 MiB finite TEST heap preserves original source maps');
+    return '--max-old-space-size=4096';
+  }
   if (selectedGo600 !== undefined)
     assert.equal(mode, 'task-board-cross-team-ui', 'Go600 finite TEST heap requires the exact emulated cross-team UI mode');
   if (mode === 'opencode-v2-management-ui' || mode === 'native-mixed-create-launch-ui') {
@@ -60,7 +69,9 @@ export function desktopFiniteHeapAppEnvironment(
   const options = desktopFiniteHeapNodeOptions(environment);
   return options === undefined ? {} : {
     NODE_OPTIONS: options,
-    ...(environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600 === '1'
+    ...(options === '--max-old-space-size=4096'
+      ? { LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1' }
+      : environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600 === '1'
       ? { ...finiteGo600Environment, LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600: '1', UV_THREADPOOL_SIZE: '4' }
       : environment.LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4 === '1'
       ? { LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4: '1', UV_THREADPOOL_SIZE: '4' }
@@ -107,7 +118,7 @@ export function normalizeDesktopDevNodeOptions(
   if (fixedWorkerPool)
     assert.equal(environment.UV_THREADPOOL_SIZE, '4', '1536 MiB UV4 finite TEST startup requires its fixed worker pool');
   if (fixedGo) assertFiniteGo600Environment(environment);
-  normalize(environment, finite === undefined ? undefined : 1536);
+  normalize(environment, finite === undefined ? undefined : finite === '--max-old-space-size=4096' ? 4096 : 1536);
   if (finite !== undefined)
     assert.equal(environment.NODE_OPTIONS, finite, 'finite TEST startup must retain its fixed Node option');
   if (fixedWorkerPool)

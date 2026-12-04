@@ -4,7 +4,12 @@ import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { normalizeBinding } from '../runtime/identity.js';
-import { createMemberObservation, qualifyMemberObservation } from './createMemberEntry.js';
+import {
+  captureMetadataOriginal,
+  sameMetadataOriginal,
+  createMemberObservation,
+  qualifyMemberObservation,
+} from './createMemberEntry.js';
 import { captureInitialRuntimeMemberAdmission } from './initialRuntimeModelAdmission.js';
 import {
   readRuntimeCaptureRecord,
@@ -24,6 +29,7 @@ import {
 } from './runtimeCaptureSource.js';
 import { applyLaunchConfiguration, selectedLaunchConfiguration } from './launchConfiguration.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
+import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import { RuntimeSourceUnavailable } from './runtimeSourceGrantAuthority.js';
 import { validateRetainedNativeRuntimeEntries } from './restoreNativeRuntimeEntries.js';
 import { validateRetainedLiveRuntimeEntries } from './captureLiveRosterMember.js';
@@ -45,6 +51,7 @@ import type {
   MemberProfileOriginal,
   RuntimeMemberObservation,
   RuntimeMemberPreparation,
+  RuntimeOriginalInventory,
   RuntimeMemberProfileMetadata,
 } from './MemberEntry.js';
 import type { DeliveryBinding } from '../team/contracts.js';
@@ -163,8 +170,6 @@ export function observeRuntimeMemberMetadata(options: {
   options.assertOriginal();
   const original = options.observedOriginal ?? options.readOriginal(),
     team = options.team;
-  const sameOriginal = (value: MemberProfileOriginal) =>
-    isDeepStrictEqual(value, original) || managementValuesEqual(value, original);
   const profile = structuredClone(options.profile),
     delivery = structuredClone(options.delivery);
   const configuration = structuredClone(options.configuration);
@@ -195,8 +200,7 @@ export function observeRuntimeMemberMetadata(options: {
         options.assertOriginal();
         if (
           observation.team !== team ||
-          !managementValuesEqual(team.definition.scope, scope) ||
-          !sameOriginal(options.readOriginal()) ||
+          !sameMetadataOriginal(team.definition.scope, scope, original, () => options.readOriginal()) ||
           !managementValuesEqual(observation.profile, profile) ||
           !managementValuesEqual({ configuration: observation.configuration }, { configuration }) ||
           !managementValuesEqual(observation.delivery, delivery) ||
@@ -412,23 +416,17 @@ export function createInitialRuntimePreparation(options: {
 export function createCapturedRuntimePreparation(options: {
   profile: TeamHostProfile;
   team: HostedTeam;
-  registration: import('../team/runtimeRegistrationContracts.js').TeamRuntimeCapture;
+  registration: TeamRuntimeCapture;
   memberId: string;
   sources?: RuntimeRecipeSources;
-  captureTemplates?():
-    | import('./PreparedRuntimeRecipeTemplates.js').PreparedRuntimeRecipeTemplates
-    | undefined;
-  prepareTemplates?: import('./PreparedRuntimeRecipeTemplates.js').PrepareRuntimeRecipeTemplates;
+  captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
+  prepareTemplates?: PrepareRuntimeRecipeTemplates;
   captureFingerprintIdentity(
     descriptor?: Readonly<SecretFingerprintKdf>
   ): CapturedHostFingerprintIdentity;
   assertCurrent(): void;
-  readSource(
-    withSource?: (source: import('./runtimeCaptureSource.js').RuntimeCaptureSource) => undefined
-  ): import('./runtimeCaptureSource.js').RuntimeCaptureSource;
-  readRuntimeSiblings(
-    binding: import('../runtime/contracts.js').RuntimeBinding
-  ): import('../runtime/contracts.js').RuntimeSessionRecord[];
+  readSource(withSource?: (source: RuntimeCaptureSource) => undefined): RuntimeCaptureSource;
+  readRuntimeSiblings(binding: RuntimeBinding): RuntimeSessionRecord[];
 }): RuntimeMemberPreparation {
   const { team, registration, memberId } = options;
   const source = options.readSource(),
@@ -589,7 +587,7 @@ export function createCapturedRuntimePreparation(options: {
       runtime?.config?.generation ??
       (raw ? raw.recipe.generation + 1 : undefined);
     if (generation === undefined) throw new RuntimeOwnerError('hold');
-    const observation = observeRuntimeMemberMetadata({
+    const metadata = {
       ownerId: options.profile.owner.ownerId,
       team,
       ...(configuration ? { configuration } : {}),
@@ -611,45 +609,52 @@ export function createCapturedRuntimePreparation(options: {
       readOriginal,
       assertOriginal: structural,
       captureFingerprintIdentity: options.captureFingerprintIdentity,
-    });
-    const assertPairs = observation.assertProfileIdentity;
-    observation.assertProfileIdentity = () => {
-      assertPairs();
-      if (
-        configuration &&
-        !managementValuesEqual(
-          runtimeRecipeRawSelection(
-            options.profile.runtime,
-            binding.teamId,
-            memberId,
-            providerId,
-            true
-          ),
-          raw
-        )
-      )
-        throw new RuntimeOwnerError('hold');
-      assertConfiguration?.();
-      const descriptors = [
-        source.templateIdentity?.fingerprintKdf,
-        member.recipeIdentity?.fingerprintKdf,
-        original.pairs?.baseConfigurationIdentity?.fingerprintKdf,
-        original.pairs?.configurationIdentity?.fingerprintKdf,
-      ].filter((value): value is SecretFingerprintKdf => value !== undefined);
-      if (descriptors.some((value) => !managementValuesEqual(value, descriptors[0])))
-        throw new RuntimeOwnerError('hold');
-      if (descriptors[0]) options.captureFingerprintIdentity(descriptors[0]).assertCurrent();
-      validateRuntimeCaptureMcpArtifacts(options.profile, team, source, [memberId]);
-      observation.assertOriginal();
+    } satisfies Parameters<typeof observeRuntimeMemberMetadata>[0];
+    return {
+      captureOriginal: () => captureMetadataOriginal(metadata),
+      get observation() {
+        const observation = observeRuntimeMemberMetadata(metadata);
+        const assertPairs = observation.assertProfileIdentity;
+        observation.assertProfileIdentity = () => {
+          assertPairs();
+          if (
+            configuration &&
+            !managementValuesEqual(
+              runtimeRecipeRawSelection(
+                options.profile.runtime,
+                binding.teamId,
+                memberId,
+                providerId,
+                true
+              ),
+              raw
+            )
+          )
+            throw new RuntimeOwnerError('hold');
+          assertConfiguration?.();
+          const descriptors = [
+            source.templateIdentity?.fingerprintKdf,
+            member.recipeIdentity?.fingerprintKdf,
+            original.pairs?.baseConfigurationIdentity?.fingerprintKdf,
+            original.pairs?.configurationIdentity?.fingerprintKdf,
+          ].filter((value): value is SecretFingerprintKdf => value !== undefined);
+          if (descriptors.some((value) => !managementValuesEqual(value, descriptors[0])))
+            throw new RuntimeOwnerError('hold');
+          if (descriptors[0]) options.captureFingerprintIdentity(descriptors[0]).assertCurrent();
+          validateRuntimeCaptureMcpArtifacts(options.profile, team, source, [memberId]);
+          observation.assertOriginal();
+        };
+        return observation;
+      },
     };
-    return observation;
   };
   return {
     get observation() {
-      return observe();
+      return observe().observation;
     },
+    captureOriginal: () => observe().captureOriginal(),
     prepare: async (guard) => {
-      const observation = observe();
+      const observation = observe().observation;
       observation.assertProfileIdentity();
       guard();
       const prepared = await prepareRuntimeCaptureProfiles({
@@ -687,13 +692,7 @@ export function createCapturedRuntimePreparation(options: {
   };
 }
 
-export interface RuntimeOriginalInventory {
-  team: HostedTeam;
-  rows: RuntimeMemberPreparation[];
-  initial: boolean;
-  registration?: TeamRuntimeCapture;
-  readInitial?(): readonly RuntimeMemberObservation[];
-}
+export type { RuntimeOriginalInventory } from './MemberEntry.js';
 
 export interface RuntimeTeamCaptureOptions {
   profile: TeamHostProfile;

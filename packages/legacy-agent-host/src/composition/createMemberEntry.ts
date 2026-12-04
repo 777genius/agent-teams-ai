@@ -135,6 +135,43 @@ function effectiveProfile(base: RuntimeMemberProfile, selection: TeamRuntimeSele
   return runtimeMemberProfileSchema.parse(profile);
 }
 
+/** Scope loss short-circuits the same single original read in both metadata views. */
+export function sameMetadataOriginal(
+  scope: HostedTeam['definition']['scope'], originalScope: HostedTeam['definition']['scope'],
+  original: MemberProfileOriginal, readOriginal: () => MemberProfileOriginal
+): boolean {
+  if (!managementValuesEqual(scope, originalScope)) return false;
+  const current = readOriginal();
+  return isDeepStrictEqual(current, original) || managementValuesEqual(current, original);
+}
+
+/** One captured metadata pass. The caller performs the final close after all member callbacks. */
+export function captureMetadataOriginal(options: {
+  team: HostedTeam;
+  observedOriginal: MemberProfileOriginal;
+  readOriginal(): MemberProfileOriginal;
+  assertOriginal(): void;
+}): () => void {
+  options.assertOriginal();
+  const original = options.observedOriginal,
+    team = options.team,
+    scope = structuredClone(team.definition.scope);
+  let lost = false;
+  const close = () => {
+    if (lost) throw new RuntimeOwnerError('hold');
+    try {
+      options.assertOriginal();
+      if (!sameMetadataOriginal(team.definition.scope, scope, original, () => options.readOriginal()))
+        throw new RuntimeOwnerError('hold');
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
+  };
+  close();
+  return close;
+}
+
 /** Read actual selection metadata without preparing material, mutating the Team or granting work. */
 export function createMemberObservation(
   options: MemberObservationProjection & {

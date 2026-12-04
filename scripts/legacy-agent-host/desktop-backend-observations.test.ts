@@ -391,6 +391,123 @@ test('ordinary dev normalization stays exact and a future finite floor regressio
     /must retain its fixed Node option/);
 });
 
+const finite4096UiModes = ['emulated-management-ui', 'emulated-codex-login-ui', 'emulated-selection-ui'];
+
+test('4096 MiB finite TEST heap admits only the three original Linux x64 emulated UI modes', () => {
+  const admitted = { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+    LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1', LEGACY_DESKTOP_PROOF_MODE: finite4096UiModes[0] };
+  for (const mode of finite4096UiModes)
+    assert.equal(desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: mode }, 'linux', 'x64'),
+      '--max-old-space-size=4096');
+  for (const value of ['', '0', 'true', '4096', '8192', '1 ', '1\n', '--max-old-space-size=4096'])
+    assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: value },
+      'linux', 'x64'), /exact selector/);
+  for (const key of ['LEGACY_DESKTOP_TEST_FINITE_HEAP_1536', 'LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4',
+    'LEGACY_DESKTOP_TEST_FINITE_HEAP_1536_UV4_GO600'])
+    assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, [key]: '1' }, 'linux', 'x64'), /exactly one selector/);
+  for (const platform of ['darwin', 'win32', 'freebsd'])
+    assert.throws(() => desktopFiniteHeapNodeOptions(admitted, platform, 'x64'), /requires Linux/);
+  for (const arch of ['arm64', 'ia32', 'riscv64'])
+    assert.throws(() => desktopFiniteHeapNodeOptions(admitted, 'linux', arch), /requires x64/);
+  for (const value of [undefined, '', '0', 'true']) {
+    assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_BACKEND_GO: value },
+      'linux', 'x64'), /explicit launch admission/);
+    assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_EMULATED_ONLY: value },
+      'linux', 'x64'), /provider emulation/);
+  }
+  for (const mode of [undefined, '', 'team-ui', 'task-board-cross-team-ui', 'emulated-installer-ui',
+    'emulated-retained-original-ui', 'emulated-claude-runtime-ui', 'emulated-codex-runtime-ui',
+    'opencode-v2-management-ui', 'native-mixed-create-launch-ui', 'emulated-management-ui ', 'emulated-selection-ui\n'])
+    assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: mode },
+      'linux', 'x64'), /exact original finite UI mode/);
+  for (const value of ['', '0', '1', 'false'])
+    assert.throws(() => desktopFiniteHeapNodeOptions({ ...admitted, AGENT_TEAMS_DISABLE_SOURCEMAPS: value },
+      'linux', 'x64'), /preserves original source maps/);
+  for (const platform of ['linux', 'darwin', 'win32'])
+    assert.equal(desktopFiniteHeapNodeOptions({ NODE_OPTIONS: '--max-old-space-size=4096' }, platform, 'x64'), undefined);
+});
+
+test('4096 MiB TEST heap crosses the real closed fixture and original dev normalizer without ambient flags', {
+  skip: process.platform !== 'linux' || process.arch !== 'x64',
+}, (t) => {
+  const keys = (key: string) => key.startsWith('LEGACY_DESKTOP_') ||
+    ['NODE_OPTIONS', 'AGENT_TEAMS_DISABLE_SOURCEMAPS', 'SENTRY_AUTH_TOKEN', 'UV_THREADPOOL_SIZE',
+      'GOMAXPROCS', 'GOMEMLIMIT', 'GOGC'].includes(key);
+  const original = Object.fromEntries(Object.entries(process.env).filter(([key]) => keys(key)));
+  for (const key of Object.keys(original)) delete process.env[key];
+  t.after(() => {
+    for (const key of Object.keys(process.env)) if (keys(key)) delete process.env[key];
+    Object.assign(process.env, original);
+  });
+  Object.assign(process.env, { LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+    LEGACY_DESKTOP_TEST_DISPLAY: ':97', LEGACY_DESKTOP_TEST_XAUTHORITY: '/TEST/Xauthority',
+    NODE_OPTIONS: '--require=/TEST/ambient.cjs --max-old-space-size=8192', SENTRY_AUTH_TOKEN: 'TEST-ambient',
+    UV_THREADPOOL_SIZE: '128', GOMAXPROCS: '128', GOMEMLIMIT: 'TEST-ambient', GOGC: 'off' });
+  const environment = () => desktopBackendEnvironment('/TEST/finite-root', '/TEST/node', '/TEST/descriptor.json', 'a'.repeat(64));
+  for (const mode of finite4096UiModes) {
+    process.env.LEGACY_DESKTOP_PROOF_MODE = mode;
+    delete process.env.LEGACY_DESKTOP_TEST_FINITE_HEAP_4096;
+    assert.doesNotThrow(() => assertDesktopProofEnvironment(false));
+    const ordinary = environment();
+    assert.equal(Object.hasOwn(ordinary, 'NODE_OPTIONS'), false);
+    process.env.LEGACY_DESKTOP_TEST_FINITE_HEAP_4096 = '1';
+    assert.doesNotThrow(() => assertDesktopProofEnvironment(false));
+    const selected = environment();
+    assert.deepEqual(selected, { ...ordinary, NODE_OPTIONS: '--max-old-space-size=4096',
+      LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1', LEGACY_DESKTOP_BACKEND_GO: '1',
+      LEGACY_DESKTOP_EMULATED_ONLY: '1', LEGACY_DESKTOP_PROOF_MODE: mode });
+    for (const key of ['SENTRY_AUTH_TOKEN', 'AGENT_TEAMS_DISABLE_SOURCEMAPS', 'UV_THREADPOOL_SIZE',
+      'GOMAXPROCS', 'GOMEMLIMIT', 'GOGC']) assert.equal(Object.hasOwn(selected, key), false);
+    const uiEnvironment = { ...selected, UV_THREADPOOL_SIZE: '16' };
+    const expected = { ...uiEnvironment }, minimums: Array<number | undefined> = [];
+    normalizeDesktopDevNodeOptions(uiEnvironment, (env, minimum) => {
+      minimums.push(minimum); originalDevNodeOptions(env, minimum);
+    });
+    assert.deepEqual(minimums, [4096]);
+    assert.deepEqual(uiEnvironment, expected, 'only the admitted fixed heap reaches the original dev startup');
+    process.env.AGENT_TEAMS_DISABLE_SOURCEMAPS = '1';
+    assert.throws(() => assertDesktopProofEnvironment(false), /preserves original source maps/);
+    assert.throws(environment, /preserves original source maps/);
+    delete process.env.AGENT_TEAMS_DISABLE_SOURCEMAPS;
+  }
+  process.env.LEGACY_DESKTOP_TEST_FINITE_HEAP_8192 = '1';
+  assert.throws(() => assertDesktopProofEnvironment(false), /provider-emulation refuses LEGACY_DESKTOP_TEST_FINITE_HEAP_8192/);
+  delete process.env.LEGACY_DESKTOP_TEST_FINITE_HEAP_8192;
+  process.env.LEGACY_DESKTOP_CODEX_PATH = '/TEST/foreign-native';
+  assert.throws(() => assertDesktopProofEnvironment(false), /provider-emulation refuses LEGACY_DESKTOP_CODEX_PATH/);
+});
+
+test('4096 MiB TEST startup refuses changed flags or admission before invoking the original normalizer', () => {
+  const admitted: Record<string, string | undefined> = {
+    LEGACY_DESKTOP_BACKEND_GO: '1', LEGACY_DESKTOP_EMULATED_ONLY: '1',
+    LEGACY_DESKTOP_TEST_FINITE_HEAP_4096: '1', LEGACY_DESKTOP_PROOF_MODE: finite4096UiModes[0],
+    NODE_OPTIONS: '--max-old-space-size=4096',
+  };
+  let calls = 0;
+  const normalize = (env: Record<string, string | undefined>, minimum?: number) => {
+    calls++; originalDevNodeOptions(env, minimum);
+  };
+  const refuse = (env: Record<string, string | undefined>, pattern: RegExp) => {
+    const before = { ...env }, count = calls;
+    assert.throws(() => normalizeDesktopDevNodeOptions(env, normalize, 'linux', 'x64'), pattern);
+    assert.equal(calls, count); assert.deepEqual(env, before);
+  };
+  for (const value of [undefined, '', '0', 'true']) {
+    refuse({ ...admitted, LEGACY_DESKTOP_BACKEND_GO: value }, /explicit launch admission/);
+    refuse({ ...admitted, LEGACY_DESKTOP_EMULATED_ONLY: value }, /provider emulation/);
+  }
+  refuse({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: 'emulated-codex-runtime-ui' }, /exact original finite UI mode/);
+  for (const mode of finite4096UiModes)
+    for (const value of [undefined, '', '--max-old-space-size=2048', '--max-old-space-size=8192',
+      '--max_old_space_size=4096', '--max-old-space-size=4096 ', '--max-old-space-size=4096 --trace-gc',
+      '--max-old-space-size=4096 --require=/TEST/ambient.cjs', '--max-old-space-size=4096 --max-old-space-size=8192'])
+      refuse({ ...admitted, LEGACY_DESKTOP_PROOF_MODE: mode, NODE_OPTIONS: value }, /only its exact Node option/);
+  assert.equal(calls, 0);
+  assert.throws(() => normalizeDesktopDevNodeOptions({ ...admitted }, (env) => {
+    env.NODE_OPTIONS = '--max-old-space-size=8192';
+  }, 'linux', 'x64'), /must retain its fixed Node option/);
+});
+
 const finiteV2HeapContexts: ReadonlyArray<Record<string, string>> = [
   { LEGACY_DESKTOP_PROOF_MODE: 'opencode-v2-management-ui' },
   { LEGACY_DESKTOP_PROOF_MODE: 'native-mixed-create-launch-ui', LEGACY_DESKTOP_MIXED_MEMBERSHIP_UI: '1',

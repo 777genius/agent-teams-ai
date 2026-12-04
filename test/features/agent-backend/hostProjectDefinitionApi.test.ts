@@ -126,6 +126,63 @@ describe('Host project definition boundary', () => {
     expect(f.legacy.updateMemberSettings).not.toHaveBeenCalled();
   });
 
+  it.each(['key-order', 'scope-order', 'server-order', 'text-space'] as const)(
+    'keeps the existing editor no-change semantics for %s without losing the original receipt',
+    async variant => {
+      const f = fixture(), member = f.configuration.members[1]!;
+      if (variant === 'scope-order')
+        member.settings.mcpPolicy = { mode: 'inheritScopes', scopes: { user: true, project: false, local: true } };
+      if (variant === 'server-order')
+        member.settings.mcpPolicy = { mode: 'strictAllowlist', serverNames: ['TEST-alpha', 'TEST-beta'] };
+      const target = await f.teams.getMemberSettingsTarget({ teamName: key, memberName: 'alice' });
+      if (!target) throw new Error('TEST target missing');
+      const settings = structuredClone(target.settings);
+      if (variant === 'scope-order')
+        settings.mcpPolicy = { scopes: { local: true, project: false, user: true }, mode: 'inheritScopes' };
+      if (variant === 'server-order')
+        settings.mcpPolicy = { mode: 'strictAllowlist', serverNames: ['TEST-beta', 'TEST-alpha'] };
+      if (variant === 'text-space') settings.role = '  Researcher  ';
+      const request = { ...settingsRequest('TEST-settings-equal-' + variant),
+        settings: variant === 'key-order'
+          ? Object.fromEntries(Object.entries(settings).reverse()) as typeof settings
+          : settings };
+      const supplied = structuredClone(request);
+      expect(await f.teams.updateMemberSettings(request)).toMatchObject({
+        outcome: 'completed', effect: 'no_changes', previousFingerprint: 'd'.repeat(64),
+        currentFingerprint: 'e'.repeat(64), replayed: false,
+      });
+      expect(await f.teams.updateMemberSettings(request)).toMatchObject({
+        outcome: 'completed', effect: 'no_changes', replayed: true,
+      });
+      expect(request).toEqual(supplied);
+      const calls = vi.mocked(f.backend.invoke).mock.calls.map(([call]) => call);
+      expect(calls.filter(call => call.operation === 'team.roster.replace')).toHaveLength(1);
+      expect(calls.filter(call => call.operation === 'team.roster.lookup')).toHaveLength(1);
+      expect(calls.find(call => call.operation === 'team.roster.replace')).toMatchObject({
+        handle: rootHandle, commandId: request.commandId,
+        payload: { expectedRevision: revision },
+      });
+      expect(f.legacy.updateMemberSettings).not.toHaveBeenCalled();
+    }
+  );
+
+  it('still reports a real MCP selection change after normalizing editor settings', async () => {
+    const f = fixture();
+    f.configuration.members[1]!.settings.mcpPolicy = {
+      mode: 'strictAllowlist', serverNames: ['TEST-alpha'],
+    };
+    const target = await f.teams.getMemberSettingsTarget({ teamName: key, memberName: 'alice' });
+    if (!target) throw new Error('TEST target missing');
+    const request = { ...settingsRequest('TEST-settings-mcp-changed'), settings: {
+      ...target.settings, mcpPolicy: { mode: 'strictAllowlist' as const, serverNames: ['TEST-beta'] },
+    } };
+    expect(await f.teams.updateMemberSettings(request)).toMatchObject({
+      outcome: 'completed', effect: 'persisted_only', currentFingerprint: 'e'.repeat(64),
+    });
+    expect(vi.mocked(f.backend.invoke).mock.calls.filter(([call]) =>
+      call.operation === 'team.roster.replace')).toHaveLength(1);
+  });
+
   it('conflicting same-command settings calls are refused before any overlapping capture can replace intent', async () => {
     const f = fixture(); let resolve!: () => void;
     const wait = new Promise<void>(done => { resolve = done; });

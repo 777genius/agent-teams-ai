@@ -1,13 +1,15 @@
 import {
   createMemberSettingsFingerprint,
+  hasEditableMemberSettingsValueChanges,
   isCanonicalLeadTarget,
   type MemberSettingsTargetSnapshot,
-  normalizeEditableMemberSettings,
 } from '../../core/domain/memberSettingsPolicy';
 
 import type { EditableMemberSettings } from '../../contracts/memberSettings';
 import type { MemberDraft } from '@renderer/components/team/members/MembersEditorSection';
 import type { ResolvedTeamMember, TeamMemberSnapshot, TeamProviderId } from '@shared/types';
+
+export { hasEditableMemberSettingsValueChanges } from '../../core/domain/memberSettingsPolicy';
 
 export type MemberSettingsSaveImpact = 'offline' | 'restart' | 'opencode_restart' | 'relaunch';
 
@@ -90,16 +92,6 @@ export function hasEditableMemberSettingsChanges(
   settings: EditableMemberSettings
 ): boolean {
   return hasEditableMemberSettingsValueChanges(memberToEditableSettings(member), settings);
-}
-
-export function hasEditableMemberSettingsValueChanges(
-  baseline: EditableMemberSettings,
-  settings: EditableMemberSettings
-): boolean {
-  return (
-    JSON.stringify(normalizeEditableMemberSettings(baseline)) !==
-    JSON.stringify(normalizeEditableMemberSettings(settings))
-  );
 }
 
 export function deriveMemberSettingsSaveImpact(input: {

@@ -131,8 +131,7 @@ export class RuntimeTeamCoordinator {
         installRuntimeTeamLaunchMetadata(
           {
             ...this.launchOptions(),
-            readObservations: (teamId, launchId) =>
-              this.captures.readObservations(teamId, launchId),
+            inventory: this.captures,
           },
           team,
           active,

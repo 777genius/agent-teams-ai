@@ -1,5 +1,4 @@
 import type {
-  RuntimeMemberObservation,
   MemberEntry,
   MemberProfileOriginal,
 } from './MemberEntry.js';
@@ -29,6 +28,7 @@ import {
 import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
 import type { RuntimeCaptureSource } from './runtimeCaptureSource.js';
 import type { TeamHostProfile } from './TeamHost.js';
+import type { RuntimeTeamCaptures } from './RuntimeTeamCaptures.js';
 import type { HostedTeam } from './MemberEntry.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
 import type { TeamRuntimeCapture } from '../team/runtimeRegistrationContracts.js';
@@ -436,7 +436,7 @@ export function assertInitialRuntimeInventory(options: {
 /** Reopen only original retained definitions through the actual launch factory. */
 export function installRuntimeTeamLaunchMetadata(
   options: Parameters<typeof import('./createRuntimeTeamLaunch.js').installRuntimeTeamLaunch>[0] & {
-    readObservations(teamId: string, launchId: string): readonly RuntimeMemberObservation[];
+    inventory: Pick<RuntimeTeamCaptures, 'readObservations' | 'assertOriginals'>;
   },
   team: HostedTeam,
   active: boolean,
@@ -469,11 +469,10 @@ export function installRuntimeTeamLaunchMetadata(
     trackOpening: options.trackOpening,
     onProgress: options.onProgress,
     original: true,
-    readObservations: () => options.readObservations(teamId, launchId),
+    readObservations: () => options.inventory.readObservations(teamId, launchId),
     assertOriginal() {
       options.assertWriter();
-      for (const observation of options.readObservations(teamId, launchId))
-        observation.assertOriginal();
+      options.inventory.assertOriginals(teamId, launchId);
     },
   });
   if (!launch) return;

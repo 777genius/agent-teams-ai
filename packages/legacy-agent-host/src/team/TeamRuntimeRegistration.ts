@@ -5,7 +5,7 @@ import { validateNativeMemberCreationRecords } from './validateNativeMemberCreat
 import { z } from 'zod';
 
 import { TeamOwnerError } from './contracts.js';
-import { digest } from './identity.js';
+import { digest, stableJson } from './identity.js';
 import { teamRosterRevision } from './rosterSchema.js';
 
 import type {
@@ -92,7 +92,7 @@ const capture = (value: StoredTeamRuntimeCapture): TeamRuntimeCapture => ({
 
 /** Trusted native registration publishes only Team identities/grants, never provider recipes. */
 export class TeamRuntimeRegistration {
-  private validatedState: { text: string; bindingDigest: string } | undefined;
+  private validatedState: { text: string; bindingCanonical: string } | undefined;
   constructor(
     private readonly options: {
       binding: TeamBinding;
@@ -124,14 +124,14 @@ export class TeamRuntimeRegistration {
       const entry = value === selected.token ? selected.entry : undefined;
       const state = (entry ? entry.row : value) as OwnerState | undefined;
       if (!state || !state.ready || state.schemaVersion !== 1) throw new TeamOwnerError('hold');
-      const stateBinding = digest(state.binding), bindingDigest = digest(this.options.binding);
-      if (stateBinding !== bindingDigest) throw new TeamOwnerError('hold');
-      if (!entry || previous?.text !== entry.text || previous.bindingDigest !== bindingDigest)
+      const stateBinding = stableJson(state.binding), bindingCanonical = stableJson(this.options.binding);
+      if (stateBinding !== bindingCanonical) throw new TeamOwnerError('hold');
+      if (!entry || previous?.text !== entry.text || previous.bindingCanonical !== bindingCanonical)
         this.validate(state);
       if (!entry) return state;
       // Parsing creates a fresh mutable row; only its validated text is retained.
       if (Buffer.byteLength(entry.text, 'utf8') <= 1024 * 1024)
-        completed = { text: entry.text, bindingDigest };
+        completed = { text: entry.text, bindingCanonical };
       return state;
     } finally {
       // A failed outer read discards any entry published by a nested call as well.

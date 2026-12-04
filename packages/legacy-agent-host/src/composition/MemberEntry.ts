@@ -1,6 +1,7 @@
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { TeamOwner } from '../team/TeamOwner.js';
+import type { TeamRuntimeCapture } from '../team/runtimeRegistrationContracts.js';
 import type { DeliveryBinding } from '../team/contracts.js';
 import type { OpenConfig } from '@agent-teams/provider-session-contracts';
 import type { RuntimeBinding } from '../runtime/contracts.js';
@@ -68,7 +69,17 @@ export interface RuntimeMemberObservation {
 export interface RuntimeMemberPreparation {
   /** An actual owner getter refreshes this view after its own selected transitions. */
   readonly observation: RuntimeMemberObservation;
+  /** Fresh private closing check; no DTO, material proof or execution authority is issued. */
+  captureOriginal?(): () => void;
   prepare(assertPreparationCurrent: () => void): Promise<MemberEntry>;
+}
+
+export interface RuntimeOriginalInventory {
+  team: HostedTeam;
+  rows: RuntimeMemberPreparation[];
+  initial: boolean;
+  registration?: TeamRuntimeCapture;
+  readInitial?(): readonly RuntimeMemberObservation[];
 }
 
 export interface MemberEntry {

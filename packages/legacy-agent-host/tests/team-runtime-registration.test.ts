@@ -707,3 +707,63 @@ test('a failed real recovery cannot poison nested runtime captures on the next u
   assert.deepEqual(f.owner.runtimeCaptures('human'), expected,
     'a failed operation may mutate only its fresh state result, never the next parsed captures');
 });
+
+
+test('OwnerState canonical binding comparisons preserve key order independence before actual recovery', t => {
+  const f = fixture(t);
+  f.owner.registerRuntime('human', f.request());
+  const original = f.state(), observed = observeOwnerStateReads(t, f);
+  const reordered = { ...original, binding: {
+    teamName: original.binding.teamName,
+    teamId: original.binding.teamId,
+    backendId: original.binding.backendId,
+  } };
+  const text = JSON.stringify(reordered);
+  fs.writeFileSync(observed.path, text);
+  assert.equal(observed.read(), 1);
+  assert.equal(observed.read(), 1);
+  for (const key of ['backendId', 'teamId', 'teamName'] as const) {
+    const changed = structuredClone(reordered);
+    changed.binding[key] += '-TEST-foreign';
+    fs.writeFileSync(observed.path, JSON.stringify(changed));
+    const recoveries = observed.counts.recoveries;
+    assert.throws(() => observed.read(), code('hold'), key);
+    assert.equal(observed.counts.recoveries, recoveries,
+      'a current foreign binding must refuse before roster recovery or member projection');
+    fs.writeFileSync(observed.path, text);
+    assert.equal(observed.read(), 1);
+  }
+  assert.equal(readFileSync(observed.path, 'utf8'), text);
+  assert.deepEqual(f.state().runtimeCaptures, original.runtimeCaptures);
+});
+
+test('OwnerState custom reader bindings retain canonical omissions and unsupported getter refusal', t => {
+  const f = fixture(t), observed = observeOwnerStateReads(t, f);
+  const read = f.store.read.bind(f.store);
+  let extra: unknown;
+  let getterReads = 0;
+  t.mock.method(f.store, 'read', <T>(name: string, decode?: (text: string) => T): T | undefined => {
+    if (name !== 'state.json') return read<T>(name, decode);
+    const value = read<T>(name);
+    assert.ok(value && typeof value === 'object' && 'binding' in value);
+    const binding = value.binding;
+    assert.ok(binding && typeof binding === 'object');
+    Object.defineProperty(binding, 'TEST_optional_omission', {
+      enumerable: true, get() { getterReads++; return extra; },
+    });
+    return value;
+  });
+  assert.equal(observed.read(), 1);
+  assert.equal(observed.read(), 1);
+  assert.equal(observed.counts.validations, 2, 'custom-store values never reuse decoded-byte validation');
+  for (const unsupported of [Number.NaN, () => undefined]) {
+    extra = unsupported;
+    const recoveries = observed.counts.recoveries;
+    assert.throws(() => observed.read(), code('invalid'));
+    assert.equal(observed.counts.recoveries, recoveries);
+  }
+  extra = undefined;
+  assert.equal(observed.read(), 1);
+  assert.ok(getterReads >= 5, 'every current custom value is observed through its actual getter');
+  assert.equal(readFileSync(observed.path, 'utf8'), observed.text);
+});

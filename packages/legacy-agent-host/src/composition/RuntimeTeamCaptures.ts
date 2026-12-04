@@ -119,22 +119,42 @@ export class RuntimeTeamCaptures {
     ];
   }
 
-  readObservations(teamId: string, launchId?: string): readonly RuntimeMemberObservation[] {
+  private originalsFor(teamId?: string, launchId?: string, initialOnly = false): RuntimeOriginalInventory[] {
     this.options.assertOriginal();
     this.initializeMetadata();
-    return this.originals
-      .filter(
-        (original) =>
-          original.team.definition.binding.teamId === teamId &&
-          (launchId === undefined ||
-            (original.team.launchId ?? original.team.definition.scope.runId) === launchId)
-      )
-      .flatMap((original) => {
+    return this.originals.filter(
+      (original) =>
+        (!initialOnly || original.initial) &&
+        (teamId === undefined || original.team.definition.binding.teamId === teamId) &&
+        (launchId === undefined ||
+          (original.team.launchId ?? original.team.definition.scope.runId) === launchId)
+    );
+  }
+
+  readObservations(teamId: string, launchId?: string): readonly RuntimeMemberObservation[] {
+    return this.originalsFor(teamId, launchId).flatMap((original) => {
+      const observations = this.rows(original).map((row) => row.observation);
+      if (original.initial)
+        assertInitialRuntimeInventory({ ...this.options, team: original.team, observations });
+      return observations;
+    });
+  }
+
+  /** Keep all member captures before any final close; witnesses never outlive this invocation. */
+  assertOriginals(teamId: string, launchId: string): void {
+    const closing = this.originalsFor(teamId, launchId).flatMap((original) => {
+      if (original.initial) {
         const observations = this.rows(original).map((row) => row.observation);
-        if (original.initial)
-          assertInitialRuntimeInventory({ ...this.options, team: original.team, observations });
-        return observations;
+        assertInitialRuntimeInventory({ ...this.options, team: original.team, observations });
+        return observations.map((observation) => () => observation.assertOriginal());
+      }
+      return this.rows(original).map((row) => {
+        if (row.captureOriginal) return row.captureOriginal();
+        const observation = row.observation;
+        return () => observation.assertOriginal();
       });
+    });
+    for (const close of closing) close();
   }
 
   readOriginalRuntimeBindings() {
@@ -163,14 +183,7 @@ export class RuntimeTeamCaptures {
   }
 
   readInitialRuntimeObservations(teamId?: string): readonly RuntimeMemberObservation[] {
-    this.options.assertOriginal();
-    this.initializeMetadata();
-    return this.originals
-      .filter(
-        (original) =>
-          original.initial &&
-          (teamId === undefined || original.team.definition.binding.teamId === teamId)
-      )
+    return this.originalsFor(teamId, undefined, true)
       .flatMap((original) => original.readInitial?.() ?? []);
   }
 

@@ -1,3 +1,5 @@
+import { hasEditableMemberSettingsValueChanges } from '@features/team-provisioning/contracts';
+
 import { HostTeamOperationError } from './createHostTeamMutations';
 import { createHostTeamRoster } from './createHostTeamRoster';
 import { readHostRosterConfiguration } from './readHostRosterConfiguration';
@@ -25,8 +27,6 @@ const active = (configuration: Configuration) =>
   configuration.members
     .filter((row) => row.role !== 'lead')
     .map((row) => ({ ...row.settings, name: row.name }));
-const same = (left: unknown, right: unknown): boolean =>
-  JSON.stringify(left) === JSON.stringify(right);
 const configured = (
   member: Configuration['members'][number],
   configuration: Configuration
@@ -336,7 +336,9 @@ export function createHostDefinitionEdits(options: Options) {
           throw new HostTeamOperationError('hold', 'unknown', request.commandId);
         return {
           outcome: 'completed',
-          effect: same(before, next) ? 'no_changes' : 'persisted_only',
+          effect: hasEditableMemberSettingsValueChanges(before, next)
+            ? 'persisted_only'
+            : 'no_changes',
           memberName: member.name,
           previousFingerprint,
           currentFingerprint: response.value.settingsFingerprint,
