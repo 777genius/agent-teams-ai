@@ -93,7 +93,10 @@ type WitnessBoard = RepositoryBoardSnapshot & {
 function nativeBoardReadsSettled(events: readonly unknown[]): boolean {
   const open = new Map<string, number>();
   for (const event of events) {
-    if (!isRecord(event) || event.provider !== 'native-board-read') continue;
+    if (
+      !isRecord(event) ||
+      (event.provider !== 'native-board-read' && event.provider !== 'native-board-abort')
+    ) continue;
     const key = String(event.requestId);
     open.set(key, (open.get(key) ?? 0) + (event.event === 'started' ? 1 : -1));
   }
