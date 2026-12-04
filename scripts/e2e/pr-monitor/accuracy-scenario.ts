@@ -163,8 +163,7 @@ async function hoverForecastEnd(board: VisualBoard, target: string): Promise<voi
         throw error;
     }
     if (step === 0) await board.click(board.element('.corner'));
-    await board.key('+');
-    await board.key('n');
+    await board.zoomInAndCenterNow();
   }
 }
 
@@ -232,9 +231,10 @@ export async function qualifyObservedAccuracy(
     'Displayed running forecast did not predict a future finish'
   );
   let board = new VisualBoard(s.client(), boardRoot());
-  const forecastTrigger = `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end')`;
+  const forecastTriggerSelector = `[data-pr="${ETA_PR}"] .proj-end`;
+  const forecastTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(forecastTriggerSelector)})`;
   await hoverForecastEnd(board, forecastTrigger);
-  const forecastTooltip = await board.tooltipWitness(forecastTrigger);
+  const forecastTooltip = await board.tooltipWitness(forecastTriggerSelector);
   assert(
     forecastTooltip.text.includes('replay samples') && !forecastTooltip.text.includes('No comparable'),
     'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
@@ -292,10 +292,11 @@ export async function qualifyObservedAccuracy(
   assert.equal(score.medianAbsSec, Math.abs(result.actual - result.predicted) / 1000);
   assert.equal(score.p90AbsSec, score.medianAbsSec);
   assert.equal(score.biasSec, (result.actual - result.predicted) / 1000);
-  const accuracyTrigger = `${boardRoot()}?.querySelector('.tb-accuracy')`;
+  const accuracyTriggerSelector = '.tb-accuracy';
+  const accuracyTrigger = `${boardRoot()}?.querySelector(${JSON.stringify(accuracyTriggerSelector)})`;
   await board.point(accuracyTrigger, 'hover');
   assert(
-    (await board.tooltipWitness(accuracyTrigger)).text.includes('1 estimates on 1 PR'),
+    (await board.tooltipWitness(accuracyTriggerSelector)).text.includes('1 estimates on 1 PR'),
     'Actual scored accuracy tooltip is missing the single scored estimate'
   );
   await s.client().screenshot(path.join(s.output, 'e09-scored-accuracy.png'));
@@ -412,7 +413,7 @@ export async function qualifyObservedAccuracy(
   board = new VisualBoard(s.client(), boardRoot());
   await board.point(accuracyTrigger, 'hover');
   assert(
-    (await board.tooltipWitness(accuracyTrigger)).text.includes('1 estimates on 1 PR'),
+    (await board.tooltipWitness(accuracyTriggerSelector)).text.includes('1 estimates on 1 PR'),
     'Restored native accuracy tooltip does not remain single'
   );
   await s.client().screenshot(path.join(s.output, 'e09-after-process-restart.png'));

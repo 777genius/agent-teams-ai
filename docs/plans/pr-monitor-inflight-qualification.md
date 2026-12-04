@@ -14,104 +14,95 @@ changes to Review Router. The upstream source remains pinned to
 
 ## Current continuation checkpoint — 2026-12-04
 
-### Producer #3 exact-source qualification
+### Producer #3 — tooltip fix and source replay
 
 Producer [PR #3](https://github.com/777genius/pr-monitor/pull/3) is open at exact
-HEAD `7936ce0ec4d56fb642e1bad4c787f2d582411f82`. Its normal CI
+HEAD `796bb8576836bfbdcc3eb77005035527cb5b1dc6`. The product change in
+`packages/react/src/features/inflight/components/Text.tsx` aligns the custom
+tooltip consumer with HeroUI's `react-aria-components/Tooltip` context entrypoint.
+It does not change tooltip content, delay, placement, UI, dependencies or the
+upstream Inflight source.
+
+The first exact-source CI at `6ee3efc`, run
+[47389651937](https://github.com/777genius/pr-monitor/actions/runs/47389651937),
+failed on macOS at `pnpm inflight:verify`: the adapted `Text.tsx` target hash
+and adaptation patch still described the previous import. The source custody
+was repaired atomically in
+[commit 796bb857](https://github.com/777genius/pr-monitor/commit/796bb8576836bfbdcc3eb77005035527cb5b1dc6):
+only the `Text.tsx` patch section, its target SHA-256
+`aef1a2acf54b6f532b6c2d4166a8e9b615ada93203e94e9ce09a9cf8f89f71e5`, and
+the adaptation patch SHA-256
+`a2a224ae8f09d6ab5a8c153267c4f89b5647fe4499a9a88940a5a555cf2a7766`
+were updated. The upstream ref remains
+`55f9859add5a5e968b5af95940d7ab7524abef64`; the original source blob for
+`src/components/Text.tsx` remains
+`00d72553f12501b9b5cd67530620c645617d3e52`.
+
+The corrected normal three-platform CI
+[47395494396](https://github.com/777genius/pr-monitor/actions/runs/47395494396)
+is pending. The earlier verified CI
 [47348530763](https://github.com/777genius/pr-monitor/actions/runs/47348530763)
-completed successfully: Ubuntu, macOS and Windows verification plus the required
-aggregate are **4/4 PASS**. The separate
-[publisher 47348521894](https://github.com/777genius/pr-monitor/actions/runs/47348521894)
-also passed its full source qualification, pinned-original replay, package packing
-and immutable publication steps. The pinned upstream source remains
-`55f9859add5a5e968b5af95940d7ab7524abef64`.
+and publisher
+[47348521894](https://github.com/777genius/pr-monitor/actions/runs/47348521894)
+are PASS only for source `7936ce0ec4d56fb642e1bad4c787f2d582411f82`;
+they do not qualify the new tooltip fix. No publisher run or immutable artifact
+for `796bb857` is recorded yet. A new exact-head Codex review was requested;
+the earlier no-major-findings receipt applies to `6ee3efc`, not this new head.
+A formal GitHub `APPROVED` review remains outstanding.
 
-The exact-head independent Codex review
-[7413607833](https://github.com/777genius/pr-monitor/pull/3#issuecomment-7413607833)
-reported no major issues. The producer's actionable pagination thread is resolved
-and the current thread census has no unresolved threads. This is an independent
-technical no-major-findings receipt, not a formal GitHub `APPROVED` review.
+### Desktop #1339 — current native qualification
 
-### Immutable package cohort and Desktop integration
+Desktop [PR #1339](https://github.com/777genius/agent-teams-ai/pull/1339)
+is open at exact HEAD
+`b36561a38bb29c3c57541861c321c378c0bd4ecc`. Its vendor packages still pin
+producer source `7936ce0ec4d56fb642e1bad4c787f2d582411f82`; the new
+`796bb857` source is deliberately not vendored until its normal CI and
+immutable publisher succeed.
 
-The publisher created immutable artifact commit
-[`dac4760fe651040811300ab1797f777006969b31`](https://github.com/777genius/pr-monitor/commit/dac4760fe651040811300ab1797f777006969b31)
-under source-pinned branch
-`consumer-artifacts/7936ce0ec4d56fb642e1bad4c787f2d582411f82`. The manifest
-and checksum inventory agree. The actual downloaded archive bytes were hashed
-independently and matched the manifest; the exact Git blob identities were then
-confirmed identical in Desktop's vendor directory:
+The native attempt at Desktop `5b3a3ae` reached the actual Electron CLI and
+Device Flow scenarios but failed the E09 forecast-end tooltip witness; the
+paired visual run also stopped at the Allo font witness after the 5,000-entry
+Resource Timing buffer had evicted the font entry. The isolated E18 package
+rollback/recovery scenario passed. This was not an overall native E2E PASS.
+The old run ID `47376048990` is no longer retrievable from the Actions API at
+this checkpoint and is not used as current evidence.
 
-| Package | Bytes | SHA-256 | Git blob |
-| --- | ---: | --- | --- |
-| Core | 124576 | `f145a48060463dee3825da16c7881a10cd1149191577c19ee0bfd67f4b532b02` | `06c201d0da81a1fbf8a5db2559f50931bab1a4c5` |
-| GitHub | 101813 | `b9d6421a6981b27427aa14bc6fb235e79b5a09e1785d41cca1ad32d130110fac` | `b31f52d921a35fe02006aad195cf87e4f55bc48f` |
-| React | 930519 | `5957c84eb3013105d4503181d30c8d17e3318109485d55445d905962664a58d3` | `c46189904c8188a6598f1093500c5c8e46916f1b` |
+Desktop then added a strict font witness: it requires a loaded Allo FontFace,
+prefers the retained Resource Timing URL, falls back to the same-origin
+`@font-face` CSS URL, fetches the actual bytes and verifies the pinned SHA-256.
+The 5,000-entry buffer and all visual thresholds remain unchanged. The Vite
+optimizer now includes both `react-aria-components` and
+`react-aria-components/Tooltip` through the package owner so HeroUI's trigger
+and the custom consumer share the same optimized context graph.
 
-All three packages are version `0.2.0`. Desktop
-[PR #1339](https://github.com/777genius/agent-teams-ai/pull/1339), branch
-`fix/inflight-native-qualification`, now pins producer source
-`7936ce0ec4d56fb642e1bad4c787f2d582411f82` and those exact archive digests.
-Expected-head non-force push `fdb70980` → `a02f940b42a627a7b7448642ac2b3058007196be`
-integrated the verified archives and prepared native tooltip-witness/diagnostic
-harness corrections. No product assertions, timeouts, polling intervals or visual
-tolerances were weakened.
+Current exact-head workflows are pending, not PASS:
+- [PR Monitor real Electron E2E 47394550571](https://github.com/777genius/agent-teams-ai/actions/runs/47394550571)
+- [CI proof 47394550494](https://github.com/777genius/agent-teams-ai/actions/runs/47394550494)
+- [Electron packaged CI 47394550508](https://github.com/777genius/agent-teams-ai/actions/runs/47394550508)
 
-The normal branch-aware
-[lock updater 47357013526](https://github.com/777genius/agent-teams-ai/actions/runs/47357013526)
-completed successfully. It downloaded and verified the source-pinned manifest and
-all three archive hashes/metadata, confirmed the common package version, and ran
-`pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts` with pnpm
-11.22.0. The lockfile supply-chain policy check passed for **2,559 entries**;
-pnpm resolved **2,560 packages**. Its only resulting commit,
-`9009e226cb3b5fa4992d86217b5b905132ebeb0d`, changes `pnpm-lock.yaml`
-(8 insertions, 6 deletions). This proves verified cohort import and lockfile
-regeneration, **not** the final frozen install or full Desktop qualification.
+The current Desktop continuation fixes the invalid font-witness template
+delimiters, replaces dynamically interpolated tooltip expressions with a
+CDP function call whose selector is passed as data, documents the original
+Inflight `+` (1.4× zoom) and `n` (recenter to now) keyboard actions, and
+restores renderer visibility even when the pause request itself throws.
+These are test-harness/diagnostic corrections; they do not change product
+behavior or weaken the E09, E18, visual, timeout or geometry acceptance rules.
 
-### Exact-head validation — 2026-12-04
+### Remaining end-to-end gates
 
-The qualified product-source HEAD is Desktop `37a28bf6ab226d3da8844255430a53dd8a289fa0`.
-The current branch head before this ledger correction, `09655104b5a75443cd705432152ce92d13ee398c`,
-contains only documentation changes after that product-source commit. The product
-source and workflow selector fix are unchanged by this ledger correction.
+- [ ] Corrected Producer #3 normal CI: Ubuntu, Windows, macOS and required aggregate.
+- [ ] Producer #3 pinned-source replay, publisher qualification and immutable package artifacts for `796bb857`.
+- [ ] Verify published archive bytes, manifest hashes and vendor blob identities before Desktop repin.
+- [ ] Desktop exact-head frozen install, typecheck, focused regressions, CodeQL and full CI.
+- [ ] Real Electron CLI, Device Flow, keychain privacy and E01–E18, including E09 tooltip/restart and E18 current → rollback → recovery.
+- [ ] Complete original/embedded visual gallery: 67 paired captures, 40 tooltip families, 2 equivalent triggers and 1 accessibility correction, with unchanged pixel and 1 CSS-pixel geometry limits.
+- [ ] Packaged E2E on all five platforms; metadata-only jobs do not qualify.
+- [ ] Independent GitHub `APPROVED` review for both PRs, owner review of the actual gallery, protected merges and post-merge `main` verification.
 
-- [x] Vite resolves `use-sync-external-store/shim/index.js` through its pnpm
-  dependency owner: `@pr-monitor/react > react-aria > use-sync-external-store/shim/index.js`.
-  No direct dependency or package-version change was added. The previous raw-CommonJS
-  renderer failure is retained as historical evidence in native run 47362111051.
-- [x] The isolated CLI regression copies only `gh-fixture.ts` and
-  `fixture-state.ts` into a temporary ESM fixture, deliberately omits
-  `provider-actions-fixture.ts`, and exercises both CLI auth and `/user` probes.
-- [x] The packaged exact-diff selector includes `electron.vite.config.ts`
-  as well as all existing feature, vendor and package paths. This ensures the
-  packaged PR Monitor scenario and evidence upload run for a config-only change.
-- [x] Codex reviewed branch HEAD `b039e2100b70b3eb01fbdfadeacd0bf30e758813`
-  (the same product source plus a documentation checkpoint) and reported no major
-  findings. A formal GitHub `APPROVED` review has not been recorded.
-- [ ] CodeRabbit's fresh full review after the packaged-selector correction.
-- [ ] Exact-head frozen install, `pnpm typecheck:pr-monitor`, focused tests and
-  required Full CI qualification.
-- [ ] Actual native Electron CLI and Device Flow journeys E01–E18, including
-  E09 restart/polling and E18 current → rollback → recovery.
-- [ ] Complete original/embedded visual gallery: 67 paired captures, 40 tooltip
-  families, 2 equivalent triggers and 1 accessibility correction, with unchanged
-  pixel and 1 CSS-pixel geometry limits.
-- [ ] Actual packaged E2E on all five platforms; metadata-only jobs do not qualify.
-- [ ] Formal independent GitHub `APPROVED` review for Producer #3 and Desktop
-  #1339; owner review of the actual gallery; ordinary protected merges and
-  verification of both resulting `main` branches.
-
-Correction to the prior checkpoint: run IDs `47373255044`, `47373255057` and
-`47373255031` could not be found in GitHub Actions for either repository and are
-not valid evidence. Their PASS claims are withdrawn. The current exact-head runs
-on the pre-correction documentation head were still pending; this ledger-only
-correction triggers normal PR synchronization again. No queued, cancelled,
+Historical run IDs `47357013526`, `47362111051`, `47373255044`,
+`47373255057` and `47373255031` are not retrievable from the Actions API
+at this checkpoint and are withdrawn as evidence. No queued, cancelled,
 skipped, missing or unverified run is counted as PASS.
-
-The earlier native run `47373469031` was cancelled and is not counted. No
-product assertion, timeout, polling interval, visual threshold, credential scope
-or branch-protection rule was relaxed. The PR remains Ready for Review and
-unmerged.
 
 ## Historical continuation checkpoint — 2026-12-02
 

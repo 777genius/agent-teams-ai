@@ -16,6 +16,8 @@ export interface Geometry {
   scroll: { left: number; top: number };
 }
 
+const TOOLTIP_PROBE = "function(selector) {\n  const trigger = this.querySelector(selector);\n  const active = document.activeElement;\n  const describedBy = trigger?.getAttribute('aria-describedby') ?? null;\n  const tooltip = (describedBy ?? '').split(/\\s+/)\n    .map((id) => document.getElementById(id))\n    .find((element) => element?.getAttribute('role') === 'tooltip' && getComputedStyle(element).visibility === 'visible');\n  const rect = trigger?.getBoundingClientRect();\n  const state = {\n    target: Boolean(trigger),\n    focused: active === trigger,\n    active: active ? active.tagName + '.' + String(active.className).slice(0, 60) : null,\n    describedBy,\n    box: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,\n    tooltips: Array.from(document.querySelectorAll('[role=\"tooltip\"]')).map((item) => item.innerText.slice(0, 60)),\n  };\n  if (!tooltip) return { visible: false, state, value: null };\n  const r = tooltip.getBoundingClientRect();\n  const clips = [];\n  let left = 0, top = 0, right = innerWidth, bottom = innerHeight;\n  for (let p = tooltip.parentElement; p; p = p.parentElement) {\n    const style = getComputedStyle(p), bounds = p.getBoundingClientRect();\n    const clipX = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowX);\n    const clipY = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowY);\n    if (clipX || clipY) clips.push({ tag: p.tagName, overflowX: style.overflowX, overflowY: style.overflowY, left: bounds.left + p.clientLeft, top: bounds.top + p.clientTop, right: bounds.left + p.clientLeft + p.clientWidth, bottom: bounds.top + p.clientTop + p.clientHeight });\n    if (clipX) { left = Math.max(left, bounds.left + p.clientLeft); right = Math.min(right, bounds.left + p.clientLeft + p.clientWidth); }\n    if (clipY) { top = Math.max(top, bounds.top + p.clientTop); bottom = Math.min(bottom, bounds.top + p.clientTop + p.clientHeight); }\n  }\n  return { visible: true, state, value: { geometry: { tooltip: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, clip: { left, top, right, bottom }, clips }, text: tooltip.innerText, focused: active === trigger, unclipped: r.width > 0 && r.height > 0 && r.left >= left - 1 && r.right <= right + 1 && r.top >= top - 1 && r.bottom <= bottom + 1 } };\n}";
+
 export async function freezeVisualEnvironment(
   cdp: FixtureCdp,
   clock: number,
@@ -100,7 +102,7 @@ export class VisualBoard {
   }
   async fontWitness(): Promise<{ url: string; sha256: string }> {
     const result = await this.cdp.evaluate(
-      \`(async()=>{
+      `(async()=>{
         await document.fonts.ready;
         const resources=performance.getEntriesByType('resource').map(r=>r.name);
         const cssResources=[];
@@ -139,7 +141,7 @@ export class VisualBoard {
         const bytes=await response.arrayBuffer();
         const digest=await crypto.subtle.digest('SHA-256',bytes);
         return{url:name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
-      })()\`
+      })()`
     );
     return result as { url: string; sha256: string };
   }
@@ -246,6 +248,11 @@ export class VisualBoard {
       });
     await this.settle();
   }
+  /** Original Inflight keyboard contract: '+' zooms 1.4×; 'n' recenters the timeline on now. */
+  async zoomInAndCenterNow(): Promise<void> {
+    await this.key('+');
+    await this.key('n');
+  }
   /** Match a reloaded reference's vertical viewport with real wheel input. */
   async scrollToTop(): Promise<{
     before: number;
@@ -318,38 +325,33 @@ export class VisualBoard {
     }
     throw new Error('Native Tab navigation did not reach the requested board control');
   }
-  async tooltipWitness(
-    expression: string
-  ): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
+  async tooltipWitness(selector: string): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
+    const evaluated = await this.cdp.send('Runtime.evaluate', { expression: this.root, returnByValue: false });
+    assert(isRecord(evaluated) && isRecord(evaluated.result) && typeof evaluated.result.objectId === 'string', 'Board root is unavailable for the tooltip witness');
+    const objectId = evaluated.result.objectId;
     try {
-      await this.cdp.waitFor(
-        `(()=>{const e=${expression};return(e?.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).some(t=>t?.getAttribute('role')==='tooltip'&&getComputedStyle(t).visibility==='visible');})()`,
-        'visible tooltip is associated with its actual trigger in ' + this.root
-      );
-    } catch (error) {
-      const state: unknown = await this.cdp
-        .evaluate(
-          `(()=>{const e=${expression},a=document.activeElement,r=e?.getBoundingClientRect();return{target:Boolean(e),focused:a===e,active:a?a.tagName+'.'+String(a.className).slice(0,60):null,describedBy:e?.getAttribute('aria-describedby')??null,box:r?{x:r.x,y:r.y,width:r.width,height:r.height}:null,tooltips:Array.from(document.querySelectorAll('[role="tooltip"]')).map(t=>t.innerText.slice(0,60))};})()`
-        )
-        .catch((reason: unknown) => String(reason));
-      throw new Error(`${String(error)}; state ${JSON.stringify(state)}`);
+      const inspect = async (): Promise<unknown> => {
+        const response = await this.cdp.send('Runtime.callFunctionOn', { objectId, functionDeclaration: TOOLTIP_PROBE, arguments: [{ value: selector }], returnByValue: true });
+        assert(isRecord(response) && !response.exceptionDetails && isRecord(response.result) && 'value' in response.result, 'Tooltip witness CDP probe failed');
+        return response.result.value;
+      };
+      const deadline = Date.now() + 30_000;
+      let probe: unknown;
+      do {
+        probe = await inspect();
+        if (isRecord(probe) && probe.visible === true) break;
+        await pause(50);
+      } while (Date.now() < deadline);
+      assert(isRecord(probe) && isRecord(probe.state), 'Tooltip witness returned an invalid probe result');
+      if (probe.visible !== true) throw new Error('Timed out waiting for visible tooltip associated with its actual trigger in ' + this.root + '; state ' + JSON.stringify(probe.state));
+      const value = probe.value;
+      assert(isRecord(value) && typeof value.text === 'string' && typeof value.focused === 'boolean' && typeof value.unclipped === 'boolean', 'Visible tooltip witness returned incomplete geometry or text');
+      assert(value.text.trim(), 'Tooltip has no accessible content');
+      assert.equal(value.unclipped, true, 'Tooltip is clipped by the viewport or an ancestor: ' + JSON.stringify(value.geometry));
+      return { text: value.text, focused: value.focused, unclipped: value.unclipped };
+    } finally {
+      await this.cdp.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
     }
-    const value = await this.cdp.evaluate(
-      `(()=>{const e=${expression},tip=(e?.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).find(t=>t?.getAttribute('role')==='tooltip'&&getComputedStyle(t).visibility==='visible');if(!tip)return null;const r=tip.getBoundingClientRect(),clips=[];let left=0,top=0,right=innerWidth,bottom=innerHeight;for(let p=tip.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect(),x=/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowX),y=/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowY);if(x||y)clips.push({tag:p.tagName,overflowX:s.overflowX,overflowY:s.overflowY,left:b.left+p.clientLeft,top:b.top+p.clientTop,right:b.left+p.clientLeft+p.clientWidth,bottom:b.top+p.clientTop+p.clientHeight});if(x){left=Math.max(left,b.left+p.clientLeft);right=Math.min(right,b.left+p.clientLeft+p.clientWidth);}if(y){top=Math.max(top,b.top+p.clientTop);bottom=Math.min(bottom,b.top+p.clientTop+p.clientHeight);}}return{geometry:{tooltip:{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height},clip:{left,top,right,bottom},clips},text:tip.innerText,focused:document.activeElement===e,unclipped:r.width>0&&r.height>0&&r.left>=left-1&&r.right<=right+1&&r.top>=top-1&&r.bottom<=bottom+1};})()`
-    );
-    assert(
-      isRecord(value) &&
-        typeof value.text === 'string' &&
-        typeof value.focused === 'boolean' &&
-        typeof value.unclipped === 'boolean'
-    );
-    assert(value.text.trim(), 'Tooltip has no accessible content');
-    assert.equal(
-      value.unclipped,
-      true,
-      'Tooltip is clipped by the viewport or an ancestor: ' + JSON.stringify(value.geometry)
-    );
-    return { text: value.text, focused: value.focused, unclipped: value.unclipped };
   }
   async neutralPointer(): Promise<void> {
     const box = await this.box(this.element('.corner'));

@@ -114,8 +114,8 @@ async function withRendererPaused<T>(
   scenario: NativeScenario,
   operation: () => Promise<T>
 ): Promise<T> {
-  await setRendererVisible(scenario, false);
   try {
+    await setRendererVisible(scenario, false);
     const deadline = Date.now() + 60_000;
     while (!nativeBoardReadsSettled(await scenario.audit())) {
       assert(Date.now() < deadline, 'Paused renderer board read did not settle');
