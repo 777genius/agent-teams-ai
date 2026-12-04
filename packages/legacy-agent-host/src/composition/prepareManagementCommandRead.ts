@@ -93,9 +93,16 @@ export async function prepareManagementCommandRead(options: {
     current();
     return current;
   }
-  if (options.kind === 'credential.set' && original.length &&
-      original.every(row => row.kind.startsWith('credential.') &&
-        row.profileId === input.profileId && row.configRevision === input.configRevision)) {
+  if (
+    options.kind === 'credential.set' &&
+    original.length &&
+    original.every(
+      (row) =>
+        row.kind.startsWith('credential.') &&
+        row.profileId === input.profileId &&
+        row.configRevision === input.configRevision
+    )
+  ) {
     const restoring = options.restoreOriginalSelection?.(input, original);
     if (restoring) {
       await restoring;
@@ -137,7 +144,7 @@ export function createManagementCommandReads(options: {
   observeOriginalOpenCodeSource?(
     profileId: string,
     configRevision: string
-  ): ManagementNamespaceObservation | undefined;
+  ): (ManagementNamespaceObservation & { readonly nativeGeneration: 'v1' | 'v2' }) | undefined;
   initializeProfiles?(): Promise<void>;
   assertCurrent(): void;
   prepare(profileId: string, revision: string, assertOriginal: () => void): Promise<void>;
@@ -155,8 +162,10 @@ export function createManagementCommandReads(options: {
     input: Parameters<CaptureManagementCommandRead>[0],
     original?: StoredManagementCommand
   ) =>
-    original?.selectionFingerprintKdf && original.kind.startsWith('credential.') &&
-    !options.profiles.has(input.profileId) && options.observeOriginalOpenCodeSource
+    (original === undefined ||
+      (original.selectionFingerprintKdf && original.kind.startsWith('credential.'))) &&
+    !options.profiles.has(input.profileId) &&
+    options.observeOriginalOpenCodeSource
       ? options.observeOriginalOpenCodeSource(input.profileId, input.configRevision)
       : undefined;
   const captureRead: CaptureManagementCommandRead = (input, original) => {
@@ -191,11 +200,17 @@ export function createManagementCommandReads(options: {
     originals: readonly StoredManagementCommand[]
   ) => {
     options.assertCurrent();
-    if (options.profiles.has(input.profileId) || options.native.some(owner => owner.has(input.profileId)))
+    if (
+      options.profiles.has(input.profileId) ||
+      options.native.some((owner) => owner.has(input.profileId))
+    )
       return undefined;
     // Cold restoration derives seed material and admits a runnable profile. An original
     // OpenCode source read needs neither, so it never joins that restoration.
-    if (originals.length && originals.every(row => observeOriginalSource(input, row) !== undefined))
+    if (
+      originals.length &&
+      originals.every((row) => observeOriginalSource(input, row) !== undefined)
+    )
       return undefined;
     return options.initializeProfiles?.();
   };
@@ -227,9 +242,18 @@ export function createManagementCommandReads(options: {
         .object({ profileId: z.string(), configRevision: z.string(), providerId: z.string() })
         .strict()
         .parse(raw);
-      const generation = select(input.profileId, input.configRevision).nativeGeneration ?? 'v1';
+      const source = !options.profiles.has(input.profileId)
+        ? options.observeOriginalOpenCodeSource?.(input.profileId, input.configRevision)
+        : undefined;
+      source?.assertCurrent();
+      const generation =
+        source?.nativeGeneration ??
+        select(input.profileId, input.configRevision).nativeGeneration ??
+        'v1';
       if (generation !== 'v2') captureRead(input).assertOriginal();
-      return { generation, receipt: generation === 'v2' ? options.pendingCredential(input) : null };
+      const receipt = generation === 'v2' ? options.pendingCredential(input) : null;
+      source?.assertCurrent();
+      return { generation, receipt };
     },
   };
 }

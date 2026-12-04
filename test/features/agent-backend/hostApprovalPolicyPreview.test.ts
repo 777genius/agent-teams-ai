@@ -168,7 +168,7 @@ async function fixture(
     now: () => now,
   });
   const preview = new CapturedInteractionPreview();
-  preview.capture(entry);
+  preview.capture(entry, entry.selection);
   const payload = { inputId: input.inputId, interactionRef: 'TEST-interaction', offset: 0 };
   const read = (overrides = {}) =>
     preview.read({ runtime, entry, input: { ...payload, ...overrides }, assertCurrent });

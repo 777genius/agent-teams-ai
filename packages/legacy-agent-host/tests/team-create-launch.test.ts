@@ -339,8 +339,8 @@ async function fixture(withSources = false, provider: 'claude' | 'opencode' = 'c
         ...(definition.savedSettings === undefined
           ? {}
           : { savedSettings: definition.savedSettings }),
-        assertRosterEditable: (members) =>
-          runtime.assertRosterEditable(definition.binding.teamId, members),
+        assertRosterEditable: (members, excludeOpening) =>
+          runtime.assertRosterEditable(definition.binding.teamId, members, excludeOpening),
       });
       teams.set(definition.binding.teamId, {
         definition,

@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 
 import { expect, it, vi } from 'vitest';
 
+import { runtimeSourceGrantSchema } from '@agent-teams/legacy-agent-host/runtime-sources';
+
 import { captureRuntimeSources } from '../../../src/features/agent-backend/main/infrastructure/CapturedRuntimeSources';
 import { observeEmulatedSourcePeerReadiness } from '../../../tools/owned-process-broker/nativeEmulatedSourceReadiness';
 
@@ -14,6 +16,33 @@ const grant: RuntimeSourceGrant = { targetId: 'a'.repeat(64), ownerId: 'TEST-own
   contextId: 'TEST-context', projectPath: null, runtimeId: 'codex', profileId: 'TEST-profile', configRevision: 'TEST-config', teamScopes: [] };
 const candidate = { sourceKind: 'app-managed' as const, executable: { path: process.execPath, sha256: 'b'.repeat(64) } };
 const input: RuntimeSourcePublishIntent = { commandId: 'TEST-command', expectedRevision: 'c'.repeat(64), candidate };
+
+for (const kind of ['desktop', 'host-profile'] as const)
+  it(`private Main capture retains its original ${kind} authority while legacy decoding stays strict`, async () => {
+    const original: RuntimeSourceGrant = {
+      ...grant, runtimeId: 'opencode', sourceAuthority: { version: 1, kind },
+    };
+    expect(() => runtimeSourceGrantSchema.parse(original)).toThrow();
+    const expected = structuredClone(original);
+    const request = vi.fn(async (_method: string, _params?: JsonValue): Promise<JsonValue> => ({
+      ok: true, value: { commandId: input.commandId, phase: 'prepared' },
+    }));
+    const options = {
+      grant: original, client: { request }, start: async () => {},
+      ownerAvailable: () => true, foregroundCurrent: () => true,
+    };
+    const sources = captureRuntimeSources(options);
+    expect(sources.sourceAuthority).toEqual(expected.sourceAuthority);
+    expect(sources.sourceAuthority).not.toBe(original.sourceAuthority);
+    expect(Object.isFrozen(sources.sourceAuthority)).toBe(true);
+    original.sourceAuthority.kind = kind === 'desktop' ? 'host-profile' : 'desktop';
+    await expect(sources.publish(input)).resolves.toEqual({ commandId: input.commandId, phase: 'prepared' });
+    expect(request).toHaveBeenCalledWith('runtime.source.publish', { ...input, grant: expected }, { control: false });
+    const wrongProvider = { ...expected, runtimeId: 'codex' as const };
+    const extraField = { ...expected, unexpectedAuthority: 'TEST unrecognized field' };
+    expect(() => captureRuntimeSources({ ...options, grant: wrongProvider })).toThrow();
+    expect(() => captureRuntimeSources({ ...options, grant: extraField })).toThrow();
+  });
 
 it('private native admission spans only the original dispatch and is removed on every terminal outcome', async () => {
   for (const outcome of ['ok', 'refused', 'transport', 'stale'] as const) {
@@ -125,13 +154,14 @@ it('retains bounded existing Codex peer stages without private values or fabrica
 
 it('the actual existing effects/pins callsite keeps one read and original failure identity', () => {
   const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8');
-  const lines = source.split('\n'), marker =
-    '    try { observeEmulatedSourcePeerReadiness(evidence, effects(), provider);';
-  const indexes = lines.flatMap((line, index) => line.startsWith(marker) ? [index] : []);
-  expect(indexes).toHaveLength(1);
+  const begin = '    try {\n      observeEmulatedSourcePeerReadiness(evidence, effects(), provider);';
+  const end = '    evidence.epochs =';
+  expect(source.split(begin)).toHaveLength(2); expect(source.split(end)).toHaveLength(2);
+  const start = source.indexOf(begin), stop = source.indexOf(end, start);
+  expect(stop).toBeGreaterThan(start);
   const originalTail = new Function('observeEmulatedSourcePeerReadiness', 'evidence', 'effects',
     'provider', 'fixture', 'fileHash', 'assert', 'errors',
-    lines.slice(indexes[0]!, indexes[0]! + 2).join('\n')) as (...args: unknown[]) => void;
+    source.slice(start, stop)) as (...args: unknown[]) => void;
   for (const outcome of ['complete', 'effects-refusal', 'observer-and-pin-refusal'] as const) {
     const error = new Error('TEST-original-' + outcome), calls: string[] = [], errors: unknown[] = [];
     const evidence: Record<string, unknown> = {};

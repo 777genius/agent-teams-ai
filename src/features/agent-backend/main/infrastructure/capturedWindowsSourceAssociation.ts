@@ -1,123 +1,174 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   assertRuntimeSourceScopeAvailable,
+  providerManagementProfileSchema,
   runtimeMemberProfileSchema,
-  runtimeRecipeBaseAssociation,
+  runtimeRecipeRawSelection,
   runtimeSourceRecipeIdentity,
 } from '@agent-teams/legacy-agent-host/owned-process';
-
 import type {
+  CapturedHostFingerprintIdentity,
+  HostLauncherSourceSelection,
   NativeProcessProfile,
+  PreparedRuntimeSourceBase,
+  ProviderManagementProfile,
   ResolvedLaunchSpec,
   RetainedRuntimeSourceSelection,
+  RuntimeMemberProfile,
   RuntimeSourceProcessContext,
   RuntimeSourceProcessOrigin,
 } from '@agent-teams/legacy-agent-host/owned-process';
 
 export type WindowsOriginalSourceAssociation =
-  | { kind: 'management'; profileId: string; configRevision: string; accountBinding: string }
-  | {
-      kind: 'member';
-      teamId: string;
-      memberId: string;
-      accountBinding: string;
-      recipeIdentity: string;
-    }
-  | { kind: 'template'; accountBinding: string; recipeIdentity: string };
+  | { kind: 'management'; index: number; raw: ProviderManagementProfile }
+  | { kind: 'member' | 'template'; index: number; raw: RuntimeMemberProfile };
 
-/** These identities come from the original hash-bound private Host profile, not a custody request. */
+type Original = NativeProcessProfile & {
+  provider: 'claude' | 'codex' | 'opencode';
+  association?: WindowsOriginalSourceAssociation;
+};
+
+/** Retain the actual unfiltered slot and full private original; no BASE is computed during startup. */
 export function captureWindowsSourceAssociation(
   kind: WindowsOriginalSourceAssociation['kind'],
-  raw: Record<string, unknown>
+  raw: Record<string, unknown>,
+  index?: number
 ): WindowsOriginalSourceAssociation | undefined {
-  const id = (value: unknown): value is string =>
-    typeof value === 'string' && value.length > 0 && value.length <= 256 && !value.includes('\0');
-  if (!id(raw.accountBinding)) return;
-  if (kind === 'management')
-    return id(raw.profileId) && id(raw.configRevision)
-      ? {
-          kind,
-          profileId: raw.profileId,
-          configRevision: raw.configRevision,
-          accountBinding: raw.accountBinding,
-        }
-      : undefined;
+  if (index === undefined || !Number.isInteger(index) || index < 0 || index > 255) return;
+  if (kind === 'management') {
+    const parsed = providerManagementProfileSchema.safeParse(raw);
+    return parsed.success ? { kind, index, raw: parsed.data } : undefined;
+  }
   const parsed = runtimeMemberProfileSchema.safeParse(raw);
-  if (!parsed.success) return;
-  const profile = parsed.data,
-    recipeIdentity = runtimeSourceRecipeIdentity(profile);
-  return kind === 'member'
-    ? {
-        kind,
-        teamId: profile.teamId,
-        memberId: profile.memberId,
-        accountBinding: profile.accountBinding,
-        recipeIdentity,
-      }
-    : { kind, accountBinding: profile.accountBinding, recipeIdentity };
+  return parsed.success ? { kind, index, raw: parsed.data } : undefined;
 }
 
-/** Source authority is bound here; complete environment membership is checked by the same admission. */
+/** Pure selected-row relation, checked before the source/BASE material job starts. */
+export function matchesWindowsSourceSelection(
+  context: RuntimeSourceProcessContext,
+  selected: RetainedRuntimeSourceSelection,
+  original: Original,
+  selection: HostLauncherSourceSelection
+): boolean {
+  const association = original.association;
+  const { seed, record } = selected;
+  if (
+    !association ||
+    selection.sourceId !== record.grant.targetId ||
+    selection.revision !== record.revision ||
+    original.provider !== seed.provider ||
+    association.index !== selection.index
+  )
+    return false;
+  if (association.kind === 'management') {
+    return (
+      selection.kind === 'management-source' &&
+      selection.profileId === seed.profileId &&
+      selection.configRevision === seed.configRevision &&
+      association.raw.profileId === seed.profileId &&
+      association.raw.configRevision === seed.configRevision &&
+      isDeepStrictEqual(association.raw, context.management?.[association.index]) &&
+      isDeepStrictEqual(association.raw, seed)
+    );
+  }
+  if (selection.kind !== 'runtime-source' || association.kind !== selection.role) return false;
+  const teams = context.teams.filter((team) => team.scope.teamId === selection.scope.teamId);
+  if (teams.length > 1 || (teams[0] && !isDeepStrictEqual(teams[0].scope, selection.scope)))
+    return false;
+  try {
+    assertRuntimeSourceScopeAvailable(
+      context,
+      record.grant,
+      selection.scope,
+      selection.projectPath
+    );
+    const provider = original.provider === 'claude' ? 'anthropic' : original.provider;
+    const raw = runtimeRecipeRawSelection(
+      context.runtime,
+      selection.scope.teamId,
+      selection.memberId,
+      provider,
+      true
+    );
+    return (
+      raw.slot.kind === association.kind &&
+      raw.slot.index === association.index &&
+      isDeepStrictEqual(raw.recipe, association.raw) &&
+      (association.kind !== 'member' ||
+        (association.raw.teamId === selection.scope.teamId &&
+          association.raw.memberId === selection.memberId))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The final origin must consume the same completed narrow proof and exact raw source slot. */
 export function matchesWindowsSourceAssociation(
   context: RuntimeSourceProcessContext,
   selected: RetainedRuntimeSourceSelection,
-  original: NativeProcessProfile & {
-    provider: 'claude' | 'codex' | 'opencode';
-    association?: WindowsOriginalSourceAssociation;
-  },
+  original: Original,
   spec: ResolvedLaunchSpec,
-  captured: RuntimeSourceProcessOrigin
+  captured: RuntimeSourceProcessOrigin,
+  prepared?: { base: PreparedRuntimeSourceBase; identity: CapturedHostFingerprintIdentity }
+): boolean {
+  return (
+    (captured.origin.kind !== 'management' || spec.cwd === original.cwd) &&
+    matchesWindowsSourceOrigin(context, selected, original, captured, prepared)
+  );
+}
+
+export function matchesWindowsSourceOrigin(
+  context: RuntimeSourceProcessContext,
+  selected: RetainedRuntimeSourceSelection,
+  original: Original,
+  captured: RuntimeSourceProcessOrigin,
+  prepared?: { base: PreparedRuntimeSourceBase; identity: CapturedHostFingerprintIdentity }
 ): boolean {
   const association = original.association;
   if (!association) return false;
-  const { seed, record } = selected;
-  if (captured.sourceId !== record.grant.targetId || captured.revision !== record.revision)
-    return false;
   const origin = captured.origin;
-  if (association.kind === 'management') {
-    if (
-      origin.kind !== 'management' ||
-      origin.profileId !== seed.profileId ||
-      origin.configRevision !== seed.configRevision ||
-      association.profileId !== seed.profileId ||
-      association.configRevision !== seed.configRevision ||
-      association.accountBinding !== seed.accountBinding ||
-      spec.cwd !== original.cwd
-    )
-      return false;
-  } else {
-    if (origin.kind !== 'runtime' || origin.teamId !== origin.scope.teamId) return false;
-    const capturedTeam = context.teams.filter((team) => team.scope.teamId === origin.teamId);
-    if (
-      capturedTeam.length > 1 ||
-      (capturedTeam[0] &&
-        (capturedTeam[0].scope.projectId !== origin.scope.projectId ||
-          capturedTeam[0].scope.workspaceId !== origin.scope.workspaceId))
-    )
-      return false;
-    try {
-      assertRuntimeSourceScopeAvailable(context, record.grant, origin.scope, origin.projectPath);
-      const providerId = original.provider === 'claude' ? 'anthropic' : original.provider;
-      const recipe = runtimeRecipeBaseAssociation(
-        context.runtime,
-        origin.teamId,
-        origin.memberId,
-        providerId,
-        true
+  if (association.kind === 'management')
+    return (
+      origin.kind === 'management' &&
+      matchesWindowsSourceSelection(context, selected, original, {
+        kind: 'management-source',
+        sourceId: captured.sourceId,
+        revision: captured.revision,
+        index: association.index,
+        profileId: origin.profileId,
+        configRevision: origin.configRevision,
+      })
+    );
+  if (
+    origin.kind !== 'runtime' ||
+    origin.teamId !== origin.scope.teamId ||
+    !matchesWindowsSourceSelection(context, selected, original, {
+      kind: 'runtime-source',
+      sourceId: captured.sourceId,
+      revision: captured.revision,
+      role: association.kind,
+      index: association.index,
+      memberId: origin.memberId,
+      scope: origin.scope,
+      projectPath: origin.projectPath,
+    })
+  )
+    return false;
+  try {
+    if (original.provider === 'opencode') {
+      if (!prepared) return false;
+      const expected = prepared.base.read(association.raw, prepared.identity);
+      return (
+        origin.recipeIdentity === expected.recipeIdentity &&
+        isDeepStrictEqual(origin.baseIdentity, expected.baseIdentity)
       );
-      if (
-        association.kind !== recipe.kind ||
-        (association.kind === 'member' &&
-          (association.teamId !== origin.teamId || association.memberId !== origin.memberId))
-      )
-        return false;
-      if (
-        association.recipeIdentity !== origin.recipeIdentity ||
-        recipe.recipeIdentity !== origin.recipeIdentity
-      )
-        return false;
-    } catch {
-      return false;
     }
+    return (
+      !Object.hasOwn(origin, 'baseIdentity') &&
+      origin.recipeIdentity === runtimeSourceRecipeIdentity(association.raw)
+    );
+  } catch {
+    return false;
   }
-  return true;
 }

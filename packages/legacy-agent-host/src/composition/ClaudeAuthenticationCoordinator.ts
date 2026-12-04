@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { ClaudeAuthConversation } from '../adapters/providers/ClaudeAuthConversation.js';
 import { assertManagementTarget, ManagementCommandError } from '../management/commandRecords.js';
-import { managementDigest } from '../management/identity.js';
+import { managementValuesEqual } from '../management/identity.js';
 
 import type { ManagementTarget } from '../management/commandRecords.js';
 import type { OAuthNativeConversation } from '../management/OAuthOperationOwner.js';
@@ -52,7 +52,8 @@ export class ClaudeAuthenticationCoordinator {
     this.assertWriter();
     if (this.sealed) throw new ManagementCommandError('held');
     const original = this.profiles.get(profile.profileId);
-    if (original && managementDigest(original) !== managementDigest(profile)) throw new ManagementCommandError('conflict');
+    if (original && !managementValuesEqual(original, profile))
+      throw new ManagementCommandError('conflict');
     if (!original) this.profiles.set(profile.profileId, structuredClone(profile));
   }
 
@@ -68,22 +69,29 @@ export class ClaudeAuthenticationCoordinator {
     }
   }
 
-  private create(profile: ClaudeManagementProfile): ClaudeAuthConversation {
+  private create(
+    profile: ClaudeManagementProfile,
+    createProcess = this.createProcess
+  ): ClaudeAuthConversation {
     const target = this.selectTarget(profile.profileId, profile.configRevision);
     const key = target.resourceId;
     if (this.held.has(key)) throw new ManagementCommandError('held');
-    const conversation = new ClaudeAuthConversation(profile, () => {
-      try {
-        this.select(profile.profileId, profile.configRevision);
-        assertManagementTarget(
-          target,
-          this.selectTarget(profile.profileId, profile.configRevision)
-        );
-        return !this.held.has(key);
-      } catch {
-        return false;
-      }
-    }, this.createProcess);
+    const conversation = new ClaudeAuthConversation(
+      profile,
+      () => {
+        try {
+          this.select(profile.profileId, profile.configRevision);
+          assertManagementTarget(
+            target,
+            this.selectTarget(profile.profileId, profile.configRevision)
+          );
+          return !this.held.has(key);
+        } catch {
+          return false;
+        }
+      },
+      createProcess
+    );
     this.active.set(conversation, key);
     return conversation;
   }
@@ -96,17 +104,20 @@ export class ClaudeAuthenticationCoordinator {
     return settled;
   }
 
-  prepare(input: {
-    profileId: string;
-    configRevision: string;
-    providerId: string;
-    methodIndex: number;
-  }): OAuthNativeConversation {
+  prepare(
+    input: {
+      profileId: string;
+      configRevision: string;
+      providerId: string;
+      methodIndex: number;
+    },
+    createProcess = this.createProcess
+  ): OAuthNativeConversation {
     const profile = this.select(input.profileId, input.configRevision);
     if (input.providerId !== 'anthropic' || input.methodIndex !== 0)
       throw new ManagementCommandError('invalid');
     this.assertNamespace(profile);
-    const conversation = this.create(profile);
+    const conversation = this.create(profile, createProcess);
     return {
       timeoutMs: conversation.timeoutMs,
       nativeCompletion: conversation.nativeCompletion,
@@ -119,10 +130,10 @@ export class ClaudeAuthenticationCoordinator {
     };
   }
 
-  async read(raw: unknown) {
+  async read(raw: unknown, createProcess = this.createProcess) {
     const input = identity.parse(raw);
     const profile = this.select(input.profileId, input.configRevision);
-    const conversation = this.create(profile);
+    const conversation = this.create(profile, createProcess);
     try {
       const account = await conversation.read(AbortSignal.timeout(profile.timeoutMs));
       this.select(profile.profileId, profile.configRevision);
@@ -160,13 +171,14 @@ export class ClaudeAuthenticationCoordinator {
 
   async forget(
     input: { profileId: string; configRevision: string; providerId: string },
-    target: ManagementTarget
+    target: ManagementTarget,
+    createProcess = this.createProcess
   ) {
     const profile = this.select(input.profileId, input.configRevision);
     if (input.providerId !== 'anthropic') throw new ManagementCommandError('invalid');
     this.assertNamespace(profile);
     assertManagementTarget(target, this.selectTarget(input.profileId, input.configRevision));
-    const conversation = this.create(profile);
+    const conversation = this.create(profile, createProcess);
     let ok = false;
     try {
       ok = await conversation.forget(AbortSignal.timeout(profile.timeoutMs));

@@ -25,6 +25,22 @@ import { ManagementCommandError } from '../dist/management/commandRecords.js';
 import type { HostSourceInstallation } from '../dist/composition/readProfile.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
+import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
+import { createInitialRuntimePreparation } from '../dist/composition/RuntimeTeamInitialization.js';
+import { createRuntimeTeamLaunch } from '../dist/composition/createRuntimeTeamLaunch.js';
+import { publishPreparedInitialMembers } from '../dist/composition/TeamLaunchComposition.js';
+import { registerRuntimeOpening } from '../dist/composition/createRuntimeLifecyclePorts.js';
+import { readRuntimeCaptureRecord } from '../dist/composition/retainedRuntimeCapture.js';
+import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
+import { runtimeDigest } from '../dist/runtime/identity.js';
+import { TeamLaunchError } from '../dist/team-launch/contracts.js';
+import { initialContextDigest } from '../dist/team-launch/context.js';
+import { goalHost, GoalSession, success } from './fixtures/autonomous-goal-host.js';
+import type { SecretFingerprintKdf } from '../dist/management/secretFingerprint.js';
+import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
+
 
 for (const asynchronous of [false, true]) {
   const label = asynchronous ? 'asynchronous' : 'synchronous';
@@ -237,12 +253,15 @@ for (const lifecycle of ['active', 'trashed'] as const) {
           }
         } finally { rmSync(root, { recursive: true, force: true }); }
       });
+      const prepared = initialMemberFixture(t, selected);
+      await prepared.first();
+      prepared.release();
       const first = open();
       await first.raw('host.handshake', { protocolVersion: 1 });
       const store = new TeamOwnerStore(root, team.binding.teamName);
       const retained = new FileTeamRuntimeBindings(store).current(delivery);
       assert.ok(retained);
-      assert.equal(retained.skipped, false, 'The actual first Host persisted the implicit launch policy');
+      assert.equal(retained.skipped, false, 'The actual selected preparation persisted the implicit launch policy');
       assert.equal(retained.generation, 1);
       assert.deepEqual(retained.binding, {
         backendId: delivery.backendId, teamId: delivery.teamId, runId: delivery.runId,
@@ -276,34 +295,56 @@ for (const lifecycle of ['active', 'trashed'] as const) {
 }
 
 for (const changed of ['owner', 'model', 'launch-policy'] as const) {
-  test('pending runtime preparation still holds a changed original ' + changed + ' profile', async () => {
-    const selected = profile('/TEST/no-native-execution');
-    const teams = new Map<string, HostedTeam>(), entries = new Map<string, MemberEntry>();
-    const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
-    const unexpected = (): never => assert.fail('A changed original cannot install or inspect retained runtime');
-    const captures = new RuntimeTeamCaptures({
-      profile: selected, hostIncarnation: 'TEST-host', teams, assertCurrent() {},
-      readRuntimeSiblings: unexpected, install: unexpected,
-    });
-    const initialization = new RuntimeTeamInitialization({
-      profile: selected, teams, captures, entries, install: unexpected, assertCurrent() {},
-      prepareSources() { entered.resolve(); return released.promise; },
-    });
-    const pending = initialization.initialize();
-    await entered.promise;
-    if (changed === 'owner') selected.owner.revision = 'TEST-changed-revision';
-    else if (changed === 'launch-policy') selected.teams[0]!.members[0]!.launchPolicy = 'skip';
-    else {
-      assert.ok(selected.runtime);
-      selected.runtime.members[0]!.model = 'TEST-changed-model';
+  test(
+    'pending runtime metadata initialization still holds a changed original ' +
+      changed +
+      ' profile',
+    async () => {
+      const selected = profile('/TEST/no-native-execution');
+      const teams = new Map<string, HostedTeam>(),
+        entries = new Map<string, MemberEntry>();
+      const unexpected = (): never =>
+        assert.fail('A changed original cannot install or inspect retained runtime');
+      const captures = new RuntimeTeamCaptures({
+        profile: selected,
+        hostIncarnation: 'TEST-host',
+        teams,
+        assertCurrent() {},
+        readRuntimeSiblings: unexpected,
+        install: unexpected,
+        captureFingerprintIdentity: unexpected,
+        assertOriginal: unexpected,
+        readQualified: unexpected,
+        installMetadata: unexpected,
+      });
+      const initialization = new RuntimeTeamInitialization({
+        profile: selected,
+        teams,
+        captures,
+        entries,
+        install: unexpected,
+        assertCurrent() {},
+      });
+      // Metadata initialization owns its scheduled callback; it does not run material preparation.
+      const pending = initialization.initialize();
+      if (changed === 'owner') selected.owner.revision = 'TEST-changed-revision';
+      else if (changed === 'launch-policy') selected.teams[0]!.members[0]!.launchPolicy = 'skip';
+      else {
+        assert.ok(selected.runtime);
+        selected.runtime.members[0]!.model = 'TEST-changed-model';
+      }
+      await assert.rejects(
+        pending,
+        (error) => error instanceof RuntimeOwnerError && error.code === 'hold'
+      );
+      assert.equal(initialization.ready, false);
+      assert.equal(entries.size, 0);
+      await assert.rejects(
+        initialization.initialize(),
+        (error) => error instanceof RuntimeOwnerError && error.code === 'hold'
+      );
     }
-    released.resolve();
-    await assert.rejects(pending, error => error instanceof RuntimeOwnerError && error.code === 'hold');
-    assert.equal(initialization.ready, false);
-    assert.equal(entries.size, 0);
-    await assert.rejects(initialization.initialize(), error =>
-      error instanceof RuntimeOwnerError && error.code === 'hold');
-  });
+  );
 }
 
 test('bounded raw observation rejects a file that changes after the actual open-file read', t => {
@@ -336,6 +377,311 @@ test('bounded raw observation rejects a file that changes after the actual open-
     syncBuiltinESMExports();
   }
 });
+
+
+/** Actual original owners and preparation; no provider is allocated by this fixture. */
+function initialMemberFixture(t: TestContext, input?: TeamHostProfile, preparation?: {
+  entered: ReturnType<typeof Promise.withResolvers<void>>;
+  release: ReturnType<typeof Promise.withResolvers<void>>;
+}) {
+  const root = input?.owner.storageRoot ?? realpathSync(mkdtempSync(join(tmpdir(), 'TEST-initial-members-')));
+  const raw = input ?? profile(root);
+  if (!input) {
+    const team = raw.teams[0]!, member = team.members[0]!, base = raw.runtime!.members[0]!;
+    assert.ok(member.delivery);
+    team.members.push({ memberId: 'worker', name: 'worker', role: 'member',
+      delivery: { ...member.delivery, memberId: 'worker' } });
+    team.grants.push({ principalId: 'worker-principal', memberName: 'worker',
+      permissions: ['read', 'task.write', 'message.write'] });
+    raw.runtime!.members.push({ ...structuredClone(base), memberId: 'worker',
+      principalId: 'worker-principal', sessionId: 'TEST-worker-session', configRevision: 'TEST-worker-config',
+      environment: { ...base.environment, TEST_WORKER: 'TEST-distinct-material' } });
+  }
+  const selected = teamHostProfileSchema.parse(raw), original = structuredClone(selected);
+  const lease = acquireProfileWriterLease(root), opening = new Set<Promise<unknown>>();
+  const guard = () => { lease.assertCurrent(); assert.deepEqual(selected, original); };
+  const definition = structuredClone(selected.teams[0]!);
+  const store = new TeamOwnerStore(root, definition.binding.teamName);
+  const owner = createFilesystemTeamOwner({ root, store, binding: definition.binding,
+    members: definition.members.map(({ memberId, name, role, delivery, settings }) => ({
+      memberId, name, role,
+      ...(delivery === undefined ? {} : { delivery }),
+      ...(settings === undefined ? {} : { settings }),
+    })),
+    grants: definition.grants.map(({ principalId, memberName, permissions, revoked }) => ({
+      principalId, memberName, permissions,
+      ...(revoked === undefined ? {} : { revoked }),
+    })),
+  });
+  const team: HostedTeam = { definition, owner, connection: owner.connect(selected.principalId) };
+  const files = new FileRuntimeStore(root);
+  let native = 0;
+  const runtime = new RuntimeOwner({ store: files, checkpoints: files, events: files,
+    profileId: selected.owner.profileId, hostIncarnation: 'TEST-initial-host',
+    authorize: (_binding, action) => owner.withLaunchAuthority(selected.principalId,
+      action === 'read' ? 'read' : 'control', () => true),
+    driverFactory: {
+      open: async () => { native++; return assert.fail('This fixture never admits native work'); },
+      ...(preparation ? { prepareOpen: async () => {
+        preparation.entered.resolve(); await preparation.release.promise;
+        throw new RuntimeOwnerError('hold');
+      } } : {}),
+    },
+  });
+  const header = new FileHostFingerprintIdentity(root, selected.owner, guard);
+  const captureFingerprintIdentity = (descriptor?: Readonly<SecretFingerprintKdf>) => {
+    guard();
+    const existing = header.readExisting();
+    if (descriptor) {
+      assert.ok(existing, 'marked original requires its existing physical Header');
+      assert.deepEqual(existing.value.fingerprintKdf, descriptor);
+      return existing;
+    }
+    return existing ?? header.createInitial(guard);
+  };
+  const rows = selected.runtime!.members.map((_profile, index) =>
+    createInitialRuntimePreparation({ profile: selected, team, index,
+      assertCurrent: guard, captureFingerprintIdentity }));
+  const entries: MemberEntry[] = [];
+  let launch: ReturnType<typeof createRuntimeTeamLaunch> | undefined;
+  const read = () => owner.withLaunchAuthority(selected.principalId, 'read', (_revision, actual) =>
+    readRuntimeCaptureRecord({ directory: store.directory, read: actual.read }, definition.scope.runId));
+  t.after(async () => {
+    preparation?.release.resolve();
+    await Promise.allSettled([...opening]);
+    await runtime.settlePreparations();
+    lease.release();
+    if (!input) rmSync(root, { recursive: true, force: true });
+  });
+  return {
+    root, selected, team, store, files, runtime, rows, entries, read, guard,
+    release: () => lease.release(), native: () => native,
+    async first() {
+      assert.equal(launch, undefined);
+      const entry = await rows[0]!.prepare(guard);
+      entries.push(entry);
+      launch = createRuntimeTeamLaunch({ root, team, entries, principalId: selected.principalId,
+        hostIncarnation: 'TEST-initial-host', runtime,
+        isCurrent: candidate => entries.includes(candidate), isSealed: () => false,
+        assertWriter: guard, trackOpening: (work, scope) => registerRuntimeOpening(opening, work, scope),
+        onProgress() {}, readObservations: () => rows.map(row => row.observation) });
+      return launch;
+    },
+    async worker() { assert.ok(rows[1]); return rows[1].prepare(guard); },
+    publish(entry: MemberEntry) {
+      assert.ok(launch);
+      publishPreparedInitialMembers({ profile: selected, team, launch, entries: [entry], runtime,
+        assertCurrent: guard,
+        readRuntimeSiblings: binding => files.fenced(binding, tx => tx.siblings()) });
+      entries.push(entry);
+    },
+    mutate(change: (value: TeamLaunchRecord) => void) {
+      owner.withLaunchAuthority(selected.principalId, 'control', () => {
+        const value = read(); assert.ok(value); change(value);
+        value.fingerprint = runtimeDigest(value.definition);
+        store.write(`launches/${runtimeDigest(definition.scope.runId)}.json`, value);
+      });
+    },
+  };
+}
+
+
+test('initial members qualify separately through the actual warm Host',
+  { concurrency: false, timeout: 30000 }, async t => {
+    const kdf = t.mock.method(crypto, 'scrypt'); syncBuiltinESMExports();
+    try {
+      const f = await goalHost(t);
+      assert.equal(kdf.mock.callCount(), 0, 'metadata startup cannot qualify either member');
+      await f.open('lead');
+      const before = readRuntimeCaptureRecord(f.teamStore, f.runtimeBinding('lead').runId);
+      assert.ok(before);
+      const lead = before.definition.members.find(row => row.memberId === 'lead-id');
+      assert.ok(lead?.configurationIdentity && lead.baseConfigurationIdentity);
+      assert.equal(before.definition.members.find(row => row.memberId === 'worker-id')?.configurationDigest, null);
+      assert.equal(f.runtime('worker'), undefined);
+      assert.equal(kdf.mock.callCount(), 1, 'only the selected lead material enters the KDF');
+      success(await f.rpc('runtime.read', { memberId: 'worker-id' }));
+      assert.equal(kdf.mock.callCount(), 1, 'deferred metadata is not material preparation');
+      await f.open('worker');
+      const after = readRuntimeCaptureRecord(f.teamStore, f.runtimeBinding('worker').runId);
+      assert.ok(after);
+      assert.deepEqual(after.definition.members.find(row => row.memberId === 'lead-id'), lead);
+      const worker = after.definition.members.find(row => row.memberId === 'worker-id');
+      assert.ok(worker?.configurationIdentity && worker.baseConfigurationIdentity);
+      assert.deepEqual(worker.binding, f.runtimeBinding('worker'));
+      assert.equal(kdf.mock.callCount(), 2, 'only the later selected worker adds a derivation');
+      assert.equal(f.opens(), 2);
+      assert.equal(f.runtime('worker')?.phase, 'allocated');
+      assert.equal((await f.close()).cleanup, 'completed');
+    } finally { kdf.mock.restore(); syncBuiltinESMExports(); }
+  });
+
+test('initial members resume selected qualification from a real cold no-allocation checkpoint',
+  { concurrency: false, timeout: 30000 }, async t => {
+    const kdf = t.mock.method(crypto, 'scrypt'); syncBuiltinESMExports();
+    const f = initialMemberFixture(t);
+    let host: ReturnType<typeof createTeamHost> | undefined;
+    const input = new PassThrough(), output = new PassThrough(), lines = createInterface({ input: output });
+    try {
+      await f.first();
+      const before = f.read(); assert.ok(before);
+      assert.equal(kdf.mock.callCount(), 1);
+      for (const member of f.selected.teams[0]!.members) {
+        assert.ok(member.delivery);
+        assert.equal(f.files.fenced(member.delivery, tx => tx.get()), undefined);
+      }
+      // Every original preparation callback is settled and no Runtime/native owner was allocated.
+      // Releasing this real producer lease preserves the checkpoint without fabricating a crash.
+      f.release();
+      let opens = 0;
+      host = createTeamHost(f.selected, { input, output }, {
+        createProvider(context) {
+          const session = new GoalSession('TEST-cold-' + context.profile.memberId, context.onProgress);
+          const current = () => session.ready && !session.sealed && context.isCurrent();
+          return {
+            factory: { open: async () => { opens++;
+              return { driver: session, capabilities: [...context.request.requiredCapabilities] }; } },
+            isReady: current,
+            initialContextEvidence: () => current() ? { kind: 'native-configuration',
+              contextDigest: initialContextDigest(context.instructions),
+              generation: context.endpoint.binding.generation, configRevision: context.request.configRevision } : undefined,
+            seal() { session.sealed = true; }, cleanup: async () => true,
+          };
+        },
+      });
+      let sequence = 0;
+      const frames = lines[Symbol.asyncIterator]();
+      const request = async (method: string, params: unknown) => {
+        const id = ++sequence; input.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+        for (;;) {
+          const next = await frames.next(); assert.equal(next.done, false);
+          const frame = record(JSON.parse(next.value)); if (frame.id !== id) continue;
+          assert.equal(frame.error, undefined); return frame.result;
+        }
+      };
+      const rpc = (method: string, payload: unknown) => request(method, {
+        commandId: 'TEST-cold-initial-' + (sequence + 1),
+        binding: { schemaVersion: 1, handleId: 'TEST-cold-initial', owner: f.selected.owner,
+          scope: f.selected.teams[0]!.scope }, payload,
+      });
+      await request('host.handshake', { protocolVersion: 1 });
+      success(await rpc('runtime.read', { memberId: 'worker' }));
+      assert.equal(kdf.mock.callCount(), 1, 'cold metadata cannot rederive the retained lead');
+      assert.equal(opens, 0);
+      success(await rpc('runtime.open', { memberId: 'worker' }));
+      const after = readRuntimeCaptureRecord(f.store, f.selected.teams[0]!.scope.runId);
+      assert.ok(after);
+      assert.deepEqual(after.definition.members[0], before.definition.members[0]);
+      assert.ok(after.definition.members[1]!.configurationIdentity);
+      assert.equal(kdf.mock.callCount(), 2);
+      assert.equal(opens, 1);
+    } finally {
+      if (host) assert.equal((await host.dispose()).cleanup, 'completed');
+      lines.close(); input.destroy(); output.destroy();
+      kdf.mock.restore(); syncBuiltinESMExports();
+    }
+  });
+
+test('initial partial publication preserves the original owner, sibling state and clock',
+  { concurrency: false, timeout: 15000 }, async t => {
+    const f = initialMemberFixture(t), beforeWorker = f.rows[1]!.observation;
+    assert.equal(f.rows[0]!.observation.profilePairs, undefined);
+    assert.equal(beforeWorker.profilePairs, undefined);
+    assert.equal(fs.existsSync(join(f.root, '.host-fingerprint-identity.json')), false);
+    const launch = await f.first(), before = f.read(); assert.ok(before);
+    assert.throws(() => beforeWorker.assertOriginal(), 'actual absence differs from an existing deferred tuple');
+    const worker = f.rows[1]!.observation; worker.assertOriginal();
+    assert.equal(worker.profilePairs, undefined);
+    assert.throws(() => new FileTeamRuntimeBindings(f.store).profileOriginal(worker.delivery),
+      'the generic runnable reader remains strict');
+    const entry = await f.worker(); f.publish(entry);
+    const after = f.read(); assert.ok(after);
+    assert.equal(launch.read().rosterRevision, after.definition.rosterRevision,
+      'the same original Owner accepts its own publication');
+    assert.deepEqual(after.members[0], before.members[0]);
+    assert.deepEqual(after.definition.members[0], before.definition.members[0]);
+    assert.deepEqual(after.retries, before.retries);
+    const oldAttempt = before.members[1]!.attempts[0]!, attempt = after.members[1]!.attempts[0]!;
+    assert.equal(attempt.attemptId, oldAttempt.attemptId);
+    assert.equal(attempt.hostIncarnation, oldAttempt.hostIncarnation);
+    assert.equal(attempt.startedAtMs, oldAttempt.startedAtMs);
+    assert.equal(attempt.deadlineMs, oldAttempt.deadlineMs);
+    assert.equal(attempt.status, 'not-started');
+    assert.equal(attempt.claimed, false);
+    assert.ok(new FileTeamRuntimeBindings(f.store).profileOriginal(entry.delivery).pairs);
+    assert.equal(f.native(), 0);
+  });
+
+for (const loss of ['claimed', 'clock', 'member-removed', 'file-removed', 'pair-companion'] as const) {
+  test('initial deferred source retains observed ' + loss + ' loss after original-byte restoration',
+    { concurrency: false, timeout: 15000 }, async t => {
+      const f = initialMemberFixture(t); await f.first();
+      const observation = f.rows[1]!.observation;
+      const path = join(f.store.directory, 'launches', runtimeDigest(f.team.definition.scope.runId) + '.json');
+      const bytes = fs.readFileSync(path);
+      if (loss === 'file-removed') rmSync(path);
+      else f.mutate(value => {
+        const member = value.definition.members[1]!, state = value.members[1]!;
+        if (loss === 'claimed') state.attempts[0]!.claimed = true;
+        if (loss === 'clock') state.attempts[0]!.startedAtMs = 1;
+        if (loss === 'member-removed') { value.definition.members.pop(); value.members.pop(); }
+        if (loss === 'pair-companion') {
+          const identity = value.definition.members[0]!.configurationIdentity;
+          assert.ok(identity); member.configurationIdentity = identity;
+        }
+      });
+      assert.throws(() => observation.assertOriginal());
+      writeFileSync(path, bytes);
+      assert.throws(() => observation.assertOriginal(), 'an issued original never heals');
+      await assert.rejects(f.worker());
+      assert.equal(f.native(), 0);
+    });
+}
+
+test('initial qualification cannot erase an actual no-allocation Skip intent',
+  { concurrency: false, timeout: 15000 }, async t => {
+    const f = initialMemberFixture(t), launch = await f.first();
+    const actions = launch.memberActions(), current = actions.read('worker');
+    actions.prepare({ commandId: 'TEST-worker-skip', launchId: current.launchId,
+      rosterRevision: current.rosterRevision, memberId: 'worker', expectedGeneration: '1', action: 'skip' },
+      { ...current.member, skipped: true });
+    const before = f.read(); await assert.rejects(f.worker());
+    assert.deepEqual(f.read(), before);
+    assert.equal(f.native(), 0);
+  });
+
+test('initial publication refuses even released Runtime history for the same member',
+  { concurrency: false, timeout: 15000 }, async t => {
+    const f = initialMemberFixture(t); await f.first();
+    const entry = await f.worker(), before = f.read();
+    const retired = { ...entry.binding, runId: 'TEST-earlier-run', generation: 'TEST-earlier-generation' };
+    const stopped = await f.runtime.stopCapturedSession(retired);
+    assert.equal(stopped.phase, 'closed'); assert.equal(stopped.custody, 'released');
+    assert.doesNotThrow(() => f.runtime.assertMemberReleased(entry.binding));
+    assert.throws(() => f.publish(entry), error => error instanceof TeamLaunchError && error.code === 'hold');
+    assert.deepEqual(f.read(), before);
+    assert.equal(f.entries.length, 1); assert.equal(f.native(), 0);
+  });
+
+test('initial publication holds the real sibling opening until its callback settles',
+  { concurrency: false, timeout: 15000 }, async t => {
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const f = initialMemberFixture(t, undefined, { entered, release }), launch = await f.first();
+    const opening = launch.startMember('lead'); assert.ok(opening);
+    await entered.promise;
+    const before = f.read(); assert.ok(before);
+    const entry = await f.worker();
+    assert.throws(() => f.publish(entry), error => error instanceof TeamLaunchError && error.code === 'hold');
+    const blocked = f.read(); assert.ok(blocked);
+    assert.deepEqual(blocked.definition, before.definition);
+    assert.equal(blocked.members[0]!.attempts[0]!.startedAtMs, before.members[0]!.attempts[0]!.startedAtMs);
+    assert.equal(blocked.members[0]!.attempts[0]!.deadlineMs, before.members[0]!.attempts[0]!.deadlineMs);
+    assert.equal(f.entries.length, 1);
+    release.resolve(); await opening;
+    f.publish(entry);
+    assert.equal(f.entries.length, 2); assert.equal(f.native(), 0);
+  });
+
 
 function installationFixture(t: TestContext, configure?: (value: TeamHostProfile) => void) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-source-installation-')));

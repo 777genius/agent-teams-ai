@@ -149,7 +149,7 @@ async function setup(t: TestContext) {
       assertOriginalAuthority: assertHuman,
       assertNewWorkAllowed: () => owner.assertExecutionAllowed('human'),
       retireOriginal: async () => true,
-      installSelected() { current = selected; },
+      installSelected(publish) { publish(); current = selected; },
       startSelected: () => launch.startMember(binding.memberId, assertHuman, input.commandId),
     });
     assert.equal(result?.phase, 'selected');

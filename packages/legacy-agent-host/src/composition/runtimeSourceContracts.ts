@@ -1,17 +1,29 @@
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 import { openCodeV2EmbeddedProfileSchema } from './openCodeV2EmbeddedProfile.js';
-import { openCodeConfigurationReferenceSchema, openCodeConfiguredModelSchema } from './openCodeConfigurationReference.js';
+import {
+  openCodeConfigurationReferenceSchema,
+  openCodeConfiguredModelSchema,
+} from './openCodeConfigurationReference.js';
 import { openCodeManagedPreferencesSchema } from './openCodeManagedPreferences.js';
-export { openCodeManagedPreferencesSchema, openCodeManagedPreferencesDigest } from './openCodeManagedPreferences.js';
+export {
+  openCodeManagedPreferencesSchema,
+  openCodeManagedPreferencesDigest,
+} from './openCodeManagedPreferences.js';
 export type { OpenCodeManagedPreferences } from './openCodeManagedPreferences.js';
 import { runtimeSourceRefusalSchema } from '../management/runtimeSourceVerification.js';
 import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { managementDigest } from '../management/identity.js';
 export { runtimeSourceRefusalSchema };
 export type { RuntimeSourceRefusal } from '../management/runtimeSourceVerification.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type {
+  HostLauncherSourceSelection,
+  RuntimeSourceProcessOrigin,
+} from './runtimeSourceProcessOrigin.js';
+import type { ProviderManagementProfile } from '../management/profile.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 
 const id = z
   .string()
@@ -46,7 +58,7 @@ const embeddedDelivery = z
   .strict();
 
 /** Main derives this from one original private descriptor entry, never a renderer payload. */
-export const runtimeSourceGrantSchema = z
+export const legacyRuntimeSourceGrantSchema = z
   .object({
     targetId: hash,
     ownerId: id,
@@ -59,7 +71,6 @@ export const runtimeSourceGrantSchema = z
     teamScopes: z.array(teamScope).max(256),
   })
   .strict();
-export type RuntimeSourceGrant = z.infer<typeof runtimeSourceGrantSchema>;
 
 /** Structural branch metadata; only an actual installed original can issue its authority. */
 export const runtimeSourceAuthoritySchema = z
@@ -68,11 +79,102 @@ export const runtimeSourceAuthoritySchema = z
     kind: z.enum(['desktop', 'host-profile']),
   })
   .strict();
-export const protectedRuntimeSourceGrantSchema = runtimeSourceGrantSchema.extend({
+export const protectedRuntimeSourceGrantSchema = legacyRuntimeSourceGrantSchema.extend({
   runtimeId: z.literal('opencode'),
   sourceAuthority: runtimeSourceAuthoritySchema,
 });
 export type ProtectedRuntimeSourceGrant = z.infer<typeof protectedRuntimeSourceGrantSchema>;
+export const runtimeSourceGrantSchema = legacyRuntimeSourceGrantSchema;
+/** Explicit additive input branch; historical grant decoding remains the same strict object. */
+export const runtimeSourceInputGrantSchema = z.union([
+  legacyRuntimeSourceGrantSchema,
+  protectedRuntimeSourceGrantSchema,
+]);
+export type RuntimeSourceGrant = z.infer<typeof runtimeSourceInputGrantSchema>;
+
+const familyOwner = z.object({ ownerId: id, profileId: id, storageRoot: path }).strict();
+export const runtimeSourceFamilyAuthoritySchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      version: z.literal(1),
+      kind: z.literal('desktop'),
+      owner: familyOwner,
+      slot: z
+        .object({ runtimeId: z.literal('opencode'), contextId: id, projectPath: path.nullable() })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      version: z.literal(1),
+      kind: z.literal('host-profile'),
+      owner: familyOwner,
+      slot: z
+        .object({
+          runtimeId: z.literal('opencode'),
+          managementSlot: z.number().int().min(0).max(15),
+          profileId: id,
+        })
+        .strict(),
+    })
+    .strict(),
+]);
+export type RuntimeSourceFamilyAuthority = z.infer<typeof runtimeSourceFamilyAuthoritySchema>;
+
+/** Nonsecret coordinates only; the caller must independently retain its actual installed issuer. */
+export function runtimeSourceFamilyAddress(
+  raw: RuntimeSourceFamilyAuthority,
+  placement?: Pick<RuntimeSourceGrant, 'contextId' | 'projectPath'>
+) {
+  const authority = runtimeSourceFamilyAuthoritySchema.parse(raw);
+  const familyId = managementDigest({ domain: 'agent-teams/runtime-source-family/v1', authority });
+  if (authority.kind === 'desktop') return { familyId, sourceId: familyId };
+  const selected = z
+    .object({ contextId: id, projectPath: path.nullable() })
+    .strict()
+    .parse(placement);
+  return {
+    familyId,
+    sourceId: managementDigest({
+      domain: 'agent-teams/runtime-source-host-placement/v1',
+      familyId,
+      placement: selected,
+    }),
+  };
+}
+
+export function runtimeSourceManagementTargetId(
+  sourceId: string,
+  selection:
+    | { kind: 'base'; profileId: string; configRevision: string }
+    | {
+        kind: 'source';
+        sourceId: string;
+        revision: string;
+        profileId: string;
+        configRevision: string;
+      }
+) {
+  const selected = z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('base'), profileId: id, configRevision: id }).strict(),
+      z
+        .object({
+          kind: z.literal('source'),
+          sourceId: hash,
+          revision: hash,
+          profileId: id,
+          configRevision: id,
+        })
+        .strict(),
+    ])
+    .parse(selection);
+  return managementDigest({
+    domain: 'agent-teams/main-management-target/source-family/v1',
+    sourceId: hash.parse(sourceId),
+    selection: selected,
+  });
+}
 
 /** A source reference only: accounts, credentials, environment and native session IDs stay in the seed. */
 export const runtimeSourceCandidateSchema = z
@@ -90,7 +192,9 @@ export const runtimeSourceCandidateSchema = z
 export type RuntimeSourceCandidate = z.infer<typeof runtimeSourceCandidateSchema>;
 
 /** Private read projection only; source publication and retained identity bytes stay unchanged. */
-export function runtimeSourceNativeExecutableDigest(value: RuntimeSourceCandidate['executable']): string {
+export function runtimeSourceNativeExecutableDigest(
+  value: RuntimeSourceCandidate['executable']
+): string {
   const selected = executable.parse(value);
   return runtimeDigest({ path: selected.path, sha256: selected.sha256 });
 }
@@ -113,21 +217,76 @@ export const runtimeSourceReferenceSchema = z.object({ sourceId: hash, revision:
 export type RuntimeSourceReference = z.infer<typeof runtimeSourceReferenceSchema>;
 
 /** Trusted raw slot and explicit source choice, captured before selected preparation. */
-export const runtimeSourceRecipeSelectionSchema = z.object({
-  slot: z.object({ kind: z.enum(['member', 'template']), index: z.number().int().nonnegative() }).strict(),
-  scope: teamScope,
-  projectPath: path,
-  selection: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('current') }).strict(),
-    z.object({ kind: z.literal('reference'), reference: runtimeSourceReferenceSchema }).strict(),
-  ]),
-}).strict();
+export const runtimeSourceRecipeSelectionSchema = z
+  .object({
+    slot: z
+      .object({ kind: z.enum(['member', 'template']), index: z.number().int().nonnegative() })
+      .strict(),
+    scope: teamScope,
+    projectPath: path,
+    selection: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('current') }).strict(),
+      z.object({ kind: z.literal('reference'), reference: runtimeSourceReferenceSchema }).strict(),
+      z.object({ kind: z.literal('absent') }).strict(),
+    ]),
+  })
+  .strict();
 export type RuntimeSourceRecipeSelection = z.infer<typeof runtimeSourceRecipeSelectionSchema>;
 /** Metadata surface only; the preparation owner requires its actual private issued object. */
 export interface RuntimeSourceRecipeOriginal {
   readonly reference: RuntimeSourceReference | undefined;
   assertCurrent(): void;
 }
+export type RuntimeSourcePreparationFlight<T> = Readonly<{
+  result: Promise<T>;
+  /** Resolves only after the existing preparation owner's operation has been removed. */
+  settlement: Promise<Readonly<{ confirmed: true }>>;
+}>;
+export interface PreparedRuntimeSourceManagement {
+  readonly profile: ProviderManagementProfile;
+  readonly processOrigin: RuntimeSourceProcessOrigin | undefined;
+  assertCurrent(): void;
+}
+export interface PreparedRuntimeSourceLauncher {
+  assertCurrent(): void;
+  readProcessOrigin(): RuntimeSourceProcessOrigin | undefined;
+}
+/** A captured private original. Its labels alone cannot recreate a selected source. */
+export interface RuntimeSourceManagementOriginal {
+  readonly selection:
+    | Extract<HostLauncherSourceSelection, { kind: 'management-source' }>
+    | undefined;
+  assertCurrent(): void;
+  prepare(
+    assertOperation: () => void
+  ): RuntimeSourcePreparationFlight<PreparedRuntimeSourceManagement>;
+}
+/** Finite UI metadata only; this projection carries no prepared profile or launch authority. */
+export type RuntimeRecipeConfiguration = ReturnType<
+  typeof import('./launchConfiguration.js').selectedLaunchConfiguration
+>;
+export const runtimeRecipeConfigurationSchema = z
+  .object({
+    provider: z.enum(['claude', 'codex', 'opencode']),
+    workspace: path,
+    workspaceInherited: z.boolean().optional(),
+    model: id,
+    qualifiedModel: z
+      .string()
+      .min(1)
+      .max(513)
+      .refine((value) => !value.includes('\0'))
+      .optional(),
+    capabilities: z
+      .array(z.enum(['model', 'effort', 'fastMode', 'permissions', 'context']))
+      .max(5)
+      .refine((value) => new Set(value).size === value.length),
+    effort: id.optional(),
+    fastMode: z.boolean().optional(),
+    permissions: z.enum(['manual', 'bypass']).optional(),
+    context: z.enum(['model-default', 'one-million']).optional(),
+  })
+  .strict();
 export const runtimeSourceSummarySchema = z
   .object({
     ...runtimeSourceReferenceSchema.shape,
@@ -161,16 +320,20 @@ export const runtimeSourcePublicationSchema = z
   );
 export type RuntimeSourcePublication = z.infer<typeof runtimeSourcePublicationSchema>;
 
-export const publishRuntimeSourceSchema = z
+export const legacyPublishRuntimeSourceSchema = z
   .object({
-    grant: runtimeSourceGrantSchema,
+    grant: legacyRuntimeSourceGrantSchema,
     commandId: id,
     expectedRevision: hash,
     candidate: runtimeSourceCandidateSchema,
     intent: z.literal('configuration').optional(),
   })
   .strict();
-export type PublishRuntimeSource = z.infer<typeof publishRuntimeSourceSchema>;
+export const publishRuntimeSourceSchema = legacyPublishRuntimeSourceSchema;
+export const runtimeSourcePublicationInputSchema = publishRuntimeSourceSchema.extend({
+  grant: runtimeSourceInputGrantSchema,
+});
+export type PublishRuntimeSource = z.infer<typeof runtimeSourcePublicationInputSchema>;
 
 /** These values describe the actual selected strict seed; parsing does not qualify that seed. */
 export const runtimeSourceSeedMetadataSchema = z
@@ -255,38 +418,125 @@ export function validRuntimeSourceIdentityPair(value: object): boolean {
   );
 }
 
-export const refreshRuntimeConfigurationSchema = z.object({
-  grant: runtimeSourceGrantSchema, commandId: id, expectedRevision: hash,
-  openCodePreferences: openCodeManagedPreferencesSchema.optional(),
-}).strict();
+export const refreshRuntimeConfigurationSchema = z
+  .object({
+    grant: runtimeSourceGrantSchema,
+    commandId: id,
+    expectedRevision: hash,
+    openCodePreferences: openCodeManagedPreferencesSchema.optional(),
+  })
+  .strict();
+export const refreshRuntimeConfigurationInputSchema = refreshRuntimeConfigurationSchema.extend({
+  grant: runtimeSourceInputGrantSchema,
+});
 export type RuntimeConfigurationRefreshIntent = Omit<
-  z.infer<typeof refreshRuntimeConfigurationSchema>, 'grant'>;
+  z.infer<typeof refreshRuntimeConfigurationSchema>,
+  'grant'
+>;
+const nativePublicationRequestSchema = z
+  .object({
+    grant: runtimeSourceGrantSchema,
+    commandId: id,
+    expectedRevision: hash,
+    nativeSelection: runtimeSourceNativeSelectionSchema,
+  })
+  .strict();
 export const publishRuntimeSourceRequestSchema = z.union([
   publishRuntimeSourceSchema,
-  z
-    .object({
-      grant: runtimeSourceGrantSchema,
-      commandId: id,
-      expectedRevision: hash,
-      nativeSelection: runtimeSourceNativeSelectionSchema,
-    })
-    .strict(),
+  nativePublicationRequestSchema,
+]);
+export const runtimeSourcePublishInputSchema = z.union([
+  runtimeSourcePublicationInputSchema,
+  nativePublicationRequestSchema.extend({ grant: runtimeSourceInputGrantSchema }),
 ]);
 export const runtimeSourceReadSchema = z.object({ grant: runtimeSourceGrantSchema }).strict();
+export const runtimeSourceInputReadSchema = runtimeSourceReadSchema.extend({
+  grant: runtimeSourceInputGrantSchema,
+});
 export const runtimeSourceLookupSchema = z
   .object({
     grant: runtimeSourceGrantSchema,
     commandId: id,
   })
   .strict();
+export const runtimeSourceInputLookupSchema = runtimeSourceLookupSchema.extend({
+  grant: runtimeSourceInputGrantSchema,
+});
+export const runtimeSourceManagementOriginalRequestSchema = z
+  .object({
+    grant: runtimeSourceInputGrantSchema,
+    operationId: id,
+  })
+  .strict();
+export const runtimeSourceManagementOriginalResponseSchema = z
+  .object({
+    operationId: id,
+    sourceId: hash,
+    revision: hash,
+    commandId: id,
+    profileId: id,
+    configRevision: id,
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.profileId === `runtime-source:${value.revision}` &&
+      value.configRevision === value.profileId
+  );
+export type RuntimeSourceManagementOriginalResponse = z.infer<
+  typeof runtimeSourceManagementOriginalResponseSchema
+>;
 
 /** Selection is captured before asynchronous launch preparation; replay resolves only this reference. */
 export interface RuntimeRecipeSources {
+  /** Closed selected-source preparation; implementations must retain the actual original. */
+  captureRecipeSelection?(selection: RuntimeSourceRecipeSelection): RuntimeSourceRecipeOriginal;
+  assertRecipeSelection?(
+    original: RuntimeSourceRecipeOriginal,
+    selection: RuntimeSourceRecipeSelection
+  ): void;
+  assertRecipeOriginal?(
+    original: RuntimeSourceRecipeOriginal,
+    selection: RuntimeSourceRecipeSelection
+  ): void;
+  prepareRecipeSelection?(
+    original: RuntimeSourceRecipeOriginal,
+    assertOperation: () => void
+  ): Readonly<{
+    result: Promise<Readonly<{ assertCurrent(): void }>>;
+    settlement: Promise<Readonly<{ confirmed: true }>>;
+  }>;
+  prepareLauncherRecipeSelection?(
+    original: RuntimeSourceRecipeOriginal,
+    recipe: RuntimeMemberProfile,
+    identity: CapturedHostFingerprintIdentity,
+    assertOperation: () => void
+  ): RuntimeSourcePreparationFlight<PreparedRuntimeSourceLauncher>;
+  resolvePreparedRecipe?(
+    original: RuntimeSourceRecipeOriginal,
+    recipe: RuntimeMemberProfile
+  ): RuntimeMemberProfile;
+  projectRecipeConfiguration?(
+    original: RuntimeSourceRecipeOriginal,
+    project: (recipe: RuntimeMemberProfile) => RuntimeRecipeConfiguration
+  ): RuntimeRecipeConfiguration;
+  preparedProcessOrigin?(
+    original: RuntimeSourceRecipeOriginal,
+    recipe: RuntimeMemberProfile
+  ): RuntimeSourceProcessOrigin | undefined;
   /** Optional private process witness; no returned recipe or persisted capture contains it. */
-  processOrigin?(reference: RuntimeSourceReference, scope: RuntimeSourceTeamScope,
-    projectPath: string, recipe: RuntimeMemberProfile): RuntimeSourceProcessOrigin | undefined;
+  processOrigin?(
+    reference: RuntimeSourceReference,
+    scope: RuntimeSourceTeamScope,
+    projectPath: string,
+    recipe: RuntimeMemberProfile
+  ): RuntimeSourceProcessOrigin | undefined;
   /** Restore may establish original-reference eligibility before resolving any current template. */
-  assertReferenceAvailable?(reference: RuntimeSourceReference, scope: RuntimeSourceTeamScope, projectPath: string): void;
+  assertReferenceAvailable?(
+    reference: RuntimeSourceReference,
+    scope: RuntimeSourceTeamScope,
+    projectPath: string
+  ): void;
   currentForRecipe(
     scope: RuntimeSourceTeamScope,
     projectPath: string,
@@ -298,4 +548,41 @@ export interface RuntimeRecipeSources {
     projectPath: string,
     recipe: RuntimeMemberProfile
   ): RuntimeMemberProfile;
+}
+
+/** An empty-address revision is metadata; actual absence and family debt remain owner checks. */
+export function emptyRuntimeSourceRevision(sourceId: string): string {
+  return managementDigest({
+    domain: 'agent-teams/runtime-source-empty/v1',
+    sourceId: runtimeSourceReferenceSchema.shape.sourceId.parse(sourceId),
+  });
+}
+
+function protectedPublicationIdentity(input: ProtectedRuntimeSourceInput) {
+  return {
+    commandId: input.commandId,
+    grant: input.grant,
+    sourceIdentity: input.sourceIdentity,
+    predecessor: input.predecessor,
+    intent: input.intent ?? null,
+  };
+}
+
+/** The complete raw candidate is separately slow-protected, never fast-hashed here. */
+export function protectedRuntimeSourceFingerprint(raw: unknown): string {
+  const input = protectedRuntimeSourceInputSchema.parse(raw);
+  return managementDigest({
+    domain: 'agent-teams/runtime-source-command/v3',
+    expectedRevision: input.expectedRevision,
+    ...protectedPublicationIdentity(input),
+  });
+}
+
+export function protectedRuntimeSourceRevision(raw: unknown): string {
+  const input = protectedRuntimeSourceInputSchema.parse(raw);
+  return managementDigest({
+    domain: 'agent-teams/runtime-source-revision/v3',
+    previousRevision: input.expectedRevision,
+    ...protectedPublicationIdentity(input),
+  });
 }

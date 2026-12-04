@@ -6,17 +6,24 @@ import {
 } from './executeNativeMemberAction.js';
 import type { NativeMemberActionOperation } from './executeNativeMemberAction.js';
 import type { NativeMemberActionSource } from './nativeMemberActionAdmission.js';
-import type { HostedTeam, MemberEntry } from './MemberEntry.js';
+import type { HostedTeam, MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
-import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
 /** Exact retained Team/run; no default/current-launch substitution for native callers. */
 export function executeNativeRuntimeMemberAction(
   options: {
     retainedLaunches: ReadonlyMap<string, { team: HostedTeam; launch: TeamLaunchOwner }>;
     entries: Map<string, MemberEntry>;
+    readObservations?(teamId: string, launchId: string): readonly RuntimeMemberObservation[];
+    prepareSelected?(input: {
+      teamId: string;
+      launchId: string;
+      memberIds: string[];
+      assertPreparationCurrent(): void;
+    }): Promise<unknown>;
     runtime: RuntimeOwner;
-    captureProcessOrigin?(entry: MemberEntry): RuntimeSourceProcessOrigin | undefined;
+    captureLauncherSource?(entry: MemberEntry): RuntimeLauncherSourceOriginal;
     assertCurrent(): void;
     isSealed(): boolean;
   },

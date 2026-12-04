@@ -56,6 +56,19 @@ function setup() {
 }
 
 describe('finite captured backend transport facade', () => {
+  it('keeps initial launch preparation disjoint from a saved roster capture', () => {
+    const request = { ...create, operation: 'team.launch.capture' };
+    for (const payload of [{ initial: true }, { rosterCommandId: 'TEST-original-roster' }])
+      expect(parseBackendOperation({ ...request, payload })).toMatchObject({ payload });
+    for (const payload of [
+      { initial: false },
+      { initial: true, rosterCommandId: 'TEST-original-roster' },
+      { initial: true, launchId: 'TEST-caller-launch' },
+      { initial: true, modelPreparation: {} },
+    ])
+      expect(() => parseBackendOperation({ ...request, payload })).toThrow('Invalid backend operation');
+  });
+
   it.each([
     'runtime.read',
     'runtime.open',

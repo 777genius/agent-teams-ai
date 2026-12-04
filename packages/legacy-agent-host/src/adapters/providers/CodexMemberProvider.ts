@@ -5,7 +5,10 @@ import { NATIVE_IMAGE_MIME_TYPES } from '../../attachments/mimeTypes.js';
 import { capturedMcpSourceCurrent } from '../../mcp-catalog/capturedSource.js';
 import { qualifiedCodexProtocolRevision } from '../../composition/runtimeSourceQualification.js';
 import { codexMcpPolicy } from './codexMcpPolicy.js';
-import { capturedNativeProcessFactory } from './capturedNativeProcessFactory.js';
+import {
+  capturedNativeProcessFactory,
+  capturedWindowsProcessPort,
+} from './capturedNativeProcessFactory.js';
 import { readCodexMcpCatalog } from './readCodexMcpCatalog.js';
 import { initialContextDigest } from '../../team-launch/context.js';
 import {
@@ -18,7 +21,10 @@ import {
 import { codexByteTransport } from './codexByteTransport.js';
 import { observeMemberProcessStderr } from './observeMemberProcessStderr.js';
 import { CapturedProcess } from './CapturedProcess.js';
-import { buildCodexMemberEnvironment, codexTeamTokenEnvironment as TEAM_TOKEN_ENV } from './nativeLaunchEnvironment.js';
+import {
+  buildCodexMemberEnvironment,
+  codexTeamTokenEnvironment as TEAM_TOKEN_ENV,
+} from './nativeLaunchEnvironment.js';
 import { createTeamMcpTools } from '../../mcp/tools.js';
 
 import type { CodexDriverConfig } from '@agent-teams/provider-implementations/codex';
@@ -88,59 +94,147 @@ export function createCodexMemberProvider(
   const evidence = context.codexEvidence;
   const readinessObservation = (() => {
     let diagnostic: ReturnType<typeof channel> | undefined;
-    let identity: { schemaVersion: 2; bindingDigest: string; sourceId: string; sourceRevision: string } | undefined;
-    let sequence = 0, invocations = 0, disabled = false;
+    let identity:
+      | { schemaVersion: 2; bindingDigest: string; sourceId: string; sourceRevision: string }
+      | undefined;
+    let sequence = 0,
+      invocations = 0,
+      disabled = false;
     let started = 0;
     // Fixed buckets: isCurrent, canAllocate, MCP source; count, total ms, maximum ms.
     // Emit integer tenths of a millisecond only. Bounds keep the 64-event ledger below 8192 bytes.
     const guards = Array.from({ length: 3 }, () => ({ count: 0, total: 0, max: 0 }));
     try {
       diagnostic = channel('agent-teams.legacy-host.codex-readiness');
-      const origin = context.processOrigin, binding = context.endpoint.binding;
-      const sourceId = origin?.sourceId, sourceRevision = origin?.revision;
-      if (origin?.origin.kind === 'runtime' && typeof sourceId === 'string' && /^[a-f0-9]{64}$/.test(sourceId) &&
-          typeof sourceRevision === 'string' && /^[a-f0-9]{64}$/.test(sourceRevision)) {
+      const origin = context.processOrigin,
+        binding = context.endpoint.binding;
+      const sourceId = origin?.sourceId,
+        sourceRevision = origin?.revision;
+      if (
+        origin?.origin.kind === 'runtime' &&
+        typeof sourceId === 'string' &&
+        /^[a-f0-9]{64}$/.test(sourceId) &&
+        typeof sourceRevision === 'string' &&
+        /^[a-f0-9]{64}$/.test(sourceRevision)
+      ) {
         const { backendId, teamId, runId, memberId, generation } = binding;
-        if ([backendId, teamId, runId, memberId, generation].every(value => typeof value === 'string'))
-          identity = { schemaVersion: 2, bindingDigest: managementDigest({ backendId, teamId, runId, memberId, generation }), sourceId, sourceRevision };
+        if (
+          [backendId, teamId, runId, memberId, generation].every(
+            (value) => typeof value === 'string'
+          )
+        )
+          identity = {
+            schemaVersion: 2,
+            bindingDigest: managementDigest({ backendId, teamId, runId, memberId, generation }),
+            sourceId,
+            sourceRevision,
+          };
       }
       started = performance.now();
-    } catch { disabled = true; }
-    const limit = (): void => { try {
-      if (!identity || disabled) return; disabled = true;
-      if (diagnostic?.hasSubscribers) diagnostic.publish({ ...identity, limit: true });
-    } catch { disabled = true; } };
-    const publish = (invocation: number | undefined, operation: ReadinessOperation, phase: ReadinessPhase, result: boolean | null = null): void => { try {
-      if (!identity || disabled || invocation === undefined) return;
-      if (sequence >= 64) { limit(); return; }
-      const timing = [Math.floor((performance.now() - started) * 10),
-        ...guards.flatMap(value => [value.count, Math.floor(value.total * 10), Math.floor(value.max * 10)])];
-      if (timing.some(value => !Number.isSafeInteger(value) || value < 0 || value > 999999)) { limit(); return; }
-      sequence++;
-      if (diagnostic?.hasSubscribers) diagnostic.publish({ ...identity, sequence, invocation, operation, phase, result, timing });
-    } catch { disabled = true; } };
-    const begin = (operation: ReadinessOperation): number | undefined => { try {
-      if (!identity || disabled) return undefined;
-      if (invocations >= 16) { limit(); return undefined; }
-      const invocation = ++invocations; publish(invocation, operation, 'before-await'); return invocation;
-    } catch { disabled = true; return undefined; } };
+    } catch {
+      disabled = true;
+    }
+    const limit = (): void => {
+      try {
+        if (!identity || disabled) return;
+        disabled = true;
+        if (diagnostic?.hasSubscribers) diagnostic.publish({ ...identity, limit: true });
+      } catch {
+        disabled = true;
+      }
+    };
+    const publish = (
+      invocation: number | undefined,
+      operation: ReadinessOperation,
+      phase: ReadinessPhase,
+      result: boolean | null = null
+    ): void => {
+      try {
+        if (!identity || disabled || invocation === undefined) return;
+        if (sequence >= 64) {
+          limit();
+          return;
+        }
+        const timing = [
+          Math.floor((performance.now() - started) * 10),
+          ...guards.flatMap((value) => [
+            value.count,
+            Math.floor(value.total * 10),
+            Math.floor(value.max * 10),
+          ]),
+        ];
+        if (timing.some((value) => !Number.isSafeInteger(value) || value < 0 || value > 999999)) {
+          limit();
+          return;
+        }
+        sequence++;
+        if (diagnostic?.hasSubscribers)
+          diagnostic.publish({
+            ...identity,
+            sequence,
+            invocation,
+            operation,
+            phase,
+            result,
+            timing,
+          });
+      } catch {
+        disabled = true;
+      }
+    };
+    const begin = (operation: ReadinessOperation): number | undefined => {
+      try {
+        if (!identity || disabled) return undefined;
+        if (invocations >= 16) {
+          limit();
+          return undefined;
+        }
+        const invocation = ++invocations;
+        publish(invocation, operation, 'before-await');
+        return invocation;
+      } catch {
+        disabled = true;
+        return undefined;
+      }
+    };
     const measure = (index: 0 | 1 | 2, guard: () => boolean): boolean => {
       let before: number | undefined;
-      try { if (identity && !disabled && diagnostic?.hasSubscribers) before = performance.now(); }
-      catch { disabled = true; }
-      try { return guard(); }
-      finally { if (before !== undefined) try {
-        const elapsed = performance.now() - before, value = guards[index]!;
-        if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > 99999.9 || value.count >= 4096 ||
-            value.total + elapsed > 99999.9) limit();
-        else { value.count++; value.total += elapsed; value.max = Math.max(value.max, elapsed); }
-      } catch { disabled = true; } }
+      try {
+        if (identity && !disabled && diagnostic?.hasSubscribers) before = performance.now();
+      } catch {
+        disabled = true;
+      }
+      try {
+        return guard();
+      } finally {
+        if (before !== undefined)
+          try {
+            const elapsed = performance.now() - before,
+              value = guards[index]!;
+            if (
+              !Number.isFinite(elapsed) ||
+              elapsed < 0 ||
+              elapsed > 99999.9 ||
+              value.count >= 4096 ||
+              value.total + elapsed > 99999.9
+            )
+              limit();
+            else {
+              value.count++;
+              value.total += elapsed;
+              value.max = Math.max(value.max, elapsed);
+            }
+          } catch {
+            disabled = true;
+          }
+      }
     };
     return { begin, publish, measure };
   })();
   const isCurrent = () => readinessObservation.measure(0, () => context.isCurrent());
   const allocationCurrent = () => readinessObservation.measure(1, () => context.canAllocate());
-  const mcpSourceCurrent = () => readinessObservation.measure(2, () => capturedMcpSourceCurrent(profile));
+  const mcpSourceCurrent = () =>
+    readinessObservation.measure(2, () => capturedMcpSourceCurrent(profile));
   if (profile.provider !== 'codex') throw new Error('Invalid Codex profile');
   qualifiedCodexProtocolRevision(profile.protocolRevision);
   if (!mcpSourceCurrent()) throw new Error('Captured MCP source changed');
@@ -159,8 +253,7 @@ export function createCodexMemberProvider(
   };
   const canAllocate = () => allocationCurrent() && mcpSourceCurrent();
   const canCapture = () =>
-    (context.canCaptureRegisteredProcess?.() ?? allocationCurrent()) &&
-    mcpSourceCurrent();
+    (context.canCaptureRegisteredProcess?.() ?? allocationCurrent()) && mcpSourceCurrent();
   const custody = (
     options.createProcess ??
     ((selected, canAllocate) =>
@@ -170,14 +263,20 @@ export function createCodexMemberProvider(
         context.processCustody,
         canCapture,
         undefined,
-        context.retainedWindowsLaunch?.port(selected, canAllocate, canCapture, context.processOrigin)
+        capturedWindowsProcessPort(
+          context.retainedWindowsLaunch,
+          selected,
+          canAllocate,
+          canCapture,
+          context.processOrigin,
+          context.preparedLauncher
+        )
       ))
   )(captured, canAllocate);
   let sealed = false;
   let ready = false;
   let allocated = false;
-  const current = () =>
-    !sealed && isCurrent() && custody.isRunning() && mcpSourceCurrent();
+  const current = () => !sealed && isCurrent() && custody.isRunning() && mcpSourceCurrent();
   const verifyCatalog = async (signal?: AbortSignal): Promise<boolean> => {
     if (!policy) return true;
     let invocation: number | undefined;
@@ -192,7 +291,11 @@ export function createCodexMemberProvider(
         profile,
         assertCurrent,
         signal,
-        capturedNativeProcessFactory(context.retainedWindowsLaunch, context.processOrigin)
+        capturedNativeProcessFactory(
+          context.retainedWindowsLaunch,
+          context.processOrigin,
+          context.preparedLauncher
+        )
       );
       readinessObservation.publish(invocation, 'catalog', 'after-await');
       assertCurrent();
@@ -346,7 +449,8 @@ export function createCodexMemberProvider(
       ? { captureRegisteredProcess: custody.captureRegisteredProcess.bind(custody) }
       : {}),
     ...(profile.windowsBroker?.capability === 'service-scopes-v1' &&
-        context.retainedWindowsLaunch && custody.prepareRegisteredWindowsProcess
+    context.retainedWindowsLaunch &&
+    custody.prepareRegisteredWindowsProcess
       ? { prepareRegisteredWindowsProcess: custody.prepareRegisteredWindowsProcess.bind(custody) }
       : {}),
     isReady: () => ready && current(),

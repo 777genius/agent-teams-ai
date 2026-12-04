@@ -18,7 +18,7 @@ import {
   FileHandleBindingStore,
   HostClientError,
 } from '../../../src/features/agent-backend/main';
-import { capturedHostProfileDigest } from '../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
+import { retainedNativeCustodyInputs } from './fixtures/retainedNativeCustody';
 
 import type {
   BackendScope,
@@ -65,9 +65,10 @@ afterEach(async () => {
   await Promise.all(owners.splice(0).map((owner) => owner.client.shutdown()));
   for (const owner of retainedOwners.splice(0)) expect(await owner.close()).toBe(true);
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-  for (const results of recovered) expect(results).toEqual([
-    { status: 'fulfilled', value: { childExit: 'confirmed', providerCustody: 'unresolved' } },
-  ]);
+  for (const results of recovered)
+    expect(results).toEqual([
+      { status: 'fulfilled', value: { childExit: 'confirmed', providerCustody: 'unresolved' } },
+    ]);
 });
 
 async function testRoot(): Promise<string> {
@@ -115,16 +116,28 @@ async function makeOwner(ownerId: string, native = false): Promise<CapturedBacke
     writeTimeoutMs: 500,
     shutdownTimeoutMs: 300,
   };
-  const nativeCustody = native ? new RetainedWindowsCustody({
-    profileId: profile.profileId, profileDigest: capturedHostProfileDigest(profile),
-    selectBroker() { throw new Error('TEST recovery must not allocate a provider'); },
-    async verifyLaunch() { throw new Error('TEST recovery must not launch a provider'); },
-  }) : undefined;
+  const nativeCustody = native
+    ? new RetainedWindowsCustody({
+        ...retainedNativeCustodyInputs(profile),
+        selectBroker() {
+          throw new Error('TEST recovery must not allocate a provider');
+        },
+        async verifyLaunch() {
+          throw new Error('TEST recovery must not launch a provider');
+        },
+      })
+    : undefined;
   if (nativeCustody) retainedOwners.push(nativeCustody);
   const client = nativeCustody
-    ? new CapturedHostClient(profile, nativeCustody) : createCapturedHostClient(profile);
-  const owner = { ownerId, revision: 'revision-1', storageRoot: root, client,
-    ...(nativeCustody ? { nativeCustody } : {}) };
+    ? new CapturedHostClient(profile, nativeCustody)
+    : createCapturedHostClient(profile);
+  const owner = {
+    ownerId,
+    revision: 'revision-1',
+    storageRoot: root,
+    client,
+    ...(nativeCustody ? { nativeCustody } : {}),
+  };
   owners.push(owner);
   return owner;
 }
@@ -178,16 +191,22 @@ async function recoveryFixture() {
   const counts = { verifies: 0, created: 0, installed: 0, starts: 0 };
   let current = true;
   const source: Parameters<BackendOwnerRouter['recover']>[1] = {
-    owner: { ownerId: original.ownerId, revision: original.revision }, scope,
+    owner: { ownerId: original.ownerId, revision: original.revision },
+    scope,
     nativeCustody: custody,
-    isCurrent: client => current && clients.get(original.ownerId) === selected &&
-      selected.client === client && selected.nativeCustody === custody,
+    isCurrent: (client) =>
+      current &&
+      clients.get(original.ownerId) === selected &&
+      selected.client === client &&
+      selected.nativeCustody === custody,
     async verify(assertCurrent) {
       counts.verifies++;
       assertCurrent();
       const bytes = await readFile(original.client.profile.hostEntry);
       assertCurrent();
-      if (createHash('sha256').update(bytes).digest('hex') !== original.client.profile.hostEntrySha256)
+      if (
+        createHash('sha256').update(bytes).digest('hex') !== original.client.profile.hostEntrySha256
+      )
         throw new Error('TEST original selected source changed');
     },
     create(remaining) {
@@ -216,19 +235,38 @@ async function recoveryFixture() {
     if (!candidate) throw new Error('TEST current client missing');
     return candidate.client;
   };
-  const bindingBytes = () => readFile(join(directory,
-    createHash('sha256').update(handle.handleId).digest('hex') + '.json'));
-  return { router, original, custody, handle, store, clients, source, counts, currentClient,
-    bindingBytes, setCurrent: (value: boolean) => { current = value; } };
+  const bindingBytes = () =>
+    readFile(join(directory, createHash('sha256').update(handle.handleId).digest('hex') + '.json'));
+  return {
+    router,
+    original,
+    custody,
+    handle,
+    store,
+    clients,
+    source,
+    counts,
+    currentClient,
+    bindingBytes,
+    setCurrent: (value: boolean) => {
+      current = value;
+    },
+  };
 }
 
 async function closeOriginal(recovery: Awaited<ReturnType<typeof recoveryFixture>>) {
   const child: unknown = Object.getOwnPropertyDescriptor(recovery.original.client, 'child')?.value;
-  if (!(child instanceof ChildProcess) || !child.pid) throw new Error('TEST actual original child missing');
+  if (!(child instanceof ChildProcess) || !child.pid)
+    throw new Error('TEST actual original child missing');
   const closed = once(child, 'close');
-  await expect(recovery.router.request(recovery.handle, {
-    commandId: 'TEST-retained-loss', method: 'test.disconnect', payload: null, control: true,
-  })).rejects.toMatchObject({ outcome: 'unknown' });
+  await expect(
+    recovery.router.request(recovery.handle, {
+      commandId: 'TEST-retained-loss',
+      method: 'test.disconnect',
+      payload: null,
+      control: true,
+    })
+  ).rejects.toMatchObject({ outcome: 'unknown' });
   await closed;
   expect(recovery.original.client.recoveryState(recovery.custody)).toBe('closed');
   return child;
@@ -466,26 +504,42 @@ it('keeps response loss UNKNOWN and subsequent owner outage unavailable without 
 
   const recovery = await recoveryFixture();
   const guard = { isCurrent: () => true };
-  const capture = { handle: recovery.handle, commandId: 'TEST-original-recovery',
-    operation: 'host.recovery.capture' as const, payload: {} };
+  const capture = {
+    handle: recovery.handle,
+    commandId: 'TEST-original-recovery',
+    operation: 'host.recovery.capture' as const,
+    payload: {},
+  };
   const originalBytes = await recovery.bindingBytes();
   const originalBinding = await recovery.store.read(recovery.handle.handleId);
-  await expect(recovery.router.recover(capture, recovery.source, guard))
-    .rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
+  await expect(recovery.router.recover(capture, recovery.source, guard)).rejects.toMatchObject({
+    code: 'hold',
+    outcome: 'not-dispatched',
+  });
   expect(recovery.counts.created).toBe(0);
   await recovery.router.startOwner(recovery.original);
-  expect(await recovery.router.recover(capture, recovery.source, guard)).toEqual({ phase: 'ready' });
+  expect(await recovery.router.recover(capture, recovery.source, guard)).toEqual({
+    phase: 'ready',
+  });
   expect(recovery.counts.created).toBe(0);
   const mainEpoch = recovery.custody.mainEpoch;
   const predecessor = await closeOriginal(recovery);
   let reachedOld!: () => void, releaseOld!: () => void, releaseFinal!: () => void;
-  const oldReached = new Promise<void>(resolve => { reachedOld = resolve; });
-  const oldGate = new Promise<void>(resolve => { releaseOld = resolve; });
+  const oldReached = new Promise<void>((resolve) => {
+    reachedOld = resolve;
+  });
+  const oldGate = new Promise<void>((resolve) => {
+    releaseOld = resolve;
+  });
   const oldRequest = recovery.original.client.request.bind(recovery.original.client);
   const late = vi.spyOn(recovery.original.client, 'request').mockImplementation(async (...args) => {
-    try { return await oldRequest(...args); }
-    catch (error) {
-      if (args[0] === 'test.lookup') { reachedOld(); await oldGate; }
+    try {
+      return await oldRequest(...args);
+    } catch (error) {
+      if (args[0] === 'test.lookup') {
+        reachedOld();
+        await oldGate;
+      }
       throw error;
     }
   });
@@ -494,31 +548,63 @@ it('keeps response loss UNKNOWN and subsequent owner outage unavailable without 
   ]);
   let replacement: Promise<unknown> | undefined, restoreRead: (() => void) | undefined;
   try {
-    await Promise.race([oldReached, oldRead.then(() => {
-      throw new Error('TEST original read did not reach the closed client');
-    })]);
+    await Promise.race([
+      oldReached,
+      oldRead.then(() => {
+        throw new Error('TEST original read did not reach the closed client');
+      }),
+    ]);
     expect(recovery.counts.created).toBe(0);
     const captured = await recovery.router.recover(capture, recovery.source, guard);
     if (captured.phase !== 'captured') throw new Error('TEST original recovery capability missing');
     const capability = captured.capability;
     expect(await recovery.router.recover(capture, recovery.source, guard)).toEqual(captured);
-    const continuation = { ...capture, operation: 'host.recovery.start' as const, payload: { capability } };
+    const continuation = {
+      ...capture,
+      operation: 'host.recovery.start' as const,
+      payload: { capability },
+    };
     const foreignCapability = capability.slice(0, -1) + (capability.endsWith('0') ? '1' : '0');
-    await expect(recovery.router.recover({
-      ...continuation, payload: { capability: foreignCapability },
-    }, recovery.source, guard)).rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
-    await expect(recovery.router.recover({
-      ...continuation, handle: { handleId: 'TEST-foreign-handle' },
-    }, recovery.source, guard)).rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
-    let reachedFinal!: () => void, observedFinal = false;
-    const finalReached = new Promise<void>(resolve => { reachedFinal = resolve; });
-    const finalGate = new Promise<void>(resolve => { releaseFinal = resolve; });
+    await expect(
+      recovery.router.recover(
+        {
+          ...continuation,
+          payload: { capability: foreignCapability },
+        },
+        recovery.source,
+        guard
+      )
+    ).rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
+    await expect(
+      recovery.router.recover(
+        {
+          ...continuation,
+          handle: { handleId: 'TEST-foreign-handle' },
+        },
+        recovery.source,
+        guard
+      )
+    ).rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
+    let reachedFinal!: () => void,
+      observedFinal = false;
+    const finalReached = new Promise<void>((resolve) => {
+      reachedFinal = resolve;
+    });
+    const finalGate = new Promise<void>((resolve) => {
+      releaseFinal = resolve;
+    });
     const read = recovery.store.read.bind(recovery.store);
-    const observation = vi.spyOn(recovery.store, 'read').mockImplementation(async id => {
-      const binding = await read(id), current = recovery.currentClient();
-      if (!observedFinal && current !== recovery.original.client &&
-        current.recoveryState(recovery.custody) === 'ready') {
-        observedFinal = true; reachedFinal(); await finalGate;
+    const observation = vi.spyOn(recovery.store, 'read').mockImplementation(async (id) => {
+      const binding = await read(id),
+        current = recovery.currentClient();
+      if (
+        !observedFinal &&
+        current !== recovery.original.client &&
+        current.recoveryState(recovery.custody) === 'ready'
+      ) {
+        observedFinal = true;
+        reachedFinal();
+        await finalGate;
       }
       return binding;
     });
@@ -528,14 +614,21 @@ it('keeps response loss UNKNOWN and subsequent owner outage unavailable without 
       recovery.router.recover(continuation, recovery.source, guard),
     ]);
     replacement = results;
-    await Promise.race([finalReached, results.then(() => {
-      throw new Error('TEST final original binding check was not retained');
-    })]);
+    await Promise.race([
+      finalReached,
+      results.then(() => {
+        throw new Error('TEST final original binding check was not retained');
+      }),
+    ]);
     const candidate = recovery.currentClient();
     expect(candidate.recoveryState(recovery.custody)).toBe('ready');
-    await expect(recovery.router.request(recovery.handle, {
-      commandId: 'TEST-before-recovery-accepted', method: 'test.mutate', payload: null,
-    })).rejects.toMatchObject({ code: 'unavailable', outcome: 'not-dispatched' });
+    await expect(
+      recovery.router.request(recovery.handle, {
+        commandId: 'TEST-before-recovery-accepted',
+        method: 'test.mutate',
+        payload: null,
+      })
+    ).rejects.toMatchObject({ code: 'unavailable', outcome: 'not-dispatched' });
     expect(() => recovery.router.startOwner(recovery.original)).toThrow();
     expect(await effects(recovery.original)).toHaveLength(0);
     releaseFinal();
@@ -552,29 +645,43 @@ it('keeps response loss UNKNOWN and subsequent owner outage unavailable without 
     if (!(child instanceof ChildProcess)) throw new Error('TEST replacement child missing');
     expect(child).not.toBe(predecessor);
     expect(child.pid).toBeGreaterThan(0);
-    expect(recovery.clients.get(recovery.original.ownerId))
-      .toEqual({ ...recovery.original, client: candidate });
+    expect(recovery.clients.get(recovery.original.ownerId)).toEqual({
+      ...recovery.original,
+      client: candidate,
+    });
     expect(recovery.custody.mainEpoch).toBe(mainEpoch);
-    expect(await recovery.router.recover(continuation, recovery.source, guard)).toEqual({ phase: 'ready' });
+    expect(await recovery.router.recover(continuation, recovery.source, guard)).toEqual({
+      phase: 'ready',
+    });
     expect(recovery.counts).toMatchObject({ created: 1, installed: 1, starts: 1 });
     expect(await recovery.router.readHandle(recovery.handle.handleId)).toEqual(recovery.handle);
-    expect(await recovery.router.startOwner(recovery.original))
-      .toMatchObject({ buildId: candidate.profile.expectedBuildId });
+    expect(await recovery.router.startOwner(recovery.original)).toMatchObject({
+      buildId: candidate.profile.expectedBuildId,
+    });
     expect(Object.getOwnPropertyDescriptor(candidate, 'child')?.value).toBe(child);
     expect(await recovery.bindingBytes()).toEqual(originalBytes);
     expect(await recovery.store.read(recovery.handle.handleId)).toEqual(originalBinding);
-    expect(await recovery.router.request(recovery.handle, {
-      commandId: 'TEST-after-explicit-recovery', method: 'test.mutate', payload: null,
-    })).toEqual({ owner: recovery.original.ownerId, commandId: 'TEST-after-explicit-recovery', scope });
+    expect(
+      await recovery.router.request(recovery.handle, {
+        commandId: 'TEST-after-explicit-recovery',
+        method: 'test.mutate',
+        payload: null,
+      })
+    ).toEqual({
+      owner: recovery.original.ownerId,
+      commandId: 'TEST-after-explicit-recovery',
+      scope,
+    });
     expect(await effects(recovery.original)).toHaveLength(1);
   } finally {
-    releaseOld(); releaseFinal?.();
-    await oldRead; await replacement;
-    late.mockRestore(); restoreRead?.();
+    releaseOld();
+    releaseFinal?.();
+    await oldRead;
+    await replacement;
+    late.mockRestore();
+    restoreRead?.();
   }
-
 });
-
 
 it('keeps sealed-owner display metadata separate from dispatch and global admission', async () => {
   const { router, a, b } = await setup();
@@ -583,8 +690,7 @@ it('keeps sealed-owner display metadata separate from dispatch and global admiss
   expect(original).toMatch(/^[a-f0-9]{64}$/);
   expect(original).not.toContain(a.storageRoot);
   expect(() => router.ownerDisplayRef(a, true)).toThrow('hold');
-  expect(() => router.ownerDisplayRef({ ...a, revision: 'TEST-foreign' }))
-    .toThrow('unavailable');
+  expect(() => router.ownerDisplayRef({ ...a, revision: 'TEST-foreign' })).toThrow('unavailable');
   router.setDefault(b);
   await router.shutdownOwner(a);
   expect(router.ownerDisplayRef(a)).toBe(original);
@@ -592,9 +698,13 @@ it('keeps sealed-owner display metadata separate from dispatch and global admiss
   expect(() => router.ownerBinding(a)).toThrow('unavailable');
   expect(() => router.startOwner(a)).toThrow('unavailable');
   await expect(router.readHandle(handle.handleId)).rejects.toMatchObject({ code: 'unavailable' });
-  await expect(router.request(handle, {
-    commandId: 'TEST-display-does-not-dispatch', method: 'test.mutate', payload: null,
-  })).rejects.toMatchObject({ code: 'unavailable', outcome: 'not-dispatched' });
+  await expect(
+    router.request(handle, {
+      commandId: 'TEST-display-does-not-dispatch',
+      method: 'test.mutate',
+      payload: null,
+    })
+  ).rejects.toMatchObject({ code: 'unavailable', outcome: 'not-dispatched' });
   expect(await effects(a)).toHaveLength(0);
   expect(await effects(b)).toHaveLength(0);
   expect(router.ownerDisplayRef(b)).not.toBe(original);
@@ -643,67 +753,113 @@ it('shutdown seals requests waiting on storage before any awaited cleanup can al
   await reading.router.startOwner(reading.original);
   await closeOriginal(reading);
   let readEntered!: () => void, releaseRead!: () => void;
-  const readingSource = new Promise<void>(resolve => { readEntered = resolve; });
-  const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+  const readingSource = new Promise<void>((resolve) => {
+    readEntered = resolve;
+  });
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
   const verify = reading.source.verify;
-  reading.source.verify = async current => {
-    await verify(current); readEntered(); await readGate; current();
+  reading.source.verify = async (current) => {
+    await verify(current);
+    readEntered();
+    await readGate;
+    current();
   };
-  const capture = reading.router.recover({
-    handle: reading.handle, commandId: 'TEST-shutdown-during-source',
-    operation: 'host.recovery.capture', payload: {},
-  }, reading.source, { isCurrent: () => true });
+  const capture = reading.router.recover(
+    {
+      handle: reading.handle,
+      commandId: 'TEST-shutdown-during-source',
+      operation: 'host.recovery.capture',
+      payload: {},
+    },
+    reading.source,
+    { isCurrent: () => true }
+  );
   const captured = Promise.allSettled([capture]);
   try {
-    await Promise.race([readingSource, captured.then(() => {
-      throw new Error('TEST captured source read was not retained');
-    })]);
+    await Promise.race([
+      readingSource,
+      captured.then(() => {
+        throw new Error('TEST captured source read was not retained');
+      }),
+    ]);
     let finished = false;
-    const closing = reading.router.shutdown().then(result => { finished = true; return result; });
+    const closing = reading.router.shutdown().then((result) => {
+      finished = true;
+      return result;
+    });
     await Promise.resolve();
     expect(finished).toBe(false);
     releaseRead();
     expect(await captured).toMatchObject([
       { status: 'rejected', reason: { code: 'shutting-down', outcome: 'not-dispatched' } },
     ]);
-    expect((await closing).every(result => result.status === 'fulfilled')).toBe(true);
+    expect((await closing).every((result) => result.status === 'fulfilled')).toBe(true);
     expect(reading.counts.created).toBe(0);
-  } finally { releaseRead(); await captured; }
+  } finally {
+    releaseRead();
+    await captured;
+  }
 
   const starting = await recoveryFixture();
   await starting.router.startOwner(starting.original);
   await closeOriginal(starting);
-  const request = { handle: starting.handle, commandId: 'TEST-shutdown-during-start',
-    operation: 'host.recovery.capture' as const, payload: {} };
+  const request = {
+    handle: starting.handle,
+    commandId: 'TEST-shutdown-during-start',
+    operation: 'host.recovery.capture' as const,
+    payload: {},
+  };
   const ready = await starting.router.recover(request, starting.source, { isCurrent: () => true });
   if (ready.phase !== 'captured') throw new Error('TEST original start capability missing');
   let reached!: () => void, releaseStart!: () => void;
-  const bound = new Promise<void>(resolve => { reached = resolve; });
-  const startGate = new Promise<void>(resolve => { releaseStart = resolve; });
+  const bound = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const startGate = new Promise<void>((resolve) => {
+    releaseStart = resolve;
+  });
   const create = starting.source.create;
-  starting.source.create = remaining => {
-    const candidate = create(remaining), start = candidate.start.bind(candidate);
+  starting.source.create = (remaining) => {
+    const candidate = create(remaining),
+      start = candidate.start.bind(candidate);
     candidate.start = async () => {
       const handshake = await start();
-      reached(); await startGate; return handshake;
+      reached();
+      await startGate;
+      return handshake;
     };
     return candidate;
   };
-  const replacement = starting.router.recover({
-    ...request, operation: 'host.recovery.start', payload: { capability: ready.capability },
-  }, starting.source, { isCurrent: () => true });
+  const replacement = starting.router.recover(
+    {
+      ...request,
+      operation: 'host.recovery.start',
+      payload: { capability: ready.capability },
+    },
+    starting.source,
+    { isCurrent: () => true }
+  );
   const replaced = Promise.allSettled([replacement]);
   try {
-    await Promise.race([bound, replaced.then(() => {
-      throw new Error('TEST actual candidate did not reach its original native bind');
-    })]);
+    await Promise.race([
+      bound,
+      replaced.then(() => {
+        throw new Error('TEST actual candidate did not reach its original native bind');
+      }),
+    ]);
     const candidate = starting.currentClient();
     const child: unknown = Object.getOwnPropertyDescriptor(candidate, 'child')?.value;
-    if (!(child instanceof ChildProcess) || !child.pid) throw new Error('TEST admitted candidate missing');
+    if (!(child instanceof ChildProcess) || !child.pid)
+      throw new Error('TEST admitted candidate missing');
     expect(candidate.recoveryState(starting.custody)).toBe('ready');
     const physicallyClosed = once(child, 'close');
     let finished = false;
-    const closing = starting.router.shutdown().then(result => { finished = true; return result; });
+    const closing = starting.router.shutdown().then((result) => {
+      finished = true;
+      return result;
+    });
     await physicallyClosed;
     expect(finished).toBe(false);
     expect(candidate.recoveryState(starting.custody)).toBe('closed');
@@ -717,8 +873,10 @@ it('shutdown seals requests waiting on storage before any awaited cleanup can al
     expect(starting.counts).toMatchObject({ created: 1, installed: 1, starts: 1 });
     expect(await starting.custody.close()).toBe(true);
     expect(await effects(starting.original)).toHaveLength(0);
-  } finally { releaseStart(); await replaced; }
-
+  } finally {
+    releaseStart();
+    await replaced;
+  }
 });
 
 it('rechecks captured context after a delayed binding read immediately before any wire effect', async () => {
@@ -760,78 +918,128 @@ it('rechecks captured context after a delayed binding read immediately before an
   const recovery = await recoveryFixture();
   await recovery.router.startOwner(recovery.original);
   await closeOriginal(recovery);
-  const request = { handle: recovery.handle, commandId: 'TEST-original-captured-guard',
-    operation: 'host.recovery.capture' as const, payload: {} };
+  const request = {
+    handle: recovery.handle,
+    commandId: 'TEST-original-captured-guard',
+    operation: 'host.recovery.capture' as const,
+    payload: {},
+  };
   let admitted = true;
   const originalGuard = { isCurrent: () => admitted };
   recovery.setCurrent(false);
-  await expect(recovery.router.recover(request, recovery.source, originalGuard))
-    .rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
+  await expect(
+    recovery.router.recover(request, recovery.source, originalGuard)
+  ).rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
   recovery.setCurrent(true);
   const captured = await recovery.router.recover(request, recovery.source, originalGuard);
   if (captured.phase !== 'captured') throw new Error('TEST captured guard capability missing');
-  const continuation = { ...request, operation: 'host.recovery.start' as const,
-    payload: { capability: captured.capability } };
+  const continuation = {
+    ...request,
+    operation: 'host.recovery.start' as const,
+    payload: { capability: captured.capability },
+  };
   let entered!: () => void, releaseSource!: () => void;
-  const checking = new Promise<void>(resolve => { entered = resolve; });
-  const sourceGate = new Promise<void>(resolve => { releaseSource = resolve; });
+  const checking = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const sourceGate = new Promise<void>((resolve) => {
+    releaseSource = resolve;
+  });
   const verify = recovery.source.verify;
-  recovery.source.verify = async assertCurrent => {
-    await verify(assertCurrent); entered(); await sourceGate; assertCurrent();
+  recovery.source.verify = async (assertCurrent) => {
+    await verify(assertCurrent);
+    entered();
+    await sourceGate;
+    assertCurrent();
   };
   const starting = recovery.router.recover(continuation, recovery.source, originalGuard);
   const result = Promise.allSettled([starting]);
   try {
-    await Promise.race([checking, result.then(() => {
-      throw new Error('TEST original guard check was not retained');
-    })]);
+    await Promise.race([
+      checking,
+      result.then(() => {
+        throw new Error('TEST original guard check was not retained');
+      }),
+    ]);
     admitted = false;
     releaseSource();
     expect(await result).toMatchObject([
       { status: 'rejected', reason: { code: 'forbidden', outcome: 'not-dispatched' } },
     ]);
-    await expect(recovery.router.recover(continuation, recovery.source, { isCurrent: () => true }))
-      .rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
+    await expect(
+      recovery.router.recover(continuation, recovery.source, { isCurrent: () => true })
+    ).rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
     expect(recovery.counts.created).toBe(0);
     expect(recovery.currentClient()).toBe(recovery.original.client);
-  } finally { releaseSource(); await result; }
+  } finally {
+    releaseSource();
+    await result;
+  }
 
   const changed = await recoveryFixture();
   await changed.router.startOwner(changed.original);
   await closeOriginal(changed);
-  const changedRequest = { handle: changed.handle, commandId: 'TEST-original-selected-source',
-    operation: 'host.recovery.capture' as const, payload: {} };
-  const selected = await changed.router.recover(changedRequest, changed.source, { isCurrent: () => true });
+  const changedRequest = {
+    handle: changed.handle,
+    commandId: 'TEST-original-selected-source',
+    operation: 'host.recovery.capture' as const,
+    payload: {},
+  };
+  const selected = await changed.router.recover(changedRequest, changed.source, {
+    isCurrent: () => true,
+  });
   if (selected.phase !== 'captured') throw new Error('TEST selected source capability missing');
   const before = await changed.bindingBytes();
   await writeFile(changed.original.client.profile.hostEntry, '// TEST changed original source\n');
-  await expect(changed.router.recover({
-    ...changedRequest, operation: 'host.recovery.start', payload: { capability: selected.capability },
-  }, changed.source, { isCurrent: () => true })).rejects.toThrow('TEST original selected source changed');
+  await expect(
+    changed.router.recover(
+      {
+        ...changedRequest,
+        operation: 'host.recovery.start',
+        payload: { capability: selected.capability },
+      },
+      changed.source,
+      { isCurrent: () => true }
+    )
+  ).rejects.toThrow('TEST original selected source changed');
   expect(changed.counts.created).toBe(0);
   expect(await changed.bindingBytes()).toEqual(before);
 
   const expired = await recoveryFixture();
   await expired.router.startOwner(expired.original);
   await closeOriginal(expired);
-  const timed = { handle: expired.handle, commandId: 'TEST-original-recovery-cutoff',
-    operation: 'host.recovery.capture' as const, payload: {} };
+  const timed = {
+    handle: expired.handle,
+    commandId: 'TEST-original-recovery-cutoff',
+    operation: 'host.recovery.capture' as const,
+    payload: {},
+  };
   const original = await expired.router.recover(timed, expired.source, { isCurrent: () => true });
   if (original.phase !== 'captured') throw new Error('TEST original cutoff capability missing');
   const verified = expired.counts.verifies;
-  const afterOriginalCutoff = performance.now() + expired.original.client.profile.startupTimeoutMs + 1;
+  const afterOriginalCutoff =
+    performance.now() + expired.original.client.profile.startupTimeoutMs + 1;
   const clock = vi.spyOn(performance, 'now').mockReturnValue(afterOriginalCutoff);
   try {
-    await expect(expired.router.recover(timed, expired.source, { isCurrent: () => true }))
-      .rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
-    await expect(expired.router.recover({
-      ...timed, operation: 'host.recovery.start', payload: { capability: original.capability },
-    }, expired.source, { isCurrent: () => true }))
-      .rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
+    await expect(
+      expired.router.recover(timed, expired.source, { isCurrent: () => true })
+    ).rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
+    await expect(
+      expired.router.recover(
+        {
+          ...timed,
+          operation: 'host.recovery.start',
+          payload: { capability: original.capability },
+        },
+        expired.source,
+        { isCurrent: () => true }
+      )
+    ).rejects.toMatchObject({ code: 'hold', outcome: 'not-dispatched' });
     expect(expired.counts.verifies).toBe(verified);
     expect(expired.counts.created).toBe(0);
-  } finally { clock.mockRestore(); }
-
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it('answers the actual legacy Host project-context refusal without another wire request', async () => {

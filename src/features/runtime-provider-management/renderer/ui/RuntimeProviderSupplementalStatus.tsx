@@ -1,3 +1,6 @@
+import { Button } from '@renderer/components/ui/button';
+import { AlertTriangle, ExternalLink, RefreshCw } from 'lucide-react';
+import { completedOriginalConnectionNotice } from '../hooks/runtimeProviderConnectionUi';
 import { CopyButton } from '@renderer/components/common/CopyButton';
 
 import type { RuntimeProviderModelDto } from '@features/runtime-provider-management/contracts';
@@ -78,3 +81,89 @@ export const RuntimeProviderCopilotAccessSummary = ({
     </div>
   );
 };
+
+function credentialPageHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
+/** One button per key page; with several, each names its domain so the user can pick. */
+export const CredentialPageButtons = ({
+  urls,
+  onOpen,
+}: {
+  urls: readonly string[];
+  onOpen: (url: string) => void;
+}): JSX.Element | null => {
+  if (urls.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {urls.map((url) => (
+        <Button key={url} type="button" variant="outline" size="sm" onClick={() => onOpen(url)}>
+          <ExternalLink className="mr-1.5 size-3.5" />
+          {urls.length > 1
+            ? `Open subscription key page (${credentialPageHost(url)})`
+            : 'Open subscription key page'}
+        </Button>
+      ))}
+    </div>
+  );
+};
+
+export const CompletedProviderConnectionNotice = ({
+  needsRefresh,
+  refreshing,
+  disabled,
+  canVerify,
+  canConnect,
+  onRefresh,
+  onConnect,
+  onVerify,
+}: {
+  readonly needsRefresh: boolean;
+  readonly refreshing: boolean;
+  readonly disabled: boolean;
+  readonly canVerify: boolean;
+  readonly canConnect: boolean;
+  readonly onRefresh: () => void;
+  readonly onConnect: () => void;
+  readonly onVerify: () => void;
+}): JSX.Element => (
+  <div role="status" className="rounded-lg border border-amber-300/25 bg-amber-400/[0.06] p-4">
+    <div className="flex items-start gap-2.5 text-sm text-amber-200">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+      <span>{completedOriginalConnectionNotice}</span>
+    </div>
+    <div className="mt-3 flex flex-wrap justify-end gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={disabled || refreshing}
+        onClick={onRefresh}
+      >
+        <RefreshCw className="mr-1.5 size-3.5" />
+        Refresh provider settings
+      </Button>
+      {!needsRefresh && canConnect ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled || refreshing}
+          onClick={onConnect}
+        >
+          Connect provider
+        </Button>
+      ) : null}
+      {!needsRefresh && canVerify ? (
+        <Button type="button" size="sm" disabled={disabled || refreshing} onClick={onVerify}>
+          Verify and choose model
+        </Button>
+      ) : null}
+    </div>
+  </div>
+);

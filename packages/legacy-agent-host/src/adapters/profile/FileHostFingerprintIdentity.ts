@@ -1,7 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import {
-  closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, readSync,
-  realpathSync, writeFileSync,
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+  writeFileSync,
 } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -10,14 +17,18 @@ import { secretFingerprintKdfSchema } from '../../management/secretFingerprint.j
 import type { BigIntStats } from 'node:fs';
 import type { SecretFingerprintKdf } from '../../management/secretFingerprint.js';
 
-const identitySchema = z.object({
-  ownerId: z.string().min(1).max(256),
-  profileId: z.string().min(1).max(256),
-}).strict();
-const headerSchema = identitySchema.extend({
-  schemaVersion: z.literal(1),
-  fingerprintKdf: secretFingerprintKdfSchema,
-}).strict();
+const identitySchema = z
+  .object({
+    ownerId: z.string().min(1).max(256),
+    profileId: z.string().min(1).max(256),
+  })
+  .strict();
+export const hostFingerprintIdentitySchema = identitySchema
+  .extend({
+    schemaVersion: z.literal(1),
+    fingerprintKdf: secretFingerprintKdfSchema,
+  })
+  .strict();
 const maximumBytes = 4 * 1024;
 const filename = '.host-fingerprint-identity.json';
 
@@ -32,7 +43,19 @@ export interface CapturedHostFingerprintIdentity {
   assertCurrent(): void;
 }
 export class HostFingerprintIdentityUnavailable extends Error {
-  constructor() { super('Host fingerprint identity unavailable'); }
+  constructor() {
+    super('Host fingerprint identity unavailable');
+  }
+}
+
+/** Main observes the same existing physical Header; this facade has no creation capability. */
+export function captureExistingHostFingerprintIdentityReader(
+  root: string,
+  expected: { ownerId: string; profileId: string },
+  assertOriginal: () => void
+): Readonly<Pick<FileHostFingerprintIdentity, 'readExisting'>> {
+  const reader = new FileHostFingerprintIdentity(root, expected, assertOriginal);
+  return Object.freeze({ readExisting: () => reader.readExisting() });
 }
 
 interface Original {
@@ -42,16 +65,27 @@ interface Original {
 }
 
 function privateMetadata(value: BigIntStats): boolean {
-  return value.isFile() && !value.isSymbolicLink() && value.nlink === 1n &&
-    (process.platform === 'win32' || ((value.mode & 0o077n) === 0n &&
-      (process.getuid === undefined || value.uid === BigInt(process.getuid()))));
+  return (
+    value.isFile() &&
+    !value.isSymbolicLink() &&
+    value.nlink === 1n &&
+    (process.platform === 'win32' ||
+      ((value.mode & 0o077n) === 0n &&
+        (process.getuid === undefined || value.uid === BigInt(process.getuid()))))
+  );
 }
 function privateFile(value: BigIntStats): boolean {
   return privateMetadata(value) && value.size >= 1n && value.size <= BigInt(maximumBytes);
 }
 function sameFile(left: BigIntStats, right: BigIntStats): boolean {
-  return privateFile(right) && left.dev === right.dev && left.ino === right.ino &&
-    left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
+  return (
+    privateFile(right) &&
+    left.dev === right.dev &&
+    left.ino === right.ino &&
+    left.size === right.size &&
+    left.mtimeNs === right.mtimeNs &&
+    left.ctimeNs === right.ctimeNs
+  );
 }
 
 /** Immutable namespace identity only. The caller owns lease and legacy-adoption policy. */
@@ -77,7 +111,9 @@ export class FileHostFingerprintIdentity {
         throw new HostFingerprintIdentityUnavailable();
       this.path = join(root, filename);
       this.checkDirectory();
-    } catch { throw new HostFingerprintIdentityUnavailable(); }
+    } catch {
+      throw new HostFingerprintIdentityUnavailable();
+    }
   }
 
   /** Absence is observation only; never initialize while reading or cleaning an original. */
@@ -90,7 +126,8 @@ export class FileHostFingerprintIdentity {
   createInitial(assertEligible: () => void): CapturedHostFingerprintIdentity {
     if (this.readExisting() !== undefined) throw new HostFingerprintIdentityUnavailable();
     const value: HostFingerprintIdentity = {
-      schemaVersion: 1, ...this.expected,
+      schemaVersion: 1,
+      ...this.expected,
       fingerprintKdf: { version: 1, salt: randomBytes(16).toString('hex') },
     };
     const bytes = Buffer.from(JSON.stringify(value) + '\n');
@@ -100,27 +137,50 @@ export class FileHostFingerprintIdentity {
     this.checkDirectory();
     let fd: number | undefined;
     try {
-      fd = openSync(this.path,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
+      fd = openSync(
+        this.path,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+        0o600
+      );
       const opened = fstatSync(fd, { bigint: true });
       const named = lstatSync(this.path, { bigint: true });
       this.checkDirectory();
-      if (!privateMetadata(opened) || opened.size !== 0n || !privateMetadata(named) ||
-          named.dev !== opened.dev || named.ino !== opened.ino) this.fail();
+      if (
+        !privateMetadata(opened) ||
+        opened.size !== 0n ||
+        !privateMetadata(named) ||
+        named.dev !== opened.dev ||
+        named.ino !== opened.ino
+      )
+        this.fail();
       writeFileSync(fd, bytes);
       fsyncSync(fd);
       const written = fstatSync(fd, { bigint: true });
-      if (!privateFile(written) || written.size !== BigInt(bytes.length) ||
-          !sameFile(written, lstatSync(this.path, { bigint: true }))) this.fail();
+      if (
+        !privateFile(written) ||
+        written.size !== BigInt(bytes.length) ||
+        !sameFile(written, lstatSync(this.path, { bigint: true }))
+      )
+        this.fail();
       // Pin the file actually created by this call, before any later caller guard can run.
       this.original = {
-        value: Object.freeze({ ...value, fingerprintKdf: Object.freeze({ ...value.fingerprintKdf }) }),
-        bytes, identity: written,
+        value: Object.freeze({
+          ...value,
+          fingerprintKdf: Object.freeze({ ...value.fingerprintKdf }),
+        }),
+        bytes,
+        identity: written,
       };
       this.checkDirectory();
-    } catch { this.fail(); }
-    finally {
-      if (fd !== undefined) try { closeSync(fd); } catch { this.fail(); }
+    } catch {
+      this.fail();
+    } finally {
+      if (fd !== undefined)
+        try {
+          closeSync(fd);
+        } catch {
+          this.fail();
+        }
     }
     this.syncDirectory();
     const original = this.read();
@@ -131,7 +191,9 @@ export class FileHostFingerprintIdentity {
   private capture(original: Original): CapturedHostFingerprintIdentity {
     return Object.freeze({
       value: original.value,
-      assertCurrent: () => { if (this.read() !== original) this.fail(); },
+      assertCurrent: () => {
+        if (this.read() !== original) this.fail();
+      },
     });
   }
 
@@ -140,8 +202,9 @@ export class FileHostFingerprintIdentity {
     let fd: number | undefined;
     try {
       let before: BigIntStats;
-      try { before = lstatSync(this.path, { bigint: true }); }
-      catch (error) {
+      try {
+        before = lstatSync(this.path, { bigint: true });
+      } catch (error) {
         this.checkDirectory();
         if ((error as NodeJS.ErrnoException).code === 'ENOENT' && this.original === undefined)
           return undefined;
@@ -158,24 +221,41 @@ export class FileHostFingerprintIdentity {
         length += count;
       }
       this.checkDirectory();
-      if (BigInt(length) !== before.size ||
-          !sameFile(before, fstatSync(fd, { bigint: true })) ||
-          !sameFile(before, lstatSync(this.path, { bigint: true }))) this.fail();
+      if (
+        BigInt(length) !== before.size ||
+        !sameFile(before, fstatSync(fd, { bigint: true })) ||
+        !sameFile(before, lstatSync(this.path, { bigint: true }))
+      )
+        this.fail();
       const bytes = buffer.subarray(0, length);
       if (this.original) {
-        if (!sameFile(this.original.identity, before) || !this.original.bytes.equals(bytes)) this.fail();
+        if (!sameFile(this.original.identity, before) || !this.original.bytes.equals(bytes))
+          this.fail();
         return this.original;
       }
-      const parsed = headerSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
-      if (parsed.ownerId !== this.expected.ownerId || parsed.profileId !== this.expected.profileId) this.fail();
+      const parsed = hostFingerprintIdentitySchema.parse(
+        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+      );
+      if (parsed.ownerId !== this.expected.ownerId || parsed.profileId !== this.expected.profileId)
+        this.fail();
       this.original = {
-        value: Object.freeze({ ...parsed, fingerprintKdf: Object.freeze({ ...parsed.fingerprintKdf }) }),
-        bytes, identity: before,
+        value: Object.freeze({
+          ...parsed,
+          fingerprintKdf: Object.freeze({ ...parsed.fingerprintKdf }),
+        }),
+        bytes,
+        identity: before,
       };
       return this.original;
-    } catch { return this.fail(); }
-    finally {
-      if (fd !== undefined) try { closeSync(fd); } catch { this.fail(); }
+    } catch {
+      return this.fail();
+    } finally {
+      if (fd !== undefined)
+        try {
+          closeSync(fd);
+        } catch {
+          this.fail();
+        }
     }
   }
 
@@ -186,13 +266,23 @@ export class FileHostFingerprintIdentity {
     try {
       fd = openSync(this.root, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       const opened = fstatSync(fd, { bigint: true });
-      if (!opened.isDirectory() || opened.dev !== this.directoryIdentity.dev ||
-          opened.ino !== this.directoryIdentity.ino) this.fail();
+      if (
+        !opened.isDirectory() ||
+        opened.dev !== this.directoryIdentity.dev ||
+        opened.ino !== this.directoryIdentity.ino
+      )
+        this.fail();
       fsyncSync(fd);
       this.checkDirectory();
-    } catch { this.fail(); }
-    finally {
-      if (fd !== undefined) try { closeSync(fd); } catch { this.fail(); }
+    } catch {
+      this.fail();
+    } finally {
+      if (fd !== undefined)
+        try {
+          closeSync(fd);
+        } catch {
+          this.fail();
+        }
     }
   }
 
@@ -201,10 +291,17 @@ export class FileHostFingerprintIdentity {
     try {
       this.assertWriter();
       const current = lstatSync(this.root, { bigint: true });
-      if (!current.isDirectory() || current.isSymbolicLink() ||
-          current.dev !== this.directoryIdentity.dev || current.ino !== this.directoryIdentity.ino ||
-          realpathSync(this.root) !== this.root) this.fail();
-    } catch { this.fail(); }
+      if (
+        !current.isDirectory() ||
+        current.isSymbolicLink() ||
+        current.dev !== this.directoryIdentity.dev ||
+        current.ino !== this.directoryIdentity.ino ||
+        realpathSync(this.root) !== this.root
+      )
+        this.fail();
+    } catch {
+      this.fail();
+    }
   }
 
   private fail(): never {

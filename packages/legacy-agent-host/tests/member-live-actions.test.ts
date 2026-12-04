@@ -19,6 +19,7 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { executeUnconfiguredSkip } from '../dist/composition/executeUnconfiguredSkip.js';
 import { applyUnconfiguredMemberSelections } from '../dist/team-launch/applyUnconfiguredMemberSelections.js';
 import { transitionRuntimeMember } from '../dist/composition/transitionRuntimeMember.js';
+import type { MemberTransitionTarget } from '../dist/composition/transitionRuntimeMember.js';
 
 async function run(target: Parameters<typeof transitionRuntimeMember>[0]) {
   target.assertOriginalAuthority();
@@ -248,7 +249,8 @@ async function setup(openA = true, unconfigured = false) {
         retired++;
         return true;
       },
-      installSelected() {
+      installSelected(publish: Parameters<MemberTransitionTarget['installSelected']>[0]) {
+        publish();
         installed++;
       },
       startSelected() {

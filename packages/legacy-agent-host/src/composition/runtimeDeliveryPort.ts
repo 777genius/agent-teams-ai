@@ -4,17 +4,75 @@ import { runtimeInputFits } from '../runtime/runtimeDelivery.js';
 import { projectMemberInput } from './projectMemberInput.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding, RuntimeDelivery } from '../runtime/contracts.js';
-import type { TeamInputPreflight } from '../team/ports.js';
+import type { TeamInputPreflight, TeamInputPreparation } from '../team/ports.js';
 import type { MemberEntry } from './MemberEntry.js';
+import type { HostedTeam } from './MemberEntry.js';
+import { managementValuesEqual } from '../management/identity.js';
+
+/** The Coordinator keeps its owners; this adapter retains only their original callbacks. */
+export function createCoordinatedRuntimeDeliveryPort(options: {
+  runtime: RuntimeOwner;
+  teams: ReadonlyMap<string, HostedTeam>;
+  assertAvailable(teamId: string): void;
+  assertWriter(): void;
+  isSealed(): boolean;
+  prepareInput: TeamInputPreparation;
+}) {
+  return createRuntimeDeliveryPort(
+    options.runtime,
+    (binding) => options.assertAvailable(binding.teamId),
+    (intent) => {
+      const original = structuredClone(intent),
+        team = options.teams.get(intent.binding.teamId);
+      const owner = team?.owner;
+      return options.prepareInput(
+        {
+          binding: original.binding,
+          content: original.content,
+          ...(original.attachments ? { attachments: original.attachments } : {}),
+        },
+        () => {
+          options.assertWriter();
+          options.assertAvailable(original.binding.teamId);
+          if (
+            options.isSealed() ||
+            !team ||
+            !owner ||
+            options.teams.get(original.binding.teamId) !== team ||
+            team.owner !== owner ||
+            !managementValuesEqual(intent, original) ||
+            !owner.authorizeDeliveryIntent(original, 'admit')
+          )
+            throw new RuntimeOwnerError('hold');
+        }
+      );
+    }
+  );
+}
 
 /** Existing delivery operations retain original capture availability and immutable identity. */
 export function createRuntimeDeliveryPort(
   runtime: RuntimeOwner,
-  assertAvailable: (binding: RuntimeBinding) => void
+  assertAvailable: (binding: RuntimeBinding) => void,
+  prepareDelivery?: (intent: RuntimeDelivery) => ReturnType<TeamInputPreparation>
 ) {
   return {
     fingerprintDelivery: deliveryFingerprint,
-    admitDelivery: (intent: RuntimeDelivery) => {
+    admitDelivery: async (raw: RuntimeDelivery) => {
+      assertAvailable(raw.binding);
+      if (!prepareDelivery) return runtime.admitDelivery(raw);
+      const intent = structuredClone(raw);
+      const previous = await runtime.lookupDelivery(intent);
+      assertAvailable(intent.binding);
+      if (previous.outcome !== 'not_admitted' || previous.receipt !== undefined) return previous;
+      const preparation = prepareDelivery(intent);
+      let proof: Awaited<ReturnType<TeamInputPreparation>['result']>;
+      try {
+        proof = await preparation.result;
+      } finally {
+        if (!(await preparation.settlement).confirmed) throw new RuntimeOwnerError('hold');
+      }
+      proof.assertCurrent();
       assertAvailable(intent.binding);
       return runtime.admitDelivery(intent);
     },
@@ -38,10 +96,16 @@ export function preflightMemberInput(options: {
 }): boolean {
   const { entry, input } = options;
   options.assertCurrent();
-  if (runtimeDigest(normalizeBinding(input.binding)) !== runtimeDigest(normalizeBinding(entry.binding)))
+  if (
+    runtimeDigest(normalizeBinding(input.binding)) !==
+    runtimeDigest(normalizeBinding(entry.binding))
+  )
     throw new RuntimeOwnerError('forbidden');
   const limit = entry.profile.limits.inputBytes;
   if (!Number.isSafeInteger(limit) || limit <= 0 || limit > MAX_RUNTIME_INPUT_BYTES)
     throw new RuntimeOwnerError('hold');
-  return runtimeInputFits(projectMemberInput(options).content, Math.min(MAX_RUNTIME_INPUT_BYTES, limit));
+  return runtimeInputFits(
+    projectMemberInput(options).content,
+    Math.min(MAX_RUNTIME_INPUT_BYTES, limit)
+  );
 }

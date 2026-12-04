@@ -44,6 +44,8 @@ export interface ExpectedLaunchMember {
 export interface TeamLaunchDefinition {
   launchId: string;
   rosterRevision: string;
+  /** Exact initial capture intent, committed with the first prepared definition. */
+  initialCaptureCommandId?: string;
   rosterScope?: import('../contracts.js').JsonValue;
   /** Private composition source; immutable recipe digests and product choices, never credentials. */
   capture?: JsonValue;
@@ -58,8 +60,21 @@ export interface RuntimeLaunchObservation {
 export interface RuntimeLaunchPort {
   read(memberId: string): RuntimeLaunchObservation;
   captureAuthority?(memberId: string): () => void;
-  assertModelReadiness?(memberId: string): void;
-  open(memberId: string, assertAuthority?: () => void): Promise<void>;
+  assertModelReadiness?(
+    memberId: string,
+    preparation?: import('../runtime/contracts.js').RuntimeLaunchPreparationEvidence
+  ): void;
+  /** Production aggregates supply the same Runtime owner's preclaim flight. */
+  prepareMember?(
+    memberId: string,
+    assertAuthority: (() => void) | undefined,
+    original: import('../runtime/contracts.js').RuntimeLaunchPreparationEvidence
+  ): import('../runtime/RuntimeOpenPreparation.js').RuntimeSessionPreparationFlight;
+  open(
+    memberId: string,
+    assertAuthority?: () => void,
+    prepared?: import('../runtime/RuntimeOpenPreparation.js').RuntimeSessionPreparation
+  ): Promise<void>;
 }
 export type LaunchMemberStatus =
   | 'not-started'

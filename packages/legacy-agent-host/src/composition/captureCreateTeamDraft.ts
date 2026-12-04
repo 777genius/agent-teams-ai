@@ -1,40 +1,46 @@
 import { realpathSync, statSync } from 'node:fs';
 import { digest, effectId } from '../team/identity.js';
-import { runtimeDigest } from '../runtime/identity.js';
+
 import { teamRosterRevision } from '../team/rosterSchema.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { createTeamLaunchPreparationInputSchema } from '../team-registry/createLaunchContracts.js';
 import {
   captureRuntimeSource,
+  captureRuntimeSourceMaterial,
   runtimeCaptureUsesTemplates,
   compileRuntimeCapture,
-  runtimeCaptureSourceSelections,
+  compileRuntimeMemberProfile,
 } from './runtimeCaptureSource.js';
-import { teamModelProbeProfile, teamModelProbeMechanism, teamModelProbeEffort } from './teamLaunchModelProbe.js';
+import { teamModelProbeEffort } from './teamLaunchModelProbe.js';
 import { managementValuesEqual } from '../management/identity.js';
-import { PreparedTeamModelIdentity } from './prepareTeamModelIdentity.js';
-import { PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import { PreparedTeamModelIdentity, teamModelProbeProfile } from './prepareTeamModelIdentity.js';
+import {
+  PreparedRuntimeRecipeTemplates,
+  PreparedRuntimeProfileIdentity,
+} from './PreparedRuntimeRecipeTemplates.js';
+import type { PrepareRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
 import { RetainedRuntimeRecipeOriginal } from './RetainedRuntimeRecipeOriginal.js';
 import type { RuntimeRecipeTemplateIdentity } from './runtimeRecipe.js';
-import { V1_NATIVE_MODEL_PROBE_PREFIX } from './captureTeamProbePreparation.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
-import type { StoredModelProbe } from '../management/commandRecords.js';
-import { resolveCapturedRuntimeRecipe } from './runtimeRecipe.js';
-import { captureRuntimeSourceProcessOrigin } from './captureRuntimeProcessOrigin.js';
+
+import {
+  resolveCapturedRuntimeRecipe,
+  resolveRuntimeRecipe,
+  runtimeRecipeRawSelection,
+  runtimeProviderId,
+} from './runtimeRecipe.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
+import type { RuntimeMemberProfile } from './runtimeProfile.js';
+import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type { RuntimeCaptureMaterial } from './runtimeCaptureSource.js';
+import type { TeamMemberSettings } from '../team/rosterContracts.js';
+import { captureRecipeLauncherSourceSelection } from './captureRuntimeProcessOrigin.js';
+import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigin.js';
 
-/** The original launch mapper with a caller-owned locator; it grants no Team or native authority. */
-function captureDraftSource(
-  profile: TeamHostProfile,
-  raw: unknown,
-  seedDraftDigest: string,
-  validateWorkspace = true,
-  sources?: RuntimeRecipeSources,
-  sourceReferences?: NonNullable<ReturnType<typeof captureRuntimeSource>['recipeSources']>,
-  templateIdentity?: RuntimeRecipeTemplateIdentity | (() => RuntimeRecipeTemplateIdentity | undefined)
-) {
+/** Strict pure draft projection, before any Header, material proof, source or native callback. */
+function projectDraft(profile: TeamHostProfile, raw: unknown, seedDraftDigest: string) {
   const input = createTeamLaunchPreparationInputSchema.parse(raw);
   const { draft } = input;
   if (!profile.creation?.contextIds.includes(draft.contextId))
@@ -44,7 +50,12 @@ function captureDraftSource(
   if (draft.members.some(({ name }) => Number(name.match(/-(\d+)$/)?.[1] ?? 0) >= 2))
     throw new TeamLaunchError('invalid', 'creation-option-unconfigured');
   const teamId = effectId('creation-preflight', seedDraftDigest);
-  const members = [
+  const members: {
+    memberId: string;
+    name: string;
+    role: 'lead' | 'member';
+    settings: TeamMemberSettings;
+  }[] = [
     {
       memberId: 'lead',
       name: 'team-lead',
@@ -81,31 +92,89 @@ function captureDraftSource(
     ...profile,
     runtime: { members: [], providerTemplates: templates },
   };
-  const roster = { revision: teamRosterRevision(members, 0, draft.savedSettings),
-    members, removedMembers: [], savedSettings: draft.savedSettings };
-  const templatesForCapture = runtimeCaptureUsesTemplates(explicit, teamId, roster)
-    ? (typeof templateIdentity === 'function' ? templateIdentity() : templateIdentity) : undefined;
-  const source = captureRuntimeSource(
-    explicit,
-    { definition },
-    'preflight',
-    'preflight',
-    roster,
-    { ...(sources ? { sources } : {}), ...(sourceReferences ? { sourceReferences } : {}),
-      ...(templatesForCapture ? { templates: templatesForCapture } : {}) }
+  const roster = {
+    revision: teamRosterRevision(members, 0, draft.savedSettings),
+    members,
+    removedMembers: [],
+    savedSettings: draft.savedSettings,
+  };
+  runtimeCaptureUsesTemplates(explicit, teamId, roster);
+  return { input, draft, templates, teamId, members, definition, explicit, roster };
+}
+
+interface PreparedDraftProfiles {
+  profileIdentity(recipe: RuntimeMemberProfile): PreparedRuntimeProfileIdentity;
+  resolveProbe(memberId: string, recipe: RuntimeMemberProfile): RuntimeMemberProfile;
+  processOrigin(memberId: string): RuntimeSourceProcessOrigin | undefined;
+}
+
+/** The original mapper; marked captures require real proofs and legacy reconstruction issues no source. */
+export function captureDraftSource(
+  profile: TeamHostProfile,
+  raw: unknown,
+  seedDraftDigest: string,
+  validateWorkspace = true,
+  sources?: RuntimeRecipeSources,
+  sourceReferences?: NonNullable<ReturnType<typeof captureRuntimeSource>['recipeSources']>,
+  templatesForCapture?: RuntimeRecipeTemplateIdentity,
+  prepared?: PreparedDraftProfiles
+) {
+  const { input, draft, templates, teamId, members, definition, explicit, roster } = projectDraft(
+    profile,
+    raw,
+    seedDraftDigest
   );
-  const compiled = compileRuntimeCapture(
-    explicit,
-    { definition },
-    source,
-    'model-preflight',
-    sources,
-    templatesForCapture
-  );
+  const context = {
+    ...(sources ? { sources } : {}),
+    ...(sourceReferences ? { sourceReferences } : {}),
+    ...(templatesForCapture ? { templates: templatesForCapture } : {}),
+  };
+  let source: RuntimeCaptureMaterial, profiles: RuntimeMemberProfile[];
+  if (prepared) {
+    const captured = captureRuntimeSource(
+      explicit,
+      { definition },
+      'preflight',
+      'preflight',
+      roster,
+      { ...context, profileIdentity: prepared.profileIdentity }
+    );
+    source = captured;
+    profiles = compileRuntimeCapture(
+      explicit,
+      { definition },
+      captured,
+      'model-preflight',
+      sources,
+      templatesForCapture,
+      { profileIdentity: prepared.profileIdentity }
+    ).profiles;
+  } else {
+    if (!RetainedRuntimeRecipeOriginal.is(templatesForCapture)) return held();
+    const retained = captureRuntimeSourceMaterial(
+      explicit,
+      { definition },
+      'preflight',
+      'preflight',
+      roster,
+      context
+    );
+    source = retained.source;
+    const leadProvider = runtimeProviderId(retained.recipes[0] ?? held());
+    profiles = retained.recipes.map((recipe, index) =>
+      compileRuntimeMemberProfile(
+        recipe,
+        source,
+        members[index]!,
+        leadProvider,
+        effectId('team-launch', teamId, source.commandId)
+      )
+    );
+  }
   const draftDigest = source.recipeSources?.length
     ? digest({ seedDraftDigest, sourceReferences: source.recipeSources })
     : seedDraftDigest;
-  const selections = compiled.profiles.map((row, index) => {
+  const selections = profiles.map((row, index) => {
     const selected = row;
     const effort = teamModelProbeEffort(selected);
     const context = selected.provider === 'claude' ? selected.nativeOptions?.context : undefined;
@@ -116,13 +185,17 @@ function captureDraftSource(
       throw new TeamLaunchError('invalid', 'creation-workspace');
     const template = templates.find((candidate) => candidate.provider === selected.provider);
     if (!template) throw new TeamLaunchError('invalid', 'creation-provider-unconfigured');
-    const probeRecipe = resolveCapturedRuntimeRecipe(
-      structuredClone(template),
-      source.recipeSources?.find((reference) => reference.memberId === members[index]!.memberId),
-      definition.scope,
-      draft.savedSettings.cwd,
-      sources
-    );
+    const probeRecipe = prepared
+      ? prepared.resolveProbe(members[index]!.memberId, template)
+      : resolveCapturedRuntimeRecipe(
+          structuredClone(template),
+          source.recipeSources?.find(
+            (reference) => reference.memberId === members[index]!.memberId
+          ),
+          definition.scope,
+          draft.savedSettings.cwd,
+          sources
+        );
     probeRecipe.cwd = selected.cwd;
     if (
       probeRecipe.provider === 'claude' &&
@@ -152,8 +225,7 @@ function captureDraftSource(
       memberName: members[index]!.name,
       recipe: probeRecipe,
       selection,
-      processOrigin: captureRuntimeSourceProcessOrigin(explicit, definition.scope, teamId,
-        source, selected, sources, templatesForCapture),
+      processOrigin: prepared?.processOrigin(members[index]!.memberId),
     };
   });
   return {
@@ -161,200 +233,452 @@ function captureDraftSource(
     draftDigest,
     seedDraftDigest,
     selections,
-    sourceSelections: runtimeCaptureSourceSelections(source),
+    sourceSelections: (source.recipeSources ?? [])
+      .map(({ memberId, ...reference }) => {
+        const member = source.members.find((row) => row.memberId === memberId) ?? held();
+        return { memberName: member.name, ...reference };
+      })
+      .sort((a, b) => a.memberName.localeCompare(b.memberName)),
     recipeSources: structuredClone(source.recipeSources ?? []),
   };
 }
 
-const held = (): never => { throw new TeamLaunchError('conflict', 'creation-source-changed'); };
+const held = (): never => {
+  throw new TeamLaunchError('conflict', 'creation-source-changed');
+};
+
+/** Capture actual original slots before a preparation owner schedules its asynchronous callback. */
+export function captureCreateTeamDraftOriginal(
+  profile: TeamHostProfile,
+  raw: unknown,
+  assertCurrent: () => void,
+  validateWorkspace = true,
+  sources?: RuntimeRecipeSources
+) {
+  assertCurrent();
+  const input = createTeamLaunchPreparationInputSchema.parse(raw);
+  const original = structuredClone({
+    owner: profile.owner,
+    principalId: profile.principalId,
+    input,
+    templates: profile.runtime?.providerTemplates ?? [],
+  });
+  const observationId = digest({
+    ownerId: profile.owner.ownerId,
+    profileId: profile.owner.profileId,
+    preparationId: input.preparationId,
+  });
+  const observed = projectDraft(profile, input, observationId),
+    sourceOwner = sources;
+  const leadProvider = runtimeProviderId(
+    runtimeRecipeRawSelection(
+      observed.explicit.runtime,
+      observed.teamId,
+      'lead',
+      input.draft.savedSettings.providerId
+    ).recipe
+  );
+  const selected = observed.members.map((member) => {
+    const providerId =
+      member.role === 'lead' ? leadProvider : (member.settings.providerId ?? leadProvider);
+    const raw = runtimeRecipeRawSelection(
+      observed.explicit.runtime,
+      observed.teamId,
+      member.memberId,
+      providerId
+    );
+    if (!raw.usesTemplate) return held();
+    const projectPath =
+      member.role === 'lead'
+        ? input.draft.savedSettings.cwd
+        : (member.settings.cwd ?? input.draft.savedSettings.cwd);
+    if (
+      validateWorkspace &&
+      (realpathSync(projectPath) !== projectPath || !statSync(projectPath).isDirectory())
+    )
+      throw new TeamLaunchError('invalid', 'creation-workspace');
+    const original =
+      sourceOwner &&
+      (sourceOwner.captureRecipeSelection ?? held()).call(sourceOwner, {
+        slot: raw.slot,
+        scope: {
+          teamId: observed.teamId,
+          projectId: input.draft.contextId,
+          workspaceId: input.draft.contextId,
+        },
+        projectPath,
+        selection: { kind: 'current' },
+      });
+    return {
+      memberId: member.memberId,
+      providerId,
+      raw,
+      projectPath,
+      original,
+      sourceCurrent: undefined as (() => void) | undefined,
+      resolved: undefined as RuntimeMemberProfile | undefined,
+      launcherSource: undefined as RuntimeLauncherSourceOriginal | undefined,
+      processOrigin: undefined as RuntimeSourceProcessOrigin | undefined,
+    };
+  });
+  let header: CapturedHostFingerprintIdentity | undefined;
+  let originalTemplates: PreparedRuntimeRecipeTemplates | undefined,
+    lost = false;
+  let assertPreparationCurrent: (() => void) | undefined,
+    started = false;
+  const stable = () => {
+    if (lost) return held();
+    try {
+      assertCurrent();
+      if (
+        !profile.creation?.contextIds.includes(input.draft.contextId) ||
+        sources !== sourceOwner ||
+        !managementValuesEqual(original, {
+          owner: profile.owner,
+          principalId: profile.principalId,
+          input: createTeamLaunchPreparationInputSchema.parse(raw),
+          templates: profile.runtime?.providerTemplates ?? [],
+        })
+      )
+        held();
+      const current = projectDraft(profile, input, observationId);
+      for (const row of selected) {
+        if (
+          !managementValuesEqual(
+            runtimeRecipeRawSelection(
+              current.explicit.runtime,
+              current.teamId,
+              row.memberId,
+              row.providerId
+            ),
+            row.raw
+          )
+        )
+          held();
+        row.sourceCurrent?.();
+      }
+      header?.assertCurrent();
+      if (originalTemplates && header) originalTemplates.assertHeader(header);
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
+  };
+  const preparing = () => {
+    assertPreparationCurrent?.();
+    stable();
+    for (const row of selected) row.original?.assertCurrent();
+    assertPreparationCurrent?.();
+  };
+  let qualifiedProfiles:
+    | { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[]
+    | undefined;
+  for (const row of selected)
+    row.launcherSource = captureRecipeLauncherSourceSelection({
+      profile: observed.explicit,
+      sources: sourceOwner,
+      reference: row.original?.reference,
+      ...(row.original ? { original: row.original } : {}),
+      scope: {
+        teamId: observed.teamId,
+        projectId: input.draft.contextId,
+        workspaceId: input.draft.contextId,
+      },
+      projectPath: row.projectPath,
+      teamId: observed.teamId,
+      memberId: row.memberId,
+      provider: row.raw.recipe.provider,
+      assertOriginal: stable,
+      assertQualified() {
+        stable();
+        const proof =
+          qualifiedProfiles?.find((value) => value.recipe.memberId === row.memberId)?.identity ??
+          held();
+        proof.assertCurrent();
+      },
+    });
+  // Every actual raw slot and source choice is owned before the Header callback or first await.
+  preparing();
+  const prepare = async (
+    captureIdentity: CapturedHostFingerprintIdentity | (() => CapturedHostFingerprintIdentity),
+    operationCurrent?: () => void,
+    templates?: PreparedRuntimeRecipeTemplates | (() => PreparedRuntimeRecipeTemplates | undefined),
+    prepareTemplates?: PrepareRuntimeRecipeTemplates
+  ) => {
+    if (started) return held();
+    started = true;
+    assertPreparationCurrent = operationCurrent;
+    preparing();
+    const identity = typeof captureIdentity === 'function' ? captureIdentity() : captureIdentity;
+    header = identity;
+    if (
+      identity.value.ownerId !== profile.owner.ownerId ||
+      identity.value.profileId !== profile.owner.profileId
+    )
+      held();
+    preparing();
+    const providers = [...new Set(selected.map((row) => row.raw.recipe.provider))];
+    originalTemplates = prepareTemplates
+      ? await prepareTemplates(providers, preparing, identity.value.fingerprintKdf)
+      : typeof templates === 'function'
+        ? templates()
+        : templates;
+    if (!PreparedRuntimeRecipeTemplates.is(originalTemplates)) return held();
+    originalTemplates.assertHeader(identity);
+    preparing();
+    for (const row of selected) {
+      if (!row.original || !sourceOwner) continue;
+      const pending = (sourceOwner.prepareRecipeSelection ?? held()).call(
+        sourceOwner,
+        row.original,
+        preparing
+      );
+      try {
+        row.sourceCurrent = (await pending.result).assertCurrent;
+      } finally {
+        if (!(await pending.settlement).confirmed) held();
+      }
+      preparing();
+      const recipe = resolveRuntimeRecipe(
+        observed.explicit.runtime,
+        observed.teamId,
+        row.memberId,
+        row.providerId,
+        false,
+        originalTemplates
+      );
+      row.resolved = (sourceOwner.resolvePreparedRecipe ?? held()).call(
+        sourceOwner,
+        row.original,
+        recipe
+      );
+      preparing();
+    }
+    const labels = [
+      'teamId',
+      'memberId',
+      'principalId',
+      'sessionId',
+      'generation',
+      'configRevision',
+    ] as const;
+    const withoutLabels = (recipe: RuntimeMemberProfile) => {
+      const value = { ...recipe };
+      for (const key of labels) Reflect.deleteProperty(value, key);
+      return value;
+    };
+    const resolve = (memberId: string, recipe: RuntimeMemberProfile) => {
+      stable();
+      const row = selected.find((value) => value.memberId === memberId) ?? held();
+      if (!managementValuesEqual(withoutLabels(recipe), withoutLabels(row.raw.recipe))) held();
+      if (!row.original?.reference) return structuredClone(recipe);
+      const projected = structuredClone(row.resolved ?? held());
+      // The source stays bound to its actual observation scope. Only established public labels change.
+      Object.assign(projected, Object.fromEntries(labels.map((key) => [key, recipe[key]])));
+      stable();
+      return projected;
+    };
+    const references = selected.flatMap((row) =>
+      row.original?.reference ? [{ ...row.original.reference, memberId: row.memberId }] : []
+    );
+    const fixedSources: RuntimeRecipeSources | undefined = sourceOwner && {
+      currentForRecipe: () => held(),
+      resolveRecipe(reference, scope, projectPath, recipe) {
+        const row = selected.find((value) => value.memberId === recipe.memberId) ?? held();
+        if (
+          scope.projectId !== input.draft.contextId ||
+          scope.workspaceId !== input.draft.contextId ||
+          projectPath !== row.projectPath ||
+          !managementValuesEqual(row.original?.reference, {
+            sourceId: reference.sourceId,
+            revision: reference.revision,
+          })
+        )
+          held();
+        return resolve(row.memberId, recipe);
+      },
+    };
+    const readMaterial = (seed: string) => {
+      const draft = projectDraft(profile, input, seed);
+      return captureRuntimeSourceMaterial(
+        draft.explicit,
+        { definition: draft.definition },
+        'preflight',
+        'preflight',
+        draft.roster,
+        {
+          ...(fixedSources ? { sources: fixedSources } : {}),
+          sourceReferences: references,
+          templates: originalTemplates,
+        }
+      );
+    };
+    const observedMaterial = readMaterial(observationId);
+    const assertObserved = () => {
+      stable();
+      if (!managementValuesEqual(observedMaterial, readMaterial(observationId))) held();
+    };
+    const seed = await PreparedTeamModelIdentity.prepare({
+      purpose: 'create-team-draft-v2',
+      profiles: original.templates,
+      context: {
+        owner: original.owner,
+        principalId: original.principalId,
+        draft: original.input.draft,
+      },
+      identity,
+      assertCurrent: assertObserved,
+      assertPreparationCurrent: preparing,
+    });
+    preparing();
+    const material = readMaterial(seed.fingerprint);
+    if (
+      !managementValuesEqual(
+        material.recipes.map(withoutLabels),
+        observedMaterial.recipes.map(withoutLabels)
+      )
+    )
+      held();
+    const materialCurrent = () => {
+      seed.assertCurrent();
+      if (!managementValuesEqual(material, readMaterial(seed.fingerprint))) held();
+    };
+    const proofs: { recipe: RuntimeMemberProfile; identity: PreparedRuntimeProfileIdentity }[] = [];
+    for (const recipe of material.recipes) {
+      const proof = await PreparedRuntimeProfileIdentity.prepare({
+        profile: recipe,
+        identity,
+        assertCurrent: materialCurrent,
+        assertPreparationCurrent: preparing,
+      });
+      preparing();
+      proofs.push({ recipe: structuredClone(recipe), identity: proof });
+    }
+    qualifiedProfiles = proofs;
+    const prepared: PreparedDraftProfiles = {
+      profileIdentity(recipe) {
+        const proof =
+          proofs.find((value) => managementValuesEqual(value.recipe, recipe))?.identity ?? held();
+        proof.digest(recipe);
+        return proof;
+      },
+      resolveProbe: resolve,
+      processOrigin(memberId) {
+        stable();
+        const row = selected.find((value) => value.memberId === memberId) ?? held();
+        return row.processOrigin ? structuredClone(row.processOrigin) : undefined;
+      },
+    };
+    const captured = captureDraftSource(
+      profile,
+      input,
+      seed.fingerprint,
+      validateWorkspace,
+      fixedSources,
+      references,
+      originalTemplates,
+      prepared
+    );
+    const originalSource = structuredClone(captured);
+    const current = (): void => {
+      if (lost) return held();
+      try {
+        materialCurrent();
+        if (
+          !managementValuesEqual(
+            originalSource,
+            captureDraftSource(
+              profile,
+              input,
+              seed.fingerprint,
+              validateWorkspace,
+              fixedSources,
+              references,
+              originalTemplates,
+              prepared
+            )
+          )
+        )
+          held();
+      } catch (error) {
+        lost = true;
+        throw error;
+      }
+    };
+    const preparedProfiles: { recipe: RuntimeMemberProfile; profile: ProviderManagementProfile }[] =
+      [];
+    const selections = [];
+    for (const row of captured.selections) {
+      current();
+      preparing();
+      let preparedSelection = preparedProfiles.find((value) =>
+        managementValuesEqual(value.recipe, row.recipe)
+      );
+      if (!preparedSelection) {
+        const preparedProfile = await teamModelProbeProfile(
+          row.recipe,
+          identity,
+          current,
+          preparing
+        );
+        preparedSelection = { recipe: structuredClone(row.recipe), profile: preparedProfile };
+        preparedProfiles.push(preparedSelection);
+      }
+      current();
+      preparing();
+      const selection = { profile: structuredClone(preparedSelection.profile), ...row.selection };
+      const key = digest({
+        ...row.selection,
+        profileId: selection.profile.profileId,
+        configRevision: selection.profile.configRevision,
+      });
+      selections.push({
+        memberName: row.memberName,
+        selection,
+        key,
+        processOrigin: row.processOrigin,
+        launcherSource:
+          selected.find(
+            (value) =>
+              value.memberId ===
+              observed.members.find((member) => member.name === row.memberName)?.memberId
+          )?.launcherSource ?? held(),
+        recipe: structuredClone(row.recipe),
+      });
+    }
+    current();
+    preparing();
+    return {
+      input: captured.input,
+      draftDigest: captured.draftDigest,
+      seedDraftDigest: captured.seedDraftDigest,
+      selections,
+      sourceSelections: captured.sourceSelections,
+      assertCurrent: current,
+    };
+  };
+  return Object.freeze({ prepare });
+}
 
 /** Protect the full original draft and recipes before publishing any new profile or source identity. */
 export async function captureCreateTeamDraft(
   profile: TeamHostProfile,
   raw: unknown,
-  identity: CapturedHostFingerprintIdentity,
+  captureIdentity: CapturedHostFingerprintIdentity | (() => CapturedHostFingerprintIdentity),
   assertCurrent: () => void,
   validateWorkspace = true,
   sources?: RuntimeRecipeSources,
   assertPreparationCurrent?: () => void,
-  templates?: PreparedRuntimeRecipeTemplates | (() => PreparedRuntimeRecipeTemplates | undefined)
+  templates?: PreparedRuntimeRecipeTemplates | (() => PreparedRuntimeRecipeTemplates | undefined),
+  prepareTemplates?: PrepareRuntimeRecipeTemplates
 ) {
-  const input = createTeamLaunchPreparationInputSchema.parse(raw);
-  const original = structuredClone({
-    owner: profile.owner, principalId: profile.principalId, input,
-    templates: profile.runtime?.providerTemplates ?? [],
-  });
-  let originalTemplates: PreparedRuntimeRecipeTemplates | undefined;
-  const captureTemplates = () => {
-    if (originalTemplates) return originalTemplates;
-    const selected = typeof templates === 'function' ? templates() : templates;
-    if (!PreparedRuntimeRecipeTemplates.is(selected)) held();
-    originalTemplates = selected;
-    return selected;
-  };
-  const assertInput = () => {
-    assertCurrent();
-    originalTemplates?.assertCurrent();
-    if (!profile.creation?.contextIds.includes(input.draft.contextId) ||
-        !managementValuesEqual(original, {
-          owner: profile.owner, principalId: profile.principalId,
-          input: createTeamLaunchPreparationInputSchema.parse(raw),
-          templates: profile.runtime?.providerTemplates ?? [],
-        })) held();
-  };
-  assertInput();
-  // Capture the selected source before the first await without hashing private templates.
-  const observationId = digest({ ownerId: profile.owner.ownerId, profileId: profile.owner.profileId,
-    preparationId: input.preparationId });
-  const observed = captureDraftSource(profile, input, observationId, validateWorkspace, sources, undefined, captureTemplates);
-  const observedOriginal = structuredClone(observed);
-  const assertObserved = () => {
-    assertInput();
-    if (!managementValuesEqual(observedOriginal,
-      captureDraftSource(profile, input, observationId, validateWorkspace, sources, undefined, captureTemplates))) held();
-  };
-  const seed = await PreparedTeamModelIdentity.prepare({
-    purpose: 'create-team-draft-v2', profiles: original.templates,
-    context: { owner: original.owner, principalId: original.principalId, draft: original.input.draft },
-    identity, assertCurrent: assertObserved, assertPreparationCurrent,
-  });
-  seed.assertCurrent();
-  assertPreparationCurrent?.();
-  const captured = captureDraftSource(profile, input, seed.fingerprint, validateWorkspace, sources, observed.recipeSources, captureTemplates);
-  const choices = (value: typeof captured) => ({ sourceSelections: value.sourceSelections,
-    recipeSources: value.recipeSources, selections: value.selections.map(({ processOrigin: _origin, ...row }) => row) });
-  if (!managementValuesEqual(choices(observed), choices(captured))) held();
-  const originalSource = structuredClone(captured);
-  let lost = false;
-  const current = () => {
-    if (lost) held();
-    try {
-      seed.assertCurrent();
-      if (!managementValuesEqual(originalSource,
-        captureDraftSource(profile, input, seed.fingerprint, validateWorkspace, sources, undefined, captureTemplates))) held();
-    } catch (error) { lost = true; throw error; }
-  };
-  const prepared: { recipe: typeof captured.selections[number]['recipe']; profile: ProviderManagementProfile }[] = [];
-  const selections = [];
-  for (const row of captured.selections) {
-    current();
-    assertPreparationCurrent?.();
-    let selected = prepared.find(value => managementValuesEqual(value.recipe, row.recipe));
-    if (!selected) {
-      const preparedProfile = await teamModelProbeProfile(row.recipe, identity, current, assertPreparationCurrent);
-      selected = { recipe: structuredClone(row.recipe), profile: preparedProfile };
-      prepared.push(selected);
-    }
-    current();
-    assertPreparationCurrent?.();
-    const selection = { profile: structuredClone(selected.profile), ...row.selection };
-    // The public profile identity binds every private Runtime field through direct KDF.
-    const key = digest({ ...row.selection, profileId: selection.profile.profileId,
-      configRevision: selection.profile.configRevision });
-    selections.push({ memberName: row.memberName, selection, key, processOrigin: row.processOrigin,
-      recipe: structuredClone(row.recipe) });
-  }
-  current();
-  assertPreparationCurrent?.();
-  return { input: captured.input, draftDigest: captured.draftDigest, seedDraftDigest: captured.seedDraftDigest,
-    selections, sourceSelections: captured.sourceSelections, assertCurrent: current };
-}
-
-function legacyProfile(recipe: ReturnType<typeof captureDraftSource>['selections'][number]['recipe']): ProviderManagementProfile {
-  const mechanism = teamModelProbeMechanism(recipe);
-  const prefix = recipe.provider === 'opencode' && recipe.nativeGeneration !== 'v2' &&
-    recipe.model.startsWith(recipe.nativeOptions.providerId + '/')
-      ? V1_NATIVE_MODEL_PROBE_PREFIX : 'team-probe-';
-  const key = prefix + runtimeDigest(mechanism.timeoutMs > 30000
-    ? { profile: recipe, startupPolicy: 'opencode-v2-probe-budget-v1' } : recipe);
-  return { ...mechanism, profileId: key, configRevision: key };
-}
-
-
-function retainedTemplates(
-  input: ReturnType<typeof createTeamLaunchPreparationInputSchema.parse>, seedDraftDigest: string,
-  original: Readonly<StoredModelProbe>, readOriginal: () => unknown, assertOriginal: () => void
-) {
-  return RetainedRuntimeRecipeOriginal.capture({
-    teamId: effectId('creation-preflight', seedDraftDigest),
-    memberIds: ['lead', ...input.draft.members.map(member => effectId('creation-preflight-member', member.name))],
-    original, readOriginal, assertCurrent: assertOriginal,
-  });
-}
-
-/** Only the existing owner may use this locator to compare an actual markerless original. */
-export function captureLegacyCreateTeamProbeIdentity(
-  profile: TeamHostProfile, raw: unknown, memberName: string, assertOriginal: () => void,
-  original: Readonly<StoredModelProbe>, readOriginal: () => unknown
-) {
-  assertOriginal();
-  const input = createTeamLaunchPreparationInputSchema.parse(raw);
-  if (original.kind !== 'model.probe' || original.selectionFingerprintKdf !== undefined ||
-      original.commandId !== effectId('creation-probe', digest(profile.owner), input.preparationId, memberName)) held();
-  const seedDraftDigest = digest({ owner: profile.owner, principalId: profile.principalId,
-    draft: input.draft, templates: profile.runtime?.providerTemplates ?? [] });
-  const templates = retainedTemplates(input, seedDraftDigest, original, readOriginal, assertOriginal);
-  const captured = captureDraftSource(profile, input, seedDraftDigest, false, undefined, undefined, templates);
-  const row = captured.selections.find(value => value.memberName === memberName);
-  if (!row) throw new TeamLaunchError('conflict', 'creation-probe-selection');
-  const selected = legacyProfile(row.recipe);
-  const selection = { profile: selected, ...row.selection };
-  const context = digest({ draftDigest: captured.draftDigest, preparationId: input.preparationId, selection });
-  assertOriginal();
-  return { profileId: selected.profileId, configRevision: selected.configRevision, context };
-}
-
-/** A markerless original may still be read and completed using its exact historical recipe. */
-export function captureRetainedCreateTeamDraft(
-  profile: TeamHostProfile,
-  raw: unknown,
-  original: Readonly<StoredModelProbe>,
-  assertCurrent: () => void,
-  assertOriginal: () => void,
-  readOriginal: () => unknown,
-  validateWorkspace = true,
-  sources?: RuntimeRecipeSources
-) {
-  assertOriginal();
-  const input = createTeamLaunchPreparationInputSchema.parse(raw);
-  const expected = structuredClone(original);
-  if (original.kind !== 'model.probe' || original.selectionFingerprintKdf !== undefined ||
-      original.commandId !== effectId('creation-probe', digest(profile.owner), input.preparationId, 'team-lead'))
-    held();
-  const material = structuredClone({ owner: profile.owner, principalId: profile.principalId,
-    draft: input.draft, templates: profile.runtime?.providerTemplates ?? [] });
-  const templates = retainedTemplates(input, digest(material), original, readOriginal, assertCurrent);
-  const captured = captureDraftSource(profile, input, digest(material), validateWorkspace, sources, undefined, templates);
-  const observation = structuredClone(captured);
-  const selections = captured.selections.map(row => {
-    const selection = { profile: legacyProfile(row.recipe), ...row.selection };
-    return { memberName: row.memberName, selection, key: digest(selection),
-      processOrigin: row.processOrigin, recipe: structuredClone(row.recipe) };
-  });
-  const first = selections[0]!;
-  if (first.selection.profile.profileId !== original.profileId ||
-      first.selection.profile.configRevision !== original.configRevision ||
-      first.selection.providerId !== original.providerId || first.selection.model !== original.modelId ||
-      first.selection.effort !== original.effort || first.selection.context !== original.modelContext)
-    held();
-  assertOriginal();
-  if (!managementValuesEqual(original, expected)) held();
-  let lost = false;
-  const current = () => {
-    if (lost) held();
-    try {
-      assertCurrent();
-      if (!profile.creation?.contextIds.includes(input.draft.contextId) ||
-          !managementValuesEqual(input, createTeamLaunchPreparationInputSchema.parse(raw)) ||
-          !managementValuesEqual(material, { owner: profile.owner, principalId: profile.principalId,
-            draft: input.draft, templates: profile.runtime?.providerTemplates ?? [] }) ||
-          !managementValuesEqual(observation, captureDraftSource(
-            profile, input, captured.seedDraftDigest, validateWorkspace, sources, undefined, templates))) held();
-    } catch (error) { lost = true; throw error; }
-  };
-  current();
-  return { input: captured.input, draftDigest: captured.draftDigest, seedDraftDigest: captured.seedDraftDigest,
-    selections, sourceSelections: captured.sourceSelections, assertCurrent: current };
+  return captureCreateTeamDraftOriginal(
+    profile,
+    raw,
+    assertCurrent,
+    validateWorkspace,
+    sources
+  ).prepare(captureIdentity, assertPreparationCurrent, templates, prepareTemplates);
 }
 
 export type CapturedCreateTeamDraft = Awaited<ReturnType<typeof captureCreateTeamDraft>>;

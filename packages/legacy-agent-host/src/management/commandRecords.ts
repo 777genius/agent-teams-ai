@@ -1,352 +1,84 @@
+import { channel } from 'node:diagnostics_channel';
+import type { ModelProbeOwnerOptions, PendingProbePreparation } from './ModelProbeOwner.js';
 import { z } from 'zod';
-import { modelSelectionSchema } from '../modelSelection.js';
-import { managementValuesEqual } from './identity.js';
+import { managementDigest, managementValuesEqual } from './identity.js';
 import { storedSkillCommandSchema } from '../skills/skillRecords.js';
-import { managementCommandIdentityShape as common } from './commandIdentity.js';
-import { storedExtensionCommandSchema } from '../extensions/extensionRecords.js';
-import { modelProbeLimitsSchema } from './modelLimits.js';
-import { runtimeSourceRefusalSchema } from './runtimeSourceVerification.js';
-import { openCodeV2CredentialProgressSchema } from './openCodeV2CredentialRecord.js';
-import { openCodeV2NativeFileWitnessSchema } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
-import { secretFingerprintKdfSchema } from './secretFingerprint.js';
-import { runtimeSourceIdentitySchema, validRuntimeSourceIdentityPair } from '../composition/runtimeSourceContracts.js';
-import type { SecretFingerprintKdf } from './secretFingerprint.js';
-import type { ProviderModelProbeSnapshot } from './contracts.js';
-
-const id = z.string().min(1).max(256);
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
-
-export const nativeCoordinationPurpose = 'native-local-coordination-v1' as const;
-export const nativeLocalReadinessPurpose = 'native-local-readiness-v1' as const;
-export type NativeModelProbePurpose = typeof nativeCoordinationPurpose | typeof nativeLocalReadinessPurpose;
-
-export const modelProbeIdentitySchema = z.object({ commandId: id, profileId: id, configRevision: id }).strict();
-export const modelProbeInputSchema = modelProbeIdentitySchema
-  .extend({
-    providerId: id,
-    modelId: modelSelectionSchema,
-    limits: modelProbeLimitsSchema.optional(),
-    effort: z
-      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-      .optional(),
-    modelContext: z.enum(['model-default', 'one-million']).optional(),
-    context: hash.optional(),
-  })
-  .strict();
-export type ModelProbeInput = z.infer<typeof modelProbeInputSchema>;
-export const modelProbeCoordinationIdentitySchema = modelProbeIdentitySchema.extend({ context: hash }).strict();
-
-/** Projection only; the existing owner selects the actual row and its uncertainty. */
-export function projectModelProbeSnapshot(current: StoredModelProbe, held: boolean): ProviderModelProbeSnapshot {
-  return {
-    commandId: current.commandId,
-    profileId: current.profileId,
-    configRevision: current.configRevision,
-    providerId: current.providerId,
-    modelId: current.modelId,
-    ...(current.effort === undefined ? {} : { effort: current.effort }),
-    ...(current.modelContext === undefined ? {} : { modelContext: current.modelContext }),
-    ...(current.context === undefined ? {} : { context: current.context }),
-    ...(current.limits ? { limits: current.limits } : {}),
-    phase: held ? 'held' : current.phase,
-    ok: !held && current.phase === 'completed' && current.ok && !current.readinessRetired,
-    expiresAt: current.expiresAt,
-  };
-}
-
-export const storedCredentialCommandSchema = z
-  .object({
-    ...common,
-    kind: z.enum(['credential.set', 'credential.forget', 'credential.refresh']),
-    fingerprintKdf: secretFingerprintKdfSchema.optional(),
-    phase: z.enum(['claimed', 'completed', 'held']),
-    finishedAtMs: z.number().int().positive().safe().optional(),
-    refreshCompletedAtMs: z.number().int().positive().safe().optional(),
-    openCodeV2: openCodeV2CredentialProgressSchema.optional(),
-    terminalRejection: z.literal(true).optional(),
-  })
-  .strict()
-  .refine(
-    (value) =>
-      (value.fingerprintKdf === undefined || value.kind === 'credential.set') &&
-      (value.phase === 'claimed'
-        ? value.resourceHeld && value.finishedAtMs === undefined
-        : value.phase !== 'completed' || !value.resourceHeld) &&
-      (value.openCodeV2 === undefined || value.kind === 'credential.set' &&
-        (value.phase !== 'completed' || value.openCodeV2.phase === 'probe-completed' &&
-          value.openCodeV2.verification?.ok === true)) &&
-      (value.terminalRejection === undefined || value.kind === 'credential.set' &&
-        value.phase === 'held' && !value.resourceHeld && value.finishedAtMs !== undefined) &&
-      (value.refreshCompletedAtMs === undefined ||
-        (value.kind === 'credential.refresh' &&
-          value.phase === 'completed' &&
-          value.finishedAtMs !== undefined &&
-          value.refreshCompletedAtMs <= value.finishedAtMs))
-  );
-export type StoredCredentialCommand = z.infer<typeof storedCredentialCommandSchema>;
-
-export const storedOAuthCommandSchema = z
-  .object({
-    ...common,
-    kind: z.literal('oauth'),
-    fingerprintKdf: secretFingerprintKdfSchema.optional(),
-    methodIndex: z.number().int().min(0).max(10000),
-    phase: z.enum([
-      'authorizing',
-      'waiting-for-code',
-      'waiting-for-browser',
-      'completing',
-      'cancelling',
-      'completed',
-      'cancelled',
-      'failed',
-      'held',
-    ]),
-    completionMethod: z.enum(['auto', 'code']).nullable(),
-    completionCommandId: id.optional(),
-    completionFingerprint: hash.optional(),
-    completionFingerprintKdf: secretFingerprintKdfSchema.optional(),
-    sequence: z.number().int().min(1),
-    expiresAt: z.number().int().positive(),
-    reason: z.enum(['cancelled', 'expired', 'native-rejected', 'native-outcome-unknown', 'owner-changed']).optional(),
-  })
-  .strict()
-  .refine((value) => {
-    if (['completed', 'cancelled', 'failed'].includes(value.phase) && value.resourceHeld) return false;
-    if (!['completed', 'cancelled', 'failed', 'held'].includes(value.phase) && !value.resourceHeld)
-      return false;
-    if (value.phase === 'failed' && value.reason !== 'native-rejected') return false;
-    if (value.reason === 'native-rejected' && !['cancelling', 'failed', 'held'].includes(value.phase))
-      return false;
-    if ((value.completionCommandId === undefined) !== (value.completionFingerprint === undefined))
-      return false;
-    if (value.completionFingerprintKdf !== undefined &&
-        (value.completionMethod !== 'code' || !value.completionCommandId || !value.completionFingerprint))
-      return false;
-    if (
-      ['completing', 'completed'].includes(value.phase) &&
-      (!value.completionCommandId || !value.completionMethod)
-    )
-      return false;
-    return true;
-  });
-export type StoredOAuthCommand = z.infer<typeof storedOAuthCommandSchema>;
-
-
-const originPath = z.string().min(1).max(8192).refine(value => !/[\0\r\n]/u.test(value));
-export const readinessSourceReferenceSchema = z.object({
-  root: originPath, path: originPath, present: z.boolean(), digest: hash,
-}).strict();
-const readinessProviderPolicySchema = z.object({
-  providerId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
-  baseUrl: z.string().min(1).max(2048),
-  preset: z.enum(['ollama', 'lm-studio', 'atomic-chat', 'llama.cpp', 'custom']),
-  hasConfiguredApiKey: z.boolean(),
-}).strict();
-const readinessPolicyScopeFields = {
-  sources: z.array(readinessSourceReferenceSchema).min(2).max(4),
-  providers: z.array(readinessProviderPolicySchema).max(256),
-};
-const readinessPolicyScopeSchema = z.union([
-  z.object({ ...readinessPolicyScopeFields, selectedPath: originPath, invalid: z.boolean() }).strict(),
-  z.object({ ...readinessPolicyScopeFields, selectedPath: z.null(), invalid: z.literal(true),
-    selectorFailure: z.enum(['config-conflict', 'config-invalid', 'project-required']),
-    providers: z.array(readinessProviderPolicySchema).max(0),
-  }).strict(),
-]).refine(value => new Set(value.sources.map(row => row.path)).size === value.sources.length &&
-  new Set(value.providers.map(row => row.providerId)).size === value.providers.length &&
-  (!value.invalid || value.providers.length === 0));
-const readinessGlobalPolicyScopeSchema = z.union([
-  readinessPolicyScopeSchema,
-  z.object({ notConsulted: z.literal('project-precedence') }).strict(),
-]);
-const readinessApprovalSchema = z.union([
-  z.object({
-    source: readinessSourceReferenceSchema,
-    approved: z.array(z.object({
-      configPath: originPath, providerId: id, baseUrl: z.string().min(1).max(2048),
-    }).strict()).max(256),
-  }).strict(),
-  z.object({ notConsulted: z.literal('no-private-target') }).strict(),
-]);
-export const localModelReadinessOriginSchema = z.object({
-  schemaVersion: z.literal(1), kind: z.enum(['create', 'team']),
-  ownerDigest: hash, contextId: id, commandId: id, selectionDigest: hash,
-  workspaces: z.array(z.object({
-    path: originPath, project: readinessPolicyScopeSchema, global: readinessGlobalPolicyScopeSchema,
-  }).strict()).min(1).max(256),
-  approval: readinessApprovalSchema,
-}).strict().refine(value => new Set(value.workspaces.map(row => row.path)).size === value.workspaces.length &&
-  value.workspaces.every(row => row.project.sources.length === 4 &&
-    ('notConsulted' in row.global || row.global.sources.length === 2)) &&
-  value.workspaces.reduce((count, row) => count + row.project.providers.length +
-    ('notConsulted' in row.global ? 0 : row.global.providers.length), 0) <= 256 &&
-  Buffer.byteLength(JSON.stringify(value)) <= 256 * 1024);
-export type LocalModelReadinessOrigin = z.infer<typeof localModelReadinessOriginSchema>;
-export type ReadinessSourceReference = z.infer<typeof readinessSourceReferenceSchema>;
-export const localModelReadinessPreparationSchema = z.object({
-  origin: localModelReadinessOriginSchema,
-  remainingMs: z.number().int().min(1).max(100000),
-}).strict();
-export type LocalModelReadinessPreparation = z.infer<typeof localModelReadinessPreparationSchema>;
-
-const readinessPreparationAnchorSchema = z.object({
-  originDigest: hash, ownerDigest: hash, contextId: id, commandId: id, selectionDigest: hash,
-  anchorCommandId: id, expiresAt: z.number().int().positive().safe(),
-}).strict();
-export type ReadinessPreparationAnchor = z.infer<typeof readinessPreparationAnchorSchema>;
-
-export const nativeLocalReadinessEvidenceSchema = z.object({
-  schemaVersion: z.literal(1),
-  ordinary: z.enum(['confirmed', 'unconfirmed']),
-  coordination: z.enum(['compatible', 'incompatible', 'unavailable', 'not-applicable']),
-  decision: z.enum(['allow', 'block']),
-  reasons: z.array(z.enum([
-    'ordinary-unconfirmed', 'model-missing', 'tools-unsupported', 'context-too-small',
-    'request-rejected', 'coordination-failed', 'coordination-unavailable',
-    'managed-configuration', 'metadata-unavailable', 'context-unknown',
-    'capabilities-unknown', 'not-applicable', 'provider-unavailable',
-    'small-model', 'context-below-recommended',
-  ])).max(8),
-  routeDigest: hash,
-  configurationDigest: hash,
-  accountDigest: hash,
-  metadata: z.object({
-    provider: z.enum(['ollama', 'lmstudio', 'llamacpp', 'custom']),
-    tools: z.boolean().nullable(),
-    modelListed: z.boolean().nullable(),
-    contextTokens: z.number().int().positive().safe().nullable(),
-    parameterCount: z.number().int().positive().safe().nullable(),
-    configuredContextTokens: z.number().int().positive().safe().nullable(),
-    trainedContextTokens: z.number().int().positive().safe().nullable(),
-    contextSource: z.enum(['ollama-loaded', 'local-metadata', 'unknown']),
-  }).strict(),
-}).strict().refine(value =>
-  new Set(value.reasons).size === value.reasons.length &&
-  (value.metadata.contextSource === 'unknown') === (value.metadata.contextTokens === null) &&
-  (value.decision !== 'allow' || value.ordinary === 'confirmed' &&
-    value.coordination !== 'incompatible' && value.metadata.tools !== false &&
-    value.metadata.modelListed !== false && !value.reasons.includes('provider-unavailable') &&
-    !value.reasons.includes('model-missing') &&
-    (value.metadata.contextTokens === null || value.metadata.contextTokens >= 16384)));
-export type NativeLocalReadinessEvidence = z.infer<typeof nativeLocalReadinessEvidenceSchema>;
-
-/** Original preparation provenance and exact cleanup scope; never a public selection. */
-export const modelReadinessProbeScopeSchema = z.object({
-  schemaVersion: z.literal(1),
-  kind: z.enum(['create', 'team', 'native']),
-  teamBindingDigest: hash.optional(),
-  actionDigest: hash,
-  selectionDigest: hash,
-  sourceRevision: id,
-  rosterRevision: id,
-  mechanismDigest: hash,
-  workspace: originPath,
-  accountDigest: hash.optional(),
-  cutoff: z.number().int().positive().safe(),
-  destinationKeys: z.array(id).min(1).max(256),
-}).strict().refine(value => new Set(value.destinationKeys).size === value.destinationKeys.length &&
-  (value.kind === 'create' || value.teamBindingDigest !== undefined));
-export type ModelReadinessProbeScope = z.infer<typeof modelReadinessProbeScopeSchema>;
-
-/** A private reference to one immutable released management receipt, not a cached outcome. */
-export const modelReadinessReferenceSchema = z.object({
-  commandId: id, profileId: id, configRevision: id, context: hash,
-  fingerprint: hash, selectionDigest: hash, resourceId: hash,
-  purpose: z.enum(['ordinary', 'native-local-readiness-v1']),
-  expiresAt: z.number().int().positive().safe(),
-  preparationDigest: hash, mechanismDigest: hash,
-}).strict();
-export type ModelReadinessReference = z.infer<typeof modelReadinessReferenceSchema>;
-
-const storedLocalReadinessSchema = z.object({
-  context: hash, selectionDigest: hash, evidence: nativeLocalReadinessEvidenceSchema,
-}).strict();
-
-export const storedModelProbeSchema = z
-  .object({
-    ...common,
-    kind: z.literal('model.probe'),
-    preparationContext: hash.optional(),
-    purpose: z.enum(['native-local-coordination-v1', 'native-local-readiness-v1']).optional(),
-    readiness: storedLocalReadinessSchema.optional(),
-    localModelReadinessOrigin: localModelReadinessOriginSchema.optional(),
-    localModelReadinessPreparation: readinessPreparationAnchorSchema.optional(),
-    readinessScope: modelReadinessProbeScopeSchema.optional(),
-    nativeFileKeyWitness: openCodeV2NativeFileWitnessSchema.optional(),
-    readinessRetired: z.literal(true).optional(),
-    modelId: modelSelectionSchema,
-    effort: z
-      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-      .optional(),
-    modelContext: z.enum(['model-default', 'one-million']).optional(),
-    context: hash.optional(),
-    limits: modelProbeLimitsSchema.optional(),
-    phase: z.enum(['running', 'completed', 'cancelled', 'held']),
-    expiresAt: z.number().int().positive(),
-    ok: z.boolean(),
-  })
-  .strict()
-  .refine(value => value.preparationContext === undefined || value.context !== undefined)
-  .refine(value => value.readinessScope === undefined || value.context !== undefined)
-  .refine(value => value.nativeFileKeyWitness === undefined || value.phase === 'completed' && value.ok &&
-    !value.resourceHeld && value.context !== undefined &&
-    (value.purpose === 'native-local-readiness-v1' && value.readiness?.evidence.ordinary === 'confirmed' &&
-      value.readiness.evidence.decision === 'allow' ||
-      value.purpose === undefined && value.readinessScope?.kind === 'native'))
-  .refine((value) => value.purpose === undefined || value.context !== undefined)
-  .refine(value => value.localModelReadinessOrigin === undefined ||
-    value.purpose === 'native-local-readiness-v1' && value.localModelReadinessPreparation !== undefined &&
-    value.localModelReadinessOrigin.ownerDigest === value.localModelReadinessPreparation.ownerDigest &&
-    value.localModelReadinessOrigin.contextId === value.localModelReadinessPreparation.contextId &&
-    value.localModelReadinessOrigin.commandId === value.localModelReadinessPreparation.commandId &&
-    value.localModelReadinessOrigin.selectionDigest === value.localModelReadinessPreparation.selectionDigest &&
-    Buffer.byteLength(JSON.stringify(value.localModelReadinessOrigin)) <= 64 * 1024)
-  .refine(value => value.readiness === undefined || value.purpose === 'native-local-readiness-v1' &&
-    value.phase === 'completed' && !value.resourceHeld && value.readiness.context === value.context &&
-    value.readiness.selectionDigest === value.selectionDigest &&
-    value.ok === (value.readiness.evidence.decision === 'allow'))
-  .refine(value => value.purpose !== 'native-local-readiness-v1' || value.phase !== 'completed' ||
-    value.readiness !== undefined)
-  .refine((value) =>
-    value.phase === 'running'
-      ? value.resourceHeld && !value.ok
-      : value.phase === 'completed'
-        ? !value.resourceHeld
-        : !value.ok && (value.phase !== 'cancelled' || !value.resourceHeld)
-  );
-export type StoredModelProbe = z.infer<typeof storedModelProbeSchema>;
-
-/** Publication owns only its finite source verification; native auth fences remain separate. */
-export const legacyStoredRuntimeSourceCommandSchema = z.object({
-  ...common,
-  kind: z.literal('runtime.source'),
-  phase: z.enum(['prepared', 'verifying', 'verified', 'held', 'published']),
-  sourceId: hash,
-  revision: hash,
-  expectedRevision: hash,
-  resourceHeld: z.boolean(),
-  nativeVersion: id.optional(),
-  seedNativeVersion: id.optional(),
-  // Exact private source input for recovery; credentials/environment are not part of this contract.
-  publicationJson: z.string().max(2 * 1024 * 1024)
-    .refine(value => Buffer.byteLength(value) <= 2 * 1024 * 1024).optional(),
-  reason: runtimeSourceRefusalSchema.optional(),
-}).strict().refine(value =>
-  (value.phase === 'verifying' ? value.resourceHeld : value.phase === 'held' || !value.resourceHeld) &&
-  (value.phase !== 'verified' || value.nativeVersion !== undefined) &&
-  (value.reason === undefined || value.phase === 'held'));
-export const protectedStoredRuntimeSourceCommandSchema = legacyStoredRuntimeSourceCommandSchema.safeExtend({
-  providerId: z.literal('opencode'),
-  selectionFingerprintKdf: secretFingerprintKdfSchema,
-  sourceIdentity: runtimeSourceIdentitySchema,
-  publicationJson: legacyStoredRuntimeSourceCommandSchema.shape.publicationJson.unwrap(),
-}).strict().refine(validRuntimeSourceIdentityPair);
-export const storedRuntimeSourceCommandSchema = z.union([
+import {
+  ManagementCommandError,
+  assertManagementTarget,
+  nativeCoordinationPurpose,
+  nativeLocalReadinessPurpose,
+  modelProbeIdentitySchema,
+  modelProbeCoordinationIdentitySchema,
+  storedCredentialCommandSchema,
+  storedOAuthCommandSchema,
+  modelReadinessReferenceSchema,
+  storedModelProbeSchema,
+  storedRuntimeSourceCommandSchema,
+} from './commandIdentity.js';
+import type {
+  ReadinessPreparationAnchor,
+  ModelReadinessProbeScope,
+  ModelReadinessReference,
+  StoredModelProbe,
+} from './commandIdentity.js';
+export {
+  nativeCoordinationPurpose,
+  nativeLocalReadinessPurpose,
+  modelProbeIdentitySchema,
+  modelProbeInputSchema,
+  modelProbeCoordinationIdentitySchema,
+  projectModelProbeSnapshot,
+  storedCredentialCommandSchema,
+  storedOAuthCommandSchema,
+  readinessSourceReferenceSchema,
+  localModelReadinessOriginSchema,
+  localModelReadinessPreparationSchema,
+  nativeLocalReadinessEvidenceSchema,
+  modelReadinessProbeScopeSchema,
+  modelReadinessReferenceSchema,
+  storedModelProbeSchema,
   legacyStoredRuntimeSourceCommandSchema,
   protectedStoredRuntimeSourceCommandSchema,
-]);
-export type StoredRuntimeSourceCommand = z.infer<typeof storedRuntimeSourceCommandSchema>;
+  storedRuntimeSourceCommandSchema,
+} from './commandIdentity.js';
+export type {
+  NativeModelProbePurpose,
+  ModelProbeInput,
+  StoredCredentialCommand,
+  StoredOAuthCommand,
+  LocalModelReadinessOrigin,
+  ReadinessSourceReference,
+  LocalModelReadinessPreparation,
+  ReadinessPreparationAnchor,
+  NativeLocalReadinessEvidence,
+  ModelReadinessProbeScope,
+  ModelReadinessReference,
+  StoredModelProbe,
+  StoredRuntimeSourceCommand,
+} from './commandIdentity.js';
+import type { ManagementTarget } from './commandIdentity.js';
+export {
+  ManagementCommandError,
+  assertManagementTarget,
+  oauthIdentitySchema,
+  oauthStartSchema,
+  oauthCompleteSchema,
+  oauthStartOriginal,
+  oauthCompletionOriginal,
+  projectOAuthSnapshot,
+  projectOAuthPendingSnapshot,
+  projectOAuthAuthorization,
+} from './commandIdentity.js';
+export type {
+  ManagementTarget,
+  OAuthStart,
+  OAuthComplete,
+  OAuthIdentity,
+  OAuthCompletionInput,
+} from './commandIdentity.js';
+import { storedExtensionCommandSchema } from '../extensions/extensionRecords.js';
+import type { ProviderModelProbeSnapshot } from './contracts.js';
 
 export const storedManagementCommandSchema = z.union([
   z.discriminatedUnion('kind', [
@@ -364,18 +96,6 @@ export interface ManagementCommandStore {
   write(record: StoredManagementCommand): void;
   list(): Iterable<StoredManagementCommand>;
 }
-export interface ManagementTarget {
-  profileId: string;
-  configRevision: string;
-  selectionDigest: string;
-  selectionFingerprintKdf?: Readonly<SecretFingerprintKdf> | undefined;
-  resourceId: string;
-}
-export class ManagementCommandError extends Error {
-  constructor(readonly code: 'invalid' | 'conflict' | 'busy' | 'held') {
-    super(`Provider management command ${code}`);
-  }
-}
 /** Private cold preparation carries the actual snapshot; it is not an observed readiness refusal. */
 export class ModelReadinessPreparationRequired extends ManagementCommandError {
   readonly original: Readonly<StoredModelProbe>;
@@ -383,18 +103,6 @@ export class ModelReadinessPreparationRequired extends ManagementCommandError {
     super('held');
     this.original = Object.freeze(structuredClone(original));
   }
-}
-
-export function assertManagementTarget(saved: ManagementTarget, selected: ManagementTarget): void {
-  if (
-    saved.profileId !== selected.profileId ||
-    saved.configRevision !== selected.configRevision ||
-    saved.selectionDigest !== selected.selectionDigest ||
-    saved.selectionFingerprintKdf?.version !== selected.selectionFingerprintKdf?.version ||
-    saved.selectionFingerprintKdf?.salt !== selected.selectionFingerprintKdf?.salt ||
-    saved.resourceId !== selected.resourceId
-  )
-    throw new ManagementCommandError('conflict');
 }
 
 /** Select cleanup from actual active originals, not a replacement's claimed scope. */
@@ -407,17 +115,18 @@ export function selectTeamProbeCleanup(
   destinationKey?: string
 ): { commands: StoredModelProbe[]; held: boolean } {
   const matches = (scope: ModelReadinessProbeScope | undefined) =>
-    scope !== undefined && scope.teamBindingDigest === teamBindingDigest &&
+    scope !== undefined &&
+    scope.teamBindingDigest === teamBindingDigest &&
     (actionDigest === undefined || scope.actionDigest === actionDigest) &&
-    (destinationKey === undefined || scope.destinationKeys.length === 1 &&
-      scope.destinationKeys[0] === destinationKey);
-  const active = new Map(activeRecords.map(row => [row.commandId, row]));
+    (destinationKey === undefined ||
+      (scope.destinationKeys.length === 1 && scope.destinationKeys[0] === destinationKey));
+  const active = new Map(activeRecords.map((row) => [row.commandId, row]));
   const commands = new Map<string, StoredModelProbe>();
   let held = [...debt.values()].some(matches);
   for (const row of records) {
     if (row.kind !== 'model.probe' || !matches(row.readinessScope)) continue;
     const original = active.get(row.commandId);
-    if (debt.has(row.commandId) || original && !matches(original.readinessScope)) {
+    if (debt.has(row.commandId) || (original && !matches(original.readinessScope))) {
       held = true;
       continue;
     }
@@ -437,7 +146,8 @@ export function createProbeReader(
   assertAdmission: () => void,
   hasDebt: (commandId: string) => boolean
 ) {
-  return (original: Readonly<StoredModelProbe> | null,
+  return (
+    original: Readonly<StoredModelProbe> | null,
     readOriginal: () => Readonly<StoredModelProbe> | null
   ): (() => boolean) => {
     const entry = original ? active.get(original.commandId) : undefined;
@@ -448,11 +158,16 @@ export function createProbeReader(
         assertAdmission();
         const current = readOriginal();
         assertAdmission();
-        lost = !!entry?.originalLost || !!current?.ok && hasDebt(current.commandId) ||
+        lost =
+          !!entry?.originalLost ||
+          (!!current?.ok && hasDebt(current.commandId)) ||
           (entry !== undefined && entry.saved.readinessRetired !== original?.readinessRetired) ||
           !managementValuesEqual(current, entry?.saved ?? original);
         return !lost;
-      } catch { lost = true; return false; }
+      } catch {
+        lost = true;
+        return false;
+      }
     };
   };
 }
@@ -470,3 +185,384 @@ export function validateOriginalModelProbe(
     throw new ManagementCommandError('conflict');
   return saved;
 }
+
+/** Read continuations observe the same actual probe owner and its uncertainty/debt. */
+export function createModelProbeReads(ports: {
+  options: ModelProbeOwnerOptions;
+  assertAdmission(): void;
+  original(input: z.infer<typeof modelProbeIdentitySchema>): StoredModelProbe | undefined;
+  snapshot(saved: StoredModelProbe): ProviderModelProbeSnapshot;
+  probeUncertain(saved: Readonly<StoredModelProbe>): boolean;
+  preparing(commandId: string): PendingProbePreparation | undefined;
+}) {
+  const id = modelProbeIdentitySchema.shape.commandId;
+
+  function readPreparation(commandId: string): {
+    present: boolean;
+    anchor?: ReadinessPreparationAnchor;
+  } {
+    ports.assertAdmission();
+    const saved = ports.options.store.read(id.parse(commandId));
+    if (!saved) return { present: false };
+    if (saved.kind !== 'model.probe') throw new ManagementCommandError('conflict');
+    const anchor = saved.localModelReadinessPreparation;
+    if (anchor && anchor.anchorCommandId !== commandId)
+      throw new ManagementCommandError('conflict');
+    return { present: true, ...(anchor ? { anchor: structuredClone(anchor) } : {}) };
+  }
+
+  function readNativeReadiness(raw: unknown) {
+    ports.assertAdmission();
+    const input = modelProbeCoordinationIdentitySchema.parse(raw),
+      saved = ports.original(input);
+    if (!saved) return null;
+    if (saved.purpose !== nativeLocalReadinessPurpose || saved.context !== input.context)
+      throw new ManagementCommandError('conflict');
+    assertManagementTarget(saved, ports.options.select(input.profileId, input.configRevision));
+    if (
+      ports.probeUncertain(saved) ||
+      saved.phase !== 'completed' ||
+      !saved.ok ||
+      saved.readinessRetired ||
+      saved.resourceHeld ||
+      !saved.readiness ||
+      saved.readiness.evidence.decision !== 'allow' ||
+      saved.readiness.evidence.ordinary !== 'confirmed' ||
+      !originCurrent(saved) ||
+      Date.now() >= saved.expiresAt ||
+      saved.readiness.context !== input.context ||
+      saved.readiness.selectionDigest !== saved.selectionDigest
+    )
+      throw new ManagementCommandError('held');
+    return Object.freeze({ ...ports.snapshot(saved), readiness: structuredClone(saved.readiness) });
+  }
+
+  function readRetainedProbe(commandId: string, context: string): Readonly<StoredModelProbe> {
+    ports.assertAdmission();
+    const saved = ports.options.store.read(id.parse(commandId));
+    if (!saved || saved.kind !== 'model.probe' || saved.context !== context)
+      throw new ManagementCommandError('conflict');
+    return Object.freeze(structuredClone(saved));
+  }
+
+  function readScopedProbe(
+    commandId: string,
+    teamBindingDigest: string,
+    selectionDigest: string
+  ): Readonly<StoredModelProbe> {
+    ports.assertAdmission();
+    const saved = ports.options.store.read(id.parse(commandId));
+    if (
+      !saved ||
+      saved.kind !== 'model.probe' ||
+      !saved.context ||
+      saved.readinessScope?.teamBindingDigest !== teamBindingDigest ||
+      saved.readinessScope.selectionDigest !== selectionDigest
+    )
+      throw new ManagementCommandError('conflict');
+    return Object.freeze(structuredClone(saved));
+  }
+
+  function captureReadinessReference(
+    commandId: string,
+    context: string,
+    inspect: (saved: Readonly<StoredModelProbe>) => {
+      target: ManagementTarget;
+      originCurrent: boolean;
+      accountDigest?: string;
+    }
+  ): ModelReadinessReference {
+    let phase:
+      | 'read'
+      | 'inspect'
+      | 'admission'
+      | 'target'
+      | 'scope'
+      | 'retired'
+      | 'completion'
+      | 'probe-expiry'
+      | 'scope-cutoff'
+      | 'preparation-expiry'
+      | 'origin'
+      | 'purpose'
+      | 'readiness'
+      | 'account'
+      | 'projection' = 'read';
+    let reason: 'held' | 'threw' = 'threw';
+    let probeCutoff: number | null = null,
+      probeNow: number | null = null;
+    let scopeCutoff: number | null = null,
+      scopeNow: number | null = null;
+    let preparationCutoff: number | null = null,
+      preparationNow: number | null = null;
+    const held: () => never = () => {
+      reason = 'held';
+      throw new ManagementCommandError('held');
+    };
+    try {
+      const saved = readRetainedProbe(commandId, context);
+      phase = 'inspect';
+      const current = inspect(saved);
+      phase = 'admission';
+      ports.assertAdmission();
+      phase = 'target';
+      assertManagementTarget(saved, current.target);
+      phase = 'scope';
+      if (!saved.readinessScope) held();
+      phase = 'retired';
+      if (saved.readinessRetired) held();
+      phase = 'completion';
+      if (
+        ports.probeUncertain(saved) ||
+        saved.phase !== 'completed' ||
+        !saved.ok ||
+        saved.resourceHeld
+      )
+        held();
+      phase = 'probe-expiry';
+      if ((probeNow = Date.now()) >= (probeCutoff = saved.expiresAt)) held();
+      phase = 'scope-cutoff';
+      if ((scopeNow = Date.now()) >= (scopeCutoff = saved.readinessScope.cutoff)) held();
+      phase = 'preparation-expiry';
+      if (
+        saved.localModelReadinessPreparation &&
+        (preparationNow = Date.now()) >=
+          (preparationCutoff = saved.localModelReadinessPreparation.expiresAt)
+      )
+        held();
+      phase = 'origin';
+      if (!current.originCurrent) held();
+      phase = 'purpose';
+      if (saved.purpose !== undefined && saved.purpose !== nativeLocalReadinessPurpose) held();
+      phase = 'readiness';
+      if (
+        saved.purpose === nativeLocalReadinessPurpose &&
+        (!saved.readiness ||
+          saved.readiness.context !== context ||
+          saved.readiness.selectionDigest !== saved.selectionDigest ||
+          saved.readiness.evidence.decision !== 'allow' ||
+          saved.readiness.evidence.ordinary !== 'confirmed' ||
+          saved.readiness.evidence.accountDigest !== current.accountDigest)
+      )
+        held();
+      phase = 'account';
+      if (
+        (saved.nativeFileKeyWitness !== undefined && current.accountDigest === undefined) ||
+        (saved.readinessScope.accountDigest !== undefined &&
+          saved.readinessScope.accountDigest !== current.accountDigest)
+      )
+        held();
+      phase = 'projection';
+      return modelReadinessReferenceSchema.parse({
+        commandId,
+        context,
+        profileId: saved.profileId,
+        configRevision: saved.configRevision,
+        fingerprint: saved.fingerprint,
+        selectionDigest: saved.selectionDigest,
+        resourceId: saved.resourceId,
+        purpose: saved.purpose ?? 'ordinary',
+        expiresAt: saved.expiresAt,
+        preparationDigest: managementDigest({
+          scope: saved.readinessScope,
+          anchor: saved.localModelReadinessPreparation ?? null,
+          origin: saved.localModelReadinessOrigin ?? null,
+          ...(saved.nativeFileKeyWitness === undefined
+            ? {}
+            : { nativeFileKeyWitness: managementDigest(saved.nativeFileKeyWitness) }),
+        }),
+        mechanismDigest: saved.readinessScope.mechanismDigest,
+      });
+    } catch (error) {
+      if (error instanceof ModelReadinessPreparationRequired) throw error;
+      if (refusalChannel.hasSubscribers)
+        try {
+          refusalChannel.publish({
+            kind: 'reference',
+            commandDigest: managementDigest(commandId),
+            contextDigest: managementDigest(context),
+            phase,
+            reason,
+            probeCutoff,
+            probeNow,
+            scopeCutoff,
+            scopeNow,
+            preparationCutoff,
+            preparationNow,
+          });
+        } catch {
+          /* The original refusal remains authoritative. */
+        }
+      throw error;
+    }
+  }
+
+  function assertReadinessReference(
+    reference: ModelReadinessReference,
+    inspect: Parameters<typeof captureReadinessReference>[2]
+  ): void {
+    const input = modelReadinessReferenceSchema.parse(reference);
+    if (
+      managementDigest(input) !==
+      managementDigest(captureReadinessReference(input.commandId, input.context, inspect))
+    )
+      throw new ManagementCommandError('conflict');
+  }
+
+  function readReadinessProvenance(
+    reference: ModelReadinessReference,
+    inspect: Parameters<typeof captureReadinessReference>[2]
+  ): Readonly<StoredModelProbe> {
+    const input = modelReadinessReferenceSchema.parse(reference);
+    const saved = readRetainedProbe(input.commandId, input.context),
+      current = inspect(saved);
+    assertManagementTarget(saved, current.target);
+    if (
+      ports.probeUncertain(saved) ||
+      !saved.readinessScope ||
+      saved.phase !== 'completed' ||
+      !saved.ok ||
+      saved.resourceHeld ||
+      !current.originCurrent ||
+      saved.fingerprint !== input.fingerprint ||
+      saved.selectionDigest !== input.selectionDigest ||
+      saved.resourceId !== input.resourceId ||
+      saved.profileId !== input.profileId ||
+      saved.configRevision !== input.configRevision ||
+      saved.expiresAt !== input.expiresAt ||
+      (saved.purpose ?? 'ordinary') !== input.purpose ||
+      saved.readinessScope.mechanismDigest !== input.mechanismDigest ||
+      managementDigest({
+        scope: saved.readinessScope,
+        anchor: saved.localModelReadinessPreparation ?? null,
+        origin: saved.localModelReadinessOrigin ?? null,
+        ...(saved.nativeFileKeyWitness === undefined
+          ? {}
+          : { nativeFileKeyWitness: managementDigest(saved.nativeFileKeyWitness) }),
+      }) !== input.preparationDigest ||
+      (saved.purpose === undefined
+        ? saved.readinessScope.kind !== 'native'
+        : saved.purpose !== nativeLocalReadinessPurpose ||
+          !saved.readiness ||
+          saved.readiness.context !== input.context ||
+          saved.readiness.selectionDigest !== saved.selectionDigest ||
+          saved.readiness.evidence.decision !== 'allow' ||
+          saved.readiness.evidence.ordinary !== 'confirmed' ||
+          saved.readiness.evidence.accountDigest !== current.accountDigest) ||
+      (saved.nativeFileKeyWitness !== undefined && current.accountDigest === undefined) ||
+      (saved.readinessScope.accountDigest !== undefined &&
+        saved.readinessScope.accountDigest !== current.accountDigest)
+    )
+      throw new ManagementCommandError('held');
+    ports.assertAdmission();
+    return saved;
+  }
+
+  function readNativeCoordination(raw: unknown): ProviderModelProbeSnapshot | null {
+    ports.assertAdmission();
+    const input = modelProbeCoordinationIdentitySchema.parse(raw),
+      saved = ports.original(input);
+    if (!saved) return null;
+    if (saved.purpose !== nativeCoordinationPurpose || saved.context !== input.context)
+      throw new ManagementCommandError('conflict');
+    assertManagementTarget(saved, ports.options.select(input.profileId, input.configRevision));
+    if (
+      ports.probeUncertain(saved) ||
+      saved.phase !== 'completed' ||
+      !saved.ok ||
+      saved.resourceHeld ||
+      Date.now() >= saved.expiresAt
+    )
+      throw new ManagementCommandError('held');
+    return ports.snapshot(saved);
+  }
+
+  function read(raw: unknown): ProviderModelProbeSnapshot | null {
+    ports.assertAdmission();
+    const input = modelProbeIdentitySchema.parse(raw),
+      saved = ports.original(input);
+    return saved ? ports.snapshot(saved) : null;
+  }
+
+  function readCurrent(raw: unknown): ProviderModelProbeSnapshot | null {
+    ports.assertAdmission();
+    const input = modelProbeIdentitySchema.parse(raw),
+      saved = ports.original(input);
+    if (!saved) return null;
+    assertManagementTarget(saved, ports.options.select(input.profileId, input.configRevision));
+    if (!originCurrent(saved)) throw new ManagementCommandError('held');
+    return ports.snapshot(saved);
+  }
+
+  function readContextual(commandId: string, context: string): ProviderModelProbeSnapshot | null {
+    ports.assertAdmission();
+    const saved = ports.options.store.read(id.parse(commandId));
+    if (!saved) return null;
+    if (saved.kind !== 'model.probe' || saved.context !== context)
+      throw new ManagementCommandError('conflict');
+    return ports.snapshot(saved);
+  }
+
+  function readPreparationContextual(
+    commandId: string,
+    context: string,
+    legacyIdentity?: (
+      original: Readonly<StoredModelProbe>,
+      readOriginal: () => unknown
+    ) => { profileId: string; configRevision: string; context: string }
+  ): Readonly<StoredModelProbe> | null {
+    ports.assertAdmission();
+    const saved = ports.options.store.read(id.parse(commandId));
+    if (!saved) {
+      const pending = ports.preparing(commandId);
+      if (pending && pending.context !== context && pending.resolvedContext !== context)
+        throw new ManagementCommandError('conflict');
+      return null;
+    }
+    if (saved.kind !== 'model.probe') throw new ManagementCommandError('conflict');
+    if ((saved.preparationContext ?? saved.context) !== context) {
+      if (saved.preparationContext !== undefined || !legacyIdentity)
+        throw new ManagementCommandError('conflict');
+      const original = legacyIdentity(saved, () => ports.options.store.read(commandId));
+      if (
+        original.profileId !== saved.profileId ||
+        original.configRevision !== saved.configRevision ||
+        original.context !== saved.context
+      )
+        throw new ManagementCommandError('conflict');
+    }
+    ports.assertAdmission();
+    if (!managementValuesEqual(saved, ports.options.store.read(commandId) ?? null))
+      throw new ManagementCommandError('conflict');
+    return Object.freeze(structuredClone(saved));
+  }
+
+  function originCurrent(saved: StoredModelProbe): boolean {
+    if (!saved.localModelReadinessOrigin) return true;
+    try {
+      return (
+        ports.options.readinessOriginCurrent?.(saved.localModelReadinessOrigin, saved) === true
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  return {
+    readPreparation,
+    readNativeReadiness,
+    readRetainedProbe,
+    readScopedProbe,
+    captureReadinessReference,
+    assertReadinessReference,
+    readReadinessProvenance,
+    readNativeCoordination,
+    read,
+    readCurrent,
+    readContextual,
+    readPreparationContextual,
+    originCurrent,
+  };
+}
+
+const refusalChannel = channel('agent-teams.legacy-host.first-refusal');

@@ -9,7 +9,8 @@ import type { TestContext } from 'node:test';
 
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
-import { captureCreateTeamDraft, captureLegacyCreateTeamProbeIdentity } from '../dist/composition/captureCreateTeamDraft.js';
+import { captureCreateTeamDraft } from '../dist/composition/captureCreateTeamDraft.js';
+import { captureLegacyCreateTeamProbeIdentity } from '../dist/composition/savedTeamModelProbe.js';
 import { captureOpenCodeManagementCoordinates } from '../dist/composition/captureOpenCodeManagementCoordinates.js';
 import { CreateTeamLaunchCoordinator } from '../dist/composition/CreateTeamLaunchCoordinator.js';
 import { ProviderManagementCoordinator } from '../dist/composition/ProviderManagementCoordinator.js';
@@ -27,7 +28,6 @@ import { digest, effectId } from '../dist/team/identity.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
 import type { TeamProbeManagement } from '../dist/composition/captureTeamProbePreparation.js';
-import type { RuntimeRecipeSources } from '../dist/composition/runtimeSourceContracts.js';
 import type { ProviderManagementProfile } from '../dist/management/profile.js';
 import type { LocalModelReadinessPreparation, ManagementTarget, StoredModelProbe, ReadinessSourceReference } from '../dist/management/commandRecords.js';
 import type { ModelProbeInput, ModelProbePreparation } from '../dist/management/ModelProbeOwner.js';
@@ -35,6 +35,7 @@ import { createTeamLaunchPreparationInputSchema } from '../dist/team-registry/cr
 import type { CreateTeamLaunchPreparationInput } from '../dist/team-registry/createLaunchContracts.js';
 
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
+import { runtimeSourceSelectionFixture } from './fixtures/runtime-source-selection.ts';
 
 const options = { concurrency: false, timeout: 20_000 };
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -67,7 +68,7 @@ function readinessReference(path: string, root: string): ReadinessSourceReferenc
   }) };
 }
 
-async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude', sources?: RuntimeRecipeSources) {
+async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude', withSources = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-protected-create-')));
   const home = join(root, 'home'), cwd = join(root, 'project'), config = join(root, 'config');
   for (const path of [home, cwd, config]) mkdirSync(path, { mode: 0o700 });
@@ -109,6 +110,7 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
     { ownerId: profile.owner.ownerId, profileId: profile.owner.profileId }, assertCurrent);
   const header = headerStore.createInitial(assertCurrent);
   const captureHeader = () => { headerReads++; header.assertCurrent(); return header; };
+  const sources = withSources ? await runtimeSourceSelectionFixture(profile, assertCurrent, captureHeader) : undefined;
   let templates = await prepareRuntimeTemplateFixture(profile, captureHeader, assertCurrent);
   const captureTemplates = () => templates;
   let initializeSources: (() => Promise<void>) | undefined;
@@ -177,7 +179,14 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
   let registryEffects = 0;
   const coordinator = new CreateTeamLaunchCoordinator({ profile, management, assertCurrent, captureTemplates,
     initializeSources: async () => { await initializeSources?.(); },
-    ...(sources ? { sources } : {}),
+    ...(sources ? { sources: sources.index,
+      prepareTemplates: async (_providers, current, descriptor) => {
+        current();
+        assert.deepEqual(descriptor, header.value.fingerprintKdf);
+        templates?.assertHeader(header);
+        current();
+        return templates;
+      } } : {}),
     registry: {
       create: () => { registryEffects++; assert.fail('TEST proof case may not create a Team'); },
       lookup: () => null,
@@ -196,10 +205,10 @@ async function fixture(t: TestContext, provider: 'claude' | 'opencode' = 'claude
     assert.equal(rows().some(row => row.phase === 'running'), false, 'TEST bounded original owner settlement');
   };
   t.after(async () => {
-    try { await probes.close(); await parent.close(); }
+    try { await probes.close(); await parent.close(); await sources?.index.close(); }
     finally { rmSync(root, { recursive: true, force: true }); }
   });
-  return { root, profile, input, template, header, headerStore, captureHeader, captureTemplates, assertCurrent, coordinator, parent,
+  return { root, profile, input, template, header, headerStore, captureHeader, captureTemplates, assertCurrent, coordinator, parent, sources,
     async prepareTemplates() { templates = await prepareRuntimeTemplateFixture(profile, captureHeader, assertCurrent); },
     initialize: (action: (() => Promise<void>) | undefined) => { initializeSources = action; },
     management, store, probes, profiles, rows, settle, admit, select,
@@ -278,8 +287,9 @@ test('Create identities bind all original Runtime fields with the retained Host 
   const reopened = new FileHostFingerprintIdentity(f.root,
     { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId }, () => {}).readExisting();
   assert.ok(reopened);
+  const coldTemplates = await prepareRuntimeTemplateFixture(f.profile, () => reopened);
   const cold = await captureCreateTeamDraft(f.profile, f.input, reopened, () => {}, true,
-    undefined, undefined, f.captureTemplates());
+    undefined, undefined, coldTemplates);
   assert.equal(cold.draftDigest, first.draftDigest);
   assert.equal(cold.selections[0]!.selection.profile.profileId, profileId);
 
@@ -288,7 +298,7 @@ test('Create identities bind all original Runtime fields with the retained Host 
   f.template.limits.outputEvents++;
   assert.throws(first.assertCurrent, refused);
   await f.prepareTemplates();
-  const changed = await captureCreateTeamDraft(f.profile, f.input, reopened, () => {}, true,
+  const changed = await captureCreateTeamDraft(f.profile, f.input, f.header, () => {}, true,
     undefined, undefined, f.captureTemplates());
   assert.notEqual(changed.draftDigest, first.draftDigest);
   assert.notEqual(changed.selections[0]!.selection.profile.profileId, profileId);
@@ -297,7 +307,7 @@ test('Create identities bind all original Runtime fields with the retained Host 
   f.template.limits.outputEvents = originalEvents;
   assert.throws(first.assertCurrent, refused, 'observed loss does not revive an issued capture');
   await f.prepareTemplates();
-  const recovered = await captureCreateTeamDraft(f.profile, f.input, reopened, () => {}, true,
+  const recovered = await captureCreateTeamDraft(f.profile, f.input, f.header, () => {}, true,
     undefined, undefined, f.captureTemplates());
   assert.equal(recovered.draftDigest, first.draftDigest);
   assert.equal(recovered.selections[0]!.selection.profile.profileId, profileId);
@@ -306,27 +316,73 @@ test('Create identities bind all original Runtime fields with the retained Host 
   assert.equal(f.counts().registryEffects, 0);
 });
 
-test('a source selected before the first KDF cannot be replaced by a later default', options, async t => {
-  let revision = 'a'.repeat(64);
-  const sourceId = 'b'.repeat(64);
-  const sources: RuntimeRecipeSources = {
-    currentForRecipe: () => ({ sourceId, revision }),
-    resolveRecipe: (reference, _scope, _project, recipe) => {
-      assert.equal(reference.sourceId, sourceId);
-      return structuredClone(recipe);
-    },
-  };
-  const f = await fixture(t, 'claude', sources), boundary = cryptoBoundary(t);
+test('a source selected before the first KDF refuses rollback to a different actual retained default', options, async t => {
+  const f = await fixture(t, 'claude', true);
+  const indexPath = join(f.root, 'runtime-sources', 'index.json');
+  const first = await f.sources!.publish('TEST-source-first');
+  const previous = readFileSync(indexPath);
+  const second = await f.sources!.publish('TEST-source-second');
+  const current = readFileSync(indexPath);
+  assert.notEqual(first.selection.revision, second.selection.revision);
+  const boundary = cryptoBoundary(t);
   const pending = boundary.track(f.coordinator.prepare('start', f.input));
   await Promise.race([boundary.entered, pending.then(() => assert.fail('TEST preparation ended before crypto'))]);
-  revision = 'c'.repeat(64);
-  boundary.finish();
-  await assert.rejects(pending, refused);
+  try {
+    writeFileSync(indexPath, previous, { mode: 0o600 });
+    boundary.finish();
+    await assert.rejects(pending, refused);
+  } finally { writeFileSync(indexPath, current, { mode: 0o600 }); }
   assert.equal(boundary.count(), 1);
   assert.deepEqual(f.rows(), []);
   assert.equal(f.counts().nativeRuns, 0);
   assert.equal(f.counts().registryEffects, 0);
   for (const buffer of boundary.buffers) assert.ok(buffer.every(byte => byte === 0));
+});
+
+test('Create owns actual selected sources before the existing preparation owner defers its callback', options, async t => {
+  const f = await fixture(t, 'claude', true), sources = f.sources!.index;
+  const first = await f.sources!.publish('TEST-selected-before-callback');
+  const captured: unknown[] = [];
+  const capture = sources.captureRecipeSelection.bind(sources), publish = sources.publish.bind(sources);
+  t.mock.method(sources, 'captureRecipeSelection', (input: Parameters<typeof capture>[0]) => {
+    const original = capture(input);
+    captured.push(original.reference);
+    return original;
+  });
+  let boundary: ReturnType<typeof cryptoBoundary> | undefined;
+  let pending: ReturnType<typeof f.coordinator.prepare> | undefined;
+  t.mock.method(sources, 'publish', (raw: unknown, admit: Parameters<typeof publish>[1]) => publish(raw, profile => {
+    admit(profile);
+    // Publication has finished its actual material work; the original atomic commit follows this callback.
+    assert.equal(pending, undefined);
+    boundary = cryptoBoundary(t);
+    pending = boundary.track(f.coordinator.prepare('start', f.input));
+    assert.equal(captured.length, 2, 'both actual source slots precede the preparation owner microtask');
+  }));
+  const second = await f.sources!.publish('TEST-published-during-admission');
+  assert.notEqual(second.selection.revision, first.selection.revision);
+  assert.deepEqual(captured, Array.from({ length: 2 }, () => ({
+    sourceId: first.selection.sourceId, revision: first.selection.revision,
+  })));
+  assert.ok(pending && boundary);
+  await assert.rejects(pending, refused);
+  assert.equal(boundary.count(), 0, 'the captured source loss is refused before new material work');
+  assert.deepEqual(f.rows(), []);
+  assert.equal(f.counts().nativeRuns, 0);
+  assert.equal(f.counts().registryEffects, 0);
+});
+
+test('Create refuses a raw template replacement before the registered preparation callback runs', options, async t => {
+  const f = await fixture(t), boundary = cryptoBoundary(t), before = f.counts();
+  const pending = boundary.track(f.coordinator.prepare('start', f.input));
+  f.template.environment.TEST_PRIVATE_KEY = 'TEST-new-private-key';
+  await assert.rejects(pending, refused);
+  assert.equal(boundary.count(), 0);
+  assert.equal(f.counts().headerReads, before.headerReads);
+  assert.equal(f.counts().writes, before.writes);
+  assert.deepEqual(f.rows(), []);
+  assert.equal(f.counts().nativeRuns, 0);
+  assert.equal(f.counts().registryEffects, 0);
 });
 
 test('pending Create cancellation refuses a changed draft and settles the same original without Header access', options, async t => {
@@ -436,13 +492,13 @@ test('a changed full original during readonly target preparation cannot be overw
   } finally { release.resolve(); await Promise.allSettled([pending]); f.afterTarget(undefined); }
 });
 
-async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
+async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>, useSource = false) {
   if (f.template.provider !== 'opencode') assert.fail('TEST legacy fixture requires OpenCode');
   // Preserve deliberately noncanonical insertion order from an actual historical raw profile.
   const { environment, ...rest } = f.template;
   f.profile.runtime!.providerTemplates = [{ environment, ...rest }];
   const captured = await captureCreateTeamDraft(f.profile, f.input, f.header, f.assertCurrent,
-    true, undefined, undefined, f.captureTemplates());
+    true, useSource ? f.sources!.index : undefined, undefined, f.captureTemplates());
   const selected = captured.selections.find(row => row.memberName === 'team-lead');
   assert.ok(selected);
   const recipe = selected.recipe;
@@ -460,8 +516,11 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
     selectionDigest: managementDigest({ profile, directories: coordinates.directories }),
   };
   const commandId = effectId('creation-probe', digest(f.profile.owner), f.input.preparationId, 'team-lead');
-  const draftDigest = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
+  const seedDraftDigest = digest({ owner: f.profile.owner, principalId: f.profile.principalId,
     draft: f.input.draft, templates: f.profile.runtime!.providerTemplates });
+  const sourceReferences = captured.sourceSelections.map(({ memberName, ...reference }) => ({ ...reference,
+    memberId: memberName === 'team-lead' ? 'lead' : effectId('creation-preflight-member', memberName) }));
+  const draftDigest = sourceReferences.length ? digest({ seedDraftDigest, sourceReferences }) : seedDraftDigest;
   const selection = { ...selected.selection, profile };
   const context = digest({ draftDigest, preparationId: f.input.preparationId, selection });
   const request: ModelProbeInput = { commandId, profileId: key, configRevision: key,
@@ -486,9 +545,11 @@ async function seedLegacy(f: Awaited<ReturnType<typeof fixture>>) {
   assert.equal(original.phase, 'completed'); assert.equal(original.ok, true);
   assert.equal(original.selectionFingerprintKdf, undefined);
   assert.equal(original.preparationContext, undefined);
-  const observed = captureLegacyCreateTeamProbeIdentity(f.profile, f.input, 'team-lead', () => {},
-    original, () => f.store.read(commandId));
-  assert.equal(observed.profileId, key);
+  if (!useSource) {
+    const observed = captureLegacyCreateTeamProbeIdentity(f.profile, f.input, 'team-lead', () => {},
+      original, () => f.store.read(commandId));
+    assert.equal(observed.profileId, key);
+  } else assert.equal(sourceReferences.length, 2, 'both source references came from the actual source owner');
   return { original, draftDigest, key };
 }
 
@@ -514,6 +575,68 @@ test('exact historical Create proof remains readable and replayable without a fi
   assert.equal(cancelled.ready, false);
   assert.equal(f.counts().headerReads, reads);
   assert.equal(f.counts().nativeRuns, 1);
+});
+
+test('historical source-associated Create exposes only original read and cleanup when material is unavailable', options, async t => {
+  const f = await fixture(t, 'opencode', true);
+  const first = await f.sources!.publish('TEST-legacy-selected-source');
+  const { original, draftDigest } = await seedLegacy(f, true);
+  await f.sources!.publish('TEST-later-selected-source');
+  await f.sources!.index.close();
+  rmSync(first.executable.path);
+  writeFileSync(join(f.root, '.host-fingerprint-identity.json'), '{TEST unavailable original header', { mode: 0o600 });
+  const before = JSON.stringify(f.rows()), counts = f.counts();
+  f.initialize(async () => assert.fail('TEST historical observation cannot initialize sources'));
+  t.mock.method(crypto, 'scrypt', () => assert.fail('TEST historical observation cannot derive material'));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const read = await f.coordinator.prepare('read', f.input);
+  assert.equal(read.ready, true);
+  assert.equal(read.draftDigest, draftDigest);
+  assert.ok(read.probes.every(row => row.commandId === original.commandId && row.phase === 'completed'));
+  const changed = structuredClone(f.input);
+  changed.draft.savedSettings.prompt = 'TEST foreign stored scope';
+  await assert.rejects(f.coordinator.prepare('read', changed), refused);
+  await assert.rejects(f.coordinator.prepare('cancel', changed), refused);
+  await assert.rejects(f.coordinator.prepare('start', f.input), refused);
+  await assert.rejects(f.coordinator.submit('TEST-unavailable-original-submit', f.input), refused);
+  const cancelled = await f.coordinator.prepare('cancel', f.input);
+  assert.equal(cancelled.ready, false);
+  assert.equal(cancelled.probes[0]!.commandId, original.commandId);
+  assert.equal(JSON.stringify(f.rows()), before);
+  assert.equal(f.counts().headerReads, counts.headerReads);
+  assert.equal(f.counts().writes, counts.writes);
+  assert.equal(f.counts().nativeRuns, counts.nativeRuns);
+  assert.equal(f.counts().registryEffects, 0);
+});
+
+test('historical Create observation checks the full saved scope and brackets its original owner snapshot', options, async t => {
+  const f = await fixture(t, 'opencode'), { original } = await seedLegacy(f);
+  const counts = f.counts();
+  t.mock.method(crypto, 'scrypt', () => assert.fail('TEST stored observation cannot derive material'));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  for (const scope of [
+    { ...original.readinessScope!, actionDigest: 'a'.repeat(64) },
+    { ...original.readinessScope!, selectionDigest: 'b'.repeat(64) },
+    { ...original.readinessScope!, rosterRevision: 'c'.repeat(64) },
+    { ...original.readinessScope!, destinationKeys: [runtimeDigest('team-lead'), runtimeDigest('TEST-foreign-member')] },
+  ]) {
+    f.store.write({ ...original, readinessScope: scope });
+    await assert.rejects(f.coordinator.prepare('read', f.input), refused);
+    f.store.write(original);
+  }
+  const read = f.probes.readContextual.bind(f.probes);
+  t.mock.method(f.probes, 'readContextual', (commandId: string, context: string) => {
+    const snapshot = read(commandId, context);
+    if (commandId === original.commandId) f.store.write({ ...original, expiresAt: original.expiresAt - 1 });
+    return snapshot;
+  });
+  await assert.rejects(f.coordinator.prepare('read', f.input), { reason: 'creation-original-changed' });
+  f.store.write(original);
+  assert.equal(f.counts().headerReads, counts.headerReads);
+  assert.equal(f.counts().nativeRuns, counts.nativeRuns);
+  assert.equal(f.counts().registryEffects, 0);
 });
 
 test('a partially completed legacy Create continues with a strong next group and the same retained source locator', options, async t => {
@@ -570,18 +693,35 @@ test('Create cancellation owns pending template initialization before any new He
   }
 });
 
-test('Create validates its actual template selection before evaluating the prepared getter', options, async t => {
+test('Create validates its actual template selection before Header capture or the prepared getter', options, async t => {
   const f = await fixture(t), before = f.counts();
-  let captures = 0;
-  const capture = () => captureCreateTeamDraft(f.profile, f.input, f.header, () => {}, true,
+  let captures = 0, headers = 0;
+  const capture = () => captureCreateTeamDraft(f.profile, f.input, () => { headers++; return f.header; }, () => {}, true,
     undefined, undefined, () => { captures++; throw new Error('TEST malformed selection cannot capture templates'); });
   f.profile.runtime!.providerTemplates!.push(structuredClone(f.template));
   await assert.rejects(capture(), { reason: 'runtime-template-ambiguous' });
   assert.equal(captures, 0);
+  assert.equal(headers, 0);
   f.profile.runtime!.providerTemplates = [];
   await assert.rejects(capture(), { reason: 'creation-provider-unconfigured' });
   assert.equal(captures, 0);
+  assert.equal(headers, 0);
   assert.deepEqual(f.rows(), []);
   assert.equal(f.counts().writes, before.writes);
   assert.equal(f.counts().nativeRuns, before.nativeRuns);
+});
+
+test('Create cannot transfer real templates between distinct actual Header observations with equal descriptors', options, async t => {
+  const f = await fixture(t), boundary = cryptoBoundary(t), before = f.counts();
+  const other = new FileHostFingerprintIdentity(f.root,
+    { ownerId: f.profile.owner.ownerId, profileId: f.profile.owner.profileId }, f.assertCurrent).readExisting();
+  assert.ok(other);
+  assert.deepEqual(other.value.fingerprintKdf, f.header.value.fingerprintKdf);
+  assert.notEqual(other.value, f.header.value);
+  await assert.rejects(captureCreateTeamDraft(f.profile, f.input, other, f.assertCurrent,
+    true, undefined, undefined, f.captureTemplates()), { reason: 'runtime-template-original' });
+  assert.equal(boundary.count(), 0);
+  assert.equal(f.counts().writes, before.writes);
+  assert.equal(f.counts().nativeRuns, before.nativeRuns);
+  assert.equal(f.counts().registryEffects, before.registryEffects);
 });

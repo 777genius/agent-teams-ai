@@ -269,7 +269,7 @@ export function withCapturedClaudeAuthentication(
       }
     },
     async connectProvider(input, scope) {
-      if (input.runtimeId !== 'claude') return original.connectProvider(input);
+      if (input.runtimeId !== 'claude') return original.connectProvider(input, scope);
       const captured = {
         ...input,
         metadata: input.metadata ? { ...input.metadata } : input.metadata,

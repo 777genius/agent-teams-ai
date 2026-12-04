@@ -1,10 +1,12 @@
 import { capturedWorkspaceIdentity as rootIdentity } from './capturedWorkspaceIdentity.js';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { digest, safeSegment } from '../team/identity.js';
 import { teamCommandPath, validateCommandEntry } from '../team/commandEntries.js';
 import { deliveryIdentity } from '../team/DeliveryRecovery.js';
 import { deliveryFingerprint, normalizeBinding, runtimeDigest } from '../runtime/identity.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import type { FileChangeSummary } from '@agent-teams/task-change-ledger/contracts';
 import type { ReviewOriginScope } from '@agent-teams/task-change-ledger/review-transport';
 import type { CapturedReviewEvidence as PrivateEvidence } from '@agent-teams/task-change-ledger';
@@ -16,7 +18,7 @@ import { validateRestoreJournal } from '../team-launch/validateRestoreJournal.js
 import { validateLaunchPreparation } from '../team-launch/launchPreparation.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-import type { HostedTeam } from './MemberEntry.js';
+import type { HostedTeam, RuntimeMemberObservation } from './MemberEntry.js';
 
 const row = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid captured review evidence');
@@ -54,6 +56,8 @@ export function resolveCapturedReviewWorkspaces(options: {
   files: readonly FileChangeSummary[];
   legacyProjectPath?: string;
   initialRuntimeMembers?: readonly RuntimeMemberProfile[];
+  /** Actual cold inventory; a supplied empty inventory is authoritative. */
+  readInitialRuntimeObservations?(): readonly RuntimeMemberObservation[];
   principalId: string;
 }): CapturedReviewWorkspaceSet {
   const { evidence, origin, team } = options;
@@ -62,6 +66,7 @@ export function resolveCapturedReviewWorkspaces(options: {
   const roots = new Map<string, string>();
   const actors = new Map<string, string>();
   const sources = new Map<string, { value: string; data: Record<string, unknown> }>();
+  const initialObservations: RuntimeMemberObservation[] = [];
   const ownerRoot = join(options.ownerStorageRoot, 'teams', safeSegment(team.definition.binding.teamName), '.host-owner');
   const read = (file: string, limit = 1024 * 1024): Record<string, unknown> => {
     const cached = sources.get(file);
@@ -99,14 +104,24 @@ export function resolveCapturedReviewWorkspaces(options: {
     const registered = registrations.filter(value => value.launchId === binding.runId);
     if (registered.length > 1) throw new Error('Ambiguous captured launch');
     if (!registered.length) {
-      // Initial profile sessions have no launch capture. An exact trusted native profile is
-      // the only fallback; current saved cwd/member name never substitutes for it.
-      const profiles = (options.initialRuntimeMembers ?? []).filter(profile =>
+      // Read-only original metadata proves workspace provenance, never private material or execution.
+      const inventory = options.readInitialRuntimeObservations?.();
+      if (options.readInitialRuntimeObservations && (!Array.isArray(inventory) || inventory.length > 256))
+        throw new Error('Original workspace inventory unavailable');
+      const observed = inventory?.filter(value => value.binding.backendId === binding.backendId &&
+        value.binding.teamId === binding.teamId && value.binding.runId === binding.runId &&
+        value.binding.memberId === binding.memberId && value.profile.sessionId === runtime.config?.sessionId);
+      if (observed && observed.length !== 1) throw new Error('Original workspace inventory unavailable');
+      const observation = observed?.[0];
+      observation?.assertOriginal();
+      if (observation && !initialObservations.includes(observation)) initialObservations.push(observation);
+      const profiles = inventory === undefined ? (options.initialRuntimeMembers ?? []).filter(profile =>
         profile.teamId === binding.teamId && profile.memberId === binding.memberId &&
-        profile.sessionId === runtime.config?.sessionId);
-      if (profiles.length !== 1 || profiles[0]!.cwd !== path) throw new Error('Original workspace source unavailable');
-      const profile = profiles[0]!;
-      if (profile.generation !== runtime.config!.generation || profile.configRevision !== runtime.config!.configRevision) {
+        profile.sessionId === runtime.config?.sessionId) : [];
+      const profile = observation?.profile ?? (profiles.length === 1 ? profiles[0] : undefined);
+      if (!profile || profile.cwd !== path) throw new Error('Original workspace source unavailable');
+      if (observation?.profilePairs || profile.generation !== runtime.config!.generation ||
+          profile.configRevision !== runtime.config!.configRevision) {
         // A real retained selection proves the successor's numeric generation and captured
         // configuration. Never invent a newer initial profile or use a current saved path.
         const launch = read(join(ownerRoot, 'launches', `${runtimeDigest(binding.runId)}.json`)) as unknown as TeamLaunchRecord;
@@ -115,7 +130,16 @@ export function resolveCapturedReviewWorkspaces(options: {
         validateRestoreJournal(launch);
         validateLaunchPreparation(launch);
         const selected = runtimeBindings.current(binding);
-        if (!selected || selected.baseConfigurationDigest !== runtimeDigest(profile) ||
+        if (!selected || !validProfileDigestPairs(selected)) throw new Error('Original workspace successor is unavailable');
+        const originalPairs = observation?.profilePairs;
+        if (originalPairs) observation!.assertProfileIdentity();
+        if (originalPairs ? !validProfileDigestPairs(originalPairs)
+          : inventory !== undefined || selected.baseConfigurationIdentity !== undefined || profiles.length !== 1)
+          throw new Error('Original workspace base identity unavailable');
+        const baseDigest = originalPairs?.baseConfigurationDigest ?? runtimeDigest(profiles[0]!);
+        const baseIdentity = originalPairs?.baseConfigurationIdentity;
+        if (!sameProfileDigestPair(selected.baseConfigurationDigest, selected.baseConfigurationIdentity,
+            baseDigest, baseIdentity) ||
             (runtimeDigest(selected.binding) !== runtimeDigest(binding) &&
               !runtimeBindings.retained(selected.binding, binding)))
           throw new Error('Original workspace successor is unavailable');
@@ -124,7 +148,9 @@ export function resolveCapturedReviewWorkspaces(options: {
           .filter(member => member.memberId === binding.memberId && member.binding &&
             runtimeDigest(normalizeBinding(member.binding)) === runtimeDigest(binding));
         if (!witnesses.length || witnesses.some(member =>
-            member.baseConfigurationDigest !== runtimeDigest(profile) ||
+            !validProfileDigestPairs(member) ||
+            !sameProfileDigestPair(member.baseConfigurationDigest, member.baseConfigurationIdentity,
+              baseDigest, baseIdentity) ||
             member.runtimeGeneration !== runtime.config!.generation || member.configRevision !== runtime.config!.configRevision))
           throw new Error('Original workspace successor configuration changed');
       }
@@ -246,6 +272,31 @@ export function resolveCapturedReviewWorkspaces(options: {
     evidenceFingerprint: digest(evidence), assertCurrent() {
     for (const [actorId, label] of actors) assertActor(actorId, label);
     if (digest(options.initialRuntimeMembers ?? []) !== initialFingerprint) throw new Error('Captured initial workspace source changed');
+    const inventory = options.readInitialRuntimeObservations?.();
+    if (initialObservations.length && (!Array.isArray(inventory) || inventory.length > 256))
+      throw new Error('Captured initial workspace inventory changed');
+    for (const observation of initialObservations) {
+      if (observation.profilePairs) observation.assertProfileIdentity();
+      else observation.assertOriginal();
+      const matches = inventory!.filter(value => isDeepStrictEqual(value.binding, observation.binding));
+      if (matches.length !== 1) throw new Error('Captured initial workspace inventory changed');
+      const current = matches[0]!;
+      if (current.profilePairs) current.assertProfileIdentity();
+      else current.assertOriginal();
+      const pairs = observation.profilePairs, nextPairs = current.profilePairs;
+      if (!isDeepStrictEqual(current.profile, observation.profile) ||
+          !isDeepStrictEqual(current.delivery, observation.delivery) ||
+          !isDeepStrictEqual(current.config, observation.config) ||
+          !isDeepStrictEqual(current.configuration, observation.configuration) ||
+          !isDeepStrictEqual(current.selection, observation.selection) ||
+          (pairs === undefined ? nextPairs !== undefined : !nextPairs ||
+            !validProfileDigestPairs(pairs) || !validProfileDigestPairs(nextPairs) ||
+            !sameProfileDigestPair(pairs.configurationDigest, pairs.configurationIdentity,
+              nextPairs.configurationDigest, nextPairs.configurationIdentity) ||
+            !sameProfileDigestPair(pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity,
+              nextPairs.baseConfigurationDigest, nextPairs.baseConfigurationIdentity)))
+        throw new Error('Captured initial workspace inventory changed');
+    }
     if (digest(team.owner.runtimeCaptures(options.principalId)) !== registeredFingerprint) throw new Error('Captured workspace registrations changed');
     for (const root of result) if (rootIdentity(root.path) !== root.identity) throw new Error('Captured review workspace changed');
     for (const [file, source] of sources) if (stamp(file).value !== source.value) throw new Error('Captured review original source/config changed');

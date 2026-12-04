@@ -23,7 +23,7 @@ export function readGroupRuntime(options: {
   const inputBytes = entry.profile.limits.inputBytes;
   if (!Number.isSafeInteger(inputBytes) || inputBytes <= 0 || inputBytes > MAX_RUNTIME_INPUT_BYTES)
     return null;
-  const profileDigest = runtimeDigest(entry.profile);
+  const profileJSON = JSON.stringify(entry.profile);
   const catalog = entry.endpoint?.getCatalogReceipt?.();
   if (
     !catalog ||
@@ -51,7 +51,7 @@ export function readGroupRuntime(options: {
     binding: structuredClone(entry.delivery),
     protocolVersion: 1,
     groupReactionProtocolVersion: 1,
-    isCurrent: async () => runtimeDigest(entry.profile) === profileDigest &&
+    isCurrent: async () => JSON.stringify(entry.profile) === profileJSON &&
       readGroupRuntime(options)?.runKey === runKey,
   };
 }

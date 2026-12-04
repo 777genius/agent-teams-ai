@@ -1,10 +1,18 @@
 import { captureOpenCodeConfigurationSource } from '../adapters/providers/OpenCodeConfigurationSource.js';
+import { prepareProviderProbeFileKey } from './createProviderManagementMethods.js';
 import { captureOpenCodeReadinessOrigin } from '../adapters/providers/OpenCodeReadinessOrigin.js';
 import { captureOpenCodeV2Configuration } from '../adapters/providers/OpenCodeV2CapturedConfiguration.js';
-import { OpenCodeV2CredentialScope, RetainedOpenCodeProbeOriginal } from '../adapters/providers/OpenCodeV2CredentialScope.js';
+import {
+  OpenCodeV2CredentialScope,
+  RetainedOpenCodeProbeOriginal,
+} from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import { AcceptedOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
 import type { DeferredOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2SelectedFileKey.js';
-import { assertManagementTarget, ManagementCommandError, storedModelProbeSchema } from '../management/commandRecords.js';
+import {
+  assertManagementTarget,
+  ManagementCommandError,
+  storedModelProbeSchema,
+} from '../management/commandRecords.js';
 import { nativeLocalReadinessPurpose } from '../management/ModelProbeOwner.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { PreparedManagementTarget } from '../management/PreparedManagementTarget.js';
@@ -15,13 +23,17 @@ import { secretFingerprintsEqual } from '../management/secretFingerprint.js';
 import type { CapturedOpenCodeAccount } from '../adapters/providers/PreparedOpenCodeAccount.js';
 import { capturedOpenCodeV2KeysEqual } from '../adapters/providers/OpenCodeV2CredentialScope.js';
 import { resolveOpenCodeEnvironment } from '../adapters/providers/resolveOpenCodeEnvironment.js';
-import { assertOpenCodeV2NativeModel, selectOpenCodeV2ManagementModel } from './openCodeV2ModelSelection.js';
+import {
+  assertOpenCodeV2NativeModel,
+  selectOpenCodeV2ManagementModel,
+} from './openCodeV2ModelSelection.js';
 import type { ModelProbeInput } from '../management/ModelProbeOwner.js';
 import type { StoredModelProbe } from '../management/commandRecords.js';
 import type { OpenCodeManagementProfile } from '../management/profile.js';
 import type { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
 
 export type PreparedOpenCodeProbeAccount = PreparedOpenCodeAccount | RetainedOpenCodeAccount;
+export type CaptureOpenCodeProbeAccountMaterial = typeof captureOpenCodeProbeAccountMaterial;
 
 export interface PreparedModelFileKey {
   readonly commandId: string;
@@ -30,7 +42,9 @@ export interface PreparedModelFileKey {
 }
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-function held(): never { throw new ManagementCommandError('held'); }
+function held(): never {
+  throw new ManagementCommandError('held');
+}
 
 function openCodeModelId(providerId: string, modelId: string): string {
   return modelId.startsWith(providerId + '/') ? modelId.slice(providerId.length + 1) : modelId;
@@ -40,20 +54,40 @@ function openCodeModelId(providerId: string, modelId: string): string {
 function loopback(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   let url: URL;
-  try { url = new URL(value.trim()); } catch { return false; }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return false;
+  }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
     return false;
   let hostname = url.hostname.toLowerCase().replace(/(?:^\[|\]$)/g, '');
   if (hostname.includes(':')) {
-    const mapped = /^\[::ffff:([a-f0-9]+):([a-f0-9]+)\]$/.exec(new URL('https://[' + hostname + ']').hostname);
+    const mapped = /^\[::ffff:([a-f0-9]+):([a-f0-9]+)\]$/.exec(
+      new URL('https://[' + hostname + ']').hostname
+    );
     if (mapped) {
-      const high = Number.parseInt(mapped[1]!, 16), low = Number.parseInt(mapped[2]!, 16);
+      const high = Number.parseInt(mapped[1]!, 16),
+        low = Number.parseInt(mapped[2]!, 16);
       hostname = [high >>> 8, high & 255, low >>> 8, low & 255].join('.');
     }
   }
-  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname)?.slice(1).map(Number);
-  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '::1' ||
-    !!octets?.every(value => value <= 255) && octets[0] === 127;
+  const octets = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+    .exec(hostname)
+    ?.slice(1)
+    .map(Number);
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname === '::1' ||
+    (!!octets?.every((value) => value <= 255) && octets[0] === 127)
+  );
 }
 
 /** Existing synchronous inspection compares a nominal preclaim proof; it never derives one. */
@@ -65,10 +99,25 @@ export function captureOpenCodeProbeAccount(
   capturedOrigin = original?.localModelReadinessOrigin,
   preparedFileKey?: PreparedModelFileKey,
   preparedAccount?: PreparedOpenCodeProbeAccount
-): { digest: string; isCurrent(): boolean; nativeCredentialScopeDigest?: string;
-  assertPreparedCredential?(credential: PreparedOpenCodeV2Credential | undefined): void } | undefined {
-  return captureOpenCodeProbeAccountInspection(profile, input, ownerCurrent, original, capturedOrigin,
-    undefined, preparedFileKey, undefined, preparedAccount)?.account;
+):
+  | {
+      digest: string;
+      isCurrent(): boolean;
+      nativeCredentialScopeDigest?: string;
+      assertPreparedCredential?(credential: PreparedOpenCodeV2Credential | undefined): void;
+    }
+  | undefined {
+  return captureOpenCodeProbeAccountInspection(
+    profile,
+    input,
+    ownerCurrent,
+    original,
+    capturedOrigin,
+    undefined,
+    preparedFileKey,
+    undefined,
+    preparedAccount
+  )?.account;
 }
 
 export function captureOpenCodeProbeAccountInspection(
@@ -81,38 +130,74 @@ export function captureOpenCodeProbeAccountInspection(
   preparedFileKey?: PreparedModelFileKey,
   prepareFile?: (source: DeferredOpenCodeV2FileKey, assertOriginal: () => void) => void,
   preparedAccount?: PreparedOpenCodeProbeAccount
-): {
-  account: NonNullable<ReturnType<typeof captureOpenCodeProbeAccount>>;
-  origin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined;
-  memberReference?: {
-    target: ReturnType<ProviderManagementCoordinator['readinessTarget']>;
-    originCurrent: boolean; accountDigest: string;
-  };
-} | undefined {
-  if (!(preparedAccount instanceof PreparedOpenCodeAccount) && !(preparedAccount instanceof RetainedOpenCodeAccount)) held();
-  const retained = preparedAccount instanceof RetainedOpenCodeAccount
-    ? preparedAccount.originalSource(profile, original ?? held()) : undefined;
-  const captured = captureOpenCodeProbeAccountMaterial(profile, input, ownerCurrent, original,
-    capturedOrigin, memberTarget, preparedFileKey, prepareFile, preparedAccount.authCredential, 'model', retained);
+):
+  | {
+      account: NonNullable<ReturnType<typeof captureOpenCodeProbeAccount>>;
+      origin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined;
+      memberReference?: {
+        target: ReturnType<ProviderManagementCoordinator['readinessTarget']>;
+        originCurrent: boolean;
+        accountDigest: string;
+      };
+    }
+  | undefined {
+  if (
+    !(preparedAccount instanceof PreparedOpenCodeAccount) &&
+    !(preparedAccount instanceof RetainedOpenCodeAccount)
+  )
+    held();
+  const retained =
+    preparedAccount instanceof RetainedOpenCodeAccount
+      ? preparedAccount.originalSource(profile, original ?? held())
+      : undefined;
+  const captured = captureOpenCodeProbeAccountMaterial(
+    profile,
+    input,
+    ownerCurrent,
+    original,
+    capturedOrigin,
+    memberTarget,
+    preparedFileKey,
+    prepareFile,
+    preparedAccount.authCredential,
+    'model',
+    retained
+  );
   if (!captured) return undefined;
   preparedAccount.assertCapturedIdentity(profile, captured.source);
   if (!preparedAccount.hasAccount() || preparedAccount.digest === undefined) return undefined;
   const account = {
     digest: preparedAccount.digest,
     isCurrent: () => {
-      try { preparedAccount.assertIdentity(); return captured.source.isCurrent(); }
-      catch { return false; }
+      try {
+        preparedAccount.assertIdentity();
+        return captured.source.isCurrent();
+      } catch {
+        return false;
+      }
     },
-    ...(preparedAccount.nativeCredentialScopeDigest === undefined ? {} : {
-      nativeCredentialScopeDigest: preparedAccount.nativeCredentialScopeDigest,
-    }),
-    ...(preparedAccount instanceof RetainedOpenCodeAccount && preparedAccount.needsPreparedCredential()
-      ? { assertPreparedCredential: (credential: PreparedOpenCodeV2Credential | undefined) =>
-          preparedAccount.assertPreparedCredential(credential) } : {}),
+    ...(preparedAccount.nativeCredentialScopeDigest === undefined
+      ? {}
+      : {
+          nativeCredentialScopeDigest: preparedAccount.nativeCredentialScopeDigest,
+        }),
+    ...(preparedAccount instanceof RetainedOpenCodeAccount &&
+    preparedAccount.needsPreparedCredential()
+      ? {
+          assertPreparedCredential: (credential: PreparedOpenCodeV2Credential | undefined) =>
+            preparedAccount.assertPreparedCredential(credential),
+        }
+      : {}),
   };
-  return { account, origin: captured.origin, ...(captured.memberReference ? {
-    memberReference: { ...captured.memberReference, accountDigest: account.digest },
-  } : {}) };
+  return {
+    account,
+    origin: captured.origin,
+    ...(captured.memberReference
+      ? {
+          memberReference: { ...captured.memberReference, accountDigest: account.digest },
+        }
+      : {}),
+  };
 }
 
 /** Direct raw preparation is outside synchronous account-authority and durable admission. */
@@ -130,15 +215,28 @@ export async function prepareOpenCodeProbeAccount(options: {
   preparedAuth?: PreparedOpenCodeV2Credential;
   originalAccount?: unknown;
 }): Promise<PreparedOpenCodeAccount> {
-  const { profile, input, target, isCurrent, assertOperationOriginal, original,
-    capturedOrigin, preparedFileKey, originalAccount } = options;
+  const {
+    profile,
+    input,
+    target,
+    isCurrent,
+    assertOperationOriginal,
+    original,
+    capturedOrigin,
+    preparedFileKey,
+    originalAccount,
+  } = options;
   if (options.inputMode && options.configurationPurpose) held();
   const capturedInput = structuredClone(input);
   // Public probe aliases are decoded by the same existing selector; private account reads stay native.
-  const captureProfile = options.inputMode === 'probe' && profile.nativeGeneration === 'v2'
-    ? selectOpenCodeV2ManagementModel(profile, capturedInput) : profile;
-  const nativeInput = captureProfile !== profile && captureProfile.nativeModel
-    ? captureProfile.nativeModel : capturedInput;
+  const captureProfile =
+    options.inputMode === 'probe' && profile.nativeGeneration === 'v2'
+      ? selectOpenCodeV2ManagementModel(profile, capturedInput)
+      : profile;
+  const nativeInput =
+    captureProfile !== profile && captureProfile.nativeModel
+      ? captureProfile.nativeModel
+      : capturedInput;
   const capturedOriginal = original && structuredClone(original);
   const suppliedOrigin = capturedOrigin ?? original?.localModelReadinessOrigin;
   const origin = suppliedOrigin === undefined ? undefined : structuredClone(suppliedOrigin);
@@ -146,12 +244,17 @@ export async function prepareOpenCodeProbeAccount(options: {
   const check = () => {
     assertOperationOriginal();
     target.assertMatches(profile);
-    if (!isCurrent() || !managementValuesEqual(input, capturedInput) ||
-        !managementValuesEqual(suppliedOrigin ?? null, origin ?? null) ||
-        preparationOrigin && !preparationOrigin.isCurrent() || original &&
+    if (
+      !isCurrent() ||
+      !managementValuesEqual(input, capturedInput) ||
+      !managementValuesEqual(suppliedOrigin ?? null, origin ?? null) ||
+      (preparationOrigin && !preparationOrigin.isCurrent()) ||
+      (original &&
         (original.selectionFingerprintKdf === undefined ||
           !managementValuesEqual(original.selectionFingerprintKdf, target.fingerprintKdf) ||
-          !managementValuesEqual(original, capturedOriginal))) held();
+          !managementValuesEqual(original, capturedOriginal)))
+    )
+      held();
   };
   const lifetime = () => {
     target.assertMatches(profile);
@@ -162,22 +265,41 @@ export async function prepareOpenCodeProbeAccount(options: {
     assertOpenCodeV2NativeModel(captureProfile, nativeInput);
   // Original policy refusal precedes auth capture; this extra bracket is preparation-only.
   preparationOrigin = origin
-    ? captureOpenCodeReadinessOrigin(origin, captureProfile, nativeInput.providerId, isCurrent) : undefined;
+    ? captureOpenCodeReadinessOrigin(origin, captureProfile, nativeInput.providerId, isCurrent)
+    : undefined;
   check();
   let auth = options.preparedAuth;
   if (profile.nativeGeneration === 'v2') {
     const raw = new OpenCodeV2CredentialScope(profile, input.providerId, isCurrent).capture();
     if (auth) {
-      if (!PreparedOpenCodeV2Credential.is(auth) || !managementValuesEqual(auth.fingerprintKdf, target.fingerprintKdf)) held();
+      if (
+        !PreparedOpenCodeV2Credential.is(auth) ||
+        !managementValuesEqual(auth.fingerprintKdf, target.fingerprintKdf)
+      )
+        held();
       auth.assertMatches(raw);
     } else {
-      try { auth = await PreparedOpenCodeV2Credential.fresh(raw, lifetime, { ...target.fingerprintKdf }); }
-      finally { check(); }
+      try {
+        auth = await PreparedOpenCodeV2Credential.fresh(raw, lifetime, {
+          ...target.fingerprintKdf,
+        });
+      } finally {
+        check();
+      }
     }
   } else if (auth) held();
-  const captured = captureOpenCodeProbeAccountMaterial(captureProfile, nativeInput, isCurrent,
-    original, origin,
-    undefined, preparedFileKey, undefined, auth, options.configurationPurpose ?? 'model');
+  const captured = captureOpenCodeProbeAccountMaterial(
+    captureProfile,
+    nativeInput,
+    isCurrent,
+    original,
+    origin,
+    undefined,
+    preparedFileKey,
+    undefined,
+    auth,
+    options.configurationPurpose ?? 'model'
+  );
   if (!captured) held();
   let selected: PreparedOpenCodeV2Credential | undefined;
   if (captured.source.key) {
@@ -185,19 +307,31 @@ export async function prepareOpenCodeProbeAccount(options: {
       selected = auth;
     else {
       try {
-        selected = await PreparedOpenCodeV2Credential.fresh(
-          captured.source.key, lifetime, { ...target.fingerprintKdf });
-      } finally { check(); }
+        selected = await PreparedOpenCodeV2Credential.fresh(captured.source.key, lifetime, {
+          ...target.fingerprintKdf,
+        });
+      } finally {
+        check();
+      }
     }
   }
   const credentials = { ...(auth ? { auth } : {}), ...(selected ? { selected } : {}) };
   let prepared: PreparedOpenCodeAccount;
   try {
-    prepared = originalAccount === undefined
-      ? await PreparedOpenCodeAccount.fresh(profile, captured.source, target, credentials, check)
-      : await PreparedOpenCodeAccount.retained(profile, captured.source, target, credentials,
-          originalAccount, check);
-  } finally { check(); }
+    prepared =
+      originalAccount === undefined
+        ? await PreparedOpenCodeAccount.fresh(profile, captured.source, target, credentials, check)
+        : await PreparedOpenCodeAccount.retained(
+            profile,
+            captured.source,
+            target,
+            credentials,
+            originalAccount,
+            check
+          );
+  } finally {
+    check();
+  }
   prepared.assertMatches(profile, captured.source);
   check();
   return prepared;
@@ -216,67 +350,125 @@ function captureOpenCodeProbeAccountMaterial(
   preparedAuth?: PreparedOpenCodeV2Credential,
   purpose: 'model' | 'catalog' = 'model',
   retained?: RetainedOpenCodeProbeOriginal
-): {
-  source: CapturedOpenCodeAccount;
-  origin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined;
-  memberReference?: {
-    target: ReturnType<ProviderManagementCoordinator['readinessTarget']>;
-    originCurrent: boolean;
-  };
-} | undefined {
+):
+  | {
+      source: CapturedOpenCodeAccount;
+      origin: ReturnType<typeof captureOpenCodeReadinessOrigin> | undefined;
+      memberReference?: {
+        target: ReturnType<ProviderManagementCoordinator['readinessTarget']>;
+        originCurrent: boolean;
+      };
+    }
+  | undefined {
   if (retained) {
-    if (!original || !RetainedOpenCodeProbeOriginal.is(retained) || preparedAuth || purpose !== 'model') held();
+    if (
+      !original ||
+      !RetainedOpenCodeProbeOriginal.is(retained) ||
+      preparedAuth ||
+      purpose !== 'model'
+    )
+      held();
     retained.assertIdentity(profile, original);
   }
-  if (profile.nativeGeneration === 'v2' && purpose === 'model') assertOpenCodeV2NativeModel(profile, input);
+  if (profile.nativeGeneration === 'v2' && purpose === 'model')
+    assertOpenCodeV2NativeModel(profile, input);
   // The original declaration is only a hint; the complete source observation below
   // must confirm it before grouping this private, synchronous, read-only inspection.
-  const workspace = memberTarget && capturedOrigin?.workspaces.find(row => row.path === profile.cwd);
-  const declared = workspace && ((!workspace.project.invalid &&
-    workspace.project.providers.find(row => row.providerId === input.providerId)) ||
-    (!('notConsulted' in workspace.global) &&
-      workspace.global.providers.find(row => row.providerId === input.providerId)));
-  const bracket = memberTarget !== undefined && profile.nativeGeneration !== 'v2' &&
-    original !== undefined && original.nativeFileKeyWitness === undefined &&
-    !!declared && declared.hasConfiguredApiKey === true;
-  const before = bracket && capturedOrigin
-    ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent) : undefined;
+  const workspace =
+    memberTarget && capturedOrigin?.workspaces.find((row) => row.path === profile.cwd);
+  const declared =
+    workspace &&
+    ((!workspace.project.invalid &&
+      workspace.project.providers.find((row) => row.providerId === input.providerId)) ||
+      (!('notConsulted' in workspace.global) &&
+        workspace.global.providers.find((row) => row.providerId === input.providerId)));
+  const bracket =
+    memberTarget !== undefined &&
+    profile.nativeGeneration !== 'v2' &&
+    original !== undefined &&
+    original.nativeFileKeyWitness === undefined &&
+    !!declared &&
+    declared.hasConfiguredApiKey === true;
+  const before =
+    bracket && capturedOrigin
+      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent)
+      : undefined;
   if (bracket && before?.policy?.hasConfiguredApiKey !== true) held();
   const resolve = (value: unknown): unknown =>
     resolveOpenCodeEnvironment(value, profile.environment, 256 * 1024, held);
   let capturedConfig: Record<string, unknown> | undefined, capturedConfiguredKey: unknown;
-  const source = captureOpenCodeConfigurationSource(profile,
-    profile.nativeGeneration === 'v2' ? profile.embedded?.configurationSource : undefined, ownerCurrent, undefined,
-    bracket ? value => {
-      capturedConfig = value;
-      const provider = object(value.provider) ? value.provider[input.providerId] : undefined;
-      const apiKey = object(provider) && object(provider.options) ? provider.options.apiKey : undefined;
-      capturedConfiguredKey = typeof apiKey === 'string' && apiKey.includes('{file:') ? apiKey : resolve(apiKey);
-    } : undefined);
-  const policy = before ?? (capturedOrigin
-    ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent) : undefined);
-  const raw = bracket ? capturedConfig ?? held() : source.read();
+  const source = captureOpenCodeConfigurationSource(
+    profile,
+    profile.nativeGeneration === 'v2' ? profile.embedded?.configurationSource : undefined,
+    ownerCurrent,
+    undefined,
+    bracket
+      ? (value) => {
+          capturedConfig = value;
+          const provider = object(value.provider) ? value.provider[input.providerId] : undefined;
+          const apiKey =
+            object(provider) && object(provider.options) ? provider.options.apiKey : undefined;
+          capturedConfiguredKey =
+            typeof apiKey === 'string' && apiKey.includes('{file:') ? apiKey : resolve(apiKey);
+        }
+      : undefined
+  );
+  const policy =
+    before ??
+    (capturedOrigin
+      ? captureOpenCodeReadinessOrigin(capturedOrigin, profile, input.providerId, ownerCurrent)
+      : undefined);
+  const raw = bracket ? (capturedConfig ?? held()) : source.read();
   const provider = object(raw.provider) ? raw.provider[input.providerId] : undefined;
   const options = object(provider) && object(provider.options) ? provider.options : {};
-  const configuredKey = bracket ? capturedConfiguredKey : ((policy || profile.nativeGeneration === 'v2') &&
-    typeof options.apiKey === 'string' && options.apiKey.includes('{file:') ? options.apiKey : resolve(options.apiKey));
-  const selectedUrl = policy ? policy.policy?.baseUrl
-    : object(provider) && provider.npm === '@ai-sdk/openai-compatible' ? resolve(options.baseURL) : undefined;
-  const configured = policy?.policy?.hasConfiguredApiKey ??
+  const configuredKey = bracket
+    ? capturedConfiguredKey
+    : (policy || profile.nativeGeneration === 'v2') &&
+        typeof options.apiKey === 'string' &&
+        options.apiKey.includes('{file:')
+      ? options.apiKey
+      : resolve(options.apiKey);
+  const selectedUrl = policy
+    ? policy.policy?.baseUrl
+    : object(provider) && provider.npm === '@ai-sdk/openai-compatible'
+      ? resolve(options.baseURL)
+      : undefined;
+  const configured =
+    policy?.policy?.hasConfiguredApiKey ??
     (typeof configuredKey === 'string' && Boolean(configuredKey.trim()));
-  const modelId = profile.nativeGeneration === 'v2' ? input.modelId
-    : openCodeModelId(input.providerId, input.modelId);
-  const configuration = profile.nativeGeneration === 'v2' && (!retained || profile.embedded?.configurationSource)
-    ? captureOpenCodeV2Configuration(profile, { providerId: input.providerId, modelId }, ownerCurrent,
-      purpose, profile.embedded?.configurationSource ? { source, config: raw } : undefined, preparedAuth, retained)
-    : undefined;
-  const authKey = profile.nativeGeneration === 'v2' && !retained
-    ? new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).capture() : undefined;
-  if (authKey) { if (!preparedAuth) held(); preparedAuth.assertBinding(authKey); }
-  const needsKey = !configuration?.selectedFile && (profile.nativeGeneration === 'v2' || loopback(selectedUrl) && !configured);
-  const fallbackKey = needsKey && !configuration?.key
-    ? authKey ?? new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).capture() : undefined;
-  const key = needsKey ? configuration?.key ?? fallbackKey : undefined;
+  const modelId =
+    profile.nativeGeneration === 'v2'
+      ? input.modelId
+      : openCodeModelId(input.providerId, input.modelId);
+  const configuration =
+    profile.nativeGeneration === 'v2' && (!retained || profile.embedded?.configurationSource)
+      ? captureOpenCodeV2Configuration(
+          profile,
+          { providerId: input.providerId, modelId },
+          ownerCurrent,
+          purpose,
+          profile.embedded?.configurationSource ? { source, config: raw } : undefined,
+          preparedAuth,
+          retained
+        )
+      : undefined;
+  const authKey =
+    profile.nativeGeneration === 'v2' && !retained
+      ? new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).capture()
+      : undefined;
+  if (authKey) {
+    if (!preparedAuth) held();
+    preparedAuth.assertBinding(authKey);
+  }
+  const needsKey =
+    !configuration?.selectedFile &&
+    (profile.nativeGeneration === 'v2' || (loopback(selectedUrl) && !configured));
+  const fallbackKey =
+    needsKey && !configuration?.key
+      ? (authKey ??
+        new OpenCodeV2CredentialScope(profile, input.providerId, source.isCurrent).capture())
+      : undefined;
+  const key = needsKey ? (configuration?.key ?? fallbackKey) : undefined;
   const v2Fallback = profile.nativeGeneration === 'v2' ? fallbackKey : undefined;
   let fileProof: AcceptedOpenCodeV2FileKey | undefined;
   const nativeCurrent = () => {
@@ -289,16 +481,28 @@ function captureOpenCodeProbeAccountMaterial(
       if (!bracket && !ownerCurrent()) return false;
       // A nominal configuration key carries configuration.isCurrent itself.
       // Only a separate fallback key needs another check after that same callback.
-      return source.isCurrent() && (configuration?.isCurrent() ?? true) &&
-        (key === configuration?.key || (key?.isCurrent() ?? true)) && (fileProof?.filesCurrent() ?? true);
-    } catch { return false; }
+      return (
+        source.isCurrent() &&
+        (configuration?.isCurrent() ?? true) &&
+        (key === configuration?.key || (key?.isCurrent() ?? true)) &&
+        (fileProof?.filesCurrent() ?? true)
+      );
+    } catch {
+      return false;
+    }
   };
   const current = () => {
-    try { return nativeCurrent() && (policy?.isCurrent() ?? true); } catch { return false; }
+    try {
+      return nativeCurrent() && (policy?.isCurrent() ?? true);
+    } catch {
+      return false;
+    }
   };
   if (!bracket && !current()) held();
   const captured = (): CapturedOpenCodeAccount => ({
-    selection: { providerId: input.providerId, modelId }, configuredKey, isCurrent: current,
+    selection: { providerId: input.providerId, modelId },
+    configuredKey,
+    isCurrent: current,
     ...(configuration ? { configuration } : {}),
     ...(key ? { key } : {}),
     ...(authKey ? { authKey } : {}),
@@ -308,23 +512,45 @@ function captureOpenCodeProbeAccountMaterial(
     // Initial scope commits the original source/selection but cannot invent its future native key.
     if (!original) return { source: captured(), origin: policy };
     const assertOriginal = () => {
-      if (!current() || original.phase !== 'completed' || !original.ok || original.resourceHeld ||
-          !original.context || original.profileId !== profile.profileId || original.configRevision !== profile.configRevision ||
-          original.providerId !== input.providerId ||
-          (profile.nativeGeneration === 'v2' ? original.modelId !== input.modelId
-            : original.modelId !== input.modelId && `${input.providerId}/${original.modelId}` !== input.modelId) ||
-          (original.purpose === undefined ? original.readinessScope?.kind !== 'native' :
-            original.purpose !== nativeLocalReadinessPurpose || !original.readiness || original.readiness.context !== original.context ||
+      if (
+        !current() ||
+        original.phase !== 'completed' ||
+        !original.ok ||
+        original.resourceHeld ||
+        !original.context ||
+        original.profileId !== profile.profileId ||
+        original.configRevision !== profile.configRevision ||
+        original.providerId !== input.providerId ||
+        (profile.nativeGeneration === 'v2'
+          ? original.modelId !== input.modelId
+          : original.modelId !== input.modelId &&
+            `${input.providerId}/${original.modelId}` !== input.modelId) ||
+        (original.purpose === undefined
+          ? original.readinessScope?.kind !== 'native'
+          : original.purpose !== nativeLocalReadinessPurpose ||
+            !original.readiness ||
+            original.readiness.context !== original.context ||
             original.readiness.selectionDigest !== original.selectionDigest ||
-            original.readiness.evidence.ordinary !== 'confirmed' || original.readiness.evidence.decision !== 'allow')) held();
+            original.readiness.evidence.ordinary !== 'confirmed' ||
+            original.readiness.evidence.decision !== 'allow')
+      )
+        held();
     };
     assertOriginal();
     if (!original.nativeFileKeyWitness) held();
-    if (prepareFile) { prepareFile(configuration.selectedFile, assertOriginal); return undefined; }
-    if (!preparedFileKey || preparedFileKey.commandId !== original.commandId ||
-        preparedFileKey.context !== original.context ||
-        !AcceptedOpenCodeV2FileKey.matches(preparedFileKey.proof, configuration.selectedFile) ||
-        preparedFileKey.proof.encoded !== original.nativeFileKeyWitness || !preparedFileKey.proof.filesCurrent()) held();
+    if (prepareFile) {
+      prepareFile(configuration.selectedFile, assertOriginal);
+      return undefined;
+    }
+    if (
+      !preparedFileKey ||
+      preparedFileKey.commandId !== original.commandId ||
+      preparedFileKey.context !== original.context ||
+      !AcceptedOpenCodeV2FileKey.matches(preparedFileKey.proof, configuration.selectedFile) ||
+      preparedFileKey.proof.encoded !== original.nativeFileKeyWitness ||
+      !preparedFileKey.proof.filesCurrent()
+    )
+      held();
     fileProof = preparedFileKey.proof;
   } else if (preparedFileKey) held();
   if (original?.nativeFileKeyWitness !== undefined && !fileProof) held();
@@ -333,15 +559,20 @@ function captureOpenCodeProbeAccountMaterial(
     // No source effect/await intervenes; future account checks still use nativeCurrent.
     if (configuration || key || fileProof) held();
     const target = memberTarget!();
-    return { source: captured(), origin: policy, memberReference: {
-      target, originCurrent: policy!.isCurrent(),
-    } };
+    return {
+      source: captured(),
+      origin: policy,
+      memberReference: {
+        target,
+        originCurrent: policy!.isCurrent(),
+      },
+    };
   }
   return { source: captured(), origin: policy };
 }
 
 /** One original released receipt; crypto never runs while holding an account authority token. */
-export async function prepareOpenCodeProbeFileKey(options: {
+export function prepareOpenCodeProbeFileKey(options: {
   profile: OpenCodeManagementProfile;
   original: Readonly<StoredModelProbe>;
   readOriginal(): Readonly<StoredModelProbe>;
@@ -352,39 +583,7 @@ export async function prepareOpenCodeProbeFileKey(options: {
   provenance?: RetainedOpenCodeProbeOriginal;
   assertOperationOriginal?(): void;
 }): Promise<PreparedModelFileKey | undefined> {
-  options.assertOperationOriginal?.();
-  const original = structuredClone(options.original);
-  const provenance = options.provenance;
-  if (provenance) {
-    if (!RetainedOpenCodeProbeOriginal.is(provenance)) held();
-    provenance.assertIdentity(options.profile, original);
-    provenance.assertCurrent(options.readOriginal);
-  }
-  if (original.nativeFileKeyWitness === undefined) return undefined;
-  const captured: { value?: { source: DeferredOpenCodeV2FileKey; assertOriginal(): void } } = {};
-  const capture = () => {
-    captureOpenCodeProbeAccountMaterial(options.profile, original, options.isCurrent, original,
-      original.localModelReadinessOrigin, undefined, undefined,
-      (source, assertOriginal) => { captured.value = { source, assertOriginal }; }, options.preparedAuth, 'model', options.retained);
-  };
-  if (options.withAccountRead) options.withAccountRead(capture); else capture();
-  const selected = captured.value;
-  if (!selected || !original.context) held();
-  const assertOriginal = () => {
-    const check = () => {
-      options.assertOperationOriginal?.();
-      if (!options.isCurrent()) held();
-      if (provenance) provenance.assertCurrent(options.readOriginal);
-      else if (!managementValuesEqual(original, options.readOriginal())) held();
-      selected.assertOriginal();
-    };
-    if (options.withAccountRead) options.withAccountRead(check); else check();
-  };
-  assertOriginal();
-  const proof = await AcceptedOpenCodeV2FileKey.retained(selected.source, original.nativeFileKeyWitness, assertOriginal);
-  assertOriginal();
-  if (!AcceptedOpenCodeV2FileKey.matches(proof, selected.source) || !proof.filesCurrent()) held();
-  return Object.freeze({ commandId: original.commandId, context: original.context, proof });
+  return prepareProviderProbeFileKey(captureOpenCodeProbeAccountMaterial, options);
 }
 
 /** Prepare only the exact released original; no descriptor is minted or copied into its journal. */
@@ -399,34 +598,62 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
   assertOperationOriginal(): void;
   withAccountRead?: <T>(read: () => T) => T;
 }): Promise<{ account: PreparedOpenCodeProbeAccount | undefined; fileKey?: PreparedModelFileKey }> {
-  const original = storedModelProbeSchema.parse(options.original), profile = options.profile;
-  const snapshot = structuredClone(profile), provenance = options.provenance;
+  const original = storedModelProbeSchema.parse(options.original),
+    profile = options.profile;
+  const snapshot = structuredClone(profile),
+    provenance = options.provenance;
   if (provenance) {
     if (!RetainedOpenCodeProbeOriginal.is(provenance)) held();
     provenance.assertIdentity(profile, original);
     provenance.assertCurrent(options.readOriginal);
   }
-  if (!original.context || original.phase !== 'completed' || !original.ok ||
-      original.resourceHeld || original.readinessRetired && !provenance ||
-      original.profileId !== profile.profileId || original.configRevision !== profile.configRevision) held();
+  if (
+    !original.context ||
+    original.phase !== 'completed' ||
+    !original.ok ||
+    original.resourceHeld ||
+    (original.readinessRetired && !provenance) ||
+    original.profileId !== profile.profileId ||
+    original.configRevision !== profile.configRevision
+  )
+    held();
   let lost = false;
   const lifetime = () => {
     if (lost) held();
     try {
-      if (!options.isCurrent() || !managementValuesEqual(original, options.original) ||
-          !managementValuesEqual(original, options.input) ||
-          !managementValuesEqual(profile, snapshot)) held();
+      if (
+        !options.isCurrent() ||
+        !managementValuesEqual(original, options.original) ||
+        !managementValuesEqual(original, options.input) ||
+        !managementValuesEqual(profile, snapshot)
+      )
+        held();
       if (provenance) provenance.assertCurrent(options.readOriginal);
       else if (!managementValuesEqual(original, options.readOriginal())) held();
-    } catch (error) { lost = true; throw error; }
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
   };
-  const current = () => { try { lifetime(); return true; } catch { return false; } };
-  const check = () => { options.assertOperationOriginal(); lifetime(); };
+  const current = () => {
+    try {
+      lifetime();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const check = () => {
+    options.assertOperationOriginal();
+    lifetime();
+  };
   const withinAccount = <T>(read: () => T): T =>
     options.withAccountRead ? options.withAccountRead(read) : read();
   check();
-  const expected = [original.readiness?.evidence.accountDigest, original.readinessScope?.accountDigest]
-    .filter((value): value is string => value !== undefined);
+  const expected = [
+    original.readiness?.evidence.accountDigest,
+    original.readinessScope?.accountDigest,
+  ].filter((value): value is string => value !== undefined);
   if (new Set(expected).size > 1) held();
   if (!expected.length && original.nativeFileKeyWitness === undefined) {
     // Only markerless historical metadata may omit both original account proofs.
@@ -436,17 +663,29 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
   let fileKey: PreparedModelFileKey | undefined, account: PreparedOpenCodeProbeAccount;
   if (original.selectionFingerprintKdf !== undefined) {
     const target = options.target;
-    if (!(target instanceof PreparedManagementTarget) ||
-        !managementValuesEqual(original.selectionFingerprintKdf, target.fingerprintKdf)) held();
+    if (
+      !(target instanceof PreparedManagementTarget) ||
+      !managementValuesEqual(original.selectionFingerprintKdf, target.fingerprintKdf)
+    )
+      held();
     target.assertMatches(profile);
     assertManagementTarget(original, target.target);
     let prepared = await prepareOpenCodeProbeAccount({
-      profile, input: original, target, isCurrent: current, assertOperationOriginal: check,
-      ...(original.localModelReadinessOrigin ? { capturedOrigin: original.localModelReadinessOrigin } : {}),
+      profile,
+      input: original,
+      target,
+      isCurrent: current,
+      assertOperationOriginal: check,
+      ...(original.localModelReadinessOrigin
+        ? { capturedOrigin: original.localModelReadinessOrigin }
+        : {}),
     });
     check();
     fileKey = await prepareOpenCodeProbeFileKey({
-      profile, original, readOriginal: options.readOriginal, isCurrent: current,
+      profile,
+      original,
+      readOriginal: options.readOriginal,
+      isCurrent: current,
       ...(provenance ? { provenance } : {}),
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
       ...(prepared.authCredential ? { preparedAuth: prepared.authCredential } : {}),
@@ -459,21 +698,39 @@ export async function prepareRetainedOpenCodeProbeAccount(options: {
     }
     if (!prepared.hasAccount()) held();
     const digest = prepared.digest;
-    if (expected.some(value => !secretFingerprintsEqual(value, digest))) held();
+    if (expected.some((value) => !secretFingerprintsEqual(value, digest))) held();
     account = prepared;
   } else {
     if (options.target) held();
-    const retained = provenance ?? RetainedOpenCodeProbeOriginal.capture(profile, original, options.readOriginal, current);
+    const retained =
+      provenance ??
+      RetainedOpenCodeProbeOriginal.capture(profile, original, options.readOriginal, current);
     fileKey = await prepareOpenCodeProbeFileKey({
-      profile, original, readOriginal: options.readOriginal, isCurrent: current, retained,
+      profile,
+      original,
+      readOriginal: options.readOriginal,
+      isCurrent: current,
+      retained,
       ...(provenance ? { provenance } : {}),
       ...(options.withAccountRead ? { withAccountRead: options.withAccountRead } : {}),
       assertOperationOriginal: check,
     });
     check();
-    const captured = withinAccount(() => captureOpenCodeProbeAccountMaterial(
-      profile, original, current, original, original.localModelReadinessOrigin,
-      undefined, fileKey, undefined, undefined, 'model', retained));
+    const captured = withinAccount(() =>
+      captureOpenCodeProbeAccountMaterial(
+        profile,
+        original,
+        current,
+        original,
+        original.localModelReadinessOrigin,
+        undefined,
+        fileKey,
+        undefined,
+        undefined,
+        'model',
+        retained
+      )
+    );
     if (!captured) held();
     account = RetainedOpenCodeAccount.capture(profile, original, captured.source, retained);
   }

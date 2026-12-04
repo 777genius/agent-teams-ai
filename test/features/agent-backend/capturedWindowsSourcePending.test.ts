@@ -43,9 +43,36 @@ function fixture() {
   let original = true, current = true;
   const main = new CapturedWindowsRuntimeSources(context, [grant], [], () => { if (!original) throw new Error('TEST original lost'); });
   const spec = windowsLaunchSpec(runtimeSourceVersionProfile(seed, executable), ['--version']);
-  return { main, grant, input, broker, spec, executable,
+  return { main, grant, input, broker, spec, executable, context, seed,
     current: () => current, stale: () => { current = false; }, loseOriginal: () => { original = false; } };
 }
+
+for (const kind of ['desktop', 'host-profile'] as const)
+  it(`protected ${kind} source admits only its original Windows version probe and releases it`, () => {
+    const f = fixture();
+    const seed = { ...f.seed, provider: 'opencode' as const, protocolRevision: undefined,
+      endpoint: 'http://127.0.0.1:12345' };
+    const grant: RuntimeSourceGrant = {
+      ...f.grant, runtimeId: 'opencode', sourceAuthority: { version: 1, kind },
+    };
+    const main = new CapturedWindowsRuntimeSources({ ...f.context, management: [seed] }, [grant], [], () => {});
+    const input: RuntimeSourcePublishIntent = { commandId: 'TEST-protected-source', expectedRevision: 'f'.repeat(64),
+      nativeSelection: { sourceKind: 'app-managed', nativeCli: { executable: f.executable, version: '1.19.4', generation: 'v1' } } };
+    const spec = windowsLaunchSpec(runtimeSourceVersionProfile(seed, f.executable), ['--version']);
+    const select = () => main.select(spec, f.executable.sha256, f.broker, { capability: 'TEST-protected-root', phase: 'prepare' });
+    expect(select()).toBeUndefined();
+    expect(() => main.prepare({ ...grant, sourceAuthority: {
+      version: 1, kind: kind === 'desktop' ? 'host-profile' : 'desktop',
+    } }, input, f.current)).toThrow();
+    expect(select()).toBeUndefined();
+    const release = main.prepare(grant, input, f.current);
+    const selected = select();
+    expect(selected).toBeDefined();
+    expect(selected?.profile.executable).toEqual(f.executable);
+    release();
+    expect(() => selected?.assertCurrent()).toThrow();
+    expect(select()).toBeUndefined();
+  });
 
 it('one pending source grants only exact --version with filtered original environment and same capability', () => {
   const f = fixture();

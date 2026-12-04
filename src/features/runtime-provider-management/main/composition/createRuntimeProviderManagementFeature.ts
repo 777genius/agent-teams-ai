@@ -41,6 +41,7 @@ import type {
   RuntimeProviderManagementConfigureModelLimitsInput,
   RuntimeProviderManagementConnectApiKeyInput,
   RuntimeProviderManagementConnectInput,
+  RuntimeProviderManagementConnectResponse,
   RuntimeProviderManagementDirectoryResponse,
   RuntimeProviderManagementForgetInput,
   RuntimeProviderManagementLoadDirectoryInput,
@@ -160,7 +161,7 @@ export function createRuntimeProviderManagementFeature(
     connectProvider: (
       input: RuntimeProviderManagementConnectInput,
       scope?: RuntimeProviderManagementRequestScope
-    ): Promise<RuntimeProviderManagementProviderResponse> =>
+    ): Promise<RuntimeProviderManagementConnectResponse> =>
       port
         .connectProvider(input, scope)
         .then((response) =>

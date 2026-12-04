@@ -20,7 +20,9 @@ import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { TaskEffectPlan } from '../dist/adapters/team/TaskEffectPlan.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { AttachmentArtifactStore } from '../dist/attachments/AttachmentArtifactStore.js';
-import { createMemberEntry } from '../dist/composition/createMemberEntry.js';
+import { createMemberObservation, qualifyMemberObservation } from '../dist/composition/createMemberEntry.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { createNativeGoalConnection } from '../dist/composition/createNativeGoalConnection.js';
 import { createTeamMcpTools } from '../dist/mcp/tools.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
@@ -215,7 +217,44 @@ test('prepared native Goal checks its original Runtime outside Team fences and r
     limits: { queuedInputs: 8, inputBytes: 65536, outputBytes: 65536,
       outputEvents: 256, pendingInteractions: 8, timeoutMs: 1000 },
   };
-  const entry = createMemberEntry({ root: f.root, ownerId: f.binding.backendId, team, baseProfile: profile });
+  const profilePath = join(f.root, 'TEST-prepared-goal-profile.json');
+  const profileBytes = JSON.stringify(profile);
+  writeFileSync(profilePath, profileBytes, { mode: 0o600 });
+  const assertStableOriginal = () => {
+    assert.equal(readFileSync(profilePath, 'utf8'), profileBytes, 'actual original Goal profile');
+  };
+  const assertOriginal = () => {
+    assertStableOriginal();
+    f.owner.withLaunchAuthority('user', 'read', () => {});
+  };
+  const delivery = team.definition.members.find(
+    (member) => member.memberId === profile.memberId
+  )?.delivery;
+  assert.ok(delivery);
+  const readOriginal = () =>
+    f.owner.withLaunchAuthority('user', 'read', (_authority, store) =>
+      new FileTeamRuntimeBindings(store).profileOriginal(delivery)
+    );
+  const identity = new FileHostFingerprintIdentity(
+    f.root,
+    { ownerId: f.binding.backendId, profileId: 'TEST-prepared-goal-profile' },
+    assertStableOriginal
+  ).createInitial(assertOriginal);
+  const observation = createMemberObservation({
+    ownerId: f.binding.backendId,
+    team,
+    baseProfile: profile,
+    assertOriginal,
+    readOriginal,
+  });
+  const entry = await qualifyMemberObservation({
+    observation,
+    baseProfile: profile,
+    identity,
+    assertStableOriginal,
+    assertPreparationCurrent: assertOriginal,
+    readOriginal,
+  });
   const intake = f.owner.executeGoalCommand('user', {
     commandId: 'TEST-prepared-goal-intake', operation: 'message.send', payload: {
       to: 'Lead', text: 'TEST original bounded task work', actionMode: 'do',

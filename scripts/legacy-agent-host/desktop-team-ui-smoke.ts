@@ -7,7 +7,10 @@ import { bounded } from './desktop-proof-bounds.ts';
 import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
 
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
-import { desktopNetworkFailure, observeDesktopModuleLoads } from './desktop-module-load-observation.ts';
+import {
+  desktopNetworkFailure,
+  observeDesktopModuleLoads,
+} from './desktop-module-load-observation.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
 export type { UiCdpPort } from './desktop-ui-controls.ts';
 const record = (value: unknown): Record<string, unknown> => {
@@ -221,11 +224,18 @@ export async function runDesktopTeamUiSmoke(
 /** Document identity uses parsed href because Electron file location.origin is implementation-defined. */
 function rendererDocumentMatches(value: unknown, rendererUrl: string): boolean {
   try {
-    const actual = new URL(String(value)), expected = new URL(rendererUrl);
-    return actual.origin === expected.origin && actual.protocol === expected.protocol &&
-      actual.host === expected.host && actual.pathname === expected.pathname &&
-      (expected.protocol !== 'file:' || actual.search === expected.search);
-  } catch { return false; }
+    const actual = new URL(String(value)),
+      expected = new URL(rendererUrl);
+    return (
+      actual.origin === expected.origin &&
+      actual.protocol === expected.protocol &&
+      actual.host === expected.host &&
+      actual.pathname === expected.pathname &&
+      (expected.protocol !== 'file:' || actual.search === expected.search)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Preserve each mode's original startup admission before binding or account reads. */
@@ -233,7 +243,13 @@ export async function waitForDesktopUiStartup(
   cdp: Parameters<typeof attachRendererDiagnostics>[0],
   rendererUrl: string,
   evidence: Record<string, unknown>,
-  startup: { mode: string; uiMode: boolean; deadline: number; remainingMs: number; assertOwnedRenderer(): void }
+  startup: {
+    mode: string;
+    uiMode: boolean;
+    deadline: number;
+    remainingMs: number;
+    assertOwnedRenderer(): void;
+  }
 ): Promise<void> {
   if (startup.uiMode) return attachRendererDiagnostics(cdp, rendererUrl, evidence, startup);
   if (startup.mode !== 'codex-login-ui') return;
@@ -256,18 +272,28 @@ export async function attachRendererDiagnostics(
   const origin = new URL(rendererUrl).origin;
   const events: unknown[] = [];
   const viewLoads: { events: unknown[]; overflow: boolean } = { events: [], overflow: false };
-  const startupEvidence: Record<string, unknown> = { status: 'WAITING', commands: [], contextEvents: [] };
-  evidence.rendererDiagnostics = { scope: 'bounded read-only module/load evidence', events, startup: startupEvidence, viewLoads };
+  const startupEvidence: Record<string, unknown> = {
+    status: 'WAITING',
+    commands: [],
+    contextEvents: [],
+  };
+  evidence.rendererDiagnostics = {
+    scope: 'bounded read-only module/load evidence',
+    events,
+    startup: startupEvidence,
+    viewLoads,
+  };
   const commands = startupEvidence.commands as Record<string, unknown>[];
   const contextEvents = startupEvidence.contextEvents as Record<string, unknown>[];
   const contexts = new Map<number, unknown>();
-  let mainFrameId: unknown, revision = 0;
+  let mainFrameId: unknown,
+    revision = 0;
   const moduleLoads = observeDesktopModuleLoads(cdp, rendererUrl, () => mainFrameId);
-  (evidence.rendererDiagnostics as Record<string, unknown>).moduleLoads =
-    moduleLoads.evidence;
+  (evidence.rendererDiagnostics as Record<string, unknown>).moduleLoads = moduleLoads.evidence;
   let viewLoadDocumentRevision: number | undefined;
   const noteContext = (event: Record<string, unknown>): void => {
-    if (contextEvents.length < 96) contextEvents.push({ monotonicMs: Math.round(performance.now()), ...event });
+    if (contextEvents.length < 96)
+      contextEvents.push({ monotonicMs: Math.round(performance.now()), ...event });
   };
   const sameDocument = (value: unknown): boolean => rendererDocumentMatches(value, rendererUrl);
   const send = async (method: string, params?: Record<string, unknown>): Promise<unknown> => {
@@ -275,12 +301,20 @@ export async function attachRendererDiagnostics(
     const command = { method, sentMs: Math.round(performance.now()) } as Record<string, unknown>;
     if (commands.length < 96) commands.push(command);
     try {
-      const remaining = deadline - performance.now(); assert.ok(remaining > 0, 'original startup budget remains');
-      const result = await bounded(cdp.send(method, params), remaining, 'renderer startup ' + method);
-      command.ackMs = Math.round(performance.now()); return result;
+      const remaining = deadline - performance.now();
+      assert.ok(remaining > 0, 'original startup budget remains');
+      const result = await bounded(
+        cdp.send(method, params),
+        remaining,
+        'renderer startup ' + method
+      );
+      command.ackMs = Math.round(performance.now());
+      return result;
     } catch (error) {
-      command.failedMs = Math.round(performance.now()); command.failedEpochMs = Date.now();
-      command.failed = /timed out/i.test(String(error)) ? 'timeout' : 'refused'; throw error;
+      command.failedMs = Math.round(performance.now());
+      command.failedEpochMs = Date.now();
+      command.failed = /timed out/i.test(String(error)) ? 'timeout' : 'refused';
+      throw error;
     }
   };
   const path = (value: unknown): string | null => {
@@ -340,58 +374,128 @@ export async function attachRendererDiagnostics(
   });
   cdp.on('Page.frameNavigated', (value) => {
     const frame = record(record(value).frame);
-    if (!frame.parentId) { mainFrameId = sameDocument(frame.url) ? frame.id : undefined; revision++; }
+    if (!frame.parentId) {
+      mainFrameId = sameDocument(frame.url) ? frame.id : undefined;
+      revision++;
+    }
     add({ event: 'Page.frameNavigated', mainFrame: !frame.parentId, path: path(frame.url) });
-    noteContext({ event: 'frameNavigated', mainFrame: !frame.parentId, frameId: frame.id, loaderId: frame.loaderId });
+    noteContext({
+      event: 'frameNavigated',
+      mainFrame: !frame.parentId,
+      frameId: frame.id,
+      loaderId: frame.loaderId,
+    });
   });
-  cdp.on('Runtime.executionContextCreated', value => {
-    const context = record(record(value).context), aux = context.auxData ? record(context.auxData) : {};
-    if (aux.isDefault === true && typeof context.id === 'number' && contexts.size < 64) contexts.set(context.id, aux.frameId);
-    noteContext({ event: 'contextCreated', id: context.id, frameId: aux.frameId, default: aux.isDefault === true });
+  cdp.on('Runtime.executionContextCreated', (value) => {
+    const context = record(record(value).context),
+      aux = context.auxData ? record(context.auxData) : {};
+    if (aux.isDefault === true && typeof context.id === 'number' && contexts.size < 64)
+      contexts.set(context.id, aux.frameId);
+    noteContext({
+      event: 'contextCreated',
+      id: context.id,
+      frameId: aux.frameId,
+      default: aux.isDefault === true,
+    });
   });
-  cdp.on('Runtime.executionContextsCleared', () => { contexts.clear(); revision++; noteContext({ event: 'contextsCleared' }); });
+  cdp.on('Runtime.executionContextsCleared', () => {
+    contexts.clear();
+    revision++;
+    noteContext({ event: 'contextsCleared' });
+  });
   for (const event of ['Page.domContentEventFired', 'Page.loadEventFired'])
     cdp.on(event, () => noteContext({ event }));
-  cdp.on('Runtime.executionContextDestroyed', value => {
+  cdp.on('Runtime.executionContextDestroyed', (value) => {
     const id = record(value).executionContextId;
     if (typeof id === 'number') contexts.delete(id);
-    revision++; noteContext({ event: 'contextDestroyed', id });
+    revision++;
+    noteContext({ event: 'contextDestroyed', id });
   });
   cdp.on('Runtime.consoleAPICalled', (value) => {
     try {
-      const entry = record(value), contextId = entry.executionContextId;
-      if (entry.type !== 'debug' || typeof contextId !== 'number' ||
-          viewLoadDocumentRevision === undefined || revision !== viewLoadDocumentRevision ||
-          contextId !== startupEvidence.contextId || mainFrameId !== startupEvidence.frameId ||
-          contexts.get(contextId) !== mainFrameId || !Array.isArray(entry.args) || entry.args.length !== 1)
+      const entry = record(value),
+        contextId = entry.executionContextId;
+      if (
+        entry.type !== 'debug' ||
+        typeof contextId !== 'number' ||
+        viewLoadDocumentRevision === undefined ||
+        revision !== viewLoadDocumentRevision ||
+        contextId !== startupEvidence.contextId ||
+        mainFrameId !== startupEvidence.frameId ||
+        contexts.get(contextId) !== mainFrameId ||
+        !Array.isArray(entry.args) ||
+        entry.args.length !== 1
+      )
         return;
       const argument = record(entry.args[0]);
       if (argument.type !== 'string' || typeof argument.value !== 'string') return;
       const raw = argument.value;
-      if (raw.length > 1024 || !raw.startsWith('{"kind":"runtime-provider-view-load-v1",') ||
-          Buffer.byteLength(raw, 'utf8') > 1024) return;
-      const row = record(JSON.parse(raw) as unknown);
-      const keys = ['kind', 'owner', 'request', 'phase', 'silent', 'sequenceCurrent',
-        'contextCurrent', 'viewPresent', 'inheritanceFields', 'loadingFalseSet'];
-      if (Object.keys(row).length !== keys.length || keys.some(key => !Object.hasOwn(row, key)) ||
-          row.kind !== 'runtime-provider-view-load-v1' ||
-          typeof row.owner !== 'number' || !Number.isSafeInteger(row.owner) || row.owner <= 0 ||
-          typeof row.request !== 'number' || !Number.isSafeInteger(row.request) || row.request <= 0 ||
-          typeof row.phase !== 'string' || !['start', 'response-checked', 'response-error',
-            'view-set', 'error-checked', 'finished'].includes(row.phase) ||
-          typeof row.silent !== 'boolean' ||
-          ['sequenceCurrent', 'contextCurrent', 'viewPresent', 'loadingFalseSet'].some(
-            key => row[key] !== null && typeof row[key] !== 'boolean') ||
-          (row.inheritanceFields !== null && (typeof row.inheritanceFields !== 'number' ||
-            !Number.isInteger(row.inheritanceFields) || row.inheritanceFields < 0 || row.inheritanceFields > 31)))
+      if (
+        raw.length > 1024 ||
+        !raw.startsWith('{"kind":"runtime-provider-view-load-v1",') ||
+        Buffer.byteLength(raw, 'utf8') > 1024
+      )
         return;
-      if (viewLoads.events.length >= 96) { viewLoads.overflow = true; return; }
+      const row = record(JSON.parse(raw) as unknown);
+      const keys = [
+        'kind',
+        'owner',
+        'request',
+        'phase',
+        'silent',
+        'sequenceCurrent',
+        'contextCurrent',
+        'viewPresent',
+        'inheritanceFields',
+        'loadingFalseSet',
+      ];
+      if (
+        Object.keys(row).length !== keys.length ||
+        keys.some((key) => !Object.hasOwn(row, key)) ||
+        row.kind !== 'runtime-provider-view-load-v1' ||
+        typeof row.owner !== 'number' ||
+        !Number.isSafeInteger(row.owner) ||
+        row.owner <= 0 ||
+        typeof row.request !== 'number' ||
+        !Number.isSafeInteger(row.request) ||
+        row.request <= 0 ||
+        typeof row.phase !== 'string' ||
+        ![
+          'start',
+          'response-checked',
+          'response-error',
+          'view-set',
+          'error-checked',
+          'finished',
+        ].includes(row.phase) ||
+        typeof row.silent !== 'boolean' ||
+        ['sequenceCurrent', 'contextCurrent', 'viewPresent', 'loadingFalseSet'].some(
+          (key) => row[key] !== null && typeof row[key] !== 'boolean'
+        ) ||
+        (row.inheritanceFields !== null &&
+          (typeof row.inheritanceFields !== 'number' ||
+            !Number.isInteger(row.inheritanceFields) ||
+            row.inheritanceFields < 0 ||
+            row.inheritanceFields > 31))
+      )
+        return;
+      if (viewLoads.events.length >= 96) {
+        viewLoads.overflow = true;
+        return;
+      }
       const observation = {
-        monotonicMs: Math.round(performance.now()), executionContextId: contextId,
-        documentRevision: viewLoadDocumentRevision, kind: row.kind, owner: row.owner,
-        request: row.request, phase: row.phase, silent: row.silent,
-        sequenceCurrent: row.sequenceCurrent, contextCurrent: row.contextCurrent,
-        viewPresent: row.viewPresent, inheritanceFields: row.inheritanceFields,
+        monotonicMs: Math.round(performance.now()),
+        executionContextId: contextId,
+        documentRevision: viewLoadDocumentRevision,
+        kind: row.kind,
+        owner: row.owner,
+        request: row.request,
+        phase: row.phase,
+        silent: row.silent,
+        sequenceCurrent: row.sequenceCurrent,
+        contextCurrent: row.contextCurrent,
+        viewPresent: row.viewPresent,
+        inheritanceFields: row.inheritanceFields,
         loadingFalseSet: row.loadingFalseSet,
       };
       viewLoads.events.push(observation);
@@ -406,26 +510,50 @@ export async function attachRendererDiagnostics(
   mainFrameId = sameDocument(frame.url) ? frame.id : undefined;
   while (performance.now() < deadline) {
     startup.assertOwnedRenderer();
-    const contextId = [...contexts].find(([, frameId]) => mainFrameId !== undefined && frameId === mainFrameId)?.[0];
+    const contextId = [...contexts].find(
+      ([, frameId]) => mainFrameId !== undefined && frameId === mainFrameId
+    )?.[0];
     if (contextId !== undefined) {
       const observedRevision = revision;
       try {
-        const response = record(await send('Runtime.evaluate', { contextId, awaitPromise: false, returnByValue: true,
-          expression: '({url:location.href,readyState:document.readyState})' }));
+        const response = record(
+          await send('Runtime.evaluate', {
+            contextId,
+            awaitPromise: false,
+            returnByValue: true,
+            expression: '({url:location.href,readyState:document.readyState})',
+          })
+        );
         const value = response.exceptionDetails ? {} : record(record(response.result).value);
-        if (revision === observedRevision && contexts.get(contextId) === mainFrameId && sameDocument(value.url) &&
-            ['interactive', 'complete'].includes(String(value.readyState))) {
-          startupEvidence.status = 'DOCUMENT_READY'; startupEvidence.contextId = contextId;
-          startupEvidence.frameId = mainFrameId; startupEvidence.readyState = value.readyState;
-          viewLoadDocumentRevision = observedRevision; break;
+        if (
+          revision === observedRevision &&
+          contexts.get(contextId) === mainFrameId &&
+          sameDocument(value.url) &&
+          ['interactive', 'complete'].includes(String(value.readyState))
+        ) {
+          startupEvidence.status = 'DOCUMENT_READY';
+          startupEvidence.contextId = contextId;
+          startupEvidence.frameId = mainFrameId;
+          startupEvidence.readyState = value.readyState;
+          viewLoadDocumentRevision = observedRevision;
+          break;
         }
       } catch (error) {
-        if (!/execution context was destroyed|cannot find (?:default )?execution context|cannot find context with specified id/i.test(String(error))) throw error;
+        if (
+          !/execution context was destroyed|cannot find (?:default )?execution context|cannot find context with specified id/i.test(
+            String(error)
+          )
+        )
+          throw error;
       }
     }
-    await new Promise<void>(done => setTimeout(done, 100));
+    await new Promise<void>((done) => setTimeout(done, 100));
   }
-  assert.equal(startupEvidence.status, 'DOCUMENT_READY', 'current main default context/document within original startup budget');
+  assert.equal(
+    startupEvidence.status,
+    'DOCUMENT_READY',
+    'current main default context/document within original startup budget'
+  );
   for (const domain of ['Log', 'Network']) await send(`${domain}.enable`);
   // Document readiness precedes Main's mandatory Host backup/reconciliation fence.
   // Keep early diagnostics active while waiting; discovery must not spend its 30s CDP bound on that fence.
@@ -446,16 +574,36 @@ export async function waitForDesktopMainUiReadiness(
   const { deadline } = startup;
   // Keep the original first 24 observations plus one fixed last record; no extra read or retained protocol value.
   const stamp = () => ({ monotonicMs: Math.round(performance.now()), epochMs: Date.now() });
-  const last: Record<string, unknown> = { attempt: 0, phase: 'waiting', failure: null, observation: null };
-  const appReadiness: Record<string, unknown> = { status: 'WAITING', observations: [],
-    deadlineMs: Math.round(deadline), clock: stamp(), last, contextRetries: 0 };
+  const last: Record<string, unknown> = {
+    attempt: 0,
+    phase: 'waiting',
+    failure: null,
+    observation: null,
+  };
+  const appReadiness: Record<string, unknown> = {
+    status: 'WAITING',
+    observations: [],
+    deadlineMs: Math.round(deadline),
+    clock: stamp(),
+    last,
+    contextRetries: 0,
+  };
   startupEvidence.appReadiness = appReadiness;
   const observations = appReadiness.observations as unknown[];
-  let attempts = 0, contextRetries = 0;
+  let attempts = 0,
+    contextRetries = 0;
   try {
     while (performance.now() < deadline) {
-      Object.assign(last, { attempt: ++attempts, phase: 'owner-before', enteredAt: stamp(),
-        callAt: null, completedAt: null, failedAt: null, failure: null, documentRevision: startup.readDocumentRevision?.() });
+      Object.assign(last, {
+        attempt: ++attempts,
+        phase: 'owner-before',
+        enteredAt: stamp(),
+        callAt: null,
+        completedAt: null,
+        failedAt: null,
+        failure: null,
+        documentRevision: startup.readDocumentRevision?.(),
+      });
       startup.assertOwnedRenderer();
       last.phase = 'budget-before';
       const remaining = deadline - performance.now();
@@ -463,52 +611,105 @@ export async function waitForDesktopMainUiReadiness(
       assert.ok(remaining > 0, 'original startup budget remains before Main/UI readiness');
       let value: Record<string, unknown>;
       try {
-        last.phase = 'evaluate'; last.callAt = stamp();
-        const response = await bounded(cdp.evaluate(`(async () => {
+        last.phase = 'evaluate';
+        last.callAt = stamp();
+        const response = await bounded(
+          cdp.evaluate(`(async () => {
         const status = window.electronAPI?.startup?.getStatus ? await window.electronAPI.startup.getStatus() : null;
         return {originMatches:(${rendererDocumentMatches.toString()})(location.href,${JSON.stringify(rendererUrl)}),mainReady:status?.ready===true,
           errorPresent:Boolean(status?.error),phase:typeof status?.phase==='string'?status.phase.slice(0,80):'bridge-pending',
           uiDidInit:window.__claudeTeamsUiDidInit===true,storePresent:Boolean(window.__agentTeamsDevStore),
           rootChildCount:document.getElementById('root')?.childElementCount??0};
-      })()`), remaining, 'Main/UI startup readiness');
-        last.completedAt = stamp(); last.phase = 'decode'; value = record(response);
+      })()`),
+          remaining,
+          'Main/UI startup readiness'
+        );
+        last.completedAt = stamp();
+        last.phase = 'decode';
+        value = record(response);
       } catch (error) {
         const description = String(error);
-        const transient = /execution context was destroyed|cannot find (?:default )?execution context|cannot find context with specified id/i.test(description);
+        const transient =
+          /execution context was destroyed|cannot find (?:default )?execution context|cannot find context with specified id/i.test(
+            description
+          );
         last.failedAt = stamp();
-        last.failure = transient ? 'context-changed' : description === 'Error: CDP command timed out: Runtime.evaluate'
-          ? 'cdp-timeout' : description === 'Error: Main/UI startup readiness timed out; no mutation retry'
-            ? 'startup-budget' : description === 'Error: CDP connection closed' ? 'cdp-closed' : 'refused';
+        last.failure = transient
+          ? 'context-changed'
+          : description === 'Error: CDP command timed out: Runtime.evaluate'
+            ? 'cdp-timeout'
+            : description === 'Error: Main/UI startup readiness timed out; no mutation retry'
+              ? 'startup-budget'
+              : description === 'Error: CDP connection closed'
+                ? 'cdp-closed'
+                : 'refused';
         if (!transient) throw error;
         appReadiness.contextRetries = ++contextRetries;
-        await new Promise<void>(done => setTimeout(done, Math.min(100, Math.max(0, deadline - performance.now()))));
+        await new Promise<void>((done) =>
+          setTimeout(done, Math.min(100, Math.max(0, deadline - performance.now())))
+        );
         continue;
       }
-      last.phase = 'owner-after'; startup.assertOwnedRenderer();
-      if (observations.length < 24) observations.push({ monotonicMs: Math.round(performance.now()), ...value });
-      last.observation = { attempt: attempts, observedAt: stamp(),
-        mainPhase: value.phase === 'ready' ? 'ready' : value.phase === 'bridge-pending' ? 'bridge-pending' : 'other',
-        ...Object.fromEntries(['originMatches', 'mainReady', 'errorPresent', 'uiDidInit', 'storePresent']
-          .map(key => [key, typeof value[key] === 'boolean' ? value[key] : null])),
-        rootChildCount: Number.isSafeInteger(value.rootChildCount) && Number(value.rootChildCount) >= 0 ? value.rootChildCount : null };
+      last.phase = 'owner-after';
+      startup.assertOwnedRenderer();
+      if (observations.length < 24)
+        observations.push({ monotonicMs: Math.round(performance.now()), ...value });
+      last.observation = {
+        attempt: attempts,
+        observedAt: stamp(),
+        mainPhase:
+          value.phase === 'ready'
+            ? 'ready'
+            : value.phase === 'bridge-pending'
+              ? 'bridge-pending'
+              : 'other',
+        ...Object.fromEntries(
+          ['originMatches', 'mainReady', 'errorPresent', 'uiDidInit', 'storePresent'].map((key) => [
+            key,
+            typeof value[key] === 'boolean' ? value[key] : null,
+          ])
+        ),
+        rootChildCount:
+          Number.isSafeInteger(value.rootChildCount) && Number(value.rootChildCount) >= 0
+            ? value.rootChildCount
+            : null,
+      };
       last.phase = 'main-admission';
       assert.notEqual(value.errorPresent, true, 'Main startup refused before UI readiness');
       last.phase = 'budget-after';
-      assert.ok(performance.now() < deadline, 'original startup budget remains after Main/UI observation');
+      assert.ok(
+        performance.now() < deadline,
+        'original startup budget remains after Main/UI observation'
+      );
       last.phase = 'check-ready';
-      if (value.originMatches === true && value.mainReady === true && value.uiDidInit === true &&
-          typeof value.rootChildCount === 'number' && value.rootChildCount > 0) {
-        appReadiness.status = 'READY'; appReadiness.observation = value; last.phase = 'ready'; return;
+      if (
+        value.originMatches === true &&
+        value.mainReady === true &&
+        value.uiDidInit === true &&
+        typeof value.rootChildCount === 'number' &&
+        value.rootChildCount > 0
+      ) {
+        appReadiness.status = 'READY';
+        appReadiness.observation = value;
+        last.phase = 'ready';
+        return;
       }
       last.phase = 'delay';
-      await new Promise<void>(done => setTimeout(done, Math.min(100, Math.max(0, deadline - performance.now()))));
+      await new Promise<void>((done) =>
+        setTimeout(done, Math.min(100, Math.max(0, deadline - performance.now())))
+      );
     }
     last.phase = 'budget-expired';
     assert.fail('original startup budget expired before Main/UI readiness');
   } catch (error) {
     last.rejectedAt = stamp();
-    if (String(last.phase).startsWith('budget-')) { last.failedAt = last.rejectedAt; last.failure = 'startup-budget'; }
-    else { last.failedAt ??= last.rejectedAt; last.failure ??= 'refused'; }
+    if (String(last.phase).startsWith('budget-')) {
+      last.failedAt = last.rejectedAt;
+      last.failure = 'startup-budget';
+    } else {
+      last.failedAt ??= last.rejectedAt;
+      last.failure ??= 'refused';
+    }
     throw error;
   }
 }
@@ -530,6 +731,11 @@ export async function readRendererFailureSnapshot(cdp: UiCdpPort): Promise<unkno
         teamsLoading:s.teamsLoading,teamsError:s.teamsError?.slice(0,300),
         globalTasksLoading:s.globalTasksLoading,globalTasksInitialized:s.globalTasksInitialized,
         globalTasksError:s.globalTasksError?.slice(0,300),globalTaskCount:s.globalTasks.length,
+        globalTaskAvailability:Array.isArray(s.globalTasksUnavailable)?{
+          count:Math.min(s.globalTasksUnavailable.length,33),overflow:s.globalTasksUnavailable.length>32,
+          rows:s.globalTasksUnavailable.slice(0,32).map(row=>row&&typeof row==='object'&&!Array.isArray(row)?{
+            kind:row.kind,teamName:typeof row.teamName==='string'?row.teamName.slice(0,256):null,
+            code:typeof row.code==='string'?row.code.slice(0,64):null,outcome:typeof row.outcome==='string'?row.outcome.slice(0,64):null}:null)}:null,
         selectedTeamName:s.selectedTeamName,selectedTeamError:s.selectedTeamError?.slice(0,300),
         selectedRawMemberCapabilities:(()=>{
           const source=s.selectedTeamData?'selected':s.selectedTeamName&&s.teamDataCacheByName?.[s.selectedTeamName]?'cache':'unavailable';

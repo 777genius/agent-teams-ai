@@ -18,10 +18,19 @@ export function validateLaunchRecord(
     record.schemaVersion !== 1 ||
     record.fingerprint !== fingerprint ||
     runtimeDigest(record.definition) !== fingerprint ||
-    record.definition.members.some(member => !validProfileDigestPairs(member)) ||
+    record.definition.members.some((member) => !validProfileDigestPairs(member)) ||
     !Array.isArray(record.members) ||
     record.members.length !== memberCount ||
     !Array.isArray(record.retries)
+  )
+    throw new TeamLaunchError('hold', 'record-corrupt');
+  if (
+    Object.hasOwn(record.definition, 'initialCaptureCommandId') &&
+    (typeof record.definition.initialCaptureCommandId !== 'string' ||
+      !record.definition.initialCaptureCommandId ||
+      record.definition.initialCaptureCommandId.length > 256 ||
+      /[\0\r\n]/u.test(record.definition.initialCaptureCommandId) ||
+      record.definition.capture !== undefined)
   )
     throw new TeamLaunchError('hold', 'record-corrupt');
   if (
@@ -33,9 +42,14 @@ export function validateLaunchRecord(
   )
     throw new TeamLaunchError('hold', 'record-corrupt');
   validateNativeRetries(record);
-  if (record.initialPrompt !== undefined && (!record.startCommandId ||
-    (record.initialPrompt !== null && (typeof record.initialPrompt !== 'string' ||
-      !record.initialPrompt.trim() || record.initialPrompt.length > 100_000))))
+  if (
+    record.initialPrompt !== undefined &&
+    (!record.startCommandId ||
+      (record.initialPrompt !== null &&
+        (typeof record.initialPrompt !== 'string' ||
+          !record.initialPrompt.trim() ||
+          record.initialPrompt.length > 100_000)))
+  )
     throw new TeamLaunchError('hold', 'record-corrupt');
   validateRestoreJournal(record);
   validateResumePreparations(record);

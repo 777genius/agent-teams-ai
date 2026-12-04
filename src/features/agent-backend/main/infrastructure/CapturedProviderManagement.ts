@@ -26,6 +26,7 @@ const methods = [
   'credential.pending',
   'credential.resume',
   'oauth.start',
+  'oauth.verify-original',
   'oauth.read',
   'oauth.authorization',
   'oauth.complete',
@@ -42,6 +43,7 @@ export interface CapturedProviderPreferencePaths {
 export interface CapturedProviderManagement {
   /** Private digest of the complete captured owner/profile selection; never a renderer selector. */
   readonly targetId: string;
+  readonly targetIdentity?: Readonly<{ version: 1; kind: 'source-family' }>;
   readonly profileId: string;
   readonly configRevision: string;
   readonly preferences?: CapturedProviderPreferencePaths;
@@ -57,6 +59,7 @@ export interface CapturedProviderManagement {
 /** Private Main-only capture. Auth controls retain the original owner after a foreground switch. */
 export function captureProviderManagement(options: {
   targetId: string;
+  targetIdentity?: Readonly<{ version: 1; kind: 'source-family' }>;
   profileId: string;
   configRevision: string;
   preferences?: CapturedProviderPreferencePaths;
@@ -66,6 +69,22 @@ export function captureProviderManagement(options: {
   ownerAvailable(): boolean;
   foregroundCurrent(): boolean;
 }): CapturedProviderManagement {
+  let targetIdentity: CapturedProviderManagement['targetIdentity'];
+  if (Object.hasOwn(options, 'targetIdentity')) {
+    const marker = options.targetIdentity;
+    if (
+      !marker ||
+      typeof marker !== 'object' ||
+      Array.isArray(marker) ||
+      Reflect.ownKeys(marker).length !== 2 ||
+      !Object.hasOwn(marker, 'version') ||
+      !Object.hasOwn(marker, 'kind') ||
+      marker.version !== 1 ||
+      marker.kind !== 'source-family'
+    )
+      throw new BackendRoutingError('invalid-binding');
+    targetIdentity = Object.freeze({ version: 1, kind: 'source-family' });
+  }
   const { profileId, configRevision, client, start, ownerAvailable, foregroundCurrent } = options;
   const current = () => {
     try {
@@ -88,6 +107,7 @@ export function captureProviderManagement(options: {
   };
   return Object.freeze({
     targetId: options.targetId,
+    ...(targetIdentity ? { targetIdentity } : {}),
     profileId,
     configRevision,
     ...(options.preferences ? { preferences: Object.freeze({ ...options.preferences }) } : {}),
@@ -157,6 +177,7 @@ export function captureProviderManagement(options: {
             'extension.mutate',
             'credential',
             'oauth.start',
+            'oauth.verify-original',
             'probe.start',
           ].includes(operation),
         }

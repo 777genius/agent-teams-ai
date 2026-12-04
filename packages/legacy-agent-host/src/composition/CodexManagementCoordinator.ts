@@ -1,4 +1,7 @@
-import { observeManagementNamespace, readLegacyManagementTarget } from '../management/readLegacyManagementTarget.js';
+import {
+  observeManagementNamespace,
+  readLegacyManagementTarget,
+} from '../management/readLegacyManagementTarget.js';
 import { realpathSync, statSync } from 'node:fs';
 import { z } from 'zod';
 
@@ -19,6 +22,7 @@ import type { CapturedNativeProcessFactory } from '../adapters/providers/capture
 
 type QueuedMetadataRead = {
   target: ManagementTarget;
+  createProcess: CapturedNativeProcessFactory | undefined;
   includeModels: boolean;
   includeRateLimits: boolean;
   result: Promise<CodexMetadataSnapshot>;
@@ -50,12 +54,20 @@ export class CodexManagementCoordinator {
     return this.profiles.has(profileId);
   }
 
-  prepareLogin(input: {
-    profileId: string;
-    configRevision: string;
-    providerId: string;
-    methodIndex: number;
-  }): OAuthNativeConversation {
+  /** Trusted operation capture; the existing profile map remains the sole selector. */
+  selectedProfile(profileId: string, configRevision: string): Readonly<CodexManagementProfile> {
+    return this.select(profileId, configRevision);
+  }
+
+  prepareLogin(
+    input: {
+      profileId: string;
+      configRevision: string;
+      providerId: string;
+      methodIndex: number;
+    },
+    createProcess = this.createProcess
+  ): OAuthNativeConversation {
     const profile = this.select(input.profileId, input.configRevision);
     if (input.providerId !== 'codex' || ![0, 1].includes(input.methodIndex))
       throw new ManagementCommandError('invalid');
@@ -72,7 +84,7 @@ export class CodexManagementCoordinator {
           return false;
         }
       },
-      this.createProcess
+      createProcess
     );
     this.live.add(conversation);
     const close = async () => {
@@ -84,7 +96,9 @@ export class CodexManagementCoordinator {
     return {
       timeoutMs: conversation.timeoutMs,
       nativeCompletion: conversation.nativeCompletion,
-      get nativeRejectionConfirmed() { return conversation.nativeRejectionConfirmed; },
+      get nativeRejectionConfirmed() {
+        return conversation.nativeRejectionConfirmed;
+      },
       authorize: (fields, signal) => conversation.authorize(fields, signal),
       complete: async (code, signal) => (await conversation.complete(code, signal)) && close(),
       close,
@@ -102,8 +116,11 @@ export class CodexManagementCoordinator {
     if (!previous) this.profiles.set(profile.profileId, structuredClone(profile));
   }
 
-  prepareProbe(input: ModelProbeInput, isCurrent: () => boolean,
-    createProcess = this.createProcess): NativeModelProbe {
+  prepareProbe(
+    input: ModelProbeInput,
+    isCurrent: () => boolean,
+    createProcess = this.createProcess
+  ): NativeModelProbe {
     const profile = this.select(input.profileId, input.configRevision);
     if (
       input.providerId !== 'codex' ||
@@ -163,7 +180,9 @@ export class CodexManagementCoordinator {
       selected,
       () => this.captureCoordinates(selected),
       () => {
-        if (!managementValuesEqual(this.select(selected.profileId, selected.configRevision), selected))
+        if (
+          !managementValuesEqual(this.select(selected.profileId, selected.configRevision), selected)
+        )
           throw new ManagementCommandError('conflict');
       },
       assertOperation
@@ -176,9 +195,14 @@ export class CodexManagementCoordinator {
 
   observeSelection(profileId: string, configRevision: string) {
     const profile = this.select(profileId, configRevision);
-    return observeManagementNamespace(profile, () => this.captureCoordinates(profile), () => {
-      if (this.select(profileId, configRevision) !== profile) throw new ManagementCommandError('held');
-    });
+    return observeManagementNamespace(
+      profile,
+      () => this.captureCoordinates(profile),
+      () => {
+        if (this.select(profileId, configRevision) !== profile)
+          throw new ManagementCommandError('held');
+      }
+    );
   }
 
   target(profileId: string, configRevision: string, original?: ManagementTarget): ManagementTarget {
@@ -188,9 +212,10 @@ export class CodexManagementCoordinator {
       : this.targets.current(profile).target;
   }
 
-  private captureCoordinates(
-    profile: CodexManagementProfile
-  ): { resourceId: string; directories: unknown } {
+  private captureCoordinates(profile: CodexManagementProfile): {
+    resourceId: string;
+    directories: unknown;
+  } {
     const roots = Object.fromEntries(
       ['cwd', 'HOME', 'CODEX_HOME'].map((key) => {
         const path = key === 'cwd' ? profile.cwd : profile.environment[key]!;
@@ -206,7 +231,7 @@ export class CodexManagementCoordinator {
     };
   }
 
-  async read(raw: unknown): Promise<CodexMetadataSnapshot> {
+  async read(raw: unknown, createProcess = this.createProcess): Promise<CodexMetadataSnapshot> {
     const input = z
       .object({
         profileId: z.string().min(1).max(256),
@@ -221,18 +246,29 @@ export class CodexManagementCoordinator {
       this.select(profile.profileId, profile.configRevision);
     });
     const target = this.target(profile.profileId, profile.configRevision);
-    const key = target.resourceId, includeModels = input.includeModels === true,
+    const key = target.resourceId,
+      includeModels = input.includeModels === true,
       includeRateLimits = input.includeRateLimits === true;
     let read = this.queuedReads.get(key);
     // Rejoin only the last identical read which has not started. In particular,
     // neither a different target nor a later credential/model operation may be crossed.
-    if (!read || !managementValuesEqual(read.target, target) ||
-        read.includeModels !== includeModels || read.includeRateLimits !== includeRateLimits) {
-      const result: Promise<CodexMetadataSnapshot> = this.enqueue(profile, (host) => {
-        if (this.queuedReads.get(key)?.result === result) this.queuedReads.delete(key);
-        return host.read(includeModels, includeRateLimits);
-      }, target);
-      read = { target, includeModels, includeRateLimits, result, waiters: 0 };
+    if (
+      !read ||
+      read.createProcess !== createProcess ||
+      !managementValuesEqual(read.target, target) ||
+      read.includeModels !== includeModels ||
+      read.includeRateLimits !== includeRateLimits
+    ) {
+      const result: Promise<CodexMetadataSnapshot> = this.enqueue(
+        profile,
+        (host) => {
+          if (this.queuedReads.get(key)?.result === result) this.queuedReads.delete(key);
+          return host.read(includeModels, includeRateLimits);
+        },
+        target,
+        createProcess
+      );
+      read = { target, createProcess, includeModels, includeRateLimits, result, waiters: 0 };
       this.queuedReads.set(key, read);
     }
     if (read.waiters >= 8) throw new ManagementCommandError('held');
@@ -256,7 +292,8 @@ export class CodexManagementCoordinator {
       configRevision: string;
       kind: 'credential.forget' | 'credential.refresh';
     },
-    expected: ManagementTarget
+    expected: ManagementTarget,
+    createProcess = this.createProcess
   ): Promise<{ ok: boolean; settled: boolean }> {
     const profile = this.select(input.profileId, input.configRevision);
     try {
@@ -271,7 +308,8 @@ export class CodexManagementCoordinator {
           }
           return { ok, settled: await host.close() };
         },
-        expected
+        expected,
+        createProcess
       );
     } catch {
       return { ok: false, settled: false };
@@ -291,7 +329,9 @@ export class CodexManagementCoordinator {
     this.queuedReads.delete(key);
     this.queued.set(key, count + 1);
     const previous = this.running.get(key) ?? Promise.resolve();
-    const pending = previous.catch(() => {}).then(() => this.runOnce(profile, expected, action, createProcess));
+    const pending = previous
+      .catch(() => {})
+      .then(() => this.runOnce(profile, expected, action, createProcess));
     this.running.set(key, pending);
     try {
       return await pending;
@@ -314,14 +354,18 @@ export class CodexManagementCoordinator {
       if (this.held.has(expected.resourceId)) throw new ManagementCommandError('held');
     };
     assertBound();
-    const host = new CodexManagementHost(profile, () => {
-      try {
-        assertBound();
-        return true;
-      } catch {
-        return false;
-      }
-    }, createProcess);
+    const host = new CodexManagementHost(
+      profile,
+      () => {
+        try {
+          assertBound();
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      createProcess
+    );
     this.live.add(host);
     try {
       const result = await action(host);

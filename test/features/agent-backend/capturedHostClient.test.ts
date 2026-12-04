@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { isDeepStrictEqual } from 'node:util';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -10,22 +11,28 @@ import { DEFAULT_HOST_LIMITS } from '@agent-teams/legacy-agent-host/contracts';
 import { RetainedWindowsCustody } from '@agent-teams/legacy-agent-host/owned-process';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { assertDesktopMetadataLineageReleased, desktopMetadataProfileHash,
-  readDesktopMetadataLineage } from '../../../scripts/legacy-agent-host/desktop-opencode-metadata-lineage';
+import {
+  assertDesktopMetadataLineageReleased,
+  desktopMetadataProfileHash,
+  readDesktopMetadataLineage,
+} from '../../../scripts/legacy-agent-host/desktop-opencode-metadata-lineage';
 import {
   CapturedHostClient,
   createCapturedHostClient,
   type SelectedHostProfile,
 } from '../../../src/features/agent-backend/main';
 import { captureProviderManagement } from '../../../src/features/agent-backend/main/infrastructure/CapturedProviderManagement';
-import { capturedHostProfileDigest } from '../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
 import * as nodeLaunch from '../../../src/main/utils/electronNodeLaunch';
 import * as linuxLaunch from '../../../src/main/utils/linuxChildLaunch';
 import { linuxChildLaunchFailure } from '../../../src/main/utils/linuxChildLaunchSelection';
-import { formatPersistentLogMessage, installPersistentAppLog } from '../../../src/main/utils/persistentAppLog';
+import {
+  formatPersistentLogMessage,
+  installPersistentAppLog,
+} from '../../../src/main/utils/persistentAppLog';
 import { addLogSink } from '../../../src/shared/utils/logger';
 
 import {
+  retainedNativeCustodyInputs,
   assertRetainedServiceCapacity,
   retainedNativeHostSource,
   retainedNativeInputCompletionGate,
@@ -142,20 +149,28 @@ async function fixture(
   };
 }
 
-function client(profile: SelectedHostProfile, owner?: HostCustodyOwner, remaining?: () => number): CapturedHostClient {
+function client(
+  profile: SelectedHostProfile,
+  owner?: HostCustodyOwner,
+  remaining?: () => number
+): CapturedHostClient {
   const instance = remaining
-    ? new CapturedHostClient(profile, owner, remaining) : createCapturedHostClient(profile, owner);
+    ? new CapturedHostClient(profile, owner, remaining)
+    : createCapturedHostClient(profile, owner);
   clients.push(instance);
   return instance;
 }
 
 it('correlates the original captured catalog UUID across real TEST stdio without new custody', async () => {
   const records: { requestIdHash: string; phase: string; inputKind: string }[] = [];
-  const remove = addLogSink(entry => {
-    if (entry.namespace === 'Host:OpenCodeCatalog') records.push(entry.args[1] as typeof records[number]);
+  const remove = addLogSink((entry) => {
+    if (entry.namespace === 'Host:OpenCodeCatalog')
+      records.push(entry.args[1] as (typeof records)[number]);
   });
   try {
-    const transport = client(await fixture(`
+    const transport = client(
+      await fixture(
+        `
       import { createHostServer } from ${JSON.stringify(serverUrl)};
       import { createOpenCodeCatalogDiagnostic } from ${JSON.stringify(new URL('./adapters/providers/createClaudeCloseDiagnostic.js', serverUrl).href)};
       import { createProviderManagementMethods } from ${JSON.stringify(new URL('./composition/createProviderManagementMethods.js', serverUrl).href)};
@@ -167,46 +182,89 @@ it('correlates the original captured catalog UUID across real TEST stdio without
       const server = createHostServer({ input: process.stdin, output: process.stdout,
         buildId: 'TEST-host-v1', methods: { 'management.catalog': methods['management.catalog'] } });
       void server.closed.then(() => process.exit(0));
-    `, 'raw'));
-    const target = captureProviderManagement({ targetId: 'TEST-target', profileId: 'TEST-captured-source',
-      configRevision: 'TEST-captured-revision', client: transport, start: () => transport.start(),
-      ownerAvailable: () => true, foregroundCurrent: () => true });
-    const result = await target.request('catalog', { providerId: 'TEST-provider', includeModels: true }) as {
-      ok: boolean; value: { requestId: string; params: unknown };
+    `,
+        'raw'
+      )
+    );
+    const target = captureProviderManagement({
+      targetId: 'TEST-target',
+      profileId: 'TEST-captured-source',
+      configRevision: 'TEST-captured-revision',
+      client: transport,
+      start: () => transport.start(),
+      ownerAvailable: () => true,
+      foregroundCurrent: () => true,
+    });
+    const result = (await target.request('catalog', {
+      providerId: 'TEST-provider',
+      includeModels: true,
+    })) as {
+      ok: boolean;
+      value: { requestId: string; params: unknown };
     };
     await transport.shutdown();
     expect(result.ok).toBe(true);
     expect(result.value.requestId).toMatch(/^[a-f0-9-]{36}$/);
-    expect(result.value.params).toEqual({ providerId: 'TEST-provider', includeModels: true,
-      profileId: 'TEST-captured-source', configRevision: 'TEST-captured-revision' });
+    expect(result.value.params).toEqual({
+      providerId: 'TEST-provider',
+      includeModels: true,
+      profileId: 'TEST-captured-source',
+      configRevision: 'TEST-captured-revision',
+    });
     const hash = createHash('sha256').update(result.value.requestId, 'utf8').digest('hex');
-    expect(records.map(record => record.phase)).toEqual(['main-admitted', 'queued', 'started', 'returned']);
-    expect(records.every(record => record.requestIdHash === hash && record.inputKind === 'explicit-provider')).toBe(true);
-  } finally { remove(); }
+    expect(records.map((record) => record.phase)).toEqual([
+      'main-admitted',
+      'queued',
+      'started',
+      'returned',
+    ]);
+    expect(
+      records.every(
+        (record) => record.requestIdHash === hash && record.inputKind === 'explicit-provider'
+      )
+    ).toBe(true);
+  } finally {
+    remove();
+  }
 });
 
 describe('captured legacy host client over real subprocess stdio', () => {
-
-  it('retains unresolved service admission beyond the released cache and refuses before capacity effect',
-    assertRetainedServiceCapacity);
+  it(
+    'retains unresolved service admission beyond the released cache and refuses before capacity effect',
+    assertRetainedServiceCapacity
+  );
 
   it('keeps the original service intent and scope through late ACK and a successor Host', async () => {
-    const profile = { ...await fixture(retainedServiceHostSource(serverUrl), 'raw'), requestTimeoutMs: 3000 };
+    const profile = {
+      ...(await fixture(retainedServiceHostSource(serverUrl), 'raw')),
+      requestTimeoutMs: 3000,
+    };
     const service = retainedServicePrimitive();
     const primitive = retainedNativePrimitive({ services: service.port });
     let current = true;
     const owner = new RetainedWindowsCustody({
-      profileId: profile.profileId, profileDigest: capturedHostProfileDigest(profile),
-      selectBroker: () => ({ path: 'C:\\TEST\\owned-process-broker.exe', sha256: '2'.repeat(64),
-        arch: 'x64', protocol: 1, capability: 'service-scopes-v1' }),
-      async verifyLaunch() { expect(current).toBe(true); },
+      ...retainedNativeCustodyInputs(profile),
+      selectBroker: () => ({
+        path: 'C:\\TEST\\owned-process-broker.exe',
+        sha256: '2'.repeat(64),
+        arch: 'x64',
+        protocol: 1,
+        capability: 'service-scopes-v1',
+      }),
+      async verifyLaunch() {
+        expect(current).toBe(true);
+      },
       createPort: () => primitive.port,
     });
     const original = client(profile, owner);
     const foreignOwner = new RetainedWindowsCustody({
-      profileId: profile.profileId, profileDigest: capturedHostProfileDigest(profile),
-      selectBroker() { throw new Error('TEST foreign owner must not allocate'); },
-      async verifyLaunch() { throw new Error('TEST foreign owner must not launch'); },
+      ...retainedNativeCustodyInputs(profile),
+      selectBroker() {
+        throw new Error('TEST foreign owner must not allocate');
+      },
+      async verifyLaunch() {
+        throw new Error('TEST foreign owner must not launch');
+      },
     });
     const neverStarted = client(profile, owner);
     let successor: CapturedHostClient | undefined;
@@ -218,15 +276,23 @@ describe('captured legacy host client over real subprocess stdio', () => {
       expect(original.recoveryState(owner)).toBe('ready');
       expect(original.recoveryState(foreignOwner)).toBe('held');
       expect(await original.request('launch')).toBe(true);
-      const first = await original.request('capture') as { intent: JsonValue; initial: JsonValue };
+      const first = (await original.request('capture')) as {
+        intent: JsonValue;
+        initial: JsonValue;
+      };
       expect(first.initial).toEqual({ state: 'unknown' });
       expect(service.calls.capture).toBe(1);
       service.replyCapture();
       expect(await original.request('repeat')).toEqual({ state: 'unknown' });
-      const captured = await original.request('lookup', first.intent) as { state: string; capture: JsonValue };
+      const captured = (await original.request('lookup', first.intent)) as {
+        state: string;
+        capture: JsonValue;
+      };
       expect(captured.state).toBe('captured');
-      expect(await original.request('query', captured.capture))
-        .toMatchObject({ state: 'observed', observation: 'same-live' });
+      expect(await original.request('query', captured.capture)).toMatchObject({
+        state: 'observed',
+        observation: 'same-live',
+      });
       await expect(original.request('crash')).rejects.toMatchObject({ outcome: 'unknown' });
       expect((await original.shutdown()).childExit).toBe('confirmed');
       expect(original.recoveryState(owner)).toBe('closed');
@@ -240,50 +306,88 @@ describe('captured legacy host client over real subprocess stdio', () => {
       expect(original.recoveryState(owner)).toBe('closed');
       expect(await successor.request('serializedRun', first.intent)).toEqual({ state: 'unknown' });
       expect(await successor.request('lookup', first.intent)).toEqual(captured);
-      const stopped = await successor.request('stop', captured.capture) as { intent: JsonValue; initial: JsonValue };
-      expect(stopped.initial).toMatchObject({ state: 'stopped', observation: 'absent', evidence: 'native-scope' });
+      const stopped = (await successor.request('stop', captured.capture)) as {
+        intent: JsonValue;
+        initial: JsonValue;
+      };
+      expect(stopped.initial).toMatchObject({
+        state: 'stopped',
+        observation: 'absent',
+        evidence: 'native-scope',
+      });
       expect(await successor.request('lookup', stopped.intent)).toEqual(stopped.initial);
-      expect(await successor.request('query', captured.capture))
-        .toMatchObject({ state: 'observed', observation: 'absent', evidence: 'retained-terminal' });
-      expect(await successor.request('settle', captured.capture)).toMatchObject({ state: 'settled' });
-      expect(await successor.request('query', captured.capture))
-        .toMatchObject({ state: 'observed', observation: 'absent', evidence: 'retained-terminal' });
+      expect(await successor.request('query', captured.capture)).toMatchObject({
+        state: 'observed',
+        observation: 'absent',
+        evidence: 'retained-terminal',
+      });
+      expect(await successor.request('settle', captured.capture)).toMatchObject({
+        state: 'settled',
+      });
+      expect(await successor.request('query', captured.capture)).toMatchObject({
+        state: 'observed',
+        observation: 'absent',
+        evidence: 'retained-terminal',
+      });
       expect(service.calls).toEqual({ capture: 1, query: 1, stop: 1, settle: 1 });
       expect(primitive.calls).toMatchObject({ stopped: 0, released: 0 });
       expect(await owner.close()).toBe(true);
       expect(primitive.calls).toMatchObject({ stopped: 1, released: 1 });
     } finally {
-      await original.shutdown(); await successor?.shutdown(); await owner.close();
+      await original.shutdown();
+      await successor?.shutdown();
+      await owner.close();
       expect(await foreignOwner.close()).toBe(true);
     }
   });
 
   it.each(['job-membership', 'no-local-dispatch'] as const)(
     'derives retained service absence only from the original whole-Job proof: %s',
-    async coverage => {
-      const profile = { ...await fixture(retainedServiceHostSource(serverUrl), 'raw'), requestTimeoutMs: 3000 };
+    async (coverage) => {
+      const profile = {
+        ...(await fixture(retainedServiceHostSource(serverUrl), 'raw')),
+        requestTimeoutMs: 3000,
+      };
       const service = retainedServicePrimitive();
-      const primitive = retainedNativePrimitive({ services: service.port, coverage,
-        onRelease: () => service.closeTransport() });
+      const primitive = retainedNativePrimitive({
+        services: service.port,
+        coverage,
+        onRelease: () => service.closeTransport(),
+      });
       const owner = new RetainedWindowsCustody({
-        profileId: profile.profileId, profileDigest: capturedHostProfileDigest(profile),
-        selectBroker: () => ({ path: 'C:\\TEST\\owned-process-broker.exe', sha256: '2'.repeat(64),
-          arch: 'x64', protocol: 1, capability: 'service-scopes-v1' }),
-        async verifyLaunch() {}, createPort: () => primitive.port,
+        ...retainedNativeCustodyInputs(profile),
+        selectBroker: () => ({
+          path: 'C:\\TEST\\owned-process-broker.exe',
+          sha256: '2'.repeat(64),
+          arch: 'x64',
+          protocol: 1,
+          capability: 'service-scopes-v1',
+        }),
+        async verifyLaunch() {},
+        createPort: () => primitive.port,
       });
       const original = client(profile, owner);
       try {
-        await original.start(); expect(await original.request('launch')).toBe(true);
-        const first = await original.request('capture') as { intent: JsonValue };
+        await original.start();
+        expect(await original.request('launch')).toBe(true);
+        const first = (await original.request('capture')) as { intent: JsonValue };
         service.replyCapture();
-        const captured = await original.request('lookup', first.intent) as { capture: Record<string, JsonValue> };
+        const captured = (await original.request('lookup', first.intent)) as {
+          capture: Record<string, JsonValue>;
+        };
         expect(await original.request('providerStop')).toBe('confirmed');
         const wrong = { ...captured.capture, root: { pid: 4141, birth: 'f'.repeat(16) } };
         expect(await original.request('query', wrong)).toEqual({ state: 'unknown' });
         const observed = await original.request('query', captured.capture);
         if (coverage === 'job-membership') {
-          expect(observed).toMatchObject({ state: 'observed', observation: 'absent', evidence: 'original-whole-job' });
-          expect(await original.request('settle', captured.capture)).toMatchObject({ state: 'settled' });
+          expect(observed).toMatchObject({
+            state: 'observed',
+            observation: 'absent',
+            evidence: 'original-whole-job',
+          });
+          expect(await original.request('settle', captured.capture)).toMatchObject({
+            state: 'settled',
+          });
           expect(service.calls.query).toBe(0);
           expect(service.calls.settle).toBe(0);
         } else {
@@ -291,128 +395,247 @@ describe('captured legacy host client over real subprocess stdio', () => {
           expect(service.calls.query).toBe(1);
         }
         expect(primitive.calls).toMatchObject({ stopped: 1, released: 1 });
-      } finally { await original.shutdown(); await owner.close(); }
+      } finally {
+        await original.shutdown();
+        await owner.close();
+      }
     }
   );
 
-  it.each(['graceful', 'crash'] as const)('retains Main launch/stdio/receipt ownership across %s Host close', async mode => {
-    const profile = { ...await fixture(retainedNativeHostSource(serverUrl), 'raw'), requestTimeoutMs: 3000 };
-    const primitive = retainedNativePrimitive();
-    let current = true, verified = 0;
-    const owner = new RetainedWindowsCustody({ profileId: profile.profileId,
-      profileDigest: capturedHostProfileDigest(profile),
-      selectBroker: () => ({ path:'C:\\TEST\\owned-process-broker.exe', sha256:'2'.repeat(64), arch:'x64', protocol:1 }),
-      async verifyLaunch() { expect(current).toBe(true); verified++; },
-      createPort: () => primitive.port });
-    const original = client(profile, owner);
-    try {
-      await original.start();
-      expect(await original.request('launch')).toEqual({ bytes:131072, sha256:retainedNativePayloadDigest });
-      expect(verified).toBe(2);
-      expect(Buffer.concat(primitive.writes).byteLength).toBe(131072);
-      primitive.rootExit();
-      await expect.poll(() => original.request('state')).toEqual({ exitCode:0, stdoutEnded:false });
-      expect(primitive.calls.stopped).toBe(0);
-      if (mode === 'crash') {
-        await expect(original.request('crash')).rejects.toMatchObject({ outcome:'unknown' });
-        expect((await original.shutdown()).childExit).toBe('confirmed');
+  it.each(['graceful', 'crash'] as const)(
+    'retains Main launch/stdio/receipt ownership across %s Host close',
+    async (mode) => {
+      const profile = {
+        ...(await fixture(retainedNativeHostSource(serverUrl), 'raw')),
+        requestTimeoutMs: 3000,
+      };
+      const primitive = retainedNativePrimitive();
+      let current = true,
+        verified = 0;
+      const owner = new RetainedWindowsCustody({
+        ...retainedNativeCustodyInputs(profile),
+        selectBroker: () => ({
+          path: 'C:\\TEST\\owned-process-broker.exe',
+          sha256: '2'.repeat(64),
+          arch: 'x64',
+          protocol: 1,
+        }),
+        async verifyLaunch() {
+          expect(current).toBe(true);
+          verified++;
+        },
+        createPort: () => primitive.port,
+      });
+      const original = client(profile, owner);
+      try {
+        await original.start();
+        expect(await original.request('launch')).toEqual({
+          bytes: 131072,
+          sha256: retainedNativePayloadDigest,
+        });
+        expect(verified).toBe(2);
+        expect(Buffer.concat(primitive.writes).byteLength).toBe(131072);
+        primitive.rootExit();
+        await expect
+          .poll(() => original.request('state'))
+          .toEqual({ exitCode: 0, stdoutEnded: false });
         expect(primitive.calls.stopped).toBe(0);
-        current = false; // Changed source cannot discard the retained original cleanup authority.
-      } else {
-        expect((await original.shutdown()).childExit).toBe('confirmed');
-        expect(primitive.calls.stopped).toBe(1);
-        expect(primitive.calls.released).toBe(1);
+        if (mode === 'crash') {
+          await expect(original.request('crash')).rejects.toMatchObject({ outcome: 'unknown' });
+          expect((await original.shutdown()).childExit).toBe('confirmed');
+          expect(primitive.calls.stopped).toBe(0);
+          current = false; // Changed source cannot discard the retained original cleanup authority.
+        } else {
+          expect((await original.shutdown()).childExit).toBe('confirmed');
+          expect(primitive.calls.stopped).toBe(1);
+          expect(primitive.calls.released).toBe(1);
+        }
+        expect(await owner.close()).toBe(true);
+        expect(primitive.calls).toEqual({
+          allocated: 1,
+          prepared: 1,
+          resumed: 1,
+          stopped: 1,
+          released: 1,
+        });
+      } finally {
+        await original.shutdown();
+        await owner.close();
       }
-      expect(await owner.close()).toBe(true);
-      expect(primitive.calls).toEqual({ allocated:1, prepared:1, resumed:1, stopped:1, released:1 });
-    } finally { await original.shutdown(); await owner.close(); }
-  });
-
-  it.each(['graceful', 'expired'] as const)('queues multi-member launch and %s cleanup without caching capacity refusals', async mode => {
-    const profile = { ...await fixture(retainedNativePressureHostSource(serverUrl), 'raw'),
-      requestTimeoutMs: 3000 };
-    const primitive = retainedNativePressurePrimitive();
-    const owner = new RetainedWindowsCustody({ profileId: profile.profileId,
-      profileDigest: capturedHostProfileDigest(profile),
-      selectBroker: () => ({ path:'C:\\TEST\\owned-process-broker.exe', sha256:'2'.repeat(64), arch:'x64', protocol:1 }),
-      async verifyLaunch() {}, createPort: () => primitive.port });
-    const original = client(profile, owner);
-    try {
-      await original.start();
-      const launching = original.request('launch');
-      await Promise.race([primitive.workFull, launching.then(() => {
-        throw new Error('TEST launch crossed an unreleased preparation barrier');
-      })]);
-      expect(primitive.calls.prepared).toBe(24);
-      primitive.releaseWork();
-      expect(await launching).toBe(48);
-      expect(primitive.calls).toMatchObject({ allocated:48, prepared:48, resumed:48, written:48 });
-      const closing = mode === 'graceful' ? original.shutdown()
-        : original.request('holdCloses', undefined, { control:true });
-      await Promise.race([primitive.controlFull, closing.then(() => {
-        throw new Error('TEST close crossed an unreleased original Stop barrier');
-      })]);
-      expect(primitive.calls.stopped).toBe(32);
-      if (mode === 'expired') {
-        expect(await original.request('expireOne', undefined, { control:true })).toBe('unknown');
-        expect(primitive.calls.stopped, 'Expired queued Stop never reached the original primitive').toBe(32);
-      }
-      primitive.releaseControl();
-      if (mode === 'expired') {
-        expect(await closing).toBe(32);
-        expect(await original.request('finishExplicit', undefined, { control:true }))
-          .toEqual({ count:48, originalExpired:'unknown' });
-      }
-      expect((await original.shutdown()).childExit).toBe('confirmed');
-      expect(await owner.close()).toBe(true);
-      expect(primitive.calls).toEqual({ allocated:48, prepared:48, resumed:48,
-        written:48, stopped:48, released:48 });
-    } finally {
-      primitive.releaseWork(); primitive.releaseControl();
-      await original.shutdown(); await owner.close();
     }
-  });
+  );
 
-  it.each([false, true])('holds Main reply bytes before native effect, expiry=%s', async expire => {
-    const profile = { ...await fixture(retainedNativeInputPressureHostSource(serverUrl), 'raw'),
-      requestTimeoutMs:3000 };
-    let effects = 0, controls = 0, binding: HostCustodyBinding | undefined;
-    const owner: HostCustodyOwner = { mainEpoch:'TEST-main-input', attach(context) {
-      binding = context.binding;
-      return { onReadable:()=>()=>{}, handle(call) {
-        if (call.operation === 'write') { effects++; return {operation:'write',state:'completed'}; }
-        if (call.operation === 'observe') { controls++; return {operation:'observe',root:'running'}; }
-        throw new Error('TEST unexpected native effect');
-      } };
-    } };
-    const transport = client(profile, owner); await transport.start();
-    const gate = retainedNativeInputCompletionGate(transport);
-    try {
-      const requested = transport.request('TEST.blocked-native', {expire,payload:'x'.repeat(1024*1024-2048)});
-      await Promise.race([gate.blocked, requested.then(()=>{ throw new Error('TEST missing original write barrier'); })]);
-      await Promise.race([gate.queued, requested.then((reply) => {
-        const replyStatus = typeof reply === 'object' && reply !== null && !Array.isArray(reply)
-          ? reply.status : undefined;
-        const status = replyStatus === 'completed' || replyStatus === 'refused' || replyStatus === 'unknown'
-          ? replyStatus : 'invalid';
-        throw new Error(`TEST native call never reached Main admission; status=${status}`);
-      })]);
-      if (expire) expect(await requested).toMatchObject({status:expect.stringMatching(/^(unknown|refused)$/u)});
-      expect(effects).toBe(0);
-      expect(await transport.request('TEST.control', undefined, {control:true}))
-        .toMatchObject({status:'completed',value:{operation:'observe'}});
-      expect(controls).toBe(1); expect(effects).toBe(0);
-      gate.release();
-      if (!expire) expect(await requested).toEqual({status:'completed',value:{operation:'write',state:'completed'}});
-      expect(effects).toBe(expire?0:1);
-      if (!expire) {
-        if (!binding) throw new Error('TEST original binding missing');
-        await expect(transport.request('TEST.missing-budget', {binding}, {control:true}))
-          .rejects.toMatchObject({code:'protocol-error',outcome:'unknown'});
-        expect(effects, 'An incompatible private envelope cannot start another effect').toBe(1);
+  it.each(['graceful', 'expired'] as const)(
+    'queues multi-member launch and %s cleanup without caching capacity refusals',
+    async (mode) => {
+      const profile = {
+        ...(await fixture(retainedNativePressureHostSource(serverUrl), 'raw')),
+        requestTimeoutMs: 3000,
+      };
+      const primitive = retainedNativePressurePrimitive();
+      const owner = new RetainedWindowsCustody({
+        ...retainedNativeCustodyInputs(profile),
+        selectBroker: () => ({
+          path: 'C:\\TEST\\owned-process-broker.exe',
+          sha256: '2'.repeat(64),
+          arch: 'x64',
+          protocol: 1,
+        }),
+        async verifyLaunch() {},
+        createPort: () => primitive.port,
+      });
+      const original = client(profile, owner);
+      try {
+        await original.start();
+        const launching = original.request('launch');
+        await Promise.race([
+          primitive.workFull,
+          launching.then(() => {
+            throw new Error('TEST launch crossed an unreleased preparation barrier');
+          }),
+        ]);
+        expect(primitive.calls.prepared).toBe(24);
+        primitive.releaseWork();
+        expect(await launching).toBe(48);
+        expect(primitive.calls).toMatchObject({
+          allocated: 48,
+          prepared: 48,
+          resumed: 48,
+          written: 48,
+        });
+        const closing =
+          mode === 'graceful'
+            ? original.shutdown()
+            : original.request('holdCloses', undefined, { control: true });
+        await Promise.race([
+          primitive.controlFull,
+          closing.then(() => {
+            throw new Error('TEST close crossed an unreleased original Stop barrier');
+          }),
+        ]);
+        expect(primitive.calls.stopped).toBe(32);
+        if (mode === 'expired') {
+          expect(await original.request('expireOne', undefined, { control: true })).toBe('unknown');
+          expect(
+            primitive.calls.stopped,
+            'Expired queued Stop never reached the original primitive'
+          ).toBe(32);
+        }
+        primitive.releaseControl();
+        if (mode === 'expired') {
+          expect(await closing).toBe(32);
+          expect(await original.request('finishExplicit', undefined, { control: true })).toEqual({
+            count: 48,
+            originalExpired: 'unknown',
+          });
+        }
+        expect((await original.shutdown()).childExit).toBe('confirmed');
+        expect(await owner.close()).toBe(true);
+        expect(primitive.calls).toEqual({
+          allocated: 48,
+          prepared: 48,
+          resumed: 48,
+          written: 48,
+          stopped: 48,
+          released: 48,
+        });
+      } finally {
+        primitive.releaseWork();
+        primitive.releaseControl();
+        await original.shutdown();
+        await owner.close();
       }
-    } finally { gate.restore(); await transport.shutdown(); }
-  });
+    }
+  );
+
+  it.each([false, true])(
+    'holds Main reply bytes before native effect, expiry=%s',
+    async (expire) => {
+      const profile = {
+        ...(await fixture(retainedNativeInputPressureHostSource(serverUrl), 'raw')),
+        requestTimeoutMs: 3000,
+      };
+      let effects = 0,
+        controls = 0,
+        binding: HostCustodyBinding | undefined;
+      const owner: HostCustodyOwner = {
+        mainEpoch: 'TEST-main-input',
+        attach(context) {
+          binding = context.binding;
+          return {
+            onReadable: () => () => {},
+            handle(call) {
+              if (call.operation === 'write') {
+                effects++;
+                return { operation: 'write', state: 'completed' };
+              }
+              if (call.operation === 'observe') {
+                controls++;
+                return { operation: 'observe', root: 'running' };
+              }
+              throw new Error('TEST unexpected native effect');
+            },
+          };
+        },
+      };
+      const transport = client(profile, owner);
+      await transport.start();
+      const gate = retainedNativeInputCompletionGate(transport);
+      try {
+        const requested = transport.request('TEST.blocked-native', {
+          expire,
+          payload: 'x'.repeat(1024 * 1024 - 2048),
+        });
+        await Promise.race([
+          gate.blocked,
+          requested.then(() => {
+            throw new Error('TEST missing original write barrier');
+          }),
+        ]);
+        await Promise.race([
+          gate.queued,
+          requested.then((reply) => {
+            const replyStatus =
+              typeof reply === 'object' && reply !== null && !Array.isArray(reply)
+                ? reply.status
+                : undefined;
+            const status =
+              replyStatus === 'completed' || replyStatus === 'refused' || replyStatus === 'unknown'
+                ? replyStatus
+                : 'invalid';
+            throw new Error(`TEST native call never reached Main admission; status=${status}`);
+          }),
+        ]);
+        if (expire)
+          expect(await requested).toMatchObject({
+            status: expect.stringMatching(/^(unknown|refused)$/u),
+          });
+        expect(effects).toBe(0);
+        expect(await transport.request('TEST.control', undefined, { control: true })).toMatchObject(
+          { status: 'completed', value: { operation: 'observe' } }
+        );
+        expect(controls).toBe(1);
+        expect(effects).toBe(0);
+        gate.release();
+        if (!expire)
+          expect(await requested).toEqual({
+            status: 'completed',
+            value: { operation: 'write', state: 'completed' },
+          });
+        expect(effects).toBe(expire ? 0 : 1);
+        if (!expire) {
+          if (!binding) throw new Error('TEST original binding missing');
+          await expect(
+            transport.request('TEST.missing-budget', { binding }, { control: true })
+          ).rejects.toMatchObject({ code: 'protocol-error', outcome: 'unknown' });
+          expect(effects, 'An incompatible private envelope cannot start another effect').toBe(1);
+        }
+      } finally {
+        gate.restore();
+        await transport.shutdown();
+      }
+    }
+  );
 
   it('keeps the original TEST physical owner across Host loss, without replaying an unacknowledged write', async () => {
     const profile = await fixture(
@@ -452,7 +675,7 @@ describe('captured legacy host client over real subprocess stdio', () => {
     let deferRead = false;
     let releaseRead: ((value: HostCustodyResult) => void) | undefined;
     let readStarted: (() => void) | undefined, lateReadable: (() => void) | undefined;
-    let attached: { exited: boolean } | undefined, source: string | undefined;
+    let attached: { exited: boolean } | undefined, source: unknown;
     const ready = () => {
       if (physical.stdout.readableLength || physical.stdout.readableEnded) {
         notify?.({ capability: 'TEST-original', stream: 'stdout' });
@@ -464,8 +687,9 @@ describe('captured legacy host client over real subprocess stdio', () => {
       mainEpoch: 'TEST-main-original',
       attach(context) {
         if (attached && !attached.exited) throw new Error('Old captured Host has not exited');
-        if (source && source !== context.binding.profileDigest) throw new Error('Changed source');
-        source = context.binding.profileDigest;
+        if (source && !isDeepStrictEqual(source, context.originalLauncherSource))
+          throw new Error('Changed source');
+        source = structuredClone(context.originalLauncherSource);
         const current = { exited: false };
         attached = current;
         void context.hostExited.then(() => {
@@ -623,8 +847,12 @@ describe('captured legacy host client over real subprocess stdio', () => {
     );
     const held: ((value: HostCustodyResult) => void)[] = [];
     const order: string[] = [];
-    let stoppedWith = 0, workReleased = false, workAdmitted!: () => void;
-    const ready = new Promise<void>(resolve => { workAdmitted = resolve; });
+    let stoppedWith = 0,
+      workReleased = false,
+      workAdmitted!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      workAdmitted = resolve;
+    });
     const owner: HostCustodyOwner = {
       mainEpoch: 'TEST-main-pressure',
       attach: () => ({
@@ -644,12 +872,14 @@ describe('captured legacy host client over real subprocess stdio', () => {
           }
           if (call.operation === 'read') {
             if (workReleased) return { operation: 'read', state: 'empty', bytes: '', more: false };
-            return new Promise<HostCustodyResult>(resolve => {
-              held.push(resolve); if (held.length === 3) workAdmitted();
+            return new Promise<HostCustodyResult>((resolve) => {
+              held.push(resolve);
+              if (held.length === 3) workAdmitted();
             });
           }
           if (call.operation !== 'stop') throw new Error('Unexpected TEST operation');
-          stoppedWith = held.length; workReleased = true;
+          stoppedWith = held.length;
+          workReleased = true;
           for (const release of held)
             release({ operation: 'read', state: 'empty', bytes: '', more: false });
           return { operation: 'stop', state: 'unknown' };
@@ -662,7 +892,12 @@ describe('captured legacy host client over real subprocess stdio', () => {
     expect(order).toEqual(['write:1', 'observe', 'write:2', 'end']);
     expect(interleaved.map((reply) => reply.status)).toEqual(Array(4).fill('completed'));
     const pressure = transport.request('pressure');
-    await Promise.race([ready, pressure.then(() => { throw new Error('TEST pressure finished before its original barrier'); })]);
+    await Promise.race([
+      ready,
+      pressure.then(() => {
+        throw new Error('TEST pressure finished before its original barrier');
+      }),
+    ]);
     const stop = await transport.request('nativeStop', undefined, { control: true });
     const result = (await pressure) as { work: { status: string }[]; overflow: unknown };
     expect(stoppedWith).toBeGreaterThan(0);
@@ -670,7 +905,10 @@ describe('captured legacy host client over real subprocess stdio', () => {
       stoppedWith,
       'Original byte reservation holds further work before native effect'
     ).toBeLessThan(24);
-    expect(result.overflow).toEqual({ status: 'completed', value: { operation: 'read', state: 'empty', bytes: '', more: false } });
+    expect(result.overflow).toEqual({
+      status: 'completed',
+      value: { operation: 'read', state: 'empty', bytes: '', more: false },
+    });
     expect(result.work.filter((reply) => reply.status === 'completed')).toHaveLength(24);
     expect(stop).toEqual({ status: 'completed', value: { operation: 'stop', state: 'unknown' } });
     expect(transport.takeNotifications().notifications).toEqual([]);
@@ -698,8 +936,12 @@ describe('captured legacy host client over real subprocess stdio', () => {
   it('handshakes with the packed host, serves two inputs, then confirms scoped close', async () => {
     const nativeIdentity = '01234567-89ab-4cde-8fab-0123456789ab:42:7:123456';
     const originalHash = createHash('sha256').update(nativeIdentity, 'utf8').digest('hex');
-    const selected = { profileId: 'TEST-metadata-profile', configRevision: 'TEST-metadata-revision' };
-    const producerUrl = new URL('./adapters/providers/createClaudeCloseDiagnostic.js', serverUrl).href;
+    const selected = {
+      profileId: 'TEST-metadata-profile',
+      configRevision: 'TEST-metadata-revision',
+    };
+    const producerUrl = new URL('./adapters/providers/createClaudeCloseDiagnostic.js', serverUrl)
+      .href;
     const profile = await fixture(`metadata: (() => {
       let observe;
       return { lane: 'work', handle: async (stage) => {
@@ -711,11 +953,19 @@ describe('captured legacy host client over real subprocess stdio', () => {
       } };
     })(),`);
     const transport = client(profile);
-    const log = installPersistentAppLog({ directory: join(profile.cwd, 'userData/logs'), appVersion: 'TEST' });
-    let onReady: () => void = () => undefined, onReleased: () => void = () => undefined;
-    const ready = new Promise<void>(resolve => { onReady = resolve; });
-    const released = new Promise<void>(resolve => { onReleased = resolve; });
-    const removeSink = addLogSink(entry => {
+    const log = installPersistentAppLog({
+      directory: join(profile.cwd, 'userData/logs'),
+      appVersion: 'TEST',
+    });
+    let onReady: () => void = () => undefined,
+      onReleased: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      onReady = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      onReleased = resolve;
+    });
+    const removeSink = addLogSink((entry) => {
       if (entry.namespace !== 'Host:OpenCodeMetadata') return;
       const observation = entry.args[1] as { stage?: string };
       if (observation.stage === 'ready') onReady();
@@ -735,42 +985,83 @@ describe('captured legacy host client over real subprocess stdio', () => {
       if (typeof hostPid !== 'number') throw new Error('TEST original Host PID missing');
       await log.flush();
       // Constructed native facts exercise observation parsing, not native process qualification.
-      const host = { pid: hostPid, parentPid: 1, groupId: hostPid, birth: 'TEST-host', command: nodeExecutable };
-      const metadata = { pid: 42, parentPid: hostPid, groupId: 42, birth: 'TEST-physical-birth', command: '/TEST/bun' };
+      const host = {
+        pid: hostPid,
+        parentPid: 1,
+        groupId: hostPid,
+        birth: 'TEST-host',
+        command: nodeExecutable,
+      };
+      const metadata = {
+        pid: 42,
+        parentPid: hostPid,
+        groupId: 42,
+        birth: 'TEST-physical-birth',
+        command: '/TEST/bun',
+      };
       const captured = { host, children: [metadata] };
-      const lineage = readDesktopMetadataLineage(profile.cwd, captured, [desktopMetadataProfileHash(selected)], [metadata]);
+      const lineage = readDesktopMetadataLineage(
+        profile.cwd,
+        captured,
+        [desktopMetadataProfileHash(selected)],
+        [metadata]
+      );
       expect(lineage.events[0]?.startIdentityHash).toBe(originalHash);
       expect(await readFile(log.filePath, 'utf8')).not.toContain(nativeIdentity);
-      expect(JSON.parse(formatPersistentLogMessage([{ startIdentity: nativeIdentity }])).startIdentity,
-        'ordinary UUID redaction remains enabled').toBe('[redacted]:42:7:123456');
+      expect(
+        JSON.parse(formatPersistentLogMessage([{ startIdentity: nativeIdentity }])).startIdentity,
+        'ordinary UUID redaction remains enabled'
+      ).toBe('[redacted]:42:7:123456');
       expect(await transport.request('echo', { input: 'A' })).toEqual({ input: 'A' });
       expect(await transport.request('echo', { input: 'B' })).toEqual({ input: 'B' });
       await Promise.all([transport.request('metadata', 'released'), released]);
       await log.flush();
       const original = { ...captured, metadataLineage: lineage };
       const closed = assertDesktopMetadataLineageReleased(profile.cwd, original, []);
-      expect(closed.events.map(value => value.startIdentityHash)).toEqual([originalHash, originalHash]);
+      expect(closed.events.map((value) => value.startIdentityHash)).toEqual([
+        originalHash,
+        originalHash,
+      ]);
       const persisted = await readFile(log.filePath, 'utf8');
-      const records = persisted.trim().split('\n').map(line => JSON.parse(line) as { message: string });
+      const records = persisted
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { message: string });
       const prefix = 'OpenCode metadata stage ';
       const closeRecord = records.at(-1)!;
-      const closeValue = JSON.parse(closeRecord.message.slice(prefix.length)) as Record<string, unknown>;
+      const closeValue = JSON.parse(closeRecord.message.slice(prefix.length)) as Record<
+        string,
+        unknown
+      >;
       for (const invalid of [
         { ...closeValue, startIdentityHash: undefined, startIdentity: nativeIdentity },
         { ...closeValue, startIdentityHash: '[redacted]' },
         { ...closeValue, startIdentityHash: 'f'.repeat(64) },
         { ...closeValue, profileHash: 'f'.repeat(64) },
       ]) {
-        const changed = [...records.slice(0, -1), { ...closeRecord, message: prefix + JSON.stringify(invalid) }];
-        await writeFile(log.filePath, changed.map(value => JSON.stringify(value)).join('\n') + '\n');
+        const changed = [
+          ...records.slice(0, -1),
+          { ...closeRecord, message: prefix + JSON.stringify(invalid) },
+        ];
+        await writeFile(
+          log.filePath,
+          changed.map((value) => JSON.stringify(value)).join('\n') + '\n'
+        );
         expect(() => assertDesktopMetadataLineageReleased(profile.cwd, original, [])).toThrow();
       }
       await writeFile(log.filePath, persisted);
-      expect(await transport.shutdown()).toEqual({ childExit: 'confirmed', providerCustody: 'unresolved' });
-      await expect(transport.request('echo', {})).rejects.toMatchObject({ code: 'shutting-down', outcome: 'not-dispatched' });
+      expect(await transport.shutdown()).toEqual({
+        childExit: 'confirmed',
+        providerCustody: 'unresolved',
+      });
+      await expect(transport.request('echo', {})).rejects.toMatchObject({
+        code: 'shutting-down',
+        outcome: 'not-dispatched',
+      });
     } finally {
       route.mockRestore();
-      removeSink(); log.dispose();
+      removeSink();
+      log.dispose();
       if (oldExecutable === undefined) delete process.env.OPENCODE_V2_EMBEDDED_BUN;
       else process.env.OPENCODE_V2_EMBEDDED_BUN = oldExecutable;
     }
@@ -795,7 +1086,6 @@ describe('captured legacy host client over real subprocess stdio', () => {
     expect(String(error)).not.toContain('private payload');
     expect(await readFile(join(profile.cwd, 'effects'), 'utf8')).toBe('effect\n');
   });
-
 
   it('rejects an oversized whole-board request before dispatch while retaining the original frame limit', async () => {
     const profile = await fixture(`
@@ -822,11 +1112,13 @@ describe('captured legacy host client over real subprocess stdio', () => {
     const effects = join(dirname(profile.hostEntry), 'TEST-order-effects');
     await expect(readFile(effects, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await transport.request('echo', 'TEST-still-ready')).toBe('TEST-still-ready');
-    expect(await transport.request('team.execute', {
-      commandId: 'TEST-valid-large-board',
-      operation: 'task.board.order',
-      payload: { columnId: 'todo', orderedTaskIds: orderedTaskIds.slice(0, 1001) },
-    })).toBe('TEST-order-accepted');
+    expect(
+      await transport.request('team.execute', {
+        commandId: 'TEST-valid-large-board',
+        operation: 'task.board.order',
+        payload: { columnId: 'todo', orderedTaskIds: orderedTaskIds.slice(0, 1001) },
+      })
+    ).toBe('TEST-order-accepted');
     expect(await readFile(effects, 'utf8')).toBe('effect\n');
     expect((await transport.shutdown()).childExit).toBe('confirmed');
   });
@@ -848,22 +1140,38 @@ describe('captured legacy host client over real subprocess stdio', () => {
     expect((await transport.shutdown()).childExit).toBe('confirmed');
   });
 
-  it.each([DEFAULT_HOST_LIMITS.reservedControlRequests, DEFAULT_HOST_LIMITS.reservedControlRequests - 1])(
-    'rejects a handshake with %i priority slots that cannot admit work', async maxPriorityMessages => {
-      const transport = client(await fixture('', 'server', `limits: { maxPriorityMessages: ${maxPriorityMessages} },`));
-      await expect(transport.start()).rejects.toMatchObject({ code: 'protocol-error', outcome: 'unknown' });
+  it.each([
+    DEFAULT_HOST_LIMITS.reservedControlRequests,
+    DEFAULT_HOST_LIMITS.reservedControlRequests - 1,
+  ])(
+    'rejects a handshake with %i priority slots that cannot admit work',
+    async (maxPriorityMessages) => {
+      const transport = client(
+        await fixture('', 'server', `limits: { maxPriorityMessages: ${maxPriorityMessages} },`)
+      );
+      await expect(transport.start()).rejects.toMatchObject({
+        code: 'protocol-error',
+        outcome: 'unknown',
+      });
       expect((await transport.shutdown()).childExit).toBe('confirmed');
     }
   );
 
   it('keeps one work output slot alongside the full control reserve', async () => {
-    const transport = client(await fixture('', 'server',
-      `limits: { maxPriorityMessages: ${DEFAULT_HOST_LIMITS.reservedControlRequests + 1} },`));
+    const transport = client(
+      await fixture(
+        '',
+        'server',
+        `limits: { maxPriorityMessages: ${DEFAULT_HOST_LIMITS.reservedControlRequests + 1} },`
+      )
+    );
     const { limits } = await transport.start();
     expect(limits.reservedControlRequests).toBe(DEFAULT_HOST_LIMITS.reservedControlRequests);
     expect(limits.maxPriorityMessages).toBe(limits.reservedControlRequests + 1);
     expect(await transport.request('echo', 'TEST-work-capacity')).toBe('TEST-work-capacity');
-    expect(await transport.request('control', undefined, { control: true })).toBe('control-progress');
+    expect(await transport.request('control', undefined, { control: true })).toBe(
+      'control-progress'
+    );
     expect((await transport.shutdown()).childExit).toBe('confirmed');
   });
 
@@ -890,8 +1198,9 @@ describe('captured legacy host client over real subprocess stdio', () => {
     const transport = client(selected);
     await transport.start();
     for (const remaining of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      await expect(transport.request('failure', undefined, { remainingMs: () => remaining }))
-        .rejects.toMatchObject({ code: 'request-timeout', outcome: 'not-dispatched' });
+      await expect(
+        transport.request('failure', undefined, { remainingMs: () => remaining })
+      ).rejects.toMatchObject({ code: 'request-timeout', outcome: 'not-dispatched' });
     }
     await expect(readFile(join(selected.cwd, 'effects'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(transport.request('hold')).rejects.toMatchObject({
@@ -900,10 +1209,13 @@ describe('captured legacy host client over real subprocess stdio', () => {
     });
     const timers = vi.spyOn(globalThis, 'setTimeout');
     try {
-      await expect(transport.request('hold', undefined, { remainingMs: () => 20 }))
-        .rejects.toMatchObject({ code: 'request-timeout', outcome: 'unknown' });
+      await expect(
+        transport.request('hold', undefined, { remainingMs: () => 20 })
+      ).rejects.toMatchObject({ code: 'request-timeout', outcome: 'unknown' });
       expect(timers.mock.calls.some(([, delay]) => delay === 20)).toBe(true);
-    } finally { timers.mockRestore(); }
+    } finally {
+      timers.mockRestore();
+    }
     expect(await transport.request('control', undefined, { control: true })).toBe(
       'control-progress'
     );
@@ -941,20 +1253,30 @@ describe('captured legacy host client over real subprocess stdio', () => {
     // A synthetic private helper failure still owns the actual Node child.
     // No helper allocation/empty EOF is promoted to a Host handshake.
     let allocated: ChildProcess | undefined;
-    const observe = vi.spyOn(linuxLaunch, 'observeLinuxChildLaunchFailure').mockImplementation((child, listener) => {
-      allocated = child;
-      queueMicrotask(() => listener(linuxChildLaunchFailure('status', true)));
-      return () => {};
-    });
+    const observe = vi
+      .spyOn(linuxLaunch, 'observeLinuxChildLaunchFailure')
+      .mockImplementation((child, listener) => {
+        allocated = child;
+        queueMicrotask(() => listener(linuxChildLaunchFailure('status', true)));
+        return () => {};
+      });
     try {
-      const stalled = client(await fixture('process.stdin.resume(); setInterval(() => {}, 1000);', 'raw'));
-      await expect(stalled.start()).rejects.toMatchObject({ code: 'transport-closed', outcome: 'unknown' });
+      const stalled = client(
+        await fixture('process.stdin.resume(); setInterval(() => {}, 1000);', 'raw')
+      );
+      await expect(stalled.start()).rejects.toMatchObject({
+        code: 'transport-closed',
+        outcome: 'unknown',
+      });
       expect(allocated?.pid).toBeGreaterThan(0);
-      expect(allocated?.exitCode).toBeNull(); expect(allocated?.signalCode).toBeNull();
+      expect(allocated?.exitCode).toBeNull();
+      expect(allocated?.signalCode).toBeNull();
       await expect(stalled.request('echo')).rejects.toMatchObject({ outcome: 'not-dispatched' });
       expect((await stalled.shutdown()).childExit).toBe('confirmed');
       expect(allocated?.exitCode !== null || allocated?.signalCode !== null).toBe(true);
-    } finally { observe.mockRestore(); }
+    } finally {
+      observe.mockRestore();
+    }
   });
 
   it('seals pending startup before validation can spawn the host', async () => {
@@ -970,51 +1292,70 @@ describe('captured legacy host client over real subprocess stdio', () => {
     // The same trusted budget reaches the actual Node version subprocess.
     const validationProfile = await fixture();
     const originalLimit = validationProfile.startupTimeoutMs - 1;
-    let remaining = originalLimit, observedVersion = '';
+    let remaining = originalLimit,
+      observedVersion = '';
     let observedTimeout: number | undefined;
     const execute = linuxLaunch.execFileWithLinuxChildLaunch;
-    const version = vi.spyOn(linuxLaunch, 'execFileWithLinuxChildLaunch')
+    const version = vi
+      .spyOn(linuxLaunch, 'execFileWithLinuxChildLaunch')
       .mockImplementation((command, args, options, callback, deadline, onFailure) => {
         observedTimeout = options.timeout;
-        return execute(command, args, options, (error, stdout, stderr) => {
-          observedVersion = String(stdout).trim();
-          remaining = 0;
-          callback(error, stdout, stderr);
-        }, deadline, onFailure);
+        return execute(
+          command,
+          args,
+          options,
+          (error, stdout, stderr) => {
+            observedVersion = String(stdout).trim();
+            remaining = 0;
+            callback(error, stdout, stderr);
+          },
+          deadline,
+          onFailure
+        );
       });
     const validation = client(validationProfile, undefined, () => remaining);
     try {
       await expect(validation.start()).rejects.toMatchObject({
-        code: 'request-timeout', outcome: 'not-dispatched',
+        code: 'request-timeout',
+        outcome: 'not-dispatched',
       });
       expect(observedVersion).toBe(nodeVersion);
       expect(observedTimeout).toBe(originalLimit);
       expect(Object.getOwnPropertyDescriptor(validation, 'child')?.value).toBeUndefined();
       expect((await validation.shutdown()).childExit).toBe('confirmed');
-    } finally { version.mockRestore(); }
+    } finally {
+      version.mockRestore();
+    }
 
     // Expiration after a genuine Host spawn keeps cleanup on that actual child.
     const spawnProfile = await fixture();
-    let spawnRemaining = spawnProfile.startupTimeoutMs, observedClose = false;
+    let spawnRemaining = spawnProfile.startupTimeoutMs,
+      observedClose = false;
     let allocated: ChildProcess | undefined;
     const observeFailure = linuxLaunch.observeLinuxChildLaunchFailure;
-    const observe = vi.spyOn(linuxLaunch, 'observeLinuxChildLaunchFailure')
+    const observe = vi
+      .spyOn(linuxLaunch, 'observeLinuxChildLaunchFailure')
       .mockImplementation((child, listener) => {
         allocated = child;
-        child.once('close', () => { observedClose = true; });
+        child.once('close', () => {
+          observedClose = true;
+        });
         spawnRemaining = 0;
         return observeFailure(child, listener);
       });
     const spawned = client(spawnProfile, undefined, () => spawnRemaining);
     try {
       await expect(spawned.start()).rejects.toMatchObject({
-        code: 'request-timeout', outcome: 'not-dispatched',
+        code: 'request-timeout',
+        outcome: 'not-dispatched',
       });
       expect(allocated?.pid).toBeGreaterThan(0);
       expect((await spawned.shutdown()).childExit).toBe('confirmed');
       expect(observedClose).toBe(true);
       expect(allocated?.exitCode !== null || allocated?.signalCode !== null).toBe(true);
-    } finally { observe.mockRestore(); }
+    } finally {
+      observe.mockRestore();
+    }
   });
 
   it('rechecks shutdown after asynchronous Node launch resolution before original allocation', async () => {
@@ -1022,25 +1363,39 @@ describe('captured legacy host client over real subprocess stdio', () => {
     const transport = client(profile);
     const original = nodeLaunch.resolveElectronNodeLaunch;
     let enter!: () => void, release!: () => void;
-    const entered = new Promise<void>(resolve => { enter = resolve; });
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const route = vi.spyOn(nodeLaunch, 'resolveElectronNodeLaunch').mockImplementation(async (...args) => {
-      const selected = await original(...args);
-      if (args[1][0] === profile.hostEntry) { enter(); await gate; }
-      return selected;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
     });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const route = vi
+      .spyOn(nodeLaunch, 'resolveElectronNodeLaunch')
+      .mockImplementation(async (...args) => {
+        const selected = await original(...args);
+        if (args[1][0] === profile.hostEntry) {
+          enter();
+          await gate;
+        }
+        return selected;
+      });
     const allocate = vi.spyOn(linuxLaunch, 'spawnWithLinuxChildLaunch');
     try {
       const opening = transport.start();
       const rejected = expect(opening).rejects.toMatchObject({
-        code: 'shutting-down', outcome: 'not-dispatched',
+        code: 'shutting-down',
+        outcome: 'not-dispatched',
       });
       await entered;
       expect((await transport.shutdown()).childExit).toBe('confirmed');
       release();
       await rejected;
       expect(allocate).not.toHaveBeenCalled();
-    } finally { release(); route.mockRestore(); allocate.mockRestore(); }
+    } finally {
+      release();
+      route.mockRestore();
+      allocate.mockRestore();
+    }
   });
 
   it('shutdown does not kill an unrelated captured test child', async () => {
@@ -1117,7 +1472,6 @@ describe('captured legacy host client over real subprocess stdio', () => {
   });
 });
 
-
 describe('captured native prompt notifications', () => {
   const methods = `
     prompt: { lane: 'work', handle: params => {
@@ -1134,11 +1488,18 @@ describe('captured native prompt notifications', () => {
     }) },
   `;
 
-  it.each([[], ['claude'], ['codex'], ['claude', 'codex']].map(providers => ({ providers })))(
-    'captures provider list $providers before mutation and overrides both profile flags', async ({ providers: selectedProviders }) => {
+  it.each([[], ['claude'], ['codex'], ['claude', 'codex']].map((providers) => ({ providers })))(
+    'captures provider list $providers before mutation and overrides both profile flags',
+    async ({ providers: selectedProviders }) => {
       const selected = await fixture(methods);
-      const profile = { ...selected, env: { ...selected.env,
-        AGENT_TEAMS_NATIVE_NEXT_PROMPT_ENABLED: '1', AGENT_TEAMS_NATIVE_NEXT_PROMPT_PROVIDERS: 'claude,codex' } };
+      const profile = {
+        ...selected,
+        env: {
+          ...selected.env,
+          AGENT_TEAMS_NATIVE_NEXT_PROMPT_ENABLED: '1',
+          AGENT_TEAMS_NATIVE_NEXT_PROMPT_PROVIDERS: 'claude,codex',
+        },
+      };
       const providers = [...selectedProviders] as ('claude' | 'codex')[];
       const options = { nativeNextPromptEnabled: true, nativeNextPromptProviders: providers };
       const transport = new CapturedHostClient(profile, undefined, undefined, options);
@@ -1146,33 +1507,47 @@ describe('captured native prompt notifications', () => {
       providers.splice(0, providers.length, 'claude');
       await transport.start();
       expect(await transport.request('providers', undefined, { control: true })).toEqual({
-        selected: selectedProviders.join(','), legacy: '0',
+        selected: selectedProviders.join(','),
+        legacy: '0',
       });
       expect((await transport.shutdown()).childExit).toBe('confirmed');
     }
   );
 
   it.each([undefined, false, true] as const)(
-    'captures enablement %s and publisher before caller mutation or Host startup', async enabled => {
+    'captures enablement %s and publisher before caller mutation or Host startup',
+    async (enabled) => {
       const selected = await fixture(methods);
-      const profile = { ...selected, env: { ...selected.env,
-        AGENT_TEAMS_NATIVE_NEXT_PROMPT_ENABLED: enabled === true ? '0' : '1' } };
+      const profile = {
+        ...selected,
+        env: {
+          ...selected.env,
+          AGENT_TEAMS_NATIVE_NEXT_PROMPT_ENABLED: enabled === true ? '0' : '1',
+        },
+      };
       const seen: { value: unknown; source: CapturedHostClient }[] = [];
       let arrived!: () => void;
-      const notification = new Promise<void>(resolve => { arrived = resolve; });
+      const notification = new Promise<void>((resolve) => {
+        arrived = resolve;
+      });
       const options: NonNullable<ConstructorParameters<typeof CapturedHostClient>[3]> = {
         ...(enabled === undefined ? {} : { nativeNextPromptEnabled: enabled }),
-        onNativePromptSuggestion(value, source) { seen.push({ value, source }); arrived(); },
+        onNativePromptSuggestion(value, source) {
+          seen.push({ value, source });
+          arrived();
+        },
       };
       const transport = new CapturedHostClient(profile, undefined, undefined, options);
       clients.push(transport);
       const replacement = vi.fn();
       Object.assign(options, {
-        nativeNextPromptEnabled: enabled !== true, onNativePromptSuggestion: replacement,
+        nativeNextPromptEnabled: enabled !== true,
+        onNativePromptSuggestion: replacement,
       });
       await transport.start();
-      expect(await transport.request('enabled', undefined, { control: true }))
-        .toBe(enabled === true ? '1' : '0');
+      expect(await transport.request('enabled', undefined, { control: true })).toBe(
+        enabled === true ? '1' : '0'
+      );
       expect(await transport.request('prompt', { original: 'TEST-prompt' })).toBe('done');
       await notification;
       expect(seen).toEqual([{ value: { original: 'TEST-prompt' }, source: transport }]);
@@ -1185,31 +1560,40 @@ describe('captured native prompt notifications', () => {
   it('delivers every prompt outside the pull buffer and isolates a throwing publisher', async () => {
     const seen: { value: unknown; source: CapturedHostClient }[] = [];
     let arrived: (() => void) | undefined;
-    const transport: CapturedHostClient = new CapturedHostClient(await fixture(methods), undefined, undefined, {
-      onNativePromptSuggestion(value, source) {
-        seen.push({ value, source });
-        arrived?.();
-        throw new Error('TEST auxiliary publisher failure');
-      },
-    });
+    const transport: CapturedHostClient = new CapturedHostClient(
+      await fixture(methods),
+      undefined,
+      undefined,
+      {
+        onNativePromptSuggestion(value, source) {
+          seen.push({ value, source });
+          arrived?.();
+          throw new Error('TEST auxiliary publisher failure');
+        },
+      }
+    );
     clients.push(transport);
     const { limits } = await transport.start();
     for (const method of ['prompt', 'mixed']) {
       for (let index = 0; index <= limits.maxDataNotifications; index++) {
-        const notification = new Promise<void>(resolve => { arrived = resolve; });
+        const notification = new Promise<void>((resolve) => {
+          arrived = resolve;
+        });
         expect(await transport.request(method, { method, index })).toBe('done');
         await notification;
       }
       const pulled = transport.takeNotifications();
       expect(pulled.notifications.length).toBeLessThanOrEqual(limits.maxDataNotifications);
-      expect(pulled.notifications.every(row => row.method === 'event')).toBe(true);
+      expect(pulled.notifications.every((row) => row.method === 'event')).toBe(true);
       if (method === 'prompt') expect(pulled.notifications).toEqual([]);
       expect(pulled.gap).toBe(method === 'mixed');
       expect(transport.takeNotifications()).toEqual({ notifications: [], gap: false });
     }
     expect(seen).toHaveLength(2 * (limits.maxDataNotifications + 1));
-    expect(seen.every(row => row.source === transport)).toBe(true);
-    expect(await transport.request('control', undefined, { control: true })).toBe('control-progress');
+    expect(seen.every((row) => row.source === transport)).toBe(true);
+    expect(await transport.request('control', undefined, { control: true })).toBe(
+      'control-progress'
+    );
     expect((await transport.shutdown()).childExit).toBe('confirmed');
   });
 
@@ -1217,23 +1601,35 @@ describe('captured native prompt notifications', () => {
     const transport = client(await fixture(methods));
     await transport.start();
     expect(await transport.request('prompt', { original: 'TEST-pull' })).toBe('done');
-    const collected: ReturnType<CapturedHostClient['takeNotifications']> = { notifications: [], gap: false };
+    const collected: ReturnType<CapturedHostClient['takeNotifications']> = {
+      notifications: [],
+      gap: false,
+    };
     await vi.waitFor(() => {
       const pulled = transport.takeNotifications();
       collected.notifications.push(...pulled.notifications);
       collected.gap ||= pulled.gap;
       expect(collected.notifications).toHaveLength(1);
     });
-    expect(collected).toEqual({ notifications: [{ jsonrpc: '2.0',
-      method: 'runtime.prompt-suggestion.updated', params: { original: 'TEST-pull' } }], gap: false });
+    expect(collected).toEqual({
+      notifications: [
+        {
+          jsonrpc: '2.0',
+          method: 'runtime.prompt-suggestion.updated',
+          params: { original: 'TEST-pull' },
+        },
+      ],
+      gap: false,
+    });
     expect(transport.takeNotifications()).toEqual({ notifications: [], gap: false });
-    expect(await transport.request('control', undefined, { control: true })).toBe('control-progress');
+    expect(await transport.request('control', undefined, { control: true })).toBe(
+      'control-progress'
+    );
   });
 
   it('keeps negotiated byte/count limits, gap precedence and destructive take semantics', async () => {
-    const { CapturedHostNotificationBuffer } = await import(
-      '../../../src/features/agent-backend/main/infrastructure/CapturedHostNotificationBuffer'
-    );
+    const { CapturedHostNotificationBuffer } =
+      await import('../../../src/features/agent-backend/main/infrastructure/CapturedHostNotificationBuffer');
     const { HOST_GAP_METHOD } = await import('@agent-teams/legacy-agent-host/contracts');
     const buffer = new CapturedHostNotificationBuffer();
     const event = { jsonrpc: '2.0' as const, method: 'event', params: { index: 1 } };

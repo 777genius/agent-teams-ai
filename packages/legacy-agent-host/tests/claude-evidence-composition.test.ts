@@ -138,7 +138,7 @@ async function fixture(t: TestContext, absentWorkspace = false, registered = fal
       ...(delivery ? { delivery } : {}),
     })),
     ...(registered ? { savedSettings: { cwd: workspace, providerId: 'anthropic' as const },
-      assertRosterEditable: (members: readonly import('../dist/team/contracts.js').TeamMember[]) => runtime.assertRosterEditable(binding.teamId, members) } : {}),
+      assertRosterEditable: (members: readonly import('../dist/team/contracts.js').TeamMember[], excludeOpening?: Promise<unknown>) => runtime.assertRosterEditable(binding.teamId, members, excludeOpening) } : {}),
     grants: definition.grants.map(({ principalId, memberName, permissions }) => ({
       principalId,
       memberName,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { memberSettingsSchema } from './rosterSchema.js';
 import type { DeliveryBinding, TeamMember } from './contracts.js';
 import type { NativeMcpAuthorityProof } from './NativeMcpAuthority.js';
+import type { ProfileDigestIdentity } from '../management/commandIdentity.js';
 
 const id = z
   .string()
@@ -42,6 +43,7 @@ export interface NativeMemberCreationRecord {
     principalId: string;
     delivery: DeliveryBinding;
     configurationDigest: string;
+    configurationIdentity?: ProfileDigestIdentity;
   };
 }
 export interface NativeMemberCreationView {

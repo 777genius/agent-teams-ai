@@ -1,102 +1,209 @@
 /**
- * Classify one already-parsed simple shell invocation as a local quality gate.
- * The decision follows the executable, its subcommand and the script or binary it
- * runs, never keywords that merely appear in an argument. Configuration queries,
- * installs and help output therefore never become test or lint evidence.
+ * Recognize a quality-gate invocation by executable and command position, not by
+ * keywords in arbitrary arguments. Unknown or informational forms are withheld.
  */
-
 export type GateLabel = 'tests' | 'quality check';
 
-const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
-const RUN_SUBCOMMANDS = new Set(['run', 'run-script']);
-const EXEC_SUBCOMMANDS = new Set(['exec', 'x', 'dlx']);
-const TEST_BINARIES = new Set(['vitest', 'jest', 'pytest']);
-const GATE_SCRIPT =
-  /^(?:test|tests|lint|typecheck|type-check|check|build|ci|pre-commit|mutation)(?::[\w.:-]+)?$/i;
-const TEST_SCRIPT = /^(?:test|tests|mutation)(?::|$)/i;
-const HELP_OR_VERSION = new Set(['--help', '-h', '--version', '-V']);
+const NON_RUNNING_OPTIONS = new Set([
+  '-h',
+  '-list',
+  '--help',
+  '--version',
+  '--dry-run',
+  '--list',
+  '--listTests',
+  '--list-tests',
+  '--showConfig',
+  '--show-config',
+  '--collect-only',
+  '--collectonly',
+  '--co',
+  '--fixtures',
+  '--fixtures-per-test',
+  '--markers',
+  '--setup-plan',
+  '--setup-only',
+  '--no-run',
+  '--clearCache',
+  '--clear-cache',
+  '--init',
+  '--if-present',
+]);
 
-/** Options that consume the following token, per tool. */
-const VALUED_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
-  pnpm: new Set(['--filter', '-F', '--dir', '-C']),
-  npm: new Set(['--prefix', '-w', '--workspace', '--userconfig', '--cache']),
-  yarn: new Set(['--cwd', '--cache-folder']),
-  bun: new Set(['--cwd', '--filter', '-F']),
-  npx: new Set(['-p', '--package']),
-  bunx: new Set(['-p', '--package']),
-  cargo: new Set(['-C', '--manifest-path', '-Z', '--config']),
-  go: new Set(['-C']),
-  just: new Set(['--justfile', '-f', '--working-directory', '-d']),
-  mise: new Set(['-C', '--cd', '-E', '--env']),
-};
-const NO_VALUED_OPTIONS: ReadonlySet<string> = new Set();
+function isInformationalGateOption(arg: string): boolean {
+  const option = arg.split('=', 1)[0];
+  return NON_RUNNING_OPTIONS.has(option) || /^-V+$/.test(option) || arg === '--help-config';
+}
 
-function baseName(word: string | undefined): string {
-  return (word ?? '')
+/** Consume only workspace selection, never a change of project directory. */
+function skipNpmWorkspaceOptions(args: string[]): boolean {
+  for (let option = args[0]; option !== undefined; option = args[0]) {
+    if (option === '--workspace' || option === '-w') {
+      const value = args[1];
+      if (!value || value.startsWith('-')) return false;
+      args.splice(0, 2);
+    } else if (/^(?:--workspace|-w)=.+$/.test(option)) {
+      args.shift();
+    } else if (
+      [
+        '--workspaces',
+        '--no-workspaces',
+        '--include-workspace-root',
+        '--no-include-workspace-root',
+      ].includes(option)
+    ) {
+      args.shift();
+      if (args[0] === 'true' || args[0] === 'false') args.shift();
+    } else if (/^--(?:workspaces|include-workspace-root)=(?:true|false)$/.test(option)) {
+      args.shift();
+    } else break;
+  }
+  return true;
+}
+
+export function classifyGateCommand(tokens: readonly string[]): GateLabel | null {
+  const [program, ...args] = tokens;
+  let executable = (program ?? '')
     .replace(/^.*[\\/]/, '')
     .replace(/\.exe$/i, '')
     .toLowerCase();
-}
-
-/** Index of the first operand at or after `from`, or -1 at `--` or the end. */
-function firstOperand(tokens: readonly string[], from: number, tool: string): number {
-  const valued = VALUED_OPTIONS[tool] ?? NO_VALUED_OPTIONS;
-  for (let cursor = from; cursor < tokens.length; cursor++) {
-    const token = tokens[cursor];
-    if (token === '--') return -1;
-    if (valued.has(token)) cursor++;
-    else if (!token.startsWith('-') && !token.startsWith('+')) return cursor;
+  const managers = ['pnpm', 'npm', 'yarn', 'bun'];
+  if (executable === 'corepack') {
+    const manager = args.shift();
+    if (manager === undefined || !managers.includes(manager)) return null;
+    executable = manager;
   }
-  return -1;
-}
-
-function fromScript(name: string | undefined): GateLabel | null {
-  if (!name || !GATE_SCRIPT.test(name)) return null;
-  return TEST_SCRIPT.test(name) ? 'tests' : 'quality check';
-}
-
-function fromBinary(name: string | undefined): GateLabel | null {
-  return TEST_BINARIES.has(baseName(name)) ? 'tests' : null;
-}
-
-function requestsHelpOrVersion(tokens: readonly string[]): boolean {
-  const end = tokens.indexOf('--');
-  return tokens.slice(0, end < 0 ? tokens.length : end).some((token) => HELP_OR_VERSION.has(token));
-}
-
-function fromPackageManager(tool: string, tokens: readonly string[]): GateLabel | null {
-  const sub = firstOperand(tokens, 1, tool);
-  if (sub < 0 || tokens[sub] === 'help') return null;
-  const subcommand = tokens[sub];
-  if (RUN_SUBCOMMANDS.has(subcommand)) {
-    return fromScript(tokens[firstOperand(tokens, sub + 1, tool)]);
+  // These forms may exit successfully without running a gate.
+  if (args.some(isInformationalGateOption)) return null;
+  if (executable === 'pnpm') {
+    while (args.length > 0) {
+      if (args[0] === '--filter' || args[0] === '-F') {
+        if (args.length < 2 || args[1].startsWith('-')) return null;
+        args.splice(0, 2);
+      } else if (/^--filter=.+$/.test(args[0]) || ['-r', '--recursive'].includes(args[0])) {
+        args.shift();
+      } else break;
+    }
   }
-  if (EXEC_SUBCOMMANDS.has(subcommand)) {
-    return fromBinary(tokens[firstOperand(tokens, sub + 1, tool)]);
+  // The session branch cannot prove a different working directory belongs to
+  // the registered worktree. Keep explicit directory switches unclassified.
+  if (executable === 'cargo' && args[0]?.startsWith('+')) args.shift();
+  if (executable === 'yarn' && args[0] === 'workspace') {
+    const workspace = args[1];
+    if (!workspace || workspace.startsWith('-')) return null;
+    args.splice(0, 2);
   }
-  if (tool === 'yarn' && subcommand === 'workspace') return fromScript(tokens[sub + 2]);
-  return fromScript(subcommand);
-}
-
-/** Label for one parsed invocation, or null when it does not run a local gate. */
-export function classifyGateCommand(tokens: readonly string[]): GateLabel | null {
-  if (tokens.length === 0 || requestsHelpOrVersion(tokens)) return null;
-  const tool = baseName(tokens[0]);
-  if (PACKAGE_MANAGERS.has(tool)) return fromPackageManager(tool, tokens);
-  if (TEST_BINARIES.has(tool)) return 'tests';
-  if (tool === 'corepack') return classifyGateCommand(tokens.slice(1));
-  if (tool === 'npx' || tool === 'bunx') {
-    return fromBinary(tokens[firstOperand(tokens, 1, tool)]);
+  if (executable === 'npm') {
+    const separator = args.indexOf('--');
+    const managerArgs = separator < 0 ? args : args.slice(0, separator);
+    if (managerArgs.some((arg) => /^--prefix(?:=|$)/.test(arg))) return null;
+    if (!skipNpmWorkspaceOptions(args)) return null;
   }
-  if (tool === 'cargo' || tool === 'go') {
-    const sub = tokens[firstOperand(tokens, 1, tool)];
-    if (sub === 'test') return 'tests';
-    return sub === 'check' || sub === 'build' ? 'quality check' : null;
+  let command = args.shift();
+  if (
+    executable === 'npx' ||
+    executable === 'bunx' ||
+    (executable === 'bun' && command === 'x') ||
+    (managers.includes(executable) && ['exec', 'dlx'].includes(command ?? ''))
+  ) {
+    if (executable === 'npx' || executable === 'bunx') {
+      while (command !== undefined && command.startsWith('-')) {
+        if (command === '--') {
+          command = args.shift();
+          break;
+        }
+        if (['-p', '--package'].includes(command)) {
+          const value = args.shift();
+          if (!value || value.startsWith('-')) return null;
+        } else if (!['-y', '--yes'].includes(command) && !/^--package=.+$/.test(command)) {
+          return null;
+        }
+        command = args.shift();
+      }
+    } else {
+      if (args[0] === '--') args.shift();
+      command = args.shift();
+    }
+    if (command === undefined || !['pytest', 'vitest', 'jest'].includes(command)) return null;
+    executable = command;
+    command = args.shift();
   }
-  if (tool === 'just' || tool === 'mise') {
-    let sub = firstOperand(tokens, 1, tool);
-    if (tool === 'mise' && tokens[sub] === 'run') sub = firstOperand(tokens, sub + 1, tool);
-    return fromScript(tokens[sub]);
+  // Resolve wrapper commands first: -v is informational for Jest and Vitest,
+  // but pytest uses it to increase verbosity while running tests. pnpm forwards
+  // arguments after the script name, whereas npm needs its -- separator.
+  const separator = args.indexOf('--');
+  const versionArgs =
+    managers.includes(executable) && separator >= 0 ? args.slice(0, separator) : args;
+  if (
+    (managers.includes(executable) || executable === 'vitest' || executable === 'jest') &&
+    (command === '-v' || (executable !== 'pnpm' && versionArgs.includes('-v')))
+  )
+    return null;
+  if (executable === 'vitest') {
+    // A leading option may precede a non-running subcommand. Consume only known
+    // option shapes; withhold ambiguous forms rather than invent test evidence.
+    while (command?.startsWith('-')) {
+      if (
+        /^(?:-c|-r|-t|--(?:config|root|dir|project|mode|environment|reporter|testNamePattern))$/.test(
+          command
+        )
+      ) {
+        const value = args.shift();
+        if (value === undefined || value.startsWith('-')) return null;
+      } else if (command === '--coverage' || command === '--coverage.enabled') {
+        // Coverage enables a real run, but an explicit boolean is not a subcommand.
+        if (args[0] === 'true' || args[0] === 'false') args.shift();
+      } else if (command === '--silent') {
+        // Vitest accepts an optional value; never mistake it for a file filter.
+        const value = args[0];
+        if (value !== undefined && !value.startsWith('-')) {
+          if (!['true', 'false', 'yes', 'no', 'passed-only'].includes(value)) return null;
+          args.shift();
+        }
+      } else if (
+        !/^--(?:config|root|dir|project|mode|environment|reporter|testNamePattern)=.+$/.test(
+          command
+        ) &&
+        !/^--silent=(?:true|false|yes|no|passed-only)$/.test(command) &&
+        !/^--coverage(?:\.enabled)?=(?:true|false)$/.test(command) &&
+        !['--run', '--watch', '--no-watch', '--passWithNoTests'].includes(command)
+      ) {
+        return null;
+      }
+      command = args.shift();
+    }
+    // Vitest's default command also accepts a positional test-file filter.
+    return command !== undefined && ['list', 'init', 'bench'].includes(command) ? null : 'tests';
+  }
+  if (executable === 'pytest') {
+    // Older pytest versions also exit on combined short version/help flags.
+    // Only recognize known valueless prefixes; e.g. -kV is a keyword filter.
+    if (
+      [command, ...args].some(
+        (arg) =>
+          arg !== undefined &&
+          (/^-[vqslx]*[Vh]/.test(arg) || /^--(?:cache-show|funcargs)(?:=|$)/.test(arg))
+      )
+    ) {
+      return null;
+    }
+    return 'tests';
+  }
+  if (executable === 'jest') return 'tests';
+  if (managers.includes(executable)) {
+    if (command === 'run' || command === 'run-script') {
+      if (executable === 'npm' && !skipNpmWorkspaceOptions(args)) return null;
+      command = args.shift();
+    } else if (executable === 'npm' && command !== 'test') return null;
+  } else if (executable === 'mise') {
+    if (command !== 'run') return null;
+    command = args.shift();
+  } else if (!['just', 'cargo', 'go'].includes(executable)) return null;
+  if (command === undefined) return null;
+  if (executable === 'go' && args.some((arg) => /^--?n(?:=|$)/.test(arg))) return null;
+  if (/^(?:test|tests|mutation)(?::[\w.-]+)*$/.test(command)) return 'tests';
+  if (/^(?:lint|typecheck|type-check|check|build|ci|pre-commit)(?::[\w.-]+)*$/.test(command)) {
+    return 'quality check';
   }
   return null;
 }

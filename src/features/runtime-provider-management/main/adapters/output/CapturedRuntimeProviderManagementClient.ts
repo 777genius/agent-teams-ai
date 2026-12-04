@@ -26,6 +26,7 @@ import type * as Dto from '../../../contracts';
 import type { RuntimeProviderManagementPort } from '../../../core/application';
 import type { CatalogProvider } from './capturedManagementCatalog';
 import type { CapturedProviderOAuthDependencies } from './CapturedProviderOAuth';
+import type { CapturedOAuthRequestScope } from '../../infrastructure/FileProviderOAuthIntentStore';
 import type { CapturedProviderManagement } from '@features/agent-backend/main';
 
 export interface CapturedRuntimeProviderManagementDependencies {
@@ -35,6 +36,10 @@ export interface CapturedRuntimeProviderManagementDependencies {
     isCurrent?: () => boolean
   ): Promise<CapturedProviderManagement>;
   oauth?: CapturedProviderOAuthDependencies;
+  captureOAuthScope?(
+    projectPath: string | null,
+    isCurrent?: () => boolean
+  ): CapturedOAuthRequestScope;
   captureClaude?: CapturedRuntimeProviderManagementDependencies['capture'];
 }
 
@@ -418,7 +423,7 @@ export function createCapturedRuntimeProviderManagementClient(
         ? credential(input, input.apiKey)
         : Promise.resolve(unavailable()),
     forgetCredential: (input) => credential(input),
-    async connectProvider(input) {
+    async connectProvider(input, scope) {
       const captured = {
         ...input,
         metadata: input.metadata ? { ...input.metadata } : input.metadata,
@@ -433,9 +438,7 @@ export function createCapturedRuntimeProviderManagementClient(
       if (captured.method !== 'oauth' || !oauth || !captured.oauthOperationId) return unsupported();
       try {
         const operationId = captured.oauthOperationId;
-        const target = await oauth.connectPrepared(captured, async (assertCurrent) => {
-          assertCurrent();
-          const original = await capture(captured);
+        const prepare = async (original: CapturedProviderManagement, assertCurrent: () => void) => {
           assertCurrent();
           const catalogValue = await catalog(original, captured.providerId);
           assertCurrent();
@@ -460,15 +463,42 @@ export function createCapturedRuntimeProviderManagementClient(
               ...(captured.metadata ? { fields: captured.metadata } : {}),
             },
           };
+        };
+        const finalize = async (
+          target: CapturedProviderManagement,
+          assertCurrent: () => void
+        ): Promise<Dto.RuntimeProviderManagementConnectResponse> => {
+          assertCurrent();
+          const value = await catalog(target, captured.providerId);
+          assertCurrent();
+          return {
+            schemaVersion: 1,
+            runtimeId: 'opencode',
+            provider: connection(selected(value, captured.providerId)),
+          };
+        };
+        if (deps.captureOAuthScope)
+          return await oauth.connectCaptured(
+            captured,
+            () => deps.captureOAuthScope!(captured.projectPath ?? null, scope?.isCurrent),
+            async (route, current) => {
+              current();
+              const target = await route.capture();
+              current();
+              return prepare(target, current);
+            },
+            finalize
+          );
+        const target = await oauth.connectPrepared(captured, async (current) => {
+          current();
+          const original = await capture(captured);
+          current();
+          return prepare(original, current);
         });
         if (!target) return unsupported();
-        return {
-          schemaVersion: 1,
-          runtimeId: 'opencode',
-          provider: connection(
-            selected(await catalog(target, captured.providerId), captured.providerId)
-          ),
-        };
+        return finalize(target, () => {
+          if (!target.isCurrent()) throw new Error('Provider context changed');
+        });
       } catch (error) {
         return unavailable(error);
       }

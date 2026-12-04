@@ -10,7 +10,8 @@ import { readEntryActivitySources, readRuntimeActivitySources } from '../dist/co
 import { captureHostCostCommand } from '../dist/team/hostCostCommand.js';
 import type { TeamActivityReadOptions } from '../dist/composition/readTeamActivity.js';
 import type { TeamGrant } from '../dist/team/contracts.js';
-import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
+import type { HostedTeam, RuntimeMemberObservation } from '../dist/composition/MemberEntry.js';
+import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { RetainedNativeLaunch } from '../dist/composition/createRuntimeNativeMemberCreation.js';
 import type {
   RuntimeActivityEvent,
@@ -195,7 +196,7 @@ test('native last-request reports never become Codex totals, including an old pe
 
 test('original provider classification survives live replacements without borrowing the current provider', t => {
   const f = fixture(t);
-  const entry = (provider: 'claude' | 'codex', generation: number): MemberEntry => {
+  const entry = (provider: 'claude' | 'codex', generation: number): RuntimeMemberObservation => {
     const binding = normalizeBinding({ ...f.intent.binding, generation: String(generation) });
     const common = {
       cwd: f.root, environment: { HOME: f.root, CODEX_HOME: f.root },
@@ -206,19 +207,25 @@ test('original provider classification survives live replacements without borrow
       limits: { queuedInputs: 8, inputBytes: 4096, outputBytes: 4096,
         outputEvents: 256, pendingInteractions: 8, timeoutMs: 1000 },
     };
-    const profile: MemberEntry['profile'] = provider === 'codex'
+    const profile: RuntimeMemberProfile = provider === 'codex'
       ? { ...common, provider, protocolRevision: '0.169.0',
         nativeOptions: { approvalPolicy: 'never', sandbox: 'read-only' } }
       : { ...common, provider, nativeTools: [], autoAllowedTools: [], nativeOptions: {} };
-    return { binding, team: f.options.team, profile, baseProfile: profile,
+    return { binding, team: f.options.team,
+      profile: { provider, cwd: profile.cwd, teamId: profile.teamId, memberId: profile.memberId,
+        principalId: profile.principalId, sessionId: profile.sessionId,
+        generation: profile.generation, configRevision: profile.configRevision },
+      profilePairs: { configurationDigest: runtimeDigest(profile), baseConfigurationDigest: runtimeDigest(profile) },
+      assertOriginal: () => { f.options.team.owner.withLaunchAuthority('human', 'read', () => {}); },
+      assertProfileIdentity: () => { f.options.team.owner.withLaunchAuthority('human', 'read', () => {}); },
       delivery: { ...binding, teamName: f.options.team.definition.binding.teamName },
       config: { tenantId: 'TEST-owner', projectId: 'TEST-project', sessionId: profile.sessionId,
         generation, configRevision: profile.configRevision, requiredCapabilities: [] } };
   };
   const original = entry('claude', 1), codex = entry('codex', 2), current = entry('claude', 3);
-  const member = (value: MemberEntry) => ({
+  const member = (value: RuntimeMemberObservation) => ({
     memberId: value.binding.memberId, binding: value.binding,
-    configurationDigest: runtimeDigest(value.profile), baseConfigurationDigest: runtimeDigest(value.baseProfile),
+    ...value.profilePairs!,
     runtimeGeneration: value.profile.generation, configRevision: value.config.configRevision,
     contextDigest: 'b'.repeat(64), skipped: false, timeoutMs: 1000,
   });
@@ -231,7 +238,7 @@ test('original provider classification survives live replacements without borrow
     ],
   }) } as unknown as RetainedNativeLaunch['launch'];
   const launches = new Map([[runtimeDigest({ teamId: current.binding.teamId, launchId: current.binding.runId }),
-    { team: f.options.team, launch, entries: [current] }]]);
+    { team: f.options.team, launch, entries: [] }]]);
   for (const entries of [[original, codex, current], [current, codex, original]]) {
     const sources = readRuntimeActivitySources(entries, launches, current.binding.teamId);
     const providers = new Map(sources.map(source => [source.binding.generation, source.provider]));

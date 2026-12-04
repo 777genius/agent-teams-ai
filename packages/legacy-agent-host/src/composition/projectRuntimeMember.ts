@@ -3,26 +3,28 @@ import { runtimeDigest } from '../runtime/identity.js';
 import type { JsonValue } from '../contracts.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { RuntimeBinding, RuntimeSessionRecord } from '../runtime/contracts.js';
-import type { MemberEntry } from './MemberEntry.js';
+import type { MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 
 const runtimeProjection = channel('agent-teams.legacy-host.runtime-projection');
 
 /** Existing public Runtime snapshot omits private operation references and native identities. */
 export function projectRuntimeMember(options: {
-  entry: MemberEntry;
+  entry: MemberEntry | RuntimeMemberObservation;
   record: RuntimeSessionRecord | undefined;
   binding: RuntimeBinding;
   runtime: Pick<RuntimeOwner, 'readSession'>;
   isCurrent(): boolean;
 }): JsonValue {
   const { entry, record, binding } = options;
+  const qualified = 'profileIdentity' in entry ? entry : undefined;
+  if ('assertOriginal' in entry) entry.assertOriginal();
   const observed = options.runtime.readSession(binding);
   const bindingMatches = runtimeDigest(binding) === runtimeDigest(entry.binding);
   let recordReady: boolean | null = null, providerReady: boolean | null = null, ownerCurrent: boolean | null = null;
   const nativeReady =
     bindingMatches &&
     (recordReady = !!record?.nativeReady) &&
-    (providerReady = !!entry.provider?.isReady()) &&
+    (providerReady = !!qualified?.provider?.isReady()) &&
     (ownerCurrent = options.isCurrent());
   const captured =
     nativeReady &&
@@ -33,14 +35,14 @@ export function projectRuntimeMember(options: {
     !record.sealed &&
     runtimeDigest(record.binding) === runtimeDigest(binding) &&
     runtimeDigest(observed.record) === runtimeDigest(record);
-  const attachmentCapabilities = captured ? entry.provider?.attachmentCapabilities : undefined;
+  const attachmentCapabilities = captured ? qualified?.provider?.attachmentCapabilities : undefined;
   const sessionCommands = captured
     ? entry.profile.provider === 'codex'
       ? entry.team.connection.readRoster().members.some(member =>
           member.memberId === entry.profile.memberId && member.role === 'lead')
         ? [{ name: 'cost', description: 'Show reported token usage for this captured session' }]
         : []
-      : entry.provider?.sessionCommands?.() ?? []
+      : qualified?.provider?.sessionCommands?.() ?? []
     : undefined;
   const value: JsonValue = {
     memberId: entry.profile.memberId,
@@ -76,5 +78,6 @@ export function projectRuntimeMember(options: {
       viewDigest: runtimeDigest(value), bindingMatches, recordReady, providerReady, ownerCurrent, nativeReady,
     });
   } catch { /* Private observation cannot replace the original public result. */ }
+  if ('assertOriginal' in entry) entry.assertOriginal();
   return value;
 }

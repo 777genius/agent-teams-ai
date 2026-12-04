@@ -288,6 +288,18 @@ contract; ordinary `getData` supplies its workspace/provider/model defaults with
 another form/store. Missing settings leave product records readable with an explicit
 warning; stale context or mutation-crossing reads cannot apply their result.
 
+An initial descriptor stays metadata-only until an explicit operation selects it.
+`team.launch.capture` accepts either the existing saved `rosterCommandId` payload
+or exactly `{initial: true}`. Initial preparation qualifies only that Team's
+original selected members and returns its real launch ID and roster revision;
+it creates no native opening. The original owner, roster and grant epoch must
+remain current across preparation. The original capture command ID is committed
+in the initial definition's first durable publication and fingerprint. Only that
+same command and exact initial payload can replay the prepared launch; reusing
+its ID for saved-roster capture, or a saved capture's ID for initial preparation,
+conflicts. A current saved capture cannot be retargeted to the initial descriptor.
+Ordinary `team.launch.start` still requires the returned scope.
+
 Only existing Create/Launch/Resume/review UI is used. An alternate experimental
 Host launch form was removed at the owner's request and is not an accepted workflow.
 Complete ordinary launch still needs the existing preparation, roster replacement,

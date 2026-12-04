@@ -6,6 +6,7 @@ import { createClaudeDriverFactory } from '@agent-teams/provider-implementations
 
 import { ClaudeSubagentLogProjection } from './ClaudeSubagentLogProjection.js';
 import { CapturedProcess } from './CapturedProcess.js';
+import { capturedWindowsProcessPort } from './capturedNativeProcessFactory.js';
 import { observeMemberProcessStderr } from './observeMemberProcessStderr.js';
 import { createClaudeCloseDiagnostic } from './createClaudeCloseDiagnostic.js';
 import { claudeSessionExists } from './claudeSessionExists.js';
@@ -44,11 +45,16 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
       (context.canCaptureRegisteredProcess?.() ?? context.canAllocate()) &&
       capturedMcpSourceCurrent(profile),
     undefined,
-    context.retainedWindowsLaunch?.port(launchProfile,
+    capturedWindowsProcessPort(
+      context.retainedWindowsLaunch,
+      launchProfile,
       () => context.canAllocate() && capturedMcpSourceCurrent(profile),
       context.canCaptureRegisteredProcess
-        ? () => context.canCaptureRegisteredProcess!() && capturedMcpSourceCurrent(profile) : undefined,
-      context.processOrigin)
+        ? () => context.canCaptureRegisteredProcess!() && capturedMcpSourceCurrent(profile)
+        : undefined,
+      context.processOrigin,
+      context.preparedLauncher
+    )
   );
   let ready = false;
   let sealed = false;
@@ -59,7 +65,9 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
   const config: ClaudeConfig = {
     sessionRef: profile.sessionId,
     observeClose: createClaudeCloseDiagnostic(selectedBinding, profile.sessionId),
-    observeCommands: (value) => { commands = claudeSessionCommands(value); },
+    observeCommands: (value) => {
+      commands = claudeSessionCommands(value);
+    },
     ...(context.toolEvidence ? { capture: context.toolEvidence } : {}),
     ...(context.attachments ? { attachments: context.attachments } : {}),
     ...(context.promptSuggestions ? { promptSuggestions: context.promptSuggestions } : {}),
@@ -115,11 +123,14 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
       if (!directory) return false;
       return claudeSessionExists(directory.normalize('NFC'), profile.cwd, nativeSession);
     },
-    custody: { launch: (request) => {
-      const child = custody.launch(request);
-      observeMemberProcessStderr(child, context, request.args);
-      return child;
-    }, confirmStopped: () => custody.confirmStopped() },
+    custody: {
+      launch: (request) => {
+        const child = custody.launch(request);
+        observeMemberProcessStderr(child, context, request.args);
+        return child;
+      },
+      confirmStopped: () => custody.confirmStopped(),
+    },
   };
   const native = createClaudeDriverFactory({
     capabilities: ['session.conversation', ...(context.subagents ? ['session.subagents'] : [])],
@@ -180,9 +191,11 @@ export function createClaudeMemberProvider(context: MemberProviderContext): Memb
       ? { captureRegisteredProcess: custody.captureRegisteredProcess.bind(custody) }
       : {}),
     ...(profile.windowsBroker?.capability === 'service-scopes-v1' && context.retainedWindowsLaunch
-      ? { prepareRegisteredWindowsProcess: custody.prepareRegisteredWindowsProcess.bind(custody) } : {}),
+      ? { prepareRegisteredWindowsProcess: custody.prepareRegisteredWindowsProcess.bind(custody) }
+      : {}),
     isReady: () => ready && !sealed && context.isCurrent(),
-    sessionCommands: () => ready && !sealed && context.isCurrent() && capturedMcpSourceCurrent(profile) ? commands : [],
+    sessionCommands: () =>
+      ready && !sealed && context.isCurrent() && capturedMcpSourceCurrent(profile) ? commands : [],
     initialContextEvidence: () =>
       ready && !sealed && context.isCurrent()
         ? {

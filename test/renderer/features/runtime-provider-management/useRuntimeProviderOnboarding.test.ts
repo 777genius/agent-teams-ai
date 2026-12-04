@@ -1212,4 +1212,148 @@ describe('useRuntimeProviderOnboarding', () => {
     expect(currentState?.runtimeUpdateRequired).toBe(true);
     expect(currentState?.wizardStarted).toBe(true);
   });
+  async function prepareCompletedOnboarding() {
+    const entry = {
+      ...directoryEntry('xai', 'available'),
+      setupKind: 'connect-oauth' as const,
+      actions: [{ id: 'connect' as const, label: 'Connect', enabled: true }],
+    };
+    loadProviderDirectory.mockResolvedValue(directoryResponse([entry]));
+    loadSetupForm.mockResolvedValue({
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      setupForm: {
+        runtimeId: 'opencode',
+        providerId: 'xai',
+        displayName: 'xAI',
+        method: 'oauth',
+        supported: true,
+        title: 'Sign in',
+        description: null,
+        submitLabel: 'Connect',
+        disabledReason: null,
+        source: 'oauth',
+        secret: null,
+        prompts: [],
+        defaultAuthOptionId: 'oauth:0',
+        authOptions: [
+          {
+            id: 'oauth:0',
+            method: 'oauth',
+            methodIndex: 0,
+            label: 'Sign in',
+            supported: true,
+            disabledReason: null,
+            secret: null,
+            prompts: [],
+          },
+        ],
+      },
+    });
+    connectProvider.mockImplementation(async (input) => ({
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      completion: {
+        kind: 'completed-original',
+        operationId: input.oauthOperationId,
+        providerId: input.providerId,
+        methodIndex: input.authMethodIndex,
+        authOptionId: input.authOptionId,
+      },
+    }));
+    await act(async () => root.render(React.createElement(Harness)));
+    await vi.waitFor(async () => {
+      await act(async () => new Promise((resolve) => window.setTimeout(resolve, 0)));
+      expect(currentState?.management.setupForm?.providerId).toBe('xai');
+    });
+    return entry;
+  }
+
+  it('retains completed-original in onboarding until explicit refresh and eligible Connect, without reopening setup or verifying', async () => {
+    const entry = await prepareCompletedOnboarding();
+    const reads = loadProviderDirectory.mock.calls.length,
+      forms = loadSetupForm.mock.calls.length;
+    await act(async () => expect(await currentActions?.submitConnect()).toBe(false));
+    expect(currentState?.management.completedConnection?.needsRefresh).toBe(true);
+    expect(currentState?.stage).toBe('connect');
+    expect(currentState?.stageError).toBeNull();
+    expect(currentState?.management.activeFormProviderId).toBeNull();
+    expect(loadProviderDirectory).toHaveBeenCalledTimes(reads);
+    expect(loadSetupForm).toHaveBeenCalledTimes(forms);
+    expect(loadModels).not.toHaveBeenCalled();
+    expect(testModel).not.toHaveBeenCalled();
+    expect(
+      posthogMocks.capturePostHogEvent.mock.calls.filter(
+        ([event, data]) =>
+          event === 'provider_setup:connection_end' ||
+          (event === 'provider_onboarding:step_end' && data.step === 'connection_submit')
+      )
+    ).toEqual([]);
+    await act(async () => currentActions?.beginVerification());
+    expect(testModel).not.toHaveBeenCalled();
+    expect(currentState?.management.completedConnection).not.toBeNull();
+    await act(async () => currentActions?.management.refreshDirectory());
+    expect(currentState?.management.completedConnection?.needsRefresh).toBe(false);
+    expect(currentState?.management.completedConnection?.completion.providerId).toBe('xai');
+    expect(loadSetupForm).toHaveBeenCalledTimes(forms);
+    expect(loadModels).not.toHaveBeenCalled();
+    await act(async () => currentActions?.beginVerification());
+    expect(currentState?.management.completedConnection).not.toBeNull();
+    expect(testModel).not.toHaveBeenCalled();
+    loadProviderDirectory.mockResolvedValue(directoryResponse([entry]));
+    await act(async () => currentActions?.beginConnect());
+    expect(currentState?.management.completedConnection).toBeNull();
+    expect(loadSetupForm).toHaveBeenCalledTimes(forms + 1);
+  });
+
+  it('requires explicit Verify after a fresh routable replacement and never promotes the old completion to model evidence', async () => {
+    await prepareCompletedOnboarding();
+    await act(async () => currentActions?.submitConnect());
+    loadProviderDirectory.mockResolvedValue(
+      directoryResponse([directoryEntry('xai', 'connected', 'oauth')])
+    );
+    await act(async () => currentActions?.management.refreshDirectory());
+    expect(currentState?.management.completedConnection?.needsRefresh).toBe(false);
+    expect(currentState?.verifiedModelId).toBeNull();
+    expect(testModel).not.toHaveBeenCalled();
+    await act(async () => currentActions?.beginVerification());
+    await vi.waitFor(async () => {
+      await act(async () => new Promise((resolve) => window.setTimeout(resolve, 0)));
+      expect(testModel).toHaveBeenCalledTimes(1);
+    });
+    expect(currentState?.management.completedConnection).toBeNull();
+    expect(currentState?.verifiedModelId).toBe('xai/grok-4.3');
+  });
+
+  it('drops the old completed response after an OpenCode generation change within the same plan', async () => {
+    await prepareCompletedOnboarding();
+    const deferred = Promise.withResolvers<unknown>();
+    let originalInput: Record<string, unknown> | undefined;
+    connectProvider.mockImplementation((input) => {
+      originalInput = input;
+      return deferred.promise;
+    });
+    let pending: Promise<boolean> | undefined;
+    await act(async () => {
+      pending = currentActions?.submitConnect();
+    });
+    await act(async () => root.render(React.createElement(Harness, { openCodeGeneration: 'v2' })));
+    await act(async () => {
+      deferred.resolve({
+        schemaVersion: 1,
+        runtimeId: 'opencode',
+        completion: {
+          kind: 'completed-original',
+          operationId: originalInput!.oauthOperationId,
+          providerId: 'xai',
+          methodIndex: 0,
+          authOptionId: 'oauth:0',
+        },
+      });
+      await pending;
+    });
+    expect(currentState?.management.completedConnection).toBeNull();
+    expect(currentState?.stageError).toContain('OpenCode V2');
+    expect(testModel).not.toHaveBeenCalled();
+  });
 });

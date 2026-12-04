@@ -1,13 +1,25 @@
 import { ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 
-import { encodeLaunch, RetainedWindowsCustody, windowsBrokerReference } from '@agent-teams/legacy-agent-host/owned-process';
+import {
+  captureExistingHostFingerprintIdentityReader,
+  encodeLaunch,
+  RetainedWindowsCustody,
+  windowsBrokerReference,
+} from '@agent-teams/legacy-agent-host/owned-process';
 import { expect } from 'vitest';
+import { FileHostFingerprintIdentity } from '../../../../packages/legacy-agent-host/dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { captureHostLauncherSource } from '../../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
+import type { SelectedHostProfile } from '../../../../src/features/agent-backend/main/infrastructure/selectedHostProfile';
 
 import type {
   HostCustodyCall,
   HostCustodyResult,
+  HostLauncherPair,
   OwnedLaunchPort,
   OwnedServicePort,
   OwnedServiceResult,
@@ -18,12 +30,55 @@ import type {
   TreeReceipt,
 } from '@agent-teams/legacy-agent-host/owned-process';
 
+const headerOwner = Object.freeze({
+  ownerId: 'TEST-custody-owner',
+  profileId: 'TEST-custody-profile',
+});
+function retainedHeaderInputs(root: string, profileId: string, originalLauncherSource: unknown) {
+  let reader: ReturnType<typeof captureExistingHostFingerprintIdentityReader> | undefined;
+  return {
+    profileId,
+    originalLauncherSource,
+    fingerprintOwner: headerOwner,
+    assertOriginal() {},
+    readFingerprintIdentity() {
+      reader ??= captureExistingHostFingerprintIdentityReader(root, headerOwner, () => {});
+      const identity = reader.readExisting();
+      if (!identity) throw new Error('TEST actual Header unavailable');
+      return identity;
+    },
+  };
+}
+
+/** Main remains read-only; the actual fixture Host creates its physical Header on selected work. */
+export function retainedNativeCustodyInputs(profile: SelectedHostProfile) {
+  return retainedHeaderInputs(profile.cwd, profile.profileId, captureHostLauncherSource(profile));
+}
+
+function retainedNativeLauncherSource(serverUrl: string): string {
+  const header = new URL('adapters/profile/FileHostFingerprintIdentity.js', serverUrl).href;
+  return `
+    import { FileHostFingerprintIdentity } from ${JSON.stringify(header)};
+    async function prepareNativePort(bridge, profile, current, captureCurrent) {
+      const original = new FileHostFingerprintIdentity(process.cwd(), ${JSON.stringify(headerOwner)}, () => {});
+      const identity = original.readExisting() ?? original.createInitial(() => assert.equal(current(), true));
+      const flight = bridge.prepareLauncher({ identity, assertOriginal: () => identity.assertCurrent(),
+        assertPreparing: () => assert.equal(current(), true) });
+      const prepared = await flight.result;
+      assert.deepEqual(await flight.settlement, { confirmed: true });
+      return bridge.port(profile, current, captureCurrent, undefined, prepared);
+    }
+  `;
+}
+
 /** A synthetic primitive for transport/lifetime assertions only. No OS/Job proof is claimed. */
-export function retainedNativePrimitive(options: {
-  services?: OwnedServicePort;
-  coverage?: 'job-membership' | 'no-local-dispatch';
-  onRelease?(): void;
-} = {}) {
+export function retainedNativePrimitive(
+  options: {
+    services?: OwnedServicePort;
+    coverage?: 'job-membership' | 'no-local-dispatch';
+    onRelease?(): void;
+  } = {}
+) {
   const calls = { allocated: 0, prepared: 0, resumed: 0, stopped: 0, released: 0 };
   const writes: Buffer[] = [];
   const stdout = new PassThrough({ highWaterMark: 64 * 1024 });
@@ -122,11 +177,11 @@ export function retainedNativeHostSource(serverUrl: string): string {
     import { createHostServer } from ${JSON.stringify(serverUrl)};
     import { OwnedProcessFacade } from ${JSON.stringify(owned)};
     import { HostWindowsLaunch } from ${JSON.stringify(launch)};
+    ${retainedNativeLauncherSource(serverUrl)}
     let sealed = false, pending, facade, off, seals = 0, disposals = 0;
     const bridge = new HostWindowsLaunch(() => server.nativeCustody);
     const profile = { cwd:'C:\\\\TEST', executable:{path:'C:\\\\TEST\\\\claude.exe',sha256:'1'.repeat(64)},
       environment:{}, windowsBroker:{path:'C:\\\\TEST\\\\owned-process-broker.exe',sha256:'2'.repeat(64),arch:'x64',protocol:1} };
-    const port = bridge.port(profile, () => !sealed);
     const server = createHostServer({input:process.stdin,output:process.stdout,buildId:'TEST-host-v1',
       nativeCustody:{timeoutMs:2000},limits:{disposeTimeoutMs:2000},
       onSeal(){ assert.equal(++seals,1); sealed = true; },
@@ -142,6 +197,7 @@ export function retainedNativeHostSource(serverUrl: string): string {
       methods:{
         launch:{lane:'work',async handle(){
           assert.equal(pending,undefined);
+          const port = await prepareNativePort(bridge, profile, () => !sealed);
           const owner={teamIncarnation:'TEST-team',runId:'TEST-run',laneId:'TEST-lane',processGeneration:randomUUID()};
           pending=port.allocate(owner);
           facade=new OwnedProcessFacade({owner,current:()=>!sealed,
@@ -177,45 +233,77 @@ export function retainedNativePressurePrimitive(options: { services?: OwnedServi
   const originals = new Map<PendingOwnedProcess, PreparedOwnedProcess>();
   let markWork!: () => void, markControl!: () => void;
   let releaseWork!: () => void, releaseControl!: () => void;
-  const workFull = new Promise<void>(resolve => { markWork = resolve; });
-  const controlFull = new Promise<void>(resolve => { markControl = resolve; });
-  const workGate = new Promise<void>(resolve => { releaseWork = resolve; });
-  const controlGate = new Promise<void>(resolve => { releaseControl = resolve; });
+  const workFull = new Promise<void>((resolve) => {
+    markWork = resolve;
+  });
+  const controlFull = new Promise<void>((resolve) => {
+    markControl = resolve;
+  });
+  const workGate = new Promise<void>((resolve) => {
+    releaseWork = resolve;
+  });
+  const controlGate = new Promise<void>((resolve) => {
+    releaseControl = resolve;
+  });
   const port: OwnedLaunchPort = {
     allocate(owner) {
-      const index = ++calls.allocated, receipts = new Set<TreeReceipt>();
-      const stdout = new PassThrough(), stderr = new PassThrough();
-      let resumed = false, released = false;
+      const index = ++calls.allocated,
+        receipts = new Set<TreeReceipt>();
+      const stdout = new PassThrough(),
+        stderr = new PassThrough();
+      let resumed = false,
+        released = false;
       const original: PreparedOwnedProcess = {
         ...(options.services ? { services: options.services } : {}),
-        owner, root: { pid: 4100 + index, birth: index.toString(16).padStart(16, '0') },
-        stdout, stderr,
-        stdin: new Writable({ write(bytes: Buffer, _encoding, done) {
-          expect(resumed).toBe(true);
-          expect(bytes.equals(Buffer.from(owner.laneId))).toBe(true);
-          calls.written++; done();
-        } }),
+        owner,
+        root: { pid: 4100 + index, birth: index.toString(16).padStart(16, '0') },
+        stdout,
+        stderr,
+        stdin: new Writable({
+          write(bytes: Buffer, _encoding, done) {
+            expect(resumed).toBe(true);
+            expect(bytes.equals(Buffer.from(owner.laneId))).toBe(true);
+            calls.written++;
+            done();
+          },
+        }),
         diagnostics: () => ({ writeCompleted: false }),
         async resume(expected, install) {
-          expect(expected).toBe(owner); await install(); resumed = true; calls.resumed++;
+          expect(expected).toBe(owner);
+          await install();
+          resumed = true;
+          calls.resumed++;
         },
         observeRootExit: () => () => {},
         observeTransportFailure: () => () => {},
-        abandonControl() { throw new Error('TEST original owner retained'); },
+        abandonControl() {
+          throw new Error('TEST original owner retained');
+        },
         async stop(request) {
           expect(request.expectedOwner).toBe(owner);
           if (++calls.stopped === 32) markControl();
           await controlGate;
-          stdout.end(); stderr.end();
-          const receipt: TreeReceipt = Object.freeze({ owner, attemptId: request.attemptId,
-            coverage: 'no-local-dispatch', rootExited: false, proofDigest: index.toString(16).padStart(64, '0') });
+          stdout.end();
+          stderr.end();
+          const receipt: TreeReceipt = Object.freeze({
+            owner,
+            attemptId: request.attemptId,
+            coverage: 'no-local-dispatch',
+            rootExited: false,
+            proofDigest: index.toString(16).padStart(64, '0'),
+          });
           receipts.add(receipt);
           return { kind: 'confirmed', receipt };
         },
-        async drain() { return { kind: 'complete' }; },
+        async drain() {
+          return { kind: 'complete' };
+        },
         async release(receipt, coverage) {
-          expect(receipts.has(receipt)).toBe(true); expect(coverage).toBe('job-membership');
-          expect(released).toBe(false); released = true; calls.released++;
+          expect(receipts.has(receipt)).toBe(true);
+          expect(coverage).toBe('job-membership');
+          expect(released).toBe(false);
+          released = true;
+          calls.released++;
         },
       };
       originals.set(original, original);
@@ -240,12 +328,12 @@ export function retainedNativePressureHostSource(serverUrl: string): string {
     import { randomUUID } from 'node:crypto';
     import { createHostServer } from ${JSON.stringify(serverUrl)};
     import { HostWindowsLaunch } from ${JSON.stringify(launch)};
+    ${retainedNativeLauncherSource(serverUrl)}
     let sealed = false, close, members = [], expiredRequest;
     const closingMembers = new Map();
     const bridge = new HostWindowsLaunch(() => server.nativeCustody);
     const profile = { cwd:'C:\\\\TEST', executable:{path:'C:\\\\TEST\\\\claude.exe',sha256:'1'.repeat(64)},
       environment:{}, windowsBroker:{path:'C:\\\\TEST\\\\owned-process-broker.exe',sha256:'2'.repeat(64),arch:'x64',protocol:1} };
-    const port = bridge.port(profile, () => !sealed);
     const stopOne = pending => {
       if (closingMembers.has(pending)) return closingMembers.get(pending);
       const closing = (async () => {
@@ -263,6 +351,7 @@ export function retainedNativePressureHostSource(serverUrl: string): string {
       methods:{
         launch:{lane:'work',async handle(){
           assert.equal(members.length,0);
+          const port = await prepareNativePort(bridge, profile, () => !sealed);
           members=Array.from({length:48},(_,i)=>port.allocate({teamIncarnation:'TEST-team',
             runId:'TEST-run',laneId:'TEST-lane-'+i,processGeneration:randomUUID()}));
           await Promise.all(members.map(async pending => {
@@ -295,48 +384,79 @@ export function retainedNativePressureHostSource(serverUrl: string): string {
 /** Hold only the original Main callback, after its real child stdin write completes. */
 export function retainedNativeInputCompletionGate(client: object) {
   const captured: unknown = Object.getOwnPropertyDescriptor(client, 'child')?.value;
-  if (!(captured instanceof ChildProcess) || !captured.stdin) throw new Error('TEST original Host missing');
+  if (!(captured instanceof ChildProcess) || !captured.stdin)
+    throw new Error('TEST original Host missing');
   const pending: unknown = Object.getOwnPropertyDescriptor(client, 'nativePending')?.value;
   if (!(pending instanceof Map)) throw new Error('TEST original reverse request map missing');
-  const entries: Map<unknown, unknown> = pending, originalSet = entries.set;
+  const entries: Map<unknown, unknown> = pending,
+    originalSet = entries.set;
   let admitted!: () => void;
-  const queued = new Promise<void>(resolve => { admitted = resolve; });
+  const queued = new Promise<void>((resolve) => {
+    admitted = resolve;
+  });
   const trackedSet: typeof entries.set = (key, value) => {
-    const result = originalSet.call(entries, key, value); admitted(); return result;
+    const result = originalSet.call(entries, key, value);
+    admitted();
+    return result;
   };
   entries.set = trackedSet;
-  const stream = captured.stdin, original = stream.write, write = original.bind(stream);
-  let releaseCallback: (() => void) | undefined, released = false, intercepted = false;
+  const stream = captured.stdin,
+    original = stream.write,
+    write = original.bind(stream);
+  let releaseCallback: (() => void) | undefined,
+    released = false,
+    intercepted = false;
   let complete!: () => void, fail!: (error: Error) => void;
-  const blocked = new Promise<void>((resolve, reject) => { complete = resolve; fail = reject; });
-  const gate = (chunk: unknown, encodingOrCallback?: BufferEncoding | ((error?: Error | null) => void),
-    callback?: (error?: Error | null) => void): boolean => {
+  const blocked = new Promise<void>((resolve, reject) => {
+    complete = resolve;
+    fail = reject;
+  });
+  const gate = (
+    chunk: unknown,
+    encodingOrCallback?: BufferEncoding | ((error?: Error | null) => void),
+    callback?: (error?: Error | null) => void
+  ): boolean => {
     const done = typeof encodingOrCallback === 'function' ? encodingOrCallback : callback;
     const encoding = typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined;
     let target = false;
     if (Buffer.isBuffer(chunk) && !intercepted) {
       const value: unknown = JSON.parse(chunk.toString('utf8'));
-      target = typeof value === 'object' && value !== null && 'method' in value &&
+      target =
+        typeof value === 'object' &&
+        value !== null &&
+        'method' in value &&
         value.method === 'TEST.blocked-native';
     }
     if (!target) return encoding ? write(chunk, encoding, done) : write(chunk, done);
     if (!done) throw new Error('TEST original Main write callback missing');
     intercepted = true;
     const observed = (error?: Error | null) => {
-      if (error) { done(error); fail(error); return; }
+      if (error) {
+        done(error);
+        fail(error);
+        return;
+      }
       releaseCallback = () => done();
       complete();
-      if (released) { const release = releaseCallback; releaseCallback = undefined; release(); }
+      if (released) {
+        const release = releaseCallback;
+        releaseCallback = undefined;
+        release();
+      }
     };
     return encoding ? write(chunk, encoding, observed) : write(chunk, observed);
   };
   stream.write = gate;
   const release = () => {
     released = true;
-    const callback = releaseCallback; releaseCallback = undefined; callback?.();
+    const callback = releaseCallback;
+    releaseCallback = undefined;
+    callback?.();
   };
   return {
-    blocked, queued, release,
+    blocked,
+    queued,
+    release,
     restore() {
       release();
       if (stream.write === gate) stream.write = original;
@@ -370,10 +490,18 @@ export function retainedNativeInputPressureHostSource(serverUrl: string): string
 export function retainedServicePrimitive() {
   const identity = Object.freeze({ key: '1'.repeat(16), birth: '2'.repeat(16) });
   const calls = { capture: 0, query: 0, stop: 0, settle: 0 };
-  let absent = false, transportClosed = false;
+  let absent = false,
+    transportClosed = false;
   let lateCapture: (() => void) | undefined;
-  const facts = () => Object.freeze({ ...identity, rootExited: absent,
-    activeProcesses: absent ? 0 : 1, exitCode: absent ? 0 : 259, queryError: 0, dispatchError: 0 });
+  const facts = () =>
+    Object.freeze({
+      ...identity,
+      rootExited: absent,
+      activeProcesses: absent ? 0 : 1,
+      exitCode: absent ? 0 : 259,
+      queryError: 0,
+      dispatchError: 0,
+    });
   const port: OwnedServicePort = {
     allocate(command) {
       let phase: 'prepared' | 'requested' | 'settled' = 'prepared';
@@ -401,10 +529,12 @@ export function retainedServicePrimitive() {
             } else {
               expect(command.identity).toMatchObject(identity);
               if (command.operation === 'stop') {
-                calls.stop++; absent = true;
+                calls.stop++;
+                absent = true;
                 result = Object.freeze({ state: 'stopped', facts: facts() });
               } else {
-                expect(absent).toBe(true); calls.settle++;
+                expect(absent).toBe(true);
+                calls.settle++;
                 result = Object.freeze({ state: 'settled', identity });
               }
             }
@@ -421,16 +551,19 @@ export function retainedServicePrimitive() {
     async query(original) {
       expect(original).toMatchObject(identity);
       calls.query++;
-      return transportClosed ? { state: 'unknown' }
-        : { state: 'observed', facts: facts() };
+      return transportClosed ? { state: 'unknown' } : { state: 'observed', facts: facts() };
     },
   };
-  return { port, calls,
+  return {
+    port,
+    calls,
     replyCapture() {
       if (!lateCapture) throw new Error('TEST original pending capture missing');
       lateCapture();
     },
-    closeTransport() { transportClosed = true; },
+    closeTransport() {
+      transportClosed = true;
+    },
   };
 }
 
@@ -441,16 +574,13 @@ export function retainedServiceHostSource(serverUrl: string): string {
     import { randomUUID } from 'node:crypto';
     import { createHostServer } from ${JSON.stringify(serverUrl)};
     import { HostWindowsLaunch } from ${JSON.stringify(launch)};
+    ${retainedNativeLauncherSource(serverUrl)}
     let sealed = false, pending, firstIntent, firstDeadline, pureCapture = false, captureCurrent = true;
     let fullChecks = 0;
     const bridge = new HostWindowsLaunch(() => server.nativeCustody);
     const profile = { cwd:'C:\\\\TEST', executable:{path:'C:\\\\TEST\\\\claude.exe',sha256:'1'.repeat(64)},
       environment:{}, windowsBroker:{path:'C:\\\\TEST\\\\owned-process-broker.exe',
         sha256:'2'.repeat(64),arch:'x64',protocol:1,capability:'service-scopes-v1'} };
-    const port = bridge.port(profile, () => {
-      fullChecks++; assert.equal(pureCapture, false, 'Pure capture cannot enter the Runtime input guard');
-      return !sealed;
-    }, () => !sealed && captureCurrent);
     const registrar = {backendId:'TEST-backend',teamId:'TEST-team',runId:'TEST-run',
       memberId:'TEST-member',generation:'TEST-generation'};
     const services = bridge.registeredProcesses;
@@ -459,6 +589,10 @@ export function retainedServiceHostSource(serverUrl: string): string {
       methods:{
         launch:{lane:'work',async handle(){
           assert.equal(pending,undefined);
+          const port = await prepareNativePort(bridge, profile, () => {
+            fullChecks++; assert.equal(pureCapture, false, 'Pure capture cannot enter the Runtime input guard');
+            return !sealed;
+          }, () => !sealed && captureCurrent);
           pending=port.allocate({teamIncarnation:'TEST-team',runId:'TEST-run',
             laneId:'TEST-member',processGeneration:randomUUID()});
           const prepared=await port.prepare(pending,{executable:profile.executable.path,cwd:profile.cwd,
@@ -507,97 +641,186 @@ export function retainedServiceHostSource(serverUrl: string): string {
 
 /** Bound existing Main allocation retention, without creating another physical owner or process. */
 export async function assertRetainedServiceCapacity(): Promise<void> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-custody-retention-')));
+  const identity = new FileHostFingerprintIdentity(root, headerOwner, () => {}).createInitial(
+    () => {}
+  );
+  const inputs = retainedHeaderInputs(root, 'TEST-retention', { fixture: 'TEST-retention' });
   let effects = 0;
   const service: OwnedServicePort = {
     allocate(command) {
       return {
         command,
-        async run() { effects++; throw new Error('TEST held admission must not dispatch'); },
+        async run() {
+          effects++;
+          throw new Error('TEST held admission must not dispatch');
+        },
         snapshot: () => ({ phase: 'prepared' }),
       };
     },
-    async query() { return { state: 'unknown' }; },
+    async query() {
+      return { state: 'unknown' };
+    },
   };
   const primitive = retainedNativePressurePrimitive({ services: service });
-  primitive.releaseWork(); primitive.releaseControl();
-  const verifies = new Map<string, number>(), held = new Map<string, () => void>();
-  const selection = { path: 'C:\\TEST\\owned-process-broker.exe', sha256: '2'.repeat(64),
-    arch: 'x64', protocol: 1, capability: 'service-scopes-v1' } as const;
+  primitive.releaseWork();
+  primitive.releaseControl();
+  const verifies = new Map<string, number>(),
+    held = new Map<string, () => void>();
+  const selection = {
+    path: 'C:\\TEST\\owned-process-broker.exe',
+    sha256: '2'.repeat(64),
+    arch: 'x64',
+    protocol: 1,
+    capability: 'service-scopes-v1',
+  } as const;
   const owner = new RetainedWindowsCustody({
-    profileId: 'TEST-retention', profileDigest: '3'.repeat(64), selectBroker: () => selection,
+    ...inputs,
+    selectBroker: () => selection,
     async verifyLaunch(spec) {
       const count = (verifies.get(spec.commandLine) ?? 0) + 1;
       verifies.set(spec.commandLine, count);
-      if (count === 3) await new Promise<void>(resolve => held.set(spec.commandLine, resolve));
+      if (count === 3) await new Promise<void>((resolve) => held.set(spec.commandLine, resolve));
     },
     createPort: () => primitive.port,
   });
   const controller = new AbortController();
-  const attached = owner.attach({ profileId: 'TEST-retention', signal: controller.signal,
-    binding: { mainEpoch: owner.mainEpoch, profileDigest: '3'.repeat(64), hostIncarnation: 'TEST-original' },
-    hostExited: new Promise<void>(() => {}) });
-  const captured: { intent: Extract<HostCustodyCall, { operation: 'service-capture' }>['intent'];
-    result: Promise<HostCustodyResult> }[] = [];
-  const makeAllocation = (index: number) => {
+  const attached = owner.attach({
+    profileId: 'TEST-retention',
+    signal: controller.signal,
+    originalLauncherSource: inputs.originalLauncherSource,
+    binding: { schemaVersion: 2, mainEpoch: owner.mainEpoch, hostIncarnation: 'TEST-original' },
+    hostExited: new Promise<void>(() => {}),
+  });
+  const captured: {
+    intent: Extract<HostCustodyCall, { operation: 'service-capture' }>['intent'];
+    result: Promise<HostCustodyResult>;
+  }[] = [];
+  const makeAllocation = (index: number, launcher: HostLauncherPair) => {
     const capability = 'TEST-retained-' + index;
-    const processOwner = { teamIncarnation: 'TEST-team', runId: 'TEST-run', laneId: capability,
-      processGeneration: randomUUID() };
-    const bytes = encodeLaunch({ executable: 'C:\\TEST\\claude.exe', cwd: 'C:\\TEST',
-      commandLine: capability, environment: [] });
+    const processOwner = {
+      teamIncarnation: 'TEST-team',
+      runId: 'TEST-run',
+      laneId: capability,
+      processGeneration: randomUUID(),
+    };
+    const bytes = encodeLaunch({
+      executable: 'C:\\TEST\\claude.exe',
+      cwd: 'C:\\TEST',
+      commandLine: capability,
+      environment: [],
+    });
     const call: Extract<HostCustodyCall, { operation: 'allocate' }> = {
-      operation: 'allocate', capability, owner: processOwner, brokerRef: windowsBrokerReference(selection),
-      executableSha256: '1'.repeat(64), launchSha256: createHash('sha256').update(bytes).digest('hex'),
-      launchBytes: bytes.length, budgetMs: 20_000,
+      operation: 'allocate',
+      capability,
+      owner: processOwner,
+      brokerRef: windowsBrokerReference(selection),
+      executableSha256: '1'.repeat(64),
+      launchSha256: createHash('sha256').update(bytes).digest('hex'),
+      launchBytes: bytes.length,
+      budgetMs: 20_000,
+      launcher,
     };
     return { capability, processOwner, bytes, call };
   };
   try {
+    const qualification = await attached.handle(
+      {
+        operation: 'qualify-launcher',
+        capability: 'TEST-retention-preparation',
+        header: identity.value,
+      },
+      { deadline: performance.now() + 1000, assertCurrent() {} }
+    );
+    if (
+      qualification.operation !== 'qualify-launcher' ||
+      qualification.outcome.state !== 'prepared'
+    )
+      throw new Error('TEST actual launcher preparation unavailable');
+    const launcher = qualification.outcome.launcher;
     for (let index = 0; index < 320; index++) {
-      const original = makeAllocation(index);
+      const original = makeAllocation(index, launcher);
       await attached.handle(original.call);
-      await attached.handle({ operation: 'launch-chunk', capability: original.capability,
-        offset: 0, bytes: original.bytes.toString('base64') });
+      await attached.handle({
+        operation: 'launch-chunk',
+        capability: original.capability,
+        offset: 0,
+        bytes: original.bytes.toString('base64'),
+      });
       await attached.handle({ operation: 'launch-commit', capability: original.capability });
-      const prepared = await attached.handle({ operation: 'prepare', capability: original.capability });
+      const prepared = await attached.handle({
+        operation: 'prepare',
+        capability: original.capability,
+      });
       if (prepared.operation !== 'prepare') throw new Error('TEST original root missing');
       await attached.handle({ operation: 'resume', capability: original.capability });
       const intent: Extract<HostCustodyCall, { operation: 'service-capture' }>['intent'] = {
-        mainEpoch: owner.mainEpoch, providerCapability: original.capability,
-        providerGeneration: original.processOwner.processGeneration, root: prepared.root,
+        mainEpoch: owner.mainEpoch,
+        providerCapability: original.capability,
+        providerGeneration: original.processOwner.processGeneration,
+        root: prepared.root,
         operationRef: 'TEST-original-capture-' + index,
-        command: { operation: 'capture', pid: 7777,
-          registrar: { backendId: 'TEST-backend', teamId: 'TEST-team', runId: 'TEST-run',
-            memberId: original.capability, generation: 'TEST-generation' } },
+        command: {
+          operation: 'capture',
+          pid: 7777,
+          registrar: {
+            backendId: 'TEST-backend',
+            teamId: 'TEST-team',
+            runId: 'TEST-run',
+            memberId: original.capability,
+            generation: 'TEST-generation',
+          },
+        },
       };
-      const result = Promise.resolve(attached.handle({ operation: 'service-capture',
-        capability: original.capability, intent, budgetMs: 30_000 }));
+      const result = Promise.resolve(
+        attached.handle({
+          operation: 'service-capture',
+          capability: original.capability,
+          intent,
+          budgetMs: 30_000,
+        })
+      );
       captured.push({ intent, result });
       expect(held.has(original.capability)).toBe(true);
-      const stopped = await attached.handle({ operation: 'stop', capability: original.capability,
-        attemptRef: 'TEST-whole-' + index, budgetMs: 1000 });
+      const stopped = await attached.handle({
+        operation: 'stop',
+        capability: original.capability,
+        attemptRef: 'TEST-whole-' + index,
+        budgetMs: 1000,
+      });
       if (stopped.operation !== 'stop' || stopped.state !== 'confirmed' || !stopped.receiptRef)
         throw new Error('TEST original Stop receipt missing');
-      await attached.handle({ operation: 'release', capability: original.capability,
-        receiptRef: stopped.receiptRef });
+      await attached.handle({
+        operation: 'release',
+        capability: original.capability,
+        receiptRef: stopped.receiptRef,
+      });
     }
     expect(primitive.calls).toMatchObject({ allocated: 320, released: 320 });
     expect(effects).toBe(0);
-    await expect(attached.handle(makeAllocation(320).call)).rejects.toThrow();
+    await expect(attached.handle(makeAllocation(320, launcher).call)).rejects.toThrow();
     expect(primitive.calls.allocated).toBe(320);
     const first = captured[0]!;
-    expect(await attached.handle({ operation: 'service-lookup',
-      capability: first.intent.providerCapability, intent: first.intent }))
-      .toEqual({ operation: 'service-lookup', outcome: { state: 'unknown' } });
+    expect(
+      await attached.handle({
+        operation: 'service-lookup',
+        capability: first.intent.providerCapability,
+        intent: first.intent,
+      })
+    ).toEqual({ operation: 'service-lookup', outcome: { state: 'unknown' } });
     held.get('TEST-retained-0')!();
-    expect(await first.result).toEqual({ operation: 'service-capture',
-      outcome: { state: 'not-dispatched', reason: 'admission' } });
-    await attached.handle(makeAllocation(321).call);
+    expect(await first.result).toEqual({
+      operation: 'service-capture',
+      outcome: { state: 'not-dispatched', reason: 'admission' },
+    });
+    await attached.handle(makeAllocation(321, launcher).call);
     expect(primitive.calls.allocated).toBe(321);
     expect(effects).toBe(0);
   } finally {
     for (const release of held.values()) release();
-    await Promise.all(captured.map(value => value.result));
+    await Promise.all(captured.map((value) => value.result));
     expect(await owner.close()).toBe(true);
     controller.abort();
+    rmSync(root, { recursive: true, force: true });
   }
 }

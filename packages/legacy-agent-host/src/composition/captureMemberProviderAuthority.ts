@@ -25,7 +25,7 @@ export function captureMemberProviderAuthority(options: {
     team: entry.team,
     binding: runtimeDigest(entry.binding),
     delivery: runtimeDigest(entry.delivery),
-    profile: runtimeDigest(entry.profile),
+    profileJSON: JSON.stringify(entry.profile),
     config: runtimeDigest(entry.config),
     openConfig: runtimeDigest(options.request),
     principalId: entry.profile.principalId,
@@ -36,7 +36,7 @@ export function captureMemberProviderAuthority(options: {
       entry.team !== original.team ||
       runtimeDigest(entry.binding) !== original.binding ||
       runtimeDigest(entry.delivery) !== original.delivery ||
-      runtimeDigest(entry.profile) !== original.profile ||
+      JSON.stringify(entry.profile) !== original.profileJSON ||
       runtimeDigest(entry.config) !== original.config ||
       entry.profile.principalId !== original.principalId
     )

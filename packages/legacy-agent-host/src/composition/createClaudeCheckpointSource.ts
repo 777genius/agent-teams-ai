@@ -5,6 +5,8 @@ import type { OpenConfig } from '@agent-teams/provider-session-contracts';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
 import { historyDigest, idle } from '../runtime/sessionState.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 import type { TeamRuntimeSelection } from '../team/ports.js';
 import type { MemberEntry } from './MemberEntry.js';
@@ -37,13 +39,14 @@ export function createClaudeCheckpointSource(options: {
     requiredCapabilities: Object.freeze([...options.request.requiredCapabilities]),
   });
   const profile = structuredClone(entry.profile), baseProfile = structuredClone(entry.baseProfile);
-  const profileDigest = runtimeDigest(profile), baseDigest = runtimeDigest(baseProfile);
+  const pairs = readMemberProfilePairs(entry);
   const bindingDigest = runtimeDigest(binding);
   const current = () => {
     options.assertCurrent();
     options.assertAllocation();
     if (entry.team !== team || runtimeDigest(entry.binding) !== bindingDigest ||
-        runtimeDigest(entry.profile) !== profileDigest || runtimeDigest(entry.baseProfile) !== baseDigest)
+        !isDeepStrictEqual(entry.profile, profile) || !isDeepStrictEqual(entry.baseProfile, baseProfile) ||
+        !isDeepStrictEqual(readMemberProfilePairs(entry), pairs))
       hold();
   };
   return (reference, selected) => {
@@ -54,13 +57,17 @@ export function createClaudeCheckpointSource(options: {
     current();
     const select = (): SourceSelection => {
       const value = owner.runtimeSelection(profile.principalId, profile.memberId, reference);
-      if (!value?.checkpointSource || !value.restore || value.restore.reference !== reference ||
+      if (!value?.checkpointSource || !validProfileDigestPairs(value) ||
+          !validProfileDigestPairs(value.checkpointSource) || !value.restore || value.restore.reference !== reference ||
           value.restore.commandId !== value.checkpointSource.commandId ||
           value.checkpointSource.reference !== reference ||
           runtimeDigest(value.binding) !== bindingDigest ||
-          value.baseConfigurationDigest !== baseDigest ||
-          value.checkpointSource.baseConfigurationDigest !== baseDigest ||
-          value.configurationDigest !== profileDigest || value.generation !== request.generation ||
+          !sameProfileDigestPair(value.baseConfigurationDigest, value.baseConfigurationIdentity,
+            pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity) ||
+          !sameProfileDigestPair(value.checkpointSource.baseConfigurationDigest, value.checkpointSource.baseConfigurationIdentity,
+            pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity) ||
+          !sameProfileDigestPair(value.configurationDigest, value.configurationIdentity,
+            pairs.configurationDigest, pairs.configurationIdentity) || value.generation !== request.generation ||
           profile.generation !== request.generation ||
           runtimeDigest(value.restore.sourceBinding) !== runtimeDigest(value.checkpointSource.sourceBinding))
         return hold();
@@ -94,8 +101,12 @@ export function createClaudeCheckpointSource(options: {
       item.status === 'published' && item.reference === reference) ?? [];
     if (published.length !== 1 || published[0]!.historyDigest !== historyDigest(sourceRecord) ||
         !/^[a-f0-9]{64}$/.test(published[0]!.payloadDigest ?? '') ||
-        (claim.configurationDigest !== undefined &&
-          claim.configurationDigest !== runtimeDigest({ ...profile, generation: sourceRecord.config.generation })))
+        (claim.configurationDigest !== undefined && !sameProfileDigestPair(
+          claim.configurationDigest, claim.configurationIdentity,
+          claim.configurationIdentity === undefined
+            ? runtimeDigest({ ...profile, generation: sourceRecord.config.generation })
+            : entry.profileIdentity.digest({ ...profile, generation: sourceRecord.config.generation }),
+          claim.configurationIdentity === undefined ? undefined : entry.profileIdentity.identity)))
       return hold();
     const originalExecutable = baseProfile.executable, selectedExecutable = profile.executable;
     if (!isAbsolute(originalExecutable.path) || originalExecutable.path.includes('\0') ||

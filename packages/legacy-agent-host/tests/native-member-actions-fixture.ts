@@ -5,13 +5,17 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { captureNativeInputAuthority } from '../dist/composition/captureNativeInputAuthority.js';
 import { executeNativeMemberAction } from '../dist/composition/executeNativeMemberAction.js';
 import { captureMemberProviderAuthority } from '../dist/composition/captureMemberProviderAuthority.js';
-import { runtimeDigest as digest } from '../dist/runtime/identity.js';
+import { createMemberObservation, qualifyMemberObservation } from '../dist/composition/createMemberEntry.js';
+import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
+import { normalizeBinding, runtimeDigest as digest } from '../dist/runtime/identity.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { Session, Event, Input } from '@agent-teams/provider-session-contracts';
@@ -122,7 +126,8 @@ export async function fixture(t: TestContext, openTarget = true,
       )[],
     })),
   ];
-  const owner = createFilesystemTeamOwner({ root, binding, members, grants });
+  const store = new TeamOwnerStore(root, binding.teamName);
+  const owner = createFilesystemTeamOwner({ root, store, binding, members, grants });
   const human = owner.connect('human');
   const team: HostedTeam = {
     definition: {
@@ -141,7 +146,29 @@ export async function fixture(t: TestContext, openTarget = true,
     owner,
     connection: owner.connect('profile-admin'),
   };
-  const entries = new Map<string, MemberEntry>();
+  const bindings = new FileTeamRuntimeBindings(store);
+  const identityOwner = new FileHostFingerprintIdentity(root,
+    { ownerId: binding.backendId, profileId: 'TEST-profile' }, () => {});
+  const qualify = async (baseProfile: RuntimeMemberProfile, assertStableOriginal: () => void = () => {}) => {
+    const assertOriginal = () => {
+      assertStableOriginal();
+      owner.withLaunchAuthority('profile-admin', 'read', () => {});
+    };
+    const delivery = structuredClone(team.definition.members.find(row => row.memberId === baseProfile.memberId)!.delivery!);
+    const readOriginal = () => owner.withLaunchAuthority('profile-admin', 'read', () => bindings.profileOriginal(delivery));
+    const identity = identityOwner.readExisting() ?? identityOwner.createInitial(() => {
+      assertOriginal();
+      const original = readOriginal();
+      assert.ok(original.pairs && !original.pairs.configurationIdentity && !original.pairs.baseConfigurationIdentity);
+    });
+    const observation = createMemberObservation({ ownerId: binding.backendId, team, baseProfile,
+      assertOriginal, readOriginal, captureFingerprintIdentity: () => {
+        const original = identityOwner.readExisting(); assert.ok(original); return original;
+      } });
+    return qualifyMemberObservation({ observation, baseProfile, identity,
+      assertStableOriginal: assertOriginal, assertPreparationCurrent: assertOriginal, readOriginal });
+  };
+  const entries = new Map<string, MemberEntry>(), profiles = new Map<string, RuntimeMemberProfile>();
   for (const member of members) {
     const originalProfile: RuntimeMemberProfile = {
       provider: 'claude',
@@ -167,23 +194,8 @@ export async function fixture(t: TestContext, openTarget = true,
         timeoutMs: 10000,
       },
     };
-    const profile = selectProfile?.(originalProfile, root) ?? originalProfile;
-    const { teamName: _teamName, ...runtimeBinding } = member.delivery;
-    entries.set(digest(runtimeBinding), {
-      team,
-      profile,
-      baseProfile: structuredClone(profile),
-      binding: runtimeBinding,
-      delivery: member.delivery,
-      config: {
-        tenantId: binding.backendId,
-        projectId: 'TEST-project',
-        sessionId: member.memberId,
-        generation: 1,
-        configRevision: 'TEST-config',
-        requiredCapabilities: ['tools'],
-      },
-    });
+    const profile = runtimeMemberProfileSchema.parse(selectProfile?.(originalProfile, root) ?? originalProfile);
+    profiles.set(member.memberId, profile);
   }
   const drivers = new Map<string, Driver>(),
     opened: string[] = [];
@@ -223,26 +235,23 @@ export async function fixture(t: TestContext, openTarget = true,
         );
         drivers.set(`${config.sessionId}:${config.generation}`, driver);
         opened.push(`${config.sessionId}:${config.generation}`);
-        return { driver, capabilities: ['tools'] };
+        return { driver, capabilities: ['session.conversation', 'text', 'tools'] };
       },
     },
   });
-  for (const entry of entries.values())
-    if (openTarget || entry.binding.memberId !== 'A')
-      await runtime.openSession({ binding: entry.binding, config: entry.config });
-  const store = new TeamOwnerStore(root, binding.teamName);
+  // Preserve the actual historical parent before any fresh Host qualification.
   const launch = new TeamLaunchOwner({
     definition: {
       launchId: 'TEST-run',
       rosterRevision: 'TEST-roster',
-      members: [...entries.values()].map((e) => ({
-        memberId: e.binding.memberId,
-        binding: e.binding,
+      members: members.map(member => ({
+        memberId: member.memberId,
+        binding: normalizeBinding(member.delivery),
         runtimeGeneration: 1,
-        configurationDigest: digest(e.profile),
-        baseConfigurationDigest: digest(e.baseProfile),
-        contextDigest: digest({ member: e.binding.memberId }),
-        configRevision: e.config.configRevision,
+        configurationDigest: digest(profiles.get(member.memberId)),
+        baseConfigurationDigest: digest(profiles.get(member.memberId)),
+        contextDigest: digest({ member: member.memberId }),
+        configRevision: profiles.get(member.memberId)!.configRevision,
         skipped: false,
         timeoutMs: 10000,
       })),
@@ -281,6 +290,13 @@ export async function fixture(t: TestContext, openTarget = true,
       },
     },
   });
+  for (const profile of profiles.values()) {
+    const entry = await qualify(profile);
+    entries.set(digest(entry.binding), entry);
+  }
+  for (const entry of entries.values())
+    if (openTarget || entry.binding.memberId !== 'A')
+      await runtime.openSession({ binding: entry.binding, config: entry.config });
   const lead = [...entries.values()].find((e) => e.binding.memberId === 'L')!;
   for (const actionMode of ['do', 'ask'] as const)
     human.execute({
@@ -339,6 +355,7 @@ export async function fixture(t: TestContext, openTarget = true,
     entries,
     runtime,
     runtimeStore,
+    qualify,
     providerAuthorities,
     setBeforeOpen(callback: (entry: MemberEntry) => Promise<void>) {
       beforeOpen = callback;

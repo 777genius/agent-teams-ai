@@ -216,10 +216,12 @@ export interface BackendOperationPayloads
   'team.roster.read': Record<string, never>;
   'team.roster.lookup': { expected?: BackendRosterReplacement };
   'team.roster.replace': BackendRosterReplacement;
-  'team.launch.capture': {
-    rosterCommandId: string;
-    modelPreparation?: BackendLaunchModelPreparation;
-  };
+  'team.launch.capture':
+    | { initial: true }
+    | {
+        rosterCommandId: string;
+        modelPreparation?: BackendLaunchModelPreparation;
+      };
   'team.launch.read': { launchId?: string };
   'team.launch.configuration.read': { launchId?: string };
   'team.launch.model.configuration.read': Record<string, never>;

@@ -15,12 +15,15 @@ import { readGroupRuntime, selectCurrentGroupEntry } from '../dist/composition/r
 import { preflightMemberInput } from '../dist/composition/runtimeDeliveryPort.js';
 import { createHostGroupComposition } from '../dist/composition/createHostGroupComposition.js';
 import { capturedTeam } from '../dist/composition/runtimeCaptureSource.js';
-import { createMemberEntry } from '../dist/composition/createMemberEntry.js';
+import { createMemberObservation, qualifyMemberObservation } from '../dist/composition/createMemberEntry.js';
+import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { captureMemberProviderAuthority } from '../dist/composition/captureMemberProviderAuthority.js';
 import { captureNativeInputAuthority } from '../dist/composition/captureNativeInputAuthority.js';
 import { emptySession } from '../dist/runtime/sessionState.js';
 import { deliveryFingerprint, runtimeDigest } from '../dist/runtime/identity.js';
 import type { HostedTeam } from '../dist/composition/MemberEntry.js';
+import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import assert from 'node:assert/strict';
 import {
   existsSync,
@@ -623,34 +626,67 @@ async function capturedGroupPort(t: TestContext) {
       delivery: member.delivery,
     })),
   });
-  const entry = createMemberEntry({
-    root: f.root,
+  const baseProfile: RuntimeMemberProfile = {
+    provider: 'claude',
+    teamId: f.binding.teamId,
+    memberId: 'alice',
+    principalId: 'alice',
+    sessionId: 'TEST-native-session',
+    generation: 1,
+    configRevision: 'TEST-captured-config',
+    model: 'TEST-model',
+    accountBinding: 'TEST-local',
+    cwd: f.root,
+    environment: { HOME: f.root },
+    executable: { path: join(f.root, 'TEST-never-executed'), sha256: 'c'.repeat(64) },
+    nativeTools: [],
+    autoAllowedTools: [],
+    limits: {
+      queuedInputs: 2,
+      inputBytes: 8192,
+      outputBytes: 8192,
+      outputEvents: 100,
+      pendingInteractions: 2,
+      timeoutMs: 1000,
+    },
+  };
+  const profilePath = join(f.root, 'TEST-group-member-profile.json');
+  const profileBytes = JSON.stringify(baseProfile);
+  writeFileSync(profilePath, profileBytes, { mode: 0o600 });
+  const assertStableOriginal = () => {
+    assert.equal(readFileSync(profilePath, 'utf8'), profileBytes, 'actual original group profile');
+  };
+  const assertOriginal = () => {
+    assertStableOriginal();
+    f.owner.withLaunchAuthority('human', 'read', () => {});
+  };
+  const delivery = captured.definition.members.find(
+    (member) => member.memberId === baseProfile.memberId
+  )?.delivery;
+  assert.ok(delivery);
+  const readOriginal = () =>
+    f.owner.withLaunchAuthority('human', 'read', (_authority, store) =>
+      new FileTeamRuntimeBindings(store).profileOriginal(delivery)
+    );
+  const identity = new FileHostFingerprintIdentity(
+    f.root,
+    { ownerId: f.binding.backendId, profileId: 'TEST-profile' },
+    assertStableOriginal
+  ).createInitial(assertOriginal);
+  const observation = createMemberObservation({
     ownerId: f.binding.backendId,
     team: captured,
-    baseProfile: {
-      provider: 'claude',
-      teamId: f.binding.teamId,
-      memberId: 'alice',
-      principalId: 'alice',
-      sessionId: 'TEST-native-session',
-      generation: 1,
-      configRevision: 'TEST-captured-config',
-      model: 'TEST-model',
-      accountBinding: 'TEST-local',
-      cwd: f.root,
-      environment: { HOME: f.root },
-      executable: { path: join(f.root, 'TEST-never-executed'), sha256: 'c'.repeat(64) },
-      nativeTools: [],
-      autoAllowedTools: [],
-      limits: {
-        queuedInputs: 2,
-        inputBytes: 8192,
-        outputBytes: 8192,
-        outputEvents: 100,
-        pendingInteractions: 2,
-        timeoutMs: 1000,
-      },
-    },
+    baseProfile,
+    assertOriginal,
+    readOriginal,
+  });
+  const entry = await qualifyMemberObservation({
+    observation,
+    baseProfile,
+    identity,
+    assertStableOriginal,
+    assertPreparationCurrent: assertOriginal,
+    readOriginal,
   });
   const raw = f.owner
     .connect('human')

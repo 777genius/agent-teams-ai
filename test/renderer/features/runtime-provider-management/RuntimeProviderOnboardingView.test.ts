@@ -71,6 +71,7 @@ function managementState(
     errorDiagnostics: null,
     successMessage: null,
     warningMessage: null,
+    completedConnection: null,
     ...overrides,
   };
 }
@@ -82,6 +83,7 @@ function managementActions(): RuntimeProviderManagementActions {
     setProviderQuery: vi.fn(),
     loadMoreDirectory: vi.fn(async () => undefined),
     refreshDirectory: vi.fn(async () => undefined),
+    acknowledgeCompletedConnection: vi.fn(() => true),
     hydrateDirectory: vi.fn(async () => true),
     selectDirectoryProvider: vi.fn(),
     searchAllProviders: vi.fn(),
@@ -688,4 +690,83 @@ describe('RuntimeProviderOnboardingView', () => {
     act(() => advancedButton?.click());
     expect(onAdvancedSettings).toHaveBeenCalledTimes(1);
   });
+  it.each([true, false])(
+    'shows completed-original with explicit Refresh and no cleared-form spinner (needsRefresh=%s)',
+    async (needsRefresh) => {
+      const plan = RUNTIME_PROVIDER_ONBOARDING_PLANS.find((plan) => plan.id === 'supergrok')!;
+      const actions = onboardingActions();
+      const state = onboardingState({
+        mode: 'provider',
+        activePlan: plan,
+        management: managementState({
+          completedConnection: {
+            needsRefresh,
+            completion: {
+              kind: 'completed-original',
+              operationId: 'TEST-original',
+              providerId: plan.providerId,
+              methodIndex: 0,
+              authOptionId: 'oauth:0',
+            },
+          },
+          directoryEntries: [
+            {
+              providerId: plan.providerId,
+              displayName: plan.displayName,
+              state: 'available',
+              ownership: [],
+              recommended: true,
+              modelCount: 1,
+              defaultModelId: null,
+              authMethods: ['oauth'],
+              actions: [{ id: 'connect', label: 'Connect', enabled: true }],
+              detail: null,
+              setupKind: 'connect-oauth',
+              sources: ['inventory'],
+              sourceLabel: 'OpenCode',
+              providerSource: 'inventory',
+              metadata: {
+                hasKnownModels: true,
+                requiresManualConfig: false,
+                supportedInlineAuth: true,
+                configuredAuthless: false,
+              },
+            },
+          ],
+        }),
+      });
+      await act(async () =>
+        root.render(
+          React.createElement(RuntimeProviderOnboardingView, {
+            state,
+            actions,
+            onAdvancedSettings: vi.fn(),
+            onDone: vi.fn(),
+          })
+        )
+      );
+      expect(host.textContent).toContain(
+        'The original sign-in completed. Refresh provider settings to check the current connection and models.'
+      );
+      expect(host.textContent).not.toContain('Preparing provider setup');
+      expect(host.textContent).not.toContain('This plan is already connected');
+      expect(host.querySelector('input')).toBeNull();
+      const buttons = [...host.querySelectorAll('button')];
+      const refresh = buttons.find((button) =>
+        button.textContent?.includes('Refresh provider settings')
+      )!;
+      expect(refresh).toBeDefined();
+      await act(async () => refresh.click());
+      expect(actions.management.refreshDirectory).toHaveBeenCalledTimes(1);
+      const connect = buttons.find((button) => button.textContent === 'Connect provider');
+      expect(Boolean(connect)).toBe(!needsRefresh);
+      expect(
+        buttons.some((button) => button.textContent?.includes('Verify and choose model'))
+      ).toBe(false);
+      if (connect) {
+        await act(async () => connect.click());
+        expect(actions.beginConnect).toHaveBeenCalledTimes(1);
+      }
+    }
+  );
 });

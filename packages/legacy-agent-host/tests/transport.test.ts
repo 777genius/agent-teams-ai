@@ -211,26 +211,41 @@ test('private custody requires priority capacity beyond its control reserve', as
       assert.throws(() => {
         invalid = fixture({ nativeCustody: { timeoutMs: 1000 }, limits: { maxPriorityMessages } });
       }, /Control reserve must be below priority message limit/);
-    } finally { await invalid?.server.dispose(); }
+    } finally {
+      await invalid?.server.dispose();
+    }
   }
-  const f = fixture({ nativeCustody: { timeoutMs: 1000 },
-    limits: { maxPriorityMessages: reserve + 1 } });
+  const f = fixture({
+    nativeCustody: { timeoutMs: 1000 },
+    limits: { maxPriorityMessages: reserve + 1 },
+  });
   try {
     await handshake(f.input);
-    const binding = { mainEpoch: 'TEST-main', hostIncarnation: f.server.handshake.hostIncarnation,
-      profileDigest: 'a'.repeat(64) };
+    const binding = {
+      mainEpoch: 'TEST-main',
+      hostIncarnation: f.server.handshake.hostIncarnation,
+      schemaVersion: 2,
+    };
     f.input.write(request(2, HOST_CUSTODY_BIND_METHOD, binding));
     await tick();
     const work = f.server.nativeCustody!.request({
-      operation: 'write', capability: 'TEST-work-capacity', bytes: 'VEVTVA==',
+      operation: 'write',
+      capability: 'TEST-work-capacity',
+      bytes: 'VEVTVA==',
     });
     await tick();
-    const sent = f.frames.find(frame => typeof frame.id === 'string' && frame.id.startsWith('custody:'));
+    const sent = f.frames.find(
+      (frame) => typeof frame.id === 'string' && frame.id.startsWith('custody:')
+    );
     assert.ok(sent, 'The remaining work slot dispatches the original private request');
     const reply = { status: 'completed', value: { operation: 'write', state: 'completed' } };
-    f.input.write(JSON.stringify({ jsonrpc: '2.0', id: sent.id, result: { binding, reply } }) + '\n');
+    f.input.write(
+      JSON.stringify({ jsonrpc: '2.0', id: sent.id, result: { binding, reply } }) + '\n'
+    );
     assert.deepEqual(await work, reply);
-  } finally { await f.server.dispose(); }
+  } finally {
+    await f.server.dispose();
+  }
 });
 
 test('private custody hints are reliable/sticky and an old epoch reply cannot finish a current read', async () => {
@@ -239,7 +254,7 @@ test('private custody hints are reliable/sticky and an old epoch reply cannot fi
   const binding = {
     mainEpoch: 'TEST-main',
     hostIncarnation: f.server.handshake.hostIncarnation,
-    profileDigest: 'a'.repeat(64),
+    schemaVersion: 2,
   };
   f.input.write(request(2, HOST_CUSTODY_BIND_METHOD, binding));
   await tick();
@@ -289,13 +304,21 @@ test('private custody hints are reliable/sticky and an old epoch reply cannot fi
   await tick();
   assert.equal(hints, 2, 'Confirmed read permits the next reliable hint');
   const expiredRead = f.server.nativeCustody!.request(
-    { operation: 'read', capability: 'TEST-original', stream: 'stdout' }, performance.now() + 20);
+    { operation: 'read', capability: 'TEST-original', stream: 'stdout' },
+    performance.now() + 20
+  );
   await tick();
-  const expiredId = f.frames.filter(frame => typeof frame.id === 'string' && frame.id.startsWith('custody:')).at(-1)!.id;
+  const expiredId = f.frames
+    .filter((frame) => typeof frame.id === 'string' && frame.id.startsWith('custody:'))
+    .at(-1)!.id;
   assert.deepEqual(await expiredRead, { status: 'unknown' });
   f.input.write(JSON.stringify({ jsonrpc: '2.0', id: expiredId, result }) + '\n');
   await tick();
-  assert.deepEqual(await expiredRead, { status: 'unknown' }, 'Late ACK never rewrites the original caller outcome');
+  assert.deepEqual(
+    await expiredRead,
+    { status: 'unknown' },
+    'Late ACK never rewrites the original caller outcome'
+  );
   f.input.write(ready);
   await tick();
   assert.equal(hints, 3, 'Exact late ACK retires its original hint marker before new readiness');
@@ -324,7 +347,7 @@ test('private stream frames leave byte capacity for control and yield the next f
     request(2, HOST_CUSTODY_BIND_METHOD, {
       mainEpoch: 'TEST-main',
       hostIncarnation: server.handshake.hostIncarnation,
-      profileDigest: 'b'.repeat(64),
+      schemaVersion: 2,
     })
   );
   await tick();
@@ -351,16 +374,27 @@ test('private stream frames leave byte capacity for control and yield the next f
     'stop',
     'Control precedes queued private stream work'
   );
-  const binding = { mainEpoch: 'TEST-main', hostIncarnation: server.handshake.hostIncarnation,
-    profileDigest: 'b'.repeat(64) };
+  const binding = {
+    mainEpoch: 'TEST-main',
+    hostIncarnation: server.handshake.hostIncarnation,
+    schemaVersion: 2,
+  };
   const answered = new Set<string>();
   const answerWork = (frame: Record<string, unknown>) => {
     const original = frame as { id: string; params: { call: { operation: string } } };
     assert.equal(original.params.call.operation, 'write');
     assert.equal(answered.has(original.id), false);
     answered.add(original.id);
-    input.write(JSON.stringify({ jsonrpc: '2.0', id: original.id,
-      result: { binding, reply: { status: 'completed', value: { operation: 'write', state: 'completed' } } } }) + '\n');
+    input.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: original.id,
+        result: {
+          binding,
+          reply: { status: 'completed', value: { operation: 'write', state: 'completed' } },
+        },
+      }) + '\n'
+    );
   };
   answerWork(output.frames[before]!);
   for (let index = 1; index < 24; index++) {
@@ -368,87 +402,129 @@ test('private stream frames leave byte capacity for control and yield the next f
     answerWork(output.frames.at(-1)!);
   }
   assert.equal(answered.size, 24, 'Every original queued payload eventually crosses once');
-  assert.ok((await Promise.all(work)).every(reply => reply.status === 'completed'));
+  assert.ok((await Promise.all(work)).every((reply) => reply.status === 'completed'));
   await server.dispose();
-  assert.deepEqual(await stop, { status: 'unknown' },
-    'A dispatched Stop with no native reply remains unknown despite stream progress');
+  assert.deepEqual(
+    await stop,
+    { status: 'unknown' },
+    'A dispatched Stop with no native reply remains unknown despite stream progress'
+  );
 });
 
 test('private admission waits for original slots in both lanes and never dispatches expired or sealed work', async () => {
   const f = fixture({ nativeCustody: { timeoutMs: 1000 } });
   await handshake(f.input);
-  const binding = { mainEpoch: 'TEST-queued-main',
-    hostIncarnation: f.server.handshake.hostIncarnation, profileDigest: 'c'.repeat(64) };
+  const binding = {
+    mainEpoch: 'TEST-queued-main',
+    hostIncarnation: f.server.handshake.hostIncarnation,
+    schemaVersion: 2,
+  };
   f.input.write(request(2, HOST_CUSTODY_BIND_METHOD, binding));
   await tick();
-  const wire = () => f.frames.filter(frame => typeof frame.id === 'string' && frame.id.startsWith('custody:')) as
-    { id: string; params: { call: { operation: string; capability: string } } }[];
-  let builtWork = 0, builtControl = 0;
+  const wire = () =>
+    f.frames.filter((frame) => typeof frame.id === 'string' && frame.id.startsWith('custody:')) as {
+      id: string;
+      params: { call: { operation: string; capability: string } };
+    }[];
+  let builtWork = 0,
+    builtControl = 0;
   const work = Array.from({ length: 40 }, (_, index) =>
     f.server.nativeCustody!.requestWhenReady('write', () => {
-      builtWork++; return { operation: 'write', capability: `TEST-work-${index}`, bytes: 'YQ==' };
-    }));
+      builtWork++;
+      return { operation: 'write', capability: `TEST-work-${index}`, bytes: 'YQ==' };
+    })
+  );
   assert.equal(builtWork, 24, 'Only admitted frames materialize their original bytes');
   const controls = Array.from({ length: 40 }, (_, index) =>
     f.server.nativeCustody!.requestWhenReady('stop', () => {
-      builtControl++; return { operation: 'stop', capability: `TEST-control-${index}`,
-        attemptRef: `TEST-stop-${index}`, budgetMs: 1000 };
-    }));
+      builtControl++;
+      return {
+        operation: 'stop',
+        capability: `TEST-control-${index}`,
+        attemptRef: `TEST-stop-${index}`,
+        budgetMs: 1000,
+      };
+    })
+  );
   assert.equal(builtControl, 8, 'The original eight reserved slots remain available');
   await tick();
   const replied = new Set<string>();
   const answer = (frame: ReturnType<typeof wire>[number]) => {
     assert.equal(replied.has(frame.id), false);
     replied.add(frame.id);
-    const value = frame.params.call.operation === 'write'
-      ? { operation: 'write', state: 'completed' }
-      : { operation: 'stop', state: 'unknown' };
-    f.input.write(JSON.stringify({ jsonrpc: '2.0', id: frame.id,
-      result: { binding, reply: { status: 'completed', value } } }) + '\n');
+    const value =
+      frame.params.call.operation === 'write'
+        ? { operation: 'write', state: 'completed' }
+        : { operation: 'stop', state: 'unknown' };
+    f.input.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: frame.id,
+        result: { binding, reply: { status: 'completed', value } },
+      }) + '\n'
+    );
   };
   answer(wire()[0]!);
   await tick();
   assert.equal(builtControl, 9, 'A freed work slot admits original queued control first');
   assert.equal(builtWork, 24);
   for (let rounds = 0; replied.size < 80 && rounds < 80; rounds++) {
-    const available = wire().filter(frame => !replied.has(frame.id));
+    const available = wire().filter((frame) => !replied.has(frame.id));
     assert.ok(available.length, 'Each barrier releases previously dispatched original requests');
     for (const frame of available) answer(frame);
     await tick();
   }
   assert.equal(replied.size, 80);
-  assert.equal(new Set(wire().map(frame => frame.params.call.capability)).size, 80);
-  assert.equal(builtWork, 40); assert.equal(builtControl, 40);
-  assert.ok((await Promise.all([...work, ...controls])).every(reply => reply.status === 'completed'));
+  assert.equal(new Set(wire().map((frame) => frame.params.call.capability)).size, 80);
+  assert.equal(builtWork, 40);
+  assert.equal(builtControl, 40);
+  assert.ok(
+    (await Promise.all([...work, ...controls])).every((reply) => reply.status === 'completed')
+  );
 
   const heldDeadline = performance.now() + 20;
   const held = Array.from({ length: 24 }, (_, index) =>
-    f.server.nativeCustody!.request({ operation: 'write', capability: `TEST-held-${index}`, bytes: 'Yg==' }, heldDeadline));
-  let expiredBuilt = 0, sealedBuilt = 0, afterLateBuilt = 0;
-  const expired = f.server.nativeCustody!.requestWhenReady('write', () => {
-    expiredBuilt++; return { operation: 'write', capability: 'TEST-expired', bytes: 'Yw==' };
-  }, heldDeadline + 20);
+    f.server.nativeCustody!.request(
+      { operation: 'write', capability: `TEST-held-${index}`, bytes: 'Yg==' },
+      heldDeadline
+    )
+  );
+  let expiredBuilt = 0,
+    sealedBuilt = 0,
+    afterLateBuilt = 0;
+  const expired = f.server.nativeCustody!.requestWhenReady(
+    'write',
+    () => {
+      expiredBuilt++;
+      return { operation: 'write', capability: 'TEST-expired', bytes: 'Yw==' };
+    },
+    heldDeadline + 20
+  );
   assert.deepEqual(await expired, { status: 'refused' });
   assert.equal(expiredBuilt, 0, 'The original queue deadline precedes any payload or wire ID');
-  assert.ok((await Promise.all(held)).every(reply => reply.status === 'unknown'));
+  assert.ok((await Promise.all(held)).every((reply) => reply.status === 'unknown'));
   const afterLate = f.server.nativeCustody!.requestWhenReady('write', () => {
-    afterLateBuilt++; return { operation: 'write', capability: 'TEST-after-late', bytes: 'ZQ==' };
+    afterLateBuilt++;
+    return { operation: 'write', capability: 'TEST-after-late', bytes: 'ZQ==' };
   });
   assert.equal(afterLateBuilt, 0, 'Caller timeouts do not free original wire slots');
-  answer(wire().find(frame => frame.params.call.capability === 'TEST-held-0')!);
+  answer(wire().find((frame) => frame.params.call.capability === 'TEST-held-0')!);
   await tick();
   assert.equal(afterLateBuilt, 1, 'Only the original ACK releases a slot for a new request');
   assert.deepEqual(await held[0], { status: 'unknown' });
 
   const queued = f.server.nativeCustody!.requestWhenReady('write', () => {
-    sealedBuilt++; return { operation: 'write', capability: 'TEST-sealed', bytes: 'ZA==' };
+    sealedBuilt++;
+    return { operation: 'write', capability: 'TEST-sealed', bytes: 'ZA==' };
   });
   await f.server.dispose();
   assert.deepEqual(await queued, { status: 'refused' });
   assert.equal(sealedBuilt, 0);
   assert.deepEqual(await afterLate, { status: 'unknown' });
-  assert.ok((await Promise.all(held)).every(reply => reply.status === 'unknown'),
-    'Already dispatched requests retain unknown outcomes on EOF, with no replay');
+  assert.ok(
+    (await Promise.all(held)).every((reply) => reply.status === 'unknown'),
+    'Already dispatched requests retain unknown outcomes on EOF, with no replay'
+  );
 });
 
 test('slow data consumer receives an explicit gap and control overtakes queued data', async () => {

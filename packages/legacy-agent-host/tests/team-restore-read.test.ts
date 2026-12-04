@@ -31,7 +31,9 @@ function fixture() {
   };
   let saved: TeamLaunchRecord | undefined,
     writes = 0,
-    forbidden = false;
+    forbidden = false,
+    controlDepth = 0;
+  const runtimeReadDepths: number[] = [];
   const options: TeamLaunchOptions = {
     definition: { launchId: 'TEST-launch', rosterRevision: 'TEST-roster', members: [source] },
     hostIncarnation: 'TEST-old-host',
@@ -45,12 +47,15 @@ function fixture() {
         saved = structuredClone(value) as TeamLaunchRecord;
       },
     },
-    authorized(_action, fn) {
+    authorized(action, fn) {
       if (forbidden) throw new TeamLaunchError('forbidden', 'TEST-authority');
-      return fn();
+      if (action === 'control') controlDepth++;
+      try { return fn(); }
+      finally { if (action === 'control') controlDepth--; }
     },
     runtime: {
       read() {
+        runtimeReadDepths.push(controlDepth);
         const record = emptySession(binding, 'TEST-profile', 'TEST-host');
         record.phase = 'closed';
         return { record, attached: false, nativeReady: false };
@@ -61,7 +66,8 @@ function fixture() {
     },
   };
   const owner = new TeamLaunchOwner(options);
-  const select = (commandId: string, prior = source, generation = 2) => {
+  const select = (commandId: string, prior = source, generation = 2,
+    onPublished?: (created: boolean) => void) => {
     const reference = `cp1-${String(generation).repeat(64)}`;
     return owner.selectRestore(
       {
@@ -75,13 +81,15 @@ function fixture() {
           restore: { commandId, reference, sourceBinding: prior.binding! },
         },
       },
-      () => {}
+      () => {}, onPublished
     );
   };
   return {
     owner,
     select,
     writes: () => writes,
+    controlDepth: () => controlDepth,
+    runtimeReadDepths,
     forbid: () => {
       forbidden = true;
     },
@@ -98,6 +106,25 @@ function fixture() {
     state: () => structuredClone(saved!),
   };
 }
+
+test('restore adoption stays inside the selected publication fence and replay retains original bytes', () => {
+  const f = fixture(), observed: boolean[] = [];
+  const adopted = (created: boolean) => {
+    assert.equal(f.controlDepth(), 1);
+    const selected = f.owner.restoreSelection('TEST-command', 'TEST-member', `cp1-${'2'.repeat(64)}`);
+    assert.equal(selected?.binding?.generation, 'TEST-selected-2');
+    assert.equal(f.state().definition.members[0]!.binding?.generation, 'TEST-selected-2');
+    observed.push(created);
+  };
+  f.select('TEST-command', undefined, 2, adopted);
+  const bytes = JSON.stringify(f.state()), writes = f.writes();
+  f.select('TEST-command', undefined, 2, adopted);
+  assert.deepEqual(observed, [true, false]);
+  assert.equal(f.writes(), writes);
+  assert.ok(f.runtimeReadDepths.every(depth => depth === 0), 'Runtime validation keeps its own outer fence');
+  assert.throws(() => f.select('TEST-command', undefined, 2, () => Promise.resolve()), { code: 'hold' });
+  assert.equal(JSON.stringify(f.state()), bytes);
+});
 
 test('original restore selection is queryable before allocation and after cold reopen without writes', () => {
   const f = fixture();

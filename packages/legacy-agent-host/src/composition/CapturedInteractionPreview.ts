@@ -10,8 +10,10 @@ import {
   realpathSync,
 } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { managementValuesEqual } from '../management/identity.js';
 import { requireCapturedRuntimeInteraction } from './CapturedRuntimeInteraction.js';
 import { capturedWorkspaceIdentity as identity } from './capturedWorkspaceIdentity.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
@@ -22,7 +24,8 @@ interface Workspace {
   path: string;
   configuredPath: string;
   identity: string;
-  source: string;
+  source: ReturnType<typeof source>;
+  selection: MemberEntry['selection'];
 }
 export interface InteractionPreview {
   file: {
@@ -47,21 +50,32 @@ const stamp = (value: Stats) =>
     ctime: value.ctimeMs,
   });
 const source = (entry: MemberEntry) =>
-  runtimeDigest({ binding: entry.binding, config: entry.config, profile: entry.profile });
+  ({ binding: entry.binding, config: entry.config, profile: entry.profile, selection: entry.selection });
+/** The private source snapshot never enters a public cursor or an ordinary fingerprint. */
+const workspaceMetadata = ({ binding, path, configuredPath, identity, selection }: Workspace) =>
+  ({ binding, path, configuredPath, identity, selection });
 
 /** Read grant derives only from this originally opened member workspace and pending request. */
 export class CapturedInteractionPreview {
   private readonly workspaces = new WeakMap<MemberEntry, Workspace>();
 
-  capture(entry: MemberEntry): void {
+  capture(entry: MemberEntry, selection: MemberEntry['selection']): void {
     const configuredPath = entry.profile.cwd;
     if (!isAbsolute(configuredPath)) throw new RuntimeOwnerError('invalid');
     const path = realpathSync(configuredPath);
-    const captured = { binding: runtimeDigest(entry.binding), path, configuredPath, identity: identity(path), source: source(entry) };
+    const captured = { binding: runtimeDigest(entry.binding), path, configuredPath, identity: identity(path),
+      source: structuredClone(source(entry)), selection: structuredClone(selection) };
     const previous = this.workspaces.get(entry);
-    if (previous?.binding === captured.binding && runtimeDigest(previous) !== runtimeDigest(captured))
+    if (previous?.binding === captured.binding && !managementValuesEqual(previous, captured))
       throw new RuntimeOwnerError('conflict');
     this.workspaces.set(entry, captured);
+  }
+
+  /** Compare original metadata with the selection captured while the actual member proof was valid. */
+  assertSelection(entry: MemberEntry, selection: MemberEntry['selection']): void {
+    const workspace = this.workspaces.get(entry);
+    if (!workspace || !isDeepStrictEqual(workspace.selection, selection))
+      throw new RuntimeOwnerError('hold');
   }
 
   read(options: {
@@ -83,7 +97,7 @@ export class CapturedInteractionPreview {
       options.assertCurrent();
       if (
         !workspace ||
-        workspace.source !== source(entry) ||
+        !managementValuesEqual(workspace.source, source(entry)) ||
         workspace.configuredPath !== entry.profile.cwd ||
         realpathSync(workspace.configuredPath) !== workspace.path ||
         identity(workspace.path) !== workspace.identity
@@ -163,7 +177,7 @@ export class CapturedInteractionPreview {
         throw new RuntimeOwnerError('conflict');
       return {
         file: null,
-        sourceFingerprint: runtimeDigest({ workspace, captured, authority: options.authoritySource ?? null, exists: false }),
+        sourceFingerprint: runtimeDigest({ workspace: workspaceMetadata(workspace!), captured, authority: options.authoritySource ?? null, exists: false }),
         exists: false,
         truncated: false,
         isBinary: false,
@@ -188,7 +202,7 @@ export class CapturedInteractionPreview {
         throw new RuntimeOwnerError('conflict');
       verify();
       const isBinary = bytes.subarray(0, Math.min(bytes.length, 8192)).includes(0);
-      const fingerprint = runtimeDigest({ workspace, captured, authority: options.authoritySource ?? null, file: before });
+      const fingerprint = runtimeDigest({ workspace: workspaceMetadata(workspace!), captured, authority: options.authoritySource ?? null, file: before });
       const hash = createHash('sha256').update(bytes).digest('hex');
       if (
         (options.input.expectedSource !== undefined &&

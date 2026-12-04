@@ -18,6 +18,7 @@ export function createNativeGoalConnection(options: {
   entries: ReadonlyMap<string, MemberEntry>;
   ownerStorageRoot: string;
   initialRuntimeMembers?: readonly RuntimeMemberProfile[];
+  readInitialRuntimeObservations?(): readonly import('./MemberEntry.js').RuntimeMemberObservation[];
   isCurrent(entry: MemberEntry): boolean;
   readRuntime: RuntimeOwner['readCapturedSession'];
   assertCurrent(): void;
@@ -91,6 +92,7 @@ export function createNativeGoalConnection(options: {
         const evidence = await captureGoalCompletionEvidence({ team: entry.team, entries: () => options.entries.values(),
           readRuntime: options.readRuntime, ownerStorageRoot: options.ownerStorageRoot,
           ...(options.initialRuntimeMembers ? { initialRuntimeMembers: options.initialRuntimeMembers } : {}),
+          ...(options.readInitialRuntimeObservations ? { readInitialRuntimeObservations: options.readInitialRuntimeObservations } : {}),
           isCurrent: options.isCurrent, assertCurrent: captured.assertCurrent });
         captured.assertCurrent();
         return owner.goals.propose(principalId, captured.source, request, evidence);

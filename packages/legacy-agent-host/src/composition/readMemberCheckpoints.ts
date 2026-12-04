@@ -2,11 +2,11 @@ import { TeamOwnerError } from '../team/contracts.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import type { CheckpointAvailability } from '../runtime/checkpointContracts.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
-import type { MemberEntry } from './MemberEntry.js';
+import type { MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
 
 /** Safe, current app selection only. Native backing remains unverified until explicit restore. */
 export function readMemberCheckpoints(
-  entry: MemberEntry,
+  entry: MemberEntry | RuntimeMemberObservation,
   runtime: Pick<RuntimeOwner, 'readCheckpoints' | 'readSession'>
 ): CheckpointAvailability & { memberId: string } {
   const unavailable = (reason: CheckpointAvailability['reason']) => ({

@@ -41,11 +41,22 @@ const delivery = z
     generation: id,
   })
   .strict();
-const lifecyclePresence = z.object({
-  cleanupCommandId: z.string().min(1).max(256).refine(value => !value.includes('\0')),
-  cleanupPending: z.boolean(),
-  deletedAt: z.string().min(1).max(256).refine(value => !value.includes('\0')).optional(),
-}).strict();
+const lifecyclePresence = z
+  .object({
+    cleanupCommandId: z
+      .string()
+      .min(1)
+      .max(256)
+      .refine((value) => !value.includes('\0')),
+    cleanupPending: z.boolean(),
+    deletedAt: z
+      .string()
+      .min(1)
+      .max(256)
+      .refine((value) => !value.includes('\0'))
+      .optional(),
+  })
+  .strict();
 const member = z.object({ memberId: segment, principalId: id, delivery }).strict();
 const registration = z
   .object({
@@ -87,18 +98,22 @@ export class TeamRuntimeRegistration {
       store: TeamStore;
       state(): OwnerState;
       authorize(principalId: string, permission: 'read' | 'admin'): TeamGrant;
-      assertEditable(members: readonly TeamMember[]): void;
+      assertEditable(members: readonly TeamMember[], excludeOpening?: Promise<unknown>): void;
       hasRuntimeProof: boolean;
       invalidate(): void;
     }
   ) {}
 
-  register(principalId: string, raw: RegisterTeamRuntime): TeamRuntimeRegistrationReceipt {
+  register(
+    principalId: string,
+    raw: RegisterTeamRuntime,
+    excludeOpening?: Promise<unknown>
+  ): TeamRuntimeRegistrationReceipt {
     const parsed = registration.safeParse(raw);
     if (!parsed.success) throw new TeamOwnerError('invalid');
     const input = structuredClone(parsed.data),
       fingerprint = this.fingerprint(principalId, input);
-    const captured = this.admission(principalId, input, fingerprint);
+    const captured = this.admission(principalId, input, fingerprint, excludeOpening);
     if (captured.prior) return captured.prior;
     // The Runtime proof must be synchronous; no await can separate it from publication.
     return this.options.store.fenced(() => {
@@ -164,12 +179,16 @@ export class TeamRuntimeRegistration {
   }
 
   /** Trusted launch composition preflights the same admission before asynchronous workspace effects. */
-  assertRegistration(principalId: string, raw: RegisterTeamRuntime): string {
+  assertRegistration(
+    principalId: string,
+    raw: RegisterTeamRuntime,
+    excludeOpening?: Promise<unknown>
+  ): string {
     const parsed = registration.safeParse(raw);
     if (!parsed.success) throw new TeamOwnerError('invalid');
     const input = structuredClone(parsed.data),
       fingerprint = this.fingerprint(principalId, input);
-    const captured = this.admission(principalId, input, fingerprint);
+    const captured = this.admission(principalId, input, fingerprint, excludeOpening);
     return this.options.store.fenced(() => {
       const checked = this.recheck(principalId, input, fingerprint, captured);
       return digest({
@@ -207,7 +226,12 @@ export class TeamRuntimeRegistration {
     return { state };
   }
 
-  private admission(principalId: string, input: RegisterTeamRuntime, fingerprint: string) {
+  private admission(
+    principalId: string,
+    input: RegisterTeamRuntime,
+    fingerprint: string,
+    excludeOpening?: Promise<unknown>
+  ) {
     const captured = this.options.store.fenced(() => {
       const grant = this.options.authorize(principalId, 'admin');
       this.options.authorize(principalId, 'read');
@@ -229,7 +253,7 @@ export class TeamRuntimeRegistration {
     const old = captured.state!;
     if (old.runtimeCaptures?.length && !this.options.hasRuntimeProof)
       throw new TeamOwnerError('hold');
-    this.options.assertEditable(structuredClone(old.members));
+    this.options.assertEditable(structuredClone(old.members), excludeOpening);
     return captured;
   }
 
@@ -238,9 +262,12 @@ export class TeamRuntimeRegistration {
     return this.options.store.fenced(() => {
       const state = this.options.store.read<OwnerState>('state.json');
       if (
-        !state || state.schemaVersion !== 1 || state.ready !== true ||
+        !state ||
+        state.schemaVersion !== 1 ||
+        state.ready !== true ||
         digest(state.binding) !== digest(this.options.binding) ||
-        !Array.isArray(state.members) || state.members.length > 256 ||
+        !Array.isArray(state.members) ||
+        state.members.length > 256 ||
         (state.removedMembers !== undefined &&
           (!Array.isArray(state.removedMembers) || state.removedMembers.length > 1024)) ||
         (state.rosterCommands !== undefined &&
@@ -250,25 +277,37 @@ export class TeamRuntimeRegistration {
       this.validate(state);
       const members = [...state.members, ...(state.removedMembers ?? [])];
       for (const value of members) {
-        if (!value || typeof value !== 'object' || Array.isArray(value) ||
-            !segment.safeParse(value.memberId).success ||
-            !segment.safeParse(value.name).success || !['lead', 'member'].includes(value.role))
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          Array.isArray(value) ||
+          !segment.safeParse(value.memberId).success ||
+          !segment.safeParse(value.name).success ||
+          !['lead', 'member'].includes(value.role)
+        )
           throw new TeamOwnerError('hold');
-        if (value.delivery !== undefined &&
-            (!delivery.safeParse(value.delivery).success ||
-              value.delivery.backendId !== this.options.binding.backendId ||
-              value.delivery.teamId !== this.options.binding.teamId ||
-              value.delivery.teamName !== this.options.binding.teamName ||
-              value.delivery.memberId !== value.memberId))
+        if (
+          value.delivery !== undefined &&
+          (!delivery.safeParse(value.delivery).success ||
+            value.delivery.backendId !== this.options.binding.backendId ||
+            value.delivery.teamId !== this.options.binding.teamId ||
+            value.delivery.teamName !== this.options.binding.teamName ||
+            value.delivery.memberId !== value.memberId)
+        )
           throw new TeamOwnerError('hold');
       }
       if (state.lifecycle !== undefined && !lifecyclePresence.safeParse(state.lifecycle).success)
         throw new TeamOwnerError('hold');
-      if (state.rosterProjection !== undefined &&
-          (!state.rosterProjection || typeof state.rosterProjection !== 'object' ||
-            Array.isArray(state.rosterProjection)))
+      if (
+        state.rosterProjection !== undefined &&
+        (!state.rosterProjection ||
+          typeof state.rosterProjection !== 'object' ||
+          Array.isArray(state.rosterProjection))
+      )
         throw new TeamOwnerError('hold');
-      if (state.rosterCommands?.some(row => !row || typeof row !== 'object' || Array.isArray(row)))
+      if (
+        state.rosterCommands?.some((row) => !row || typeof row !== 'object' || Array.isArray(row))
+      )
         throw new TeamOwnerError('hold');
       validateNativeMemberCreationRecords(state);
       let cleanupRequiresRuntime = false;
@@ -277,14 +316,21 @@ export class TeamRuntimeRegistration {
         const original = validateTeamLifecycleReceipt(
           this.options.store.read<unknown>(teamCommandPath(commandId))
         );
-        if (original.commandId !== commandId ||
-            digest(original.binding) !== digest(this.options.binding) ||
-            original.operation !== 'trash' || original.phase !== 'completed')
+        if (
+          original.commandId !== commandId ||
+          digest(original.binding) !== digest(this.options.binding) ||
+          original.operation !== 'trash' ||
+          original.phase !== 'completed'
+        )
           throw new TeamOwnerError('hold');
         cleanupRequiresRuntime = original.targets.length > 0 || original.runtimeBindings.length > 0;
       }
-      return !!state.runtimeCaptures?.length || members.some(value => value.delivery !== undefined) ||
-        cleanupRequiresRuntime || !!state.rosterCommands?.some(row => row.nativeCreation !== undefined);
+      return (
+        !!state.runtimeCaptures?.length ||
+        members.some((value) => value.delivery !== undefined) ||
+        cleanupRequiresRuntime ||
+        !!state.rosterCommands?.some((row) => row.nativeCreation !== undefined)
+      );
     });
   }
 

@@ -10,7 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { desktopJsLiteral } from '../../../../scripts/legacy-agent-host/desktop-ui-controls';
 
 import { OpenCodeProviderCompatibilityScope } from '../../../../src/features/runtime-provider-management/renderer/ui/OpenCodeProviderCompatibilityStatus';
-import { ProviderSetupFormPanel, RuntimeProviderManagementPanelView } from '../../../../src/features/runtime-provider-management/renderer/ui/RuntimeProviderManagementPanelView';
+import {
+  ProviderSetupFormPanel,
+  RuntimeProviderManagementPanelView,
+} from '../../../../src/features/runtime-provider-management/renderer/ui/RuntimeProviderManagementPanelView';
 
 import type {
   RuntimeProviderManagementActions,
@@ -111,6 +114,7 @@ function createState(
     errorDiagnostics: null,
     successMessage: null,
     warningMessage: null,
+    completedConnection: null,
     ...overrides,
   };
 }
@@ -1707,12 +1711,17 @@ describe('RuntimeProviderManagementPanelView', () => {
         await Promise.resolve();
       });
       await selectOpenCodeTab(host, 'Models');
-      const observe = (type: 'base' | 'project', model: string) => defaultId({
-        waitRead(expression, label) {
-          expect(label).toBe(`original ${type} default model`);
-          return Boolean(runInNewContext(expression, { document }));
-        },
-      }, type, model);
+      const observe = (type: 'base' | 'project', model: string) =>
+        defaultId(
+          {
+            waitRead(expression, label) {
+              expect(label).toBe(`original ${type} default model`);
+              return Boolean(runInNewContext(expression, { document }));
+            },
+          },
+          type,
+          model
+        );
       for (const type of ['base', 'project'] as const) {
         const model = type === 'base' ? base : project;
         const ids = host.querySelectorAll(`[data-testid="opencode-default-${type}-model-id"]`);
@@ -1742,7 +1751,8 @@ describe('RuntimeProviderManagementPanelView', () => {
         expect(observe('base', base)).toBe(false);
       } else {
         for (const type of ['base', 'project'] as const) {
-          host.querySelector(`[data-testid="opencode-default-${type}-model-id"]`)!
+          host
+            .querySelector(`[data-testid="opencode-default-${type}-model-id"]`)!
             .removeAttribute('data-testid');
         }
         expect(observe('base', base)).toBe(true);
@@ -2185,17 +2195,22 @@ describe('RuntimeProviderManagementPanelView', () => {
     await render('oauth');
     const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(submit?.disabled).toBe(true);
-    expect(host.querySelector('[data-testid="runtime-provider-compatibility-xai"]')?.textContent)
-      .toContain('Requires OpenCode V1');
+    expect(
+      host.querySelector('[data-testid="runtime-provider-compatibility-xai"]')?.textContent
+    ).toContain('Requires OpenCode V1');
     await act(async () => {
-      host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      host
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
     expect(actions.submitConnect).not.toHaveBeenCalled();
     await render('api');
     expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
     expect(host.querySelector('[data-testid="runtime-provider-compatibility-xai"]')).toBeNull();
     await act(async () => {
-      host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      host
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
     expect(actions.submitConnect).toHaveBeenCalledWith('xai');
   });
@@ -2215,14 +2230,16 @@ describe('RuntimeProviderManagementPanelView', () => {
       modelCount: 1,
       defaultModelId: null,
       authMethods: ['oauth'] as const,
-      actions: [{
-        id: 'connect' as const,
-        label: 'Connect',
-        enabled: true,
-        disabledReason: null,
-        requiresSecret: false,
-        ownershipScope: 'managed' as const,
-      }],
+      actions: [
+        {
+          id: 'connect' as const,
+          label: 'Connect',
+          enabled: true,
+          disabledReason: null,
+          requiresSecret: false,
+          ownershipScope: 'managed' as const,
+        },
+      ],
       sources: ['inventory'] as const,
       sourceLabel: 'OpenCode',
       providerSource: 'inventory',
@@ -2236,62 +2253,97 @@ describe('RuntimeProviderManagementPanelView', () => {
     };
     const render = async (method: 'oauth' | 'api' | 'mixed') => {
       await act(async () => {
-        root.render(React.createElement(
-          OpenCodeProviderCompatibilityScope,
-          { generation: 'v2', children: null },
-          React.createElement(RuntimeProviderManagementPanelView, {
-            state: createState({
-              directoryLoaded: true,
-              directoryTotalCount: 1,
-              directoryEntries: [{
-                ...base,
-                state: method === 'mixed' ? 'connected' : 'available',
-                setupKind: method === 'mixed' ? 'connected' :
-                  method === 'oauth' ? 'connect-oauth' : 'connect-api-key',
-                connectedAuthHint: method === 'mixed' ? 'oauth' : null,
-                authMethods: method === 'mixed' ? ['oauth', 'api'] : [method],
-                actions: method === 'mixed'
-                  ? [...base.actions, {
-                      id: 'reconnect' as const,
-                      label: 'Reconnect', enabled: true, disabledReason: null,
-                      requiresSecret: false, ownershipScope: 'managed' as const,
-                    }]
-                  : base.actions,
-              }],
-            }),
-            actions,
-            disabled: false,
-          })
-        ));
+        root.render(
+          React.createElement(
+            OpenCodeProviderCompatibilityScope,
+            { generation: 'v2', children: null },
+            React.createElement(RuntimeProviderManagementPanelView, {
+              state: createState({
+                directoryLoaded: true,
+                directoryTotalCount: 1,
+                directoryEntries: [
+                  {
+                    ...base,
+                    state: method === 'mixed' ? 'connected' : 'available',
+                    setupKind:
+                      method === 'mixed'
+                        ? 'connected'
+                        : method === 'oauth'
+                          ? 'connect-oauth'
+                          : 'connect-api-key',
+                    connectedAuthHint: method === 'mixed' ? 'oauth' : null,
+                    authMethods: method === 'mixed' ? ['oauth', 'api'] : [method],
+                    actions:
+                      method === 'mixed'
+                        ? [
+                            ...base.actions,
+                            {
+                              id: 'reconnect' as const,
+                              label: 'Reconnect',
+                              enabled: true,
+                              disabledReason: null,
+                              requiresSecret: false,
+                              ownershipScope: 'managed' as const,
+                            },
+                          ]
+                        : base.actions,
+                  },
+                ],
+              }),
+              actions,
+              disabled: false,
+            })
+          )
+        );
         await Promise.resolve();
       });
     };
     await render('oauth');
-    const row = host.querySelector<HTMLElement>('[data-testid="runtime-provider-directory-row-xai"]');
-    expect(row?.querySelector('[data-testid="runtime-provider-compatibility-xai"]')?.textContent)
-      .toContain('Requires OpenCode V1');
-    const connect = [...(row?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent?.trim() === 'Connect');
+    const row = host.querySelector<HTMLElement>(
+      '[data-testid="runtime-provider-directory-row-xai"]'
+    );
+    expect(
+      row?.querySelector('[data-testid="runtime-provider-compatibility-xai"]')?.textContent
+    ).toContain('Requires OpenCode V1');
+    const connect = [...(row?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Connect'
+    );
     expect(connect?.disabled).toBe(true);
-    await act(async () => { row?.click(); await Promise.resolve(); });
+    await act(async () => {
+      row?.click();
+      await Promise.resolve();
+    });
     expect(actions.startConnect).not.toHaveBeenCalled();
     await render('api');
-    const nextRow = host.querySelector<HTMLElement>('[data-testid="runtime-provider-directory-row-xai"]');
-    expect(nextRow?.querySelector('[data-testid="runtime-provider-compatibility-xai"]')?.textContent)
-      .toContain('V2 model not verified');
-    const nextConnect = [...(nextRow?.querySelectorAll('button') ?? [])]
-      .find((button) => button.textContent?.trim() === 'Connect');
+    const nextRow = host.querySelector<HTMLElement>(
+      '[data-testid="runtime-provider-directory-row-xai"]'
+    );
+    expect(
+      nextRow?.querySelector('[data-testid="runtime-provider-compatibility-xai"]')?.textContent
+    ).toContain('V2 model not verified');
+    const nextConnect = [...(nextRow?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Connect'
+    );
     expect(nextConnect?.disabled).toBe(false);
-    await act(async () => { nextConnect?.click(); await Promise.resolve(); });
+    await act(async () => {
+      nextConnect?.click();
+      await Promise.resolve();
+    });
     expect(actions.startConnect).toHaveBeenCalledWith('xai');
     await render('mixed');
-    const mixedRow = host.querySelector<HTMLElement>('[data-testid="runtime-provider-directory-row-xai"]');
-    expect(mixedRow?.querySelector('[data-testid="runtime-provider-compatibility-xai"]')?.textContent)
-      .toContain('Requires OpenCode V1');
+    const mixedRow = host.querySelector<HTMLElement>(
+      '[data-testid="runtime-provider-directory-row-xai"]'
+    );
+    expect(
+      mixedRow?.querySelector('[data-testid="runtime-provider-compatibility-xai"]')?.textContent
+    ).toContain('Requires OpenCode V1');
     const actionsOnMixed = [...(mixedRow?.querySelectorAll('button') ?? [])];
-    const freshKeyAction = actionsOnMixed.find((button) => button.textContent?.trim() === 'Connect');
+    const freshKeyAction = actionsOnMixed.find(
+      (button) => button.textContent?.trim() === 'Connect'
+    );
     const oauthReconnectAction = actionsOnMixed.find((button) =>
-      /reconnect|sign in again/i.test(button.textContent ?? ''));
+      /reconnect|sign in again/i.test(button.textContent ?? '')
+    );
     expect(freshKeyAction?.disabled).toBe(false);
     expect(oauthReconnectAction?.disabled).toBe(true);
   });
@@ -2310,60 +2362,67 @@ describe('RuntimeProviderManagementPanelView', () => {
             { generation, children: null },
             React.createElement(ProviderSetupFormPanel, {
               provider: { providerId: 'xai', displayName: 'SuperGrok' },
-            state: {
-              ...base,
-              activeFormProviderId: 'xai',
-              savingProviderId: 'xai',
-              oauthCodeValue: 'CODE123',
-              setupForm: {
-                runtimeId: 'opencode',
-                providerId: 'xai',
-                displayName: 'SuperGrok',
-                method: 'oauth',
-                supported: true,
-                title: 'Connect SuperGrok',
-                description: null,
-                submitLabel: 'Connect',
-                disabledReason: null,
-                source: 'oauth',
-                secret: null,
-                prompts: [],
+              state: {
+                ...base,
+                activeFormProviderId: 'xai',
+                savingProviderId: 'xai',
+                oauthCodeValue: 'CODE123',
+                setupForm: {
+                  runtimeId: 'opencode',
+                  providerId: 'xai',
+                  displayName: 'SuperGrok',
+                  method: 'oauth',
+                  supported: true,
+                  title: 'Connect SuperGrok',
+                  description: null,
+                  submitLabel: 'Connect',
+                  disabledReason: null,
+                  source: 'oauth',
+                  secret: null,
+                  prompts: [],
+                },
+                oauthProgress: {
+                  operationId: 'test-oauth',
+                  runtimeId: 'opencode',
+                  providerId: 'xai',
+                  displayName: 'SuperGrok',
+                  authOptionId: 'oauth:0',
+                  methodIndex: 0,
+                  phase: 'waiting-for-code',
+                  completionMethod: 'code',
+                  instructions: 'Enter code',
+                  message: 'Waiting for authorization code',
+                },
               },
-              oauthProgress: {
-                operationId: 'test-oauth',
-                runtimeId: 'opencode',
-                providerId: 'xai',
-                displayName: 'SuperGrok',
-                authOptionId: 'oauth:0',
-                methodIndex: 0,
-                phase: 'waiting-for-code',
-                completionMethod: 'code',
-                instructions: 'Enter code',
-                message: 'Waiting for authorization code',
-              },
-            },
-            busy: true,
-            disabled: false,
-            actions,
-          })
-        )
-      );
+              busy: true,
+              disabled: false,
+              actions,
+            })
+          )
+        );
       });
     };
     await renderWithGeneration('v1');
-    const firstContinue = [...host.querySelectorAll<HTMLButtonElement>('button')]
-      .find(button => button.textContent?.trim() === 'Continue');
+    const firstContinue = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === 'Continue'
+    );
     expect(firstContinue?.disabled).toBe(false);
     await renderWithGeneration('v2');
-    const continueButton = [...host.querySelectorAll<HTMLButtonElement>('button')]
-      .find(button => button.textContent?.trim() === 'Continue');
+    const continueButton = [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === 'Continue'
+    );
     expect(continueButton?.disabled).toBe(true);
     await act(async () => {
-      host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      host
+        .querySelector('form')
+        ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
     expect(actions.submitOAuthCode).not.toHaveBeenCalled();
-    expect([...host.querySelectorAll<HTMLButtonElement>('button')]
-      .find(button => button.textContent?.trim() === 'Cancel')?.disabled).toBe(false);
+    expect(
+      [...host.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent?.trim() === 'Cancel'
+      )?.disabled
+    ).toBe(false);
   });
 
   it('allows supported OAuth setup forms that do not require a secret to submit', async () => {
@@ -2578,7 +2637,9 @@ describe('RuntimeProviderManagementPanelView', () => {
     const status = host.querySelector('[role="status"][aria-busy="true"]');
     expect(status?.textContent).toContain('Verifying connection');
     expect(status?.textContent).toContain('running one minimal model request');
-    expect(status?.textContent).not.toMatch(/temporarily|new credential is removed|previous connection is restored/);
+    expect(status?.textContent).not.toMatch(
+      /temporarily|new credential is removed|previous connection is restored/
+    );
   });
 
   it('offers retry when provider setup form loading fails', async () => {
@@ -3228,16 +3289,18 @@ describe('RuntimeProviderManagementPanelView', () => {
       ],
     };
     await act(async () => {
-      root.render(React.createElement(RuntimeProviderManagementPanelView, {
-        state: {
-          ...state,
-          view: { ...state.view!, providers: [configured] },
-          providers: [configured],
-          selectedProviderId: null,
-        },
-        actions: configuredActions,
-        disabled: false,
-      }));
+      root.render(
+        React.createElement(RuntimeProviderManagementPanelView, {
+          state: {
+            ...state,
+            view: { ...state.view!, providers: [configured] },
+            providers: [configured],
+            selectedProviderId: null,
+          },
+          actions: configuredActions,
+          disabled: false,
+        })
+      );
     });
     const configuredRow = host.querySelector('[data-testid="runtime-provider-row-openrouter"]');
     await act(async () => configuredRow?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
@@ -3762,11 +3825,13 @@ describe('RuntimeProviderManagementPanelView', () => {
       ],
     };
     await act(async () => {
-      root.render(React.createElement(RuntimeProviderManagementPanelView, {
-        state: { ...state, directoryEntries: [configured] },
-        actions: configuredActions,
-        disabled: false,
-      }));
+      root.render(
+        React.createElement(RuntimeProviderManagementPanelView, {
+          state: { ...state, directoryEntries: [configured] },
+          actions: configuredActions,
+          disabled: false,
+        })
+      );
     });
     const configuredRow = host.querySelector(
       '[data-testid="runtime-provider-directory-row-TEST-configured"]'
@@ -3783,7 +3848,9 @@ describe('RuntimeProviderManagementPanelView', () => {
       (button) => button.textContent === 'Connect'
     );
     expect(configuredConnect).toBeDefined();
-    await act(async () => configuredConnect?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await act(async () =>
+      configuredConnect?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    );
     expect(configuredActions.startConnect).toHaveBeenCalledExactlyOnceWith('TEST-configured');
     expect(configuredActions.selectDirectoryProvider).toHaveBeenCalledTimes(2);
   });

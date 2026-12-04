@@ -2,6 +2,9 @@ import { lstatSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { HostWorktreeGit } from '../adapters/worktrees/HostWorktreeGit.js';
 import { runtimeDigest } from '../runtime/identity.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import { materializeWorktree } from '../team-launch/materializeWorktree.js';
 import { launchWorktreeReceiptSchema } from '../team-launch/worktreeSchema.js';
@@ -164,10 +167,17 @@ export async function materializeRuntimeWorktrees(options: {
 
 /** Every native factory rechecks the exact owned target, including restored/cold captured entries. */
 export async function assertRuntimeWorktree(entry: MemberEntry): Promise<void> {
+  const pairs = readMemberProfilePairs(entry);
+  const assertProfile = () => {
+    if (!managementValuesEqual(pairs, readMemberProfilePairs(entry)))
+      throw new TeamLaunchError('hold', 'worktree-runtime-profile');
+  };
   const live = entry.liveRosterCapture;
   if (live) {
     if (live.member.memberId !== entry.profile.memberId || live.workspace !== entry.profile.cwd ||
-        live.configurationDigest !== runtimeDigest(entry.baseProfile) ||
+        !validProfileDigestPairs(live) ||
+        !sameProfileDigestPair(live.configurationDigest, live.configurationIdentity,
+          pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity) ||
         live.sourceCaptureDigest !== runtimeDigest(entry.team.capture ?? null))
       throw new TeamLaunchError('hold', 'live-worktree-runtime-capture');
     if (!live.worktree) return;
@@ -175,6 +185,7 @@ export async function assertRuntimeWorktree(entry: MemberEntry): Promise<void> {
     if (binding.slotId !== plan.slotId || binding.target.path !== plan.targetPath ||
         entry.profile.cwd !== plan.targetPath) throw new TeamLaunchError('hold', 'live-worktree-runtime-binding');
     await new HostWorktreeGit(dirname(plan.targetPath)).inspect(plan, binding);
+    assertProfile();
     return;
   }
   if (entry.team.capture === undefined) return;
@@ -185,4 +196,5 @@ export async function assertRuntimeWorktree(entry: MemberEntry): Promise<void> {
   if (!binding || entry.profile.cwd !== row.plan.targetPath)
     throw new TeamLaunchError('hold', 'worktree-runtime-binding');
   await new HostWorktreeGit(dirname(row.plan.targetPath)).inspect(row.plan, binding);
+  assertProfile();
 }

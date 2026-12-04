@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
@@ -21,21 +23,23 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
+import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntimeTeamLaunch.js';
 import {
-  compileRuntimeCapture,
   runtimeCaptureRecipeCandidates,
   runtimeCaptureSourceSchema,
 } from '../dist/composition/runtimeCaptureSource.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { effectId } from '../dist/team/identity.js';
 import type { TeamHostProfile } from '../dist/composition/TeamHost.js';
-import type { HostedTeam } from '../dist/composition/MemberEntry.js';
+import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 import type { Session } from '@agent-teams/provider-session-contracts';
 import { canFinalizeWorktreeLaunch } from '../dist/team-launch/worktreePreparation.js';
 import { capturedMcpSourceCurrent } from '../dist/mcp-catalog/capturedSource.js';
-import { compileLiveRosterMember, liveRosterTargetTeam, liveRuntimeCaptureSchema } from '../dist/composition/captureLiveRosterMember.js';
-import { createPreparedMemberEntry } from '../dist/composition/createMemberEntry.js';
+import { liveRuntimeCaptureSchema, restoreLiveRosterRuntimeEntries } from '../dist/composition/captureLiveRosterMember.js';
+import { readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
+import { selectedLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
+import type { RetainedNativeLaunch } from '../dist/composition/createRuntimeNativeMemberCreation.js';
 import { assertRuntimeWorktree } from '../dist/composition/runtimeWorktreeCapture.js';
 import { createLiveRosterLaunch } from '../dist/team-launch/liveRosterMembership.js';
 import { applyUnconfiguredMemberSelections } from '../dist/team-launch/applyUnconfiguredMemberSelections.js';
@@ -43,6 +47,7 @@ import { validateRestoreJournal } from '../dist/team-launch/validateRestoreJourn
 import type { LiveRosterPrivateInput } from '../dist/team/liveRosterMembership.js';
 import type { LiveLaunchRecord } from '../dist/team-launch/liveRosterMembership.js';
 import type { ExpectedLaunchMember } from '../dist/team-launch/contracts.js';
+import { initialContextDigest } from '../dist/team-launch/context.js';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-C', cwd, ...args], {
@@ -174,7 +179,8 @@ async function fixture(t: TestContext) {
       memberName,
       permissions: [...permissions],
     })),
-    assertRosterEditable: (members) => runtime?.assertRosterEditable(binding.teamId, members),
+    assertRosterEditable: (members, excludeOpening) =>
+      runtime?.assertRosterEditable(binding.teamId, members, excludeOpening),
   });
   const connection = owner.connect('human');
   const team: HostedTeam = {
@@ -209,6 +215,7 @@ async function fixture(t: TestContext) {
           cwd: context.profile.cwd,
         });
         let end!: () => void;
+        let opened = false;
         const done = new Promise<void>((resolve) => {
           end = resolve;
         });
@@ -233,12 +240,17 @@ async function fixture(t: TestContext) {
         };
         return {
           factory: {
-            open: async () => ({
-              driver: session,
-              capabilities: [...context.request.requiredCapabilities],
-            }),
+            open: async () => {
+              assert.equal(context.canAllocate(), true);
+              opened = true;
+              return { driver: session, capabilities: [...context.request.requiredCapabilities] };
+            },
           },
           isReady: () => true,
+          initialContextEvidence: () => opened ? {
+            kind: 'native-configuration', contextDigest: initialContextDigest(context.instructions),
+            generation: context.endpoint.binding.generation, configRevision: context.request.configRevision,
+          } : undefined,
           seal() {},
           cleanup: async () => true,
         };
@@ -273,6 +285,15 @@ async function fixture(t: TestContext) {
     observed,
     record,
     captureTemplates,
+    captureFingerprintIdentity,
+    async prepareCapture(commandId: string) {
+      const source = runtimeCaptureSourceSchema.parse(record(commandId).definition.capture);
+      const readOriginal = () => runtimeCaptureSourceSchema.parse(record(commandId).definition.capture);
+      const assertOriginal = () => { assertWriter(); assert.deepEqual(readOriginal(), source); };
+      return prepareRuntimeCaptureProfiles({ profile, team, source, mode: 'restore',
+        captureFingerprintIdentity, captureTemplates, readOriginal,
+        assertStableOriginal: assertOriginal, assertPreparationCurrent: assertOriginal });
+    },
     runtime: () => runtime,
     capture: (id: string) =>
       runtime.executeLaunch(binding.teamId, 'capture', id, {
@@ -325,7 +346,7 @@ test('actual capture persists worktree intent before Git, then captures real tar
     record.worktrees!.map((row) => row.state),
     ['completed', 'completed']
   );
-  const compiled = compileRuntimeCapture(f.profile, f.team, source, 'launch', undefined, f.captureTemplates());
+  const compiled = await f.prepareCapture(commandId);
   const pendingStore = new TeamOwnerStore(join(f.root, 'TEST-pending'), f.team.definition.binding.teamName);
   pendingStore.write(`launches/${runtimeDigest(launchId)}.json`, during);
   for (const member of compiled.registration.members) {
@@ -358,8 +379,11 @@ test('actual capture persists worktree intent before Git, then captures real tar
     assert.equal(
       record.definition.members.find((row) => row.memberId === selected.memberId)!
         .configurationDigest,
-      runtimeDigest(selected)
+      compiled.identities.get(selected.memberId)!.digest(selected)
     );
+    assert.deepEqual(record.definition.members.find(row => row.memberId === selected.memberId)!.configurationIdentity,
+      compiled.identities.get(selected.memberId)!.identity);
+    assert.notEqual(compiled.identities.get(selected.memberId)!.digest(selected), runtimeDigest(selected));
     await f.runtime().execute(f.team.definition.binding.teamId, 'open', {
       memberId: selected.memberId,
     });
@@ -411,21 +435,15 @@ test('actual capture persists worktree intent before Git, then captures real tar
   assert.deepEqual(capture.member.settings, settings);
   assert.equal(view.target.workspace, capture.workspace);
   assert.equal(view.target.configurationDigest, capture.configurationDigest);
+  assert.deepEqual(view.target.configurationIdentity, capture.configurationIdentity);
+  assert.ok(capture.configurationIdentity && capture.recipeIdentity && capture.templateDigestIdentity);
+  assert.deepEqual(capture.configurationIdentity, capture.recipeIdentity);
+  assert.deepEqual(capture.recipeIdentity, capture.templateDigestIdentity);
+  assert.deepEqual(capture.templateIdentity?.fingerprintKdf, capture.templateDigestIdentity.fingerprintKdf);
   assert.notEqual(capture.workspace, live.repo);
   assert.notEqual(capture.workspace, original.worktrees![0]!.target.path);
   assert.equal(capture.worktree!.binding.target.path, capture.workspace);
   assert.ok(lstatSync(capture.workspace).isDirectory());
-  const originalCapture = original.definition.capture;
-  assert.ok(originalCapture !== undefined, 'original launch capture is required');
-  const capturedTeam = { ...live.team, launchId: original.definition.launchId, capture: originalCapture };
-  const target = compileLiveRosterMember(live.profile, capturedTeam, row.capture, undefined, false, live.captureTemplates());
-  assert.equal(target.profile.cwd, view.target.workspace);
-  assert.equal(target.profile.model, settings.model);
-  assert.equal(target.profile.provider, 'claude');
-  if (target.profile.provider !== 'claude') throw new Error('TEST provider mismatch');
-  assert.match(target.profile.nativeOptions!.projectInstructions!.append!, /TEST exact workflow/);
-  assert.ok(target.profile.capturedMcpServers?.['TEST-project-tool']);
-  assert.deepEqual(target.profile.extraArgs, ['--max-turns', '3']);
   assert.deepEqual(captured.definition, original.definition, 'private capture does not publish a target');
   assert.deepEqual(captured.members, original.members, 'private capture does not claim a target');
   assert.deepEqual(captured.worktrees!.slice(0, original.worktrees!.length), original.worktrees);
@@ -444,16 +462,83 @@ test('actual capture persists worktree intent before Git, then captures real tar
   assert.equal(lstatSync(capture.workspace).ino, retainedWorkspace.inode);
   assert.equal(git(capture.workspace, 'rev-parse', 'HEAD'), retainedWorkspace.head);
   assert.deepEqual(live.record(baseCommand).liveMembership, captured.liveMembership);
-  const metadata = createPreparedMemberEntry({ ownerId: live.profile.owner.ownerId,
-    team: liveRosterTargetTeam(capturedTeam, target, roster.revision), baseProfile: target.profile });
-  metadata.liveRosterCapture = structuredClone(target.capture);
-  await assertRuntimeWorktree(metadata);
-  git(live.repo, 'worktree', 'move', capture.workspace, `${capture.workspace}-TEST-retained`);
-  mkdirSync(capture.workspace);
-  writeFileSync(join(capture.workspace, 'foreign.txt'), 'TEST foreign live workspace');
-  await assert.rejects(assertRuntimeWorktree(metadata), { reason: 'owned-worktree-identity-changed' });
-  assert.equal(live.observed.length, 1, 'the target worktree boundary allocates no provider');
-  assert.equal(readFileSync(join(capture.workspace, 'foreign.txt'), 'utf8'), 'TEST foreign live workspace');
+});
+
+for (const originalLoss of ['owned worktree', 'captured MCP artifact'] as const)
+test(`actual qualified live member keeps selected profile choices and rejects a substituted ${originalLoss}`, async t => {
+  const f = await fixture(t), baseCommand = 'TEST-live-worktree-base', commandId = 'TEST-live-worktree-add';
+  await f.capture(baseCommand);
+  await f.runtime().execute(f.team.definition.binding.teamId, 'open', { memberId: 'lead' });
+  const roster = f.connection.readRoster();
+  const settings = { isolation: 'worktree' as const, providerId: 'anthropic' as const,
+    providerBackendId: 'adapter' as const, model: 'TEST-member-model', effort: 'high' as const,
+    fastMode: 'on' as const, role: 'TEST reviewer', workflow: 'TEST exact workflow' };
+  const payload = { expectedRevision: roster.revision, members: [
+    ...roster.members.filter(member => member.role !== 'lead').map(member => ({ name: member.name, ...member.settings })),
+    { name: 'charlie', ...settings }] };
+  const invoke = (conversation: LiveRosterPrivateInput) => f.runtime().executeLiveRoster({
+    teamId: f.team.definition.binding.teamId, commandId, payload, conversation, method: 'team.roster.replace',
+    binding: { schemaVersion: 1, handleId: 'TEST-live-worktree-handle', owner: f.profile.owner,
+      scope: f.team.definition.scope } });
+  const captured = await invoke({ phase: 'capture', remainingMs: 100_000 });
+  assert.ok(captured.ok && 'liveRosterCapture' in captured);
+  const view = captured.liveRosterCapture;
+  const completed = await invoke({ phase: 'continue', captureDigest: view.captureDigest, remainingMs: 100_000 });
+  assert.ok(completed.ok && 'value' in completed, JSON.stringify(completed));
+  const entries = (f.runtime() as unknown as { entries: Map<string, MemberEntry> }).entries;
+  const entry = [...entries.values()].find(value => value.profile.memberId === view.target.memberId)!;
+  assert.ok(entry, 'the original continuation installed the actual qualified entry');
+  assert.equal(entry.profile.cwd, view.target.workspace);
+  assert.equal(entry.profile.model, settings.model);
+  assert.equal(entry.profile.provider, 'claude');
+  if (entry.profile.provider !== 'claude') throw new Error('TEST provider mismatch');
+  assert.match(entry.profile.nativeOptions!.projectInstructions!.append!, /TEST exact workflow/);
+  assert.ok(entry.profile.capturedMcpServers?.['TEST-project-tool']);
+  assert.deepEqual(entry.profile.extraArgs, ['--max-turns', '3']);
+  const pairs = readMemberProfilePairs(entry);
+  assert.deepEqual(pairs.configurationIdentity, view.target.configurationIdentity);
+  assert.equal(pairs.configurationDigest, view.target.configurationDigest);
+  assert.notEqual(pairs.configurationDigest, runtimeDigest(entry.profile));
+  assert.equal(entry.readProcessOrigin?.(), undefined);
+  const owner = f.runtime() as unknown as { retainedLaunches: Map<string, RetainedNativeLaunch> };
+  const retained = [...owner.retainedLaunches.values()].find(value => value.team.launchId === view.launchId)!;
+  assert.ok(retained);
+  const derive = t.mock.method(crypto, 'scrypt', () => assert.fail('live metadata cannot derive material'));
+  syncBuiltinESMExports();
+  try {
+    const rows = restoreLiveRosterRuntimeEntries({ profile: f.profile, team: retained.team,
+      assertCurrent() { assert.equal([...owner.retainedLaunches.values()].includes(retained), true); },
+      captureFingerprintIdentity: f.captureFingerprintIdentity });
+    const original = rows.find(value => value.observation.profile.memberId === view.target.memberId)!.observation;
+    original.assertOriginal(); original.assertProfileIdentity();
+    assert.deepEqual(original.configuration, selectedLaunchConfiguration(entry.profile));
+    assert.deepEqual(original.profilePairs, pairs);
+    assert.equal(derive.mock.callCount(), 0);
+  } finally { derive.mock.restore(); syncBuiltinESMExports(); }
+  await assertRuntimeWorktree(entry);
+  const opens = f.observed.length;
+  if (originalLoss === 'owned worktree') {
+    git(f.repo, 'worktree', 'move', view.target.workspace, `${view.target.workspace}-TEST-retained`);
+    mkdirSync(view.target.workspace);
+    writeFileSync(join(view.target.workspace, 'foreign.txt'), 'TEST foreign live workspace');
+    await assert.rejects(assertRuntimeWorktree(entry), { reason: 'owned-worktree-identity-changed' });
+    assert.equal(readFileSync(join(view.target.workspace, 'foreign.txt'), 'utf8'), 'TEST foreign live workspace');
+  } else {
+    const store = new TeamOwnerStore(f.profile.owner.storageRoot, f.team.definition.binding.teamName);
+    const artifactPath = join(store.directory, 'launches/mcp-recipes',
+      `${runtimeDigest([commandId, view.target.memberId])}.json`);
+    const originalBytes = readFileSync(artifactPath);
+    const changed = JSON.parse(originalBytes.toString('utf8'));
+    changed.baseRecipeDigest = '0'.repeat(64);
+    writeFileSync(artifactPath, JSON.stringify(changed));
+    assert.throws(() => readMemberProfilePairs(entry), { code: 'hold' },
+      'the actual qualified live entry re-reads its original artifact before using its profile proof');
+    writeFileSync(artifactPath, originalBytes);
+    assert.throws(() => readMemberProfilePairs(entry), { code: 'hold' },
+      'restoring artifact bytes cannot heal an already lost original proof');
+    assert.deepEqual(readFileSync(artifactPath), originalBytes);
+  }
+  assert.equal(f.observed.length, opens, 'original resource verification allocates no provider');
 });
 
 test('fresh capture after cold relaunch reuses exact owned named/member paths and keeps progress bytes', async (t) => {
@@ -626,23 +711,13 @@ test('historical capture remains readable while a fresh cold launch captures the
   );
   await f.capture(command);
   await f.restart();
-  const historical = compileRuntimeCapture(
-    f.profile,
-    f.team,
-    runtimeCaptureSourceSchema.parse(original.definition.capture),
-    'launch', undefined, f.captureTemplates()
-  );
+  const historical = await f.prepareCapture(command);
   assert.ok(
     historical.profiles.every((profile) => profile.capturedMcpServers?.['TEST-project-tool'])
   );
   assert.ok(historical.profiles.every((profile) => !capturedMcpSourceCurrent(profile)));
   await f.capture('TEST-edited-catalog-new-command');
-  const fresh = compileRuntimeCapture(
-    f.profile,
-    f.team,
-    runtimeCaptureSourceSchema.parse(f.record('TEST-edited-catalog-new-command').definition.capture),
-    'launch', undefined, f.captureTemplates()
-  );
+  const fresh = await f.prepareCapture('TEST-edited-catalog-new-command');
   assert.ok(fresh.profiles.every((profile) => profile.capturedMcpServers?.['TEST-changed']));
   assert.ok(fresh.profiles.every((profile) => capturedMcpSourceCurrent(profile)));
   assert.deepEqual(f.record(command).definition, original.definition);
@@ -705,6 +780,20 @@ if (!fs.existsSync(${JSON.stringify(release)})) process.exit(2);
     existsSync(marker),
     `actual Git checkout reached its original TEST hook: ${String(failure)}`
   );
+  const headerReads = t.mock.method(FileHostFingerprintIdentity.prototype, 'readExisting');
+  try {
+    await assert.rejects(f.capture('TEST-competing-capture'), { code: 'hold' });
+    assert.equal(
+      headerReads.mock.callCount(),
+      0,
+      'excluding the competing capture itself must still refuse the actual pending Team capture before preparation'
+    );
+    assert.equal(f.record('TEST-competing-capture'), undefined);
+    assert.equal(f.owner.runtimeCaptures('human').length, 0);
+    assert.equal(f.observed.length, 0);
+  } finally {
+    headerReads.mock.restore();
+  }
   let closed = false;
   const closing = f
     .runtime()

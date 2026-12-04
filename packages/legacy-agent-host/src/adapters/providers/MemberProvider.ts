@@ -14,7 +14,10 @@ import type { CodexEvidenceCapture } from '../../evidence/codexCaptureContracts.
 import type { OpenCodeEvidenceCapture } from '../../evidence/opencodeCaptureContracts.js';
 import type { NativeSessionCommandCapability } from '../../team/nativeSessionCommand.js';
 import type { WindowsServiceIntent } from '../../owned-process/retainedServiceContracts.js';
-import type { HostWindowsLaunch } from '../../owned-process/HostWindowsLaunch.js';
+import type {
+  HostWindowsLaunch,
+  PreparedHostLauncher,
+} from '../../owned-process/HostWindowsLaunch.js';
 import type { RuntimeSourceProcessOrigin } from '../../composition/runtimeSourceProcessOrigin.js';
 import type { RuntimeProcessOutput } from '../../runtime/providerActivityContracts.js';
 import type { AcceptedOpenCodeV2FileKey } from './OpenCodeV2SelectedFileKey.js';
@@ -42,6 +45,7 @@ export interface MemberProviderContext {
   processCustody?: RegisteredProcessRootSource;
   /** Private original Main launch capability for process-backed providers. */
   retainedWindowsLaunch?: HostWindowsLaunch;
+  preparedLauncher?: PreparedHostLauncher;
   processOrigin?: RuntimeSourceProcessOrigin;
   request: OpenConfig;
   endpoint: TeamMcpEndpoint;

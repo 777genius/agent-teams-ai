@@ -2,22 +2,27 @@ import { validateNativeLaunchAdditions } from '../../team-launch/nativeLaunchAdd
 import { validateLaunchRecord } from '../../team-launch/validateLaunchRecord.js';
 import { validateMemberSelectionChain } from '../../team-launch/memberActions.js';
 import type { ActionLaunchRecord } from '../../team-launch/memberActions.js';
-import {
-  runtimeDigest,
-  normalizeBinding,
-} from '../../runtime/identity.js';
+import { runtimeDigest, normalizeBinding } from '../../runtime/identity.js';
 import { TeamOwnerError } from '../../team/contracts.js';
-import { sameProfileDigestPair, validProfileDigestPairs } from '../../management/commandIdentity.js';
+import {
+  sameProfileDigestPair,
+  validProfileDigestPairs,
+} from '../../management/commandIdentity.js';
+import type { ProfileDigestIdentity } from '../../management/commandIdentity.js';
 import { validateRestoreJournal } from '../../team-launch/validateRestoreJournal.js';
-import { validateLiveLaunchPreparation, liveRosterSegment, liveRosterMemberBlocked,
-  liveRosterValidationRecord } from '../../team-launch/liveRosterMembership.js';
+import {
+  validateLiveLaunchPreparation,
+  liveRosterSegment,
+  liveRosterMemberBlocked,
+  liveRosterValidationRecord,
+} from '../../team-launch/liveRosterMembership.js';
 import type { RuntimeMemberBinding } from '../../team/contracts.js';
+import type { TeamRuntimeBindings, TeamRuntimeSelection, TeamStore } from '../../team/ports.js';
 import type {
-  TeamRuntimeBindings,
-  TeamRuntimeSelection,
-  TeamStore,
-} from '../../team/ports.js';
-import type { ExpectedLaunchMember, LaunchAttempt, TeamLaunchRecord } from '../../team-launch/contracts.js';
+  ExpectedLaunchMember,
+  LaunchAttempt,
+  TeamLaunchRecord,
+} from '../../team-launch/contracts.js';
 
 interface ValidatedLaunch {
   name: string;
@@ -36,13 +41,23 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     this.validated = undefined;
     let completed: ValidatedLaunch | undefined;
     try {
-      const runId = initial.runId, name = `launches/${runtimeDigest(runId)}.json`;
-      const selected: { token?: object; entry?: { text: string; row: TeamLaunchRecord } | undefined } = {};
-      const value = this.store.read<unknown>(name, text => {
+      const runId = initial.runId,
+        name = `launches/${runtimeDigest(runId)}.json`;
+      const selected: {
+        token?: object;
+        entry?: { text: string; row: TeamLaunchRecord } | undefined;
+      } = {};
+      const value = this.store.read<unknown>(name, (text) => {
         // No parsed row escapes into a store wrapper, and each invocation replaces the token.
-        selected.token = Object.freeze({}); selected.entry = undefined;
-        selected.entry = { text, row: previous?.name === name && previous.runId === runId && previous.text === text
-          ? previous.row : JSON.parse(text) as TeamLaunchRecord };
+        selected.token = Object.freeze({});
+        selected.entry = undefined;
+        selected.entry = {
+          text,
+          row:
+            previous?.name === name && previous.runId === runId && previous.text === text
+              ? previous.row
+              : (JSON.parse(text) as TeamLaunchRecord),
+        };
         return selected.token;
       });
       if (value === undefined) return undefined;
@@ -66,7 +81,7 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       row.schemaVersion !== 1 ||
       !row.definition ||
       !Array.isArray(row.definition.members) ||
-      row.definition.members.some(member => !validProfileDigestPairs(member)) ||
+      row.definition.members.some((member) => !validProfileDigestPairs(member)) ||
       row.definition.launchId !== runId ||
       runtimeDigest(row.definition) !== row.fingerprint
     )
@@ -90,6 +105,56 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     );
   }
   current(initial: RuntimeMemberBinding, checkpointRef?: string): TeamRuntimeSelection | undefined {
+    return this.currentOriginal(initial, checkpointRef)?.selection;
+  }
+
+  /** Actual parent pairs also exist in historical records without a runtime generation.
+   * Trusted composition retains its Team/store fence and full original guard around this read. */
+  profileOriginal(initial: RuntimeMemberBinding): {
+    selection: TeamRuntimeSelection | undefined;
+    pairs:
+      | {
+          configurationDigest: string;
+          configurationIdentity?: ProfileDigestIdentity;
+          baseConfigurationDigest: string;
+          baseConfigurationIdentity?: ProfileDigestIdentity;
+        }
+      | undefined;
+  } {
+    const original = this.currentOriginal(initial);
+    if (!original) return { selection: undefined, pairs: undefined };
+    const { member, record } = original;
+    try {
+      validateLaunchRecord(
+        liveRosterValidationRecord(record),
+        record.fingerprint,
+        record.definition.members.length
+      );
+      if (
+        !validProfileDigestPairs(member) ||
+        !/^[a-f0-9]{64}$/.test(member.configurationDigest ?? '') ||
+        !/^[a-f0-9]{64}$/.test(member.baseConfigurationDigest ?? '')
+      )
+        throw new TeamOwnerError('hold');
+    } catch {
+      throw new TeamOwnerError('hold');
+    }
+    return structuredClone({
+      selection: original.selection,
+      pairs: {
+        configurationDigest: member.configurationDigest!,
+        ...(member.configurationIdentity
+          ? { configurationIdentity: member.configurationIdentity }
+          : {}),
+        baseConfigurationDigest: member.baseConfigurationDigest!,
+        ...(member.baseConfigurationIdentity
+          ? { baseConfigurationIdentity: member.baseConfigurationIdentity }
+          : {}),
+      },
+    });
+  }
+
+  private currentOriginal(initial: RuntimeMemberBinding, checkpointRef?: string) {
     const row = this.read(initial);
     if (!row) {
       if (checkpointRef !== undefined) throw new TeamOwnerError('hold');
@@ -97,22 +162,36 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     }
     // Team may have published this exact delivery immediately before launch selection.
     // Its captured metadata permits the original authority read, never work or a checkpoint.
-    const pending = (row.liveMembership ?? []).filter(value =>
-      ['captured', 'held'].includes(value.phase) && value.selected?.binding &&
-      runtimeDigest(value.selected.binding) === runtimeDigest(normalizeBinding(initial)));
-    if (pending.length > 1 || pending.length && checkpointRef !== undefined)
+    const pending = (row.liveMembership ?? []).filter(
+      (value) =>
+        ['captured', 'held'].includes(value.phase) &&
+        value.selected?.binding &&
+        runtimeDigest(value.selected.binding) === runtimeDigest(normalizeBinding(initial))
+    );
+    if (pending.length > 1 || (pending.length && checkpointRef !== undefined))
       throw new TeamOwnerError('hold');
-    const segment = pending.length === 1 ? { member: pending[0]!.selected!, current: false }
-      : liveRosterSegment(row, normalizeBinding(initial));
-    const member = segment?.member ?? row.definition.members.find((value) => value.memberId === initial.memberId);
-    if (!member?.binding || !validProfileDigestPairs(member) || !this.sameMember(initial, member.binding))
+    const segment =
+      pending.length === 1
+        ? { member: pending[0]!.selected!, current: false }
+        : liveRosterSegment(row, normalizeBinding(initial));
+    const member =
+      segment?.member ??
+      row.definition.members.find((value) => value.memberId === initial.memberId);
+    if (
+      !member?.binding ||
+      !validProfileDigestPairs(member) ||
+      !this.sameMember(initial, member.binding)
+    )
       throw new TeamOwnerError('hold');
     // Predecessor records did not contain a numeric runtime generation. They may
     // describe their original selection, but cannot introduce a replacement.
     if (member.runtimeGeneration === undefined) {
-      if (checkpointRef !== undefined || runtimeDigest(member.binding) !== runtimeDigest(initial))
+      if (
+        checkpointRef !== undefined ||
+        runtimeDigest(normalizeBinding(member.binding)) !== runtimeDigest(normalizeBinding(initial))
+      )
         throw new TeamOwnerError('hold');
-      return undefined;
+      return { member, record: row, selection: undefined };
     }
     if (
       !Number.isSafeInteger(member.runtimeGeneration) ||
@@ -158,14 +237,24 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
         member.restore.commandId.length > 256)
     )
       throw new TeamOwnerError('hold');
-    const prepared = row.preparation?.members.find((item) => item.memberId === member.memberId &&
-      sameProfileDigestPair(item.baseConfigurationDigest, item.baseConfigurationIdentity,
-        member.baseConfigurationDigest, member.baseConfigurationIdentity) && item.configRevision === member.configRevision);
-    return structuredClone({
+    const prepared = row.preparation?.members.find(
+      (item) =>
+        item.memberId === member.memberId &&
+        sameProfileDigestPair(
+          item.baseConfigurationDigest,
+          item.baseConfigurationIdentity,
+          member.baseConfigurationDigest,
+          member.baseConfigurationIdentity
+        ) &&
+        item.configRevision === member.configRevision
+    );
+    const selection: TeamRuntimeSelection = structuredClone({
       binding,
       skipped: member.skipped,
       workAllowed:
-        !member.skipped && segment?.current !== false && !liveRosterMemberBlocked(row, member.memberId) &&
+        !member.skipped &&
+        segment?.current !== false &&
+        !liveRosterMemberBlocked(row, member.memberId) &&
         !actions.some(
           (a) =>
             a.input.memberId === member.memberId &&
@@ -173,15 +262,22 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
         ),
       generation: member.runtimeGeneration,
       configurationDigest: member.configurationDigest!,
-      ...(member.configurationIdentity ? { configurationIdentity: member.configurationIdentity } : {}),
+      ...(member.configurationIdentity
+        ? { configurationIdentity: member.configurationIdentity }
+        : {}),
       baseConfigurationDigest: member.baseConfigurationDigest!,
-      ...(member.baseConfigurationIdentity ? { baseConfigurationIdentity: member.baseConfigurationIdentity } : {}),
+      ...(member.baseConfigurationIdentity
+        ? { baseConfigurationIdentity: member.baseConfigurationIdentity }
+        : {}),
       ...(prepared ? { configuration: prepared.configuration } : {}),
       ...(member.restore ? { restore: member.restore } : {}),
-      ...(checkpointRef === undefined ? {} : {
-        checkpointSource: this.checkpointSource(row, member, binding, checkpointRef),
-      }),
+      ...(checkpointRef === undefined
+        ? {}
+        : {
+            checkpointSource: this.checkpointSource(row, member, binding, checkpointRef),
+          }),
     });
+    return { member, record: row, selection };
   }
   private checkpointSource(
     row: TeamLaunchRecord,
@@ -190,27 +286,47 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     reference: string
   ): NonNullable<TeamRuntimeSelection['checkpointSource']> {
     try {
-      validateLaunchRecord(liveRosterValidationRecord(row), row.fingerprint, row.definition.members.length);
+      validateLaunchRecord(
+        liveRosterValidationRecord(row),
+        row.fingerprint,
+        row.definition.members.length
+      );
       const restore = member.restore;
       if (!restore || restore.reference !== reference || !/^cp1-[a-f0-9]{64}$/.test(reference))
         throw new Error();
-      const matches = (row.restorations ?? []).filter(item =>
-        item.commandId === restore.commandId && item.member.memberId === member.memberId &&
-        item.member.restore?.reference === reference &&
-        runtimeDigest(item.member.binding) === runtimeDigest(binding));
-      if (matches.length !== 1 ||
-          runtimeDigest(matches[0]!.member.restore) !== runtimeDigest(restore))
+      const matches = (row.restorations ?? []).filter(
+        (item) =>
+          item.commandId === restore.commandId &&
+          item.member.memberId === member.memberId &&
+          item.member.restore?.reference === reference &&
+          runtimeDigest(item.member.binding) === runtimeDigest(binding)
+      );
+      if (
+        matches.length !== 1 ||
+        runtimeDigest(matches[0]!.member.restore) !== runtimeDigest(restore)
+      )
         throw new Error();
       const selected = matches[0]!.member;
-      if (!sameProfileDigestPair(selected.baseConfigurationDigest, selected.baseConfigurationIdentity,
-          member.baseConfigurationDigest, member.baseConfigurationIdentity) ||
-          !sameProfileDigestPair(selected.configurationDigest, selected.configurationIdentity,
-            member.configurationDigest, member.configurationIdentity))
+      if (
+        !sameProfileDigestPair(
+          selected.baseConfigurationDigest,
+          selected.baseConfigurationIdentity,
+          member.baseConfigurationDigest,
+          member.baseConfigurationIdentity
+        ) ||
+        !sameProfileDigestPair(
+          selected.configurationDigest,
+          selected.configurationIdentity,
+          member.configurationDigest,
+          member.configurationIdentity
+        )
+      )
         throw new Error();
       const sourceBinding = normalizeBinding(restore.sourceBinding);
-      const attempts = row.members.find(item => item.memberId === member.memberId)!.attempts;
-      const targetIndex = attempts.findIndex(item =>
-        item.attemptId === 'restore-' + runtimeDigest(restore.commandId));
+      const attempts = row.members.find((item) => item.memberId === member.memberId)!.attempts;
+      const targetIndex = attempts.findIndex(
+        (item) => item.attemptId === 'restore-' + runtimeDigest(restore.commandId)
+      );
       if (targetIndex < 1) throw new Error();
       this.validateHistoricalAttempt(attempts[targetIndex]!);
       // selectRestore appends the target and its row atomically. Its immediate predecessor
@@ -219,16 +335,22 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       let source = attempts[sourceIndex]!;
       for (let traversed = 0; traversed < attempts.length; traversed++) {
         this.validateHistoricalAttempt(source);
-        const skips = (row.memberActions ?? []).filter(action =>
-          action.phase === 'selected' && action.input.action === 'skip' &&
-          action.input.memberId === member.memberId &&
-          source.attemptId === 'action-' + runtimeDigest(action.input.commandId));
+        const skips = (row.memberActions ?? []).filter(
+          (action) =>
+            action.phase === 'selected' &&
+            action.input.action === 'skip' &&
+            action.input.memberId === member.memberId &&
+            source.attemptId === 'action-' + runtimeDigest(action.input.commandId)
+        );
         if (!skips.length) break;
-        if (skips.length !== 1 || source.claimed ||
-            runtimeDigest(skips[0]!.source.binding) !== runtimeDigest(sourceBinding) ||
-            runtimeDigest(skips[0]!.selected.binding) !== runtimeDigest(sourceBinding))
+        if (
+          skips.length !== 1 ||
+          source.claimed ||
+          runtimeDigest(skips[0]!.source.binding) !== runtimeDigest(sourceBinding) ||
+          runtimeDigest(skips[0]!.selected.binding) !== runtimeDigest(sourceBinding)
+        )
           throw new Error();
-        const previous = attempts.findIndex(item => item.attemptId === skips[0]!.sourceAttemptId);
+        const previous = attempts.findIndex((item) => item.attemptId === skips[0]!.sourceAttemptId);
         if (previous < 0 || previous >= sourceIndex) throw new Error();
         sourceIndex = previous;
         source = attempts[sourceIndex]!;
@@ -236,38 +358,79 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       if (!source.claimed || source.noAllocation || !source.hostIncarnation) throw new Error();
       // Reuse original effective digests only where the retained journal actually stored them.
       const selections = [
-        ...(row.restorations ?? []).map(item => item.member),
-        ...(row.memberActions ?? []).flatMap(item => [item.source, item.selected]),
-        ...(row.nativeAdditions ?? []).map(item => item.member),
-        ...(row.liveMembership ?? []).flatMap(item =>
-          [item.intent.source, item.selected].filter((value): value is ExpectedLaunchMember => value != null)),
-      ].filter(item => item.memberId === member.memberId &&
-        runtimeDigest(item.binding) === runtimeDigest(sourceBinding));
-      if (selections.some(item =>
-        !validProfileDigestPairs(item) ||
-        !sameProfileDigestPair(item.baseConfigurationDigest, item.baseConfigurationIdentity,
-          selected.baseConfigurationDigest, selected.baseConfigurationIdentity) ||
-        item.configRevision !== selected.configRevision ||
-        !/^[a-f0-9]{64}$/.test(item.configurationDigest ?? '') ||
-        !Number.isSafeInteger(item.runtimeGeneration) || item.runtimeGeneration! < 0))
+        ...(row.restorations ?? []).map((item) => item.member),
+        ...(row.memberActions ?? []).flatMap((item) => [item.source, item.selected]),
+        ...(row.nativeAdditions ?? []).map((item) => item.member),
+        ...(row.liveMembership ?? []).flatMap((item) =>
+          [item.intent.source, item.selected].filter(
+            (value): value is ExpectedLaunchMember => value != null
+          )
+        ),
+      ].filter(
+        (item) =>
+          item.memberId === member.memberId &&
+          runtimeDigest(item.binding) === runtimeDigest(sourceBinding)
+      );
+      if (
+        selections.some(
+          (item) =>
+            !validProfileDigestPairs(item) ||
+            !sameProfileDigestPair(
+              item.baseConfigurationDigest,
+              item.baseConfigurationIdentity,
+              selected.baseConfigurationDigest,
+              selected.baseConfigurationIdentity
+            ) ||
+            item.configRevision !== selected.configRevision ||
+            !/^[a-f0-9]{64}$/.test(item.configurationDigest ?? '') ||
+            !Number.isSafeInteger(item.runtimeGeneration) ||
+            item.runtimeGeneration! < 0
+        )
+      )
         throw new Error();
-      const generations = new Set(selections.map(item => item.runtimeGeneration!));
-      if (generations.size > 1 || selections.some(item =>
-        !sameProfileDigestPair(item.configurationDigest, item.configurationIdentity,
-          selections[0]!.configurationDigest, selections[0]!.configurationIdentity))) throw new Error();
-      const prepared = row.preparation?.members.find(item => item.memberId === member.memberId &&
-        sameProfileDigestPair(item.baseConfigurationDigest, item.baseConfigurationIdentity,
-          selected.baseConfigurationDigest, selected.baseConfigurationIdentity) && item.configRevision === selected.configRevision);
-      const effective = selections[0] ?? prepared, configurationDigest = effective?.configurationDigest;
+      const generations = new Set(selections.map((item) => item.runtimeGeneration!));
+      if (
+        generations.size > 1 ||
+        selections.some(
+          (item) =>
+            !sameProfileDigestPair(
+              item.configurationDigest,
+              item.configurationIdentity,
+              selections[0]!.configurationDigest,
+              selections[0]!.configurationIdentity
+            )
+        )
+      )
+        throw new Error();
+      const prepared = row.preparation?.members.find(
+        (item) =>
+          item.memberId === member.memberId &&
+          sameProfileDigestPair(
+            item.baseConfigurationDigest,
+            item.baseConfigurationIdentity,
+            selected.baseConfigurationDigest,
+            selected.baseConfigurationIdentity
+          ) &&
+          item.configRevision === selected.configRevision
+      );
+      const effective = selections[0] ?? prepared,
+        configurationDigest = effective?.configurationDigest;
       if (configurationDigest === null) throw new Error();
       const generation = selections[0]?.runtimeGeneration;
       return {
-        commandId: restore.commandId, reference, sourceBinding,
-        attemptId: source.attemptId, hostIncarnation: source.hostIncarnation,
+        commandId: restore.commandId,
+        reference,
+        sourceBinding,
+        attemptId: source.attemptId,
+        hostIncarnation: source.hostIncarnation,
         baseConfigurationDigest: selected.baseConfigurationDigest!,
-        ...(selected.baseConfigurationIdentity ? { baseConfigurationIdentity: selected.baseConfigurationIdentity } : {}),
+        ...(selected.baseConfigurationIdentity
+          ? { baseConfigurationIdentity: selected.baseConfigurationIdentity }
+          : {}),
         ...(configurationDigest === undefined ? {} : { configurationDigest }),
-        ...(effective?.configurationIdentity ? { configurationIdentity: effective.configurationIdentity } : {}),
+        ...(effective?.configurationIdentity
+          ? { configurationIdentity: effective.configurationIdentity }
+          : {}),
         ...(generation === undefined ? {} : { generation }),
       };
     } catch {
@@ -275,17 +438,40 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     }
   }
   private validateHistoricalAttempt(attempt: LaunchAttempt): void {
-    if (!attempt || typeof attempt.attemptId !== 'string' || !attempt.attemptId ||
-        attempt.attemptId.length > 256 || typeof attempt.hostIncarnation !== 'string' ||
-        !attempt.hostIncarnation || attempt.hostIncarnation.length > 256 ||
-        !['not-started', 'pending-bootstrap', 'pending-human', 'ready', 'failed', 'unknown', 'skipped']
-          .includes(attempt.status) ||
-        ['claimed', 'nativeReady', 'contextApplied', 'everReady', 'usable', 'controlAvailable', 'noAllocation']
-          .some(key => typeof attempt[key as 'claimed'] !== 'boolean') ||
-        !Number.isSafeInteger(attempt.startedAtMs) || attempt.startedAtMs < 0 ||
-        !Number.isSafeInteger(attempt.deadlineMs) || attempt.deadlineMs < attempt.startedAtMs ||
-        attempt.deadlineMs > 8_640_000_000_000_000 ||
-        typeof attempt.reason !== 'string' || attempt.reason.length > 128)
+    if (
+      !attempt ||
+      typeof attempt.attemptId !== 'string' ||
+      !attempt.attemptId ||
+      attempt.attemptId.length > 256 ||
+      typeof attempt.hostIncarnation !== 'string' ||
+      !attempt.hostIncarnation ||
+      attempt.hostIncarnation.length > 256 ||
+      ![
+        'not-started',
+        'pending-bootstrap',
+        'pending-human',
+        'ready',
+        'failed',
+        'unknown',
+        'skipped',
+      ].includes(attempt.status) ||
+      [
+        'claimed',
+        'nativeReady',
+        'contextApplied',
+        'everReady',
+        'usable',
+        'controlAvailable',
+        'noAllocation',
+      ].some((key) => typeof attempt[key as 'claimed'] !== 'boolean') ||
+      !Number.isSafeInteger(attempt.startedAtMs) ||
+      attempt.startedAtMs < 0 ||
+      !Number.isSafeInteger(attempt.deadlineMs) ||
+      attempt.deadlineMs < attempt.startedAtMs ||
+      attempt.deadlineMs > 8_640_000_000_000_000 ||
+      typeof attempt.reason !== 'string' ||
+      attempt.reason.length > 128
+    )
       throw new Error();
   }
   retained(initial: RuntimeMemberBinding, binding: RuntimeMemberBinding): boolean {
@@ -301,9 +487,15 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
           item.member.restore &&
           runtimeDigest(item.member.restore.sourceBinding) === runtimeDigest(binding)
       ) ||
-      !!row?.liveMembership?.some(item => ['selected', 'removed', 'compensated'].includes(item.phase) &&
-        [item.intent.source?.binding, item.selected?.binding].some(value =>
-          value != null && runtimeDigest(normalizeBinding(value)) === runtimeDigest(normalizeBinding(binding))))
+      !!row?.liveMembership?.some(
+        (item) =>
+          ['selected', 'removed', 'compensated'].includes(item.phase) &&
+          [item.intent.source?.binding, item.selected?.binding].some(
+            (value) =>
+              value != null &&
+              runtimeDigest(normalizeBinding(value)) === runtimeDigest(normalizeBinding(binding))
+          )
+      )
     );
   }
 }

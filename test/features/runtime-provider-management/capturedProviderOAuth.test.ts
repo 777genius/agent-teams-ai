@@ -1,14 +1,33 @@
 // @vitest-environment node
 import crypto, { createHash, scryptSync } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { expect, it, vi } from 'vitest';
+import { FileManagementCommandStore } from '../../../packages/legacy-agent-host/dist/adapters/providers/FileManagementCommandStore.js';
+import { ManagementResourceFence } from '../../../packages/legacy-agent-host/dist/management/ManagementResourceFence.js';
+import { OAuthOperationOwner } from '../../../packages/legacy-agent-host/dist/management/OAuthOperationOwner.js';
+import { PreparedManagementTargets } from '../../../packages/legacy-agent-host/dist/management/PreparedManagementTargets.js';
+import { ManagementFingerprintIdentity } from '../../../packages/legacy-agent-host/dist/composition/ManagementFingerprintIdentity.js';
+import { deriveSecretFingerprint } from '@agent-teams/legacy-agent-host/management/secret-fingerprint';
 
+import { createCapturedRuntimeProviderManagementClient } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedRuntimeProviderManagementClient';
 import { CapturedProviderOAuth } from '../../../src/features/runtime-provider-management/main/adapters/output/CapturedProviderOAuth';
-import { FileProviderOAuthIntentStore } from '../../../src/features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
+import {
+  FileProviderOAuthIntentStore,
+  oauthIntentValues,
+} from '../../../src/features/runtime-provider-management/main/infrastructure/FileProviderOAuthIntentStore';
 import {
   getCopyableOAuthAuthorizationUrl,
   isSafeOAuthAuthorizationUrl,
@@ -117,7 +136,8 @@ async function fixture(
       };
     },
   };
-  const restore = vi.fn(async (targetId: string) => {
+  const restore = vi.fn(async (intent: ProviderOAuthIntent) => {
+    const targetId = intent.targetId;
     expect(targetId).toBe(target.targetId);
     return target;
   });
@@ -1257,7 +1277,8 @@ it('G1d never cancels another captured target when its own pending create loses'
       return originalRequest(operation, payload);
     },
   };
-  const restore = vi.fn(async (targetId: string) => {
+  const restore = vi.fn(async (intent: ProviderOAuthIntent) => {
+    const targetId = intent.targetId;
     expect(targetId).toBe(foreign.targetId);
     return foreign;
   });
@@ -1565,7 +1586,7 @@ it.each(['current', 'stale', 'journal', 'successor', 'listener-stale'] as const)
         expect(coldProgress[0]?.authorizationUrl).toBeUndefined();
       }
       expect(second).toHaveBeenCalledTimes(mode === 'current' ? 1 : 0);
-      expect(f.deps.restore).toHaveBeenCalledWith(f.target.targetId);
+      expect(f.deps.restore).toHaveBeenCalledWith(await f.store.read(f.input.operationId));
       expect(f.calls.filter((call) => call.operation === 'oauth.start')).toHaveLength(1);
       expect(f.calls.filter((call) => call.operation === 'oauth.complete')).toEqual([]);
       expect(f.openExternal).toHaveBeenCalledTimes(1);
@@ -1579,3 +1600,449 @@ it.each(['current', 'stale', 'journal', 'successor', 'listener-stale'] as const)
     }
   }
 );
+
+/** A successful replay is produced by the real Host owner and its physical Header/receipts. */
+async function completedOriginalFixture(marked: boolean, differentHostFields = false) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'TEST-completed-original-')));
+  const hostStore = new FileManagementCommandStore(root);
+  const assertWriter = () => {};
+  const identity = new ManagementFingerprintIdentity(
+    root,
+    { ownerId: 'TEST-original-owner', profileId: 'TEST-original-host' },
+    assertWriter,
+    hostStore
+  );
+  const profile = {
+    provider: 'opencode' as const,
+    profileId: 'TEST-original-profile',
+    configRevision: 'TEST-original-config',
+    accountBinding: 'TEST-account',
+    cwd: root,
+    executable: { path: await realpath(process.execPath), sha256: 'a'.repeat(64) },
+    environment: { HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, XDG_CACHE_HOME: root },
+    endpoint: 'http://127.0.0.1:12345',
+    timeoutMs: 30000,
+  };
+  const prepared = await new PreparedManagementTargets(() => identity.capture()).prepare(
+    profile,
+    () => ({ resourceId: 'b'.repeat(64), directories: { root } }),
+    assertWriter,
+    assertWriter
+  );
+  const native = {
+    timeoutMs: 30000,
+    authorize: vi.fn(async () => ({
+      authorizationUrl: 'https://TEST.invalid/oauth',
+      instructions: 'TEST sign in',
+      completionMethod: 'auto' as const,
+    })),
+    complete: vi.fn(async () => true),
+    close: vi.fn(async () => true),
+  };
+  const producer = new OAuthOperationOwner({
+    store: hostStore,
+    fence: new ManagementResourceFence(hostStore.list()),
+    assertWriter,
+    select: () => {
+      prepared.assertMatches(profile);
+      return prepared.target;
+    },
+    prepare: () => native,
+    captureOriginal: (saved) => identity.captureOriginal(saved),
+  });
+  const input = {
+    operationId: 'TEST-completed-original',
+    providerId: 'TEST-provider',
+    methodIndex: 2,
+    authOptionId: 'oauth:2',
+    displayName: 'TEST saved provider',
+    fields: { account: 'TEST-original-secret' },
+  };
+  const hostInput = {
+    ...input,
+    profileId: profile.profileId,
+    configRevision: profile.configRevision,
+    fields: { account: differentHostFields ? 'TEST-different-secret' : input.fields.account },
+  };
+  const start = {
+    operationId: hostInput.operationId,
+    profileId: hostInput.profileId,
+    configRevision: hostInput.configRevision,
+    providerId: hostInput.providerId,
+    methodIndex: hostInput.methodIndex,
+    fields: hostInput.fields,
+  };
+  await producer.start(start);
+  await vi.waitFor(() =>
+    expect(hostStore.read(input.operationId)?.phase).toBe('waiting-for-browser')
+  );
+  await producer.complete({
+    operationId: input.operationId,
+    profileId: profile.profileId,
+    configRevision: profile.configRevision,
+    commandId: 'TEST-original-complete',
+  });
+  await vi.waitFor(() =>
+    expect(hostStore.read(input.operationId)).toMatchObject({
+      phase: 'completed',
+      resourceHeld: false,
+    })
+  );
+  const coldIdentity = new ManagementFingerprintIdentity(
+    root,
+    { ownerId: 'TEST-original-owner', profileId: 'TEST-original-host' },
+    assertWriter,
+    hostStore
+  );
+  const forbidden = vi.fn((): never => {
+    throw new Error('Fresh material/native work is forbidden');
+  });
+  const verifier = new OAuthOperationOwner({
+    store: hostStore,
+    fence: new ManagementResourceFence(hostStore.list()),
+    assertWriter,
+    select: forbidden,
+    prepare: forbidden,
+    captureOriginal: (saved) => coldIdentity.captureOriginal(saved),
+  });
+  const targetIdentity = marked
+    ? { version: 1 as const, kind: 'source-family' as const }
+    : undefined;
+  const targetId = 'c'.repeat(64);
+  const calls: string[] = [];
+  let current = true;
+  const target: CapturedProviderManagement = {
+    targetId,
+    profileId: profile.profileId,
+    configRevision: profile.configRevision,
+    ...(targetIdentity ? { targetIdentity } : {}),
+    isCurrent: () => current,
+    async request(operation, payload) {
+      calls.push(operation);
+      if (operation !== 'oauth.verify-original')
+        throw new Error('Only original verification is permitted');
+      const value = await verifier.verifyOriginal({
+        ...payload,
+        profileId: profile.profileId,
+        configRevision: profile.configRevision,
+      });
+      return { ok: true, value: { ...value } };
+    },
+  };
+  await mkdir(join(root, 'main-intents'), { mode: 0o700 });
+  const intents = new FileProviderOAuthIntentStore(join(root, 'main-intents'));
+  const values = oauthIntentValues(targetId, input, targetIdentity);
+  const proof = marked
+    ? await deriveSecretFingerprint(values)
+    : { fingerprint: createHash('sha256').update(JSON.stringify(values)).digest('hex') };
+  const saved: ProviderOAuthIntent = {
+    schemaVersion: 1,
+    runtimeId: 'opencode',
+    operationId: input.operationId,
+    targetId,
+    ...(targetIdentity ? { targetIdentity } : {}),
+    providerId: input.providerId,
+    methodIndex: input.methodIndex,
+    authOptionId: input.authOptionId,
+    displayName: input.displayName,
+    ...proof,
+  };
+  expect(await intents.create(saved)).toBe(true);
+  const assertCurrent = () => {
+    if (!current) throw new Error('Original scope lost');
+  };
+  const restore = vi.fn(async (original: ProviderOAuthIntent) => {
+    expect(original).toEqual(saved);
+    return target;
+  });
+  const capture = vi.fn(async (): Promise<CapturedProviderManagement> => forbidden());
+  const identify = vi.fn(async () => ({ assertCurrent, restore, capture }));
+  const openExternal = vi.fn(async () => forbidden());
+  const oauth = new CapturedProviderOAuth({ intents, restore, openExternal });
+  const prepare = vi.fn(async () => {
+    forbidden();
+    return null;
+  });
+  const finalize = vi.fn(async () => {
+    forbidden();
+    return { schemaVersion: 1 as const, runtimeId: 'opencode' as const };
+  });
+  const request = {
+    runtimeId: 'opencode' as const,
+    providerId: input.providerId,
+    method: 'oauth' as const,
+    oauthOperationId: input.operationId,
+    authMethodIndex: input.methodIndex,
+    authOptionId: input.authOptionId,
+    metadata: { ...input.fields },
+  };
+  return {
+    root,
+    producer,
+    verifier,
+    hostStore,
+    intents,
+    saved,
+    target,
+    oauth,
+    request,
+    calls,
+    forbidden,
+    prepare,
+    finalize,
+    identify,
+    capture,
+    restore,
+    openExternal,
+    scope: () => ({ assertCurrent, identify }),
+    stale: () => {
+      current = false;
+    },
+    cleanup: async () => {
+      await verifier.close();
+      await producer.close();
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+}
+
+it.each([false, true])(
+  'verifies actual completed Host original and joins one captured result without current catalog (marked=%s)',
+  async (marked) => {
+    const f = await completedOriginalFixture(marked);
+    try {
+      const before = await readFile(
+        join(
+          f.root,
+          'main-intents',
+          createHash('sha256').update(f.saved.operationId).digest('hex') + '.json'
+        )
+      );
+      const header = await readFile(join(f.root, '.host-fingerprint-identity.json'));
+      const original = f.hostStore.read(f.saved.operationId);
+      const pending = f.oauth.connectCaptured(f.request, f.scope, f.prepare, f.finalize);
+      expect(
+        f.oauth.connectCaptured(
+          { ...f.request, metadata: { ...f.request.metadata } },
+          f.scope,
+          f.prepare,
+          f.finalize
+        )
+      ).toBe(pending);
+      expect(await pending).toEqual({
+        schemaVersion: 1,
+        runtimeId: 'opencode',
+        completion: {
+          kind: 'completed-original',
+          operationId: f.saved.operationId,
+          providerId: f.saved.providerId,
+          methodIndex: f.saved.methodIndex,
+          authOptionId: f.saved.authOptionId,
+        },
+      });
+      expect(f.identify).toHaveBeenCalledTimes(1);
+      expect(f.calls).toEqual(['oauth.verify-original']);
+      expect(f.prepare).not.toHaveBeenCalled();
+      expect(f.finalize).not.toHaveBeenCalled();
+      expect(f.capture).not.toHaveBeenCalled();
+      expect(f.openExternal).not.toHaveBeenCalled();
+      expect(f.forbidden).not.toHaveBeenCalled();
+      expect(f.hostStore.read(f.saved.operationId)).toEqual(original);
+      expect(await readFile(join(f.root, '.host-fingerprint-identity.json'))).toEqual(header);
+      expect(
+        await readFile(
+          join(
+            f.root,
+            'main-intents',
+            createHash('sha256').update(f.saved.operationId).digest('hex') + '.json'
+          )
+        )
+      ).toEqual(before);
+    } finally {
+      await f.cleanup();
+    }
+  }
+);
+
+it('cannot turn a completed Host operation with different original fields into Main success', async () => {
+  const f = await completedOriginalFixture(true, true);
+  try {
+    await expect(
+      f.oauth.connectCaptured(f.request, f.scope, f.prepare, f.finalize)
+    ).rejects.toThrow();
+    expect(f.calls).toEqual(['oauth.verify-original']);
+    expect(f.prepare).not.toHaveBeenCalled();
+    expect(f.finalize).not.toHaveBeenCalled();
+    expect(f.forbidden).not.toHaveBeenCalled();
+    expect(f.hostStore.read(f.saved.operationId)).toMatchObject({
+      phase: 'completed',
+      resourceHeld: false,
+    });
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it.each(['header', 'scope', 'intent'] as const)(
+  'refuses lost original %s without fresh fallback',
+  async (loss) => {
+    const f = await completedOriginalFixture(true);
+    try {
+      if (loss === 'header') await unlink(join(f.root, '.host-fingerprint-identity.json'));
+      if (loss === 'scope') f.stale();
+      if (loss === 'intent') {
+        const nativeRead = f.intents.read.bind(f.intents);
+        let reads = 0;
+        vi.spyOn(f.intents, 'read').mockImplementation(async (id) =>
+          ++reads === 2 ? null : nativeRead(id)
+        );
+      }
+      await expect(
+        f.oauth.connectCaptured(f.request, f.scope, f.prepare, f.finalize)
+      ).rejects.toThrow();
+      expect(f.prepare).not.toHaveBeenCalled();
+      expect(f.finalize).not.toHaveBeenCalled();
+      expect(f.capture).not.toHaveBeenCalled();
+      expect(f.forbidden).not.toHaveBeenCalled();
+      if (loss === 'header')
+        await expect(
+          readFile(join(f.root, '.host-fingerprint-identity.json'))
+        ).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await f.cleanup();
+    }
+  }
+);
+
+it('the actual client and non-Claude wrapper join one completed-original result without catalog capture', async () => {
+  const f = await completedOriginalFixture(true);
+  try {
+    const current = vi.fn(() => true);
+    const scopes = vi.fn((_path: string | null, outer?: () => boolean) => {
+      expect(outer).toBe(current);
+      const scope = f.scope();
+      return {
+        identify: scope.identify,
+        assertCurrent: () => {
+          expect(outer?.()).toBe(true);
+          scope.assertCurrent();
+        },
+      };
+    });
+    const port = createCapturedRuntimeProviderManagementClient({
+      capture: f.capture,
+      captureOAuthScope: scopes,
+      oauth: { intents: f.intents, restore: f.restore, openExternal: f.openExternal },
+    });
+    const a = port.connectProvider(f.request, { isCurrent: current });
+    const b = port.connectProvider({ ...f.request }, { isCurrent: current });
+    expect(await a).toEqual(await b);
+    expect(await a).toMatchObject({
+      completion: { kind: 'completed-original', operationId: f.saved.operationId },
+    });
+    expect(scopes).toHaveBeenCalledTimes(2);
+    expect(f.identify).toHaveBeenCalledTimes(1);
+    expect(f.calls).toEqual(['oauth.verify-original']);
+    expect(f.capture).not.toHaveBeenCalled();
+    expect(f.openExternal).not.toHaveBeenCalled();
+    expect(f.forbidden).not.toHaveBeenCalled();
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('genuine absence performs one fresh native start and one joined final projection', async () => {
+  const f = await completedOriginalFixture(true);
+  try {
+    const request = { ...f.request, oauthOperationId: 'TEST-fresh-captured' };
+    const input = {
+      operationId: request.oauthOperationId,
+      providerId: request.providerId,
+      methodIndex: 2,
+      authOptionId: 'oauth:2',
+      displayName: 'TEST current provider',
+      fields: { ...request.metadata },
+    };
+    const calls: string[] = [];
+    const target: CapturedProviderManagement = {
+      ...f.target,
+      async request(method, payload) {
+        calls.push(method);
+        const value = {
+          ...payload,
+          profileId: f.target.profileId,
+          configRevision: f.target.configRevision,
+        };
+        const result =
+          method === 'oauth.start'
+            ? await f.producer.start(value)
+            : method === 'oauth.complete'
+              ? await f.producer.complete(value)
+              : method === 'oauth.authorization'
+                ? f.producer.authorization(value)
+                : method === 'oauth.read'
+                  ? f.producer.read(value)
+                  : method === 'oauth.cancel'
+                    ? await f.producer.cancel(value)
+                    : (() => {
+                        throw new Error('Unexpected operation');
+                      })();
+        return { ok: true, value: result === null ? null : { ...result } };
+      },
+    };
+    const openExternal = vi.fn(async () => {}),
+      originalRead = f.intents.read.bind(f.intents);
+    let initialReads = 0;
+    const oauth = new CapturedProviderOAuth({
+      intents: {
+        create: (intent) => f.intents.create(intent),
+        read: async (id) => {
+          const original = await originalRead(id);
+          if (!original) initialReads++;
+          return original;
+        },
+      },
+      restore: f.restore,
+      openExternal,
+    });
+    const capture = vi.fn(async () => target),
+      assertCurrent = () => {
+        expect(target.isCurrent()).toBe(true);
+      };
+    const scope = () => ({
+      assertCurrent,
+      identify: async () => ({ assertCurrent, capture, restore: f.restore }),
+    });
+    const prepare = vi.fn(async (route: { capture(): Promise<CapturedProviderManagement> }) => ({
+      target: await route.capture(),
+      input,
+    }));
+    const gate = Promise.withResolvers<void>();
+    const finalize = vi.fn(async () => {
+      expect(f.hostStore.read(input.operationId)).toMatchObject({
+        phase: 'completed',
+        resourceHeld: false,
+      });
+      await gate.promise;
+      return { schemaVersion: 1 as const, runtimeId: 'opencode' as const };
+    });
+    const a = oauth.connectCaptured(request, scope, prepare, finalize);
+    const b = oauth.connectCaptured({ ...request }, scope, prepare, finalize);
+    expect(a).toBe(b);
+    await vi.waitFor(() => expect(finalize).toHaveBeenCalledTimes(1));
+    expect(oauth.connectCaptured({ ...request }, scope, prepare, finalize)).toBe(a);
+    gate.resolve();
+    await a;
+    expect(initialReads).toBe(1);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(calls.filter((method) => method === 'oauth.start')).toHaveLength(1);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(finalize).toHaveBeenCalledTimes(1);
+    expect(await f.intents.read(input.operationId)).toMatchObject({
+      targetIdentity: { version: 1, kind: 'source-family' },
+    });
+  } finally {
+    await f.cleanup();
+  }
+});

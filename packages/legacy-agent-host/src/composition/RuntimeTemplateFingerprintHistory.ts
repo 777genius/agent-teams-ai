@@ -37,7 +37,7 @@ export class RuntimeTemplateFingerprintHistory {
     const expected = descriptor === undefined ? undefined : secretFingerprintKdfSchema.parse(descriptor);
     const checkPairs = (value: object) => {
       if (!validProfileDigestPairs(value)) held();
-      for (const key of ['recipeIdentity', 'templateDigestIdentity',
+      for (const key of ['recipeIdentity', 'baseRecipeIdentity', 'templateDigestIdentity',
         'configurationIdentity', 'baseConfigurationIdentity']) {
         if (!Object.hasOwn(value, key)) continue;
         const identity = Reflect.get(value, key) as { fingerprintKdf: SecretFingerprintKdf };

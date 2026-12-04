@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { Hash } from 'node:crypto';
 import { test } from 'node:test';
 import { readProviderAuthMethods } from '../dist/adapters/providers/readProviderAuthMethods.js';
+import { ClaudeAuthenticationCoordinator } from '../dist/composition/ClaudeAuthenticationCoordinator.js';
+import { claudeManagementProfileSchema } from '../dist/management/profile.js';
 
 test('native auth method indices stay original while public form metadata omits unknown extensions', () => {
   const result = readProviderAuthMethods([{ type: 'future-type', secretExtension: 'TEST-secret' }, {
@@ -34,4 +37,49 @@ test('empty optional placeholder and option hint are valid native form metadata'
   assert.equal(result[0]?.supported, true);
   assert.equal(result[0]?.prompts[0]?.placeholder, '');
   assert.equal(result[0]?.prompts[1]?.options[0]?.hint, '');
+});
+
+test('Claude private profile admission keeps canonical equality and refuses changes without raw-profile SHA', t => {
+  const secret = 'PRIVATE-Claude-auth-environment-token', update = Hash.prototype.update;
+  let rawProfileHashes = 0;
+  const hashes = t.mock.method(Hash.prototype, 'update', function (
+    this: import('node:crypto').Hash, ...args: Parameters<typeof update>
+  ) {
+    const data: unknown = args[0];
+    const input = typeof data === 'string' ? data : Buffer.isBuffer(data) ? data.toString('utf8') : '';
+    if (input.includes(secret)) rawProfileHashes++;
+    return Reflect.apply(update, this, args);
+  });
+  const profile = claudeManagementProfileSchema.parse({
+    provider: 'claude', sdkRevision: '0.3.305', profileId: 'TEST-auth-profile',
+    accountBinding: 'TEST-auth-account', configRevision: 'TEST-auth-config',
+    configNamespace: 'native-default', timeoutMs: 1000, cwd: process.cwd(),
+    environment: { HOME: process.cwd(), PATH: 'TEST-no-native-launch', ANTHROPIC_API_KEY: secret },
+    executable: { path: process.execPath, sha256: 'a'.repeat(64) },
+  });
+  let current = true, writerChecks = 0;
+  const coordinator = new ClaudeAuthenticationCoordinator([], () =>
+    assert.fail('profile admission does not select an OAuth target'), () => {
+    writerChecks++;
+    if (!current) throw new Error('TEST writer revoked');
+  }, () => assert.fail('profile admission never allocates a native process'));
+  const original = structuredClone(profile);
+  coordinator.admitProfile(profile);
+  coordinator.admitProfile({
+    ...original, settingSources: undefined,
+    environment: Object.fromEntries(Object.entries(original.environment).reverse()),
+  });
+  profile.environment.ANTHROPIC_API_KEY = secret + '-changed';
+  assert.throws(() => coordinator.admitProfile(profile), { code: 'conflict' });
+  assert.throws(() => coordinator.admitProfile({ ...original, configRevision: 'TEST-other-config' }),
+    { code: 'conflict' });
+  coordinator.admitProfile(original);
+  current = false;
+  assert.throws(() => coordinator.admitProfile(original), /TEST writer revoked/u);
+  current = true;
+  coordinator.seal();
+  assert.throws(() => coordinator.admitProfile(original), { code: 'held' });
+  assert.equal(writerChecks, 7, 'every admission rechecks the actual writer');
+  assert.equal(rawProfileHashes, 0, 'private auth profile equality creates no raw-profile fingerprint');
+  hashes.mock.restore();
 });

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createHostServer } from './index.js';
+import type { HostSourceInstallation } from './composition/readProfile.js';
 
 const major = Number(process.versions.node.split('.')[0]);
 const minor = Number(process.versions.node.split('.')[1]);
@@ -28,14 +29,48 @@ let server: ReturnType<typeof createHostServer>;
 try {
   const path = process.env.LEGACY_AGENT_HOST_PROFILE_PATH;
   const digest = process.env.LEGACY_AGENT_HOST_PROFILE_SHA256;
-  if (path || digest) {
-    if (!path || !digest) throw new Error('Invalid host profile');
+  const kind = process.env.LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND;
+  const descriptorPath = process.env.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH;
+  const descriptorSha256 = process.env.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256;
+  if ([path, digest, kind, descriptorPath, descriptorSha256].some((value) => value !== undefined)) {
+    if (path === undefined || digest === undefined || !path || !digest)
+      throw new Error('Invalid host profile');
+    let sourceInstallation: HostSourceInstallation | undefined;
+    if (kind === 'desktop') {
+      if (
+        descriptorPath === undefined ||
+        descriptorSha256 === undefined ||
+        !descriptorPath ||
+        !descriptorSha256
+      )
+        throw new Error('Invalid source installation');
+      sourceInstallation = {
+        kind: 'file-desktop',
+        profile: { path, sha256: digest },
+        descriptor: { path: descriptorPath, sha256: descriptorSha256 },
+      };
+    } else if (kind === 'host-profile') {
+      if (descriptorPath !== undefined || descriptorSha256 !== undefined)
+        throw new Error('Invalid source installation');
+      sourceInstallation = { kind: 'file-host-profile', profile: { path, sha256: digest } };
+    } else if (
+      kind !== undefined ||
+      descriptorPath !== undefined ||
+      descriptorSha256 !== undefined
+    ) {
+      throw new Error('Invalid source installation');
+    }
     // Transport-only hosts do not load provider SDKs or Team persistence machinery.
     const [{ createTeamHost }, { readTeamHostProfile }] = await Promise.all([
       import('./composition/TeamHost.js'),
       import('./composition/readProfile.js'),
     ]);
-    server = createTeamHost(readTeamHostProfile(path, digest), streams);
+    server = createTeamHost(
+      readTeamHostProfile(path, digest),
+      streams,
+      undefined,
+      sourceInstallation
+    );
   } else {
     server = createHostServer({ ...streams, buildId: 'legacy-agent-host/0.1.0' });
   }

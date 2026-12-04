@@ -70,18 +70,13 @@ export async function sendDesktopNativeCommandFromComposer(
     `document.querySelector('.message-composer-flat-layout textarea')?.value.trim()===${desktopJsLiteral(raw)}`,
     'selected command retains exact arguments'
   );
-  await ui.click(
-    'button.message-composer-send-button',
-    'Send original /' + name + ' once',
-    'Send'
-  );
+  await ui.click('button.message-composer-send-button', 'Send original /' + name + ' once', 'Send');
   await ui.waitRead(
     `document.querySelector('.message-composer-flat-layout textarea')?.value===''`,
     'command admission clears Composer'
   );
   return raw;
 }
-
 
 /** TEST-only display of the original Codex cost reply through existing UI controls. */
 export async function captureDesktopCodexCostReply<T>(
@@ -96,21 +91,33 @@ export async function captureDesktopCodexCostReply<T>(
 ): Promise<T> {
   assert.ok(reply.messageId.length > 0);
   const fullScreen = 'button[role="switch"][aria-label="Full Screen"]';
-  const wasFullScreen = await ui.waitRead(`(()=>{const rows=document.querySelectorAll(${desktopJsLiteral(fullScreen)});return rows.length===1&&!rows[0].disabled?rows[0].getAttribute('aria-checked'):null})()`, 'one original enabled chat fullscreen control');
+  const wasFullScreen = await ui.waitRead(
+    `(()=>{const rows=document.querySelectorAll(${desktopJsLiteral(fullScreen)});return rows.length===1&&!rows[0].disabled?rows[0].getAttribute('aria-checked'):null})()`,
+    'one original enabled chat fullscreen control'
+  );
   assert.ok(wasFullScreen === 'true' || wasFullScreen === 'false');
   if (wasFullScreen === 'false') {
     await ui.scrollTo(fullScreen, 'original chat fullscreen control');
     await ui.click(fullScreen, 'open original fullscreen chat for cost report');
-    await ui.waitRead(`document.querySelector(${desktopJsLiteral(fullScreen)})?.getAttribute('aria-checked')==='true'`, 'original fullscreen chat opened');
+    await ui.waitRead(
+      `document.querySelector(${desktopJsLiteral(fullScreen)})?.getAttribute('aria-checked')==='true'`,
+      'original fullscreen chat opened'
+    );
   }
   const costCard = `[data-timeline-row-key=${desktopJsLiteral(reply.messageId)}] article.activity-timeline-card`;
-  const expanded = await ui.waitRead(`(()=>{const rows=document.querySelectorAll(${desktopJsLiteral(costCard)});return rows.length===1?rows[0].getAttribute('data-expanded'):null})()`, 'one original Codex /cost report card');
+  const expanded = await ui.waitRead(
+    `(()=>{const rows=document.querySelectorAll(${desktopJsLiteral(costCard)});return rows.length===1?rows[0].getAttribute('data-expanded'):null})()`,
+    'one original Codex /cost report card'
+  );
   assert.ok(expanded === 'true' || expanded === 'false');
   if (expanded === 'false') {
     const header = `${costCard} > div[role="button"]`;
     await ui.scrollTo(header, 'original Codex /cost report header');
     await ui.click(header, 'expand original Codex /cost report once');
-    await ui.waitRead(`document.querySelector(${desktopJsLiteral(costCard)})?.getAttribute('data-expanded')==='true'`, 'original Codex /cost report expanded');
+    await ui.waitRead(
+      `document.querySelector(${desktopJsLiteral(costCard)})?.getAttribute('data-expanded')==='true'`,
+      'original Codex /cost report expanded'
+    );
   }
   // A stopped Goal footer changes the conversation viewport. Use its existing
   // reveal-latest control when offered; the original exact geometry proof remains mandatory.
@@ -126,9 +133,68 @@ export async function captureDesktopCodexCostReply<T>(
   const screenshot = await options.screenshot();
   if (wasFullScreen === 'false') {
     await ui.click(fullScreen, 'restore original chat after cost report');
-    await ui.waitRead(`document.querySelector(${desktopJsLiteral(fullScreen)})?.getAttribute('aria-checked')==='false'`, 'original chat layout restored');
+    await ui.waitRead(
+      `document.querySelector(${desktopJsLiteral(fullScreen)})?.getAttribute('aria-checked')==='false'`,
+      'original chat layout restored'
+    );
   }
   return screenshot;
+}
+
+/** Observe the one original command; receipt publication precedes its completed effect. */
+async function waitForOriginalDesktopNativeCommand(
+  read: () => Promise<Row[]>,
+  before: ReadonlySet<unknown>,
+  raw: string,
+  assertCurrent: () => void
+): Promise<Row> {
+  const deadline = Date.now() + 60_000;
+  let original: Row | undefined;
+  const assertWithin = (): void => {
+    assertCurrent();
+    assert.ok(
+      Date.now() < deadline,
+      'original UI command receipt; the original mutation is never repeated'
+    );
+  };
+  for (;;) {
+    assertWithin();
+    const entries = await read();
+    assertWithin();
+    const matches = entries.filter(
+      (row) =>
+        !before.has(row.commandId) &&
+        row.principalId === 'TEST-human' &&
+        record(row.command).operation === 'message.send' &&
+        String(record(record(row.command).payload).text).trim() === raw
+    );
+    if (original || matches.length) {
+      assert.equal(matches.length, 1);
+      const receipt = matches[0]!;
+      const { phase: _phase, result: _result, ...identity } = receipt;
+      assert.equal(record(receipt.command).commandId, receipt.commandId);
+      if (original) assert.deepEqual(identity, original, 'original UI command receipt changed');
+      else original = structuredClone(identity);
+      if (receipt.phase === 'completed') {
+        const result = record(receipt.result);
+        const message = record(result.message);
+        const payload = record(record(receipt.command).payload);
+        assert.equal(result.messageId, receipt.commandId);
+        assert.equal(result.deliveryId, record(receipt.effects).deliveryId);
+        assert.equal(message.messageId, receipt.commandId);
+        assert.equal(message.to, payload.to);
+        assert.equal(message.text, payload.text);
+        assert.equal(message.timestamp, receipt.createdAt);
+        assertWithin();
+        return receipt;
+      }
+      assert.ok(
+        receipt.phase === 'prepared' || receipt.phase === 'applying',
+        'original UI command receipt did not complete'
+      );
+    }
+    await new Promise<void>((done) => setTimeout(done, 100));
+  }
 }
 
 /** Called after the existing Launch turn and before its Stop; every send comes from actual Composer controls. */
@@ -230,7 +296,7 @@ export async function runDesktopNativeCommandsUiProof(
 
   const send = async (name: string, args = '') => {
     const before = new Set((await commandRows()).map((row) => row.commandId));
-    const raw = await sendDesktopNativeCommandFromComposer(cdp, ui, name, args, catalog => {
+    const raw = await sendDesktopNativeCommandFromComposer(cdp, ui, name, args, (catalog) => {
       for (const required of [
         '/compact',
         '/cost',
@@ -243,28 +309,11 @@ export async function runDesktopNativeCommandsUiProof(
         assert.equal(catalog.includes(excluded), false);
       proof.catalog = catalog;
     });
-    const original = await poll(
-      commandRows,
-      (entries) =>
-        entries.some(
-          (row) =>
-            !before.has(row.commandId) &&
-            row.principalId === 'TEST-human' &&
-            record(row.command).operation === 'message.send' &&
-            String(record(record(row.command).payload).text).trim() === raw
-        ),
-      'original UI command receipt'
-    );
-    const matches = original.filter(
-      (row) =>
-        !before.has(row.commandId) &&
-        row.principalId === 'TEST-human' &&
-        record(row.command).operation === 'message.send' &&
-        String(record(record(row.command).payload).text).trim() === raw
-    );
-    assert.equal(matches.length, 1);
-    const receipt = matches[0]!,
-      payload = record(record(receipt.command).payload);
+    const receipt = await waitForOriginalDesktopNativeCommand(commandRows, before, raw, () => {
+      options.assertOwnedRenderer();
+      assert.deepEqual(model.failures, []);
+    });
+    const payload = record(record(receipt.command).payload);
     assert.equal(receipt.phase, 'completed');
     assert.equal(payload.to, 'alice');
     assert.equal(payload.nativeCommand, true);
@@ -335,29 +384,43 @@ export async function runDesktopNativeCommandsUiProof(
     const expanded = await cdp.evaluate(cardRead('return card.getAttribute("data-expanded");'));
     assert.ok(expanded === 'true' || expanded === 'false', 'one exact native cost report card');
     if (expanded === 'false') {
-      await ui.clickExpression(cardRead(`
+      await ui.clickExpression(
+        cardRead(`
         if(card.getAttribute('data-expanded')!=='false')return null;
         const e=card.firstElementChild;if(e?.getAttribute('role')!=='button')return null;
         const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
         return r.width>0&&r.height>0&&hit&&(e===hit||e.contains(hit))?{x,y,tag:e.tagName}:null;
-      `), 'expand exact native cost reply once');
-      await ui.waitRead(cardRead('return card.getAttribute("data-expanded")==="true";'),
-        'original native cost report card expanded');
+      `),
+        'expand exact native cost reply once'
+      );
+      await ui.waitRead(
+        cardRead('return card.getAttribute("data-expanded")==="true";'),
+        'original native cost report card expanded'
+      );
     }
-    const moreButtons = '[...card.querySelectorAll("button")].filter(e=>e.textContent.trim()==="Show more")';
+    const moreButtons =
+      '[...card.querySelectorAll("button")].filter(e=>e.textContent.trim()==="Show more")';
     options.assertOwnedRenderer();
     const moreCount = await cdp.evaluate(cardRead(`return ${moreButtons}.length;`));
-    assert.ok(moreCount === 0 || moreCount === 1, 'one original inner cost expansion control at most');
+    assert.ok(
+      moreCount === 0 || moreCount === 1,
+      'one original inner cost expansion control at most'
+    );
     if (moreCount === 1) {
-      await ui.clickExpression(cardRead(`
+      await ui.clickExpression(
+        cardRead(`
         if(card.getAttribute('data-expanded')!=='true')return null;
         const buttons=${moreButtons};if(buttons.length!==1||buttons[0].disabled)return null;
         const e=buttons[0],r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
         return r.width>0&&r.height>0&&hit&&(e===hit||e.contains(hit))?{x,y,tag:e.tagName}:null;
-      `), 'expand original native cost body once');
-      await ui.waitRead(cardRead(`return card.getAttribute('data-expanded')==='true'&&
+      `),
+        'expand original native cost body once'
+      );
+      await ui.waitRead(
+        cardRead(`return card.getAttribute('data-expanded')==='true'&&
         ${moreButtons}.length===0&&[...card.querySelectorAll('button')].filter(e=>e.textContent.trim()==='Show less').length===1;`),
-        'original native cost body expanded');
+        'original native cost body expanded'
+      );
     }
     await revealDesktopReply(cdp, display, {
       messageId: commandId,

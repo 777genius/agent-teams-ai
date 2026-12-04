@@ -1,10 +1,13 @@
-import type { OpenConfig } from '@agent-teams/provider-session-contracts';
+import type { RuntimeActivityCoordinator } from './RuntimeActivityCoordinator.js';
+import { recordContextEpoch } from './inputPreparation.js';
+import type { OpenConfig, Event } from '@agent-teams/provider-session-contracts';
 import { RuntimeOwnerError } from './contracts.js';
 import { normalizeBinding, runtimeDigest } from './identity.js';
 import type {
   RuntimeBinding,
   RuntimeInput,
   RuntimeSessionRecord,
+  RuntimeSessionObservation,
   RuntimeTransaction,
 } from './contracts.js';
 
@@ -103,4 +106,72 @@ export function idle(record: RuntimeSessionRecord): boolean {
     !record.inputs.some(activeInput) &&
     !record.interactions.some((item) => item.phase === 'responding')
   );
+}
+
+export function applyRuntimeEvent(
+  record: RuntimeSessionRecord,
+  event: Event,
+  maxInteractions: number,
+  interactionTtl: number
+): void {
+  if (event.kind === 'compaction') {
+    recordContextEpoch(record, event);
+    return;
+  }
+  const input = record.inputs.find(
+    (item) => item.intent.inputId === event.inputId && item.operationRef === event.operationRef
+  );
+  if (!input || !activeInput(input)) return;
+  if (event.kind === 'result') {
+    if (event.outcome === 'unknown') input.phase = 'unknown';
+    else {
+      input.phase = 'terminal';
+      input.terminal = event.outcome;
+    }
+    for (const interaction of record.interactions)
+      if (interaction.inputId === input.intent.inputId && interaction.phase !== 'resolved')
+        interaction.phase = 'unknown';
+  } else if (event.kind === 'interaction' && !record.sealed) {
+    if (record.interactions.some((item) => item.interactionRef === event.interactionRef)) return;
+    if (
+      record.interactions.filter((item) => ['pending', 'responding'].includes(item.phase)).length >=
+      maxInteractions
+    ) {
+      record.nativeReady = false;
+      return;
+    }
+    record.interactions.push({
+      interactionRef: event.interactionRef,
+      inputId: input.intent.inputId,
+      operationRef: input.operationRef,
+      kind: event.request.kind,
+      expiresAt: Date.now() + interactionTtl,
+      phase: 'pending',
+    });
+  }
+}
+
+/** Read projections retain the same activity fence, authority and actual driver Map. */
+export function createRuntimeSessionReads(
+  activity: Pick<RuntimeActivityCoordinator, 'fenced'>,
+  authorize: (binding: RuntimeBinding, action: 'read') => void,
+  hasDriver: (binding: RuntimeBinding) => boolean
+) {
+  function readSession(binding: RuntimeBinding): RuntimeSessionObservation {
+    binding = normalizeBinding(binding);
+    return activity.fenced(binding, (tx) => {
+      authorize(binding, 'read');
+      return { record: tx.get(), attached: hasDriver(binding) };
+    });
+  }
+
+  /** Trusted composition custody inspection, like stopCapturedSession; never expose over RPC. */
+  function readCapturedSession(binding: RuntimeBinding): RuntimeSessionObservation {
+    binding = normalizeBinding(binding);
+    return activity.fenced(binding, (tx) => ({
+      record: tx.get(),
+      attached: hasDriver(binding),
+    }));
+  }
+  return { readSession, readCapturedSession };
 }

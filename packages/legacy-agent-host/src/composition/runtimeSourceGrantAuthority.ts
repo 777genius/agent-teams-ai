@@ -1,42 +1,83 @@
-import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
 import {
-  ManagementCommandError,
-  legacyStoredRuntimeSourceCommandSchema,
-} from '../management/commandRecords.js';
-import { managementDigest } from '../management/identity.js';
-import { secretFingerprintKdfSchema } from '../management/secretFingerprint.js';
+  runtimeSourceFamilyAddress,
+  protectedRuntimeSourceGrantSchema,
+} from './runtimeSourceContracts.js';
+import type { RuntimeSourceFamilyAuthority } from './runtimeSourceContracts.js';
+import { ManagementCommandError } from '../management/commandRecords.js';
+import { isDeepStrictEqual } from 'node:util';
 import { runtimeDigest } from '../runtime/identity.js';
 import {
-  publishRuntimeSourceSchema,
-  runtimeSourceGrantSchema,
-  runtimeSourceCandidateSchema,
+  runtimeSourceInputGrantSchema,
+  runtimeSourceRecipeSelectionSchema,
   protectedRuntimeSourceInputSchema,
-  protectedRuntimeSourceRecordSchema,
-  runtimeSourceIdentitySchema,
-  runtimeSourceReferenceSchema,
-  validRuntimeSourceIdentityPair,
 } from './runtimeSourceContracts.js';
+import { readStoredRuntimeSourcePublication } from '../adapters/profile/FileRuntimeSourceIndex.js';
+import {
+  captureOriginalRuntimeSourceMaterial,
+  PreparedRuntimeSourceSeed,
+} from './PreparedRuntimeSourceSeed.js';
+export {
+  emptyRuntimeSourceRevision,
+  protectedRuntimeSourceFingerprint,
+  protectedRuntimeSourceRevision,
+} from './runtimeSourceContracts.js';
+export {
+  readStoredRuntimeSourcePublication,
+  createStoredRuntimeSourcePublicationReader,
+  createStoredRuntimeSourcePublicationValidator,
+  validateRuntimeSourceHistory,
+  readStoredProtectedRuntimeSourcePublication,
+  assertProtectedRuntimeSourcePredecessorRelation,
+  runtimeSourcePublicationRecord,
+} from '../adapters/profile/FileRuntimeSourceIndex.js';
+import type { ProviderManagementProfile } from '../management/profile.js';
+import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import type {
   FileRuntimeSourceIndex,
   RuntimeSourceRecord,
 } from '../adapters/profile/FileRuntimeSourceIndex.js';
-import type {
-  ManagementCommandStore,
-  StoredRuntimeSourceCommand,
-} from '../management/commandRecords.js';
-import type { ProviderManagementProfile } from '../management/profile.js';
+import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { DesktopBackendDescriptor } from '../owned-process/readCapturedProfile.js';
-import type { PreparedRuntimeSourceSeeds } from './PreparedRuntimeSourceSeed.js';
 import type {
-  PublishRuntimeSource,
+  PreparedRuntimeSourceSeeds,
+  PreparedRuntimeSourceCandidate,
+} from './PreparedRuntimeSourceSeed.js';
+import type {
   RuntimeSourceGrant,
   RuntimeSourceCandidate,
   RuntimeSourceTeamScope,
-  ProtectedRuntimeSourceInput,
-  ProtectedRuntimeSourceRecord,
+  PublishRuntimeSource,
+  RuntimeSourceRecipeSelection,
 } from './runtimeSourceContracts.js';
+import type { RuntimeSourceRecipeOriginal } from './RuntimeSourcePreparation.js';
+import type { TeamHostProfile } from './teamHostProfile.js';
+import type { RuntimeMemberProfile } from './runtimeProfile.js';
 
-const held = (): never => { throw new ManagementCommandError('held'); };
+interface RuntimeSourceRecipeCapturePorts {
+  profile: TeamHostProfile;
+  originalProfile: TeamHostProfile;
+  proofs: PreparedRuntimeSourceSeeds;
+  assertCurrent(): void;
+  captureHistory(): {
+    index: ReturnType<FileRuntimeSourceIndex['read']>;
+    rows: StoredRuntimeSourceCommand[];
+    assertCurrent(): ReturnType<FileRuntimeSourceIndex['read']>;
+  };
+  captureOriginalFingerprintIdentity:
+    | ((receipt: StoredRuntimeSourceCommand) => CapturedHostFingerprintIdentity)
+    | undefined;
+  assertQualification(seed: ProviderManagementProfile, candidate: RuntimeSourceCandidate): void;
+  resolveRecipe(
+    record: RuntimeSourceRecord,
+    seed: ProviderManagementProfile,
+    recipe: RuntimeMemberProfile
+  ): RuntimeMemberProfile;
+}
+
+const held = (): never => {
+  throw new ManagementCommandError('held');
+};
 
 /** Data shared with Main; only the Host retains the actual installed issuer. */
 export type RuntimeSourceInstallationView =
@@ -49,7 +90,9 @@ export type RuntimeSourceInstallationView =
 
 /** Only current private recipe/authority absence may isolate already validated original history. */
 export class RuntimeSourceUnavailable extends ManagementCommandError {
-  constructor() { super('held'); }
+  constructor() {
+    super('held');
+  }
 }
 
 export interface RuntimeSourceSeedProfile {
@@ -60,20 +103,36 @@ export interface RuntimeSourceSeedProfile {
 
 /** The same private seed/grant predicate serves Host publication and independent Main admission. */
 export function selectRuntimeSourceSeed(
-  profile: RuntimeSourceSeedProfile, raw: RuntimeSourceGrant, retained = false
+  profile: RuntimeSourceSeedProfile,
+  raw: RuntimeSourceGrant,
+  retained = false
 ): ProviderManagementProfile {
   const unavailable = (): never => {
     if (retained) throw new RuntimeSourceUnavailable();
     throw new ManagementCommandError('conflict');
   };
-  const grant = runtimeSourceGrantSchema.parse(raw);
+  const grant = runtimeSourceInputGrantSchema.parse(raw);
   if (grant.ownerId !== profile.owner.ownerId || grant.ownerRevision !== profile.owner.revision)
     return unavailable();
-  if (grant.teamScopes.some(scope => !profile.teams.some(team =>
-    team.scope.teamId === scope.teamId && team.scope.projectId === scope.projectId &&
-    team.scope.workspaceId === scope.workspaceId))) return unavailable();
-  const seeds = profile.management?.filter(row => row.profileId === grant.profileId &&
-    row.configRevision === grant.configRevision && row.provider === grant.runtimeId) ?? [];
+  if (
+    grant.teamScopes.some(
+      (scope) =>
+        !profile.teams.some(
+          (team) =>
+            team.scope.teamId === scope.teamId &&
+            team.scope.projectId === scope.projectId &&
+            team.scope.workspaceId === scope.workspaceId
+        )
+    )
+  )
+    return unavailable();
+  const seeds =
+    profile.management?.filter(
+      (row) =>
+        row.profileId === grant.profileId &&
+        row.configRevision === grant.configRevision &&
+        row.provider === grant.runtimeId
+    ) ?? [];
   if (seeds.length > 1) throw new ManagementCommandError('conflict');
   const seed = seeds[0];
   if (!seed || (grant.projectPath !== null && grant.projectPath !== seed.cwd)) return unavailable();
@@ -81,125 +140,74 @@ export function selectRuntimeSourceSeed(
 }
 
 export function runtimeSourceNativeIdentityMatches(
-  seed: ProviderManagementProfile, candidate: RuntimeSourceCandidate,
-  identity: { nativeVersion?: string | undefined; seedNativeVersion?: string | undefined } | undefined
+  seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate,
+  identity:
+    | { nativeVersion?: string | undefined; seedNativeVersion?: string | undefined }
+    | undefined
 ): boolean {
-  return candidate.nativeCli !== undefined && identity?.nativeVersion === candidate.nativeCli.version &&
-    (seed.provider !== 'claude' || candidate.executable.sha256 === seed.executable.sha256 ||
-      identity?.seedNativeVersion === candidate.nativeCli.version);
+  return (
+    candidate.nativeCli !== undefined &&
+    identity?.nativeVersion === candidate.nativeCli.version &&
+    (seed.provider !== 'claude' ||
+      candidate.executable.sha256 === seed.executable.sha256 ||
+      identity?.seedNativeVersion === candidate.nativeCli.version)
+  );
 }
 
 /** Shared original Team/project association; a current source pointer supplies no authority. */
 export function runtimeSourceGrantMatchesScope(
-  grant: RuntimeSourceGrant, scope: RuntimeSourceTeamScope, projectPath: string
+  grant: RuntimeSourceGrant,
+  scope: RuntimeSourceTeamScope,
+  projectPath: string
 ): boolean {
-  return (grant.projectPath === null || grant.projectPath === projectPath) &&
-    (grant.teamScopes.some(row => row.teamId === scope.teamId &&
-      row.projectId === scope.projectId && row.workspaceId === scope.workspaceId) ||
-      (scope.projectId === grant.contextId && scope.workspaceId === grant.contextId));
+  return (
+    (grant.projectPath === null || grant.projectPath === projectPath) &&
+    (grant.teamScopes.some(
+      (row) =>
+        row.teamId === scope.teamId &&
+        row.projectId === scope.projectId &&
+        row.workspaceId === scope.workspaceId
+    ) ||
+      (scope.projectId === grant.contextId && scope.workspaceId === grant.contextId))
+  );
 }
 
 export function assertRuntimeSourceScopeAvailable(
   profile: { creation?: { contextIds: readonly string[] } | undefined },
-  grant: RuntimeSourceGrant, scope: RuntimeSourceTeamScope, projectPath: string
+  grant: RuntimeSourceGrant,
+  scope: RuntimeSourceTeamScope,
+  projectPath: string
 ): void {
   if (!runtimeSourceGrantMatchesScope(grant, scope, projectPath)) held();
-  if (!grant.teamScopes.some(row => row.teamId === scope.teamId &&
-    row.projectId === scope.projectId && row.workspaceId === scope.workspaceId) &&
-    !profile.creation?.contextIds.includes(grant.contextId)) throw new RuntimeSourceUnavailable();
+  if (
+    !grant.teamScopes.some(
+      (row) =>
+        row.teamId === scope.teamId &&
+        row.projectId === scope.projectId &&
+        row.workspaceId === scope.workspaceId
+    ) &&
+    !profile.creation?.contextIds.includes(grant.contextId)
+  )
+    throw new RuntimeSourceUnavailable();
 }
 
 /** Aliases may repeat a scope; every other authority field and the exact scope set must match. */
-export function sameRuntimeSourceGrantAuthority(a: RuntimeSourceGrant, b: RuntimeSourceGrant): boolean {
+export function sameRuntimeSourceGrantAuthority(
+  a: RuntimeSourceGrant,
+  b: RuntimeSourceGrant
+): boolean {
   const normalize = ({ teamScopes, ...identity }: RuntimeSourceGrant) => ({
     ...identity,
-    teamScopes: [...new Set(teamScopes.map(scope =>
-      JSON.stringify([scope.teamId, scope.projectId, scope.workspaceId])))].sort(),
+    teamScopes: [
+      ...new Set(
+        teamScopes.map((scope) =>
+          JSON.stringify([scope.teamId, scope.projectId, scope.workspaceId])
+        )
+      ),
+    ].sort(),
   });
   return runtimeDigest(normalize(a)) === runtimeDigest(normalize(b));
-}
-
-interface DecodedPublication {
-  text: string;
-  input: PublishRuntimeSource;
-  fingerprint: string;
-  revision: string;
-}
-
-function decodePublication(text: string): DecodedPublication {
-  const input = publishRuntimeSourceSchema.parse(JSON.parse(text));
-  return { text, input, fingerprint: runtimeDigest(input), revision: runtimeDigest({
-    previousRevision: input.expectedRevision,
-    commandId: input.commandId,
-    grant: input.grant,
-    candidate: input.candidate,
-    ...(input.intent ? { intent: input.intent } : {}),
-  }) };
-}
-
-function readStoredPublication(saved: StoredRuntimeSourceCommand,
-  decode: (text: string) => DecodedPublication): PublishRuntimeSource {
-  if (!saved.publicationJson) return held();
-  let decoded: DecodedPublication;
-  try { decoded = decode(saved.publicationJson); }
-  catch { return held(); }
-  const { input } = decoded;
-  if (
-    input.commandId !== saved.commandId ||
-    input.expectedRevision !== saved.expectedRevision ||
-    decoded.fingerprint !== saved.fingerprint ||
-    saved.sourceId !== input.grant.targetId ||
-    saved.resourceId !== input.grant.targetId ||
-    saved.profileId !== input.grant.profileId ||
-    saved.configRevision !== input.grant.configRevision ||
-    saved.providerId !== input.grant.runtimeId ||
-    saved.revision !== decoded.revision
-  ) return held();
-  // Private JSON/schema output; exported readers still clone before exposing it.
-  return input;
-}
-
-/** Structural history only. Its recorded selection digest never supplies a missing private seed. */
-export function readStoredRuntimeSourcePublication(saved: StoredRuntimeSourceCommand): PublishRuntimeSource {
-  return structuredClone(readStoredPublication(saved, decodePublication));
-}
-
-function createStoredRuntimeSourcePublicationProjection<T>(
-  project: (input: PublishRuntimeSource) => T
-): (saved: StoredRuntimeSourceCommand) => T {
-  // Share the existing single-publication UTF-8 budget across at most two decodes.
-  const maximumBytes = 2 * 1024 * 1024;
-  let retained: (DecodedPublication & { bytes: number })[] = [];
-  return saved => {
-    try {
-      return project(readStoredPublication(saved, text => {
-        const previous = retained.find(value => value.text === text);
-        if (previous) {
-          retained = [previous, ...retained.filter(value => value !== previous)];
-          return previous;
-        }
-        const decoded = decodePublication(text), bytes = Buffer.byteLength(text);
-        if (bytes <= maximumBytes) {
-          retained = [{ ...decoded, bytes }, ...retained].slice(0, 2);
-          while (retained.reduce((total, value) => total + value.bytes, 0) > maximumBytes) retained.pop();
-        }
-        return decoded;
-      }));
-    } catch (error) {
-      retained = [];
-      throw error;
-    }
-  };
-}
-
-/** One index's pure JSON work only; every receipt comparison and physical read stays fresh. */
-export function createStoredRuntimeSourcePublicationReader(): typeof readStoredRuntimeSourcePublication {
-  return createStoredRuntimeSourcePublicationProjection(input => structuredClone(input));
-}
-
-/** History consumes only validation; no private decoded object escapes this void projection. */
-export function createStoredRuntimeSourcePublicationValidator(): (saved: StoredRuntimeSourceCommand) => void {
-  return createStoredRuntimeSourcePublicationProjection(() => undefined);
 }
 
 /** Legacy verification is read-only; a new publication must use a prepared strong seed proof. */
@@ -217,234 +225,518 @@ export function originalRuntimeSourceSelectionDigest(
 export function readOriginalRuntimeSourcePublication(
   saved: StoredRuntimeSourceCommand,
   seedFor: (grant: RuntimeSourceGrant) => ProviderManagementProfile,
-  prepared?: PreparedRuntimeSourceSeeds
+  prepared?: PreparedRuntimeSourceSeeds,
+  candidate?: PreparedRuntimeSourceCandidate
 ): PublishRuntimeSource {
   const input = readStoredRuntimeSourcePublication(saved);
   const seed = seedFor(input.grant);
-  if (saved.profileId !== seed.profileId || saved.configRevision !== seed.configRevision ||
-      saved.providerId !== seed.provider ||
-      saved.selectionDigest !== originalRuntimeSourceSelectionDigest(saved, input.grant, seed, prepared)) return held();
+  if (
+    saved.profileId !== seed.profileId ||
+    saved.configRevision !== seed.configRevision ||
+    saved.providerId !== seed.provider ||
+    saved.selectionDigest !==
+      originalRuntimeSourceSelectionDigest(saved, input.grant, seed, prepared)
+  )
+    return held();
+  if (Object.hasOwn(saved, 'sourceIdentity')) {
+    const original = protectedRuntimeSourceInputSchema.parse(input);
+    const proof = (prepared ?? held()).current(seed, original.sourceIdentity.fingerprintKdf);
+    if (
+      !isDeepStrictEqual(
+        PreparedRuntimeSourceSeed.prototype.candidateIdentity.call(
+          proof,
+          candidate ?? held(),
+          original.grant,
+          original.candidate
+        ),
+        original.sourceIdentity
+      )
+    )
+      held();
+  }
   return input;
 }
 
-/** Validate every original record and pointer, including currently ineligible sources. */
-export function validateRuntimeSourceHistory(
-  index: ReturnType<FileRuntimeSourceIndex['read']>,
-  commands: Pick<ManagementCommandStore, 'read'>,
-  validatePublication: (saved: StoredRuntimeSourceCommand) => void = readStoredRuntimeSourcePublication
-): void {
-  const previous = new Map<string, string>(), grants = new Map<string, string>(),
-    selections = new Map<string, Pick<StoredRuntimeSourceCommand, 'selectionDigest' | 'selectionFingerprintKdf'>>();
-  for (const record of index.records) {
-    const sourceId = record.grant.targetId, grantDigest = runtimeDigest(record.grant),
-      receipt = commands.read(record.commandId);
-    if (!receipt || receipt.kind !== 'runtime.source') return held();
-    if (receipt.selectionFingerprintKdf !== undefined && !receipt.publicationJson) return held();
-    if (receipt.publicationJson) validatePublication(receipt);
-    const priorSelection = selections.get(sourceId);
-    const sameProtection = priorSelection?.selectionFingerprintKdf?.version === receipt.selectionFingerprintKdf?.version &&
-      priorSelection?.selectionFingerprintKdf?.salt === receipt.selectionFingerprintKdf?.salt;
-    if (
-      (grants.has(sourceId) && grants.get(sourceId) !== grantDigest) ||
-      (priorSelection !== undefined && (sameProtection
-        ? priorSelection.selectionDigest !== receipt.selectionDigest
-        : priorSelection.selectionFingerprintKdf !== undefined || receipt.selectionFingerprintKdf === undefined)) ||
-      record.previousRevision !== (previous.get(sourceId) ?? receipt.selectionDigest) ||
-      receipt.resourceHeld || receipt.phase === 'held' || receipt.phase === 'verifying' ||
-      (record.candidate.nativeCli && (!['verified', 'published'].includes(receipt.phase) ||
-        receipt.nativeVersion !== record.candidate.nativeCli.version)) ||
-      receipt.revision !== record.revision || receipt.sourceId !== sourceId ||
-      receipt.resourceId !== sourceId || receipt.profileId !== record.grant.profileId ||
-      receipt.configRevision !== record.grant.configRevision ||
-      receipt.providerId !== record.grant.runtimeId ||
-      receipt.expectedRevision !== record.previousRevision ||
-      receipt.fingerprint !== runtimeDigest({
-        grant: record.grant, commandId: record.commandId,
-        expectedRevision: record.previousRevision, candidate: record.candidate,
-        ...(record.intent ? { intent: record.intent } : {}),
-      })
-    ) held();
-    grants.set(sourceId, grantDigest);
-    selections.set(sourceId, receipt);
-    previous.set(sourceId, record.revision);
-  }
-  if (previous.size !== index.current.length ||
-      index.current.some(pointer => previous.get(pointer.sourceId) !== pointer.revision)) held();
-}
-
-/** An empty-address revision is metadata; actual absence and family debt remain owner checks. */
-export function emptyRuntimeSourceRevision(sourceId: string): string {
-  return managementDigest({
-    domain: 'agent-teams/runtime-source-empty/v1',
-    sourceId: runtimeSourceReferenceSchema.shape.sourceId.parse(sourceId),
-  });
-}
-
-function protectedPublicationIdentity(input: ProtectedRuntimeSourceInput) {
-  return {
-    commandId: input.commandId,
-    grant: input.grant,
-    sourceIdentity: input.sourceIdentity,
-    predecessor: input.predecessor,
-    intent: input.intent ?? null,
-  };
-}
-
-/** The complete raw candidate is separately slow-protected, never fast-hashed here. */
-export function protectedRuntimeSourceFingerprint(raw: unknown): string {
-  const input = protectedRuntimeSourceInputSchema.parse(raw);
-  return managementDigest({
-    domain: 'agent-teams/runtime-source-command/v3',
-    expectedRevision: input.expectedRevision,
-    ...protectedPublicationIdentity(input),
-  });
-}
-
-export function protectedRuntimeSourceRevision(raw: unknown): string {
-  const input = protectedRuntimeSourceInputSchema.parse(raw);
-  return managementDigest({
-    domain: 'agent-teams/runtime-source-revision/v3',
-    previousRevision: input.expectedRevision,
-    ...protectedPublicationIdentity(input),
-  });
-}
-
-// This private structural reader is deliberately absent from the active command union.
-// safeExtend retains every existing phase/native/reason and publication-byte refinement.
-const protectedStoredSourceSchema = legacyStoredRuntimeSourceCommandSchema.safeExtend({
-  selectionFingerprintKdf: secretFingerprintKdfSchema,
-  sourceIdentity: runtimeSourceIdentitySchema,
-  publicationJson: legacyStoredRuntimeSourceCommandSchema.shape.publicationJson.unwrap(),
-});
-
-function protectedRecord(input: ProtectedRuntimeSourceInput): ProtectedRuntimeSourceRecord {
-  const { expectedRevision, ...body } = input;
-  return {
-    revision: protectedRuntimeSourceRevision(input),
-    previousRevision: expectedRevision,
-    ...body,
-  };
-}
-
-/** Full original relation only: phase/cleanup/ACK and actual material authority stay separate. */
-export function readStoredProtectedRuntimeSourcePublication(
-  raw: unknown,
-  record?: unknown
-): ProtectedRuntimeSourceInput {
-  try {
-    if (!raw || typeof raw !== 'object' || !validRuntimeSourceIdentityPair(raw)) return held();
-    const saved = protectedStoredSourceSchema.parse(raw);
-    const input = protectedRuntimeSourceInputSchema.parse(JSON.parse(saved.publicationJson));
-    if (
-      input.commandId !== saved.commandId ||
-      input.expectedRevision !== saved.expectedRevision ||
-      protectedRuntimeSourceFingerprint(input) !== saved.fingerprint ||
-      protectedRuntimeSourceRevision(input) !== saved.revision ||
-      saved.sourceId !== input.grant.targetId ||
-      saved.resourceId !== input.grant.targetId ||
-      saved.profileId !== input.grant.profileId ||
-      saved.configRevision !== input.grant.configRevision ||
-      saved.providerId !== input.grant.runtimeId ||
-      !isDeepStrictEqual(saved.sourceIdentity, input.sourceIdentity)
-    )
-      return held();
-    if (
-      record !== undefined &&
-      !isDeepStrictEqual(protectedRuntimeSourceRecordSchema.parse(record), protectedRecord(input))
-    )
-      return held();
-    return structuredClone(input);
-  } catch {
-    return held();
-  }
-}
-
-function readLegacyPredecessor(raw: unknown, record: RuntimeSourceRecord) {
-  const saved = legacyStoredRuntimeSourceCommandSchema.parse(raw);
-  const grant = runtimeSourceGrantSchema.parse(record.grant);
-  const candidate = runtimeSourceCandidateSchema.parse(record.candidate);
-  const intent = Object.hasOwn(record, 'intent')
-    ? { intent: publishRuntimeSourceSchema.shape.intent.parse(record.intent) }
-    : {};
-  const expected = {
-    revision: saved.revision,
-    previousRevision: saved.expectedRevision,
-    commandId: saved.commandId,
-    grant,
-    candidate,
-    ...intent,
-  };
+export function captureRuntimeSourceRecipeOriginalInput(
+  ports: RuntimeSourceRecipeCapturePorts,
+  raw: RuntimeSourceRecipeSelection
+): ConstructorParameters<typeof RuntimeSourceRecipeOriginal>[2] {
+  const selection = runtimeSourceRecipeSelectionSchema.parse(raw);
+  const runtime = ports.originalProfile.runtime;
+  const recipe =
+    (selection.slot.kind === 'member' ? runtime?.members : runtime?.providerTemplates)?.[
+      selection.slot.index
+    ] ?? held();
+  if (selection.slot.kind === 'member' && recipe.teamId !== selection.scope.teamId) held();
+  ports.assertCurrent();
+  const history = ports.captureHistory();
+  const choice = selection.selection;
+  const record =
+    choice.kind === 'current'
+      ? selectCurrentRuntimeSourceRecord(
+          history.index,
+          selection.scope,
+          selection.projectPath,
+          recipe.provider
+        )
+      : choice.kind === 'reference'
+        ? history.index.records.find(
+            (row) =>
+              row.grant.targetId === choice.reference.sourceId &&
+              row.revision === choice.reference.revision
+          )
+        : undefined;
+  if (choice.kind === 'reference' && !record) held();
   if (
-    !isDeepStrictEqual(record, expected) ||
-    saved.sourceId !== grant.targetId ||
-    saved.resourceId !== grant.targetId ||
-    saved.profileId !== grant.profileId ||
-    saved.configRevision !== grant.configRevision ||
-    saved.providerId !== grant.runtimeId
+    record &&
+    (record.grant.runtimeId !== recipe.provider ||
+      !runtimeSourceGrantMatchesScope(record.grant, selection.scope, selection.projectPath))
   )
-    return held();
-  const input = {
-    grant,
-    commandId: saved.commandId,
-    expectedRevision: saved.expectedRevision,
-    candidate,
-    ...(record.intent ? { intent: record.intent } : {}),
-  };
-  if (
-    saved.fingerprint !== runtimeDigest(input) ||
-    saved.revision !==
-      runtimeDigest({
-        previousRevision: saved.expectedRevision,
-        commandId: saved.commandId,
-        grant,
-        candidate,
-        ...(record.intent ? { intent: record.intent } : {}),
-      })
-  )
-    return held();
-  if (saved.publicationJson) {
-    if (!isDeepStrictEqual(readStoredRuntimeSourcePublication(saved), input)) return held();
-  } else if (saved.selectionFingerprintKdf !== undefined) return held();
-  return saved;
-}
-
-/** One actual predecessor relation; this neither chooses a tail nor authorizes consuming it. */
-export function assertProtectedRuntimeSourcePredecessorRelation(
-  raw: unknown,
-  previous?: { record: RuntimeSourceRecord | ProtectedRuntimeSourceRecord; receipt: unknown }
-): void {
-  try {
-    const input = protectedRuntimeSourceInputSchema.parse(raw),
-      predecessor = input.predecessor;
-    if (predecessor.kind === 'seed') {
-      if (
-        previous !== undefined ||
-        input.expectedRevision !== emptyRuntimeSourceRevision(input.grant.targetId)
-      )
-        held();
-      return;
+    held();
+  if (record)
+    assertRuntimeSourceScopeAvailable(
+      ports.profile,
+      record.grant,
+      selection.scope,
+      selection.projectPath
+    );
+  const reference = record
+    ? { sourceId: record.grant.targetId, revision: record.revision }
+    : undefined;
+  const receipt = record
+    ? (history.rows.find((row) => row.commandId === record.commandId) ?? held())
+    : undefined;
+  let seed: ProviderManagementProfile | undefined;
+  if (record) {
+    try {
+      seed = structuredClone(selectRuntimeSourceSeed(ports.profile, record.grant, true));
+    } catch (error) {
+      if (!(error instanceof RuntimeSourceUnavailable)) throw error;
     }
-    if (!previous) return held();
-    const record = previous.record;
-    if (predecessor.kind === 'protected') {
-      readStoredProtectedRuntimeSourcePublication(previous.receipt, record);
-      if (record.grant.targetId !== input.grant.targetId) held();
-    } else {
-      const saved = readLegacyPredecessor(previous.receipt, record);
-      const algorithm =
-        saved.selectionFingerprintKdf === undefined ? 'raw-seed-v1' : 'protected-seed-v2';
-      if (predecessor.algorithm !== algorithm) held();
-    }
+  }
+  // This shared guard has no current-pointer relation, caller cutoff or preparation seal.
+  let selectedHeader: CapturedHostFingerprintIdentity | undefined;
+  const stable = () => {
+    history.assertCurrent();
+    selectedHeader?.assertCurrent();
     if (
-      predecessor.sourceId !== record.grant.targetId ||
-      predecessor.revision !== record.revision ||
-      predecessor.commandId !== record.commandId ||
-      input.expectedRevision !== record.revision ||
-      input.commandId === record.commandId ||
-      protectedRuntimeSourceRevision(input) === record.revision
+      record &&
+      seed &&
+      !isDeepStrictEqual(selectRuntimeSourceSeed(ports.profile, record.grant, true), seed)
     )
       held();
-  } catch {
+  };
+  const assertSelection = () => {
+    const current = history.assertCurrent();
+    if (choice.kind === 'current') {
+      const selected = selectCurrentRuntimeSourceRecord(
+        current,
+        selection.scope,
+        selection.projectPath,
+        recipe.provider
+      );
+      if (!isDeepStrictEqual(selected, record)) held();
+    }
+  };
+  const metadataCurrent = () => {
+    stable();
+    if (!record) return;
+    if (!seed || !receipt || receipt.phase !== 'published' || receipt.resourceHeld)
+      throw new RuntimeSourceUnavailable();
+    if (receipt.selectionFingerprintKdf !== undefined) {
+      selectedHeader ??= ports.captureOriginalFingerprintIdentity?.(receipt) ?? held();
+      selectedHeader.assertCurrent();
+      if (!isDeepStrictEqual(selectedHeader.value.fingerprintKdf, receipt.selectionFingerprintKdf))
+        held();
+    }
+    ports.assertQualification(seed, record.candidate);
+    if (
+      record.candidate.nativeCli &&
+      !runtimeSourceNativeIdentityMatches(seed, record.candidate, receipt)
+    )
+      held();
+  };
+  const material =
+    record && receipt && seed
+      ? captureOriginalRuntimeSourceMaterial({
+          receipt,
+          grant: record.grant,
+          candidate: record.candidate,
+          seed,
+          proofs: ports.proofs,
+          assertOriginal: metadataCurrent,
+        })
+      : undefined;
+  const qualified = () => {
+    metadataCurrent();
+    if (record) (material ?? held()).assertCurrent();
+  };
+  const original: ConstructorParameters<typeof RuntimeSourceRecipeOriginal>[2] = {
+    selection,
+    recipe: structuredClone(recipe),
+    reference,
+    assertCurrent: assertSelection,
+    assertOriginal: stable,
+    assertMetadataCurrent: metadataCurrent,
+    prepare: async (assertOperation) => {
+      stable();
+      assertOperation();
+      metadataCurrent();
+      if (record) await (material ?? held()).prepare(assertOperation);
+      qualified();
+      assertOperation();
+      return qualified;
+    },
+    resolve: (selected) =>
+      record && seed ? ports.resolveRecipe(record, seed, selected) : structuredClone(selected),
+    assertHeader: (identity) => {
+      metadataCurrent();
+      identity.assertCurrent();
+      if (selectedHeader && selectedHeader.value !== identity.value) held();
+      metadataCurrent();
+    },
+  };
+  original.assertCurrent();
+  ports.assertCurrent();
+  return original;
+}
+
+/** Pure pointer selection; the real owner separately checks scope, history and material. */
+export function selectCurrentRuntimeSourceRecord(
+  index: ReturnType<FileRuntimeSourceIndex['read']>,
+  scope: RuntimeSourceTeamScope,
+  projectPath: string,
+  provider: RuntimeMemberProfile['provider']
+): RuntimeSourceRecord | undefined {
+  const available = index.current
+    .map((pointer) => index.records.find((row) => row.revision === pointer.revision)!)
+    .filter(
+      (record) =>
+        record.grant.runtimeId === provider &&
+        runtimeSourceGrantMatchesScope(record.grant, scope, projectPath)
+    );
+  const project = available.filter((record) => record.grant.projectPath === projectPath);
+  const selected = project.length
+    ? project
+    : available.filter((record) => record.grant.projectPath === null);
+  if (selected.length > 1) held();
+  return selected[0];
+}
+
+function immutableSourceCommand(row: StoredRuntimeSourceCommand) {
+  const {
+    phase: _phase,
+    resourceHeld: _held,
+    nativeVersion: _native,
+    seedNativeVersion: _seedNative,
+    reason: _reason,
+    ...original
+  } = row;
+  return original;
+}
+
+/** The actual owner retains structural custody even before any Header/material preparation. */
+export function captureRuntimeSourceStructuralHistory(ports: {
+  commands: {
+    list(): Iterable<import('../management/commandRecords.js').StoredManagementCommand>;
+    read(
+      commandId: string
+    ): import('../management/commandRecords.js').StoredManagementCommand | undefined;
+  };
+  read(): ReturnType<FileRuntimeSourceIndex['read']>;
+  validatePublication(saved: StoredRuntimeSourceCommand): void;
+  assertOriginal(): void;
+  loseOriginal(): void;
+}) {
+  const read = () => {
+    ports.assertOriginal();
+    try {
+      const rows = [...ports.commands.list()].filter(
+        (row): row is StoredRuntimeSourceCommand => row.kind === 'runtime.source'
+      );
+      const index = ports.read();
+      for (const row of rows) {
+        if (!isDeepStrictEqual(ports.commands.read(row.commandId), row)) held();
+        if (row.selectionFingerprintKdf !== undefined) ports.validatePublication(row);
+        if (
+          row.phase === 'published' &&
+          !index.records.some(
+            (record) => record.commandId === row.commandId && record.revision === row.revision
+          )
+        )
+          held();
+      }
+      for (const record of index.records)
+        if (!rows.some((row) => row.commandId === record.commandId)) held();
+      ports.assertOriginal();
+      return { index, rows };
+    } catch (error) {
+      ports.loseOriginal();
+      throw error;
+    }
+  };
+  const frame = read();
+  const assertCurrent = () => {
+    ports.assertOriginal();
+    try {
+      const next = read();
+      for (const record of frame.index.records)
+        if (
+          !isDeepStrictEqual(
+            next.index.records.find((row) => row.commandId === record.commandId),
+            record
+          )
+        )
+          held();
+      for (const row of frame.rows) {
+        const current = next.rows.find((value) => value.commandId === row.commandId);
+        if (
+          !current ||
+          !isDeepStrictEqual(immutableSourceCommand(current), immutableSourceCommand(row))
+        )
+          held();
+        if (
+          frame.index.records.some((record) => record.commandId === row.commandId) &&
+          !isDeepStrictEqual(current, row)
+        )
+          held();
+      }
+      return next.index;
+    } catch (error) {
+      ports.loseOriginal();
+      throw error;
+    }
+  };
+  return { ...frame, assertCurrent };
+}
+
+/** Actual installed provenance plus the finite current authority relation, without material derivation. */
+export function captureRuntimeSourceGrantAuthority(
+  profile: TeamHostProfile,
+  raw: RuntimeSourceGrant,
+  readActualAuthority: () => RuntimeSourceInstallationView
+) {
+  const grant = protectedRuntimeSourceGrantSchema.parse(raw);
+  const view = readActualAuthority();
+  if (
+    view.kind !== grant.sourceAuthority.kind ||
+    profile.owner.ownerId !== grant.ownerId ||
+    profile.owner.revision !== grant.ownerRevision ||
+    grant.teamScopes.some(
+      (scope) =>
+        !profile.teams.some(
+          (team) =>
+            team.scope.teamId === scope.teamId &&
+            team.scope.projectId === scope.projectId &&
+            team.scope.workspaceId === scope.workspaceId
+        )
+    )
+  )
     held();
+  const owner = {
+    ownerId: profile.owner.ownerId,
+    profileId: profile.owner.profileId,
+    storageRoot: profile.owner.storageRoot,
+  };
+  let authority: RuntimeSourceFamilyAuthority;
+  if (view.kind === 'desktop') {
+    const rows =
+      view.descriptor.management?.filter(
+        (row) =>
+          row.owner.ownerId === grant.ownerId &&
+          row.owner.revision === grant.ownerRevision &&
+          row.runtimeId === 'opencode' &&
+          row.contextId === grant.contextId &&
+          row.projectPath === grant.projectPath
+      ) ?? [];
+    const row = rows[0];
+    if (
+      rows.length !== 1 ||
+      !row ||
+      row.profileId !== grant.profileId ||
+      row.configRevision !== grant.configRevision
+    )
+      held();
+    const actual = view.descriptor.handles
+      .filter(
+        (handle) =>
+          handle.contextId === grant.contextId &&
+          handle.owner.ownerId === grant.ownerId &&
+          handle.owner.revision === grant.ownerRevision
+      )
+      .map((handle) => ({
+        teamId: handle.scope.teamId,
+        projectId: handle.scope.projectId,
+        workspaceId: handle.scope.workspaceId,
+      }));
+    const scopes = (rows: RuntimeSourceGrant['teamScopes']) =>
+      [
+        ...new Set(rows.map((row) => JSON.stringify([row.teamId, row.projectId, row.workspaceId]))),
+      ].sort();
+    if (!isDeepStrictEqual(scopes(actual), scopes(grant.teamScopes))) held();
+    authority = {
+      version: 1,
+      kind: 'desktop',
+      owner,
+      slot: { runtimeId: 'opencode', contextId: grant.contextId, projectPath: grant.projectPath },
+    };
+  } else {
+    const matches = (profile.management ?? []).flatMap((row, index) =>
+      row.provider === 'opencode' &&
+      row.profileId === grant.profileId &&
+      row.configRevision === grant.configRevision &&
+      (grant.projectPath === null || grant.projectPath === row.cwd)
+        ? [index]
+        : []
+    );
+    if (matches.length !== 1) held();
+    authority = {
+      version: 1,
+      kind: 'host-profile',
+      owner,
+      slot: { runtimeId: 'opencode', managementSlot: matches[0]!, profileId: grant.profileId },
+    };
   }
+  const address = runtimeSourceFamilyAddress(authority, {
+    contextId: grant.contextId,
+    projectPath: grant.projectPath,
+  });
+  if (address.sourceId !== grant.targetId) held();
+  const original = structuredClone(raw);
+  const assertCurrent = () => {
+    readActualAuthority();
+    if (!isDeepStrictEqual(raw, original)) held();
+    readActualAuthority();
+  };
+  assertCurrent();
+  return Object.freeze({ ...address, authority, grant, assertCurrent });
+}
+
+/** Complete actual old body is checked by its journal reader before entering this exact bridge. */
+export function assertRuntimeSourceOriginalGrant(
+  profile: TeamHostProfile,
+  requested: RuntimeSourceGrant,
+  original: RuntimeSourceGrant,
+  readActualAuthority: () => RuntimeSourceInstallationView
+): void {
+  if ('sourceAuthority' in requested) {
+    const authority = captureRuntimeSourceGrantAuthority(profile, requested, readActualAuthority);
+    if (
+      !('sourceAuthority' in original) &&
+      !captureRuntimeSourceFamily(profile, requested, readActualAuthority).includes(original)
+    )
+      held();
+    const comparison: RuntimeSourceGrant =
+      'sourceAuthority' in original
+        ? requested
+        : (() => {
+            const { sourceAuthority: _authority, ...grant } = requested;
+            return { ...grant, targetId: original.targetId };
+          })();
+    if (!sameRuntimeSourceGrantAuthority(comparison, original)) held();
+    authority.assertCurrent();
+    return;
+  }
+  if (
+    'sourceAuthority' in original ||
+    !sameRuntimeSourceGrantAuthority(requested, original) ||
+    profile.owner.ownerId !== requested.ownerId ||
+    profile.owner.revision !== requested.ownerRevision ||
+    requested.teamScopes.some(
+      (scope) =>
+        !profile.teams.some(
+          (team) =>
+            team.scope.teamId === scope.teamId &&
+            team.scope.projectId === scope.projectId &&
+            team.scope.workspaceId === scope.workspaceId
+        )
+    )
+  )
+    held();
+}
+/** Family membership is an original relation, independent of material eligibility and placement debt. */
+export function captureRuntimeSourceFamily(
+  profile: TeamHostProfile,
+  requested: RuntimeSourceGrant,
+  readActualAuthority: () => RuntimeSourceInstallationView
+) {
+  const current = captureRuntimeSourceGrantAuthority(profile, requested, readActualAuthority);
+  const view = readActualAuthority();
+  const owner = current.authority.owner;
+  const familyFor = (original: RuntimeSourceGrant): string => {
+    current.assertCurrent();
+    if (original.runtimeId !== 'opencode' || original.ownerId !== profile.owner.ownerId) held();
+    let authority: RuntimeSourceFamilyAuthority;
+    if (view.kind === 'desktop') {
+      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'desktop') held();
+      if (!('sourceAuthority' in original)) {
+        const rows =
+          view.descriptor.management?.filter(
+            (row) =>
+              row.owner.ownerId === original.ownerId &&
+              row.owner.revision === original.ownerRevision &&
+              row.runtimeId === 'opencode' &&
+              row.contextId === original.contextId &&
+              row.projectPath === original.projectPath &&
+              row.profileId === original.profileId &&
+              row.configRevision === original.configRevision
+          ) ?? [];
+        if (
+          rows.length !== 1 ||
+          createHash('sha256')
+            .update(JSON.stringify({ selected: rows[0], owner: view.owner }))
+            .digest('hex') !== original.targetId
+        )
+          held();
+      }
+      authority = {
+        version: 1,
+        kind: 'desktop',
+        owner,
+        slot: {
+          runtimeId: 'opencode',
+          contextId: original.contextId,
+          projectPath: original.projectPath,
+        },
+      };
+    } else {
+      if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'host-profile') held();
+      const matches = (profile.management ?? []).flatMap((row, index) => {
+        if (row.provider !== 'opencode' || row.profileId !== original.profileId) return [];
+        const selected: RuntimeSourceFamilyAuthority = {
+          version: 1,
+          kind: 'host-profile',
+          owner,
+          slot: { runtimeId: 'opencode', managementSlot: index, profileId: row.profileId },
+        };
+        if ('sourceAuthority' in original)
+          return runtimeSourceFamilyAddress(selected, {
+            contextId: original.contextId,
+            projectPath: original.projectPath,
+          }).sourceId === original.targetId
+            ? [selected]
+            : [];
+        return row.configRevision === original.configRevision &&
+          (original.projectPath === null || original.projectPath === row.cwd)
+          ? [selected]
+          : [];
+      });
+      if (matches.length !== 1) held();
+      authority = matches[0]!;
+    }
+    const address = runtimeSourceFamilyAddress(authority, {
+      contextId: original.contextId,
+      projectPath: original.projectPath,
+    });
+    if ('sourceAuthority' in original && address.sourceId !== original.targetId) held();
+    current.assertCurrent();
+    return address.familyId;
+  };
+  return Object.freeze({
+    ...current,
+    includes(original: RuntimeSourceGrant): boolean {
+      if (original.runtimeId !== 'opencode') return false;
+      return familyFor(original) === current.familyId;
+    },
+  });
 }

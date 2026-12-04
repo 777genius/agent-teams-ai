@@ -245,7 +245,12 @@ export function parseBackendTeamOperation(
       return p.launchId === undefined ? {} : { launchId: text(p.launchId) };
     }
     case 'team.launch.capture': {
-      const p = object(value, ['rosterCommandId', 'modelPreparation']);
+      const p = object(value, ['initial', 'rosterCommandId', 'modelPreparation']);
+      if (Object.hasOwn(p, 'initial')) {
+        object(value, ['initial']);
+        if (p.initial !== true) throw new InvalidBackendOperation();
+        return { initial: true };
+      }
       return {
         rosterCommandId: text(p.rosterCommandId),
         ...(p.modelPreparation === undefined

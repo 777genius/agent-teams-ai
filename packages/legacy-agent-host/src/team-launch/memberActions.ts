@@ -1,6 +1,7 @@
 import { runtimeDigest as digest } from '../runtime/identity.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { TeamLaunchError } from './contracts.js';
+import { completeLaunchPublication } from './launchPreparation.js';
 import { liveRosterHistoryFull, liveRosterMemberBlocked, liveRosterSelectionEdges, validateLiveRosterLaunch } from './liveRosterMembership.js';
 import type {
   ExpectedLaunchMember,
@@ -477,12 +478,15 @@ export function createLaunchMemberActions(journal: MemberActionJournal) {
         return structuredClone(action);
       });
     },
-    publish(commandId: string) {
+    publish(commandId: string, onPublished?: (created: boolean) => void) {
       return journal.authorized('control', () => {
         const record = read(),
           action = select(record, commandId);
         if (!action) fail('member-action-missing');
-        if (action.phase === 'selected') return structuredClone(action);
+        if (action.phase === 'selected') {
+          completeLaunchPublication(onPublished, false);
+          return structuredClone(action);
+        }
         if (action.phase !== 'closed' && action.phase !== 'unallocated')
           fail('member-action-custody');
         const current = record.definition.members.find((m) => m.memberId === action.input.memberId);
@@ -501,6 +505,7 @@ export function createLaunchMemberActions(journal: MemberActionJournal) {
         action.phase = 'selected';
         validateMemberSelectionChain(record);
         journal.write(record);
+        completeLaunchPublication(onPublished, true);
         return structuredClone(action);
       });
     },

@@ -419,47 +419,22 @@ export function getDesktopProviderManagementPort(oauth?: {
 }) {
   const original = active;
   if (!original?.selected) return undefined;
-  return createCapturedRuntimeProviderManagementClient({
-    captureClaude: (projectPath, isCurrent) => {
-      const contextSelection = original.captureSelection();
-      const contextId = contextSelection.contextId;
-      return original.feature.captureProviderManagement(
-        contextId,
-        projectPath,
-        {
-          isCurrent: () =>
-            active === original &&
-            contextSelection?.isCurrent() === true &&
-            (isCurrent?.() ?? true),
+  return original.feature.createProviderManagementClient({
+    createClient: createCapturedRuntimeProviderManagementClient,
+    createIntents: () =>
+      new FileProviderOAuthIntentStore(
+        join(original.userDataPath, 'agent-backend', 'oauth-intents')
+      ),
+    captureContext: (isCurrent) => {
+      const selection = original.captureSelection();
+      return {
+        contextId: selection.contextId,
+        guard: {
+          isCurrent: () => active === original && selection.isCurrent() && (isCurrent?.() ?? true),
         },
-        'claude'
-      );
+      };
     },
-    capture: (projectPath, isCurrent) => {
-      const contextSelection = original.captureSelection();
-      const contextId = contextSelection.contextId;
-      return original.feature.captureProviderManagement(contextId, projectPath, {
-        isCurrent: () =>
-          active === original && contextSelection?.isCurrent() === true && (isCurrent?.() ?? true),
-      });
-    },
-    ...(oauth
-      ? {
-          oauth: {
-            ...oauth,
-            intents: new FileProviderOAuthIntentStore(
-              join(original.userDataPath, 'agent-backend', 'oauth-intents')
-            ),
-            restore: (targetId: string) => {
-              const contextSelection = original.captureSelection();
-              const contextId = contextSelection.contextId;
-              return original.feature.restoreProviderManagement(contextId, targetId, {
-                isCurrent: () => active === original && contextSelection?.isCurrent() === true,
-              });
-            },
-          },
-        }
-      : {}),
+    ...(oauth ? { oauth } : {}),
   });
 }
 

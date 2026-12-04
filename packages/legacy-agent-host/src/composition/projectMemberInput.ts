@@ -3,7 +3,9 @@ import { AttachmentArtifactStore } from '../attachments/AttachmentArtifactStore.
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { decorateFileReferences, getMessageAttachmentRoute, isStrictUtf8 } from '../attachments/portable.js';
 import { TeamOwnerError } from '../team/contracts.js';
-import { runtimeDigest } from '../runtime/identity.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
+import { readMemberProfilePairs } from './createMemberEntry.js';
 import type { Input } from '@agent-teams/provider-session-contracts';
 import type { MemberEntry } from './MemberEntry.js';
 
@@ -13,9 +15,15 @@ const { agentBlocks } = createRequire(import.meta.url)('agent-teams-controller')
 
 /** Shared original-profile identity, including the captured selected configuration when present. */
 export function isCapturedMemberInputProfile(entry: MemberEntry): boolean {
-  const baseDigest = runtimeDigest(entry.baseProfile);
-  return runtimeDigest(entry.profile) === (entry.selection?.configurationDigest ?? baseDigest) &&
-    (!entry.selection || entry.selection.baseConfigurationDigest === baseDigest);
+  try {
+    const pairs = readMemberProfilePairs(entry), selection = entry.selection;
+    return selection ? validProfileDigestPairs(selection) &&
+      sameProfileDigestPair(selection.configurationDigest, selection.configurationIdentity,
+        pairs.configurationDigest, pairs.configurationIdentity) &&
+      sameProfileDigestPair(selection.baseConfigurationDigest, selection.baseConfigurationIdentity,
+        pairs.baseConfigurationDigest, pairs.baseConfigurationIdentity)
+      : managementValuesEqual(entry.profile, entry.baseProfile);
+  } catch { return false; }
 }
 
 /** Exact captured attachment projection, shared before admission and after the original input claim. */

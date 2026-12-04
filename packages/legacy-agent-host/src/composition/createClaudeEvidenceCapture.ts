@@ -39,7 +39,7 @@ export function createClaudeEvidenceCapture(options: {
   try {
     options.assertCurrent();
     const owner = entry.team.owner;
-    const profileDigest = runtimeDigest(entry.profile);
+    const profileJSON = JSON.stringify(entry.profile);
     const binding = Object.freeze(structuredClone(entry.binding));
     const entryConfig = runtimeDigest(entry.config);
     const config = structuredClone(options.request);
@@ -52,7 +52,7 @@ export function createClaudeEvidenceCapture(options: {
       if (
         entry.team.owner !== owner ||
         realpathSync(entry.profile.cwd) !== workspacePath ||
-        runtimeDigest(entry.profile) !== profileDigest ||
+        JSON.stringify(entry.profile) !== profileJSON ||
         runtimeDigest(entry.binding) !== runtimeDigest(binding) ||
         runtimeDigest(entry.config) !== entryConfig
       )
