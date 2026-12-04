@@ -933,12 +933,12 @@ test('CLI auth and identity probes succeed without the repository fixture graph'
       ],
       { env }
     );
-    assert.match(identity.stdout, /HTTP\\/2.0 200/);
+    assert.match(identity.stdout, /HTTP\/2.0 200/);
     assert.match(identity.stdout, /"id":123/);
 
     const audit = (await readFile(auditPath, 'utf8'))
       .trim()
-      .split('\\n')
+      .split('\n')
       .map((line): Record<string, unknown> => JSON.parse(line));
     assert.equal(audit.length, 2);
     assert.deepEqual(
