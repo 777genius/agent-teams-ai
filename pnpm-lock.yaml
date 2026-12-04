@@ -3501,7 +3501,7 @@ packages:
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 
   '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz':
-    resolution: {integrity: sha512-QwKfnU6k5l6Ef7CF+jIwEExYUwHo1UB6RJEwUKCBLpNG+1e8yaas17EM/QMhOFPF5wUXousNvrFze12+0ujYqA==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz}
+    resolution: {integrity: sha512-11wk6T86utZL/8HWcRKeGXRP+vPpiO7mYM4tgYxUdZu1sKgtvlvA2OyhU+0IkCUBKbS/Tm6Zr+I+jYsa0w7cNw==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
     peerDependencies:
