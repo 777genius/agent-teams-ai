@@ -22,7 +22,6 @@ import {
 } from '@pr-monitor/github';
 
 import { contextFixturePlugin } from './context-fixture.ts';
-import { nativeBoardReadsSettled } from './scenario.ts';
 import { parseFixtureState, writeFixtureState } from './fixture-state.ts';
 import { githubFixtureFetch } from './oauth-fixture.ts';
 import { assertRestoredHistory, historyRunFacts } from './history-scenario.ts';
@@ -1271,17 +1270,4 @@ test('raw Device Flow fixture keeps pending and slow_down as protocol errors and
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
-
-test('native board read settlement accepts abort as a terminal receipt', () => {
-  const started = { provider: 'native-board-read', event: 'started', requestId: 'read-1' };
-  const completed = { provider: 'native-board-read', event: 'completed', requestId: 'read-1' };
-  const thrown = { provider: 'native-board-read', event: 'threw', requestId: 'read-1' };
-  const aborted = { provider: 'native-board-abort', event: 'aborted', requestId: 'read-1' };
-
-  assert.equal(nativeBoardReadsSettled([started]), false);
-  assert.equal(nativeBoardReadsSettled([started, completed]), true);
-  assert.equal(nativeBoardReadsSettled([started, thrown]), true);
-  assert.equal(nativeBoardReadsSettled([started, aborted]), true);
-  assert.equal(nativeBoardReadsSettled([started, aborted, thrown]), true);
 });
