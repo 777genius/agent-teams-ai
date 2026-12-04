@@ -1,5 +1,6 @@
 /** Closed private Main/Host custody transport. This module grants no native process authority. */
 import { performance } from 'node:perf_hooks';
+import { z } from 'zod';
 export type { HostLauncherSelectionPreparation } from './retainedServiceContracts.js';
 import type { HostLimits, RpcRequest } from '../contracts.js';
 import {
@@ -366,7 +367,7 @@ export class HostCustodyClient {
       method: HOST_CUSTODY_METHOD,
       params: {
         binding: this.binding,
-        call: wireCall,
+        call: z.json().parse(wireCall),
         remainingMs: remaining,
         expiresAtNs: expiresAtNs.toString(),
       },

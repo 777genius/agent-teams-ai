@@ -564,7 +564,8 @@ export function validateHostCustodyResult(
   if (!result.success || result.data.operation !== call.operation)
     throw new Error('Invalid private custody result');
   if (isHostServiceCall(call)) {
-    if (!('outcome' in result.data)) throw new Error('Invalid private service result');
+    if (!('outcome' in result.data) || result.data.operation === 'qualify-launcher')
+      throw new Error('Invalid private service result');
     validateServiceOutcome(call, result.data.outcome);
   }
   if (
@@ -621,7 +622,7 @@ export function assertProspectiveHostAllocation(
     method: HOST_CUSTODY_METHOD,
     params: {
       binding: hostCustodyBindingSchema.parse(binding),
-      call,
+      call: z.json().parse(call),
       remainingMs: 30_000,
       expiresAtNs: HOST_CUSTODY_MAX_CLOCK_NS.toString(),
     },

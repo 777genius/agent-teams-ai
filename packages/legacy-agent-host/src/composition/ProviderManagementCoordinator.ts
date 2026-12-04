@@ -411,9 +411,11 @@ export class ProviderManagementCoordinator {
       select: (id, revision) => this.select(id, revision),
       target: (id, revision, original) => this.target(id, revision, original),
       credentialTarget: (profile, original) => this.credentialTarget(profile, original),
-      captureNativeSelection: (input, raw, source, origin) =>
-        this.captureNativeSelection(input, raw, source, origin),
-      selectProcess: (profile, origin) => this.selectProcess(profile, origin),
+      captureNativeSelection: (
+        ...args: Parameters<ProviderProcessPreparationPorts['captureNativeSelection']>
+      ) => this.captureNativeSelection(...args),
+      selectProcess: (...args: Parameters<ProviderProcessPreparationPorts['selectProcess']>) =>
+        this.selectProcess(...args),
       selectedProfile: (input) => this.selectedProfile(input),
       prepareNativeSelection: (input, current, raw, source, origin, deadline) =>
         this.prepareNativeSelection(input, current, raw, source, origin, deadline),

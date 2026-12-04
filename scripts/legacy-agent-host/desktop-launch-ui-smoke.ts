@@ -16,6 +16,7 @@ import { readDesktopNativeStopSessions, readDesktopNativeHostProcesses, separate
 import { command, processTable } from './desktop-backend-observations.ts';
 import { captureCodexCodeModeProcess, observeCodexCodeModeProcess } from '../../packages/legacy-agent-host/tests/fixtures/codex-native-closure.ts';
 import { createDesktopUiControls } from './desktop-ui-controls.ts';
+import { expandOriginalReviewLaunchSettings } from './desktop-review-launch-settings.ts';
 import { createDesktopOriginalActionReadTiming } from './desktop-ui-read-observation.ts';
 import { runDesktopRelaunchUiSmoke } from './desktop-relaunch-ui-smoke.ts';
 import { runDesktopNativeCommandsUiProof } from './desktop-native-commands-ui-proof.ts';
@@ -517,8 +518,17 @@ export async function runDesktopLaunchUiSmoke(cdp: UiCdpPort, options: {
       return rows.length===1 ? {id:rows[0].getAttribute('aria-controls'), expanded:rows[0].getAttribute('aria-expanded')} : null;
     })()`, 'original Optional launch settings');
     const value = record(controls);
-    if (value.expanded !== 'true')
-      await ui.click(`[role="dialog"] button[aria-controls=${JSON.stringify(value.id)}]`, 'expand original launch settings');
+    if (value.expanded !== 'true') {
+      assert.ok(typeof value.id === 'string');
+      await expandOriginalReviewLaunchSettings(cdp, {
+        controlId: value.id,
+        assertOwnedRenderer: () => {
+          options.assertOwnedRenderer();
+          sourceSelection?.observe();
+        },
+        step,
+      });
+    }
     await ui.waitRead(`Boolean(document.querySelector('[role="dialog"] #dialog-prompt'))`, 'original prompt field');
   };
   if (extensions) {

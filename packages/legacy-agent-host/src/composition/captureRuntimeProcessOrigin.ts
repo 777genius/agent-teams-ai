@@ -670,7 +670,7 @@ export function captureManagementRuntimeSourceLauncherSelection(
         configRevision: seed.configRevision,
       })
     : undefined;
-  if (selection?.kind === 'runtime-source') sourcePreparationHeld();
+  if (selection?.kind === 'runtime-source') return sourcePreparationHeld();
   let lost = false;
   let header: CapturedHostFingerprintIdentity | undefined;
   const stable = () => {

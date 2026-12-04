@@ -276,34 +276,56 @@ for (const lifecycle of ['active', 'trashed'] as const) {
 }
 
 for (const changed of ['owner', 'model', 'launch-policy'] as const) {
-  test('pending runtime preparation still holds a changed original ' + changed + ' profile', async () => {
-    const selected = profile('/TEST/no-native-execution');
-    const teams = new Map<string, HostedTeam>(), entries = new Map<string, MemberEntry>();
-    const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
-    const unexpected = (): never => assert.fail('A changed original cannot install or inspect retained runtime');
-    const captures = new RuntimeTeamCaptures({
-      profile: selected, hostIncarnation: 'TEST-host', teams, assertCurrent() {},
-      readRuntimeSiblings: unexpected, install: unexpected,
-    });
-    const initialization = new RuntimeTeamInitialization({
-      profile: selected, teams, captures, entries, install: unexpected, assertCurrent() {},
-      prepareSources() { entered.resolve(); return released.promise; },
-    });
-    const pending = initialization.initialize();
-    await entered.promise;
-    if (changed === 'owner') selected.owner.revision = 'TEST-changed-revision';
-    else if (changed === 'launch-policy') selected.teams[0]!.members[0]!.launchPolicy = 'skip';
-    else {
-      assert.ok(selected.runtime);
-      selected.runtime.members[0]!.model = 'TEST-changed-model';
+  test(
+    'pending runtime metadata initialization still holds a changed original ' +
+      changed +
+      ' profile',
+    async () => {
+      const selected = profile('/TEST/no-native-execution');
+      const teams = new Map<string, HostedTeam>(),
+        entries = new Map<string, MemberEntry>();
+      const unexpected = (): never =>
+        assert.fail('A changed original cannot install or inspect retained runtime');
+      const captures = new RuntimeTeamCaptures({
+        profile: selected,
+        hostIncarnation: 'TEST-host',
+        teams,
+        assertCurrent() {},
+        readRuntimeSiblings: unexpected,
+        install: unexpected,
+        captureFingerprintIdentity: unexpected,
+        assertOriginal: unexpected,
+        readQualified: unexpected,
+        installMetadata: unexpected,
+      });
+      const initialization = new RuntimeTeamInitialization({
+        profile: selected,
+        teams,
+        captures,
+        entries,
+        install: unexpected,
+        assertCurrent() {},
+      });
+      // Metadata initialization owns its scheduled callback; it does not run material preparation.
+      const pending = initialization.initialize();
+      if (changed === 'owner') selected.owner.revision = 'TEST-changed-revision';
+      else if (changed === 'launch-policy') selected.teams[0]!.members[0]!.launchPolicy = 'skip';
+      else {
+        assert.ok(selected.runtime);
+        selected.runtime.members[0]!.model = 'TEST-changed-model';
+      }
+      await assert.rejects(
+        pending,
+        (error) => error instanceof RuntimeOwnerError && error.code === 'hold'
+      );
+      assert.equal(initialization.ready, false);
+      assert.equal(entries.size, 0);
+      await assert.rejects(
+        initialization.initialize(),
+        (error) => error instanceof RuntimeOwnerError && error.code === 'hold'
+      );
     }
-    released.resolve();
-    await assert.rejects(pending, error => error instanceof RuntimeOwnerError && error.code === 'hold');
-    assert.equal(initialization.ready, false);
-    assert.equal(entries.size, 0);
-    await assert.rejects(initialization.initialize(), error =>
-      error instanceof RuntimeOwnerError && error.code === 'hold');
-  });
+  );
 }
 
 test('bounded raw observation rejects a file that changes after the actual open-file read', t => {

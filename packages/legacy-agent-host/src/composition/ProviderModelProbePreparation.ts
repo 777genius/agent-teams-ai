@@ -2,7 +2,6 @@ import type {
   ProviderProbeProcessSelection,
   PreparedProviderProcessSelection,
   ProviderProcessPreparation,
-  CaptureProviderProcessPreparation,
 } from './createHostProviderManagementComposition.js';
 export type {
   ProviderProbeProcessSelection,

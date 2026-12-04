@@ -189,6 +189,10 @@ interface CreateTeamModelPreparationContext {
   ): string;
 }
 
+type CapturedCreationDraft =
+  | CapturedCreateTeamDraft
+  | ReturnType<typeof captureRetainedCreateTeamDraft>;
+
 export async function prepareCreateTeamModels(
   this: CreateTeamModelPreparationContext,
   action: 'start' | 'read',
@@ -198,7 +202,7 @@ export async function prepareCreateTeamModels(
   followAcknowledgedRead = false
 ): Promise<{
   snapshot: CreateTeamLaunchPreparationSnapshot;
-  captured: CapturedCreateTeamDraft;
+  captured: CapturedCreationDraft;
   contexts: ReadonlyMap<string, string>;
   assertOriginal(): void;
 }> {
@@ -245,7 +249,7 @@ export async function prepareCreateTeamModels(
     checkInput();
     if (!anchorCurrent()) throw new TeamLaunchError('conflict', 'creation-original-changed');
   };
-  let legacy: CapturedCreateTeamDraft | undefined;
+  let legacy: ReturnType<typeof captureRetainedCreateTeamDraft> | undefined;
   if (originalAnchor && originalAnchor.selectionFingerprintKdf === undefined)
     legacy = captureRetainedCreateTeamDraft(
       this.options.profile,
@@ -311,18 +315,20 @@ export async function prepareCreateTeamModels(
     };
     assertPreparation();
     bindAnchor(originalAnchor?.context ?? anchorContext);
-    let captured = legacy!;
+    let captured: CapturedCreationDraft = legacy!;
+    let protectedCapture: CapturedCreateTeamDraft | undefined;
     if (draftOriginal) {
       assertPreparation();
       if (!this.options.prepareTemplates && this.options.initializeSources)
         await this.options.initializeSources();
       anchorUnchanged();
-      captured = await draftOriginal.prepare(
+      protectedCapture = await draftOriginal.prepare(
         () => this.options.management.captureFingerprintIdentity(),
         assertPreparation,
         this.options.captureTemplates,
         this.options.prepareTemplates
       );
+      captured = protectedCapture;
     }
     assertPreparation();
     if (legacy) {
@@ -462,6 +468,8 @@ export async function prepareCreateTeamModels(
         } else saved = null;
         if (action === 'start' && !advanced && !saved && probes.every((probe) => probe.ok)) {
           if (!needsProtected) throw new TeamLaunchError('hold', 'creation-protected-profile');
+          const protectedSelection = protectedCapture?.selections.find((value) => value === first);
+          if (!protectedSelection) throw new TeamLaunchError('hold', 'creation-launcher-source');
           if (originalPreparation.anchor && !prepared)
             throw new TeamLaunchError('hold', 'creation-origin-required');
           const nativeOrigin =
@@ -485,7 +493,7 @@ export async function prepareCreateTeamModels(
               first.processOrigin,
               nativeOrigin ? nativeLocalReadinessPurpose : undefined,
               nativeOrigin,
-              'launcherSource' in first ? first.launcherSource : undefined,
+              protectedSelection.launcherSource,
               prepared?.anchor.expiresAt ?? admittedAt + (profile.modelProbeTimeoutMs ?? 90000)
             );
             assertGroup();

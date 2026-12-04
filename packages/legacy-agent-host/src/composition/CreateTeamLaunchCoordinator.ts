@@ -11,6 +11,7 @@ import type {
   StoredModelProbe,
 } from '../management/commandRecords.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
+import type { ProviderModelProbeSnapshot } from '../management/contracts.js';
 import { managementValuesEqual } from '../management/identity.js';
 import { captureLegacyCreateTeamProbeIdentity } from './savedTeamModelProbe.js';
 import type {

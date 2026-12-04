@@ -152,7 +152,7 @@ function memberFixture(t: TestContext) {
     memberId: base.memberId,
     generation: 'TEST-initial',
   };
-  const definition: HostedTeam['definition'] = {
+  const definition = {
     binding,
     scope: {
       projectId: 'TEST-project',
@@ -177,7 +177,7 @@ function memberFixture(t: TestContext) {
         permissions: ['read', 'task.write', 'message.write'],
       },
     ],
-  };
+  } satisfies HostedTeam['definition'];
   const store = new TeamOwnerStore(f.root, binding.teamName);
   const owner = createFilesystemTeamOwner({
     root: f.root,

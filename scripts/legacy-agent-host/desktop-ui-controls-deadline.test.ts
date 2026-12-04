@@ -1452,3 +1452,73 @@ test('original Review disclosure uses one keyboard activation and refuses stale 
     if (scenario === 'normal') assert.deepEqual(sends, ['Page.bringToFront:', 'Tab:keyDown', 'Tab:keyUp', 'Space:keyDown', 'Space:keyUp']);
   }
 });
+
+for (const scenario of [
+  'before-deadline',
+  'at-deadline',
+  'after-deadline',
+  'owner-lost-before-front',
+  'owner-lost-during-front',
+] as const) {
+  test(
+    'original settings disclosure retains its input authority while fronting: ' + scenario,
+    async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: 0 });
+      const sends: string[] = [],
+        steps: Record<string, unknown>[] = [];
+      const reads = ['focused', 'focused', 'open'];
+      let evaluations = 0,
+        current = scenario !== 'owner-lost-before-front';
+      const work = expandOriginalReviewLaunchSettings(
+        {
+          async evaluate() {
+            evaluations++;
+            return reads.shift();
+          },
+          async send(method, params) {
+            sends.push(String(params?.code ?? method) + ':' + String(params?.type ?? ''));
+            if (method === 'Page.bringToFront') {
+              t.mock.timers.setTime(
+                scenario === 'before-deadline'
+                  ? 29_999
+                  : scenario === 'after-deadline'
+                    ? 30_001
+                    : 30_000
+              );
+              if (scenario === 'owner-lost-during-front') current = false;
+            }
+            return {};
+          },
+        },
+        {
+          controlId: 'TEST-original-disclosure',
+          assertOwnedRenderer() {
+            assert.ok(current, 'TEST original disclosure owner lost');
+          },
+          step(value) {
+            steps.push(value);
+          },
+        }
+      );
+      if (scenario === 'before-deadline') {
+        await work;
+        assert.deepEqual(sends, ['Page.bringToFront:', 'Space:keyDown', 'Space:keyUp']);
+        assert.equal(evaluations, 3);
+        assert.equal(steps.length, 1);
+      } else {
+        await assert.rejects(
+          work,
+          scenario.startsWith('owner-lost')
+            ? /TEST original disclosure owner lost/
+            : /Original optional settings input deadline expired/
+        );
+        assert.deepEqual(
+          sends,
+          scenario === 'owner-lost-before-front' ? [] : ['Page.bringToFront:']
+        );
+        assert.equal(evaluations, 0);
+        assert.deepEqual(steps, []);
+      }
+    }
+  );
+}

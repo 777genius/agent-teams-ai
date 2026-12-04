@@ -66,11 +66,13 @@ import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import { readMemberProfilePairs } from './createMemberEntry.js';
 export type { HostedTeam } from './MemberEntry.js';
 
+type RuntimeOperations = ReturnType<typeof createCoordinatedRuntimeOperations>;
+
 /** Actual Team + Runtime + D composition, without a second input queue or native protocol parser. */
 export class RuntimeTeamCoordinator {
   private readonly entries = new Map<string, MemberEntry>();
   private readonly runtime: RuntimeOwner;
-  private readonly operations: ReturnType<typeof createCoordinatedRuntimeOperations>;
+  private readonly operations: RuntimeOperations;
   private readonly readViews: ReturnType<typeof createRuntimeTeamReadViews>;
   private readonly interactionControls: HostInteractionControls;
   private readonly launches = new Map<string, TeamLaunchOwner>();
@@ -531,10 +533,10 @@ export class RuntimeTeamCoordinator {
     return this.readViews.modelReadinessCapture(teamId, input);
   }
 
-  executeLiveRoster(...args: Parameters<typeof this.operations.executeLiveRoster>) {
+  executeLiveRoster(...args: Parameters<RuntimeOperations['executeLiveRoster']>) {
     return this.operations.executeLiveRoster(...args);
   }
-  executeMemberAction(...args: Parameters<typeof this.operations.executeMemberAction>) {
+  executeMemberAction(...args: Parameters<RuntimeOperations['executeMemberAction']>) {
     return this.operations.executeMemberAction(...args);
   }
   executeLaunch(
@@ -567,19 +569,19 @@ export class RuntimeTeamCoordinator {
   ): JsonValue | Promise<JsonValue> {
     return this.operations.executeLaunch(teamId, operation, commandId, raw, readiness);
   }
-  captureLaunchModelProbe(...args: Parameters<typeof this.operations.captureLaunchModelProbe>) {
+  captureLaunchModelProbe(...args: Parameters<RuntimeOperations['captureLaunchModelProbe']>) {
     return this.operations.captureLaunchModelProbe(...args);
   }
-  execute(...args: Parameters<typeof this.operations.execute>) {
+  execute(...args: Parameters<RuntimeOperations['execute']>) {
     return this.operations.execute(...args);
   }
-  assertNativeMessage(...args: Parameters<typeof this.operations.assertNativeMessage>) {
+  assertNativeMessage(...args: Parameters<RuntimeOperations['assertNativeMessage']>) {
     return this.operations.assertNativeMessage(...args);
   }
-  preflightInput(...args: Parameters<typeof this.operations.preflightInput>) {
+  preflightInput(...args: Parameters<RuntimeOperations['preflightInput']>) {
     return this.operations.preflightInput(...args);
   }
-  prepareInput(...args: Parameters<typeof this.operations.prepareInput>) {
+  prepareInput(...args: Parameters<RuntimeOperations['prepareInput']>) {
     return this.operations.prepareInput(...args);
   }
 

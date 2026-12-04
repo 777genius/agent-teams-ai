@@ -40,10 +40,7 @@ import {
   runtimeSourceProcessOriginSchema,
   runtimeSourceRecipeIdentity,
 } from './runtimeSourceProcessOrigin.js';
-import type {
-  FileRuntimeSourceIndex,
-  RuntimeSourceRecord,
-} from '../adapters/profile/FileRuntimeSourceIndex.js';
+import type { RuntimeSourceRecord } from '../adapters/profile/FileRuntimeSourceIndex.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { StoredRuntimeSourceCommand } from '../management/commandRecords.js';
 import type { ProviderManagementProfile } from '../management/profile.js';
@@ -64,7 +61,6 @@ import type { RuntimeMemberProfile } from './runtimeProfile.js';
 const held = (): never => {
   throw new ManagementCommandError('held');
 };
-type Index = ReturnType<FileRuntimeSourceIndex['read']>;
 type SelectedSourceProof = Readonly<{ assertCurrent(): void }>;
 const recipeOriginalToken = Symbol('runtime-source-recipe-original');
 const recipeLabels = [

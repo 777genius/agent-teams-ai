@@ -93,9 +93,9 @@ export interface PreparedScheduledRun {
   assertCurrent(): void;
 }
 const locator = (runId: string) => `scheduled-runs/${runtimeDigest(runId)}.json`;
-const held = (): never => {
+function held(): never {
   throw new RuntimeOwnerError('hold');
-};
+}
 
 export function readScheduledRunCapture(
   store: TeamOwnerStore,

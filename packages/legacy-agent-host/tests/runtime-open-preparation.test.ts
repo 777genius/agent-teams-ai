@@ -1182,11 +1182,11 @@ test('live driver and pending physical close block every member alias after orig
     originalClose = driver.close.bind(driver);
   const entered = Promise.withResolvers<void>(),
     release = Promise.withResolvers<void>();
-  driver.close = async () => {
+  t.mock.method(driver, 'close', async () => {
     entered.resolve();
     await release.promise;
     return originalClose();
-  };
+  });
   const closing = f.track(f.owner.stopCapturedSession(binding()));
   await entered.promise;
   const inFlight = readFileSync(path);
@@ -1841,6 +1841,36 @@ for (const denied of [false, true])
         assert.deepEqual(a.f.count(), { prepares: 1, opens: 2 });
         await a.owner.stopSession(a.request.binding);
       }
+      a.launch.seal();
+      await a.launch.settlePreparations();
+    }
+  );
+
+for (const pastDeadline of [0, 1])
+  test(
+    'standalone retained restore refuses adoption at its original cutoff plus ' + pastDeadline,
+    { timeout: 10000 },
+    async (t) => {
+      const a = await retainedAggregatePreparation(t, { prepare: false });
+      a.advance(a.originalAttempt.deadlineMs - a.originalAttempt.startedAtMs + pastDeadline);
+      const writes = a.f.writes.length;
+      assert.throws(
+        () => a.launch.startMember(a.request.binding.memberId, a.assertSource),
+        /Team launch hold/
+      );
+      assert.deepEqual(
+        readFileSync(join(a.store.directory, a.path)),
+        a.bytes,
+        'an expired original cannot acquire a new Host before Runtime refusal'
+      );
+      assert.equal(a.adopted.length, 0);
+      assert.equal(a.f.writes.length, writes);
+      assert.deepEqual(a.f.targetWrites(2), []);
+      assert.deepEqual(a.f.count(), { prepares: 0, opens: 1 });
+      assert.deepEqual(
+        readFileSync(join(a.f.root, 'runtime-checkpoints', a.request.reference + '.json')),
+        a.checkpoint
+      );
       a.launch.seal();
       await a.launch.settlePreparations();
     }

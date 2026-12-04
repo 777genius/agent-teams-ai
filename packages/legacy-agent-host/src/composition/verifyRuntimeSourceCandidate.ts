@@ -28,9 +28,9 @@ import { protectedRuntimeSourceInputSchema } from './runtimeSourceContracts.js';
 import { isDeepStrictEqual } from 'node:util';
 
 type Index = ReturnType<FileRuntimeSourceIndex['read']>;
-const held = (): never => {
+function held(): never {
   throw new ManagementCommandError('held');
-};
+}
 
 export {
   captureRuntimeSourceGrantAuthority,

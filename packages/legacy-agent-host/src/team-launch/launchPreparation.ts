@@ -458,6 +458,7 @@ export function createLaunchOpeningOperations(ports: LaunchOpeningPorts) {
         attempt.noAllocation = !!prepare;
         ports.write(record);
       } else if (!prepare) {
+        if (ports.now() >= attempt.deadlineMs) held('opening-original-lost');
         // The standalone synchronous route adopts a retained restore before Runtime opening.
         // Its existing claim clock remains the only allocation deadline.
         attempt.hostIncarnation = launch.hostIncarnation;

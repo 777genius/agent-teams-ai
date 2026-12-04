@@ -4,6 +4,7 @@ import type { createHostProjectContextComposition } from './createHostProjectCon
 import type { RuntimeTeamCoordinator } from './RuntimeTeamCoordinator.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { TeamOwnerError } from '../team/contracts.js';
+import { replaceRosterPayloadSchema } from '../team/rosterSchema.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
 import type { HostMethod } from '../index.js';
 import { z } from 'zod';

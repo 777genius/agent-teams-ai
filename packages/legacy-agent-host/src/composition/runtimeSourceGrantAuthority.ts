@@ -438,7 +438,7 @@ function immutableSourceCommand(row: StoredRuntimeSourceCommand) {
 /** The actual owner retains structural custody even before any Header/material preparation. */
 export function captureRuntimeSourceStructuralHistory(ports: {
   commands: {
-    list(): readonly import('../management/commandRecords.js').StoredManagementCommand[];
+    list(): Iterable<import('../management/commandRecords.js').StoredManagementCommand>;
     read(
       commandId: string
     ): import('../management/commandRecords.js').StoredManagementCommand | undefined;

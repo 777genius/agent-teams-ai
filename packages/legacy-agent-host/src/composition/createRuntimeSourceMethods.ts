@@ -63,9 +63,9 @@ import type {
   RuntimeSourceSummary,
 } from './runtimeSourceContracts.js';
 
-const fail = (code: 'invalid' | 'conflict' | 'held'): never => {
+function fail(code: 'invalid' | 'conflict' | 'held'): never {
   throw new ManagementCommandError(code);
-};
+}
 export interface RuntimeSourceIndexOptions {
   sourceAuthority?: InstalledRuntimeSourceAuthority;
   processCustody?: RegisteredProcessRootSource;
@@ -508,19 +508,37 @@ export async function refreshRuntimeSourceConfiguration(
   input.grant = state.bindGrant(input.grant, input.commandId);
   const entry = state.custody(input.grant, input.commandId);
   return state.operation(entry, async () => {
-    await state.preparation.prepare(input.grant, input.commandId, true, () =>
-      state.assertOriginal(entry)
-    );
-    const seed = state.seed(input.grant);
     const prior = state.commands.read(input.commandId);
+    const publishedOriginal =
+      'sourceAuthority' in input.grant &&
+      prior?.kind === 'runtime.source' &&
+      prior.phase === 'published' &&
+      Object.hasOwn(prior, 'sourceIdentity');
+    if (!publishedOriginal)
+      await state.preparation.prepare(input.grant, input.commandId, true, () =>
+        state.assertOriginal(entry)
+      );
+    const seed = state.seed(input.grant);
     if (prior) {
       if (prior.kind !== 'runtime.source') fail('conflict');
       const original = state.publicationSnapshot(prior, input.grant);
+      const previous = publishedOriginal
+        ? state
+            .familyOriginals(input.grant)
+            .records.find((row) => row.revision === original.expectedRevision)
+        : undefined;
       if (
         original.intent !== 'configuration' ||
-        original.expectedRevision !== input.expectedRevision
+        original.expectedRevision !== input.expectedRevision ||
+        (publishedOriginal &&
+          !isDeepStrictEqual(
+            input.openCodePreferences ?? previous?.candidate.openCodePreferences,
+            original.candidate.openCodePreferences
+          ))
       )
         fail('conflict');
+      if (publishedOriginal)
+        return completedRuntimeSourceReplay(state, original, entry) ?? fail('held');
       return state.publish(original, admit);
     }
     if (seed.provider !== 'opencode') fail('invalid');

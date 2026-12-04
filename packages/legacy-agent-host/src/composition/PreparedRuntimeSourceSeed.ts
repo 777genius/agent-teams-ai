@@ -27,9 +27,9 @@ import type {
   ProtectedRuntimeSourceInput,
 } from './runtimeSourceContracts.js';
 
-const held = (): never => {
+function held(): never {
   throw new ManagementCommandError('held');
-};
+}
 const seedToken = Symbol('prepared-runtime-source-seed');
 const candidateToken = Symbol('prepared-runtime-source-candidate');
 const baseToken = Symbol('prepared-runtime-source-base');

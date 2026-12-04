@@ -350,7 +350,7 @@ export function captureRuntimeSourcePublicationOriginal(
   }
 ) {
   const history = readHistory(profile, assertOriginal);
-  const originalCommands = history.commands?.list() ?? [];
+  const originalCommands = [...(history.commands?.list() ?? [])];
   const seed = selectRuntimeSourceSeed(profile, grant);
   const matches = (original: RuntimeSourceGrant) => {
     if (!('sourceAuthority' in grant)) return sameRuntimeSourceGrantAuthority(grant, original);
@@ -400,7 +400,7 @@ export function captureRuntimeSourcePublicationOriginal(
       publication = original;
     }
   } else if (request.commandId !== undefined) {
-    if (unfinished.length || request.expectedRevision === undefined) held();
+    if (unfinished.length || request.expectedRevision === undefined) return held();
     const tails = rows.filter((row) =>
       history.index.current.some((pointer) => pointer.revision === row.revision)
     );
@@ -471,7 +471,7 @@ export function captureRuntimeSourcePublicationOriginal(
       if (
         !selected &&
         (!managementValuesEqual(current.index, history.index) ||
-          !managementValuesEqual(current.commands?.list() ?? [], originalCommands))
+          !managementValuesEqual([...(current.commands?.list() ?? [])], originalCommands))
       )
         held();
       stable();

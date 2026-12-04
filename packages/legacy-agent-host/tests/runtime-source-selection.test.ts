@@ -18,6 +18,7 @@ import { acquireProfileWriterLease } from '../dist/adapters/profile/ProfileWrite
 import {
   FileRuntimeSourceIndex,
   runtimeSourceRecordSchema,
+  readStoredProtectedRuntimeSourcePublication,
 } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -2249,12 +2250,16 @@ function installedSourceFixture(t: TestContext) {
   return {
     ...base,
     profile,
-    get owner() { return epoch.owner; },
+    get owner() {
+      return epoch.owner;
+    },
     grant,
     grantFor,
     commands,
     candidate,
-    get identity() { return epoch.identity; },
+    get identity() {
+      return epoch.identity;
+    },
     async restart(beforeOpen?: () => void) {
       await epoch.owner.close();
       lease.release();
@@ -2568,4 +2573,365 @@ test('copied actual candidate proof cannot authorize a changed source candidate 
     ),
     first
   );
+});
+
+test('cold completed source and configuration replays read exact ACKs without new material or admission', async (t) => {
+  const f = installedSourceFixture(t);
+  const input = {
+    grant: f.grant,
+    commandId: 'TEST-cold-completed-ack',
+    expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+    candidate: {
+      ...f.candidate,
+      nativeCli: { executable: f.original, version: '1.16.0', generation: 'v1' as const },
+    },
+  };
+  let admissions = 0;
+  const published = await f.owner.publish(input, () => {
+    admissions++;
+  });
+  assert.equal(published.phase, 'published');
+  assert.ok(published.selection);
+  const configuration = {
+    grant: f.grant,
+    commandId: 'TEST-cold-configuration-ack',
+    expectedRevision: published.selection.revision,
+    openCodePreferences: { defaultModelId: null, modelLimitOverrides: {} },
+  };
+  const configured = await f.owner.refreshConfiguration(configuration, () => {
+    admissions++;
+  });
+  assert.equal(configured.phase, 'published');
+  assert.ok(configured.selection);
+  const receiptBytes = f.commandBytes(input.commandId),
+    configurationBytes = f.commandBytes(configuration.commandId),
+    indexPath = join(f.root, 'runtime-sources', 'index.json'),
+    indexBytes = readFileSync(indexPath, 'utf8'),
+    headerBytes = readFileSync(f.headerPath, 'utf8'),
+    nativeRuns = f.nativeRuns(),
+    nativeCloses = f.nativeCloses();
+  const create = PreparedRuntimeSourceSeed.create,
+    prepare = PreparedRuntimeSourceSeed.prototype.prepareCandidate,
+    original = PreparedRuntimeSourceCandidate.prepareOriginalPredecessor;
+  let seeds = 0,
+    candidates = 0,
+    predecessors = 0;
+  t.mock.method(PreparedRuntimeSourceSeed, 'create', (...args: Parameters<typeof create>) => {
+    seeds++;
+    return create(...args);
+  });
+  t.mock.method(
+    PreparedRuntimeSourceSeed.prototype,
+    'prepareCandidate',
+    function (this: PreparedRuntimeSourceSeed, ...args: Parameters<typeof prepare>) {
+      candidates++;
+      return prepare.apply(this, args);
+    }
+  );
+  t.mock.method(
+    PreparedRuntimeSourceCandidate,
+    'prepareOriginalPredecessor',
+    (...args: Parameters<typeof original>) => {
+      predecessors++;
+      return original(...args);
+    }
+  );
+  await f.restart();
+  assert.equal((await f.owner.current({ grant: f.grant })).revision, configured.selection.revision);
+  assert.equal(
+    (await f.owner.lookup({ grant: f.grant, commandId: input.commandId }))?.phase,
+    'published'
+  );
+  assert.equal((await f.owner.retained({ grant: f.grant })).length, 3);
+  assert.deepEqual(
+    await f.owner.publish(input, () => {
+      admissions++;
+    }),
+    published
+  );
+  assert.deepEqual(
+    await f.owner.refreshConfiguration(configuration, () => {
+      admissions++;
+    }),
+    configured
+  );
+  await assert.rejects(
+    f.owner.publish({ ...input, expectedRevision: '0'.repeat(64) }, () => {
+      assert.fail('a conflicting completed command cannot admit');
+    }),
+    { code: 'conflict' }
+  );
+  await assert.rejects(
+    f.owner.refreshConfiguration(
+      {
+        ...configuration,
+        openCodePreferences: {
+          defaultModelId: 'TEST-provider/TEST-other',
+          modelLimitOverrides: {},
+        },
+      },
+      () => assert.fail('changed original preferences cannot admit')
+    ),
+    { code: 'conflict' }
+  );
+  const { openCodePreferences: _preferences, ...withoutPreferences } = configuration;
+  await assert.rejects(
+    f.owner.refreshConfiguration(withoutPreferences, () =>
+      assert.fail('the actual predecessor did not provide the original preference override')
+    ),
+    { code: 'conflict' }
+  );
+  await assert.rejects(
+    f.owner.refreshConfiguration(
+      { ...configuration, commandId: input.commandId, expectedRevision: input.expectedRevision },
+      () => assert.fail('a source installation is not an original configuration command')
+    ),
+    { code: 'conflict' }
+  );
+  assert.deepEqual([seeds, candidates, predecessors, admissions], [0, 0, 0, 2]);
+  assert.deepEqual([f.nativeRuns(), f.nativeCloses()], [nativeRuns, nativeCloses]);
+  assert.equal(f.commandBytes(input.commandId), receiptBytes);
+  assert.equal(f.commandBytes(configuration.commandId), configurationBytes);
+  assert.equal(readFileSync(indexPath, 'utf8'), indexBytes);
+  assert.equal(readFileSync(f.headerPath, 'utf8'), headerBytes);
+  rmSync(f.headerPath);
+  await assert.rejects(
+    f.owner.refreshConfiguration(configuration, () =>
+      assert.fail('a completed original still requires its actual existing Header')
+    ),
+    { code: 'held' }
+  );
+  assert.deepEqual([seeds, candidates, predecessors, admissions], [0, 0, 0, 2]);
+  assert.equal(existsSync(f.headerPath), false);
+});
+
+test('cold append qualifies the actual predecessor C before preparing a new source', async (t) => {
+  const f = installedSourceFixture(t);
+  const first = await f.owner.publish(
+    {
+      grant: f.grant,
+      commandId: 'TEST-cold-predecessor-original',
+      expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+      candidate: f.candidate,
+    },
+    () => {}
+  );
+  const saved = f.commands.read(first.commandId);
+  assert.ok(saved?.kind === 'runtime.source' && saved.publicationJson && 'sourceIdentity' in saved);
+  const input = protectedRuntimeSourceInputSchema.parse(JSON.parse(saved.publicationJson));
+  const changed = protectedRuntimeSourceInputSchema.parse({
+    ...input,
+    candidate: { ...input.candidate, sourceKind: 'app-managed' },
+  });
+  assert.equal(sourceAuthority.protectedRuntimeSourceFingerprint(changed), saved.fingerprint);
+  assert.equal(sourceAuthority.protectedRuntimeSourceRevision(changed), saved.revision);
+  const create = PreparedRuntimeSourceSeed.create,
+    prepare = PreparedRuntimeSourceSeed.prototype.prepareCandidate,
+    original = PreparedRuntimeSourceCandidate.prepareOriginalPredecessor;
+  let seeds = 0,
+    candidates = 0,
+    predecessors = 0;
+  t.mock.method(PreparedRuntimeSourceSeed, 'create', (...args: Parameters<typeof create>) => {
+    seeds++;
+    return create(...args);
+  });
+  t.mock.method(
+    PreparedRuntimeSourceSeed.prototype,
+    'prepareCandidate',
+    function (this: PreparedRuntimeSourceSeed, ...args: Parameters<typeof prepare>) {
+      candidates++;
+      return prepare.apply(this, args);
+    }
+  );
+  t.mock.method(
+    PreparedRuntimeSourceCandidate,
+    'prepareOriginalPredecessor',
+    (...args: Parameters<typeof original>) => {
+      predecessors++;
+      return original(...args);
+    }
+  );
+  const indexPath = join(f.root, 'runtime-sources', 'index.json');
+  await f.restart(() => {
+    const index = f.records();
+    const record = protectedRuntimeSourceRecordSchema.parse({
+      ...index.records[0],
+      candidate: changed.candidate,
+    });
+    const receipt = { ...saved, publicationJson: JSON.stringify(changed) };
+    assert.deepEqual(readStoredProtectedRuntimeSourcePublication(receipt, record), changed);
+    f.commands.write(receipt);
+    const next = { ...index, records: [record] };
+    writeFileSync(indexPath, JSON.stringify({ ...next, digest: runtimeDigest(next) }), {
+      mode: 0o600,
+    });
+  });
+  assert.equal((await f.owner.current({ grant: f.grant })).revision, saved.revision);
+  assert.deepEqual([seeds, candidates, predecessors], [0, 0, 0]);
+  const receiptBytes = f.commandBytes(first.commandId),
+    indexBytes = readFileSync(indexPath, 'utf8'),
+    headerBytes = readFileSync(f.headerPath, 'utf8');
+  await assert.rejects(
+    f.owner.publish(
+      {
+        grant: f.grant,
+        commandId: 'TEST-cold-predecessor-refusal',
+        expectedRevision: saved.revision,
+        candidate: f.candidate,
+      },
+      () => assert.fail('a mismatched historical C cannot admit a successor')
+    ),
+    { code: 'held' }
+  );
+  assert.deepEqual([seeds, candidates, predecessors, f.nativeRuns()], [0, 0, 1, 0]);
+  assert.equal(f.commands.read('TEST-cold-predecessor-refusal'), undefined);
+  assert.equal(f.commandBytes(first.commandId), receiptBytes);
+  assert.equal(readFileSync(indexPath, 'utf8'), indexBytes);
+  assert.equal(readFileSync(f.headerPath, 'utf8'), headerBytes);
+});
+
+test('cold predecessor proof checks only its original and cannot become fresh source authority', async (t) => {
+  const f = installedSourceFixture(t);
+  const first = await f.owner.publish(
+    {
+      grant: f.grant,
+      commandId: 'TEST-predecessor-purpose-original',
+      expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+      candidate: f.candidate,
+    },
+    () => {}
+  );
+  const saved = f.commands.read(first.commandId);
+  assert.ok(saved?.kind === 'runtime.source' && saved.publicationJson && 'sourceIdentity' in saved);
+  const input = protectedRuntimeSourceInputSchema.parse(JSON.parse(saved.publicationJson));
+  const prepareOriginal = PreparedRuntimeSourceCandidate.prepareOriginalPredecessor,
+    prepareSeed = PreparedRuntimeSourceSeeds.prototype.prepare,
+    createSeed = PreparedRuntimeSourceSeed.create,
+    prepareCandidate = PreparedRuntimeSourceSeed.prototype.prepareCandidate;
+  let predecessor:
+    | {
+        proof: PreparedRuntimeSourceCandidate;
+        input: Parameters<typeof prepareOriginal>[0];
+        header: Parameters<typeof prepareOriginal>[1];
+      }
+    | undefined;
+  let proofs: PreparedRuntimeSourceSeeds | undefined,
+    fresh: PreparedRuntimeSourceCandidate | undefined,
+    seeds = 0,
+    candidates = 0,
+    predecessors = 0;
+  t.mock.method(
+    PreparedRuntimeSourceCandidate,
+    'prepareOriginalPredecessor',
+    async (...args: Parameters<typeof prepareOriginal>) => {
+      predecessors++;
+      const proof = await prepareOriginal(...args);
+      predecessor = { proof, input: args[0], header: args[1] };
+      return proof;
+    }
+  );
+  t.mock.method(
+    PreparedRuntimeSourceSeeds.prototype,
+    'prepare',
+    function (this: PreparedRuntimeSourceSeeds, ...args: Parameters<typeof prepareSeed>) {
+      proofs = this;
+      return prepareSeed.apply(this, args);
+    }
+  );
+  t.mock.method(PreparedRuntimeSourceSeed, 'create', (...args: Parameters<typeof createSeed>) => {
+    seeds++;
+    return createSeed(...args);
+  });
+  t.mock.method(
+    PreparedRuntimeSourceSeed.prototype,
+    'prepareCandidate',
+    async function (this: PreparedRuntimeSourceSeed, ...args: Parameters<typeof prepareCandidate>) {
+      candidates++;
+      fresh = await prepareCandidate.apply(this, args);
+      return fresh;
+    }
+  );
+  await f.restart();
+  const second = await f.owner.publish(
+    {
+      grant: f.grant,
+      commandId: 'TEST-predecessor-purpose-next',
+      expectedRevision: saved.revision,
+      candidate: f.candidate,
+    },
+    () => {}
+  );
+  assert.equal(second.phase, 'published');
+  assert.deepEqual([seeds, candidates, predecessors], [1, 1, 1]);
+  assert.ok(predecessor && proofs && fresh);
+  const seed = f.profile.management![0]!;
+  const current = proofs.current(seed, input.sourceIdentity.fingerprintKdf);
+  // The candidate and seed are identical: only the historical proof's private purpose differs.
+  assert.deepEqual(
+    current.candidateIdentity(fresh, input.grant, input.candidate),
+    input.sourceIdentity
+  );
+  assert.deepEqual(
+    sourceAuthority.readOriginalRuntimeSourcePublication(saved, () => seed, proofs, fresh),
+    input
+  );
+  assert.equal(
+    assertOriginalRuntimeSourcePredecessor(
+      predecessor.proof,
+      predecessor.input,
+      predecessor.header
+    ),
+    undefined
+  );
+  assert.throws(() => current.candidateIdentity(predecessor!.proof, input.grant, input.candidate), {
+    code: 'held',
+  });
+  assert.throws(
+    () =>
+      sourceAuthority.readOriginalRuntimeSourcePublication(
+        saved,
+        () => seed,
+        proofs,
+        predecessor!.proof
+      ),
+    { code: 'held' }
+  );
+  assert.throws(
+    () =>
+      assertOriginalRuntimeSourcePredecessor(
+        predecessor!.proof,
+        { ...predecessor!.input, commandId: 'TEST-foreign-original' },
+        predecessor!.header
+      ),
+    { code: 'held' }
+  );
+  assert.throws(
+    () =>
+      assertOriginalRuntimeSourcePredecessor(predecessor!.proof, predecessor!.input, {
+        ...predecessor!.header,
+        value: structuredClone(predecessor!.header.value),
+      }),
+    { code: 'held' }
+  );
+  assert.equal(
+    assertOriginalRuntimeSourcePredecessor(
+      predecessor.proof,
+      predecessor.input,
+      predecessor.header
+    ),
+    undefined
+  );
+  assert.ok(second.selection);
+  const third = await f.owner.publish(
+    {
+      grant: f.grant,
+      commandId: 'TEST-predecessor-purpose-warm',
+      expectedRevision: second.selection.revision,
+      candidate: f.candidate,
+    },
+    () => {}
+  );
+  assert.equal(third.phase, 'published');
+  assert.deepEqual([seeds, candidates, predecessors, f.nativeRuns()], [1, 2, 1, 0]);
+  assert.equal(f.records().records.length, 3);
 });

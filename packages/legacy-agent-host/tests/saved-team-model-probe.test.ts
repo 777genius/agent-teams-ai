@@ -312,12 +312,23 @@ async function readinessMemberOriginal(options: {
   const root = join(f.root, 'TEST-readiness-original-' + runtimeDigest(options.binding));
   mkdirSync(root, { mode: 0o700 });
   const store = new TeamOwnerStore(root, definition.binding.teamName);
-  const owner = createFilesystemTeamOwner({ root, store, binding: definition.binding,
+  const owner = createFilesystemTeamOwner({
+    root,
+    store,
+    binding: definition.binding,
     ...(definition.savedSettings ? { savedSettings: definition.savedSettings } : {}),
-    members: definition.members.map(row => ({ memberId: row.memberId, name: row.name, role: row.role,
+    members: definition.members.map((row) => ({
+      memberId: row.memberId,
+      name: row.name,
+      role: row.role,
       ...(row.settings === undefined ? {} : { settings: row.settings }),
-      ...(row.delivery === undefined ? {} : { delivery: row.delivery }) })),
-    grants: definition.grants });
+      ...(row.delivery === undefined ? {} : { delivery: row.delivery }),
+    })),
+    grants: definition.grants.map(({ revoked, ...grant }) => ({
+      ...grant,
+      ...(revoked === undefined ? {} : { revoked }),
+    })),
+  });
   const team: HostedTeam = { definition, owner, connection: owner.connect(f.profile.principalId) };
   const bindings = new FileTeamRuntimeBindings(store);
   const launch = new TeamLaunchOwner({ definition: { launchId: options.binding.runId, rosterRevision: options.rosterRevision,
@@ -2222,8 +2233,10 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
 
   // Exercise the private allocation inspector against the original completed V1
   // receipt; public capture/transfer alone cannot enter its synchronous bracket.
-  const member = compiled.profiles.find(row => row.memberId === 'alice')!;
+  const member = compiled.profiles.find((row) => row.memberId === 'alice')!;
   assert.equal(member.provider, 'opencode');
+  const preparedBaseIdentity = compiled.identities.get(member.memberId);
+  assert.ok(preparedBaseIdentity);
   const selectedReference = transferred.groups[0]!, shadowDirectory = join(own.root, 'opencode'),
     shadow = join(shadowDirectory, 'opencode.json'), consulted = join(own.root, 'opencode.jsonc');
   const originalProject = readFileSync(join(own.root, 'opencode.json'), 'utf8');
@@ -2235,7 +2248,7 @@ async function assertRetainedProductRosterTransfer(t: TestContext) {
       runId: 'TEST-private-origin-' + change, memberId: member.memberId, generation: '1' };
     const { entry, launch } = await readinessMemberOriginal({ fixture: own, profile: member, binding,
       rosterRevision: published.revision, hostIncarnation: 'TEST-retained-host',
-      preparedBaseIdentity: compiled.identities.get(member.memberId),
+      preparedBaseIdentity,
       open: async () => { businessOpens++; throw Error('TEST no business allocation during readiness inspection'); } });
     let active = true, targetReads = 0, changed = false, preparing = true;
     let diagnosticNow = 0, performanceReads = 0, authorityCalls = 0, authorityCost = 11;
