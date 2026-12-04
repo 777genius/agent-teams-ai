@@ -1495,7 +1495,7 @@ export interface TeamSlice extends SidebarLogsHeightSlice, DeletedTaskFeed {
   fetchTeams: (options?: {
     onCurrentRead?: (teams: readonly TeamSummary[]) => void;
   }) => Promise<void>;
-  fetchAllTasks: () => Promise<void>;
+  fetchAllTasks: (options?: { afterChange?: boolean }) => Promise<void>;
   openTeamsTab: (projectPath?: string) => void;
   openTeamTab: (teamName: string, projectPath?: string) => void;
   clearKanbanFilter: () => void;
@@ -2162,10 +2162,11 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
     }
   },
 
-  fetchAllTasks: async () => {
+  fetchAllTasks: async (options) => {
     if (inFlightGlobalTasksRefresh) {
       const inFlightScope = inFlightGlobalTasksRefreshScope;
       if (
+        options?.afterChange ||
         get().globalTasksInitialized ||
         (inFlightScope && !isContextRequestScopeCurrent(get, inFlightScope))
       ) {
@@ -2245,7 +2246,9 @@ export const createTeamSlice: StateCreator<AppState, [], [], TeamSlice> = (set, 
       if (inFlightGlobalTasksRefresh === request) {
         inFlightGlobalTasksRefresh = null;
         inFlightGlobalTasksRefreshScope = null;
+        if (pendingFreshGlobalTasksRefresh) return get().fetchAllTasks();
       }
+      return undefined;
     });
     inFlightGlobalTasksRefresh = request;
     await request;

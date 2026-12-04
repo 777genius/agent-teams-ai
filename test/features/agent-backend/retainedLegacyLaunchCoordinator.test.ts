@@ -440,6 +440,42 @@ describe('explicit retained original-runtime authority', () => {
     );
     expect(f.authority.close).toHaveBeenCalledTimes(1);
   });
+  it.each([false, true])(
+    'does not dispatch through unknown original helper cleanup (roster accepted: %s)',
+    async (rosterAccepted) => {
+      const f = fixture(),
+        scopeId = await f.open();
+      const roster = { action: 'roster', scopeId, request: { members: [] } } as const;
+      if (rosterAccepted)
+        expect(await f.owner.request({ ...roster, request: { members: [] } })).toMatchObject({
+          ok: true,
+        });
+      vi.mocked(f.authority.close).mockRejectedValueOnce(new Error('TEST helper close unknown'));
+      const unknown = { ok: false, reason: 'outcome-unknown', outcome: 'unknown' };
+      expect(await f.owner.request({ action: 'close', scopeId })).toEqual(unknown);
+      const reads = f.readImportAbsence.mock.calls.length;
+      for (const expired of [false, true]) {
+        if (expired) f.advance();
+        expect(await f.owner.request({ action: 'read', scopeId })).toEqual(unknown);
+        expect(
+          await f.owner.request({ ...roster, request: { members: [] } })
+        ).toEqual(unknown);
+        expect(await f.owner.request({ action: 'launch', scopeId, request })).toEqual(unknown);
+      }
+      expect(f.readImportAbsence).toHaveBeenCalledTimes(reads);
+      expect(f.calls).toEqual(rosterAccepted ? ['legacy:roster'] : []);
+      expect(f.authority.close).toHaveBeenCalledTimes(1);
+      // Explicit cancellation of the private original model load remains available.
+      expect(
+        await f.owner.request({
+          action: 'cancelModels',
+          scopeId,
+          input: { requestGroupId: 'TEST-model-group' },
+        })
+      ).toMatchObject({ ok: true });
+      expect(f.authority.cancelModels).toHaveBeenCalledTimes(1);
+    }
+  );
   it('reclaims all 32 expired effect-free choices before applying its capacity limit', async () => {
     const f = fixture();
     let now = 0,

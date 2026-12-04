@@ -1317,6 +1317,48 @@ test('unconfigured retry preserves the exact journal while configured source los
   launch.seal();
 });
 
+test('unconfigured retry with retained delivery binding never selects provider readiness', async (t) => {
+  const f = await setup(t, ['missing']);
+  const missing = f.definition.members[0]!;
+  missing.configurationDigest = null;
+  missing.contextDigest = null;
+  missing.configRevision = null;
+  const readiness: string[] = [];
+  const { launch } = f.make('host-1', memberId => {
+    readiness.push(memberId);
+    throw new TeamLaunchError('hold', 'TEST-selected-source-unavailable');
+  });
+  launch.start('TEST-retained-binding-start');
+  await settle(launch);
+  const initial = launch.read();
+  const original = {
+    launchId: initial.launchId,
+    rosterRevision: initial.rosterRevision,
+    commandId: 'TEST-retained-binding-retry',
+    attemptId: 'TEST-retained-binding-attempt',
+    memberIds: ['missing'],
+    expectedAttemptId: initial.members[0]!.attempt.attemptId,
+  };
+  assert.deepEqual(initial.members[0]!.binding, binding('missing'));
+  const retried = launch.retry(original).members[0]!;
+  assert.deepEqual(retried.binding, binding('missing'));
+  assert.equal(retried.attempt.attemptId, original.attemptId);
+  assert.equal(retried.attempt.reason, 'runtime-unconfigured');
+  assert.equal(retried.attempt.status, 'failed');
+  assert.equal(retried.attempt.claimed, false);
+  assert.equal(retried.attempt.noAllocation, true);
+  const path = `launches/${runtimeDigest(f.definition.launchId)}.json`;
+  const record = f.store.read<TeamLaunchRecord>(path)!;
+  assert.equal(record.retries.length, 1);
+  assert.equal(record.retries[0]!.fingerprint, runtimeDigest(original));
+  launch.retry(original);
+  assert.deepEqual(f.store.read(path), record);
+  assert.deepEqual(readiness, []);
+  assert.equal(f.opens.size, 0);
+  assert.equal(f.openAttempts.has('missing'), false);
+  launch.seal();
+});
+
 test('native readiness without exact same-generation initial context is not usable, and scoped retry cannot erase custody debt', async (t) => {
   const f = await setup(t, ['A']);
   f.contextAccepted.delete('A');

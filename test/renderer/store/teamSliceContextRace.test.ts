@@ -460,6 +460,91 @@ describe('team slice context races', () => {
     expect(store.getState().globalTasksLoading).toBe(false);
   });
 
+  it.each([false, true])(
+    'retains a task invalidation during initial global loading (initial failure=%s)',
+    async (initialFailure) => {
+      const store = createSliceStore();
+      const initialTasks = deferred<GlobalTaskLike[]>();
+      apiMock.teams.getAllTasks.mockReturnValueOnce(initialTasks.promise).mockResolvedValueOnce([
+        {
+          id: 'new-task',
+          subject: 'New task',
+          status: 'todo',
+          teamName: 'initial-team',
+          teamDisplayName: 'Initial Team',
+          projectPath: '/initial/project',
+          comments: [],
+        },
+      ]);
+
+      const initial = store.getState().fetchAllTasks();
+      const duplicateHydration = store.getState().fetchAllTasks();
+      const changed = store.getState().fetchAllTasks({ afterChange: true });
+      const coalescedChange = store.getState().fetchAllTasks({ afterChange: true });
+      expect(apiMock.teams.getAllTasks).toHaveBeenCalledTimes(1);
+
+      if (initialFailure) {
+        initialTasks.reject(new Error('Initial task snapshot unavailable'));
+      } else {
+        initialTasks.resolve([]);
+      }
+      await Promise.all([initial, duplicateHydration, changed, coalescedChange]);
+
+      expect(apiMock.teams.getAllTasks).toHaveBeenCalledTimes(2);
+      expect(store.getState().globalTasks).toEqual([
+        expect.objectContaining({ id: 'new-task', teamName: 'initial-team' }),
+      ]);
+      expect(store.getState().globalTasksInitialized).toBe(true);
+      expect(store.getState().globalTasksLoading).toBe(false);
+      expect(store.getState().globalTasksError).toBeNull();
+    }
+  );
+
+  it.each([false, true])(
+    'drains task invalidations queued when the initial read settles (initial failure=%s)',
+    async (initialFailure) => {
+      const store = createSliceStore();
+      const initialTasks = deferred<GlobalTaskLike[]>();
+      apiMock.teams.getAllTasks.mockReturnValueOnce(initialTasks.promise).mockResolvedValueOnce([
+        {
+          id: 'late-task',
+          subject: 'Late task',
+          status: 'todo',
+          teamName: 'initial-team',
+          teamDisplayName: 'Initial Team',
+          projectPath: '/initial/project',
+          comments: [],
+        },
+      ]);
+      const lateRefreshes: Promise<void>[] = [];
+      const unsubscribe = store.subscribe((state, previous) => {
+        if (!previous.globalTasksInitialized && state.globalTasksInitialized) {
+          for (let index = 0; index < 2; index++) {
+            lateRefreshes.push(
+              Promise.resolve().then(() => store.getState().fetchAllTasks({ afterChange: true }))
+            );
+          }
+        }
+      });
+      try {
+        const initial = store.getState().fetchAllTasks();
+        if (initialFailure) initialTasks.reject(new Error('Initial task snapshot unavailable'));
+        else initialTasks.resolve([]);
+        await initial;
+        expect(lateRefreshes).toHaveLength(2);
+        await Promise.all(lateRefreshes);
+        expect(apiMock.teams.getAllTasks).toHaveBeenCalledTimes(2);
+        expect(store.getState().globalTasks).toEqual([
+          expect.objectContaining({ id: 'late-task', teamName: 'initial-team' }),
+        ]);
+        expect(store.getState().globalTasksError).toBeNull();
+        expect(store.getState().globalTasksLoading).toBe(false);
+      } finally {
+        unsubscribe();
+      }
+    }
+  );
+
   it('ignores global tasks loaded before a context epoch reset with the same context id', async () => {
     const store = createSliceStore();
     const localTasks = deferred<GlobalTaskLike[]>();

@@ -106,7 +106,8 @@ export function retryLaunchMember(
       return member;
     });
     for (const member of selected)
-      if (member.binding !== null) journal.assertModelReadiness?.(member.memberId);
+      if (member.binding && member.configurationDigest && member.contextDigest)
+        journal.assertModelReadiness?.(member.memberId);
   }
   const duplicate = authorized('control', () => {
     const record = journal.load(),

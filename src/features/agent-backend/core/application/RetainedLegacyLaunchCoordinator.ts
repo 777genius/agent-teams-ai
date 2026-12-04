@@ -113,6 +113,7 @@ export class RetainedLegacyLaunchCoordinator {
   private assertCurrent(scope: Scope): void {
     if (this.sealed || this.scopes.get(scope.choice.scopeId) !== scope)
       throw new RetainedLegacyLaunchRefusal('unavailable');
+    if (scope.disposalUnknown) throw new RetainedLegacyLaunchRefusal('outcome-unknown');
     if (this.candidateDebts.has(scope.authority.sourceKey))
       throw new RetainedLegacyLaunchRefusal('outcome-unknown');
     scope.authority.assertSourceCurrent();

@@ -2120,7 +2120,7 @@ export function initializeNotificationListeners(): () => void {
               pendingGlobalTasksRefreshDiagnostics,
               'fetchAllTasks'
             );
-            void useStore.getState().fetchAllTasks();
+            void useStore.getState().fetchAllTasks({ afterChange: true });
           }, globalTasksRefreshDelayMs);
         }
       }
