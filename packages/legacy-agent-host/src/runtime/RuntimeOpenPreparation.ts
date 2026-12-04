@@ -50,8 +50,16 @@ export class RuntimeSessionPreparation {
     this.#assertCurrent();
     if (!isDeepStrictEqual(request, this.#request)) throw new RuntimeOwnerError('hold');
   }
-  open(): Promise<RuntimeSessionRecord> {
+  open(request?: RuntimeSessionPreparationRequest): Promise<RuntimeSessionRecord> {
+    let selected: RuntimeSessionPreparationRequest | undefined, failure: { error: unknown } | undefined;
+    try {
+      // Detach caller accessors before the original guard; no input callback can run after it.
+      selected = request === undefined ? undefined : structuredClone(request);
+    } catch (error) { failure = { error }; }
     this.#assertCurrent();
+    if (failure) throw failure.error;
+    if (selected !== undefined && !isDeepStrictEqual(selected, this.#request))
+      throw new RuntimeOwnerError('hold');
     return this.#open();
   }
 }

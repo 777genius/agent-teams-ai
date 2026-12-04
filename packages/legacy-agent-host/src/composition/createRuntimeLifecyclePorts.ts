@@ -422,11 +422,10 @@ export function createRuntimeLaunchOpeningPorts(
           assertAuthority?.();
           const entry = selected(memberId);
           if (!(prepared instanceof RuntimeSessionPreparation)) throw new RuntimeOwnerError('hold');
-          RuntimeSessionPreparation.prototype.assertMatches.call(
+          return RuntimeSessionPreparation.prototype.open.call(
             prepared,
             request(entry, readLaunch())
           );
-          return RuntimeSessionPreparation.prototype.open.call(prepared);
         },
         {
           teamId: options.team.definition.binding.teamId,

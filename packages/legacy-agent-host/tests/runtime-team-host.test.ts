@@ -3084,9 +3084,10 @@ async function crashRetainedOpenCodeProducer(t: TestContext, root: string): Prom
   t.mock.method(
     RuntimeSessionPreparation.prototype,
     'open',
-    function (this: RuntimeSessionPreparation) {
+    function (this: RuntimeSessionPreparation, request?: RuntimeSessionPreparationRequest) {
       const value = captured.get(this);
       assert.ok(value, 'only the real selected restore handle reaches the crash boundary');
+      assert.deepEqual(request, value.input, 'the actual consumer must pass the exact selected request');
       this.assertMatches(value.input);
       value.launch.assertClaimed();
       const selected = original.read();

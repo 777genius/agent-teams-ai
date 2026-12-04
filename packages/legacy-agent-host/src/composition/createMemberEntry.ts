@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
-import { managementValuesEqual } from '../management/identity.js';
+import { canonicalManagementValue, managementValuesEqual } from '../management/identity.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { normalizeBinding, runtimeDigest } from '../runtime/identity.js';
@@ -177,6 +177,20 @@ export function createMemberObservation(
     requiredCapabilities:
       profile.provider === 'claude' ? ['session.conversation'] : ['text', 'tools'],
   };
+  // Only private detached constants are serialized once. Every current value is still read anew.
+  const expected = Object.freeze({
+    scope: canonicalManagementValue(scope),
+    member: canonicalManagementValue(member),
+    grant: canonicalManagementValue(originalGrant),
+    original: canonicalManagementValue(capturedOriginal),
+    pairs: canonicalManagementValue({ pairs: capturedOriginal.pairs }),
+    profile: canonicalManagementValue(metadata(profile)),
+    configuration: canonicalManagementValue(selectedLaunchConfiguration(profile)),
+    binding: canonicalManagementValue(binding),
+    config: canonicalManagementValue(config),
+    delivery: canonicalManagementValue(delivery),
+    selection: canonicalManagementValue({ selection: capturedSelection }),
+  });
   let lost = false;
   const observation: RuntimeMemberObservation = {
     profile: metadata(profile),
@@ -195,29 +209,21 @@ export function createMemberObservation(
           options.team !== team ||
           observation.team !== team ||
           !sameCapturedProfile(options.baseProfile, base) ||
-          !managementValuesEqual(team.definition.scope, scope) ||
-          !managementValuesEqual(
-            team.definition.members.find((row) => row.memberId === base.memberId),
-            member
-          ) ||
-          !managementValuesEqual(
-            team.definition.grants.find((row) => row.principalId === base.principalId),
-            originalGrant
-          ) ||
-          !managementValuesEqual(original(options.readOriginal), capturedOriginal) ||
-          !managementValuesEqual(
-            { pairs: observation.profilePairs },
-            { pairs: capturedOriginal.pairs }
-          ) ||
-          !managementValuesEqual(observation.profile, metadata(profile)) ||
-          !managementValuesEqual(observation.configuration, selectedLaunchConfiguration(profile)) ||
-          !managementValuesEqual(observation.binding, binding) ||
-          !managementValuesEqual(observation.config, config) ||
-          !managementValuesEqual(observation.delivery, delivery) ||
-          !managementValuesEqual(
-            { selection: observation.selection },
-            { selection: capturedSelection }
-          )
+          canonicalManagementValue(team.definition.scope) !== expected.scope ||
+          canonicalManagementValue(
+            team.definition.members.find((row) => row.memberId === base.memberId)
+          ) !== expected.member ||
+          canonicalManagementValue(
+            team.definition.grants.find((row) => row.principalId === base.principalId)
+          ) !== expected.grant ||
+          canonicalManagementValue(original(options.readOriginal)) !== expected.original ||
+          canonicalManagementValue({ pairs: observation.profilePairs }) !== expected.pairs ||
+          canonicalManagementValue(observation.profile) !== expected.profile ||
+          canonicalManagementValue(observation.configuration) !== expected.configuration ||
+          canonicalManagementValue(observation.binding) !== expected.binding ||
+          canonicalManagementValue(observation.config) !== expected.config ||
+          canonicalManagementValue(observation.delivery) !== expected.delivery ||
+          canonicalManagementValue({ selection: observation.selection }) !== expected.selection
         )
           held();
       } catch (error) {

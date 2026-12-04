@@ -18,6 +18,7 @@ import type { DeliveryIntent } from '../dist/team/contracts.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
 import { TeamLaunchOwner } from '../dist/team-launch/TeamLaunchOwner.js';
 import { RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
+import type { RuntimeSessionPreparationRequest } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { readRuntimeAllocationOriginal } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { runtimeDigest } from '../dist/runtime/identity.js';
@@ -1294,6 +1295,65 @@ test('initial release keeps unresolved durable work and orphan original activity
   }
 });
 
+for (const kind of ['open', 'restore'] as const) {
+  test('prepared ' + kind + ' matches and consumes the same actual flight without a replacement', async t => {
+    const f = fixture(t);
+    const request: RuntimeSessionPreparationRequest = kind === 'restore'
+      ? { kind, ...await retained(f) }
+      : { kind, binding: binding(), config: config() };
+    if (kind === 'open') f.arm();
+    const authority = request.kind === 'restore' ? () => f.assertSourceRead(request.sourceBinding) : undefined;
+    const flight = f.owner.prepareSession(request, authority);
+    await f.entered(); f.release();
+    const prepared = await flight.result;
+    assert.deepEqual(await flight.settlement, { confirmed: true });
+    const before = f.count(), writes = f.targetWrites(request.config.generation).length;
+    assert.equal(before.prepares, 1);
+    const wrong = request.kind === 'restore'
+      ? { ...request, reference: 'cp1-' + 'f'.repeat(64) }
+      : { ...request, binding: binding(2), config: config(2) };
+    assert.throws(() => prepared.open(wrong), held);
+    assert.deepEqual(f.count(), before);
+    assert.equal(f.targetWrites(request.config.generation).length, writes);
+    const opened = await prepared.open(structuredClone(request));
+    assert.equal(opened.phase, 'allocated');
+    assert.deepEqual(opened.binding, request.binding);
+    assert.deepEqual(f.count(), { prepares: 1, opens: before.opens + 1 });
+    await f.owner.stopSession(request.binding);
+    await f.owner.settlePreparations();
+  });
+}
+
+for (const fault of ['stale-original', 'getter-revocation', 'getter-throw'] as const) {
+  test('prepared request matching refuses ' + fault + ' before any Runtime allocation', async t => {
+    const f = fixture(t); f.arm();
+    const request: RuntimeSessionPreparationRequest = { kind: 'open', binding: binding(), config: config() };
+    const flight = f.owner.prepareSession(request);
+    await f.entered(); f.release();
+    const prepared = await flight.result;
+    assert.deepEqual(await flight.settlement, { confirmed: true });
+    const error = new Error('TEST selected request getter');
+    let gets = 0;
+    const selected = fault === 'stale-original'
+      ? { ...request, binding: binding(2), config: config(2) }
+      : { ...request, get config() {
+          gets++;
+          if (fault === 'getter-throw') throw error;
+          f.admit(false);
+          return request.config;
+        } };
+    if (fault !== 'getter-revocation') f.admit(false);
+    assert.throws(() => prepared.open(selected), { code: 'forbidden' });
+    assert.equal(gets, fault === 'stale-original' ? 0 : 1);
+    assert.deepEqual(f.count(), { prepares: 1, opens: 0 });
+    assert.deepEqual(f.targetWrites(), []);
+    f.admit(true);
+    assert.throws(() => prepared.open(request), held, 'observed original loss cannot revive');
+    flight.abandon();
+    await f.owner.settlePreparations();
+  });
+}
+
 function aggregatePreparation(
   f: ReturnType<typeof fixture>,
   inspect?: (prepared: RuntimeSessionPreparation) => void
@@ -1342,12 +1402,11 @@ function aggregatePreparation(
       },
       open: async (_memberId, _authority, prepared) => {
         assert.ok(prepared instanceof RuntimeSessionPreparation);
-        RuntimeSessionPreparation.prototype.assertMatches.call(prepared, {
+        await RuntimeSessionPreparation.prototype.open.call(prepared, {
           kind: 'open',
           binding: binding(),
           config: config(),
         });
-        await RuntimeSessionPreparation.prototype.open.call(prepared);
       },
     },
   });
@@ -1665,11 +1724,10 @@ async function retainedAggregatePreparation(
         assert.ok(evidence);
         assert.equal(evidence.assertAttempt(originalAttempt, current), 'claimed');
         evidence.assertClaimed();
-        RuntimeSessionPreparation.prototype.assertMatches.call(prepared, {
+        await RuntimeSessionPreparation.prototype.open.call(prepared, {
           kind: 'restore',
           ...request,
         });
-        await RuntimeSessionPreparation.prototype.open.call(prepared);
       }
     },
   };

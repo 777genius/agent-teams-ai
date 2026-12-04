@@ -919,11 +919,36 @@ Getter-backed fallback, каждый physical read, current member/profile proje
 full-only corruption, изменённые bytes, reentrancy и отсутствие утечки private row.
 Это уточнение M01/M02 не означает устранения runtime timeout failures.
 
+В existing Runtime preparation сопоставление исходного request и открытие теперь
+выполняются одним вызовом. Перед current guard новый optional request отделяется
+от caller accessors; ошибка копирования выдаётся только после проверки исходных
+прав. Существующие claim/consume/settlement проверки и вызовы без request сохранены.
+Полный preparation suite после этого изменения дал 52/52; проверены несовпадающий
+request, отзыв из getter и отсутствие побочных действий при отказе.
+
+Initial capture отдельно переиспользует только успешную чистую валидацию точного
+свежепрочитанного текста одного исходного run. Physical stat/read, свежий JSON parse,
+scope/grants, seen-record/seen-pairs и closing guards сохранены. Неизвестный decoder,
+копия token и reentry проходят полную валидацию; ошибка внешнего чтения не публикует
+результат вложенного. Итоговый template suite — 49/49. В member observation один раз
+сериализуются только приватные отделённые константы; текущие значения и original
+читаются каждый раз. Пять новых случаев проверяют подмену публичных данных и
+необратимость отказа после восстановления; полный bootstrap suite — 63/64, исходный
+cold initial ещё не проходит из-за исходного deadline. Текущие Host build, root
+strict types и strict Host test types проходят; это не full app build.
+
+В последнем отдельном семисценарном runtime прогоне пять business failures остались,
+одна ветка C10 прошла, другая прервана существующим test timeout 30 секунд. Пробная
+оптимизация cold probe через общий original fence не улучшила фактический результат
+и удалена до публикации. Deadline/TTL, authority и cleanup требования не ослаблены.
+
 Открытый parity gap: retained Launch для `per_project` должен сохранить настоящий
 канонический execution alias, readonly roster, progress/settings, исходный account
-и cleanup. Нужны exclusion до materialization, проверка исторических import/debt
-и доказанное первое native config publication. Частичное исправление отсутствующего
-config или renderer branch не считается завершением этого сценария.
+и cleanup. Exclusion до materialization и проверка исторических import/debt уже
+исправлены; ещё нужны доказанное первое native config publication, конкретная
+модель teammate и корректный auth retry после появления неподтверждённого config.
+Частичное исправление отсутствующего config или renderer branch не считается
+завершением этого сценария.
 
 ## 10. Definition of done и условия пересмотра
 

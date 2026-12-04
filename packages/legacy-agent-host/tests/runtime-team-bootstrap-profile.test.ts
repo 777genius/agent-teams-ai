@@ -613,6 +613,35 @@ test('initial partial publication preserves the original owner, sibling state an
     assert.equal(f.native(), 0);
   });
 
+for (const field of ['profile', 'configuration', 'config', 'binding', 'delivery'] as const) {
+  test('initial metadata keeps canonical omissions but detects current ' + field + ' replacement',
+    { concurrency: false, timeout: 15000 }, async t => {
+      const f = initialMemberFixture(t); await f.first();
+      const observation = f.rows[1]!.observation;
+      const path = join(f.store.directory, 'launches', runtimeDigest(f.team.definition.scope.runId) + '.json');
+      const before = fs.readFileSync(path);
+      assert.ok(observation[field]);
+      const current = observation[field] as unknown as Record<string, unknown>;
+      const original = structuredClone(current);
+      Object.assign(current, { TEST_optional_omission: undefined });
+      observation.assertOriginal();
+      delete current.TEST_optional_omission;
+      observation.assertOriginal();
+      if (field === 'profile') current.cwd = String(current.cwd) + '/TEST-replaced';
+      else if (field === 'configuration') current.model = String(current.model) + '-TEST-replaced';
+      else current.generation = typeof current.generation === 'string'
+        ? String(Number(current.generation) + 1) : Number(current.generation) + 1;
+      assert.throws(() => observation.assertOriginal(), { code: 'hold' });
+      for (const key of Object.keys(current)) delete current[key];
+      Object.assign(current, original);
+      assert.throws(() => observation.assertOriginal(), { code: 'hold' },
+        'restoring a public projection cannot revive an observed lost original');
+      assert.throws(() => observation.assertProfileIdentity(), { code: 'hold' });
+      assert.deepEqual(fs.readFileSync(path), before);
+      assert.equal(f.native(), 0);
+    });
+}
+
 for (const loss of ['claimed', 'clock', 'member-removed', 'file-removed', 'pair-companion'] as const) {
   test('initial deferred source retains observed ' + loss + ' loss after original-byte restoration',
     { concurrency: false, timeout: 15000 }, async t => {

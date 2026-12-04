@@ -1778,7 +1778,12 @@ test(
       if (reading && decoders.has(reading) && name === launchName && decode) {
         if (reenter) {
           reenter = false;
-          assert.deepEqual(subject.readOriginal(), original);
+          const previous = reading;
+          // Nested initial-record decoding is outside its own FileBindings profile read.
+          // Its profileOriginal wrapper still marks and counts the actual nested binding read.
+          reading = undefined;
+          try { assert.deepEqual(subject.readOriginal(), original); }
+          finally { reading = previous; }
           if (failAfterNested) throw new Error('TEST outer read failed after reentrant original');
         }
         reads++;
@@ -1813,6 +1818,142 @@ test(
     }
   }
 );
+
+function initialRecordValidationFixture(t: TestContext) {
+  const f = memberFixture(t);
+  historicalMember(f);
+  const profile: TeamHostProfile = {
+    schemaVersion: 1,
+    owner: { ...f.owner, storageRoot: f.root, revision: 'TEST-revision', protocolVersion: 1,
+      buildId: 'TEST-build', nodeSha256: 'a'.repeat(64), hostEntrySha256: 'b'.repeat(64) },
+    principalId: f.principalId, teams: [f.team.definition],
+  };
+  const make = () => createInitialRuntimeMemberOriginal({ profile, team: f.team,
+    delivery: f.delivery, base: f.base, assertCurrent: () => f.header.assertCurrent() });
+  const subject = make(), name = 'launches/' + runtimeDigest(f.delivery.runId) + '.json';
+  type BorrowedRead = Readonly<Pick<TeamStore, 'read'>>;
+  type InspectRead = <T>(original: BorrowedRead, name: string,
+    decode?: (text: string) => T) => T | undefined;
+  let intercept: InspectRead | undefined;
+  const authority = f.team.owner.withLaunchAuthority.bind(f.team.owner);
+  t.mock.method(f.team.owner, 'withLaunchAuthority', function<T>(
+    principalId: string, action: 'read' | 'control',
+    callback: (revision: number, original: BorrowedRead) => T,
+    inheritedNamespace?: true
+  ): T {
+    return authority(principalId, action, (revision, original) => {
+      let first = true;
+      return callback(revision, Object.freeze({
+        read<R>(selected: string, decode?: (text: string) => R): R | undefined {
+          if (first && selected === name) {
+            first = false;
+            if (intercept) return intercept<R>(original, selected, decode);
+          }
+          return original.read<R>(selected, decode);
+        },
+      }));
+    }, inheritedNamespace);
+  });
+  return { ...f, subject, make, name, path: join(f.store.directory, name),
+    intercept: (next?: InspectRead) => { intercept = next; } };
+}
+
+test('initial record validation rereads original bytes and never retains returned profile pairs', options, t => {
+  const f = initialRecordValidationFixture(t);
+  let reads = 0;
+  f.intercept(function<T>(original: Readonly<Pick<TeamStore, 'read'>>, name: string,
+    decode?: (text: string) => T): T | undefined {
+    reads++;
+    return original.read<T>(name, decode);
+  });
+  const first = f.subject.readOriginal(), expected = structuredClone(first);
+  assert.ok(first.pairs);
+  first.pairs.configurationDigest = 'e'.repeat(64);
+  if (first.selection) first.selection.binding.generation = 'TEST-returned-value-change';
+  assert.deepEqual(f.subject.readOriginal(), expected);
+  assert.equal(reads, 2, 'both public observations use their actual original physical read');
+  assert.equal(f.opens(), 0);
+});
+
+for (const loss of ['history', 'missing', 'budget'] as const) {
+  test('initial record validation refuses changed ' + loss + ' after an unchanged-byte read', options, t => {
+    const f = initialRecordValidationFixture(t), expected = f.subject.readOriginal();
+    assert.deepEqual(f.subject.readOriginal(), expected);
+    const bytes = readFileSync(f.path);
+    if (loss === 'missing') rmSync(f.path);
+    else if (loss === 'budget') writeFileSync(f.path, Buffer.concat([bytes, Buffer.alloc(1024 * 1024, 32)]));
+    else {
+      const row = f.record(); assert.ok(row);
+      Reflect.set(row, 'nativeAdditions', 'TEST-invalid-native-history');
+      f.store.write(f.name, row);
+    }
+    assert.throws(() => f.subject.readOriginal());
+    writeFileSync(f.path, bytes);
+    assert.throws(() => f.subject.readOriginal(), 'observed physical loss remains sticky');
+    assert.deepEqual(f.make().readOriginal(), expected);
+    assert.equal(f.opens(), 0);
+  });
+}
+
+for (const mode of ['no-decoder', 'copied-token', 'getter-row'] as const) {
+  test('initial record validation keeps strict full fallback for ' + mode, options, t => {
+    const f = initialRecordValidationFixture(t), expected = f.subject.readOriginal();
+    const bytes = readFileSync(f.path);
+    let changed = false, getterReads = 0;
+    f.intercept(function<T>(original: Readonly<Pick<TeamStore, 'read'>>, name: string,
+      decode?: (text: string) => T): T | undefined {
+      if (mode === 'copied-token') return structuredClone(original.read<T>(name, decode));
+      const value = original.read<T>(name);
+      assert.ok(value && typeof value === 'object');
+      if (mode === 'getter-row') {
+        const members: unknown = Reflect.get(value, 'members');
+        Object.defineProperty(value, 'members', { get() {
+          getterReads++;
+          return getterReads === 1 ? members : [];
+        } });
+      } else if (changed) Reflect.set(value, 'nativeAdditions', 'TEST-invalid-current-read');
+      return value;
+    });
+    if (mode === 'no-decoder') {
+      assert.deepEqual(f.subject.readOriginal(), expected);
+      changed = true;
+    }
+    assert.throws(() => f.subject.readOriginal(), held);
+    if (mode === 'getter-row') assert.ok(getterReads >= 2, 'full validation sees changing accessor values');
+    assert.deepEqual(readFileSync(f.path), bytes, 'the failed current row did not modify durable history');
+    f.intercept();
+    assert.throws(() => f.subject.readOriginal(), 'a restored reader cannot revive observed loss');
+    assert.deepEqual(f.make().readOriginal(), expected);
+    assert.equal(f.opens(), 0);
+  });
+}
+
+test('initial record validation keeps both reentrant original reads and refuses a failed outer operation', options, t => {
+  const f = initialRecordValidationFixture(t), expected = f.subject.readOriginal();
+  let reenter = false, fail = false, reads = 0;
+  f.intercept(function<T>(original: Readonly<Pick<TeamStore, 'read'>>, name: string,
+    decode?: (text: string) => T): T | undefined {
+    const value = original.read<T>(name, decode);
+    reads++;
+    if (reenter) {
+      reenter = false;
+      assert.deepEqual(f.subject.readOriginal(), expected);
+      if (fail) throw undefined;
+    }
+    return value;
+  });
+  reenter = true;
+  assert.deepEqual(f.subject.readOriginal(), expected);
+  assert.equal(reads, 2, 'nested and outer reads both reach their actual original file');
+  reenter = true; fail = true;
+  assert.throws(() => f.subject.readOriginal(), error => error === undefined);
+  assert.equal(reads, 4);
+  f.intercept();
+  assert.throws(() => f.subject.readOriginal(), 'outer failure cannot expose nested successful evidence');
+  assert.deepEqual(f.make().readOriginal(), expected);
+  assert.equal(f.opens(), 0);
+});
+
 
 test(
   'selected preparation registers its actual pending owner before invoking the callback',

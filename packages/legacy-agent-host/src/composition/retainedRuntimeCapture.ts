@@ -33,10 +33,10 @@ import type { HostedTeam } from './MemberEntry.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
 import type { TeamRuntimeCapture } from '../team/runtimeRegistrationContracts.js';
 
-export function readRuntimeCaptureRecord(
-  store: Pick<TeamOwnerStore, 'directory' | 'read'>,
+function runtimeCaptureRecordPath(
+  store: Pick<TeamOwnerStore, 'directory'>,
   launchId: string
-): TeamLaunchRecord | undefined {
+): string | undefined {
   const path = `launches/${runtimeDigest(launchId)}.json`;
   let stat;
   try {
@@ -47,7 +47,13 @@ export function readRuntimeCaptureRecord(
   }
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1024 * 1024)
     throw new TeamLaunchError('hold', 'capture-record');
-  const record = store.read<TeamLaunchRecord>(path);
+  return path;
+}
+
+function validateRuntimeCaptureRecord(
+  record: TeamLaunchRecord | undefined,
+  launchId: string
+): asserts record is TeamLaunchRecord {
   if (
     !record ||
     record.schemaVersion !== 1 ||
@@ -63,7 +69,46 @@ export function readRuntimeCaptureRecord(
   );
   validateNativeLaunchAdditions(record);
   validateMemberSelectionChain(record);
+}
+
+export function readRuntimeCaptureRecord(
+  store: Pick<TeamOwnerStore, 'directory' | 'read'>,
+  launchId: string
+): TeamLaunchRecord | undefined {
+  const path = runtimeCaptureRecordPath(store, launchId);
+  if (path === undefined) return undefined;
+  const record = store.read<TeamLaunchRecord>(path);
+  validateRuntimeCaptureRecord(record, launchId);
   return record;
+}
+
+/** One immutable initial launch; every call reads and parses its actual original bytes. */
+function initialRuntimeCaptureRecordReader(launchId: string) {
+  let validated: string | undefined;
+  return (store: Pick<TeamOwnerStore, 'directory' | 'read'>): TeamLaunchRecord | undefined => {
+    const previous = validated;
+    validated = undefined;
+    let completed: string | undefined;
+    try {
+      const path = runtimeCaptureRecordPath(store, launchId);
+      if (path === undefined) return undefined;
+      const selected: { token?: object; entry?: { text: string; record: TeamLaunchRecord } | undefined } = {};
+      const value = store.read<unknown>(path, text => {
+        selected.token = Object.freeze({});
+        selected.entry = undefined;
+        selected.entry = { text, record: JSON.parse(text) as TeamLaunchRecord };
+        return selected.token;
+      });
+      const entry = value === selected.token ? selected.entry : undefined;
+      const record = (entry ? entry.record : value) as TeamLaunchRecord | undefined;
+      if (!entry || previous !== entry.text) validateRuntimeCaptureRecord(record, launchId);
+      if (entry && Buffer.byteLength(entry.text, 'utf8') <= 1024 * 1024) completed = entry.text;
+      return record;
+    } finally {
+      // A failed outer read discards any validation published by a reentrant read.
+      validated = completed;
+    }
+  };
 }
 
 export function assertRuntimeCaptureRecordScope(
@@ -456,6 +501,7 @@ export function createInitialRuntimeMemberOriginal(options: {
     team.definition.binding.teamName,
     { createNamespace: false }
   );
+  const readRecord = initialRuntimeCaptureRecordReader(delivery.runId);
   let seenRecord = false,
     seenPairs = false,
     lost = false;
@@ -489,10 +535,7 @@ export function createInitialRuntimeMemberOriginal(options: {
         'read',
         (_revision, original) => {
           options.assertCurrent();
-          const record = readRuntimeCaptureRecord(
-            { directory: store.directory, read: original.read },
-            delivery.runId
-          );
+          const record = readRecord({ directory: store.directory, read: original.read });
           assertRuntimeCaptureRecordScope(team, record);
           if (!record) {
             if (seenRecord) held();
