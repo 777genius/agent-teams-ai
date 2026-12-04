@@ -4,7 +4,14 @@ import path from 'node:path';
 
 import { projectRepositoryBoardToInflight } from '@pr-monitor/core';
 
-import { boardRoot, hostButton, projectSection, readBoard, refresh } from './scenario.ts';
+import {
+  boardRoot,
+  hostButton,
+  nativeBoardReadsSettled,
+  projectSection,
+  readBoard,
+  refresh,
+} from './scenario.ts';
 import {
   assertNativeHistorySurvived,
   assertRestoredHistory,
@@ -56,18 +63,7 @@ async function waitLedger(directory: string, predicate: (log: InflightEstimateLo
 async function waitForNativeReadsToSettle(s: NativeScenario): Promise<void> {
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
-    const pending = new Set<string>();
-    for (const event of await s.audit()) {
-      if (
-        !isRecord(event) ||
-        (event.provider !== 'native-board-read' && event.provider !== 'native-board-abort') ||
-        typeof event.requestId !== 'string'
-      )
-        continue;
-      if (event.event === 'started') pending.add(event.requestId);
-      else pending.delete(event.requestId);
-    }
-    if (pending.size === 0) return;
+    if (nativeBoardReadsSettled(await s.audit())) return;
     await pause(150);
   }
   throw new Error('Native board reads did not settle before process restart');
