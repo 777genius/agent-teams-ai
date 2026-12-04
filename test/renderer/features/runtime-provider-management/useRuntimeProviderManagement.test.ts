@@ -6695,7 +6695,16 @@ describe('useRuntimeProviderManagement', () => {
       state: 'available',
       setupKind: 'connect-oauth',
       ownership: [],
-      actions: [{ id: 'connect', label: 'Connect', enabled: true }],
+      actions: [
+        {
+          id: 'connect',
+          label: 'Connect',
+          enabled: true,
+          disabledReason: null,
+          requiresSecret: false,
+          ownershipScope: 'runtime',
+        },
+      ],
     };
     let entries: readonly RuntimeProviderDirectoryEntryDto[] = [entry];
     const loadProviderDirectory = vi.fn(async () => ({

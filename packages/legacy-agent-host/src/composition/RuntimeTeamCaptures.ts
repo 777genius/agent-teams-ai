@@ -46,6 +46,7 @@ import {
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import {
   capturedTeam,
+  sameRuntimeCaptureSource,
   runtimeCaptureSourceSchema,
   runtimeCaptureMaterialSchema,
   runtimeCaptureRegistration,
@@ -393,14 +394,14 @@ export class RuntimeTeamCaptures {
       if (selectedSeen && retained.definition.members.length === 0)
         throw new TeamLaunchError('hold', 'capture-selection-lost');
       if (selectedSource && retained.definition.members.length) {
-        if (!managementValuesEqual(retained.definition.capture, selectedSource))
+        if (!sameRuntimeCaptureSource(retained.definition.capture, selectedSource))
           throw new TeamLaunchError('hold', 'capture-selection-changed');
         selectedSeen = true;
       }
       for (const value of [retained.worktreePreparation?.intent, retained.definition.capture])
         if (
           value !== undefined &&
-          !expectedSources.some((source) => managementValuesEqual(source, value))
+          !expectedSources.some((source) => sameRuntimeCaptureSource(value, source))
         )
           throw new TeamLaunchError('hold', 'capture-source-changed');
       sourceSeen = true;
@@ -448,7 +449,7 @@ export class RuntimeTeamCaptures {
       assertPreparationCurrent: assertAuthority,
     });
     let intent = prepared.source;
-    if (!expectedSources.some((source) => managementValuesEqual(source, intent)))
+    if (!expectedSources.some((source) => sameRuntimeCaptureSource(intent, source)))
       expectedSources.push(structuredClone(intent));
     const assertCurrent = () => {
       assertAuthority();
@@ -736,13 +737,18 @@ export class RuntimeTeamCaptures {
     registration: TeamRuntimeCapture,
     memberId: string
   ): RuntimeMemberPreparation {
+    const owner = team.owner;
     return createCapturedRuntimePreparation({
       ...this.options,
       team,
       registration,
       memberId,
       assertCurrent: this.options.assertOriginal,
-      readSource: () => this.source(baseTeam, registration),
+      readSource: () => {
+        if (baseTeam.owner !== owner || team.owner !== owner)
+          throw new TeamLaunchError('hold', 'capture-owner-changed');
+        return this.source(baseTeam, registration);
+      },
     });
   }
 

@@ -1213,10 +1213,19 @@ describe('useRuntimeProviderOnboarding', () => {
     expect(currentState?.wizardStarted).toBe(true);
   });
   async function prepareCompletedOnboarding() {
-    const entry = {
+    const entry: RuntimeProviderDirectoryEntryDto = {
       ...directoryEntry('xai', 'available'),
-      setupKind: 'connect-oauth' as const,
-      actions: [{ id: 'connect' as const, label: 'Connect', enabled: true }],
+      setupKind: 'connect-oauth',
+      actions: [
+        {
+          id: 'connect',
+          label: 'Connect',
+          enabled: true,
+          disabledReason: null,
+          requiresSecret: false,
+          ownershipScope: 'runtime',
+        },
+      ],
     };
     loadProviderDirectory.mockResolvedValue(directoryResponse([entry]));
     loadSetupForm.mockResolvedValue({

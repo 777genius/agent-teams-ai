@@ -98,6 +98,9 @@ function sourceFixture() {
   };
   const sources: CapturedRuntimeSources = {
     current: vi.fn(async () => ({ ...summary })),
+    managementOriginal: vi.fn<CapturedRuntimeSources['managementOriginal']>(async () => {
+      throw new Error('TEST unexpected management original');
+    }),
     retained: vi.fn(async () => []),
     publish: vi.fn(async () => {
       throw new Error('TEST unexpected publication');

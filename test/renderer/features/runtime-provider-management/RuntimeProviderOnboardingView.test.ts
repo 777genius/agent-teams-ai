@@ -719,7 +719,16 @@ describe('RuntimeProviderOnboardingView', () => {
               modelCount: 1,
               defaultModelId: null,
               authMethods: ['oauth'],
-              actions: [{ id: 'connect', label: 'Connect', enabled: true }],
+              actions: [
+                {
+                  id: 'connect',
+                  label: 'Connect',
+                  enabled: true,
+                  disabledReason: null,
+                  requiresSecret: false,
+                  ownershipScope: 'runtime',
+                },
+              ],
               detail: null,
               setupKind: 'connect-oauth',
               sources: ['inventory'],

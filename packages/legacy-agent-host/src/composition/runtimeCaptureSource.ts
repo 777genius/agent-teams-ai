@@ -1,5 +1,6 @@
 import { capturedRuntimeMcpReferencesSchema } from './capturedRuntimeMcpReferences.js';
 import { isAbsolute } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import {
   loadCapturedRuntimeMcpRecipe,
@@ -93,6 +94,14 @@ export const runtimeCaptureMaterialSchema = runtimeCaptureSourceSchema.extend({
     .max(256),
 });
 export type RuntimeCaptureMaterial = z.infer<typeof runtimeCaptureMaterialSchema>;
+
+/** The original is a private parsed/cloned source; canonical fallback keeps optional omissions. */
+export function sameRuntimeCaptureSource(
+  value: unknown,
+  original: RuntimeCaptureSource | RuntimeCaptureMaterial
+): boolean {
+  return isDeepStrictEqual(value, original) || managementValuesEqual(value, original);
+}
 
 /** Trusted owner callbacks. A parsed digest or absent nominal never selects historical mode. */
 export interface RuntimeCaptureProfileContext {

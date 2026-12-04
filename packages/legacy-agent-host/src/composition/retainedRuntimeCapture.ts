@@ -9,6 +9,7 @@ import { managementValuesEqual } from '../management/identity.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { readUnconfiguredInitialMember } from '../team-launch/applyUnconfiguredMemberSelections.js';
 import type { DeliveryBinding } from '../team/contracts.js';
+import type { TeamStore } from '../team/ports.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
@@ -458,6 +459,15 @@ export function createInitialRuntimeMemberOriginal(options: {
   function held(): never {
     throw new RuntimeOwnerError('hold');
   }
+  // Only decoded bytes survive a call; its actual original reader is revoked below.
+  let bindingOriginal: Readonly<Pick<TeamStore, 'read'>> | undefined;
+  const bindings = new FileTeamRuntimeBindings({
+    read<T>(name: string, decode?: (text: string) => T): T | undefined {
+      const original = bindingOriginal;
+      if (!original) held();
+      return original.read<T>(name, decode);
+    },
+  });
   const inspect = () => {
     if (lost) held();
     try {
@@ -506,10 +516,16 @@ export function createInitialRuntimeMemberOriginal(options: {
               value: { selection: undefined, pairs: undefined } satisfies MemberProfileOriginal,
             };
           }
-          const value = new FileTeamRuntimeBindings(original).profileOriginal(delivery);
-          if (!value.pairs) held();
-          seenPairs = true;
-          return { record, unconfigured, value };
+          const previous = bindingOriginal;
+          bindingOriginal = original;
+          try {
+            const value = bindings.profileOriginal(delivery);
+            if (!value.pairs) held();
+            seenPairs = true;
+            return { record, unconfigured, value };
+          } finally {
+            bindingOriginal = previous;
+          }
         }
       );
     } catch (error) {

@@ -31,7 +31,10 @@ import { RetainedRuntimeRecipeOriginal } from '../dist/composition/RetainedRunti
 import { resolveRuntimeRecipe } from '../dist/composition/runtimeRecipe.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { selectRuntimeObservation } from '../dist/composition/resolveRuntimeControlEntry.js';
-import { readOriginalRuntimeBindings } from '../dist/composition/retainedRuntimeCapture.js';
+import {
+  createInitialRuntimeMemberOriginal,
+  readOriginalRuntimeBindings,
+} from '../dist/composition/retainedRuntimeCapture.js';
 import {
   registerRuntimeOpening,
   hasRuntimeOpening,
@@ -1739,6 +1742,75 @@ test(
       () => retained!.read('launches/' + runtimeDigest(f.delivery.runId) + '.json'),
       (error: unknown) => error instanceof Error && 'code' in error && error.code === 'hold'
     );
+
+    const profile: TeamHostProfile = {
+      schemaVersion: 1,
+      owner: { ...f.owner, storageRoot: f.root, revision: 'TEST-revision', protocolVersion: 1,
+        buildId: 'TEST-build', nodeSha256: 'a'.repeat(64), hostEntrySha256: 'b'.repeat(64) },
+      principalId: f.principalId, teams: [f.team.definition],
+    };
+    const subject = createInitialRuntimeMemberOriginal({ profile, team: f.team,
+      delivery: f.delivery, base: f.base, assertCurrent: () => f.header.assertCurrent() });
+    const decoders = new Set<FileTeamRuntimeBindings>();
+    let reading: FileTeamRuntimeBindings | undefined;
+    const readProfile = FileTeamRuntimeBindings.prototype.profileOriginal,
+      readCurrent = FileTeamRuntimeBindings.prototype.current,
+      actualRead = f.store.read.bind(f.store),
+      launchName = 'launches/' + runtimeDigest(f.delivery.runId) + '.json';
+    let reads = 0, reenter = false, failAfterNested = false;
+    const isHeld = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'hold';
+    const profileSpy = t.mock.method(FileTeamRuntimeBindings.prototype, 'profileOriginal',
+      function (this: FileTeamRuntimeBindings, ...args: Parameters<typeof readProfile>) {
+        decoders.add(this);
+        const previous = reading;
+        reading = this;
+        try { return readProfile.apply(this, args); } finally { reading = previous; }
+      });
+    const currentSpy = t.mock.method(FileTeamRuntimeBindings.prototype, 'current',
+      function (this: FileTeamRuntimeBindings, ...args: Parameters<typeof readCurrent>) {
+        const previous = reading;
+        reading = undefined;
+        try { return readCurrent.apply(this, args); } finally { reading = previous; }
+      });
+    const storeSpy = t.mock.method(f.store, 'read', function <T>(
+      name: string, decode?: (text: string) => T
+    ): T | undefined {
+      if (reading && decoders.has(reading) && name === launchName && decode) {
+        if (reenter) {
+          reenter = false;
+          assert.deepEqual(subject.readOriginal(), original);
+          if (failAfterNested) throw new Error('TEST outer read failed after reentrant original');
+        }
+        reads++;
+      }
+      return actualRead<T>(name, decode);
+    });
+    try {
+      assert.deepEqual(subject.readOriginal(), original);
+      assert.deepEqual(subject.readOriginal(), original);
+      assert.equal(decoders.size, 1, 'one preparation keeps only its decoder between actual reads');
+      assert.equal(reads, 2, 'equal launch bytes still require a fresh original physical read');
+      const retainedDecoder = [...decoders][0]!;
+      assert.throws(() => retainedDecoder.profileOriginal(f.delivery), isHeld);
+      assert.equal(reads, 2, 'the original reader is revoked outside its authority callback');
+      assert.deepEqual(subject.readOriginal(), original);
+      assert.equal(reads, 3, 'revoked external use cannot poison the next actual authority callback');
+      reenter = true;
+      assert.deepEqual(subject.readOriginal(), original);
+      assert.equal(reads, 5, 'nested and resumed outer reads both use their actual original');
+      assert.throws(() => retainedDecoder.profileOriginal(f.delivery), isHeld);
+      assert.equal(reads, 5, 'nested return cannot leak the restored outer original');
+      reenter = true;
+      failAfterNested = true;
+      assert.throws(() => subject.readOriginal(), /TEST outer read failed after reentrant original/);
+      const failedReads = reads;
+      assert.throws(() => subject.readOriginal(), isHeld);
+      assert.throws(() => retainedDecoder.profileOriginal(f.delivery), isHeld);
+      assert.equal(reads, failedReads, 'failed outer read discards authority and keeps original loss sticky');
+      assert.equal(f.opens(), 0);
+    } finally {
+      storeSpy.mock.restore(); currentSpy.mock.restore(); profileSpy.mock.restore();
+    }
   }
 );
 

@@ -39,6 +39,7 @@ import {
 import { captureRuntimeTemplateIdentity } from './runtimeTemplateIdentity.js';
 import {
   compileRuntimeCapture,
+  sameRuntimeCaptureSource,
   runtimeCaptureBaseRecipes,
   runtimeCaptureMaterialRecipes,
   runtimeCaptureCwd,
@@ -437,8 +438,8 @@ export async function prepareRuntimeCaptureProfiles(options: {
       if (
         options.team !== team ||
         options.sources !== sourceOwner ||
-        !managementValuesEqual(options.source, source) ||
-        (options.readOriginal && !managementValuesEqual(options.readOriginal(), source))
+        !sameRuntimeCaptureSource(options.source, source) ||
+        (options.readOriginal && !sameRuntimeCaptureSource(options.readOriginal(), source))
       )
         held();
       for (const row of selected) {

@@ -712,6 +712,30 @@ test('historical capture remains readable while a fresh cold launch captures the
   );
   await f.capture(command);
   await f.restart();
+  const readCold = () => f.runtime().executeLaunch(f.team.definition.binding.teamId,
+    'read', 'TEST-cold-owner-original', { launchId: original.definition.launchId });
+  const cold = readCold();
+  assert.ok(cold && typeof cold === 'object' && !Array.isArray(cold));
+  assert.equal(cold.launchId, original.definition.launchId);
+  const originalOwner = f.team.owner;
+  const otherOwner = createFilesystemTeamOwner({ root: f.profile.owner.storageRoot,
+    binding: f.team.definition.binding, members: f.team.definition.members,
+    grants: f.team.definition.grants });
+  assert.notEqual(otherOwner, originalOwner);
+  let foreignAuthorityCalls = 0;
+  const foreign = t.mock.method(otherOwner, 'withLaunchAuthority', () => {
+    foreignAuthorityCalls++;
+    assert.fail('a replaced base owner must be refused before entering its different store fence');
+  });
+  try {
+    f.team.owner = otherOwner;
+    assert.throws(readCold, { code: 'hold' });
+    assert.equal(foreignAuthorityCalls, 0);
+    assert.equal(f.observed.length, 0);
+  } finally {
+    f.team.owner = originalOwner;
+    foreign.mock.restore();
+  }
   const historical = await f.prepareCapture(command);
   assert.ok(
     historical.profiles.every((profile) => profile.capturedMcpServers?.['TEST-project-tool'])

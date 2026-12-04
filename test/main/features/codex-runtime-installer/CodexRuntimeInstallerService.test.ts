@@ -267,6 +267,9 @@ describe('CodexRuntimeInstallerService resolver', () => {
       let published: RuntimeSourcePublication | null = null;
       const sources: CapturedRuntimeSources = {
         current: async () => structuredClone(selected),
+        managementOriginal: vi.fn<CapturedRuntimeSources['managementOriginal']>(async () => {
+          throw new Error('TEST unexpected management original');
+        }),
         retained: async () => [structuredClone(selected)],
         recover: async () => null,
         refreshConfiguration: async () => {
@@ -446,6 +449,9 @@ describe('CodexRuntimeInstallerService resolver', () => {
     };
     const sources: CapturedRuntimeSources = {
       current: vi.fn(async () => structuredClone(selected)),
+      managementOriginal: vi.fn<CapturedRuntimeSources['managementOriginal']>(async () => {
+        throw new Error('TEST unexpected management original');
+      }),
       retained: async () => [structuredClone(selected)],
       recover: vi.fn(async () => null),
       refreshConfiguration: async () => {

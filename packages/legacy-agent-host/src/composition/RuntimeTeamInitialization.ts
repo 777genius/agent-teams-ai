@@ -47,6 +47,7 @@ import type {
   RuntimeMemberProfileMetadata,
 } from './MemberEntry.js';
 import type { DeliveryBinding } from '../team/contracts.js';
+import type { TeamStore } from '../team/ports.js';
 import type { RuntimeTeamCaptures } from './RuntimeTeamCaptures.js';
 import type { TeamHostProfile } from './TeamHost.js';
 
@@ -151,6 +152,7 @@ export function observeRuntimeMemberMetadata(options: {
   profile: RuntimeMemberProfileMetadata;
   configuration?: RuntimeMemberObservation['configuration'];
   delivery: DeliveryBinding;
+  observedOriginal?: MemberProfileOriginal;
   readOriginal(): MemberProfileOriginal;
   assertOriginal(): void;
   captureFingerprintIdentity(
@@ -158,7 +160,7 @@ export function observeRuntimeMemberMetadata(options: {
   ): CapturedHostFingerprintIdentity;
 }): RuntimeMemberObservation {
   options.assertOriginal();
-  const original = options.readOriginal(),
+  const original = options.observedOriginal ?? options.readOriginal(),
     team = options.team;
   const profile = structuredClone(options.profile),
     delivery = structuredClone(options.delivery);
@@ -427,22 +429,39 @@ export function createCapturedRuntimePreparation(options: {
     team.definition.binding.teamName,
     { createNamespace: false }
   );
+  // Only decoded bytes survive a call; its actual original reader is revoked below.
+  let bindingOriginal: Readonly<Pick<TeamStore, 'read'>> | undefined;
+  const bindings = new FileTeamRuntimeBindings({
+    read<T>(name: string, decode?: (text: string) => T): T | undefined {
+      const original = bindingOriginal;
+      if (!original) throw new RuntimeOwnerError('hold');
+      return original.read<T>(name, decode);
+    },
+  });
   const structural = () => {
     options.assertCurrent();
     if (
       team.owner !== owner ||
       !managementValuesEqual(team.definition.scope, scope) ||
-      !managementValuesEqual({ capture: team.capture }, { capture }) ||
-      !managementValuesEqual(options.readSource(), source)
+      !managementValuesEqual({ capture: team.capture }, { capture })
     )
       throw new RuntimeOwnerError('hold');
   };
-  const readOriginal = () => {
-    structural();
-    return owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) =>
-      new FileTeamRuntimeBindings(original).profileOriginal(selected.delivery)
-    );
-  };
+  const readOriginal = () =>
+    owner.withLaunchAuthority(options.profile.principalId, 'read', () => {
+      structural();
+      if (!managementValuesEqual(options.readSource(), source))
+        throw new RuntimeOwnerError('hold');
+      return owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) => {
+        const previous = bindingOriginal;
+        bindingOriginal = original;
+        try {
+          return bindings.profileOriginal(selected.delivery);
+        } finally {
+          bindingOriginal = previous;
+        }
+      });
+    });
   const observe = () => {
     const original = readOriginal(),
       record = owner.withLaunchAuthority(
@@ -569,6 +588,7 @@ export function createCapturedRuntimePreparation(options: {
           : {}),
       },
       delivery: { ...selected.delivery, ...binding },
+      observedOriginal: original,
       readOriginal,
       assertOriginal: structural,
       captureFingerprintIdentity: options.captureFingerprintIdentity,

@@ -126,6 +126,7 @@ function createActions(): RuntimeProviderManagementActions {
     setProviderQuery: vi.fn(),
     loadMoreDirectory: vi.fn(() => Promise.resolve()),
     refreshDirectory: vi.fn(() => Promise.resolve()),
+    acknowledgeCompletedConnection: vi.fn(() => true),
     hydrateDirectory: vi.fn(() => Promise.resolve(true)),
     selectDirectoryProvider: vi.fn(),
     searchAllProviders: vi.fn(),
