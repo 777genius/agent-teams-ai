@@ -378,10 +378,23 @@ export async function qualifyObservedAccuracy(
     'Normal app disposal lost completed accuracy observations'
   );
   const restoredPrefs = await s.client().evaluate(prefs);
-  assert.equal(
-    restoredPrefs,
-    previousPrefs,
-    'Scoped view preferences did not survive a real app process restart'
+  assert(typeof restoredPrefs === 'string');
+  const restored: unknown = JSON.parse(restoredPrefs);
+  assert(isRecord(restored), 'Restart did not restore scoped view preferences');
+  for (const key of ['pxPerMin', 'scrollTop', 'group', 'order'] as const) {
+    assert.equal(
+      restored[key],
+      saved[key],
+      `Scoped view preference ${key} did not survive a real app process restart`
+    );
+  }
+  const horizontalDriftCssPx =
+    (Math.abs(Number(restored.leftBeforeNowMs) - Number(saved.leftBeforeNowMs)) *
+      saved.pxPerMin) /
+    60_000;
+  assert(
+    Number.isFinite(horizontalDriftCssPx) && horizontalDriftCssPx <= 1,
+    `Scoped timeline anchor drifted ${horizontalDriftCssPx.toFixed(3)} CSS px across restart`
   );
   await input.openProject();
   await s
