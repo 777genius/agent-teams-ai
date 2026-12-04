@@ -11,6 +11,7 @@ import {
 } from './retainedLegacyTransport';
 
 import type {
+  RetainedLegacyLaunchApi,
   RetainedLegacyLaunchChoice,
   RetainedLegacyLaunchResult,
 } from '../contracts/retainedLegacyLaunch';
@@ -163,7 +164,8 @@ export function isRetainedLegacyChoice(
 /** Explicit opening or recovery only; UNKNOWN keeps the same original transport and intent. */
 export async function openRetainedLegacyLaunch(
   teamName: string,
-  signal?: AbortSignal
+  signal: AbortSignal | undefined,
+  readOriginalApi: () => RetainedLegacyLaunchApi | undefined
 ): Promise<RetainedLegacyLaunchChoice> {
   const epoch = captureContextScopedRequestEpoch();
   const key = JSON.stringify([epoch, teamName]);
@@ -211,7 +213,7 @@ export async function openRetainedLegacyLaunch(
     );
   if (!intent) {
     intent = {
-      send: captureRetainedLegacyTransport(),
+      send: captureRetainedLegacyTransport(readOriginalApi()),
       teamName,
       epoch,
       intentId: crypto.randomUUID(),

@@ -144,7 +144,7 @@ async function chooseOriginalRuntime(
     options.onOriginalData?.(data);
   }
   assertCurrent();
-  const choice = await openRetainedLegacyLaunch(teamName, signal);
+  const choice = await openRetainedLegacyLaunch(teamName, signal, () => api.agentBackend);
   if (!current()) {
     await closeRetainedLegacyLaunch(choice);
     throw new StoppedTeamLaunchHold('Team context changed. Reopen Launch.');
@@ -228,8 +228,8 @@ export async function loadExistingTeamLaunchDialog(
       projectPermissionTeamName,
     };
   };
+  let retainedLegacyLaunch: RetainedLegacyLaunchChoice | undefined;
   try {
-    let retainedLegacyLaunch: RetainedLegacyLaunchChoice | undefined;
     const retain = (choice: RetainedLegacyLaunchChoice) => {
       retainedLegacyLaunch = choice;
     };
@@ -267,6 +267,7 @@ export async function loadExistingTeamLaunchDialog(
       projectPath: data.config.projectPath ?? projectPath,
     });
   } catch (error) {
+    if (retainedLegacyLaunch) void closeRetainedLegacyLaunch(retainedLegacyLaunch);
     if (!signal?.aborted) showStoppedTeamLaunchHold(error);
     return null;
   }

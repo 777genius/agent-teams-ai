@@ -30,9 +30,13 @@ export const ProviderConnectionHeader = ({
   readonly onRequestLogin?: (providerId: CliProviderId) => void;
 }) => {
   const { t } = useAppTranslation('settings');
+  const [closedNativeAction, setClosedNativeAction] =
+    useState<NativeClaudeAuthenticationAction | null>(null);
   return (
     <>
-      {provider.nativeAuthManagement === 'claude' && nativeAuthAction ? (
+      {provider.nativeAuthManagement === 'claude' &&
+      nativeAuthAction &&
+      nativeAuthAction !== closedNativeAction ? (
         <CapturedClaudeAuthenticationPanel
           key={nativeAuthAction.connectionContextToken ?? nativeAuthAction.error}
           open={open}
@@ -41,6 +45,7 @@ export const ProviderConnectionHeader = ({
           connectionContextToken={nativeAuthAction.connectionContextToken}
           captureError={nativeAuthAction.error}
           onChanged={onProviderChanged}
+          onClose={() => setClosedNativeAction(nativeAuthAction)}
         />
       ) : null}
       <div className="flex items-start justify-between gap-3">
@@ -79,3 +84,4 @@ export const ProviderConnectionHeader = ({
     </>
   );
 };
+import { useState } from 'react';

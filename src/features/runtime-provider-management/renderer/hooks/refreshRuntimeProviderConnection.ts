@@ -28,7 +28,7 @@ interface ConnectionRefreshInput {
 }
 
 async function refreshSharedDirectory(input: ConnectionRefreshInput): Promise<boolean> {
-  if (!input.directorySupported) return true;
+  if (input.runtimeId !== 'opencode' || !input.directorySupported) return true;
   // A deep-linked directory may be filtered. Publish an unfiltered summary for
   // selectors without treating that page as authority or changing its query.
   const readToken = getRuntimeProviderDirectoryReadToken(input.projectPath);
@@ -95,7 +95,8 @@ export async function refreshRuntimeProviderConnection(
   if (!isCurrent()) return 'stale';
   // Preserve the existing full cache if the post-write refresh succeeds.
   // Stale in-flight pre-write reads may no longer publish into this scope.
-  invalidateRuntimeProviderDirectoryScopeReads(input.projectPath);
+  if (input.runtimeId === 'opencode')
+    invalidateRuntimeProviderDirectoryScopeReads(input.projectPath);
   const mutationReadToken = getRuntimeProviderDirectoryReadToken(input.projectPath);
   const sharedDirectoryRefresh = refreshSharedDirectory(input);
   try {
@@ -114,6 +115,7 @@ export async function refreshRuntimeProviderConnection(
     ]);
     if (!isCurrent()) return 'stale';
     if (
+      input.runtimeId === 'opencode' &&
       directoryResult.status === 'rejected' &&
       getRuntimeProviderDirectoryReadToken(input.projectPath) === replacementReadToken
     ) {
@@ -133,7 +135,10 @@ export async function refreshRuntimeProviderConnection(
     if (!isCurrent()) return 'stale';
     // A newer credential change owns its own cache generation. If our summary
     // failed and already invalidated this generation, no second mark is needed.
-    if (getRuntimeProviderDirectoryReadToken(input.projectPath) === mutationReadToken) {
+    if (
+      input.runtimeId === 'opencode' &&
+      getRuntimeProviderDirectoryReadToken(input.projectPath) === mutationReadToken
+    ) {
       markRuntimeProviderDirectoryScopeUnverified(input.projectPath);
     }
     return 'warning';

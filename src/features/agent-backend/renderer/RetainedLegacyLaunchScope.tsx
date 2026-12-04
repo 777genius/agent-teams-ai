@@ -2,15 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { subscribeContextScopedRequestEpoch } from '@renderer/store/utils/contextScopedRequestEpoch';
 
-import {
-  closeRetainedLegacyLaunch,
-  createRetainedLegacyLaunchClient,
-  RetainedLegacyLaunchError,
-} from './retainedLegacyLaunch';
+import { closeRetainedLegacyLaunch } from './retainedLegacyChoices';
+import { createRetainedLegacyLaunchClient } from './retainedLegacyLaunch';
 import {
   RetainedLegacyLaunchContext,
   RetainedLegacyProjectContext,
 } from './RetainedLegacyLaunchContext';
+import { RetainedLegacyLaunchError } from './retainedLegacyTransport';
 
 import type { RetainedLegacyLaunchChoice } from './retainedLegacyLaunch';
 import type { ReactNode } from 'react';

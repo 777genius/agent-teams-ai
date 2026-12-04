@@ -8,14 +8,15 @@ import {
 import { invalidateContextScopedRequestEpoch } from '../../../src/renderer/store/utils/contextScopedRequestEpoch';
 
 import type {
+  RetainedLegacyLaunchApi,
   RetainedLegacyLaunchChoice,
   RetainedLegacyLaunchRequest,
   RetainedLegacyLaunchResult,
 } from '../../../src/features/agent-backend/contracts/retainedLegacyLaunch';
 import type { CliInstallationStatus } from '../../../src/shared/types';
 
-const ambient = vi.hoisted(() => ({ agentBackend: undefined as unknown }));
-vi.mock('@renderer/api', () => ({ api: ambient }));
+const ambient: { agentBackend: RetainedLegacyLaunchApi | undefined } = { agentBackend: undefined };
+const readOriginalApi = vi.fn(() => ambient.agentBackend);
 type Transport = (request: RetainedLegacyLaunchRequest) => Promise<RetainedLegacyLaunchResult>;
 let sequence = 0;
 function choice(): RetainedLegacyLaunchChoice {
@@ -41,6 +42,7 @@ beforeEach(async () => {
   invalidateContextScopedRequestEpoch();
   await flush();
   ambient.agentBackend = undefined;
+  readOriginalApi.mockClear();
 });
 
 describe('original runtime choice opening and captured cleanup', () => {
@@ -55,10 +57,10 @@ describe('original runtime choice opening and captured cleanup', () => {
       return cleanup(request);
     });
     ambient.agentBackend = { retainedLegacyLaunch: send };
-    await expect(openRetainedLegacyLaunch(original.teamName)).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(openRetainedLegacyLaunch(original.teamName, undefined, readOriginalApi)).rejects.toMatchObject({ outcome: 'unknown' });
     const replacement = vi.fn<Transport>(async () => unknown);
     ambient.agentBackend = { retainedLegacyLaunch: replacement };
-    expect(await openRetainedLegacyLaunch(original.teamName)).toEqual(original);
+    expect(await openRetainedLegacyLaunch(original.teamName, undefined, readOriginalApi)).toEqual(original);
     const requests = send.mock.calls.map(([request]) => request).filter(request => request.action === 'open');
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual(requests[0]);
@@ -66,15 +68,17 @@ describe('original runtime choice opening and captured cleanup', () => {
     expect(send).toHaveBeenLastCalledWith({ action: 'closeIntent', teamName: original.teamName,
       intentId: requests[0]!.intentId });
     expect(replacement).not.toHaveBeenCalled();
+    expect(readOriginalApi).toHaveBeenCalledTimes(1);
   });
 
   it('does not allocate twice while the same original open is pending', async () => {
     const original = choice(), response = deferred<RetainedLegacyLaunchResult>();
     const send = vi.fn<Transport>(request => request.action === 'open' ? response.promise : Promise.resolve(cleanup(request)));
     ambient.agentBackend = { retainedLegacyLaunch: send };
-    const pending = openRetainedLegacyLaunch(original.teamName);
-    await expect(openRetainedLegacyLaunch(original.teamName)).rejects.toMatchObject({ outcome: 'not-dispatched' });
+    const pending = openRetainedLegacyLaunch(original.teamName, undefined, readOriginalApi);
+    await expect(openRetainedLegacyLaunch(original.teamName, undefined, readOriginalApi)).rejects.toMatchObject({ outcome: 'not-dispatched' });
     expect(send).toHaveBeenCalledTimes(1);
+    expect(readOriginalApi).toHaveBeenCalledTimes(1);
     response.resolve({ ok: true, action: 'open', value: original });
     expect(await pending).toEqual(original);
     await closeRetainedLegacyLaunch(original);
@@ -84,7 +88,7 @@ describe('original runtime choice opening and captured cleanup', () => {
     const original = choice(), response = deferred<RetainedLegacyLaunchResult>(), abort = new AbortController();
     const send = vi.fn<Transport>(request => request.action === 'open' ? response.promise : Promise.resolve(cleanup(request)));
     ambient.agentBackend = { retainedLegacyLaunch: send };
-    const pending = openRetainedLegacyLaunch(original.teamName, abort.signal);
+    const pending = openRetainedLegacyLaunch(original.teamName, abort.signal, readOriginalApi);
     const rejected = expect(pending).rejects.toMatchObject({ outcome: 'not-dispatched' });
     const opening = send.mock.calls[0]![0];
     expect(opening.action).toBe('open');
@@ -111,14 +115,16 @@ describe('original runtime choice opening and captured cleanup', () => {
       return allowClose ? cleanup(request) : unknown;
     });
     ambient.agentBackend = { retainedLegacyLaunch: send };
-    const selected = await openRetainedLegacyLaunch(original.teamName);
+    const selected = await openRetainedLegacyLaunch(original.teamName, undefined, readOriginalApi);
     await closeRetainedLegacyLaunch(selected);
-    await expect(openRetainedLegacyLaunch(original.teamName)).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(openRetainedLegacyLaunch(original.teamName, undefined, readOriginalApi)).rejects.toMatchObject({ outcome: 'unknown' });
     expect(opens).toBe(1);
+    expect(readOriginalApi).toHaveBeenCalledTimes(1);
     const oldIntent = send.mock.calls[0]![0];
     allowClose = true;
-    const next = await openRetainedLegacyLaunch(original.teamName);
+    const next = await openRetainedLegacyLaunch(original.teamName, undefined, readOriginalApi);
     expect(opens).toBe(2);
+    expect(readOriginalApi).toHaveBeenCalledTimes(2);
     expect(send.mock.calls.filter(([request]) => request.action === 'open')[1]![0]).not.toEqual(oldIntent);
     await closeRetainedLegacyLaunch(next);
   });

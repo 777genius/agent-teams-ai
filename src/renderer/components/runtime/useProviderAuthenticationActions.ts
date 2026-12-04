@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { useAppTranslation } from '@features/localization/renderer';
 import { api } from '@renderer/api';
@@ -35,10 +35,20 @@ export function useProviderAuthenticationActions({
   readonly openLegacy: (request: { providerId: CliProviderId; action: 'login' | 'logout' }) => void;
 }) {
   const { t } = useAppTranslation('settings');
+  const latestRequest = useRef(0);
+  useEffect(
+    () => () => {
+      latestRequest.current += 1;
+    },
+    []
+  );
   const request = useCallback(
     async (providerId: CliProviderId, action: 'login' | 'logout') => {
       const provider = providers?.find((entry) => entry.providerId === providerId);
       const epoch = captureContextScopedRequestEpoch();
+      const requestId = ++latestRequest.current;
+      const isCurrent = () =>
+        latestRequest.current === requestId && isContextScopedRequestEpochCurrent(epoch);
       const native = provider?.nativeAuthManagement === 'claude';
       // Invoking IPC starts Main's original owner capture synchronously, before confirmation awaits.
       const originalForm = native
@@ -80,9 +90,8 @@ export function useProviderAuthenticationActions({
       }
       if (originalForm) {
         const captured = await originalForm;
-        if (isContextScopedRequestEpochCurrent(epoch))
-          openNative(providerId, { action, projectPath, ...captured });
-      } else if (isContextScopedRequestEpochCurrent(epoch)) openLegacy({ providerId, action });
+        if (isCurrent()) openNative(providerId, { action, projectPath, ...captured });
+      } else if (isCurrent()) openLegacy({ providerId, action });
     },
     [openLegacy, openNative, projectPath, providers, t]
   );

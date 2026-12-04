@@ -11,10 +11,6 @@ import {
 } from '../../core/domain';
 import { saveOpenCodeModelForNewTeams } from '../adapters/createTeamDefaultModelWriter';
 import {
-  getRuntimeProviderDirectoryReadToken,
-  observeRuntimeProviderDirectoryRevision,
-} from '../runtimeProviderDirectoryCache';
-import {
   projectBaseDefaultMutation,
   projectClearedDefaultMutation,
 } from '../view-models/openCodeDefaultModelInheritance';
@@ -25,21 +21,24 @@ import { refreshRuntimeProviderConnection } from './refreshRuntimeProviderConnec
 import * as connectionForm from './runtimeProviderConnectInput';
 import * as connectionTelemetry from './runtimeProviderConnectionTelemetry';
 import {
-  getProviderConnectErrorDiagnostics,
-  completedOriginalConnectionNotice,
-  decodeCompletedProviderConnection,
-  createProviderConnectionFormReset,
   canConnectCompletedProvider,
   canVerifyCompletedProvider,
+  completedOriginalConnectionNotice,
+  createProviderConnectionFormReset,
   createProviderCredentialPageActions,
-  providerConnectionScope,
+  decodeCompletedProviderConnection,
+  getProviderConnectErrorDiagnostics,
   presentCompletedConnection,
+  providerConnectionScope,
 } from './runtimeProviderConnectionUi';
 import {
   commitDirectoryPageLoad,
   DEFAULT_DIRECTORY_FILTER,
   EMPTY_FULL_CATALOG_WARNING,
   getCachedDirectoryForInitialPaint,
+  observeDirectoryRevision,
+  readDirectoryToken,
+  retireDirectoryRead,
   shouldKeepVisibleDirectoryRows,
 } from './runtimeProviderDirectoryCatalogPolicy';
 import {
@@ -76,11 +75,11 @@ import { useRuntimeProviderProjectContext } from './useRuntimeProviderProjectCon
 
 import type { RuntimeProviderConnectionIntent } from '../../core/domain';
 import type {
-  RuntimeProviderModelPickerMode,
-  RuntimeProviderManagementState,
-  RuntimeProviderManagementActions,
-  RuntimeProviderConnectOutcome,
   RuntimeProviderCompletedConnection,
+  RuntimeProviderConnectOutcome,
+  RuntimeProviderManagementActions,
+  RuntimeProviderManagementState,
+  RuntimeProviderModelPickerMode,
   UseRuntimeProviderManagementOptions,
 } from './runtimeProviderManagementTypes';
 import type {
@@ -329,18 +328,16 @@ export function useRuntimeProviderManagement(
     resetModelPickerFields();
   }, [cancelModelTestBestEffort, resetModelPickerFields]);
   useEffect(() => {
-    observeRuntimeProviderDirectoryRevision(settledRuntimeRevision);
+    observeDirectoryRevision(options.runtimeId, settledRuntimeRevision);
     setRenderedProjectPath(currentProjectPath);
     setRenderedRuntimeRevision(settledRuntimeRevision);
     cancelModelTestBestEffort();
-    directoryRequestSeq.current += 1;
+    retireDirectoryRead(directoryRequestSeq, setDirectoryLoading, setDirectoryRefreshing);
     setupFormRequestSeq.current += 1;
     connectAttemptRef.current += 1;
     updateCompletedConnection(null);
     modelLoadRequestSeq.current += 1;
     modelProbeGenerationRef.current += 1;
-    setDirectoryLoading(false);
-    setDirectoryRefreshing(false);
     setDirectoryEntries([]);
     setDirectoryTotalCount(null);
     setDirectoryNextCursor(null);
@@ -373,6 +370,7 @@ export function useRuntimeProviderManagement(
     cancelModelTestBestEffort,
     currentProjectPath,
     options.directorySummaryOnEnable,
+    options.runtimeId,
     settledRuntimeRevision,
     resetConnectionForm,
     updateCompletedConnection,
@@ -442,7 +440,7 @@ export function useRuntimeProviderManagement(
         visibleEntryCount: directoryEntriesRef.current.length,
       });
       const projectContext = getProjectContextSnapshot();
-      const readToken = getRuntimeProviderDirectoryReadToken(projectContext.path);
+      const readToken = readDirectoryToken(options.runtimeId, projectContext.path);
       const requestSeq = directoryRequestSeq.current + 1;
       directoryRequestSeq.current = requestSeq;
       const requestIsCurrent = (): boolean =>
@@ -474,7 +472,7 @@ export function useRuntimeProviderManagement(
         // request sequence. Never paint its pre-mutation directory into local state.
         if (
           !requestIsCurrent() ||
-          getRuntimeProviderDirectoryReadToken(projectContext.path) !== readToken
+          readDirectoryToken(options.runtimeId, projectContext.path) !== readToken
         ) {
           return false;
         }
@@ -496,6 +494,7 @@ export function useRuntimeProviderManagement(
           return false;
         }
         const commit = commitDirectoryPageLoad({
+          runtimeId: options.runtimeId,
           append,
           summary,
           query,
@@ -506,7 +505,7 @@ export function useRuntimeProviderManagement(
           directory,
           presentEntry: presentDirectoryEntry,
           runtimeRevision: settledRuntimeRevision,
-          readToken,
+          ...(readToken === undefined ? {} : { readToken }),
         });
         if (commit.action === 'retain') {
           if (!completedConnectionRef.current) setWarningMessage(EMPTY_FULL_CATALOG_WARNING);
@@ -524,7 +523,7 @@ export function useRuntimeProviderManagement(
       } catch (loadError) {
         if (
           requestIsCurrent() &&
-          getRuntimeProviderDirectoryReadToken(projectContext.path) === readToken
+          readDirectoryToken(options.runtimeId, projectContext.path) === readToken
         ) {
           setDirectoryError(
             loadError instanceof Error ? loadError.message : 'Failed to load provider directory'
@@ -561,7 +560,7 @@ export function useRuntimeProviderManagement(
     if (!options.enabled) {
       if (!options.preserveViewRequestOnDisable) viewRequestedRef.current = false;
       viewLoadRequestSeq.current += 1;
-      directoryRequestSeq.current += 1;
+      retireDirectoryRead(directoryRequestSeq, setDirectoryLoading, setDirectoryRefreshing);
       setupFormRequestSeq.current += 1;
       appliedInitialProviderRef.current = null;
       setView(null);
@@ -574,8 +573,6 @@ export function useRuntimeProviderManagement(
       setErrorDiagnostics(null);
       setSuccessMessage(null);
       setWarningMessage(null);
-      setDirectoryLoading(false);
-      setDirectoryRefreshing(false);
       setDirectoryError(null);
       setDirectoryErrorDiagnostics(null);
       setDirectoryEntries([]);
@@ -604,6 +601,7 @@ export function useRuntimeProviderManagement(
     options.loadViewOnEnable,
     options.preserveViewRequestOnDisable,
     refresh,
+    resetConnectionForm,
     settledRuntimeRevision,
   ]);
   useEffect(() => {
@@ -622,12 +620,12 @@ export function useRuntimeProviderManagement(
       }
     });
   }, [options.enabled]);
-
   useEffect(() => {
     if (!options.enabled || !directorySupported) {
       return;
     }
     const cached = getCachedDirectoryForInitialPaint({
+      runtimeId: options.runtimeId,
       reuseCachedFullDirectory: options.reuseCachedFullDirectory,
       directoryQuery,
       projectPath: currentProjectPath,
@@ -668,6 +666,7 @@ export function useRuntimeProviderManagement(
     directorySupported,
     options.enabled,
     options.reuseCachedFullDirectory,
+    options.runtimeId,
     settledRuntimeRevision,
   ]);
 
@@ -1273,6 +1272,7 @@ export function useRuntimeProviderManagement(
         setDirectoryEntries((current) =>
           replaceDirectoryProvider(current, connectedProvider, method === 'manual' ? null : method)
         );
+        retireDirectoryRead(directoryRequestSeq, setDirectoryLoading, setDirectoryRefreshing);
         resetConnectionForm({ loading: true });
         activeOAuthOperationRef.current = null;
         activeOAuthPhaseRef.current = null;
@@ -1392,6 +1392,7 @@ export function useRuntimeProviderManagement(
         if (response.provider) {
           setView((current) => replaceProvider(current, response.provider!));
         }
+        retireDirectoryRead(directoryRequestSeq, setDirectoryLoading, setDirectoryRefreshing);
         const success = formatCredentialRemovedMessage(response.provider ?? null);
         const refreshOutcome = await refreshRuntimeProviderConnection({
           runtimeId: options.runtimeId,
@@ -2001,9 +2002,8 @@ export type {
   RuntimeProviderChangeKind,
   RuntimeProviderModelPickerMode,
 } from './runtimeProviderManagementTypes';
-
 export type {
-  RuntimeProviderManagementState,
-  RuntimeProviderManagementActions,
   RuntimeProviderConnectOutcome,
+  RuntimeProviderManagementActions,
+  RuntimeProviderManagementState,
 } from './runtimeProviderManagementTypes';

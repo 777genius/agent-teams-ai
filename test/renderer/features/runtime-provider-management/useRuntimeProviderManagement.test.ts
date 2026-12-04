@@ -23,6 +23,7 @@ import {
 } from '../../../../src/features/runtime-provider-management/renderer/hooks/useRuntimeProviderManagement';
 import {
   getRuntimeProviderDirectoryCacheSnapshot,
+  getRuntimeProviderDirectoryReadToken,
   invalidateRuntimeProviderDirectoryScopeReads,
   observeRuntimeProviderDirectoryRevision,
   publishRuntimeProviderDirectoryCache,
@@ -44,6 +45,7 @@ import type {
   RuntimeProviderManagementConnectResponse,
   RuntimeProviderManagementConnectInput,
   RuntimeProviderManagementSetupFormResponse,
+  RuntimeProviderManagementRuntimeId,
   RuntimeProviderManagementViewDto,
   RuntimeProviderManagementViewResponse,
 } from '../../../../src/features/runtime-provider-management/contracts';
@@ -196,6 +198,8 @@ describe('useRuntimeProviderManagement', () => {
 
   function ConfigurableHarness(props: {
     enabled: boolean;
+    runtimeId?: RuntimeProviderManagementRuntimeId;
+    connectionContextToken?: string;
     directoryPageSize?: number;
     directorySummaryOnEnable?: boolean;
     reuseCachedFullDirectory?: boolean;
@@ -212,7 +216,8 @@ describe('useRuntimeProviderManagement', () => {
     ) => Promise<boolean | void> | boolean | void;
   }): React.ReactElement {
     const hook = useRuntimeProviderManagement({
-      runtimeId: 'opencode',
+      runtimeId: props.runtimeId ?? 'opencode',
+      connectionContextToken: props.connectionContextToken,
       enabled: props.enabled,
       directoryPageSize: props.directoryPageSize,
       directorySummaryOnEnable: props.directorySummaryOnEnable,
@@ -7092,4 +7097,214 @@ describe('useRuntimeProviderManagement', () => {
     expect(f.changed).not.toHaveBeenCalled();
     expect(f.loadModels).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { operation: 'connect', external: 'refreshed' },
+    { operation: 'connect', external: 'failed' },
+    { operation: 'forget', external: 'refreshed' },
+    { operation: 'forget', external: 'failed' },
+  ] as const)(
+    'retires a pre-mutation Claude directory read after $operation while external refresh is $external',
+    async ({ operation, external }) => {
+      const projectPath = '/tmp/TEST-original-claude-account';
+      const revision = 'TEST-independent-opencode-source';
+      observeRuntimeProviderDirectoryRevision(revision);
+      publishRuntimeProviderDirectoryCache({
+        projectPath,
+        entries: [createOpenAiLocalDirectoryEntry()],
+        fetchedAt: new Date().toISOString(),
+        authoritative: true,
+        totalCount: 1,
+        nextCursor: null,
+        runtimeRevision: revision,
+      });
+      const openCodeSnapshot = getRuntimeProviderDirectoryCacheSnapshot(projectPath, revision);
+      const openCodeReadToken = getRuntimeProviderDirectoryReadToken(projectPath);
+      const original: RuntimeProviderDirectoryEntryDto = {
+        ...createOpenAiLocalDirectoryEntry(),
+        providerId: 'anthropic',
+        displayName: 'Claude',
+        state: operation === 'connect' ? 'not-connected' : 'connected',
+        authMethods: ['oauth'],
+        sourceLabel: 'Claude account',
+        providerSource: 'native',
+        sources: ['inventory'],
+      };
+      const changed: RuntimeProviderDirectoryEntryDto = {
+        ...original,
+        state: operation === 'connect' ? 'connected' : 'not-connected',
+      };
+      const directory = (
+        entries: readonly RuntimeProviderDirectoryEntryDto[]
+      ): RuntimeProviderManagementDirectoryResponse => ({
+        schemaVersion: 1,
+        runtimeId: 'claude',
+        directory: {
+          runtimeId: 'claude',
+          totalCount: entries.length,
+          returnedCount: entries.length,
+          query: null,
+          filter: 'all',
+          limit: 1,
+          cursor: null,
+          nextCursor: null,
+          entries,
+          diagnostics: [],
+          fetchedAt: new Date().toISOString(),
+        },
+      });
+      const staleRead = Promise.withResolvers<RuntimeProviderManagementDirectoryResponse>();
+      const externalRefresh = Promise.withResolvers<boolean | void>();
+      const onProviderChanged = vi.fn(() => externalRefresh.promise);
+      const loadProviderDirectory = vi
+        .fn<() => Promise<RuntimeProviderManagementDirectoryResponse>>()
+        .mockResolvedValueOnce(directory([original]))
+        .mockReturnValueOnce(staleRead.promise)
+        .mockResolvedValue(directory([changed]));
+      const loadSetupForm = vi.fn(
+        async (): Promise<RuntimeProviderManagementSetupFormResponse> => ({
+          schemaVersion: 1,
+          runtimeId: 'claude',
+          setupForm: {
+            runtimeId: 'claude',
+            connectionContextToken: 'TEST-original-claude-form',
+            providerId: 'anthropic',
+            displayName: 'Claude',
+            method: 'oauth',
+            supported: true,
+            title: 'Sign in to Claude',
+            description: null,
+            submitLabel: 'Sign in with browser',
+            disabledReason: null,
+            source: 'oauth',
+            secret: null,
+            prompts: [],
+            authOptions: [
+              {
+                id: 'oauth:0',
+                label: 'Claude subscription',
+                method: 'oauth',
+                methodIndex: 0,
+                supported: true,
+                disabledReason: null,
+                secret: null,
+                prompts: [],
+              },
+            ],
+            defaultAuthOptionId: 'oauth:0',
+            verification: null,
+          },
+        })
+      );
+      const mutate = vi.fn(
+        async (): Promise<RuntimeProviderManagementProviderResponse> => ({
+          schemaVersion: 1,
+          runtimeId: 'claude',
+          provider: { ...changed, modelCount: 0 },
+        })
+      );
+      Object.defineProperty(window, 'electronAPI', {
+        configurable: true,
+        value: {
+          runtimeProviderManagement: {
+            loadProviderDirectory,
+            loadSetupForm,
+            connectProvider: mutate,
+            forgetCredential: mutate,
+            onOAuthProgress: vi.fn(() => () => {}),
+            cancelOAuth: vi.fn(async () => ({ ok: true })),
+          },
+        },
+      });
+      const root = createRoot(host);
+      let pendingRead: Promise<void> | undefined;
+      let pendingMutation: Promise<unknown> | undefined;
+      try {
+        await act(async () =>
+          root.render(
+            React.createElement(ConfigurableHarness, {
+              enabled: true,
+              runtimeId: 'claude',
+              connectionContextToken: 'TEST-original-claude-form',
+              projectPath,
+              loadViewOnEnable: false,
+              onProviderChanged,
+            })
+          )
+        );
+        await act(async () => {
+          await vi.waitFor(() => expect(loadProviderDirectory).toHaveBeenCalledTimes(1));
+        });
+        expect(state?.directoryLoaded).toBe(true);
+        if (operation === 'connect') {
+          await act(async () => actions!.startConnect('anthropic'));
+          await act(async () => {
+            await vi.waitFor(() => expect(loadSetupForm).toHaveBeenCalledTimes(1));
+          });
+          expect(state?.setupForm?.providerId).toBe('anthropic');
+        }
+        await act(async () => {
+          pendingRead = actions!.refreshDirectory();
+        });
+        expect(state?.directoryRefreshing).toBe(true);
+        await act(async () => {
+          pendingMutation =
+            operation === 'connect'
+              ? actions!.submitConnect('anthropic')
+              : actions!.forgetProvider('anthropic');
+        });
+        await act(async () => {
+          await vi.waitFor(() =>
+            expect(onProviderChanged).toHaveBeenCalledExactlyOnceWith(
+              operation === 'connect' ? 'connection' : 'credential_removed'
+            )
+          );
+        });
+        const confirmedRows = state?.directoryEntries;
+        await act(async () => {
+          staleRead.resolve(
+            directory([{ ...original, displayName: 'TEST pre-mutation response' }])
+          );
+          await pendingRead;
+        });
+        expect(state?.directoryEntries).toBe(confirmedRows);
+        expect(state?.directoryLoading).toBe(false);
+        expect(state?.directoryRefreshing).toBe(false);
+        expect(loadProviderDirectory).toHaveBeenCalledTimes(2);
+        expect(getRuntimeProviderDirectoryCacheSnapshot(projectPath, revision)).toBe(
+          openCodeSnapshot
+        );
+        expect(getRuntimeProviderDirectoryReadToken(projectPath)).toBe(openCodeReadToken);
+        await act(async () => {
+          if (external === 'failed')
+            externalRefresh.reject(new Error('TEST status refresh unavailable'));
+          else externalRefresh.resolve(true);
+          await pendingMutation;
+        });
+        if (external === 'failed') {
+          expect(state?.warningMessage).toContain('The change is saved');
+          expect(state?.directoryEntries).toBe(confirmedRows);
+          expect(loadProviderDirectory).toHaveBeenCalledTimes(2);
+        } else {
+          expect(state?.directoryEntries).toEqual([{ ...changed, displayName: 'Anthropic' }]);
+          expect(state?.warningMessage).toBeNull();
+          expect(loadProviderDirectory).toHaveBeenCalledTimes(3);
+        }
+        expect(state?.directoryLoading).toBe(false);
+        expect(state?.directoryRefreshing).toBe(false);
+        expect(state?.savingProviderId).toBeNull();
+        expect(mutate).toHaveBeenCalledTimes(1);
+        expect(getRuntimeProviderDirectoryCacheSnapshot(projectPath, revision)).toBe(
+          openCodeSnapshot
+        );
+        expect(getRuntimeProviderDirectoryReadToken(projectPath)).toBe(openCodeReadToken);
+      } finally {
+        await act(async () => {
+          staleRead.resolve(directory([original]));
+          externalRefresh.resolve(false);
+          await Promise.allSettled([pendingRead, pendingMutation]);
+        });
+      }
+    }
+  );
 });

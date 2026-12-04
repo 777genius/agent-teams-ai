@@ -1,5 +1,3 @@
-import { api } from '@renderer/api';
-
 import type {
   RetainedLegacyLaunchApi,
   RetainedLegacyLaunchResult,
@@ -15,8 +13,9 @@ export class RetainedLegacyLaunchError extends Error {
     super(message);
   }
 }
-export function captureRetainedLegacyTransport(): RetainedLegacyTransport {
-  const owner = api.agentBackend as RetainedLegacyLaunchApi | undefined;
+export function captureRetainedLegacyTransport(
+  owner: RetainedLegacyLaunchApi | undefined
+): RetainedLegacyTransport {
   const invoke = owner?.retainedLegacyLaunch;
   if (!invoke)
     throw new RetainedLegacyLaunchError(

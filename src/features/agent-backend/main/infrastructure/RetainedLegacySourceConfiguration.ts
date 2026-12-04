@@ -127,28 +127,41 @@ export function captureRetainedLegacySourceConfiguration(source: CapturedLegacyS
   const root = source.roots.find((entry) => entry.category === 'team')?.path;
   if (!root) throw new RetainedLegacyLaunchRefusal('source-changed');
   const paths = new Map(names.map((name) => [resolve(join(root, name)), name] as const));
-  const read = (name: (typeof names)[number]): Buffer => {
-    const file = join(root, name),
-      stat = lstatSync(file);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 20 * 1024 * 1024)
-      throw new RetainedLegacyLaunchRefusal('source-changed');
-    return readFileSync(file);
+  const read = (name: (typeof names)[number]): Buffer | undefined => {
+    try {
+      const file = join(root, name),
+        stat = lstatSync(file);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 20 * 1024 * 1024)
+        throw new RetainedLegacyLaunchRefusal('source-changed');
+      return readFileSync(file);
+    } catch (error) {
+      // Saved logical teams and fresh project drafts have no native config yet.
+      // Absence is itself the original value; an observed file is never adopted.
+      if (name === 'config.json' && (error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
   };
   const expected = new Map(names.map((name) => [name, read(name)]));
   const pending = new Map<(typeof names)[number], Buffer>();
   let poisoned = false,
     launch: TeamLaunchRequest | undefined;
-  const matches = (name: (typeof names)[number], bytes: Buffer, wanted: Buffer): boolean =>
-    bytes.equals(wanted) ||
-    (name === 'config.json' &&
-      Boolean(launch) &&
-      nativeConfigMatches(
-        bytes,
-        wanted,
-        expected.get('team.meta.json')!,
-        expected.get('members.meta.json')!,
-        launch!
-      ));
+  const matches = (
+    name: (typeof names)[number],
+    bytes: Buffer | undefined,
+    wanted: Buffer | undefined
+  ): boolean =>
+    bytes === undefined || wanted === undefined
+      ? bytes === wanted
+      : bytes.equals(wanted) ||
+        (name === 'config.json' &&
+          Boolean(launch) &&
+          nativeConfigMatches(
+            bytes,
+            wanted,
+            expected.get('team.meta.json')!,
+            expected.get('members.meta.json')!,
+            launch!
+          ));
   const assertCurrent = () => {
     if (poisoned || !source.isCurrent()) throw new RetainedLegacyLaunchRefusal('source-changed');
     for (const name of names) {

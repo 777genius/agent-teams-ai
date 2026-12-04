@@ -179,6 +179,7 @@ export function observeRuntimeMemberMetadata(options: {
     requiredCapabilities:
       profile.provider === 'claude' ? ['session.conversation'] : ['text', 'tools'],
   };
+  let lost = false;
   const observation: RuntimeMemberObservation = {
     profile: structuredClone(profile),
     ...(configuration ? { configuration: structuredClone(configuration) } : {}),
@@ -189,23 +190,29 @@ export function observeRuntimeMemberMetadata(options: {
     config: structuredClone(config),
     ...(original.selection ? { selection: structuredClone(original.selection) } : {}),
     assertOriginal() {
-      options.assertOriginal();
-      if (
-        observation.team !== team ||
-        !managementValuesEqual(team.definition.scope, scope) ||
-        !sameOriginal(options.readOriginal()) ||
-        !managementValuesEqual(observation.profile, profile) ||
-        !managementValuesEqual({ configuration: observation.configuration }, { configuration }) ||
-        !managementValuesEqual(observation.delivery, delivery) ||
-        !managementValuesEqual(observation.binding, binding) ||
-        !managementValuesEqual(observation.config, config) ||
-        !managementValuesEqual({ pairs: observation.profilePairs }, { pairs: original.pairs }) ||
-        !managementValuesEqual(
-          { selection: observation.selection },
-          { selection: original.selection }
+      if (lost) throw new RuntimeOwnerError('hold');
+      try {
+        options.assertOriginal();
+        if (
+          observation.team !== team ||
+          !managementValuesEqual(team.definition.scope, scope) ||
+          !sameOriginal(options.readOriginal()) ||
+          !managementValuesEqual(observation.profile, profile) ||
+          !managementValuesEqual({ configuration: observation.configuration }, { configuration }) ||
+          !managementValuesEqual(observation.delivery, delivery) ||
+          !managementValuesEqual(observation.binding, binding) ||
+          !managementValuesEqual(observation.config, config) ||
+          !managementValuesEqual({ pairs: observation.profilePairs }, { pairs: original.pairs }) ||
+          !managementValuesEqual(
+            { selection: observation.selection },
+            { selection: original.selection }
+          )
         )
-      )
-        throw new RuntimeOwnerError('hold');
+          throw new RuntimeOwnerError('hold');
+      } catch (error) {
+        lost = true;
+        throw error;
+      }
     },
     assertProfileIdentity() {
       observation.assertOriginal();

@@ -434,3 +434,57 @@ describe('getDashboardConnectionSummary (no IPC)', () => {
     ).toBe(1);
   });
 });
+
+it('counts only the current captured OpenCode source with unchanged version and binary path', () => {
+  const runtimeStatus = {
+    installed: true,
+    state: 'ready' as const,
+    sourceRevision: 'TEST-current-source',
+    nativeGeneration: 'v1' as const,
+  };
+  const currentRevision = JSON.stringify(['ready', null, null, 'TEST-current-source', 'v1']);
+  const current = {
+    ...input,
+    runtimeStatus,
+    globalDirectory: { ...globalDirectory, runtimeRevision: currentRevision },
+  };
+  expect(getDashboardConnectionSummary(current).openCodeConnected).toBe(2);
+  expect(
+    getDashboardConnectionSummary({
+      ...current,
+      runtimeStatus: { ...runtimeStatus, sourceRevision: 'TEST-replacement-source' },
+    }).openCodeConnected
+  ).toBeNull();
+  expect(
+    getDashboardConnectionSummary({
+      ...current,
+      runtimeStatus: { ...runtimeStatus, nativeGeneration: 'v2' },
+    }).openCodeConnected
+  ).toBeNull();
+});
+
+it('does not relabel the previous captured account count as the replacement source', () => {
+  const runtimeStatus = {
+    installed: true,
+    state: 'ready' as const,
+    sourceRevision: 'TEST-source-B',
+    nativeGeneration: 'v1' as const,
+  };
+  const old = {
+    connected: 3,
+    fetchedAt: new Date().toISOString(),
+    source: 'summary-connected' as const,
+    runtimeRevision: JSON.stringify(['ready', null, null, 'TEST-source-A', 'v1']),
+  };
+  const request = { ...input, runtimeStatus, globalDirectory: null, observedOpenCodeCount: old };
+  expect(getDashboardConnectionSummary(request).openCodeConnected).toBeNull();
+  expect(
+    getDashboardConnectionSummary({
+      ...request,
+      observedOpenCodeCount: {
+        ...old,
+        runtimeRevision: JSON.stringify(['ready', null, null, 'TEST-source-B', 'v1']),
+      },
+    }).openCodeConnected
+  ).toBe(3);
+});

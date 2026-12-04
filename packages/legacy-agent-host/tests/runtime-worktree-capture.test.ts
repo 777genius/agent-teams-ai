@@ -21,11 +21,14 @@ import { createFilesystemTeamOwner } from '../dist/adapters/team/createFilesyste
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { createCapturedRuntimePreparation } from '../dist/composition/RuntimeTeamInitialization.js';
+import { readRuntimeCaptureSourceOriginal } from '../dist/composition/retainedRuntimeCapture.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntimeTeamLaunch.js';
 import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import {
+  capturedTeam,
   runtimeCaptureRecipeCandidates,
   runtimeCaptureSourceSchema,
 } from '../dist/composition/runtimeCaptureSource.js';
@@ -810,6 +813,68 @@ test('historical capture remains readable while a fresh cold launch captures the
   assert.throws(() => fresh.assertStableOriginal(), { code: 'hold' },
     'restoring artifact bytes cannot revive the captured recipe owner');
   assert.equal(f.observed.length, 0, 'proof and artifact verification allocate no native member');
+});
+
+test('captured metadata retains original loss while Header loss preserves structural custody', async (t) => {
+  const f = await fixture(t), command = 'TEST-metadata-original-loss';
+  await f.capture(command);
+  const record = f.record(command);
+  const registration = f.owner.runtimeCaptures(f.profile.principalId)
+    .find((row) => row.launchId === record.definition.launchId);
+  assert.ok(registration);
+  const source = readRuntimeCaptureSourceOriginal(f.profile, f.team, registration);
+  const team = capturedTeam(f.team, source, registration);
+  const selected = registration.members[0];
+  assert.ok(selected);
+  assert.notEqual(record.definition.members.find((row) => row.memberId === selected.memberId)
+    ?.runtimeGeneration, undefined, 'the actual captured member already owns its runtime generation');
+  const preparation = createCapturedRuntimePreparation({
+    profile: f.profile, team, registration, memberId: selected.memberId,
+    captureTemplates: f.captureTemplates,
+    captureFingerprintIdentity: f.captureFingerprintIdentity,
+    assertCurrent: () => f.owner.withLaunchAuthority(f.profile.principalId, 'read', () => undefined),
+    readSource: (withSource) =>
+      readRuntimeCaptureSourceOriginal(f.profile, f.team, registration, withSource),
+    readRuntimeSiblings: () => assert.fail('captured metadata must use its actual published generation'),
+  });
+  const observation = preparation.observation;
+  observation.assertProfileIdentity();
+  const generation = observation.binding.generation;
+  try {
+    observation.binding.generation = 'TEST-replaced-metadata-generation';
+    assert.throws(() => observation.assertOriginal(), { code: 'hold' });
+  } finally {
+    observation.binding.generation = generation;
+  }
+  assert.throws(() => observation.assertOriginal(), { code: 'hold' },
+    'restoring mutable metadata cannot revive the same observation after original loss');
+  assert.throws(() => observation.assertProfileIdentity(), { code: 'hold' });
+  const revoked = preparation.observation;
+  revoked.assertOriginal();
+  const statePath = join(f.store.directory, 'state.json'), stateBytes = readFileSync(statePath);
+  try {
+    f.connection.revoke(f.profile.principalId);
+    assert.throws(() => revoked.assertOriginal(), { code: 'forbidden' });
+  } finally {
+    f.store.fenced(() => writeFileSync(statePath, stateBytes));
+  }
+  assert.throws(() => revoked.assertOriginal(), { code: 'hold' },
+    'restoring the original grant bytes cannot revive the observation that saw revocation');
+  const custody = preparation.observation;
+  custody.assertProfileIdentity();
+  const headerPath = join(f.profile.owner.storageRoot, '.host-fingerprint-identity.json');
+  const headerBytes = readFileSync(headerPath);
+  try {
+    rmSync(headerPath);
+    assert.throws(() => custody.assertProfileIdentity());
+    assert.doesNotThrow(() => custody.assertOriginal());
+  } finally {
+    writeFileSync(headerPath, headerBytes, { mode: 0o600 });
+  }
+  assert.doesNotThrow(() => custody.assertOriginal());
+  assert.deepEqual(f.record(command), record);
+  assert.deepEqual(readFileSync(statePath), stateBytes);
+  assert.equal(f.observed.length, 0);
 });
 
 test('preallocation completion preserves original settings even when workspace receipts are complete', async (t) => {

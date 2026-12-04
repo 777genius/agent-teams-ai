@@ -121,10 +121,12 @@ export function resolveOpenCodeQuickConnectGate(input: {
  * version or binary after an update) means earlier directory reads describe
  * another runtime and must not be reused.
  */
-export function resolveOpenCodeQuickConnectRuntimeRevision(input: {
-  gate: RuntimeProviderQuickConnectGate;
-  runtimeStatus: OpenCodeRuntimeStatus | null;
-}): string | null {
+export function resolveOpenCodeQuickConnectRuntimeRevision<
+  T extends Pick<
+    OpenCodeRuntimeStatus,
+    'version' | 'binaryPath' | 'sourceRevision' | 'nativeGeneration'
+  >,
+>(input: { gate: RuntimeProviderQuickConnectGate; runtimeStatus: T | null }): string | null {
   const { gate, runtimeStatus } = input;
   if (!runtimeStatus || gate === 'checking' || gate === 'installing') {
     return null;

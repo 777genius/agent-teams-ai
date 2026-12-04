@@ -596,15 +596,19 @@ export class TeamOwner {
   }
 
   private state(): OwnerState {
-    const state = this.store.read<OwnerState>('state.json');
-    if (
-      !state ||
-      !state.ready ||
-      state.schemaVersion !== 1 ||
-      digest(state.binding) !== digest(this.binding)
-    )
-      throw new TeamOwnerError('hold');
-    this.runtimeRegistration?.validate(state);
+    let state: OwnerState;
+    if (this.runtimeRegistration) state = this.runtimeRegistration.readOriginalState();
+    else {
+      const initial = this.store.read<OwnerState>('state.json');
+      if (
+        !initial ||
+        !initial.ready ||
+        initial.schemaVersion !== 1 ||
+        digest(initial.binding) !== digest(this.binding)
+      )
+        throw new TeamOwnerError('hold');
+      state = initial;
+    }
     this.roster.recover(state);
     return {
       ...state,

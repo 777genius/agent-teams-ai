@@ -2089,11 +2089,14 @@ test('captured-run OpenCode live Add reaches its original model probe and preser
   const invocations = t.mock.method(RuntimeTeamCoordinator.prototype, 'executeLiveRoster');
   const originalPrepare = ProviderManagementCoordinator.prototype.prepareTeamProbeAdmission;
   const prepare: ProviderManagementCoordinator['prepareTeamProbeAdmission'] = async function (
-    this: ProviderManagementCoordinator, selected, input, assertOriginal, processOrigin, purpose, origin
+    this: ProviderManagementCoordinator, selected, input, assertOriginal, processOrigin, purpose, origin,
+    launcherSource, parentDeadlineMs
   ) {
     assert.equal(selected.provider, 'opencode');
     assert.equal(processOrigin, undefined, 'this controlled recipe has no Windows process authority');
-    const admitted = await originalPrepare.call(this, selected, input, assertOriginal, processOrigin, purpose, origin);
+    const admitted = await originalPrepare.call(
+      this, selected, input, assertOriginal, processOrigin, purpose, origin, launcherSource, parentDeadlineMs
+    );
     return { ...admitted, prepare: (input, isCurrent, purpose, origin) => {
       const native = admitted.prepare(input, isCurrent, purpose, origin);
       preparations++;

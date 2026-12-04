@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, readFileSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, realpathSync, readFileSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,6 +8,9 @@ import { test } from 'node:test';
 import { createFilesystemTeamOwner as createOwner } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
+import { TeamRuntimeRegistration } from '../dist/team/TeamRuntimeRegistration.js';
+import { TeamRosterTransitions } from '../dist/team/TeamRosterTransitions.js';
+import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 
 import type { FilesystemTeamOwnerOptions } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
@@ -520,4 +524,186 @@ test('fresh product-only edits retain creation proof but old persisted missing p
       .runtimeNeverLaunched,
     undefined
   );
+});
+
+function observeOwnerStateReads(t: TestContext, f: ReturnType<typeof fixture>) {
+  const path = join(f.store.directory, 'state.json');
+  // Distinct valid bytes make the first observation cold without replacing any authority.
+  const text = readFileSync(path, 'utf8') + '\n';
+  fs.writeFileSync(path, text);
+  const counts = { fileReads: 0, parses: 0, validations: 0, recoveries: 0, bindings: 0 };
+  const parse = JSON.parse, readFile = fs.readFileSync;
+  const validate = TeamRuntimeRegistration.prototype.validate;
+  const recover = TeamRosterTransitions.prototype.recover;
+  const current = FileTeamRuntimeBindings.prototype.current;
+  const mocks = [
+    t.mock.method(JSON, 'parse', (...args: Parameters<typeof parse>) => {
+      if (args[0] === text) counts.parses++;
+      return parse(...args);
+    }),
+    t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof readFile>) => {
+      if (args[0] === path) counts.fileReads++;
+      return readFile(...args);
+    }),
+    t.mock.method(TeamRuntimeRegistration.prototype, 'validate', function (this: TeamRuntimeRegistration, state: OwnerState) {
+      counts.validations++;
+      return validate.call(this, state);
+    }),
+    t.mock.method(TeamRosterTransitions.prototype, 'recover', function (this: TeamRosterTransitions, state: OwnerState) {
+      counts.recoveries++;
+      return recover.call(this, state);
+    }),
+    t.mock.method(FileTeamRuntimeBindings.prototype, 'current', function (this: FileTeamRuntimeBindings, ...args: Parameters<typeof current>) {
+      counts.bindings++;
+      return current.apply(this, args);
+    }),
+  ];
+  syncBuiltinESMExports();
+  t.after(() => { for (const mock of mocks) mock.mock.restore(); syncBuiltinESMExports(); });
+  const read = (principal = 'human') => f.owner.withLaunchAuthority(principal, 'read', revision => revision);
+  return { path, text, counts, read };
+}
+
+test('warm OwnerState bytes retain fresh parsing, file, recovery and binding reads without repeated validation', t => {
+  const f = fixture(t);
+  f.owner.registerRuntime('human', f.request());
+  const observed = observeOwnerStateReads(t, f);
+  assert.equal(observed.read(), 1);
+  assert.equal(observed.read(), 1);
+  assert.deepEqual(observed.counts, {
+    fileReads: 2, parses: 2, validations: 1, recoveries: 2, bindings: 4,
+  }, 'only pure registration validation is reused; every physical read, parse and later guard runs');
+});
+
+test('a warm OwnerState observes actual grant revocation and validates restored original bytes afresh', t => {
+  const f = fixture(t), observed = observeOwnerStateReads(t, f);
+  assert.equal(observed.read('bootstrap-agent'), 1);
+  f.human.revoke('bootstrap-agent');
+  assert.throws(() => observed.read('bootstrap-agent'), code('forbidden'));
+  fs.writeFileSync(observed.path, observed.text);
+  const before = observed.counts.parses, validationBefore = observed.counts.validations;
+  assert.equal(observed.read('bootstrap-agent'), 1);
+  assert.equal(observed.counts.validations, validationBefore + 1);
+  assert.equal(observed.counts.parses, before + 1,
+    'returning to earlier bytes must not reuse a row discarded after a different publication');
+});
+
+test('a rejected state write cannot carry mutated nested grants into a later validated OwnerState', t => {
+  const f = fixture(t), observed = observeOwnerStateReads(t, f);
+  assert.equal(observed.read('other-admin'), 1);
+  const write = f.store.write.bind(f.store), failure = new Error('TEST-state-write-refused');
+  const blocked = t.mock.method(f.store, 'write', (name: string, value: unknown) => {
+    if (name === 'state.json') throw failure;
+    write(name, value);
+  });
+  assert.throws(() => f.human.revoke('other-admin'), error => error === failure);
+  blocked.mock.restore();
+  assert.equal(observed.read('other-admin'), 1,
+    'the real revoke mutated only its fresh state result, never the next parsed grant');
+  assert.equal(readFileSync(observed.path, 'utf8'), observed.text);
+});
+
+test('missing, malformed, foreign and corrupt OwnerState bytes invalidate warm decoding before restored reads', t => {
+  const f = fixture(t);
+  f.owner.registerRuntime('human', f.request());
+  const original = f.state(), observed = observeOwnerStateReads(t, f);
+  observed.read();
+  for (const mode of ['missing', 'json', 'foreign', 'history'] as const) {
+    if (mode === 'missing') fs.unlinkSync(observed.path);
+    else if (mode === 'json') fs.writeFileSync(observed.path, '{');
+    else {
+      const changed = structuredClone(original);
+      if (mode === 'foreign') changed.binding.teamId = 'TEST-foreign';
+      else changed.runtimeCaptures![0]!.fingerprint = '0'.repeat(64);
+      fs.writeFileSync(observed.path, JSON.stringify(changed));
+    }
+    assert.throws(() => observed.read(), code('hold'), mode);
+    fs.writeFileSync(observed.path, observed.text);
+    const before = observed.counts.parses, validationBefore = observed.counts.validations;
+    assert.equal(observed.read(), 1);
+    assert.equal(observed.counts.validations, validationBefore + 1);
+    assert.equal(observed.counts.parses, before + 1,
+      mode + ': a failed observation discards the prior pure validation entry');
+  }
+});
+
+test('an outer state-reader failure discards a successful actual same-owner reentrant decode', t => {
+  const f = fixture(t), observed = observeOwnerStateReads(t, f);
+  const read = f.store.read.bind(f.store), failure = new Error('TEST-state-outer-read');
+  let fail = false, inside = false;
+  t.mock.method(f.store, 'read', <T>(name: string, decode?: (text: string) => T): T | undefined => {
+    const value = read<T>(name, decode);
+    if (name === 'state.json' && fail && !inside) {
+      inside = true;
+      try { assert.equal(observed.read(), 1); } finally { inside = false; }
+      throw failure;
+    }
+    return value;
+  });
+  observed.read(); fail = true;
+  assert.throws(() => observed.read(), error => error === failure);
+  const before = observed.counts.parses, validationBefore = observed.counts.validations; fail = false;
+  assert.equal(observed.read(), 1);
+  assert.equal(observed.counts.validations, validationBefore + 1);
+  assert.equal(observed.counts.parses, before + 1,
+    'the failed outer read must also discard the successful nested decode');
+});
+
+test('stores ignoring the state decoder stay uncached and only the actual final opaque token is accepted', t => {
+  const f = fixture(t), observed = observeOwnerStateReads(t, f);
+  const read = f.store.read.bind(f.store);
+  const ignored = t.mock.method(f.store, 'read', <T>(name: string, _decode?: (text: string) => T): T | undefined =>
+    read<T>(name));
+  assert.equal(observed.read(), 1); assert.equal(observed.read(), 1);
+  assert.deepEqual({ parses: observed.counts.parses, validations: observed.counts.validations },
+    { parses: 2, validations: 2 }, 'ordinary custom-store results retain full validation');
+  ignored.mock.restore();
+  observed.read();
+  for (const mode of ['cloned', 'earlier'] as const) {
+    const replaced = t.mock.method(f.store, 'read', <T>(name: string, decode?: (text: string) => T): T | undefined => {
+      if (name !== 'state.json' || !decode) return read<T>(name, decode);
+      return read<T>(name, text => {
+        const first = decode(text);
+        assert.ok(first && typeof first === 'object');
+        assert.equal(Object.isFrozen(first), true);
+        assert.deepEqual(Object.keys(first), [], 'the store receives no parsed state alias');
+        if (mode === 'cloned') return structuredClone(first);
+        const last = decode(text);
+        assert.notEqual(first, last, 'each decoder invocation has a distinct token');
+        return first;
+      });
+    });
+    assert.throws(() => observed.read(), code('hold'), mode);
+    replaced.mock.restore();
+    const before = observed.counts.parses, validationBefore = observed.counts.validations;
+    assert.equal(observed.read(), 1);
+    assert.equal(observed.counts.validations, validationBefore + 1);
+    assert.equal(observed.counts.parses, before + 1);
+  }
+});
+
+test('a failed real recovery cannot poison nested runtime captures on the next unchanged physical read', t => {
+  const f = fixture(t);
+  f.owner.registerRuntime('human', f.request());
+  const expected = f.owner.runtimeCaptures('human');
+  const recover = TeamRosterTransitions.prototype.recover;
+  const observed = observeOwnerStateReads(t, f);
+  assert.equal(observed.read(), 1);
+  const failure = new Error('TEST-recovery-after-capture-mutation');
+  const interrupted = t.mock.method(TeamRosterTransitions.prototype, 'recover',
+    function (this: TeamRosterTransitions, state: OwnerState) {
+      recover.call(this, state);
+      const capture = state.runtimeCaptures?.[0];
+      assert.ok(capture);
+      capture.members[0]!.delivery.generation = 'TEST-unpublished-generation';
+      throw failure;
+    });
+  assert.throws(() => observed.read(), error => error === failure);
+  interrupted.mock.restore();
+  assert.equal(readFileSync(observed.path, 'utf8'), observed.text);
+  const before = observed.counts.fileReads;
+  assert.equal(observed.read(), 1);
+  assert.equal(observed.counts.fileReads, before + 1);
+  assert.deepEqual(f.owner.runtimeCaptures('human'), expected,
+    'a failed operation may mutate only its fresh state result, never the next parsed captures');
 });

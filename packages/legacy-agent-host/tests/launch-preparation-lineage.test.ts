@@ -8,7 +8,7 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { runtimeDigest } from '../dist/runtime/identity.js';
 import { launchPreparationFingerprint } from '../dist/team-launch/launchPreparation.js';
 import { validateLaunchRecord } from '../dist/team-launch/validateLaunchRecord.js';
-import { liveRosterValidationRecord } from '../dist/team-launch/liveRosterMembership.js';
+import { liveRosterValidationRecord, validateLiveLaunchPreparation } from '../dist/team-launch/liveRosterMembership.js';
 import { applyUnconfiguredMemberSelections } from '../dist/team-launch/applyUnconfiguredMemberSelections.js';
 import { attachLaunchReadiness, selectedReadiness, selectedReadinessSource,
   validateLaunchReadiness } from '../dist/team-launch/launchReadiness.js';
@@ -204,12 +204,18 @@ test('prepared Restart and Skip remain readable through the live Remove and Rest
   const check = (value: TeamLaunchRecord) => validateLaunchRecord(
     liveRosterValidationRecord(value), value.fingerprint, value.members.length
   );
+  assert.doesNotThrow(() => validateLiveLaunchPreparation(record));
   assert.doesNotThrow(() => check(record));
   assert.doesNotThrow(() => check(changed(record)));
   assert.equal(JSON.stringify(record), before, 'historical preparation and graph bytes stay immutable');
   const forged = changed(record);
   forged.preparation!.members[0]!.configurationDigest = d('TEST-forged-prepared-origin');
   assert.throws(() => check(forged), /Team launch hold/);
+  assert.throws(() => validateLiveLaunchPreparation(forged), /Team launch hold/);
+  const forgedHistory = changed(record);
+  forgedHistory.liveMembership![0]!.fingerprint = d('TEST-forged-live-history');
+  assert.throws(() => check(forgedHistory), /Team launch hold/);
+  assert.throws(() => validateLiveLaunchPreparation(forgedHistory), /Team launch hold/);
 });
 
 const protectedIdentity: ProfileDigestIdentity = {

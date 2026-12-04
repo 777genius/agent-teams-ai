@@ -872,6 +872,25 @@ focused tests и затронутые source-size/provisioning guards. Итог�
 обязательным при будущей доставке. Для изменения только этих документов достаточно
 проверки ссылок/примеров/diff, запуск native agents и полного app suite не нужен.
 
+### 9.1. Исправления по результатам ревью 4 декабря 2026
+
+Здесь фиксируются обнаруженные расхождения существующих сценариев; scope Stage 1
+и знаменатель M01–M19 остаются прежними.
+
+| Сценарий | Ожидаемое поведение и найденный gap | Минимальное исправление и проверка |
+| --- | --- | --- |
+| M01/M02: повторное чтение OwnerState | Каждый вызов читает фактическое состояние; повторная чистая валидация одинакового текста добавляла работу | Переиспользуется только результат валидации точных байтов и binding digest. Чтение, новый parse, recovery и проверки grants сохранены; существующий registration suite проверяет изменения, отказы и reentrancy. Это не доказательство исправления оставшихся runtime timeout failures. |
+| M02/M08: исходная cold metadata | Потеря исходных metadata/grant не должна исчезать после восстановления файлов | Отказ исходного наблюдения остаётся необратимым; отдельная Header-проверка не уничтожает structural custody. Проверка использует фактический worktree capture и registration. |
+| M16/M18: original Launch | Renderer import cycle и отказ после открытия оставляли ненадёжный маршрут и незакрытый выбор | API захватывается только при новом intent; поздний отказ закрывает именно исходный выбор. Existing client/dialog suites проверяют replay, capture и cleanup. |
+| M15: авторизация Claude | Claude публиковал данные в общий OpenCode cache; запоздалые ответы могли перезаписать текущий UI, завершение оставляло пустую форму | Изоляция общего cache, прекращение старых локальных чтений при подтверждённой мутации, сохранение последнего intent и видимые завершение/отмена. Existing hook/panel/action suites проверяют реальные handlers, отложенные ответы, вход, выход и retry. |
+| M15/M18: OpenCode Dashboard | Dashboard и настройки по-разному определяли источник при тех же version/path | Обе поверхности используют существующую полную runtime identity. Existing Dashboard/Quick Connect suites проверяют смену source revision и отказ позднего ответа. |
+
+Открытый parity gap: retained Launch для `per_project` должен сохранить настоящий
+канонический execution alias, readonly roster, progress/settings, исходный account
+и cleanup. Нужны exclusion до materialization, проверка исторических import/debt
+и доказанное первое native config publication. Частичное исправление отсутствующего
+config или renderer branch не считается завершением этого сценария.
+
 ## 10. Definition of done и условия пересмотра
 
 - [ ] M01–M19 имеют actual acceptance на новом host path и exact provider tuples;

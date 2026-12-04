@@ -34,7 +34,7 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-async function mount() {
+async function mount(action: 'login' | 'logout' = 'logout') {
   resetContextScopedRequestEpochForTests();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const native = vi.fn(),
@@ -50,12 +50,24 @@ async function mount() {
       openNative: native,
       openLegacy: legacy,
     });
-    return <button onClick={() => void request('anthropic', 'logout')}>Sign out</button>;
+    return (
+      <button onClick={() => void request('anthropic', action)}>
+        {action === 'login' ? 'Sign in' : 'Sign out'}
+      </button>
+    );
   }
   await act(async () => root.render(<Harness />));
   return {
     native,
     legacy,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      hosts.splice(
+        hosts.findIndex((entry) => entry.root === root),
+        1
+      );
+      host.remove();
+    },
     click: async () => {
       await act(async () => host.querySelector('button')!.click());
     },
@@ -115,4 +127,58 @@ it('cancelling confirmation performs only the captured read, with no terminal or
   expect(f.native).not.toHaveBeenCalled();
   expect(f.legacy).not.toHaveBeenCalled();
   expect(h.setup).toHaveBeenCalledTimes(1);
+});
+
+it.each(['original', 'error'] as const)(
+  'does not reopen an older %s form after a newer sign-in intent has opened',
+  async (olderOutcome) => {
+    const older = deferred<unknown>(),
+      newer = deferred<unknown>();
+    h.setup.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const f = await mount('login');
+    await f.click();
+    await f.click();
+    await act(async () =>
+      newer.resolve({
+        setupForm: { connectionContextToken: 'TEST-newer-original-account' },
+      })
+    );
+    expect(f.native).toHaveBeenCalledExactlyOnceWith('anthropic', {
+      action: 'login',
+      projectPath: '/TEST/original-project',
+      connectionContextToken: 'TEST-newer-original-account',
+    });
+    await act(async () =>
+      older.resolve(
+        olderOutcome === 'original'
+          ? { setupForm: { connectionContextToken: 'TEST-older-original-account' } }
+          : { error: { message: 'TEST older account capture failed.' } }
+      )
+    );
+    expect(f.native).toHaveBeenCalledExactlyOnceWith('anthropic', {
+      action: 'login',
+      projectPath: '/TEST/original-project',
+      connectionContextToken: 'TEST-newer-original-account',
+    });
+    expect(h.setup).toHaveBeenCalledTimes(2);
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(f.legacy).not.toHaveBeenCalled();
+  }
+);
+
+it('does not open a captured account after the original request surface unmounts', async () => {
+  const form = deferred<unknown>();
+  h.setup.mockReturnValue(form.promise);
+  const f = await mount('login');
+  await f.click();
+  await f.unmount();
+  await act(async () =>
+    form.resolve({
+      setupForm: { connectionContextToken: 'TEST-unmounted-original-account' },
+    })
+  );
+  expect(f.native).not.toHaveBeenCalled();
+  expect(f.legacy).not.toHaveBeenCalled();
+  expect(h.setup).toHaveBeenCalledTimes(1);
+  expect(h.confirm).not.toHaveBeenCalled();
 });

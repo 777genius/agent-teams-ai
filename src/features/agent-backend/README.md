@@ -483,6 +483,10 @@ Launch operations retain the original compare-and-swap checks and exact Main
 write witnesses. Connection/authentication mutations remain outside this temporary
 Launch choice; its captured management port exposes the original read/cancel work.
 
+The app shell supplies the original API getter to the public renderer
+`openRetainedLegacyLaunch` entrypoint. It runs only when creating a new intent;
+recovery and cleanup keep the captured transport.
+
 Open and rebind requests carry stable renderer intent IDs. A lost response retains
 the same transport and intent for explicit recovery. `closeIntent` can cancel an
 allocation whose scope ID was never received, while closing an old choice cannot

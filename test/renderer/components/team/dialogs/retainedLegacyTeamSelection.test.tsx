@@ -152,7 +152,13 @@ describe('explicit original-runtime team selection', () => {
     ).resolves.toBe('TEST-legacy');
     expect(f.stoppedImport).not.toHaveBeenCalled();
     expect(f.getSavedRequest).toHaveBeenCalledExactlyOnceWith('TEST-legacy');
-    expect(f.open).toHaveBeenCalledExactlyOnceWith('TEST-legacy', undefined);
+    expect(f.open).toHaveBeenCalledExactlyOnceWith('TEST-legacy', undefined, expect.any(Function));
+    const readOriginalApi: unknown = f.open.mock.calls[0]![2];
+    if (typeof readOriginalApi !== 'function') throw new Error('Missing original API reader');
+    expect(readOriginalApi()).toEqual({
+      getConnections: f.getConnections,
+      stoppedImport: f.stoppedImport,
+    });
     expect(draftOptions).toEqual(before);
   });
 
@@ -317,6 +323,25 @@ describe('explicit original-runtime team selection', () => {
     expect(f.open).not.toHaveBeenCalled();
   });
 
+  it('closes the captured original choice when post-open saved Team qualification refuses', async () => {
+    f.getSavedRequest.mockResolvedValue({
+      teamName: 'TEST-foreign-team',
+      projectContextMode: 'per_project',
+      members: [],
+    });
+    await expect(
+      loadExistingTeamLaunchDialog('TEST-legacy', '/TEST/original-project', 'launch')
+    ).resolves.toBeNull();
+    expect(f.open).toHaveBeenCalledExactlyOnceWith('TEST-legacy', undefined, expect.any(Function));
+    expect(f.getSavedRequest).toHaveBeenCalledExactlyOnceWith('TEST-legacy');
+    expect(f.close).toHaveBeenCalledExactlyOnceWith(choice);
+    expect(f.confirm).toHaveBeenLastCalledWith(expect.objectContaining({
+      title: 'Team Launch unavailable',
+      message: 'Saved team configuration unavailable. Reopen Launch.',
+    }));
+    expect(f.cancelProvisioning).not.toHaveBeenCalled();
+  });
+
   it('hydrates list Launch with freshly stopped original data after the explicit live transition', async () => {
     f.getData
       .mockResolvedValueOnce(data(true))
@@ -336,6 +361,7 @@ describe('explicit original-runtime team selection', () => {
     expect(f.getSavedRequest).toHaveBeenCalledExactlyOnceWith('TEST-legacy');
     expect(f.cancelProvisioning).toHaveBeenCalledTimes(1);
     expect(f.stoppedImport).not.toHaveBeenCalled();
+    expect(f.close).not.toHaveBeenCalled();
   });
 
   it('opens the Detail dialog with the original member draft and closes its exact choice', async () => {

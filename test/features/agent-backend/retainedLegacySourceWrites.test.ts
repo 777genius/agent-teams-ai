@@ -16,13 +16,13 @@ const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-function fixture() {
+function fixture(withConfig = true) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-source-write-')));
   roots.push(root);
   const team = join(root, 'test-team');
   mkdirSync(team);
   for (const name of ['config.json', 'team.meta.json', 'members.meta.json'])
-    writeFileSync(join(team, name), '{}');
+    if (name !== 'config.json' || withConfig) writeFileSync(join(team, name), '{}');
   const source: CapturedLegacyStoppedSource = {
     sourceId: 'TEST-source',
     sourceOwnerId: 'TEST-owner',
@@ -50,9 +50,44 @@ function fixture() {
     registerChild: vi.fn(),
     beginSourceWrite: captured.beginWrite,
   };
-  return { root, team, captured, scope };
+  return { root, team, source, captured, scope };
 }
 describe('original atomic metadata write witnesses', () => {
+  it('retains a saved draft without inventing config, then accepts only its actual Main write', async () => {
+    const f = fixture(false),
+      file = join(f.team, 'config.json');
+    expect(f.captured.assertCurrent).not.toThrow();
+    expect(() => readFileSync(file)).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+    f.scope.operation = 'status';
+    await expect(
+      withOriginalRuntimeScope(f.scope, () => atomicWriteAsync(file, '{}'))
+    ).rejects.toThrow();
+    expect(() => readFileSync(file)).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+    f.scope.operation = 'launch';
+    const intended = '{"name":"test-team","members":[]}';
+    await withOriginalRuntimeScope(f.scope, () =>
+      f.captured.mutate(() => atomicWriteAsync(file, intended))
+    );
+    expect(readFileSync(file, 'utf8')).toBe(intended);
+    expect(f.captured.assertCurrent).not.toThrow();
+    rmSync(file);
+    expect(f.captured.assertCurrent).toThrow();
+  });
+  it.each([false, true])(
+    'never adopts unwitnessed first config bytes (launch admitted=%s)',
+    (admitted) => {
+      const f = fixture(false);
+      if (admitted) f.captured.admitLaunch({ teamName: f.source.teamName, cwd: f.root });
+      writeFileSync(join(f.team, 'config.json'), '{"name":"test-team","members":[]}');
+      expect(f.captured.assertCurrent).toThrow();
+    }
+  );
+  it.each(['team.meta.json', 'members.meta.json'])('still requires saved-draft %s', (name) => {
+    const f = fixture(false);
+    rmSync(join(f.team, name));
+    expect(() => captureRetainedLegacySourceConfiguration(f.source)).toThrow();
+    expect(f.captured.assertCurrent).toThrow();
+  });
   it('rebases only the exact bytes committed by the original Main writer', async () => {
     const f = fixture(),
       file = join(f.team, 'members.meta.json'),

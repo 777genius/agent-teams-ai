@@ -1,5 +1,7 @@
 import {
   getRuntimeProviderDirectoryCacheSnapshot,
+  getRuntimeProviderDirectoryReadToken,
+  observeRuntimeProviderDirectoryRevision,
   publishRuntimeProviderDirectoryCache,
   type RuntimeProviderDirectoryCacheSnapshot,
 } from '../runtimeProviderDirectoryCache';
@@ -7,7 +9,34 @@ import {
 import type {
   RuntimeProviderDirectoryEntryDto,
   RuntimeProviderDirectoryFilterDto,
+  RuntimeProviderManagementRuntimeId,
 } from '@features/runtime-provider-management/contracts';
+
+/** This shared display cache contains OpenCode sources, never native Claude accounts. */
+export function observeDirectoryRevision(
+  runtimeId: RuntimeProviderManagementRuntimeId,
+  revision: string | null
+): void {
+  if (runtimeId === 'opencode') observeRuntimeProviderDirectoryRevision(revision);
+}
+
+export function readDirectoryToken(
+  runtimeId: RuntimeProviderManagementRuntimeId,
+  projectPath: string | null
+): string | undefined {
+  return runtimeId === 'opencode' ? getRuntimeProviderDirectoryReadToken(projectPath) : undefined;
+}
+
+/** A confirmed mutation retires earlier local reads before any awaited refresh. */
+export function retireDirectoryRead(
+  sequence: { current: number },
+  setLoading: (value: boolean) => void,
+  setRefreshing: (value: boolean) => void
+): void {
+  sequence.current += 1;
+  setLoading(false);
+  setRefreshing(false);
+}
 
 export const DEFAULT_DIRECTORY_FILTER: RuntimeProviderDirectoryFilterDto = 'all';
 export const EMPTY_FULL_CATALOG_WARNING =
@@ -84,6 +113,7 @@ export function publishDefaultFullCatalogPage(input: {
 }
 
 export function commitDirectoryPageLoad(input: {
+  runtimeId: RuntimeProviderManagementRuntimeId;
   append: boolean;
   summary: boolean;
   query: string;
@@ -119,20 +149,21 @@ export function commitDirectoryPageLoad(input: {
   ) {
     return { action: 'retain' };
   }
-  publishDefaultFullCatalogPage({
-    summary: input.summary,
-    append: input.append,
-    query: input.query,
-    filter: input.filter,
-    cursor: input.cursor,
-    projectPath: input.projectPath,
-    entries: nextEntries,
-    fetchedAt: input.directory.fetchedAt,
-    totalCount: input.directory.totalCount,
-    nextCursor: input.directory.nextCursor,
-    runtimeRevision: input.runtimeRevision,
-    readToken: input.readToken,
-  });
+  if (input.runtimeId === 'opencode')
+    publishDefaultFullCatalogPage({
+      summary: input.summary,
+      append: input.append,
+      query: input.query,
+      filter: input.filter,
+      cursor: input.cursor,
+      projectPath: input.projectPath,
+      entries: nextEntries,
+      fetchedAt: input.directory.fetchedAt,
+      totalCount: input.directory.totalCount,
+      nextCursor: input.directory.nextCursor,
+      runtimeRevision: input.runtimeRevision,
+      readToken: input.readToken,
+    });
   return {
     action: 'replace',
     summary: input.summary,
@@ -143,12 +174,18 @@ export function commitDirectoryPageLoad(input: {
 }
 
 export function getCachedDirectoryForInitialPaint(input: {
+  runtimeId: RuntimeProviderManagementRuntimeId;
   reuseCachedFullDirectory?: boolean;
   directoryQuery: string;
   projectPath: string | null;
   runtimeRevision?: string | null;
 }): RuntimeProviderDirectoryCacheSnapshot | null {
-  if (input.reuseCachedFullDirectory !== true || input.directoryQuery.trim()) return null;
+  if (
+    input.runtimeId !== 'opencode' ||
+    input.reuseCachedFullDirectory !== true ||
+    input.directoryQuery.trim()
+  )
+    return null;
   const cached = getRuntimeProviderDirectoryCacheSnapshot(input.projectPath, input.runtimeRevision);
   // A cached versioned directory is not safe to display while native identity is unknown.
   if (!input.runtimeRevision && cached?.runtimeRevision) return null;

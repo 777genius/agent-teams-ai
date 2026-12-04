@@ -92,6 +92,7 @@ const capture = (value: StoredTeamRuntimeCapture): TeamRuntimeCapture => ({
 
 /** Trusted native registration publishes only Team identities/grants, never provider recipes. */
 export class TeamRuntimeRegistration {
+  private validatedState: { text: string; bindingDigest: string } | undefined;
   constructor(
     private readonly options: {
       binding: TeamBinding;
@@ -103,6 +104,40 @@ export class TeamRuntimeRegistration {
       invalidate(): void;
     }
   ) {}
+
+  /** Reuse pure validation of exact bytes; authority and projections follow every physical read. */
+  readOriginalState(): OwnerState {
+    const previous = this.validatedState;
+    this.validatedState = undefined;
+    let completed: typeof previous;
+    try {
+      const selected: { token?: object; entry?: { text: string; row: OwnerState } | undefined } = {};
+      const value = this.options.store.read<unknown>('state.json', (text) => {
+        selected.token = Object.freeze({});
+        selected.entry = undefined;
+        selected.entry = {
+          text,
+          row: JSON.parse(text) as OwnerState,
+        };
+        return selected.token;
+      });
+      const entry = value === selected.token ? selected.entry : undefined;
+      const state = (entry ? entry.row : value) as OwnerState | undefined;
+      if (!state || !state.ready || state.schemaVersion !== 1) throw new TeamOwnerError('hold');
+      const stateBinding = digest(state.binding), bindingDigest = digest(this.options.binding);
+      if (stateBinding !== bindingDigest) throw new TeamOwnerError('hold');
+      if (!entry || previous?.text !== entry.text || previous.bindingDigest !== bindingDigest)
+        this.validate(state);
+      if (!entry) return state;
+      // Parsing creates a fresh mutable row; only its validated text is retained.
+      if (Buffer.byteLength(entry.text, 'utf8') <= 1024 * 1024)
+        completed = { text: entry.text, bindingDigest };
+      return state;
+    } finally {
+      // A failed outer read discards any entry published by a nested call as well.
+      this.validatedState = completed;
+    }
+  }
 
   register(
     principalId: string,
