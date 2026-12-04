@@ -1,5 +1,6 @@
 import { initialContextDigest } from '../dist/team-launch/context.js';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import fs from 'node:fs';
@@ -10,16 +11,19 @@ import { dirname, join, parse as parsePath, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
 
 import { FileRuntimeStore } from '../dist/adapters/runtime/FileRuntimeStore.js';
 import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBindings.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
-import { createTeamHost } from '../dist/composition/TeamHost.js';
+import { createTeamHost, teamHostProfileSchema } from '../dist/composition/TeamHost.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
 import { RuntimeOwner } from '../dist/runtime/RuntimeOwner.js';
+import { RuntimeSessionPreparation } from '../dist/runtime/RuntimeOpenPreparation.js';
 import { RuntimeOwnerError } from '../dist/runtime/contracts.js';
 import { TeamOwner } from '../dist/team/TeamOwner.js';
 import { TeamLiveRosterMembership } from '../dist/team/liveRosterMembership.js';
@@ -64,7 +68,8 @@ import type { CommandReceipt, DeliveryIntent } from '../dist/team/contracts.js';
 import type { BackendCrossTeamReceipt } from '../dist/cross-team/contracts.js';
 import type { CrossTeamCommandReceipt } from '../dist/cross-team/TeamCrossTeamCommands.js';
 import type { TeamRosterConfiguration } from '../dist/team/rosterContracts.js';
-import type { RuntimeBinding } from '../dist/runtime/contracts.js';
+import type { RuntimeBinding, RuntimeLaunchPreparationEvidence } from '../dist/runtime/contracts.js';
+import type { RuntimeSessionPreparationRequest } from '../dist/runtime/RuntimeOpenPreparation.js';
 import type { TeamLaunchRecord } from '../dist/team-launch/contracts.js';
 import type { LiveRosterResponse, LiveRosterPrivateInput } from '../dist/team/liveRosterMembership.js';
 import type {
@@ -204,24 +209,90 @@ test('ordinary lead replies replace their original signed conversation row witho
   assert.equal(f.opens(), opens);
 });
 
-test('never-opened lead and an original no-allocation Skip retain an empty conversation without creating Runtime state', async t => {
-  const f = await fixture(t, { changeProfile(value) { value.teams[0]!.members[0]!.role = 'lead'; } });
+test('never-opened lead and an original no-allocation Skip retain an empty conversation without creating Runtime state', async (t) => {
+  const f = await fixture(t, {
+    changeProfile(value) {
+      value.teams[0]!.members[0]!.role = 'lead';
+    },
+  });
+  let capturedBinding: RuntimeBinding | undefined;
   const empty = async () => {
-    const page = await f.rpc('team.messages.page', {}) as {
-      ok: boolean; value: { messages: unknown[]; conversation: { gaps: string[] } };
+    const page = (await f.rpc('team.messages.page', {})) as {
+      ok: boolean;
+      value: { messages: unknown[]; conversation: { gaps: string[] } };
     };
     assert.equal(page.ok, true, JSON.stringify(page));
-    assert.deepEqual(page.value.messages, []); assert.deepEqual(page.value.conversation.gaps, []);
-    assert.equal(new FileRuntimeStore(f.root).fenced(f.runtimeBinding, tx => tx.get()), undefined);
+    assert.deepEqual(page.value.messages, []);
+    assert.deepEqual(page.value.conversation.gaps, []);
+    assert.equal(
+      new FileRuntimeStore(f.root).fenced(f.runtimeBinding, (tx) => tx.get()),
+      undefined
+    );
+    if (capturedBinding)
+      assert.equal(
+        new FileRuntimeStore(f.root).fenced(capturedBinding, (tx) => tx.get()),
+        undefined,
+        'the actual selected capture and Skip create no Runtime session'
+      );
     assert.equal(f.opens(), 0);
   };
   await empty();
-  const launch = await f.rpc('team.launch.read', {}) as { value: { launchId: string; rosterRevision: string } };
-  const skip = { launchId: launch.value.launchId, rosterRevision: launch.value.rosterRevision,
-    memberId: 'alice-id', expectedGeneration: f.runtimeBinding.generation, action: 'skip' };
+  assert.deepEqual(await f.rpc('team.launch.read', {}), { ok: true, value: null });
+  assert.deepEqual(await f.rpc('team.launch.configuration.read', {}), { ok: true, value: null });
+  const roster = (await f.rpc('team.roster.read', {})) as {
+    ok: boolean;
+    value: TeamRosterConfiguration;
+  };
+  assert.equal(roster.ok, true, JSON.stringify(roster));
+  const rosterCommandId = 'TEST-unallocated-conversation-roster';
+  const saved = (await f.rpc(
+    'team.roster.replace',
+    {
+      expectedRevision: roster.value.revision,
+      members: [],
+      savedSettings: { cwd: f.root },
+    },
+    { commandId: rosterCommandId }
+  )) as { ok: boolean };
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const captured = (await f.rpc(
+    'team.launch.capture',
+    { rosterCommandId },
+    { commandId: 'TEST-unallocated-conversation-capture' }
+  )) as {
+    ok: boolean;
+    value: {
+      launch: {
+        launchId: string;
+        rosterRevision: string;
+        members: { memberId: string; binding: RuntimeBinding | null }[];
+      };
+    };
+  };
+  assert.equal(captured.ok, true, JSON.stringify(captured));
+  const lead = captured.value.launch.members.find((member) => member.memberId === 'alice-id');
+  assert.ok(lead?.binding, 'Skip selects the actual never-started captured lead');
+  capturedBinding = lead.binding;
+  assert.equal(capturedBinding.runId, captured.value.launch.launchId);
+  await empty();
+  const launch = (await f.rpc('team.launch.read', {})) as {
+    ok: boolean;
+    value: { launchId: string; rosterRevision: string };
+  };
+  assert.equal(launch.ok, true, JSON.stringify(launch));
+  assert.equal(launch.value.launchId, captured.value.launch.launchId);
+  assert.equal(launch.value.rosterRevision, captured.value.launch.rosterRevision);
+  const skip = {
+    launchId: launch.value.launchId,
+    rosterRevision: launch.value.rosterRevision,
+    memberId: 'alice-id',
+    expectedGeneration: capturedBinding.generation,
+    action: 'skip',
+  };
   for (const operation of ['prepare', 'execute']) {
-    const selected = await f.rpc('team.member.action.' + operation, skip,
-      { commandId: 'TEST-unallocated-conversation-skip' }) as { ok: boolean };
+    const selected = (await f.rpc('team.member.action.' + operation, skip, {
+      commandId: 'TEST-unallocated-conversation-skip',
+    })) as { ok: boolean };
     assert.equal(selected.ok, true, JSON.stringify(selected));
   }
   await empty();
@@ -2485,12 +2556,14 @@ function controlledOpenCodeCheckpoint() {
 }
 
 async function openCodeInitialFixture(t: TestContext, options: {
+  freshRoot?: string;
   key?: string; fileContent?: string; initial?: boolean; onOpen?(context: MemberProviderContext): void | Promise<void>;
   liveRemove?: boolean;
   liveRestore?: boolean;
 } = {}) {
   const commandId = 'TEST-runtime-preparation-original';
   const f = await fixture(t, { independentProviders: true,
+    ...(options.freshRoot ? { freshRoot: options.freshRoot } : {}),
     ...(options.onOpen ? { onOpen: options.onOpen } : {}), async changeProfile(selected) {
       const original = selected.runtime!.members[0]!, root = selected.owner.storageRoot;
       const platform = process.platform, arch = process.arch;
@@ -2544,6 +2617,488 @@ async function openCodeInitialFixture(t: TestContext, options: {
   return { ...f, command: { commandId }, target: { memberId: options.liveRemove ? 'bob-id' : 'alice-id' } };
 }
 
+
+// The actual test runs one child at a time and never rewrites a launch/readiness journal.
+const retainedOpenCodeCrashSchema = z
+  .object({
+    version: z.literal(1),
+    profile: teamHostProfileSchema,
+    commandId: z.literal('TEST-c10-original-restore'),
+    reference: z.string().regex(/^cp1-[a-f0-9]{64}$/u),
+    launchId: z.string().min(1),
+    launchSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    checkpointSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    leaseSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    header: z
+      .object({
+        sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+        dev: z.string(),
+        ino: z.string(),
+      })
+      .strict(),
+  })
+  .strict();
+
+const retainedOpenCodeDigest = (bytes: Uint8Array) =>
+  createHash('sha256').update(bytes).digest('hex');
+
+function retainedOpenCodeOriginal(profile: TeamHostProfile, reference: string, launchId: string) {
+  const definition = profile.teams[0]!;
+  const source = definition.members.find((member) => member.memberId === 'alice-id');
+  assert.ok(source?.delivery);
+  const sourceBinding = normalizeBinding(source.delivery);
+  const store = new TeamOwnerStore(profile.owner.storageRoot, definition.binding.teamName, {
+    createNamespace: false,
+  });
+  const launchPath = 'launches/' + runtimeDigest(launchId) + '.json';
+  const read = () =>
+    store.fenced(() => {
+      // This actual reader validates the complete launch record and both digest companions.
+      const selected = new FileTeamRuntimeBindings(store).profileOriginal(sourceBinding);
+      const selection = selected.selection;
+      assert.ok(selection?.restore);
+      assert.equal(selection.restore.reference, reference);
+      assert.deepEqual(normalizeBinding(selection.restore.sourceBinding), sourceBinding);
+      const record = store.read<TeamLaunchRecord>(launchPath);
+      assert.ok(record);
+      const member = record.members.find((row) => row.memberId === sourceBinding.memberId);
+      assert.ok(member);
+      const attempt = member.attempts.find((row) => row.attemptId === member.currentAttemptId);
+      assert.ok(attempt);
+      const consumers = record.readiness?.consumers.filter(
+        (row) =>
+          row.memberId === sourceBinding.memberId &&
+          row.sourceAttemptId === attempt.attemptId &&
+          runtimeDigest(row.binding) === runtimeDigest(selection.binding) &&
+          row.disposition !== 'retired'
+      );
+      assert.equal(consumers?.length, 1);
+      const consumer = consumers?.[0];
+      assert.ok(consumer?.continuation);
+      assert.equal(consumer.continuation.reference, reference);
+      return { record, attempt, consumer, selection };
+    });
+  return {
+    store,
+    sourceBinding,
+    read,
+    launchPath: join(store.directory, launchPath),
+    checkpointPath: join(profile.owner.storageRoot, 'runtime-checkpoints', reference + '.json'),
+    headerPath: join(profile.owner.storageRoot, '.host-fingerprint-identity.json'),
+    leasePath: join(profile.owner.storageRoot, '.legacy-agent-host-writer.lock'),
+  };
+}
+
+/** Real process death after the original Team claim; no Host dispose/seal or journal restoration. */
+async function crashRetainedOpenCodeProducer(t: TestContext, root: string): Promise<never> {
+  const f = await openCodeInitialFixture(t, {
+    freshRoot: root,
+    key: 'TEST-c10-inline-key',
+    onOpen(context) {
+      assert.ok(context.preparedOpenCodeAccount?.configuration);
+      assert.ok(context.preparedOpenCodeAccount.credential);
+      assert.equal(context.canAllocate(), true);
+      context.preparedOpenCodeAccount.configuration.bindRunningSession();
+    },
+  });
+  const opened = z
+    .object({ ok: z.literal(true) })
+    .passthrough()
+    .parse(await f.rpc('runtime.open', f.target, f.command));
+  assert.equal(opened.ok, true);
+  assert.equal(f.opens(), 1);
+  const context = f.contexts[0]!;
+  const account = context.preparedOpenCodeAccount;
+  assert.ok(account?.credential);
+  assert.equal(account.credential.present, true);
+  const scopeDigest = account.nativeCredentialScopeDigest;
+  assert.ok(scopeDigest);
+  const credential = account.credential,
+    native = controlledOpenCodeCheckpoint();
+  f.session().checkpoint = () =>
+    captureOpenCodeV2EmbeddedCheckpoint({
+      result: { ok: true, value: native },
+      credential,
+      nativeSessionId: native.nativeSessionId,
+      scopeDigest,
+    });
+  const checkpoint = z
+    .object({
+      ok: z.literal(true),
+      value: z
+        .object({
+          status: z.literal('published'),
+          reference: z.string().regex(/^cp1-[a-f0-9]{64}$/u),
+        })
+        .passthrough(),
+    })
+    .passthrough()
+    .parse(await f.rpc('runtime.checkpoint', { ...f.target, checkpointId: 'TEST-c10-original' }));
+  z.object({ ok: z.literal(true) })
+    .passthrough()
+    .parse(await f.rpc('runtime.stop', f.target));
+  assert.equal(f.session().closeCalls, 1);
+  const launch = z
+    .object({ ok: z.literal(true), value: z.object({ launchId: z.string() }).passthrough() })
+    .passthrough()
+    .parse(await f.rpc('team.launch.read', {}));
+  const original = retainedOpenCodeOriginal(
+    f.selected,
+    checkpoint.value.reference,
+    launch.value.launchId
+  );
+  const captured = new WeakMap<
+    RuntimeSessionPreparation,
+    {
+      input: Extract<RuntimeSessionPreparationRequest, { kind: 'restore' }>;
+      launch: RuntimeLaunchPreparationEvidence;
+    }
+  >();
+  const prepareSession = RuntimeOwner.prototype.prepareSession;
+  t.mock.method(
+    RuntimeOwner.prototype,
+    'prepareSession',
+    function (this: RuntimeOwner, ...args: Parameters<typeof prepareSession>) {
+      const flight = prepareSession.apply(this, args),
+        input = args[0],
+        evidence = args[2];
+      if (input.kind === 'restore') {
+        assert.equal(input.reference, checkpoint.value.reference);
+        assert.ok(evidence);
+        void flight.result.then(
+          (prepared) => captured.set(prepared, { input: structuredClone(input), launch: evidence }),
+          () => {}
+        );
+      }
+      return flight;
+    }
+  );
+  t.mock.method(
+    RuntimeSessionPreparation.prototype,
+    'open',
+    function (this: RuntimeSessionPreparation) {
+      const value = captured.get(this);
+      assert.ok(value, 'only the real selected restore handle reaches the crash boundary');
+      this.assertMatches(value.input);
+      value.launch.assertClaimed();
+      const selected = original.read();
+      assert.equal(selected.attempt.claimed, true);
+      assert.equal(selected.attempt.noAllocation, false);
+      assert.equal(selected.attempt.status, 'pending-bootstrap');
+      assert.equal(selected.attempt.reason, 'opening');
+      assert.ok(selected.attempt.startedAtMs > 0);
+      assert.ok(Date.now() < selected.attempt.deadlineMs);
+      assert.equal(selected.consumer.disposition, 'pending');
+      assert.equal(selected.selection.restore?.commandId, 'TEST-c10-original-restore');
+      assert.deepEqual(value.input.binding, normalizeBinding(selected.selection.binding));
+      new FileRuntimeStore(root).fenced(value.input.binding, (tx) => {
+        assert.equal(tx.get(), undefined, 'Team claimed before the first target Runtime intent');
+        const rows = tx.siblings();
+        assert.equal(rows.length, 1);
+        assert.deepEqual(rows[0]!.binding, original.sourceBinding);
+        assert.equal(rows[0]!.phase, 'closed');
+        assert.equal(rows[0]!.custody, 'released');
+      });
+      assert.equal(f.opens(), 1, 'the restored native factory has never been invoked');
+      const header = lstatSync(original.headerPath, { bigint: true });
+      const lease = readFileSync(original.leasePath);
+      assert.equal(lease.toString('utf8').split('\n')[0], String(process.pid));
+      const snapshot = retainedOpenCodeCrashSchema.parse({
+        version: 1,
+        profile: f.selected,
+        commandId: 'TEST-c10-original-restore',
+        reference: checkpoint.value.reference,
+        launchId: launch.value.launchId,
+        launchSha256: retainedOpenCodeDigest(readFileSync(original.launchPath)),
+        checkpointSha256: retainedOpenCodeDigest(readFileSync(original.checkpointPath)),
+        leaseSha256: retainedOpenCodeDigest(lease),
+        header: {
+          sha256: retainedOpenCodeDigest(readFileSync(original.headerPath)),
+          dev: String(header.dev),
+          ino: String(header.ino),
+        },
+      });
+      writeFileSync(join(root, 'TEST-c10-crash.json'), JSON.stringify(snapshot), { mode: 0o600 });
+      // Synchronous process termination leaves the real PID/token lease and all owner journals intact.
+      // The parent verifies that neither cleanup nor the Runtime allocation happened before exit.
+      process.exit(86);
+    }
+  );
+  await f.rpc(
+    'runtime.restore',
+    {
+      ...f.target,
+      expectedGeneration: f.runtimeBinding.generation,
+      reference: checkpoint.value.reference,
+    },
+    { commandId: 'TEST-c10-original-restore' }
+  );
+  return assert.fail('the real selected restore did not reach its post-claim crash boundary');
+}
+
+for (const deny of [false, true]) {
+  const name = 'C10 actual OpenCode producer keeps a crashed original claim: revoke=' + deny;
+  test(name, { timeout: 30000 }, async (t) => {
+    const childRoot = process.env.AGENT_TEAMS_TEST_C10_CRASH_ROOT;
+    if (childRoot !== undefined) {
+      assert.equal(realpathSync(childRoot), childRoot);
+      assert.equal(dirname(childRoot), realpathSync(tmpdir()));
+      assert.ok(parsePath(childRoot).base.startsWith('TEST-c10-opencode-crash-'));
+      return crashRetainedOpenCodeProducer(t, childRoot);
+    }
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-c10-opencode-crash-')));
+    const environment: NodeJS.ProcessEnv = {
+      ...process.env,
+      AGENT_TEAMS_TEST_C10_CRASH_ROOT: root,
+    };
+    delete environment.NODE_PATH;
+    delete environment.NODE_TEST_CONTEXT;
+    const child = spawn(
+      process.execPath,
+      [
+        '--test',
+        '--test-isolation=none',
+        '--test-name-pattern=^' + name + '$',
+        fileURLToPath(import.meta.url),
+      ],
+      {
+        env: environment,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        signal: t.signal,
+      }
+    );
+    let diagnostics = '';
+    const collect = (chunk: Buffer) => {
+      diagnostics = (diagnostics + chunk.toString()).slice(-16384);
+    };
+    child.stdout.on('data', collect);
+    child.stderr.on('data', collect);
+    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+      (resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', (code, signal) => resolve({ code, signal }));
+      }
+    );
+    let cold: Awaited<ReturnType<typeof fixture>> | undefined;
+    let pending: Promise<unknown> | undefined;
+    const release = Promise.withResolvers<void>();
+    try {
+      assert.deepEqual(await exited, { code: 86, signal: null }, diagnostics);
+      const snapshot = retainedOpenCodeCrashSchema.parse(
+        JSON.parse(readFileSync(join(root, 'TEST-c10-crash.json'), 'utf8'))
+      );
+      assert.equal(snapshot.profile.owner.storageRoot, root);
+      const original = retainedOpenCodeOriginal(
+        snapshot.profile,
+        snapshot.reference,
+        snapshot.launchId
+      );
+      const before = original.read(),
+        originalAttempt = structuredClone(before.attempt);
+      const targetBinding = normalizeBinding(before.selection.binding);
+      const launchBytes = readFileSync(original.launchPath),
+        checkpointBytes = readFileSync(original.checkpointPath);
+      const leaseBytes = readFileSync(original.leasePath),
+        headerBytes = readFileSync(original.headerPath);
+      assert.equal(retainedOpenCodeDigest(launchBytes), snapshot.launchSha256);
+      assert.equal(retainedOpenCodeDigest(checkpointBytes), snapshot.checkpointSha256);
+      assert.equal(retainedOpenCodeDigest(leaseBytes), snapshot.leaseSha256);
+      assert.equal(leaseBytes.toString('utf8').split('\n')[0], String(child.pid));
+      assert.equal(originalAttempt.claimed, true);
+      assert.equal(originalAttempt.noAllocation, false);
+      assert.equal(before.consumer.disposition, 'pending');
+      assert.ok(
+        Date.now() < originalAttempt.deadlineMs,
+        'the old cutoff remains the only operation budget'
+      );
+      const assertOriginalFiles = () => {
+        assert.deepEqual(readFileSync(original.launchPath), launchBytes);
+        assert.deepEqual(readFileSync(original.checkpointPath), checkpointBytes);
+        assert.deepEqual(readFileSync(original.headerPath), headerBytes);
+        const header = lstatSync(original.headerPath, { bigint: true });
+        assert.equal(retainedOpenCodeDigest(headerBytes), snapshot.header.sha256);
+        assert.equal(String(header.dev), snapshot.header.dev);
+        assert.equal(String(header.ino), snapshot.header.ino);
+      };
+      assertOriginalFiles();
+      const runtime = new FileRuntimeStore(root);
+      assert.equal(
+        runtime.fenced(targetBinding, (tx) => tx.get()),
+        undefined
+      );
+      const commands = new FileManagementCommandStore(root, true);
+      const originalCommands = [...commands.list()];
+      let authority: { owner: TeamOwner; connection: ReturnType<TeamOwner['connect']> } | undefined;
+      const connect = TeamOwner.prototype.connect;
+      t.mock.method(
+        TeamOwner.prototype,
+        'connect',
+        function (this: TeamOwner, ...args: Parameters<typeof connect>) {
+          const value = connect.apply(this, args);
+          if (args[0] === snapshot.profile.principalId)
+            authority = { owner: this, connection: value };
+          return value;
+        }
+      );
+      const newHeader = t.mock.method(FileHostFingerprintIdentity.prototype, 'createInitial', () =>
+        assert.fail('a real cold restore cannot mint a replacement Header')
+      );
+      let evidence: RuntimeLaunchPreparationEvidence | undefined;
+      const prepareSession = RuntimeOwner.prototype.prepareSession;
+      const preparation = t.mock.method(
+        RuntimeOwner.prototype,
+        'prepareSession',
+        function (this: RuntimeOwner, ...args: Parameters<typeof prepareSession>) {
+          assert.equal(args[0].kind, 'restore');
+          assert.deepEqual(args[0].binding, targetBinding);
+          assert.ok(args[2]);
+          assert.equal(evidence, undefined, 'one real owner preparation for the replayed original');
+          evidence = args[2];
+          assert.equal(
+            evidence.assertAttempt(originalAttempt, original.read().attempt),
+            'retained'
+          );
+          assert.throws(() => evidence!.assertClaimed(), /Team launch hold/);
+          return prepareSession.apply(this, args);
+        }
+      );
+      const entered = Promise.withResolvers<() => void>();
+      const fresh = PreparedOpenCodeAccount.fresh;
+      const accountPreparation = t.mock.method(
+        PreparedOpenCodeAccount,
+        'fresh',
+        async function (this: typeof PreparedOpenCodeAccount, ...args: Parameters<typeof fresh>) {
+          const value = await fresh.apply(this, args);
+          assert.ok(evidence, 'this is the actual OpenCode producer inside the Runtime flight');
+          assert.equal(
+            evidence.assertAttempt(originalAttempt, original.read().attempt),
+            'retained'
+          );
+          assertOriginalFiles();
+          entered.resolve(args[4]);
+          await release.promise;
+          return value;
+        }
+      );
+      cold = await fixture(t, {
+        coldProfile: snapshot.profile,
+        independentProviders: true,
+        onOpen(context) {
+          assert.ok(context.preparedOpenCodeAccount?.configuration);
+          assert.ok(context.preparedOpenCodeAccount.credential);
+          assert.ok(
+            context.preparedOpenCodeCheckpoint instanceof PreparedOpenCodeV2EmbeddedCheckpoint
+          );
+          assert.equal(
+            context.preparedOpenCodeCheckpoint.nativeSessionId,
+            controlledOpenCodeCheckpoint().nativeSessionId
+          );
+          assert.equal(context.canAllocate(), true);
+          assert.ok(evidence);
+          const claimed = original.read().attempt;
+          assert.equal(evidence.assertAttempt(originalAttempt, claimed), 'claimed');
+          evidence.assertClaimed();
+          assert.notEqual(claimed.hostIncarnation, originalAttempt.hostIncarnation);
+          assert.equal(claimed.startedAtMs, originalAttempt.startedAtMs);
+          assert.equal(claimed.deadlineMs, originalAttempt.deadlineMs);
+          const opening = runtime.fenced(targetBinding, (tx) => tx.get());
+          assert.equal(opening?.phase, 'opening');
+          assert.equal(opening?.hostIncarnation, claimed.hostIncarnation);
+          context.preparedOpenCodeAccount.configuration.bindRunningSession();
+        },
+      });
+      assert.equal(readFileSync(original.leasePath, 'utf8').split('\n')[0], String(process.pid));
+      assert.notDeepEqual(
+        readFileSync(original.leasePath),
+        leaseBytes,
+        'the actual Host acquired the abandoned child PID/token lease through ordinary recovery'
+      );
+      assertOriginalFiles();
+      assert.equal(cold.opens(), 0);
+      pending = cold.rpc(
+        'runtime.restore',
+        {
+          memberId: targetBinding.memberId,
+          expectedGeneration: original.sourceBinding.generation,
+          reference: snapshot.reference,
+        },
+        { commandId: snapshot.commandId }
+      );
+      const assertOperationOriginal = await Promise.race([
+        entered.promise,
+        pending.then(() => assert.fail('restore must enter actual OpenCode account preparation')),
+      ]);
+      assert.ok(evidence);
+      assert.equal(evidence.assertAttempt(originalAttempt, original.read().attempt), 'retained');
+      assertOriginalFiles();
+      assert.equal(
+        runtime.fenced(targetBinding, (tx) => tx.get()),
+        undefined
+      );
+      assert.equal(cold.opens(), 0);
+      if (deny) {
+        assert.ok(authority);
+        const principal = snapshot.profile.runtime!.members[0]!.principalId;
+        authority.connection.revoke(principal);
+        assert.equal(
+          authority.owner.authorizeRuntimeAccess(principal, targetBinding, 'control'),
+          false
+        );
+        assert.throws(
+          assertOperationOriginal,
+          'the same actual producer guard observes real revocation'
+        );
+      }
+      release.resolve();
+      const result = await pending;
+      if (deny) {
+        assert.equal(cold.opens(), 0);
+        assert.equal(
+          runtime.fenced(targetBinding, (tx) => tx.get()),
+          undefined
+        );
+        assertOriginalFiles();
+      } else {
+        z.object({ ok: z.literal(true) })
+          .passthrough()
+          .parse(result);
+        assert.equal(cold.opens(), 1);
+        const adopted = original.read();
+        assert.equal(adopted.attempt.startedAtMs, originalAttempt.startedAtMs);
+        assert.equal(adopted.attempt.deadlineMs, originalAttempt.deadlineMs);
+        assert.notEqual(adopted.attempt.hostIncarnation, originalAttempt.hostIncarnation);
+        assert.equal(adopted.consumer.consumerId, before.consumer.consumerId);
+        assert.equal(adopted.consumer.disposition, 'consumed');
+        assert.deepEqual(readFileSync(original.checkpointPath), checkpointBytes);
+        assert.deepEqual(readFileSync(original.headerPath), headerBytes);
+      }
+      assert.equal(preparation.mock.callCount(), 1);
+      assert.equal(accountPreparation.mock.callCount(), 1);
+      assert.equal(newHeader.mock.callCount(), 0);
+      assert.deepEqual(
+        [...commands.list()],
+        originalCommands,
+        'no replacement readiness command is admitted'
+      );
+      preparation.mock.restore();
+      accountPreparation.mock.restore();
+      if (!deny)
+        z.object({ ok: z.literal(true) })
+          .passthrough()
+          .parse(await cold.rpc('runtime.stop', { memberId: targetBinding.memberId }));
+    } finally {
+      release.resolve();
+      try {
+        if (pending) await Promise.allSettled([pending]);
+        if (cold) await cold.dispose();
+      } finally {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+        await Promise.allSettled([exited]);
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+}
 
 /** Author the published markerless owner format, then exercise the current Host's cold consumer/factory join. */
 async function legacyAbsentKeyRuntimeFixture(t: TestContext) {
@@ -2799,6 +3354,8 @@ interface ActivityPage {
 async function fixture(
   t: TestContext,
   options: {
+    freshRoot?: string;
+    coldProfile?: TeamHostProfile;
     changeProfile?(selected: TeamHostProfile): void | Promise<void>;
     open?: Promise<Awaited<ReturnType<DriverFactory['open']>>>;
     unknownCleanup?: boolean;
@@ -2812,8 +3369,17 @@ async function fixture(
     disposeTimeoutMs?: number;
   } = {}
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-runtime-team-host-')));
-  const selected = profile(root);
+  assert.ok(!(options.freshRoot && options.coldProfile));
+  if (options.coldProfile) assert.equal(options.changeProfile, undefined);
+  const root = options.coldProfile
+    ? realpathSync(options.coldProfile.owner.storageRoot)
+    : options.freshRoot
+      ? realpathSync(options.freshRoot)
+      : realpathSync(mkdtempSync(join(tmpdir(), 'TEST-runtime-team-host-')));
+  const selected = options.coldProfile
+    ? structuredClone(teamHostProfileSchema.parse(options.coldProfile))
+    : profile(root);
+  assert.equal(selected.owner.storageRoot, root);
   await options.changeProfile?.(selected);
   if (options.checkpointHistory) {
     writeFileSync(join(root, 'TEST-input-profile.json'), JSON.stringify(selected));

@@ -629,7 +629,7 @@ export function prepareProviderNativeSelection(
   const original = ports.captureNativeSelection(input, raw, source, expectedOrigin);
   return original.prepare(
     current,
-    (profile, check) => ports.prepareProfileTarget(profile, check),
+    (profile, check, preparedSource) => ports.prepareProfileTarget(profile, check, preparedSource),
     parentDeadlineMs
   );
 }

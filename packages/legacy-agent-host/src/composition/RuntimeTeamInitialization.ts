@@ -5,7 +5,7 @@ import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBinding
 import { normalizeBinding } from '../runtime/identity.js';
 import { createMemberObservation, qualifyMemberObservation } from './createMemberEntry.js';
 import { captureInitialRuntimeMemberAdmission } from './initialRuntimeModelAdmission.js';
-import { readRuntimeCaptureRecord } from './retainedRuntimeCapture.js';
+import { readRuntimeCaptureRecord, createInitialRuntimeMemberOriginal } from './retainedRuntimeCapture.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { liveRosterSegment } from '../team-launch/liveRosterMembership.js';
 import { effectId } from '../team/identity.js';
@@ -241,11 +241,6 @@ export function createInitialRuntimePreparation(options: {
     scope = structuredClone(team.definition.scope);
   const member = team.definition.members.find((row) => row.memberId === base.memberId);
   const delivery = structuredClone(member?.delivery ?? held());
-  const store = new TeamOwnerStore(
-    options.profile.owner.storageRoot,
-    team.definition.binding.teamName,
-    { createNamespace: false }
-  );
   const structural = () => {
     options.assertCurrent();
     if (
@@ -255,78 +250,28 @@ export function createInitialRuntimePreparation(options: {
     )
       held();
   };
-  const readOriginal = () => {
-    structural();
-    return owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) =>
-      new FileTeamRuntimeBindings(original).profileOriginal(delivery)
-    );
-  };
-  const observe = () =>
-    createMemberObservation({
+  const original = createInitialRuntimeMemberOriginal({
+    profile: options.profile, team, delivery, base, assertCurrent: structural,
+  });
+  const readOriginal = original.readOriginal;
+  const observe = () => {
+    const captured = original.captureCurrent();
+    return createMemberObservation({
       ownerId: options.profile.owner.ownerId,
       team,
       baseProfile: base,
-      assertOriginal: structural,
+      assertOriginal: captured.assertCurrent,
       readOriginal,
       captureFingerprintIdentity: options.captureFingerprintIdentity,
     });
-  const initialOriginal = (): MemberProfileOriginal | undefined =>
-    owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) => {
-      structural();
-      const record = readRuntimeCaptureRecord(
-        { directory: store.directory, read: original.read },
-        delivery.runId
-      );
-      if (!record) return { selection: undefined, pairs: undefined };
-      const candidates = [
-        ...(record.memberActions?.map((action) => action.source) ?? []),
-        ...record.definition.members,
-      ].filter(
-        (member) =>
-          member.memberId === base.memberId &&
-          member.binding &&
-          managementValuesEqual(normalizeBinding(member.binding), normalizeBinding(delivery))
-      );
-      const member =
-        candidates[0] ?? record.preparation?.members.find((row) => row.memberId === base.memberId);
-      if (!member) return undefined;
-      const configurationDigest = member.configurationDigest,
-        baseConfigurationDigest = member.baseConfigurationDigest;
-      if (
-        !validProfileDigestPairs(member) ||
-        typeof configurationDigest !== 'string' ||
-        typeof baseConfigurationDigest !== 'string' ||
-        candidates.some(
-          (row) =>
-            !sameProfileDigestPair(
-              row.baseConfigurationDigest,
-              row.baseConfigurationIdentity,
-              baseConfigurationDigest,
-              member.baseConfigurationIdentity
-            )
-        )
-      )
-        return held();
-      return {
-        selection: undefined,
-        pairs: {
-          configurationDigest,
-          baseConfigurationDigest,
-          ...(member.configurationIdentity
-            ? { configurationIdentity: structuredClone(member.configurationIdentity) }
-            : {}),
-          ...(member.baseConfigurationIdentity
-            ? { baseConfigurationIdentity: structuredClone(member.baseConfigurationIdentity) }
-            : {}),
-        },
-      };
-    });
+  };
   return {
     get observation() {
       return observe();
     },
     initialObservation() {
-      if (!initialOriginal()) return undefined;
+      const captured = original.captureInitial();
+      if (!captured.value) return undefined;
       return observeRuntimeMemberMetadata({
         ownerId: options.profile.owner.ownerId,
         team,
@@ -344,8 +289,11 @@ export function createInitialRuntimePreparation(options: {
             : {}),
         },
         delivery,
-        assertOriginal: structural,
-        readOriginal: () => initialOriginal() ?? held(),
+        assertOriginal: captured.assertCurrent,
+        readOriginal: () => {
+          captured.assertCurrent();
+          return captured.value ?? held();
+        },
         captureFingerprintIdentity: options.captureFingerprintIdentity,
       });
     },

@@ -1,4 +1,11 @@
-import type { RuntimeMemberObservation, MemberEntry } from './MemberEntry.js';
+import type { RuntimeMemberObservation, MemberEntry, MemberProfileOriginal } from './MemberEntry.js';
+import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
+import { RuntimeOwnerError } from '../runtime/contracts.js';
+import { managementValuesEqual } from '../management/identity.js';
+import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
+import { readUnconfiguredInitialMember } from '../team-launch/applyUnconfiguredMemberSelections.js';
+import type { DeliveryBinding } from '../team/contracts.js';
+import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -416,3 +423,134 @@ export function installRuntimeTeamLaunchMetadata(
     options.launches.set(teamId, launch);
   }
 }
+
+/** Actual initial metadata retains its source row independently of any runnable profile proof. */
+export function createInitialRuntimeMemberOriginal(options: {
+  profile: TeamHostProfile;
+  team: HostedTeam;
+  delivery: DeliveryBinding;
+  base: Pick<RuntimeMemberProfile, 'memberId'>;
+  assertCurrent(): void;
+}) {
+  const { team } = options, owner = team.owner;
+  const delivery = structuredClone(options.delivery), binding = normalizeBinding(delivery);
+  const store = new TeamOwnerStore(options.profile.owner.storageRoot, team.definition.binding.teamName,
+    { createNamespace: false });
+  let seenRecord = false, seenPairs = false, lost = false;
+  const held = (): never => { throw new RuntimeOwnerError('hold'); };
+  const inspect = () => {
+    if (lost) held();
+    try {
+      options.assertCurrent();
+      if (team.owner !== owner || team.launchId !== undefined || team.capture !== undefined ||
+          team.configurationRevision !== undefined || !isDeepStrictEqual(options.delivery, delivery) ||
+          options.base.memberId !== binding.memberId) held();
+      return owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) => {
+        options.assertCurrent();
+        const record = readRuntimeCaptureRecord({ directory: store.directory, read: original.read }, delivery.runId);
+        assertRuntimeCaptureRecordScope(team, record);
+        if (!record) {
+          if (seenRecord) held();
+          return { record, unconfigured: undefined,
+            value: { selection: undefined, pairs: undefined } satisfies MemberProfileOriginal };
+        }
+        seenRecord = true;
+        const unconfigured = readUnconfiguredInitialMember(record, binding);
+        if (unconfigured) {
+          const member = team.definition.members.find((row) => row.memberId === binding.memberId);
+          if (seenPairs || !member?.delivery ||
+              !isDeepStrictEqual(normalizeBinding(member.delivery), binding) ||
+              unconfigured.member.skipped !== (member.launchPolicy === 'skip')) held();
+          return { record, unconfigured,
+            value: { selection: undefined, pairs: undefined } satisfies MemberProfileOriginal };
+        }
+        const value = new FileTeamRuntimeBindings(original).profileOriginal(delivery);
+        if (!value.pairs) held();
+        seenPairs = true;
+        return { record, unconfigured, value };
+      });
+    } catch (error) { lost = true; throw error; }
+  };
+  const initial = (source: ReturnType<typeof inspect>): MemberProfileOriginal | undefined =>
+    !source.record || source.unconfigured
+      ? { selection: undefined, pairs: undefined }
+      : initialRuntimeMemberProfileOriginal(source.record, options.base, delivery, held);
+  function capture(initialSource: boolean) {
+    const witness = (source: ReturnType<typeof inspect>) => ({
+      present: source.record !== undefined, unconfigured: source.unconfigured,
+      value: initialSource ? initial(source) : source.value,
+    });
+    const before = structuredClone(witness(inspect()));
+    let capturedLost = false;
+    return {
+      value: structuredClone(before.value),
+      assertCurrent() {
+        if (capturedLost) held();
+        try {
+          if (!isDeepStrictEqual(witness(inspect()), before)) held();
+        } catch (error) { capturedLost = true; throw error; }
+      },
+    };
+  }
+  return {
+    readOriginal: () => structuredClone(inspect().value),
+    captureCurrent() {
+      const captured = capture(false);
+      if (!captured.value) return held();
+      return { ...captured, value: captured.value };
+    },
+    captureInitial: () => capture(true),
+  };
+}
+
+/** Original initial-pair history projection, under the caller's actual original Team read. */
+function initialRuntimeMemberProfileOriginal(
+  record: TeamLaunchRecord,
+  base: Pick<RuntimeMemberProfile, 'memberId'>,
+  delivery: DeliveryBinding,
+  held: () => never
+): MemberProfileOriginal | undefined {
+  const candidates = [
+    ...(record.memberActions?.map((action) => action.source) ?? []),
+    ...record.definition.members,
+  ].filter(
+    (member) =>
+      member.memberId === base.memberId &&
+      member.binding &&
+      managementValuesEqual(normalizeBinding(member.binding), normalizeBinding(delivery))
+  );
+  const member =
+    candidates[0] ?? record.preparation?.members.find((row) => row.memberId === base.memberId);
+  if (!member) return undefined;
+  const configurationDigest = member.configurationDigest,
+    baseConfigurationDigest = member.baseConfigurationDigest;
+  if (
+    !validProfileDigestPairs(member) ||
+    typeof configurationDigest !== 'string' ||
+    typeof baseConfigurationDigest !== 'string' ||
+    candidates.some(
+      (row) =>
+        !sameProfileDigestPair(
+          row.baseConfigurationDigest,
+          row.baseConfigurationIdentity,
+          baseConfigurationDigest,
+          member.baseConfigurationIdentity
+        )
+    )
+  )
+    return held();
+  return {
+    selection: undefined,
+    pairs: {
+      configurationDigest,
+      baseConfigurationDigest,
+      ...(member.configurationIdentity
+        ? { configurationIdentity: structuredClone(member.configurationIdentity) }
+        : {}),
+      ...(member.baseConfigurationIdentity
+        ? { baseConfigurationIdentity: structuredClone(member.baseConfigurationIdentity) }
+        : {}),
+    },
+  };
+}
+

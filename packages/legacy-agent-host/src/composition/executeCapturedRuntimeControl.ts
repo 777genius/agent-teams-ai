@@ -677,8 +677,9 @@ function captureRuntimePreparationContinuation(
     pairs: 'assertOriginal' in original ? original.profilePairs : undefined,
   });
   const captured = structuredClone(metadata());
-  const oldPairs =
-    'assertOriginal' in original ? original.profilePairs : readMemberProfilePairs(original);
+  const oldPairs = structuredClone(
+    'assertOriginal' in original ? original.profilePairs : readMemberProfilePairs(original)
+  );
   let prepared: MemberEntry | undefined,
     accepting = true,
     lost = false;
@@ -707,7 +708,6 @@ function captureRuntimePreparationContinuation(
         !managementValuesEqual(entry.binding, captured.binding) ||
         !managementValuesEqual(entry.delivery, captured.delivery) ||
         !managementValuesEqual(entry.config, captured.config) ||
-        !managementValuesEqual({ selection: entry.selection }, { selection: captured.selection }) ||
         Object.entries(captured.profile).some(
           ([key, value]) => !managementValuesEqual(Reflect.get(entry.profile, key), value)
         ) ||
@@ -718,13 +718,33 @@ function captureRuntimePreparationContinuation(
           ))
       )
         held();
-      const pairs = readMemberProfilePairs(entry);
+      const pairs = readMemberProfilePairs(entry),
+        current = readMemberProfileOriginal(entry);
+      const skipped =
+        captured.definition.members.find((member) => member.memberId === entry.profile.memberId)
+          ?.launchPolicy === 'skip';
+      const initialSelection = {
+        binding: captured.binding,
+        generation: entry.profile.generation,
+        skipped,
+        workAllowed: !skipped,
+        ...pairs,
+      };
+      let selection = captured.selection;
+      if (oldPairs === undefined && selection === undefined && current.pairs !== undefined)
+        selection = initialSelection;
       if (
-        (oldPairs !== undefined && !managementValuesEqual(pairs, oldPairs)) ||
-        !managementValuesEqual(
-          { selection: readMemberProfileOriginal(entry).selection },
+        (!managementValuesEqual(
+          { selection: entry.selection },
           { selection: captured.selection }
-        )
+        ) &&
+          (entry.selection !== undefined ||
+            !managementValuesEqual(
+              { selection: captured.selection },
+              { selection: initialSelection }
+            ))) ||
+        (oldPairs !== undefined && !managementValuesEqual(pairs, oldPairs)) ||
+        !managementValuesEqual({ selection: current.selection }, { selection })
       )
         held();
     } catch (error) {
@@ -755,7 +775,12 @@ function captureRuntimePreparationContinuation(
     },
     assertInstalled(entry: MemberEntry | undefined) {
       assertCurrent();
-      if (!prepared || entry !== prepared) held();
+      if (
+        !prepared ||
+        entry !== prepared ||
+        readMemberProfileOriginal(prepared).pairs === undefined
+      )
+        held();
     },
   };
 }

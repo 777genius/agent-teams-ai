@@ -90,6 +90,7 @@ import type {
 import type { CapturedNativeProcessFactory } from '../adapters/providers/capturedNativeProcessFactory.js';
 import type { ModelProbeInput, NativeModelProbePurpose } from '../management/ModelProbeOwner.js';
 import type { RuntimeSourceProcessOrigin } from './runtimeSourceProcessOrigin.js';
+import type { PreparedRuntimeSourceManagement } from './runtimeSourceContracts.js';
 
 type CaptureProcess = (
   profile: ProviderManagementProfile,
@@ -119,6 +120,7 @@ export class ProviderManagementCoordinator {
   private readonly fence: ManagementResourceFence;
   private readonly targets: PreparedManagementTargets;
   private readonly initializeProfiles: (() => Promise<void>) | undefined;
+  private readonly captureRuntimeSourceSelection: ProviderManagementOperationPorts['captureRuntimeSourceSelection'];
   private readonly fingerprintIdentity: () => CapturedHostFingerprintIdentity;
   private readonly credentialHistory: OpenCodeV2CredentialHistory;
   private readonly preparedCredentials = new WeakMap<
@@ -163,6 +165,7 @@ export class ProviderManagementCoordinator {
       captureFingerprintIdentity?: () => CapturedHostFingerprintIdentity;
       originalFingerprintIdentity?: OriginalManagementIdentity;
       initializeProfiles?(): Promise<void>;
+      captureRuntimeSourceSelection?: ProviderManagementOperationPorts['captureRuntimeSourceSelection'];
       observeOriginalOpenCodeSource?: Parameters<
         typeof createManagementCommandReads
       >[0]['observeOriginalOpenCodeSource'];
@@ -170,6 +173,7 @@ export class ProviderManagementCoordinator {
   ) {
     this.processCustody = options.processCustody;
     this.initializeProfiles = options.initializeProfiles;
+    this.captureRuntimeSourceSelection = options.captureRuntimeSourceSelection;
     this.createProcess = options.createProcess;
     this.captureProcess = options.captureProcess;
     this.captureProcessPreparation = options.captureProcessPreparation;
@@ -391,6 +395,7 @@ export class ProviderManagementCoordinator {
       createProcess: this.createProcess,
       captureProcess: this.captureProcess,
       initializeProfiles: this.initializeProfiles?.bind(this),
+      captureRuntimeSourceSelection: this.captureRuntimeSourceSelection,
       get sealed() {
         return owner.sealed;
       },
@@ -407,7 +412,9 @@ export class ProviderManagementCoordinator {
       assertWriter: () => this.assertWriter(),
       assertTargetAvailable: (raw) => this.assertTargetAvailable(raw),
       admitTeamProbeProfile: (raw) => this.admitTeamProbeProfile(raw),
-      prepareProfileTarget: (raw, current) => this.prepareProfileTarget(raw, current),
+      admitRuntimeSourceProfile: (raw) => this.admitRuntimeSourceProfile(raw),
+      prepareProfileTarget: (raw, current, source) =>
+        this.prepareProfileTarget(raw, current, source),
       select: (id, revision) => this.select(id, revision),
       target: (id, revision, original) => this.target(id, revision, original),
       credentialTarget: (profile, original) => this.credentialTarget(profile, original),
@@ -520,9 +527,12 @@ export class ProviderManagementCoordinator {
 
   prepareProfileTarget(
     raw: ProviderManagementProfile,
-    assertOperation: () => void
+    assertOperation: () => void,
+    source?: PreparedRuntimeSourceManagement
   ): Promise<PreparedManagementTarget> {
-    return prepareProviderProfileTarget(this.operationPorts(), raw, assertOperation);
+    return this.retainPreparation(() =>
+      prepareProviderProfileTarget(this.operationPorts(), raw, assertOperation, source)
+    );
   }
 
   prepareSelection(
@@ -531,12 +541,14 @@ export class ProviderManagementCoordinator {
     assertOperation: () => void,
     original?: ManagementTarget
   ): Promise<void> {
-    return prepareProviderSelection(
-      this.operationPorts(),
-      profileId,
-      configRevision,
-      assertOperation,
-      original
+    return this.retainPreparation(() =>
+      prepareProviderSelection(
+        this.operationPorts(),
+        profileId,
+        configRevision,
+        assertOperation,
+        original
+      )
     );
   }
 

@@ -110,6 +110,7 @@ export function captureRecipeLauncherSourceSelection(options: {
   const providerId = options.provider === 'claude' ? 'anthropic' : options.provider;
   const raw = runtimeRecipeRawSelection(profile.runtime, teamId, memberId, providerId, true);
   const recipe = { ...raw.recipe, teamId, memberId };
+  const originalScope = structuredClone(options.scope);
   const scope = {
     teamId: options.scope.teamId,
     projectId: options.scope.projectId,
@@ -165,7 +166,7 @@ export function captureRecipeLauncherSourceSelection(options: {
         options.teamId !== teamId ||
         options.memberId !== memberId ||
         options.projectPath !== expected.projectPath ||
-        !isDeepStrictEqual(options.scope, scope) ||
+        !isDeepStrictEqual(options.scope, originalScope) ||
         !isDeepStrictEqual(options.reference, reference) ||
         !isDeepStrictEqual(
           runtimeRecipeRawSelection(profile.runtime, teamId, memberId, providerId, true),

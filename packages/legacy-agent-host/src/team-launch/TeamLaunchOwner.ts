@@ -1,4 +1,5 @@
 import { appendNativeLaunchMember, validateNativeLaunchAdditions } from './nativeLaunchAddition.js';
+import { readUnconfiguredInitialMember, applyInitialMemberPreparations } from './applyUnconfiguredMemberSelections.js';
 import type { NativeLaunchAddition } from './nativeLaunchAddition.js';
 import { retryLaunchMember, readNativeRetry } from './launchRetry.js';
 import type { NativeLaunchRetryAuthority, LaunchRetryInput } from './launchRetry.js';
@@ -251,6 +252,38 @@ export class TeamLaunchOwner {
       if (!result.fresh) return false;
       this.publishSelection(result.record); // Expected target precedes the first provider factory allocation.
       return true;
+    });
+  }
+
+
+  /** Complete only an untouched initial member on this same owner, before registry/native admission. */
+  publishInitialMembers(
+    members: readonly ExpectedLaunchMember[],
+    assertReleased: (binding: import('../runtime/contracts.js').RuntimeBinding) => void,
+    assertCurrent: () => void
+  ): void {
+    if (this.sealed || this.active.size) throw new TeamLaunchError('hold', 'preparation-unsettled');
+    checkOriginal(assertCurrent);
+    const inputs = this.options.authorized('control', () => {
+      checkOriginal(assertCurrent);
+      const record = this.load();
+      return members.map((selected) => {
+        if (!selected.binding) throw new TeamLaunchError('hold', 'initial-member-original');
+        const source = readUnconfiguredInitialMember(record, selected.binding);
+        if (!source) throw new TeamLaunchError('hold', 'initial-member-original');
+        return { source, selected: structuredClone(selected) };
+      });
+    });
+    // Runtime owns its own fence. No Team fence is held while reading its complete custody.
+    for (const input of inputs)
+      checkOriginal(() => assertReleased(input.selected.binding!));
+    this.options.authorized('control', () => {
+      if (this.sealed || this.active.size) throw new TeamLaunchError('hold', 'preparation-unsettled');
+      checkOriginal(assertCurrent);
+      const next = applyInitialMemberPreparations(this.load(), inputs);
+      checkOriginal(assertCurrent);
+      this.publishSelection(next);
+      checkOriginal(assertCurrent);
     });
   }
 

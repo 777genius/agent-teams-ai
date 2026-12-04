@@ -5,6 +5,7 @@ import {
   createCapturedTeamLaunch,
   memberInitialInstructions,
   reopenCapturedTeamLaunch,
+  publishPreparedInitialMembers,
 } from './TeamLaunchComposition.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { runtimeDigest } from '../runtime/identity.js';
@@ -215,6 +216,8 @@ export function installRuntimeTeamLaunch(
   options: {
     profile: TeamHostProfile;
     runtime: RuntimeOwner;
+    readRuntimeSiblings(binding: import('../runtime/contracts.js').RuntimeBinding):
+      import('../runtime/contracts.js').RuntimeSessionRecord[];
     hostIncarnation: string;
     sources?: RuntimeRecipeSources;
     captureTemplates?(): PreparedRuntimeRecipeTemplates | undefined;
@@ -273,11 +276,20 @@ export function installRuntimeTeamLaunch(
     );
     if (retained && retained !== entry) throw new TeamLaunchError('hold', 'capture-entry-changed');
   }
-  if (!prepare)
+  if (!prepare) {
+    publishPreparedInitialMembers({
+      profile: options.profile, team, launch: captured.launch, entries,
+      runtime: options.runtime, readRuntimeSiblings: options.readRuntimeSiblings,
+      assertCurrent() {
+        options.assertWriter();
+        if (options.isSealed()) throw new TeamLaunchError('hold', 'sealed');
+      },
+    });
     for (const entry of entries) {
       options.registry.set(runtimeDigest(entry.binding), entry);
       if (!captured.entries.includes(entry)) captured.entries.push(entry);
     }
+  }
   if (active) {
     options.capturedTeams.set(team.definition.binding.teamId, captured.team);
     options.launches.set(team.definition.binding.teamId, captured.launch);

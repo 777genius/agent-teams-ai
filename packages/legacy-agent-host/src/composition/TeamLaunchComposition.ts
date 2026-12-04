@@ -8,8 +8,9 @@ import { TeamLaunchError } from '../team-launch/contracts.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { TeamLaunchOwner } from '../team-launch/TeamLaunchOwner.js';
 import { initialContextDigest } from '../team-launch/context.js';
-import { runtimeDigest } from '../runtime/identity.js';
-import { readMemberProfilePairs } from './createMemberEntry.js';
+import { runtimeDigest, normalizeBinding } from '../runtime/identity.js';
+import { readMemberProfilePairs, readMemberProfileOriginal } from './createMemberEntry.js';
+import { managementValuesEqual } from '../management/identity.js';
 import type { HostedTeam, MemberEntry } from './MemberEntry.js';
 import type { ExpectedLaunchMember, RuntimeLaunchPort, TeamLaunchOptions } from '../team-launch/contracts.js';
 import type { TeamStore } from '../team/ports.js';
@@ -114,9 +115,10 @@ export function reopenCapturedTeamLaunch(options: CapturedTeamLaunchOptions & {
 }
 
 /** Static descriptor roster only. Future dynamic UI membership is a separate explicit intent. */
-export function createCapturedTeamLaunch(options: CapturedTeamLaunchOptions & {
+/** The same full expected-member projection is shared by fresh creation and selected initial publication. */
+function capturedTeamLaunchMembers(options: Pick<CapturedTeamLaunchOptions, 'team'> & {
   members: { entry: MemberEntry; instructions: string }[];
-}): TeamLaunchOwner {
+}): ExpectedLaunchMember[] {
   const definition = options.team.definition;
   const members: ExpectedLaunchMember[] = definition.members.map((member) => {
     const configured = options.members.find((item) => item.entry.profile.memberId === member.memberId);
@@ -149,6 +151,15 @@ export function createCapturedTeamLaunch(options: CapturedTeamLaunchOptions & {
         : {}),
     };
   });
+  return members;
+}
+
+
+export function createCapturedTeamLaunch(options: CapturedTeamLaunchOptions & {
+  members: { entry: MemberEntry; instructions: string }[];
+}): TeamLaunchOwner {
+  const definition = options.team.definition;
+  const members = capturedTeamLaunchMembers(options);
   const { ports, retainReadiness } = capturedLaunchPorts(options, true);
   const original = ports.store.read<ActionLaunchRecord>(`launches/${runtimeDigest(options.team.launchId ?? definition.scope.runId)}.json`);
   const preparedDefinition = applyUnconfiguredMemberSelections(
@@ -179,3 +190,48 @@ export function createCapturedTeamLaunch(options: CapturedTeamLaunchOptions & {
   retainReadiness(launch);
   return launch;
 }
+
+/** Qualified initial rows join their actual original launch without replacing its owner or siblings. */
+export function publishPreparedInitialMembers(options: {
+  profile: import('./TeamHost.js').TeamHostProfile;
+  team: HostedTeam;
+  launch: TeamLaunchOwner;
+  entries: readonly MemberEntry[];
+  runtime: Pick<import('../runtime/RuntimeOwner.js').RuntimeOwner, 'assertMemberReleased'>;
+  readRuntimeSiblings(binding: import('../runtime/contracts.js').RuntimeBinding):
+    import('../runtime/contracts.js').RuntimeSessionRecord[];
+  assertCurrent(): void;
+}): void {
+  const { team } = options;
+  if (team.launchId !== undefined || team.capture !== undefined || team.configurationRevision !== undefined)
+    return;
+  const needed = options.entries.filter((entry) => readMemberProfileOriginal(entry).pairs === undefined);
+  if (!needed.length) return;
+  const assertCurrent = () => {
+    options.assertCurrent();
+    for (const entry of needed) {
+      const sources = options.profile.runtime?.members.filter((row) =>
+        row.teamId === entry.profile.teamId && row.memberId === entry.profile.memberId) ?? [];
+      const member = team.definition.members.find((row) => row.memberId === entry.profile.memberId);
+      if (entry.team !== team || sources.length !== 1 || !member?.delivery ||
+          !managementValuesEqual(sources[0], entry.baseProfile) ||
+          !managementValuesEqual(normalizeBinding(member.delivery), entry.binding))
+        throw new TeamLaunchError('hold', 'initial-member-original');
+      readMemberProfilePairs(entry);
+    }
+  };
+  assertCurrent();
+  const members = capturedTeamLaunchMembers({ team, members: needed.map((entry) => {
+    const member = team.definition.members.find((row) => row.memberId === entry.profile.memberId)!;
+    return { entry, instructions: memberInitialInstructions(member.name, member.role,
+      entry.delivery.teamName, entry.profile.cwd) };
+  }) }).filter((member) => needed.some((entry) => entry.profile.memberId === member.memberId));
+  options.launch.publishInitialMembers(members, (binding) => {
+    assertCurrent();
+    if (options.readRuntimeSiblings(binding).length) throw new TeamLaunchError('hold', 'initial-member-runtime');
+    options.runtime.assertMemberReleased(binding);
+    if (options.readRuntimeSiblings(binding).length) throw new TeamLaunchError('hold', 'initial-member-runtime');
+    assertCurrent();
+  }, assertCurrent);
+}
+

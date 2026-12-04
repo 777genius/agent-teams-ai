@@ -39,6 +39,7 @@ import type { DeferredOpenCodeV2FileKey } from '../adapters/providers/OpenCodeV2
 import type { PreparedOpenCodeV2Credential } from '../adapters/providers/PreparedOpenCodeV2Credential.js';
 import type { ProviderManagementCatalog } from '../management/contracts.js';
 import type { ProviderProbeProcessSelection as ProcessSelection } from './ProviderModelProbePreparation.js';
+import type { PreparedRuntimeSourceManagement } from './runtimeSourceContracts.js';
 
 function providerAccountHeld(): never {
   throw new ManagementCommandError('held');
@@ -145,12 +146,14 @@ export function createProviderManagementMethods(
               );
               assertCommandCurrent();
             } else if (operation.startsWith('skills.') || operation.startsWith('extension.')) {
+              const original = structuredClone(raw);
               const selected = z
                 .object({ profileId: z.string(), configRevision: z.string() })
                 .parse(raw);
               await management.prepareSelection(selected.profileId, selected.configRevision, () => {
                 if (isSealed()) throw new OpenCodeManagementError('unavailable');
-                management.assertTargetAvailable(raw);
+                context?.signal.throwIfAborted();
+                if (!managementValuesEqual(raw, original)) throw new ManagementCommandError('held');
               });
             }
             const current = () => {
@@ -447,9 +450,9 @@ export async function readProviderCatalog(
   if (ports.initializeProfiles) await ports.initializeProfiles();
   const process = await original.prepare(
     () => ports.assertCurrent(),
-    (selected, current) => {
+    (selected, current, source) => {
       if (selected.provider !== 'opencode') throw new ManagementCommandError('invalid');
-      return ports.prepareProfileTarget(selected, current);
+      return ports.prepareProfileTarget(selected, current, source);
     },
     (selected) => admittedAt + selected.timeoutMs
   );
@@ -580,31 +583,94 @@ export async function readProviderV2Catalog(
   }
 }
 
+async function prepareSelectedManagementSource(
+  ports: ProviderManagementOperationPorts,
+  selected: Pick<ProviderManagementProfile, 'profileId' | 'configRevision'>,
+  assertOperation: () => void,
+  supplied?: PreparedRuntimeSourceManagement
+): Promise<PreparedRuntimeSourceManagement | undefined> {
+  assertOperation();
+  const original = supplied ? undefined : ports.captureRuntimeSourceSelection?.(selected);
+  let source = supplied;
+  const current = () => {
+    ports.assertCurrent();
+    assertOperation();
+    original?.assertCurrent();
+    source?.assertCurrent();
+  };
+  current();
+  if (ports.initializeProfiles) await ports.initializeProfiles();
+  current();
+  if (original) {
+    const flight = original.prepare(current);
+    const [result, settlement] = await Promise.allSettled([flight.result, flight.settlement]);
+    if (settlement.status !== 'fulfilled' || !settlement.value.confirmed)
+      throw new ManagementCommandError('held');
+    if (result.status !== 'fulfilled') throw result.reason;
+    source = result.value;
+  }
+  current();
+  if (
+    source &&
+    (source.profile.profileId !== selected.profileId ||
+      source.profile.configRevision !== selected.configRevision)
+  )
+    throw new ManagementCommandError('held');
+  return source;
+}
+
 export async function prepareProviderProfileTarget(
   ports: ProviderManagementOperationPorts,
   raw: ProviderManagementProfile,
-  assertOperation: () => void
+  assertOperation: () => void,
+  supplied?: PreparedRuntimeSourceManagement
 ): Promise<PreparedManagementTarget> {
-  assertOperation();
-  if (ports.initializeProfiles) await ports.initializeProfiles();
-  assertOperation();
-  ports.admitTeamProbeProfile(raw);
-  if (raw.provider === 'claude') return ports.claude.prepareTarget(raw, assertOperation);
-  if (raw.provider === 'codex') return ports.codex.prepareTarget(raw, assertOperation);
-  const profile = ports.select(raw.profileId, raw.configRevision);
-  return ports.targets.prepare(
-    profile,
-    () => captureOpenCodeManagementCoordinates(profile),
-    () => {
-      ports.assertCurrent();
-      ports.assertTargetAvailable(profile);
-      const selected = ports.profiles.get(profile.profileId);
-      if (!selected || selected.configRevision !== profile.configRevision)
-        throw new OpenCodeManagementError('profile-changed');
-      if (!managementValuesEqual(profile, selected)) throw new ManagementCommandError('conflict');
-    },
-    assertOperation
+  const captured = structuredClone(raw);
+  let source = supplied;
+  const stable = () => {
+    ports.assertCurrent();
+    source?.assertCurrent();
+    if (!managementValuesEqual(raw, captured)) throw new ManagementCommandError('held');
+  };
+  const current = () => {
+    stable();
+    assertOperation();
+    stable();
+  };
+  source = await prepareSelectedManagementSource(
+    ports,
+    { profileId: raw.profileId, configRevision: raw.configRevision },
+    current,
+    source
   );
+  current();
+  if (source) {
+    if (!managementValuesEqual(source.profile, raw)) throw new ManagementCommandError('conflict');
+    ports.admitRuntimeSourceProfile(source.profile);
+  } else ports.admitTeamProbeProfile(raw);
+  let target: PreparedManagementTarget;
+  if (raw.provider === 'claude') target = await ports.claude.prepareTarget(raw, current);
+  else if (raw.provider === 'codex') target = await ports.codex.prepareTarget(raw, current);
+  else {
+    const profile = ports.select(raw.profileId, raw.configRevision);
+    target = await ports.targets.prepare(
+      profile,
+      () => captureOpenCodeManagementCoordinates(profile),
+      () => {
+        stable();
+        ports.assertTargetAvailable(profile);
+        const selected = ports.profiles.get(profile.profileId);
+        if (!selected || selected.configRevision !== profile.configRevision)
+          throw new OpenCodeManagementError('profile-changed');
+        if (!managementValuesEqual(profile, selected)) throw new ManagementCommandError('conflict');
+      },
+      current
+    );
+  }
+  current();
+  if (source) target.retainSourceOriginal(source);
+  target.assertMatches(raw);
+  return target;
 }
 
 export async function prepareProviderSelection(
@@ -614,18 +680,25 @@ export async function prepareProviderSelection(
   assertOperation: () => void,
   original?: ManagementTarget
 ): Promise<void> {
+  const source = await prepareSelectedManagementSource(
+    ports,
+    { profileId, configRevision },
+    assertOperation
+  );
   assertOperation();
-  if (ports.initializeProfiles) await ports.initializeProfiles();
-  assertOperation();
+  if (source) ports.admitRuntimeSourceProfile(source.profile);
   ports.assertTargetAvailable({ profileId, configRevision });
   if (original && original.selectionFingerprintKdf === undefined) {
     ports.target(profileId, configRevision, original);
+  } else if (source) {
+    await ports.prepareProfileTarget(source.profile, assertOperation, source);
   } else if (ports.claude.has(profileId))
     await ports.claude.prepareSelection(profileId, configRevision, assertOperation);
   else if (ports.codex.has(profileId))
     await ports.codex.prepareSelection(profileId, configRevision, assertOperation);
   else await ports.prepareProfileTarget(ports.select(profileId, configRevision), assertOperation);
   assertOperation();
+  source?.assertCurrent();
   if (
     original &&
     !(

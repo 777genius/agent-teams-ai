@@ -1,7 +1,7 @@
 import { RuntimeOwnerError } from '../runtime/contracts.js';
 import { assertCapturedRosterCurrent } from './teamRoster.js';
 import { managementValuesEqual } from '../management/identity.js';
-import { readMemberProfilePairs } from './createMemberEntry.js';
+import { readMemberProfileOriginal, readMemberProfilePairs } from './createMemberEntry.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { normalizeBinding } from '../runtime/identity.js';
 import type { HostedTeam, MemberEntry, RuntimeMemberObservation } from './MemberEntry.js';
@@ -146,7 +146,7 @@ export async function prepareRuntimeSelectedMembers(options: {
         prior.team.owner !== options.team.owner ||
         !managementValuesEqual(prior.profile, { ...prior.profile, ...observation.profile }) ||
         !managementValuesEqual(
-          { selection: prior.selection },
+          { selection: readMemberProfileOriginal(prior).selection },
           { selection: observation.selection }
         ) ||
         !managementValuesEqual(
@@ -229,16 +229,18 @@ export async function resolveRuntimeSelectedPreparation(
       const record = options.record({ directory: store.directory, read: current.read }, launchId),
         bindingsReader = new FileTeamRuntimeBindings(current);
       const bindings = record
-        ? record.definition.members.flatMap((member) =>
-            member.binding
-              ? [
-                  normalizeBinding(
-                    bindingsReader.profileOriginal(member.binding).selection?.binding ??
-                      member.binding
-                  ),
-                ]
-              : []
-          )
+        ? record.definition.members
+            .filter((member) => !input.memberIds || input.memberIds.includes(member.memberId))
+            .flatMap((member) =>
+              member.binding
+                ? [
+                    normalizeBinding(
+                      bindingsReader.profileOriginal(member.binding).selection?.binding ??
+                        member.binding
+                    ),
+                  ]
+                : []
+            )
         : team.definition.members.flatMap((member) =>
             member.delivery ? [normalizeBinding(member.delivery)] : []
           );

@@ -31,6 +31,7 @@ import {
 } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { ManagementFingerprintIdentity } from '../dist/composition/ManagementFingerprintIdentity.js';
+import { SkillCoordinator } from '../dist/skills/SkillCoordinator.js';
 import { installRuntimeSourceAuthority } from '../dist/composition/readProfile.js';
 import { teamHostProfileSchema } from '../dist/composition/teamHostProfile.js';
 import { managementDigest } from '../dist/management/identity.js';
@@ -1476,7 +1477,49 @@ test('private Host RPC publishes and restores sources and admits existing Skills
     await rpc('runtime.source.lookup', { grant, commandId: 'TEST-private-publish' }),
     published
   );
+  for (const operation of ['management.skills.capture', 'management.extension.capture']) {
+    const result = await rpc<{ ok: boolean }>(operation, {
+      profileId: selected.profileId,
+      configRevision: selected.configRevision,
+      scope: 'project',
+      ...(operation === 'management.skills.capture' ? { rootKind: 'claude' } : { panel: 'mcp' }),
+    });
+    assert.equal(result.ok, true, 'cold selected source serves the existing management operation');
+  }
   const originalIndex = readFileSync(join(f.root, 'runtime-sources', 'index.json'), 'utf8');
+  const selectedSkills = {
+    profileId: selected.profileId,
+    configRevision: selected.configRevision,
+    scope: 'project',
+    rootKind: 'claude',
+  };
+  const originalCapture = SkillCoordinator.prototype.capture;
+  let captures = 0;
+  const changedOriginal = t.mock.method(
+    SkillCoordinator.prototype,
+    'capture',
+    function (this: SkillCoordinator, raw: unknown) {
+      captures++;
+      rmSync(join(f.root, 'runtime-sources', 'index.json'));
+      return originalCapture.call(this, raw);
+    }
+  );
+  try {
+    assert.deepEqual(
+      await rpc('management.skills.capture', selectedSkills),
+      { ok: false, code: 'held' },
+      'the warm target retains its actual source through the real Skills consumer boundary'
+    );
+    assert.equal(captures, 1, 'source preparation completed before the original consumer ran');
+  } finally {
+    changedOriginal.mock.restore();
+    writeFileSync(join(f.root, 'runtime-sources', 'index.json'), originalIndex, { mode: 0o600 });
+  }
+  assert.deepEqual(
+    await rpc('management.skills.capture', selectedSkills),
+    { ok: false, code: 'held' },
+    'replacing missing source bytes cannot rebind a lost warm target to a new keeper'
+  );
   assert.equal((await host.dispose()).cleanup, 'completed');
   delete profile.management;
   start();

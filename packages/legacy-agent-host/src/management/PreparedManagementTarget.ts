@@ -5,6 +5,7 @@ import { deriveProtectedMaterialFingerprint } from './deriveProtectedMaterialFin
 import type { ManagementTarget } from './commandRecords.js';
 import type { ProviderManagementProfile } from './profile.js';
 import type { SecretFingerprint, SecretFingerprintKdf } from './secretFingerprint.js';
+import type { PreparedRuntimeSourceManagement } from '../composition/runtimeSourceContracts.js';
 
 type Coordinates = { resourceId: string; directories: unknown };
 
@@ -15,6 +16,7 @@ export class PreparedManagementTarget {
   readonly mechanismDigest: string;
   readonly #profile: ProviderManagementProfile;
   readonly #assertOriginal: () => void;
+  #sourceOriginal: PreparedRuntimeSourceManagement | undefined;
   #lost = false;
   #observing = 0;
 
@@ -57,34 +59,57 @@ export class PreparedManagementTarget {
       if (lost) throw new ManagementCommandError('held');
       try {
         assertOriginal();
-        if (!managementValuesEqual(profile, capturedProfile) ||
-            !managementValuesEqual(coordinates, capturedCoordinates) ||
-            !managementValuesEqual(original, descriptor))
+        if (
+          !managementValuesEqual(profile, capturedProfile) ||
+          !managementValuesEqual(coordinates, capturedCoordinates) ||
+          !managementValuesEqual(original, descriptor)
+        )
           throw new ManagementCommandError('held');
       } catch (error) {
         lost = true;
         throw error;
       }
     };
-    const checkPreparation = () => { check(); assertPreparationCurrent(); };
+    const checkPreparation = () => {
+      check();
+      assertPreparationCurrent();
+    };
     checkPreparation();
     let proof: SecretFingerprint;
     try {
-      proof = await deriveProtectedMaterialFingerprint({
-        domain: 'agent-teams/management-target/v2',
-        profile: capturedProfile,
-        directories: capturedCoordinates.directories,
-      }, descriptor, checkPreparation);
+      proof = await deriveProtectedMaterialFingerprint(
+        {
+          domain: 'agent-teams/management-target/v2',
+          profile: capturedProfile,
+          directories: capturedCoordinates.directories,
+        },
+        descriptor,
+        checkPreparation
+      );
     } finally {
       checkPreparation();
     }
-    const { profileId: _profileId, configRevision: _configRevision, ...mechanism } = capturedProfile;
-    const mechanismProof = await deriveProtectedMaterialFingerprint({
-      domain: 'agent-teams/model-readiness-mechanism/v2', mechanism,
-    }, descriptor, checkPreparation);
+    const {
+      profileId: _profileId,
+      configRevision: _configRevision,
+      ...mechanism
+    } = capturedProfile;
+    const mechanismProof = await deriveProtectedMaterialFingerprint(
+      {
+        domain: 'agent-teams/model-readiness-mechanism/v2',
+        mechanism,
+      },
+      descriptor,
+      checkPreparation
+    );
     checkPreparation();
-    return new PreparedManagementTarget(capturedProfile, capturedCoordinates, proof,
-      mechanismProof.fingerprint, check);
+    return new PreparedManagementTarget(
+      capturedProfile,
+      capturedCoordinates,
+      proof,
+      mechanismProof.fingerprint,
+      check
+    );
   }
 
   assertCurrent(): void {
@@ -92,6 +117,21 @@ export class PreparedManagementTarget {
     if (this.#observing) return;
     try {
       this.#assertOriginal();
+      this.#sourceOriginal?.assertCurrent();
+    } catch (error) {
+      this.#lost = true;
+      throw error;
+    }
+  }
+
+  /** The actual selected-source result is retained once, including on an already warm target. */
+  retainSourceOriginal(source: PreparedRuntimeSourceManagement): void {
+    try {
+      this.assertMatches(source.profile);
+      source.assertCurrent();
+      this.#sourceOriginal ??= source;
+      this.assertCurrent();
+      source.assertCurrent();
     } catch (error) {
       this.#lost = true;
       throw error;
@@ -108,7 +148,9 @@ export class PreparedManagementTarget {
       const result = read();
       if (typeof result !== 'boolean') throw new ManagementCommandError('held');
       return result;
-    } finally { this.#observing--; }
+    } finally {
+      this.#observing--;
+    }
   }
 
   assertMatches(profile: Readonly<ProviderManagementProfile>): void {

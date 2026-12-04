@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { z } from 'zod';
 
 import { FileRuntimeSourceIndex } from '../dist/adapters/profile/FileRuntimeSourceIndex.js';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
@@ -19,6 +27,7 @@ import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFi
 import { PreparedRuntimeSourceSeeds } from '../dist/composition/PreparedRuntimeSourceSeed.js';
 import {
   captureMemberProcessOrigin,
+  captureRecipeLauncherSourceSelection,
   captureRuntimeSourceProcessOrigin,
 } from '../dist/composition/captureRuntimeProcessOrigin.js';
 import {
@@ -480,27 +489,26 @@ async function runtimeFixture(
   });
   f.profile.runtime = { members: [seed] };
   if (custody === 'main') f.profile.processCustody = { kind: 'main-windows-v1' };
-  f.profile.teams = [
-    {
-      binding: {
-        backendId: f.profile.owner.ownerId,
-        teamId: scope.teamId,
-        teamName: 'test-source-origin',
-      },
-      scope,
-      members: [{ memberId: seed.memberId, name: 'team-lead', role: 'lead' }],
-      grants: [
-        { principalId: f.profile.principalId, memberName: 'user', permissions: ['read', 'admin'] },
-      ],
+  const definition = {
+    binding: {
+      backendId: f.profile.owner.ownerId,
+      teamId: scope.teamId,
+      teamName: 'test-source-origin',
     },
-  ];
+    scope,
+    members: [{ memberId: seed.memberId, name: 'team-lead', role: 'lead' }],
+    grants: [
+      { principalId: f.profile.principalId, memberName: 'user', permissions: ['read', 'admin'] },
+    ],
+  } satisfies HostedTeam['definition'];
+  f.profile.teams = [definition];
   f.grant.teamScopes = [
     { teamId: scope.teamId, projectId: scope.projectId, workspaceId: scope.workspaceId },
   ];
   // Use the complete original private profile and its full Team scope, not a hand-trimmed Main surrogate.
   assert.deepEqual(teamHostProfileSchema.parse(f.profile), f.profile);
   const owner = f.open(),
-    team = { definition: f.profile.teams[0]! };
+    team = { definition };
   await owner.initialize();
   const capture = () =>
     captureRuntimeSource(
@@ -518,6 +526,94 @@ async function runtimeFixture(
     );
   return { ...f, scope, seed, owner, team, capture };
 }
+
+test('launcher source keeper refuses changed run, member and generation before preparation', async (t) => {
+  const f = await runtimeFixture(t, 'main'),
+    commandId = 'TEST-full-scope-keeper';
+  const published = await f.owner.publish(
+    {
+      grant: f.grant,
+      commandId,
+      expectedRevision: (await f.owner.current({ grant: f.grant })).revision,
+      candidate: f.candidate('TEST-full-scope-source.exe'),
+    },
+    () => {}
+  );
+  assert.ok(published.selection);
+  const captured = f.capture(),
+    capturedBytes = JSON.stringify(captured),
+    selected = captured.recipeSources?.find((row) => row.memberId === f.seed.memberId);
+  assert.ok(selected);
+  const reference = { sourceId: selected.sourceId, revision: selected.revision };
+  const identity = f.captureFingerprintIdentity(),
+    originalProfile = structuredClone(f.profile),
+    headerPath = join(f.root, '.host-fingerprint-identity.json'),
+    indexPath = join(f.root, 'runtime-sources', 'index.json'),
+    headerBytes = readFileSync(headerPath, 'utf8'),
+    indexBytes = readFileSync(indexPath, 'utf8'),
+    commands = new FileManagementCommandStore(f.root),
+    receipt = commands.read(commandId),
+    nativeReads = f.reads();
+  const current = () => {
+    f.assertCurrent();
+    identity.assertCurrent();
+    assert.deepEqual(f.profile, originalProfile);
+  };
+  let preparations = 0;
+  for (const field of ['runId', 'memberId', 'generation'] as const) {
+    // Keep the actual profile/source valid so only the captured full-scope guard can refuse.
+    const scope = structuredClone(f.scope);
+    const keeper = captureRecipeLauncherSourceSelection({
+      profile: f.profile,
+      sources: f.owner,
+      reference,
+      scope,
+      projectPath: f.root,
+      teamId: f.scope.teamId,
+      memberId: f.seed.memberId,
+      provider: f.seed.provider,
+      assertOriginal: current,
+      assertQualified: () => assert.fail('changed scope cannot reach profile qualification'),
+    });
+    keeper.assertCurrent();
+    assert.deepEqual(scope, f.scope);
+    assert.deepEqual(keeper.selection, {
+      kind: 'runtime-source',
+      sourceId: f.grant.targetId,
+      revision: published.selection.revision,
+      role: 'member',
+      index: 0,
+      memberId: f.seed.memberId,
+      scope: f.grant.teamScopes[0],
+      projectPath: f.root,
+    });
+    scope[field] = 'TEST-changed-' + field;
+    assert.deepEqual(
+      { teamId: scope.teamId, projectId: scope.projectId, workspaceId: scope.workspaceId },
+      f.grant.teamScopes[0],
+      'the source locator is unchanged'
+    );
+    current();
+    assert.throws(
+      () =>
+        keeper.prepare(identity, () => {
+          preparations++;
+          assert.fail('changed ' + field + ' cannot enter preparation');
+        }),
+      { code: 'held' },
+      field
+    );
+    assert.throws(() => keeper.assertCurrent(), { code: 'held' }, field);
+    assert.equal(preparations, 0);
+    assert.deepEqual(f.owner.currentForRecipe(f.scope, f.root, f.seed), reference);
+  }
+  current();
+  assert.equal(f.reads(), nativeReads);
+  assert.equal(readFileSync(headerPath, 'utf8'), headerBytes);
+  assert.equal(readFileSync(indexPath, 'utf8'), indexBytes);
+  assert.deepEqual(commands.read(commandId), receipt);
+  assert.equal(JSON.stringify(captured), capturedBytes);
+});
 
 test('complete original Team scopes and member references produce private exact origins without changing retained bytes', async (t) => {
   const f = await runtimeFixture(t, 'main'),
@@ -687,7 +783,7 @@ test('live member retains its own original source and rejects a capture from ano
     memberId: seed.memberId,
     generation: f.scope.generation,
   };
-  const definition: HostedTeam['definition'] = {
+  const definition = {
     ...f.team.definition,
     members: [
       ...f.team.definition.members,
@@ -701,7 +797,7 @@ test('live member retains its own original source and rejects a capture from ano
         permissions: ['read', 'task.write', 'message.write'],
       },
     ],
-  };
+  } satisfies HostedTeam['definition'];
   const store = new TeamOwnerStore(f.root, definition.binding.teamName);
   const teamOwner = createFilesystemTeamOwner({
     root: f.root,
@@ -715,7 +811,7 @@ test('live member retains its own original source and rejects a capture from ano
     owner: teamOwner,
     connection: teamOwner.connect(f.profile.principalId),
     operatorPrincipalId: f.profile.principalId,
-    capture: structuredClone(initialCapture),
+    capture: z.json().parse(initialCapture),
     launchId: f.scope.runId,
   };
   const readOriginal = () =>

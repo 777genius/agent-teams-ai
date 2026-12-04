@@ -67,6 +67,7 @@ import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHo
 import type {
   PreparedRuntimeSourceLauncher,
   PreparedRuntimeSourceManagement,
+  RuntimeSourceManagementOriginal,
 } from './runtimeSourceContracts.js';
 import type { InstalledRuntimeSourceAuthority } from './readProfile.js';
 
@@ -353,7 +354,7 @@ export function createHostProviderManagementComposition(
         const selectedOriginal = structuredClone(selected);
         cutoff = typeof parentDeadline === 'function' ? parentDeadline(selected) : parentDeadline;
         preparing();
-        const target = await prepareTarget(selected, preparing);
+        const target = await prepareTarget(selected, preparing, preparedSource);
         preparing();
         target.assertMatches(selected);
         if (managementOriginal?.selection) management?.admitRuntimeSourceProfile(selected);
@@ -438,6 +439,12 @@ export function createHostProviderManagementComposition(
           onOAuthProgress,
           captureFingerprintIdentity,
           initializeProfiles: initialize,
+          captureRuntimeSourceSelection: (selected) => {
+            assertWriter();
+            if (!selected.profileId.startsWith('runtime-source:')) return undefined;
+            if (!sources) throw new ManagementCommandError('held');
+            return sources.captureManagementLauncherSourceSelection(selected);
+          },
           ...(sources
             ? {
                 observeOriginalOpenCodeSource: (id, revision) =>
@@ -498,6 +505,11 @@ export interface ProviderManagementOperationPorts {
   readonly processCustody: RegisteredProcessRootSource | undefined;
   readonly captureProcessPreparation: CaptureProviderProcessPreparation | undefined;
   readonly initializeProfiles: (() => Promise<void>) | undefined;
+  readonly captureRuntimeSourceSelection:
+    | ((
+        selected: Pick<ProviderManagementProfile, 'profileId' | 'configRevision'>
+      ) => RuntimeSourceManagementOriginal | undefined)
+    | undefined;
   readonly sealed: boolean;
   readonly claude: ClaudeManagementCoordinator;
   readonly codex: CodexManagementCoordinator;
@@ -512,6 +524,7 @@ export interface ProviderManagementOperationPorts {
   assertWriter(): void;
   assertTargetAvailable: ProviderManagementCoordinator['assertTargetAvailable'];
   admitTeamProbeProfile: ProviderManagementCoordinator['admitTeamProbeProfile'];
+  admitRuntimeSourceProfile: ProviderManagementCoordinator['admitRuntimeSourceProfile'];
   prepareProfileTarget: ProviderManagementCoordinator['prepareProfileTarget'];
   select(profileId: string, configRevision: string): OpenCodeManagementProfile;
   target(profileId: string, configRevision: string, original?: ManagementTarget): CredentialTarget;
@@ -658,7 +671,8 @@ export type ProviderProcessPreparation = Readonly<{
     assertOperation: () => void,
     prepareTarget: (
       profile: ProviderManagementProfile,
-      current: () => void
+      current: () => void,
+      source?: PreparedRuntimeSourceManagement
     ) => Promise<PreparedManagementTarget>,
     parentDeadline?: number | ((profile: ProviderManagementProfile) => number)
   ): Promise<PreparedProviderProcessSelection>;
