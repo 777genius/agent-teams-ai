@@ -449,14 +449,17 @@ export function assertUnavailableRuntimeReleased(options: {
     };
     const seedRecord = options.record(store, team.definition.scope.runId);
     options.assertRecordScope(team, seedRecord);
-    inspect(
-      seedRecord,
-      team.definition.members.flatMap((member) =>
-        member.delivery && !registrations.some((row) => row.launchId === member.delivery!.runId)
-          ? [normalizeBinding(member.delivery)]
-          : []
-      )
+    const initialBindings = team.definition.members.flatMap((member) =>
+      member.delivery && !registrations.some((row) => row.launchId === member.delivery!.runId)
+        ? [normalizeBinding(member.delivery)]
+        : []
     );
+    if (!seedRecord && registrations.length) {
+      // A real first registration superseded the initial deliveries only after release.
+      // This proves that transition, not that an initial allocation never existed.
+      options.source(team, registrations[0]!);
+      for (const binding of initialBindings) retain(binding, true);
+    } else inspect(seedRecord, initialBindings);
     for (const registration of registrations) {
       options.source(team, registration); // Recheck the original registration/source, never a current seed.
       inspect(

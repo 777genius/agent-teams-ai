@@ -646,6 +646,7 @@ export class RuntimeTeamCaptures {
           launchId,
           git,
           assertCurrent,
+          withAuthority: withCaptureAuthority,
         });
         assertCurrent();
         final = await finalize({

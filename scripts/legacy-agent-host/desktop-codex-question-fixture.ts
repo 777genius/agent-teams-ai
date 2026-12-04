@@ -17,6 +17,7 @@ import type { prepareDesktopBackendFixture } from "./desktop-backend-fixture.ts"
 import type { TeamHostProfile } from "../../packages/legacy-agent-host/dist/composition/TeamHost.js";
 import { bounded } from "./desktop-proof-bounds.ts";
 import { createDesktopUiControls } from "./desktop-ui-controls.ts";
+import { readPreparedDesktopInitialLaunch } from "./desktop-native-stop-fixture.ts";
 import type { UiCdpPort } from "./desktop-ui-controls.ts";
 import type { startDesktopCodexQuestionModel } from "./desktop-codex-question-model.ts";
 
@@ -208,9 +209,7 @@ export async function prepareDesktopCodexQuestionLaunch(options: {
       ),
     );
   };
-  const read = await invoke("team.launch.read", "TEST-question-setup-read", {});
-  assert.equal(read.ok, true);
-  const selection = row(read.value);
+  const selection = await readPreparedDesktopInitialLaunch(invoke, "TEST-question-setup-read");
   assert.ok(Array.isArray(selection.members) && selection.members.length === 1);
   const memberId = row(selection.members[0]).memberId;
   const configuration = { members: [{ memberId, model: "mock-model" }] };

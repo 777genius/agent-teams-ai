@@ -39,6 +39,7 @@ import type {
   RuntimeProviderDirectoryEntryDto,
   RuntimeProviderManagementDirectoryResponse,
   RuntimeProviderManagementModelTestResponse,
+  RuntimeProviderManagementModelsResponse,
   RuntimeProviderManagementProviderResponse,
   RuntimeProviderManagementConnectResponse,
   RuntimeProviderManagementConnectInput,
@@ -6871,6 +6872,162 @@ describe('useRuntimeProviderManagement', () => {
     expect(state?.completedConnection).toBeNull();
     expect(f.loadSetupForm).toHaveBeenCalledTimes(2);
   });
+
+  it('opens the Advanced model picker only after fresh original status and explicit verification continuation', async () => {
+    const f = await originalCompletionHarness();
+    const { pending } = await f.submit();
+    await act(async () => {
+      f.submitted[0]!.done.resolve(f.completion());
+      await pending;
+    });
+    f.setEntries([createOpenAiLocalDirectoryEntry()]);
+    f.loadModels.mockResolvedValue({
+      schemaVersion: 1,
+      runtimeId: 'opencode',
+      models: {
+        runtimeId: 'opencode',
+        providerId: 'openai',
+        models: [
+          {
+            modelId: 'openai/TEST-refreshed-model',
+            providerId: 'openai',
+            displayName: 'Refreshed model',
+            sourceLabel: 'OpenCode catalog',
+            free: false,
+            default: false,
+            availability: 'unknown',
+          },
+        ],
+        defaultModelId: null,
+        diagnostics: [],
+      },
+    });
+    await act(async () => actions?.refreshDirectory());
+    expect(state?.completedConnection?.needsRefresh).toBe(false);
+    expect(state?.completedConnection?.completion.providerId).toBe('openai');
+    expect(state?.modelPickerProviderId).toBeNull();
+    expect(f.loadModels).not.toHaveBeenCalled();
+    expect(f.testModel).not.toHaveBeenCalled();
+    expect(f.changed).not.toHaveBeenCalled();
+
+    await act(async () => actions?.openModelPicker('openai', 'use'));
+    await vi.waitFor(() => expect(state?.models).toHaveLength(1));
+    expect(state?.completedConnection).toBeNull();
+    expect(state?.warningMessage).toBeNull();
+    expect(state?.modelPickerProviderId).toBe('openai');
+    expect(state?.modelPickerMode).toBe('use');
+    expect(state?.models[0]?.modelId).toBe('openai/TEST-refreshed-model');
+    expect(f.loadModels).toHaveBeenCalledTimes(1);
+    expect(f.loadModels).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeId: 'opencode', providerId: 'openai' })
+    );
+    expect(f.loadSetupForm).toHaveBeenCalledTimes(1);
+    expect(f.testModel).not.toHaveBeenCalled();
+    expect(f.changed).not.toHaveBeenCalled();
+  });
+
+  it.each(['current', 'runtime-replaced'] as const)(
+    'refreshes the independently selected provider without verifying a completed original: %s',
+    async (scope) => {
+      const f = await originalCompletionHarness();
+      const { pending } = await f.submit();
+      await act(async () => {
+        f.submitted[0]!.done.resolve(f.completion());
+        await pending;
+      });
+      const independent = {
+        ...createOpenAiLocalDirectoryEntry(),
+        providerId: 'anthropic',
+        displayName: 'Anthropic',
+      };
+      f.setEntries([createOpenAiLocalDirectoryEntry(), independent]);
+      await act(async () => actions?.refreshDirectory());
+      expect(state?.completedConnection).toMatchObject({
+        needsRefresh: false,
+        completion: { providerId: 'openai' },
+      });
+      const completed = state?.completedConnection;
+      await act(async () => actions?.selectDirectoryProvider('openai'));
+      await act(async () => actions?.refreshDirectory());
+      expect(state?.modelPickerProviderId).toBeNull();
+      expect(state?.completedConnection).toEqual(completed);
+      expect(f.loadModels).not.toHaveBeenCalled();
+
+      const models = (version: string): RuntimeProviderManagementModelsResponse => ({
+        schemaVersion: 1,
+        runtimeId: 'opencode',
+        models: {
+          runtimeId: 'opencode',
+          providerId: 'anthropic',
+          models: [
+            {
+              modelId: `anthropic/TEST-catalog-${version}`,
+              providerId: 'anthropic',
+              displayName: `Catalog ${version}`,
+              sourceLabel: 'OpenCode catalog',
+              free: false,
+              default: false,
+              availability: 'unknown',
+            },
+          ],
+          defaultModelId: null,
+          diagnostics: [],
+        },
+      });
+      const refreshed = Promise.withResolvers<RuntimeProviderManagementModelsResponse>();
+      f.loadModels.mockResolvedValueOnce(models('before')).mockReturnValueOnce(refreshed.promise);
+      await act(async () => actions?.selectDirectoryProvider('anthropic'));
+      await vi.waitFor(() =>
+        expect(state?.models.map((model) => model.modelId)).toEqual([
+          'anthropic/TEST-catalog-before',
+        ])
+      );
+      expect(state?.modelPickerProviderId).toBe('anthropic');
+      expect(state?.completedConnection).toEqual(completed);
+      let refreshPending: Promise<void> | undefined;
+      await act(async () => {
+        refreshPending = actions?.refreshDirectory();
+      });
+      await vi.waitFor(() => expect(f.loadModels).toHaveBeenCalledTimes(2));
+      expect(f.loadModels.mock.calls.map(([input]) => input.providerId)).toEqual([
+        'anthropic',
+        'anthropic',
+      ]);
+      if (scope === 'runtime-replaced') {
+        f.setEntries([]);
+        await act(async () =>
+          f.root.render(
+            React.createElement(ConfigurableHarness, {
+              enabled: true,
+              loadViewOnEnable: false,
+              onProviderChanged: f.changed,
+              runtimeRevision: 'TEST-r2',
+            })
+          )
+        );
+      }
+      await act(async () => {
+        refreshed.resolve(models('after'));
+        await refreshPending;
+      });
+      if (scope === 'current') {
+        expect(state?.models.map((model) => model.modelId)).toEqual([
+          'anthropic/TEST-catalog-after',
+        ]);
+        expect(state?.modelPickerProviderId).toBe('anthropic');
+        expect(state?.completedConnection).toEqual(completed);
+        expect(state?.warningMessage).toBe(completedOriginalConnectionNotice);
+      } else {
+        expect(state?.models).toEqual([]);
+        expect(state?.modelPickerProviderId).toBeNull();
+        expect(state?.completedConnection).toBeNull();
+      }
+      expect(f.loadModels).toHaveBeenCalledTimes(2);
+      expect(f.loadSetupForm).toHaveBeenCalledTimes(1);
+      expect(f.testModel).not.toHaveBeenCalled();
+      expect(f.changed).not.toHaveBeenCalled();
+    }
+  );
 
   it('a stale original response and finally cannot clear or publish over a successor attempt', async () => {
     const f = await originalCompletionHarness();

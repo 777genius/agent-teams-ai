@@ -160,20 +160,23 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       if (checkpointRef !== undefined) throw new TeamOwnerError('hold');
       return undefined;
     }
+    // These private values belong to this completed read and its synchronous projection only.
+    const initialBinding = normalizeBinding(initial),
+      initialDigest = runtimeDigest(initialBinding);
     // Team may have published this exact delivery immediately before launch selection.
     // Its captured metadata permits the original authority read, never work or a checkpoint.
     const pending = (row.liveMembership ?? []).filter(
       (value) =>
         ['captured', 'held'].includes(value.phase) &&
         value.selected?.binding &&
-        runtimeDigest(value.selected.binding) === runtimeDigest(normalizeBinding(initial))
+        runtimeDigest(value.selected.binding) === initialDigest
     );
     if (pending.length > 1 || (pending.length && checkpointRef !== undefined))
       throw new TeamOwnerError('hold');
     const segment =
       pending.length === 1
         ? { member: pending[0]!.selected!, current: false }
-        : liveRosterSegment(row, normalizeBinding(initial));
+        : liveRosterSegment(row, initialBinding);
     const member =
       segment?.member ??
       row.definition.members.find((value) => value.memberId === initial.memberId);
@@ -188,7 +191,7 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     if (member.runtimeGeneration === undefined) {
       if (
         checkpointRef !== undefined ||
-        runtimeDigest(normalizeBinding(member.binding)) !== runtimeDigest(normalizeBinding(initial))
+        runtimeDigest(normalizeBinding(member.binding)) !== initialDigest
       )
         throw new TeamOwnerError('hold');
       return { member, record: row, selection: undefined };
@@ -200,32 +203,32 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       !/^[a-f0-9]{64}$/.test(member.baseConfigurationDigest ?? '')
     )
       throw new TeamOwnerError('hold');
-    const binding = normalizeBinding(member.binding);
+    const binding = normalizeBinding(member.binding),
+      bindingDigest = runtimeDigest(binding);
     const actions = (row as ActionLaunchRecord).memberActions ?? [];
     const selectedAction = actions.some(
       (a) =>
         a.phase === 'selected' &&
         a.input.memberId === member.memberId &&
-        runtimeDigest(a.selected.binding) === runtimeDigest(binding)
+        runtimeDigest(a.selected.binding) === bindingDigest
     );
     const originalKnown =
-      runtimeDigest(binding) === runtimeDigest(normalizeBinding(initial)) ||
+      bindingDigest === initialDigest ||
       actions.some(
         (a) =>
           a.input.memberId === member.memberId &&
-          (runtimeDigest(a.source.binding) === runtimeDigest(normalizeBinding(initial)) ||
-            runtimeDigest(a.selected.binding) === runtimeDigest(normalizeBinding(initial)))
+          (runtimeDigest(a.source.binding) === initialDigest ||
+            runtimeDigest(a.selected.binding) === initialDigest)
       ) ||
       row.restorations?.some(
         (r) =>
-          runtimeDigest(r.member.restore?.sourceBinding) ===
-          runtimeDigest(normalizeBinding(initial))
+          runtimeDigest(r.member.restore?.sourceBinding) === initialDigest
       );
     if (
       !originalKnown ||
       (!member.restore &&
         !selectedAction &&
-        runtimeDigest(binding) !== runtimeDigest(normalizeBinding(initial)))
+        bindingDigest !== initialDigest)
     )
       throw new TeamOwnerError('hold');
     if (

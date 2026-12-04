@@ -126,7 +126,9 @@ export function retainedLiveCaptures(profile: TeamHostProfile, team: HostedTeam)
     record.fingerprint !== runtimeDigest(record.definition)
   )
     return held('live-roster-record');
-  validateLiveRosterLaunch(record);
+  // The projection validates nonempty history in this same synchronous parse.
+  // Keep its early-return cases subject to the existing structural validator.
+  if (!record.liveMembership?.length) validateLiveRosterLaunch(record);
   validateLaunchRecord(
     liveRosterValidationRecord(record),
     record.fingerprint,

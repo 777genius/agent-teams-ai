@@ -734,16 +734,21 @@ export function executeRuntimeLaunch(
   };
   if ((operation === 'start' || operation === 'retry') && options.prepareSelected) {
     const summary = launch.read();
-    const memberIds =
+    const requestedMemberIds =
       retryInput?.memberIds ??
       summary.members
         .filter((row) => row.binding !== null && row.attempt.status !== 'skipped')
         .map((row) => row.memberId);
     if (
       (startInput?.launchId ?? retryInput?.launchId) !== summary.launchId ||
-      memberIds.some((memberId) => !summary.members.some((row) => row.memberId === memberId))
+      requestedMemberIds.some(
+        (memberId) => !summary.members.some((row) => row.memberId === memberId)
+      )
     )
       throw new TeamLaunchError('conflict', 'launch-scope');
+    const memberIds = requestedMemberIds.filter((memberId) =>
+      summary.members.some((row) => row.memberId === memberId && row.binding !== null)
+    );
     const selectionDigest = (value: typeof summary) => {
       const { observedAtMs: _observedAtMs, ...selection } = value;
       return runtimeDigest(selection);

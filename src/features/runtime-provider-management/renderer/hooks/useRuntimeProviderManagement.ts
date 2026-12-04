@@ -878,9 +878,8 @@ export function useRuntimeProviderManagement(
         onReplacement,
       }),
     ]);
-    if (modelPickerProviderId && !completedConnectionRef.current) {
-      await loadModelsPage();
-    }
+    const completedId = completedConnectionRef.current?.completion.providerId;
+    if (modelPickerProviderId && modelPickerProviderId !== completedId) await loadModelsPage();
   }, [
     loadDirectoryPage,
     loadModelsPage,

@@ -123,7 +123,7 @@ async function setup(t: { after(fn: () => Promise<void>): void }, members = ['A'
       timeoutMs: 30_000,
     })),
   };
-  const make = (hostIncarnation = 'host-1') => {
+  const make = (hostIncarnation = 'host-1', assertModelReadiness?: (memberId: string) => void) => {
     const runtime = new RuntimeOwner({
       store: runtimeStore,
       ...(withEvents ? { events: runtimeStore } : {}),
@@ -166,6 +166,7 @@ async function setup(t: { after(fn: () => Promise<void>): void }, members = ['A'
           return callback();
         }),
       runtime: {
+        ...(assertModelReadiness ? { assertModelReadiness } : {}),
         read: (id) => {
           observationReads.set(id, (observationReads.get(id) ?? 0) + 1);
           if (observationFailure.has(id)) throw new Error('TEST observation unavailable');
@@ -1122,6 +1123,68 @@ test('captured failed retry atomically refuses a replaced no-allocation attempt 
   assert.deepEqual(f.store.read(path), record, 'an original unguarded receipt also replays unchanged');
   assert.throws(() => launch.retry({ ...retryB, commandId: 'TEST-many', attemptId: 'TEST-many', memberIds: ['A', 'B'] }),
     (error) => error instanceof TeamLaunchError && error.code === 'conflict');
+  launch.seal();
+});
+
+test('unconfigured retry preserves the exact journal while configured source loss and every unknown member still refuse', async (t) => {
+  const f = await setup(t, ['A', 'missing']);
+  const missing = f.definition.members[1]!;
+  missing.binding = null;
+  missing.configurationDigest = null;
+  missing.contextDigest = null;
+  missing.configRevision = null;
+  f.failBeforeRuntime.add('A');
+  const readiness: string[] = [];
+  let unavailable = false;
+  const { launch } = f.make('host-1', memberId => {
+    readiness.push(memberId);
+    if (unavailable) throw new TeamLaunchError('hold', 'TEST-selected-source-unavailable');
+  });
+  launch.start('TEST-initial-unconfigured');
+  await settle(launch);
+  const initial = launch.read();
+  assert.equal(initial.members.every(row => row.attempt.status === 'failed' && row.attempt.noAllocation), true);
+  assert.equal(f.opens.size, 0);
+  unavailable = true;
+  readiness.length = 0;
+  const path = `launches/${runtimeDigest(f.definition.launchId)}.json`;
+  const before = JSON.stringify(f.store.read(path));
+  const scope = { launchId: initial.launchId, rosterRevision: initial.rosterRevision };
+  assert.throws(() => launch.retry({ ...scope, commandId: 'TEST-unknown-member',
+    attemptId: 'TEST-unknown-attempt', memberIds: ['missing', 'TEST-not-a-member'] }),
+  { code: 'conflict', reason: 'retry-member' });
+  assert.deepEqual(readiness, []);
+  assert.equal(JSON.stringify(f.store.read(path)), before, 'unknown IDs cannot be silently dropped');
+  assert.throws(() => launch.retry({ ...scope, commandId: 'TEST-configured-unavailable',
+    attemptId: 'TEST-configured-attempt', memberIds: ['A'] }),
+  { code: 'hold', reason: 'TEST-selected-source-unavailable' });
+  assert.deepEqual(readiness, ['A'], 'a real binding requires its original source readiness');
+  assert.equal(JSON.stringify(f.store.read(path)), before);
+  readiness.length = 0;
+  const original = { ...scope, commandId: 'TEST-unconfigured-retry',
+    attemptId: 'TEST-unconfigured-attempt', memberIds: ['missing'],
+    expectedAttemptId: initial.members.find(row => row.memberId === 'missing')!.attempt.attemptId };
+  const retried = launch.retry(original);
+  assert.equal(retried.expected, 2);
+  const attempt = retried.members.find(row => row.memberId === 'missing')!.attempt;
+  assert.equal(attempt.attemptId, original.attemptId);
+  assert.equal(attempt.status, 'failed');
+  assert.equal(attempt.noAllocation, true);
+  assert.equal(attempt.claimed, false);
+  assert.deepEqual(readiness, [], 'an unconfigured member selects no profile or provider source');
+  const record = f.store.read<TeamLaunchRecord>(path)!;
+  assert.equal(record.retries.length, 1);
+  assert.deepEqual(record.retries[0]!.memberIds, original.memberIds);
+  assert.equal(record.retries[0]!.fingerprint, runtimeDigest(original));
+  const retained = JSON.stringify(record);
+  launch.retry(original);
+  assert.equal(JSON.stringify(f.store.read(path)), retained, 'exact retry receipt replays without admission');
+  assert.deepEqual(readiness, []);
+  assert.equal(f.opens.size, 0);
+  assert.equal(f.openAttempts.has('missing'), false);
+  f.revoke();
+  assert.throws(() => launch.retry(original), { code: 'forbidden', reason: 'grant' });
+  assert.equal(JSON.stringify(f.store.read(path)), retained);
   launch.seal();
 });
 

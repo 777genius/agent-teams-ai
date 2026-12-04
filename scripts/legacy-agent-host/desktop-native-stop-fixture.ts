@@ -25,6 +25,30 @@ const object = (value: unknown): Record<string, unknown> => {
 };
 const tick = () => new Promise<void>((done) => setTimeout(done, 100));
 
+/** Prepare only an absent original Launch; existing originals retain their exact read/start path. */
+export async function readPreparedDesktopInitialLaunch(
+  invoke: (operation: string, commandId: string, payload: unknown) => Promise<unknown>,
+  readCommandId: string
+): Promise<Record<string, unknown>> {
+  let read = object(await invoke('team.launch.read', readCommandId, {}));
+  assert.equal(read.ok, true, `TEST launch read refused: ${String(read.code)}/${String(read.outcome)}`);
+  if (read.value === null) {
+    const captured = object(await invoke('team.launch.capture', `${readCommandId}:initial-capture`, { initial: true }));
+    assert.equal(captured.ok, true, `TEST initial capture refused: ${String(captured.code)}/${String(captured.outcome)}`);
+    const prepared = object(object(captured.value).launch);
+    for (const field of ['launchId', 'rosterRevision']) {
+      assert.equal(typeof prepared[field], 'string');
+      assert.ok(prepared[field]);
+    }
+    read = object(await invoke('team.launch.read', `${readCommandId}:prepared`, {}));
+    assert.equal(read.ok, true, `TEST prepared launch read refused: ${String(read.code)}/${String(read.outcome)}`);
+    const selected = object(read.value);
+    for (const field of ['launchId', 'rosterRevision'])
+      assert.equal(selected[field], prepared[field], `TEST prepared original ${field}`);
+  }
+  return object(read.value);
+}
+
 export async function prepareDesktopNativeStop(options: {
   cdp: Pick<DesktopCdpPort, 'evaluate' | 'send'>;
   fixture: { handleId: string; node: string; hostEntry: string; root?: string };
@@ -62,13 +86,7 @@ export async function prepareDesktopNativeStop(options: {
   const globalMetadata = options.openCode
     ? await captureDesktopOpenCodeGlobalMetadata(cdp, { ...fixture, root: fixture.root! }, group,
       () => assertOwnedCdpListener(group), remainingSetupMs) : undefined;
-  const read = await invokeSetup('team.launch.read', 'TEST-setup-read', {});
-  assert.equal(
-    read.ok,
-    true,
-    `TEST launch read refused: ${String(read.code)}/${String(read.outcome)}`
-  );
-  const selection = object(read.value);
+  const selection = await readPreparedDesktopInitialLaunch(invokeSetup, 'TEST-setup-read');
   const groupChats = process.env.LEGACY_DESKTOP_GROUP_CHATS === '1';
   const expectedMembers = groupChats ? 2 : 1;
   assert.ok(Array.isArray(selection.members) && selection.members.length === expectedMembers);

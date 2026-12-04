@@ -991,13 +991,14 @@ test('fresh private recipe requires its real protected base proof before catalog
 test('only an actual markerless private artifact retains the legacy comparator without material derivation', async (t) => {
   const f = fixture();
   t.after(() => rmSync(f.root, { recursive: true, force: true }));
+  // Keep the v1 writer's field order: the original artifact reference is a JSON digest.
   const artifact = {
     schemaVersion: 1,
     commandId: 'TEST-command',
     memberId: f.profile.memberId,
     provider: f.profile.provider,
-    cwd: f.profile.cwd,
     baseRecipeDigest: runtimeDigest(f.profile),
+    cwd: f.profile.cwd,
     overlay: { capturedMcpServers: {}, capturedMcpCatalog: f.catalog },
   };
   f.withAuthority(() =>

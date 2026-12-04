@@ -24,6 +24,7 @@ import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinat
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { prepareRuntimeTemplateFixture } from './fixtures/prepared-runtime-templates.ts';
 import { prepareRuntimeCaptureProfiles } from '../dist/composition/createRuntimeTeamLaunch.js';
+import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import {
   runtimeCaptureRecipeCandidates,
   runtimeCaptureSourceSchema,
@@ -724,6 +725,63 @@ test('historical capture remains readable while a fresh cold launch captures the
   assert.deepEqual(f.record(command).worktreePreparation, original.worktreePreparation);
   assert.equal(f.owner.runtimeCaptures('human').length, 2);
   assert.equal(f.observed.length, 0);
+
+  const proofOwner = await f.prepareCapture('TEST-edited-catalog-new-command');
+  const [first, second] = proofOwner.profileProofs;
+  assert.ok(first && second);
+  assert.notEqual(first.profile.memberId, second.profile.memberId);
+  const originalProof = first.identity, laterProof = second.identity;
+  const replacement = await PreparedRuntimeProfileIdentity.prepareDerived({
+    profile: first.profile,
+    previous: originalProof,
+    assertCurrent: () => originalProof.assertCurrent(),
+    assertPreparationCurrent: proofOwner.assertPreparationCurrent,
+  });
+  assert.notEqual(replacement, originalProof);
+  assert.deepEqual(replacement.identity, originalProof.identity);
+  assert.equal(replacement.digest(first.profile), originalProof.digest(first.profile),
+    'a genuine alternate nominal has the same material pair but cannot replace the captured owner');
+  const assertCurrent = PreparedRuntimeProfileIdentity.prototype.assertCurrent;
+  let swapped = false;
+  const observe = t.mock.method(PreparedRuntimeProfileIdentity.prototype, 'assertCurrent',
+    function (this: PreparedRuntimeProfileIdentity) {
+      const result = assertCurrent.call(this);
+      if (!swapped && this === laterProof) {
+        swapped = true;
+        first.identity = replacement;
+      }
+      return result;
+    });
+  try {
+    assert.throws(() => proofOwner.assertStableOriginal(), { code: 'hold' },
+      'the later member callback cannot transfer an earlier selected nominal owner');
+    assert.equal(swapped, true, 'the original later-member proof callback was exercised');
+  } finally {
+    first.identity = originalProof;
+    observe.mock.restore();
+  }
+  assert.throws(() => proofOwner.assertStableOriginal(), { code: 'hold' },
+    'restoring the original proof row cannot revive its observed loss');
+
+  fresh.assertStableOriginal();
+  const reference = fresh.source.mcpRecipeReferences?.[0];
+  assert.ok(reference);
+  const artifactPath = join(f.store.directory, 'launches/mcp-recipes',
+    `${runtimeDigest([fresh.source.commandId, reference.memberId])}.json`);
+  const artifactBytes = readFileSync(artifactPath);
+  const substituted = JSON.parse(artifactBytes.toString('utf8'));
+  substituted.baseRecipeDigest = '0'.repeat(64);
+  try {
+    writeFileSync(artifactPath, JSON.stringify(substituted));
+    assert.throws(() => fresh.assertStableOriginal(), { code: 'hold' },
+      'the captured recipe owner rereads the physical artifact after full initial qualification');
+  } finally {
+    writeFileSync(artifactPath, artifactBytes);
+  }
+  assert.deepEqual(readFileSync(artifactPath), artifactBytes);
+  assert.throws(() => fresh.assertStableOriginal(), { code: 'hold' },
+    'restoring artifact bytes cannot revive the captured recipe owner');
+  assert.equal(f.observed.length, 0, 'proof and artifact verification allocate no native member');
 });
 
 test('preallocation completion preserves original settings even when workspace receipts are complete', async (t) => {

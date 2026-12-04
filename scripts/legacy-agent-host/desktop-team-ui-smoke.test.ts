@@ -25,7 +25,7 @@ import { projectDesktopCodexInstallerFailure, projectDesktopSelectionTargetFailu
 import { projectDesktopEmulatedReadinessFailure, projectDesktopProofReceiptSummary, projectDesktopTaskBoardFailure } from './desktop-proof-evidence.ts';
 import { readNativeProviderArtifact } from '../../packages/legacy-agent-host/tests/fixtures/native-provider-artifact.ts';
 import { readDesktopFiniteMembershipPeers } from './desktop-live-membership-controlled.ts';
-import { orderDesktopTaskBoardRuntimeCensus, readDesktopOfflineRuntimeSessions } from './desktop-native-stop-fixture.ts';
+import { orderDesktopTaskBoardRuntimeCensus, readDesktopOfflineRuntimeSessions, readPreparedDesktopInitialLaunch } from './desktop-native-stop-fixture.ts';
 import { FileTeamRegistryStore } from '../../packages/legacy-agent-host/dist/adapters/team-registry/FileTeamRegistryStore.js';
 import { projectTeamFixture } from '../../packages/legacy-agent-host/tests/projectTeamFixture.ts';
 import { observeDesktopProjectExecution, selectDesktopProjectExecution } from './desktop-created-project-selection.ts';
@@ -5276,10 +5276,10 @@ test('finite V2 terminal completion retains original finally precedence and refu
 });
 
 type NativeSetupStep = 'global-catalog' | 'global-source' | 'global-lineage' | 'global-digest' |
-  'initial-read' | 'project-catalog' | 'project-lineage' | 'start' | 'progress' | 'sessions' | 'native' | 'digest';
+  'initial-read' | 'initial-capture' | 'prepared-read' | 'project-catalog' | 'project-lineage' | 'start' | 'progress' | 'sessions' | 'native' | 'digest';
 
 async function originalNativeSetupWindow(options: {
-  clock: { now: number }; openCode?: boolean; opening?: boolean; startReady?: boolean; progressReady?: boolean;
+  clock: { now: number }; openCode?: boolean; opening?: boolean; startReady?: boolean; progressReady?: boolean; initialLaunchMissing?: boolean;
   readyCount?: number; actorCount?: number; tickMs?: number; sessions?: Record<string, unknown>[];
   hostVariant?: 'missing' | 'duplicate' | 'reused-birth';
   preparationProof?: { consumed: number; probes: { requestedModel: string }[] };
@@ -5303,7 +5303,7 @@ async function originalNativeSetupWindow(options: {
   const metadataPositions = metadataMarkers.map(marker => source.indexOf(marker));
   assert.deepEqual([...metadataPositions].sort((a, b) => a - b), metadataPositions);
   assert.ok(positions[2]! < metadataPositions[0]! && metadataPositions[3]! < positions[3]!);
-  const actual = stripTypeScriptTypes(source.slice(positions[0], positions[1]) +
+  const actual = stripTypeScriptTypes(source.slice(positions[0], positions[1]).replace(/^export /gmu, '') +
     source.slice(positions[1], positions[2]).replace(/^export /u, '') +
     source.slice(metadataPositions[0], metadataPositions[1]).replace(/^export /u, '') +
     source.slice(metadataPositions[2], metadataPositions[3]) +
@@ -5361,8 +5361,21 @@ async function originalNativeSetupWindow(options: {
         assert.equal(request.operation, 'team.launch.read'); assert.deepEqual(request.payload, {});
         const step = request.commandId === 'TEST-setup-read' ? 'initial-read' : 'progress';
         calls.push({ step, timeoutMs });
-        return observe(step, { ok: true, value: step === 'initial-read' ? selection : {
+        return observe(step, { ok: true, value: step === 'initial-read' ? options.initialLaunchMissing ? null : selection : {
           status: options.progressReady === false ? 'starting' : 'ready', ready: options.readyCount ?? 1 } });
+      }
+      if (request.commandId === 'TEST-setup-read:initial-capture') {
+        assert.equal(options.initialLaunchMissing, true, 'never recapture an existing original');
+        assert.equal(request.operation, 'team.launch.capture'); assert.deepEqual(request.payload, { initial: true });
+        calls.push({ step: 'initial-capture', timeoutMs });
+        return observe('initial-capture', { ok: true, value: { launch: selection } });
+      }
+      if (request.commandId === 'TEST-setup-read:prepared') {
+        assert.equal(options.initialLaunchMissing, true);
+        assert.equal(request.operation, 'team.launch.read'); assert.deepEqual(request.payload, {});
+        assert.equal(counts.get('initial-capture'), 1);
+        calls.push({ step: 'prepared-read', timeoutMs });
+        return observe('prepared-read', { ok: true, value: selection });
       }
       assert.equal(request.commandId, 'TEST-explicit-sandbox-setup-launch', 'no input, retry or second launch command');
       assert.equal(request.operation, 'team.launch.start');
@@ -5460,8 +5473,66 @@ test('original native setup carries one live OpenCode window through actual glob
   assert.equal(setup.metadataBeforeLaunch, f.projectCaptured); assert.equal(setup.metadataAtRuntimeObservation, f.runtimeCaptured);
   assert.equal(setup.metadataSources, f.metadataSources); assert.equal(setup.nativeExecutableSha256, 'a'.repeat(64));
   assert.ok([...f.counts.values()].every(count => count === 1));
+  assert.equal(f.counts.get('initial-capture'), undefined, 'the actual existing Launch is never captured again');
   assert.equal(f.metadataReads().sourceChecks, 3, 'the actual passive helper rechecks the same source without replaying operations');
   assert.ok(f.metadataReads().hostReads > 1);
+});
+
+test('original native setup explicitly prepares only a null Launch before its unchanged configured start', { timeout: 5000 }, async () => {
+  const clock = { now: 0 }, f = await originalNativeSetupWindow({ clock, initialLaunchMissing: true, onStep(step) {
+    if (step === 'initial-capture') clock.now += 8000;
+  } });
+  await f.run();
+  assert.deepEqual(f.calls.map(value => [value.step, value.timeoutMs]), [
+    ['global-catalog', 180_000], ['initial-read', 30_000], ['initial-capture', 30_000], ['prepared-read', 30_000],
+    ['project-catalog', 172_000], ['start', 172_000], ['progress', 30_000],
+  ]);
+  assert.equal(f.counts.get('initial-capture'), 1); assert.equal(f.counts.get('prepared-read'), 1);
+  assert.equal(f.counts.get('start'), 1); assert.deepEqual(f.countsOfPreparation(), { arms: 1, disarms: 1 });
+  assert.deepEqual(f.armPayloads, [{ commandId: 'TEST-explicit-sandbox-setup-launch', launchId: 'TEST-launch',
+    rosterRevision: 'TEST-roster', memberId: 'alice-id', model: 'test-local/TEST-model' }]);
+  assert.equal((f.evidence.nativeSetup as Record<string, unknown>).status, 'ready');
+});
+
+test('initial capture and reread cannot extend the original native setup cutoff', { timeout: 5000 }, async () => {
+  for (const step of ['initial-capture', 'prepared-read'] as const) for (const late of [0, 1]) {
+    const clock = { now: 0 }, f = await originalNativeSetupWindow({ clock, initialLaunchMissing: true, onStep(observed) {
+      if (observed === step) clock.now = 180_000 + late;
+    } });
+    await assert.rejects(f.run(), /Original OpenCode setup observation deadline expired/u);
+    assert.equal(f.counts.get(step), 1);
+    if (step === 'initial-capture') assert.equal(f.counts.get('prepared-read'), undefined);
+    assert.equal(f.counts.get('project-catalog'), undefined); assert.equal(f.counts.get('start'), undefined);
+    assert.equal(f.evidence.nativeSetup, undefined); assert.deepEqual(f.countsOfPreparation(), { arms: 0, disarms: 0 });
+  }
+});
+
+test('initial setup does not capture unreadable metadata or adopt a refused or changed prepared scope', async () => {
+  const original = { launchId: 'TEST-run', rosterRevision: 'TEST-roster', members: [{ memberId: 'alice-id' }] };
+  for (const variant of ['read-refused', 'read-missing', 'capture-refused', 'capture-missing', 'prepared-null', 'changed-run', 'changed-roster'] as const) {
+    const calls: [string, string, unknown][] = [];
+    await assert.rejects(readPreparedDesktopInitialLaunch(async (operation, commandId, payload) => {
+      calls.push([operation, commandId, payload]);
+      if (commandId === 'TEST-original-read') {
+        assert.equal(operation, 'team.launch.read'); assert.deepEqual(payload, {});
+        return variant === 'read-refused' ? { ok: false, code: 'hold' }
+          : variant === 'read-missing' ? { ok: true } : { ok: true, value: null };
+      }
+      if (commandId === 'TEST-original-read:initial-capture') {
+        assert.equal(operation, 'team.launch.capture'); assert.deepEqual(payload, { initial: true });
+        return variant === 'capture-refused' ? { ok: false, code: 'hold' }
+          : { ok: true, value: { launch: variant === 'capture-missing' ? {} : original } };
+      }
+      assert.equal(commandId, 'TEST-original-read:prepared');
+      assert.equal(operation, 'team.launch.read'); assert.deepEqual(payload, {});
+      return { ok: true, value: variant === 'prepared-null' ? null
+        : { ...original, ...(variant === 'changed-run' ? { launchId: 'TEST-foreign' } : {}),
+          ...(variant === 'changed-roster' ? { rosterRevision: 'TEST-foreign' } : {}) } };
+    }, 'TEST-original-read'), assert.AssertionError, variant);
+    const expected = variant.startsWith('read-') ? 1 : variant.startsWith('capture-') ? 2 : 3;
+    assert.equal(calls.length, expected, 'bounded original read/capture/reread only');
+    assert.equal(calls.some(([operation]) => operation === 'team.launch.start'), false);
+  }
 });
 
 test('original native setup never replenishes the start window and clamps ordinary reads to its smaller remainder', { timeout: 5000 }, async () => {

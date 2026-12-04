@@ -95,8 +95,19 @@ export function retryLaunchMember(
     ...(actor ? { actor } : {}),
   });
   native?.assertCurrent();
-  if (!projected.retries.some(row => row.commandId === input.commandId || row.attemptId === input.attemptId))
-    for (const memberId of input.memberIds) journal.assertModelReadiness?.(memberId);
+  if (
+    !projected.retries.some(
+      (row) => row.commandId === input.commandId || row.attemptId === input.attemptId
+    )
+  ) {
+    const selected = input.memberIds.map((memberId) => {
+      const member = journal.definition.members.find((row) => row.memberId === memberId);
+      if (!member) throw new TeamLaunchError('conflict', 'retry-member');
+      return member;
+    });
+    for (const member of selected)
+      if (member.binding !== null) journal.assertModelReadiness?.(member.memberId);
+  }
   const duplicate = authorized('control', () => {
     const record = journal.load(),
       prior = record.retries.find(

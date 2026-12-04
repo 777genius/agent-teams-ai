@@ -611,16 +611,17 @@ test('default fresh OpenCode launch retains every provider and allocation observ
   const settleLaunch = observeLaunchPreparations(t);
   const commandId = 'TEST-default-fresh-authority';
   let checked = false, failure: unknown;
-  const originalOpen = RuntimeOwner.prototype.openSession;
-  const openings: ReturnType<RuntimeOwner['openSession']>[] = [];
-  t.mock.method(RuntimeOwner.prototype, 'openSession', function (
-    this: RuntimeOwner, ...args: Parameters<RuntimeOwner['openSession']>
+  const originalOpen = RuntimeSessionPreparation.prototype.open;
+  const openings: ReturnType<RuntimeSessionPreparation['open']>[] = [];
+  const observeOpen = t.mock.method(RuntimeSessionPreparation.prototype, 'open', function (
+    this: RuntimeSessionPreparation, ...args: Parameters<RuntimeSessionPreparation['open']>
   ) {
     const pending = originalOpen.apply(this, args);
     openings.push(pending);
     void pending.catch(() => {}); // Observe rejection without replacing the original Promise.
     return pending;
   });
+  t.after(() => observeOpen.mock.restore());
   const f = await fixture(t, { independentProviders: true, async changeProfile(selected) {
     const original = selected.runtime!.members[0]!, root = selected.owner.storageRoot;
     const team = selected.teams[0]!;
@@ -1157,6 +1158,7 @@ test('two captured teams may share an original run ID without sharing launch own
 });
 
 test('cold unavailable Team history retains original resources while an independent Team still captures and runs', async (t) => {
+  const settleLaunch = observeLaunchPreparations(t);
   const f = await fixture(t, { changeProfile(selected) {
     const first = selected.teams[0]!;
     first.members = first.members.slice(0, 1);
@@ -1192,6 +1194,7 @@ test('cold unavailable Team history retains original resources while an independ
       launchId: captured.value.launch.launchId, rosterRevision: captured.value.launch.rosterRevision,
     }, { binding, commandId: 'TEST-start-' + name }) as { ok: boolean };
     assert.equal(opened.ok, true, JSON.stringify(opened));
+    await settleLaunch();
     await eventually(() => f.opens() === opens && f.session().submits.length === 1,
       'one original controlled prompt dispatches for ' + name);
     assert.equal(f.session().submits[0]!.content, 'TEST retained prompt ' + name);
@@ -1542,6 +1545,17 @@ test('saved configuration captures fresh native identities, preserves historical
     'conflict'
   );
   assert.equal(f.opens(), 1);
+  const statePath = join(f.root, 'teams', 'test-runtime-host', '.host-owner', 'state.json');
+  const state = JSON.parse(readFileSync(statePath, 'utf8')) as {
+    grants: { principalId: string; revoked?: boolean }[];
+  };
+  state.grants.find(grant => grant.principalId === 'human')!.revoked = true;
+  writeFileSync(statePath, JSON.stringify(state));
+  for (const operation of ['team.activity.stats.read', 'team.activity.logs.read'])
+    assert.deepEqual(await f.rpc(operation, { memberName: 'alice' }), {
+      ok: false, code: 'forbidden', outcome: 'rejected',
+    }, 'retained saved-capture history still requires the current human read grant');
+  assert.equal(f.opens(), 1, 'cold historical reads and refusal cannot allocate a provider');
 });
 
 test('capture rejects stale product sources, missing recipes and protected args before native allocation', async (t) => {
@@ -7375,6 +7389,7 @@ test('source failure stdout preserves original refusal and emits only bounded ca
 });
 
 test('session history retains two separately started captured launches and original inputs through cold composition restart', async t => {
+  const settleLaunch = observeLaunchPreparations(t);
   const f = await fixture(t, { independentProviders: true, changeProfile(value) {
     value.teams[0]!.members = value.teams[0]!.members.slice(0, 1);
     value.teams[0]!.members[0]!.role = 'lead';
@@ -7395,6 +7410,7 @@ test('session history retains two separately started captured launches and origi
     assert.equal((await f.rpc('team.launch.start', { launchId: launch.launchId, rosterRevision: launch.rosterRevision },
       { commandId: 'TEST-history-start-' + index }) as
       { ok: boolean }).ok, true);
+    await settleLaunch();
     await eventually(() => f.opens() === index + 1 && f.session().submits.length === 1,
       'the separately captured original prompt must reach the controlled provider');
     const session = f.session(), context = f.contexts.at(-1)!;

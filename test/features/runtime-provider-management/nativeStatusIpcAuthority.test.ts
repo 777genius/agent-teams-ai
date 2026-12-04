@@ -202,6 +202,12 @@ it('CONNECT captures the actual OpenCode sender/selection before awaiting and fo
   expect(capturedScope?.isCurrent()).toBe(false);
   gate.resolve();
   expect(await pending).toMatchObject({ error: { code: 'auth-failed' } });
+  expect(console.error).toHaveBeenCalledExactlyOnceWith(
+    '[Feature:RuntimeProviderManagement:IPC]',
+    'Failed to connect runtime provider',
+    'Original sender changed'
+  );
+  vi.mocked(console.error).mockClear();
 });
 
 it('CONNECT refuses forged OpenCode senders before feature admission and preserves genuine absent capture support', async () => {
@@ -220,6 +226,25 @@ it('CONNECT refuses forged OpenCode senders before feature admission and preserv
     error: { code: 'auth-failed' },
   });
   expect(connectProvider).not.toHaveBeenCalled();
+  expect(console.error).toHaveBeenCalledExactlyOnceWith(
+    '[Feature:RuntimeProviderManagement:IPC]',
+    'Failed to connect runtime provider',
+    'Original provider sender is unavailable'
+  );
+  vi.mocked(console.error).mockClear();
+  expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+    '[IPC:AgentBackend]',
+    'Captured backend sender refused',
+    {
+      windowAvailable: true,
+      mainSender: false,
+      frameAvailable: false,
+      mainFrame: false,
+      frameUrl: false,
+      contentsUrl: true,
+    }
+  );
+  vi.mocked(console.warn).mockClear();
   removeRuntimeProviderManagementIpc(f.ipc);
   registerRuntimeProviderManagementIpc(f.ipc, feature);
   await f.invoke(RUNTIME_PROVIDER_MANAGEMENT_CONNECT, input);

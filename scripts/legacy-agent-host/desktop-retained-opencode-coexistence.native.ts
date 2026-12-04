@@ -332,8 +332,8 @@ test('original Electron retains legacy fork V1 while routing new Host V2 and iso
     const legacyProcesses = await legacyChildren();
     assert.ok(legacyProcesses.length > 0); natives.push(...legacyProcesses);
     steps.push({ observed: 'retained_legacy_fork_owner_before_new_Host_runtime', runId: retainedLaunch.runId, legacyProcesses });
-    const selection = await host('team.launch.read', 'TEST-coexist-launch-read', {}); assert.equal(selection.ok, true);
-    const launch = record(selection.value);
+    const { readPreparedDesktopInitialLaunch } = await import('./desktop-native-stop-fixture.ts');
+    const launch = await readPreparedDesktopInitialLaunch(host, 'TEST-coexist-launch-read');
     const preparation = model.armHostPreparation('TEST-coexist-launch-once');
     try {
       const started = await host('team.launch.start', 'TEST-coexist-launch-once', {

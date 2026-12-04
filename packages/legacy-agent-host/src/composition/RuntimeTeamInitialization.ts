@@ -742,6 +742,8 @@ export function createRuntimeMetadataInventory(
     for (const registration of team.owner.runtimeCaptures(options.profile.principalId)) {
       const source = options.readSource(team, registration),
         target = capturedTeam(team, source, registration);
+      // Validate retained artifact integrity before deferred material can be marked unavailable.
+      validateRuntimeCaptureMcpArtifacts(options.profile, team, source);
       validateRetainedNativeRuntimeEntries(options.profile, target);
       validateRetainedLiveRuntimeEntries(options.profile, target);
       next.push({

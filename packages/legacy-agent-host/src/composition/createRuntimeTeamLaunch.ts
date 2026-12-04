@@ -54,7 +54,7 @@ import type { RuntimeLauncherSourceOriginal } from './captureRuntimeProcessOrigi
 import { prepareCapturedRuntimeLauncher } from './capturedRuntimeMcpRecipes.js';
 import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
-import { loadCapturedRuntimeMcpRecipe } from './capturedRuntimeMcpRecipes.js';
+import { validateCapturedRuntimeMcpRecipe } from './capturedRuntimeMcpRecipes.js';
 import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
 
 /** Aggregate launch wiring. Both fresh open and selected restore retain Runtime allocation ownership. */
@@ -629,37 +629,56 @@ export async function prepareRuntimeCaptureProfiles(options: {
     templates,
     { ...context, profileIdentity }
   );
+  const recipeOriginal = structuredClone({
+    commandId: material.commandId,
+    references: material.mcpRecipeReferences,
+    bases,
+    recipes,
+  });
+  const baseProofs = proofs.map((row) => row.identity);
   const recipeStable = () => {
     stable();
-    if (material.mcpRecipeReferences) {
-      const store = new TeamOwnerStore(
-        options.profile.owner.storageRoot,
-        team.definition.binding.teamName,
-        { createNamespace: false }
-      );
-      for (const [index, member] of members.entries()) {
-        const reference =
-          material.mcpRecipeReferences.find((row) => row.memberId === member.memberId) ?? held();
+    try {
+      if (material.mcpRecipeReferences || recipeOriginal.references) {
+        const store = new TeamOwnerStore(
+          options.profile.owner.storageRoot,
+          team.definition.binding.teamName,
+          { createNamespace: false }
+        );
+        for (const [index, member] of members.entries()) {
+          const reference =
+            recipeOriginal.references?.find((row) => row.memberId === member.memberId) ?? held();
+          validateCapturedRuntimeMcpRecipe(
+            store,
+            recipeOriginal.commandId,
+            reference,
+            recipeOriginal.bases[index]!.cwd
+          );
+          if (profileIdentity(bases[index] ?? held()) !== baseProofs[index]) held();
+        }
         if (
+          material.commandId !== recipeOriginal.commandId ||
           !managementValuesEqual(
-            loadCapturedRuntimeMcpRecipe(
-              store,
-              material.commandId,
-              bases[index]!,
-              reference,
-              !!options.readOriginal,
-              profileIdentity(bases[index]!)
-            ),
-            recipes[index]
+            { references: material.mcpRecipeReferences, recipes },
+            { references: recipeOriginal.references, recipes: recipeOriginal.recipes }
+          ) ||
+          JSON.stringify(bases) !== JSON.stringify(recipeOriginal.bases) ||
+          bases.some(
+            (base, index) =>
+              proofs.find((row) => managementValuesEqual(row.profile, base))?.identity !==
+              baseProofs[index]
           )
         )
           held();
-      }
-    } else if (
-      material.mcpCaptureVersion === 1 &&
-      recipes.some((recipe) => !capturedMcpSourceCurrent(recipe))
-    )
-      held();
+      } else if (
+        material.mcpCaptureVersion === 1 &&
+        recipes.some((recipe) => !capturedMcpSourceCurrent(recipe))
+      )
+        held();
+    } catch (error) {
+      lost = true;
+      throw error;
+    }
   };
   for (const [index, recipe] of recipes.entries()) {
     const proof = await PreparedRuntimeProfileIdentity.prepareDerived({

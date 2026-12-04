@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { command, processTable } from './desktop-backend-observations.ts';
-import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts';
+import { readDesktopNativeStopSessions, readPreparedDesktopInitialLaunch } from './desktop-native-stop-fixture.ts';
 import { clearInsertedDraft } from './desktop-native-next-prompt-ui.ts';
 import { createDesktopUiControls, desktopJsLiteral } from './desktop-ui-controls.ts';
 import type { UiCdpPort } from './desktop-ui-controls.ts';
@@ -96,7 +96,7 @@ export async function runDesktopNativeNextPromptMixedUi(
     }
     throw new Error(`Original native suggestion proof did not settle: ${label}`);
   };
-  const invoke = async (
+  const invokeResult = async (
     team: SuggestionTeam,
     operation: string,
     commandId: string,
@@ -114,8 +114,10 @@ export async function runDesktopNativeNextPromptMixedUi(
       )
     );
     assert.equal(result.ok, true, `${operation} for original TEST ${team.key}`);
-    return row(result.value);
+    return result;
   };
+  const invoke = async (...args: Parameters<typeof invokeResult>) =>
+    row((await invokeResult(...args)).value);
   await ui.observeInput();
   assert.equal(
     await cdp.evaluate(`window.electronAPI.config.get().then(config =>
@@ -141,11 +143,9 @@ export async function runDesktopNativeNextPromptMixedUi(
   );
 
   for (const team of fixture.suggestionTeams) {
-    const selection = await invoke(
-      team,
-      'team.launch.read',
-      `TEST-suggestion-read-${team.key}`,
-      {}
+    const selection = await readPreparedDesktopInitialLaunch(
+      (operation, commandId, payload) => invokeResult(team, operation, commandId, payload),
+      `TEST-suggestion-read-${team.key}`
     );
     assert.deepEqual(
       rows(selection.members)

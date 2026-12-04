@@ -9,6 +9,7 @@ import { TEAM_HOST_DISPOSE_TIMEOUT_MS } from '../../packages/legacy-agent-host/s
 import { createProcessCustody } from '../../packages/legacy-agent-host/dist/composition/processCustody.js';
 import { createControllerProcessPolicy } from '../../packages/legacy-agent-host/dist/process/ControllerProcessPolicy.js';
 import { createDesktopProcessRootOracle } from './desktop-process-root-oracle.ts';
+import { readPreparedDesktopInitialLaunch } from './desktop-native-stop-fixture.ts';
 import type {
   ProcessObservation,
 } from '../../packages/legacy-agent-host/dist/process/registeredProcessContracts.js';
@@ -41,9 +42,10 @@ async function qualifyOriginalNativeRegistration(
   const handshake = await host.rpc('host.handshake', { protocolVersion: 1 });
   for (const capability of ['team.process.list', 'team.process.terminate', 'team.process.lookup'])
     assert.ok((handshake.capabilities as string[]).includes(capability));
-  const before = await host.rpc('team.launch.read', envelope('TEST-process-launch-read', {}));
-  assert.equal(before.ok, true);
-  const launch = row(before.value);
+  const launch = await readPreparedDesktopInitialLaunch(
+    (operation, commandId, payload) => host.rpc(operation, envelope(commandId, payload)),
+    'TEST-process-launch-read'
+  );
   const started = await host.rpc(
     'team.launch.start',
     envelope('TEST-process-original-launch', {

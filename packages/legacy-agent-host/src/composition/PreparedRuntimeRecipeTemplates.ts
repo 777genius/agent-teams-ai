@@ -280,7 +280,15 @@ export function runtimeProfileDigestFromMaterial(
   descriptor: Readonly<SecretFingerprintKdf>,
   materialFingerprint: string
 ): string {
-  const value = runtimeMemberProfileSchema.parse(profile);
+  return profileDigest(runtimeMemberProfileSchema.parse(profile), descriptor, materialFingerprint);
+}
+
+/** The caller supplies its local parsed snapshot; descriptor/fingerprint validation stays here. */
+function profileDigest(
+  value: RuntimeMemberProfile,
+  descriptor: Readonly<SecretFingerprintKdf>,
+  materialFingerprint: string
+): string {
   const fingerprintKdf = secretFingerprintKdfSchema.parse(descriptor);
   if (!/^[a-f0-9]{64}$/u.test(materialFingerprint)) profileHeld();
   return managementDigest({
@@ -422,13 +430,10 @@ export class PreparedRuntimeProfileIdentity {
   digest(profile: RuntimeMemberProfile): string {
     if (!PreparedRuntimeProfileIdentity.is(this)) profileHeld();
     this.assertCurrent();
-    const material = runtimeProfileMaterialRecipe(profile, this.#material.owner);
+    const value = runtimeMemberProfileSchema.parse(profile);
+    const material = profileMaterial(value, profileOwnerSchema.parse(this.#material.owner));
     if (!sameProfileMaterial(material, this.#material)) profileHeld();
-    const result = runtimeProfileDigestFromMaterial(
-      profile,
-      this.identity.fingerprintKdf,
-      this.#fingerprint
-    );
+    const result = profileDigest(value, this.identity.fingerprintKdf, this.#fingerprint);
     this.assertCurrent();
     return result;
   }

@@ -94,7 +94,6 @@ export class RuntimeTeamCoordinator {
   private readonly workSyncWake: ReturnType<typeof createRuntimeWorkSyncWake>;
   private dirty = false;
   private sealed = false;
-
   constructor(private readonly options: RuntimeTeamCoordinatorOptions) {
     const store = new FileRuntimeStore(options.profile.owner.storageRoot);
     this.readRuntimeSiblings = (binding) =>
@@ -317,12 +316,13 @@ export class RuntimeTeamCoordinator {
                 )) ||
               (!intent &&
                 action === 'read' &&
-                canReadInitialActivityBinding(
-                  binding,
-                  this.captures.readInitialRuntimeObservations(binding.teamId),
-                  this.retainedLaunches,
-                  options.profile.principalId
-                )))
+                (original.owner.hasRuntimeCapture(options.profile.principalId, binding) ||
+                  canReadInitialActivityBinding(
+                    binding,
+                    this.captures.readInitialRuntimeObservations(binding.teamId),
+                    this.retainedLaunches,
+                    options.profile.principalId
+                  ))))
           );
         }
         if (

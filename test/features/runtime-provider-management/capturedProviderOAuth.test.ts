@@ -1547,6 +1547,8 @@ it.each(['current', 'stale', 'journal', 'successor', 'listener-stale'] as const)
     let successor: ReturnType<CapturedProviderOAuth['connectPrepared']> | undefined;
     try {
       await vi.waitFor(() => expect(f.openExternal).toHaveBeenCalledTimes(1));
+      const originalIntent = await f.store.read(f.input.operationId);
+      expect(originalIntent).not.toBeNull();
       cancellation = cold.cancel({ operationId: f.input.operationId });
       await entered.promise;
       if (mode === 'stale') f.stale();
@@ -1586,7 +1588,7 @@ it.each(['current', 'stale', 'journal', 'successor', 'listener-stale'] as const)
         expect(coldProgress[0]?.authorizationUrl).toBeUndefined();
       }
       expect(second).toHaveBeenCalledTimes(mode === 'current' ? 1 : 0);
-      expect(f.deps.restore).toHaveBeenCalledWith(await f.store.read(f.input.operationId));
+      expect(f.deps.restore).toHaveBeenCalledExactlyOnceWith(originalIntent);
       expect(f.calls.filter((call) => call.operation === 'oauth.start')).toHaveLength(1);
       expect(f.calls.filter((call) => call.operation === 'oauth.complete')).toEqual([]);
       expect(f.openExternal).toHaveBeenCalledTimes(1);

@@ -69,6 +69,7 @@ import { ModelRow } from './RuntimeProviderModelRow';
 import { resolveRuntimeProviderProjectContext } from './runtimeProviderProjectContext';
 import {
   RuntimeProviderCopilotAccessSummary,
+  RuntimeProviderManagementWarning,
   RuntimeProviderOAuthAuthorizationLink,
 } from './RuntimeProviderSupplementalStatus';
 
@@ -2085,37 +2086,15 @@ export const RuntimeProviderManagementPanelView = ({
         </div>
       ) : null}
 
-      {state.warningMessage ? (
-        <div
-          data-testid="runtime-provider-warning"
-          className="flex flex-col items-start gap-2 rounded-md border px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
-          style={{
-            borderColor: 'rgba(251, 191, 36, 0.3)',
-            backgroundColor: 'rgba(251, 191, 36, 0.08)',
-            color: '#fcd34d',
-          }}
-        >
-          <div className="flex min-w-0 items-start gap-2">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            <span>{state.warningMessage}</span>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-7 shrink-0"
-            disabled={disabled || state.directoryLoading || state.directoryRefreshing}
-            onClick={() => void actions.refreshDirectory()}
-          >
-            {state.directoryRefreshing ? (
-              <Loader2 className="mr-1 size-3.5 animate-spin" />
-            ) : (
-              <RefreshCcw className="mr-1 size-3.5" />
-            )}
-            {t('providerRuntime.actions.refresh')}
-          </Button>
-        </div>
-      ) : null}
+      <RuntimeProviderManagementWarning
+        state={state}
+        actions={actions}
+        disabled={disabled}
+        onShowProvider={() => {
+          setSelectedSection('providers');
+          actions.setProviderQuery('');
+        }}
+      />
 
       <Tabs
         value={activeSection}

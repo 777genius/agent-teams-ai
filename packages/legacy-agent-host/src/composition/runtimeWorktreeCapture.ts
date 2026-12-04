@@ -115,10 +115,11 @@ export async function materializeRuntimeWorktrees(options: {
   launchId: string;
   git: HostWorktreeGit;
   assertCurrent(): void;
+  withAuthority<T>(action: () => T): T;
 }): Promise<void> {
   const path = `launches/${runtimeDigest(options.launchId)}.json`;
   const fenced = <T>(action: () => T): T =>
-    options.team.owner.withLaunchAuthority(options.profile.principalId, 'control', () => {
+    options.withAuthority(() => {
       options.assertCurrent();
       return action();
     });

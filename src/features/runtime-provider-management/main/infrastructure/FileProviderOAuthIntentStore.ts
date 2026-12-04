@@ -78,10 +78,12 @@ export function captureProviderOAuthIntent(value: unknown): ProviderOAuthIntent 
     )
   )
     throw new Error('OAuth intent unavailable');
-  const fingerprintKdf =
-    record.fingerprintKdf === undefined
-      ? undefined
-      : Object.freeze(secretFingerprintKdfSchema.parse(record.fingerprintKdf));
+  let fingerprintKdf: SecretFingerprintKdf | undefined;
+  if (record.fingerprintKdf !== undefined) {
+    const parsed = secretFingerprintKdfSchema.safeParse(record.fingerprintKdf);
+    if (!parsed.success) throw new Error('OAuth intent unavailable');
+    fingerprintKdf = Object.freeze(parsed.data);
+  }
   let targetIdentity: ProviderOAuthIntent['targetIdentity'];
   if (Object.hasOwn(record, 'targetIdentity')) {
     const marker = record.targetIdentity;

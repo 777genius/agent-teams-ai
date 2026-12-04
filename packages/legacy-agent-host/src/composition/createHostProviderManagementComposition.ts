@@ -309,8 +309,8 @@ export function createHostProviderManagementComposition(
         if (
           input.profileId !== coordinates.profileId ||
           input.configRevision !== coordinates.configRevision ||
-          !managementValuesEqual(raw, rawOriginal) ||
-          !managementValuesEqual(expectedOrigin, expected)
+          !managementValuesEqual({ raw }, { raw: rawOriginal }) ||
+          !managementValuesEqual({ origin: expectedOrigin }, { origin: expected })
         )
           throw new ManagementCommandError('held');
       } catch (error) {
@@ -380,7 +380,7 @@ export function createHostProviderManagementComposition(
         const origin = runtimeOriginal
           ? preparedRuntime?.readProcessOrigin()
           : preparedSource?.processOrigin;
-        if (expected !== undefined && !managementValuesEqual(origin, expected))
+        if (expected !== undefined && !managementValuesEqual({ origin }, { origin: expected }))
           throw new ManagementCommandError('held');
         launcher?.assertProcessOrigin(origin);
         const assertCurrent = () => {
@@ -392,7 +392,7 @@ export function createHostProviderManagementComposition(
           const currentOrigin = runtimeOriginal
             ? preparedRuntime?.readProcessOrigin()
             : preparedSource?.processOrigin;
-          if (!managementValuesEqual(currentOrigin, origin))
+          if (!managementValuesEqual({ origin: currentOrigin }, { origin }))
             throw new ManagementCommandError('held');
           launcher?.assertProcessOrigin(origin);
         };

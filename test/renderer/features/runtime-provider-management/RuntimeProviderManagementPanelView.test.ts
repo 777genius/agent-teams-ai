@@ -843,6 +843,128 @@ describe('RuntimeProviderManagementPanelView', () => {
     expect(actions.refreshDirectory).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['connected', 'available'] as const)(
+    'keeps Advanced completion pending until explicit refresh and offers the original provider action for %s',
+    async (providerState) => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = trackRenderRoot(createRoot(host));
+      const actions = createActions();
+      let updateProviderQuery: ((query: string) => void) | undefined;
+      vi.mocked(actions.setProviderQuery).mockImplementation((query) =>
+        updateProviderQuery?.(query)
+      );
+      function Harness(props: React.ComponentProps<typeof RuntimeProviderManagementPanelView>) {
+        const [providerQuery, setProviderQuery] = React.useState('TEST-hides-original-provider');
+        updateProviderQuery = setProviderQuery;
+        return React.createElement(RuntimeProviderManagementPanelView, {
+          ...props,
+          state: { ...props.state, providerQuery },
+        });
+      }
+      const provider = createState().view!.providers[0]!;
+      const completed: NonNullable<RuntimeProviderManagementState['completedConnection']> = {
+        completion: {
+          kind: 'completed-original',
+          operationId: 'TEST-advanced-original-oauth',
+          providerId: provider.providerId,
+          methodIndex: 2,
+          authOptionId: 'oauth:2',
+        },
+        needsRefresh: true,
+      };
+      const refreshedProvider = {
+        ...provider,
+        state: providerState,
+        actions: providerState === 'connected' ? [] : provider.actions,
+      };
+      const render = async (
+        overrides: Partial<RuntimeProviderManagementState>,
+        disabled = false
+      ) => {
+        await act(async () => {
+          root.render(
+            React.createElement(Harness, {
+              state: createState({
+                directorySupported: false,
+                completedConnection: completed,
+                ...overrides,
+              }),
+              actions,
+              disabled,
+            })
+          );
+        });
+      };
+      const notice = () => host.querySelector('[data-testid="runtime-provider-warning"]')!;
+      const noticeButton = (label: string) =>
+        Array.from(notice().querySelectorAll<HTMLButtonElement>('button')).find(
+          (button) => button.textContent?.trim() === label
+        );
+
+      await render({ providers: [refreshedProvider] });
+      expect(notice().textContent).toContain('The original sign-in completed');
+      expect(noticeButton('Verify and choose model')).toBeUndefined();
+      expect(noticeButton('Connect provider')).toBeUndefined();
+      expect(actions.openModelPicker).not.toHaveBeenCalled();
+      expect(actions.testModel).not.toHaveBeenCalled();
+      await act(async () => noticeButton('Refresh provider settings')?.click());
+      expect(actions.refreshDirectory).toHaveBeenCalledTimes(1);
+      expect(actions.openModelPicker).not.toHaveBeenCalled();
+
+      const freshCompletion = { ...completed, needsRefresh: false };
+      await render({
+        completedConnection: freshCompletion,
+        providers: [{ ...refreshedProvider, providerId: 'TEST-unrelated-provider' }],
+      });
+      expect(noticeButton('Verify and choose model')).toBeUndefined();
+      expect(noticeButton('Connect provider')).toBeUndefined();
+      await render({ completedConnection: freshCompletion, providers: [refreshedProvider] }, true);
+      expect(noticeButton('Refresh provider settings')?.disabled).toBe(true);
+      expect(
+        Array.from(notice().querySelectorAll<HTMLButtonElement>('button')).every(
+          (button) => button.disabled
+        )
+      ).toBe(true);
+
+      await render({ completedConnection: freshCompletion, providers: [refreshedProvider] });
+      expect(
+        host.querySelector(`[data-testid="runtime-provider-row-${provider.providerId}"]`)
+      ).toBeNull();
+      await selectOpenCodeTab(host, 'Models');
+      expect(
+        host
+          .querySelector('[data-testid="runtime-provider-tab-providers"]')
+          ?.getAttribute('aria-selected')
+      ).toBe('false');
+      const label = providerState === 'connected' ? 'Verify and choose model' : 'Connect provider';
+      const continuation = noticeButton(label);
+      expect(continuation).toBeDefined();
+      expect(continuation?.disabled).toBe(false);
+      await act(async () => continuation?.click());
+      expect(actions.setProviderQuery).toHaveBeenCalledExactlyOnceWith('');
+      expect(
+        host
+          .querySelector('[data-testid="runtime-provider-tab-providers"]')
+          ?.getAttribute('aria-selected')
+      ).toBe('true');
+      expect(
+        host.querySelector<HTMLInputElement>('[data-testid="runtime-provider-search"]')?.value
+      ).toBe('');
+      expect(
+        host.querySelector(`[data-testid="runtime-provider-row-${provider.providerId}"]`)
+      ).not.toBeNull();
+      if (providerState === 'connected') {
+        expect(actions.openModelPicker).toHaveBeenCalledExactlyOnceWith(provider.providerId, 'use');
+        expect(actions.startConnect).not.toHaveBeenCalled();
+      } else {
+        expect(actions.startConnect).toHaveBeenCalledExactlyOnceWith(provider.providerId);
+        expect(actions.openModelPicker).not.toHaveBeenCalled();
+      }
+      expect(actions.testModel).not.toHaveBeenCalled();
+    }
+  );
+
   it('shows the Windows administrator hint only for OpenCode node_modules symlink EPERM errors', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
