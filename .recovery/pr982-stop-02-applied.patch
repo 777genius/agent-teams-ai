@@ -1,0 +1,19 @@
+*** Begin Patch
+*** Update File: /workspace/scratch/6712265b5a36/pr982-fresh-profile-identity/packages/legacy-agent-host/src/composition/transitionRuntimeMember.ts
+@@
+   async function closeOriginalTargets(
+     options: LiveRosterExecutionOptions,
+     flight: Flight
+   ): Promise<void> {
+-    for (const target of flight.targets)
+-      if (!(await closeTarget(options, flight, target))) return held();
++    // Preserve capture order while starting every original Stop before joining cleanup debt.
++    const closing = flight.targets.map((target) => closeTarget(options, flight, target));
++    const results = await Promise.allSettled(closing);
++    assertFlight(options, flight);
++    for (const result of results) {
++      if (result.status === 'rejected') throw result.reason;
++      if (!result.value) return held();
++    }
+   }
+*** End Patch

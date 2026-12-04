@@ -1,0 +1,18 @@
+*** Begin Patch
+*** Update File: /workspace/scratch/6712265b5a36/pr982-fresh-profile-identity/packages/legacy-agent-host/tests/runtime-team-host.test.ts
+@@
+     if (outcome === 'readiness-held') throw new Error('TEST original readiness cleanup remains held');
+   });
++  t.after(() => cancellation.mock.restore());
+@@
+   } finally {
+     release.resolve();
+-    try { result = await pending; } finally { cancellation.mock.restore(); }
++    result = await pending;
+@@
+   assert.equal(cancellations, 1, 'retained Remove never admits another readiness cleanup');
+   assert.equal(peer.closeCalls, 0);
+   assert.equal(live.opens(), 2);
++  cancellation.mock.restore();
+ });
+*** End Patch

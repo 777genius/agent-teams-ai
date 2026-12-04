@@ -354,8 +354,14 @@ export function createLiveRosterCleanup(ports: {
     options: LiveRosterExecutionOptions,
     flight: Flight
   ): Promise<void> {
-    for (const target of flight.targets)
-      if (!(await closeTarget(options, flight, target))) return held();
+    // Preserve capture order while starting every original Stop before joining cleanup debt.
+    const closing = flight.targets.map((target) => closeTarget(options, flight, target));
+    const results = await Promise.allSettled(closing);
+    assertFlight(options, flight);
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason;
+      if (!result.value) return held();
+    }
   }
 
   /** Original management owner cleanup only; an absent/unknown original row is never a release receipt. */
