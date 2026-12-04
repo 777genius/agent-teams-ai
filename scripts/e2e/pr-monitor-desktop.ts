@@ -91,6 +91,7 @@ interface Receipt {
   checks: string[];
   packagedFont?: PackagedFontReceipt;
   error?: string;
+  boardReadFailureTrace?: Record<string, unknown>[];
 }
 
 const deviceFlow = process.argv.includes('--device-flow');
@@ -1223,6 +1224,30 @@ try {
 } catch (error) {
   receipt.error = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.exitCode = 1;
+  // Capture only the test-bundle's sanitized native-read timing/abort receipts.
+  // Take the snapshot before process cleanup can obscure the original failure.
+  try {
+    receipt.boardReadFailureTrace = (await audit())
+      .filter(isRecord)
+      .filter(
+        (entry) => entry.provider === 'native-board-read' || entry.provider === 'native-board-abort'
+      )
+      .slice(-120)
+      .map((entry) => ({
+        provider: entry.provider,
+        event: entry.event,
+        requestId: entry.requestId,
+        contextId: entry.contextId,
+        projectId: entry.projectId,
+        monotonicNs: entry.monotonicNs,
+        ok: entry.ok,
+        hasValue: entry.hasValue,
+        errorKind: entry.errorKind,
+        abortReason: entry.abortReason,
+      }));
+  } catch {
+    // The original failing assertion must survive unavailable diagnostics.
+  }
 } finally {
   for (const command of observedCommands)
     await stopOwnedCommand(command).catch((error: unknown) => {

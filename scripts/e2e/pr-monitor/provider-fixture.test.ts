@@ -910,6 +910,33 @@ test('external CLI process returns conditional raw source responses and audits o
       PR_MONITOR_E2E_STATE: statePath,
       PR_MONITOR_E2E_AUDIT: auditPath,
     };
+    const authArgs = [executable, 'auth', 'token', '--hostname', 'github.com'];
+    const userArgs = [
+      executable,
+      'api',
+      '--hostname',
+      'github.com',
+      '--method',
+      'GET',
+      '--include',
+      '/user',
+      '--jq',
+      '{id: .id}',
+    ];
+    const auth = await promisify(execFile)(process.execPath, authArgs, { env });
+    assert.equal(auth.stdout.trim(), 'TEST_PRIVATE_CLI_ACCESS');
+    const identity = await promisify(execFile)(process.execPath, userArgs, { env });
+    assert.match(identity.stdout, /HTTP\/2.0 200/);
+    assert.match(identity.stdout, /"id":123/);
+    await writeFixtureState(statePath, { ...scenario('eta-running').state, cliAuthenticated: false });
+    for (const probe of [authArgs, userArgs]) {
+      await assert.rejects(
+        promisify(execFile)(process.execPath, probe, { env }),
+        (error: unknown) =>
+          typeof error === 'object' && error !== null && 'code' in error && error.code === 4
+      );
+    }
+    await writeFixtureState(statePath, scenario('eta-running').state);
     const response = await promisify(execFile)(process.execPath, args, { env });
     assert.match(response.stdout, /HTTP\/2.0 200/);
     assert.match(response.stdout, /TEST observed forecast pull request/);

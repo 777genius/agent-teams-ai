@@ -209,6 +209,12 @@ export async function qualifyObservedAccuracy(
     'Displayed running forecast did not predict a future finish'
   );
   let board = new VisualBoard(s.client(), boardRoot());
+  // The default fit on narrow packaged panes can overlap the distinct opened
+  // and forecast-end marks. Exercise the real zoom controls before the hover;
+  // the existing hit-test must still prove that the pointer reaches this mark.
+  await board.click(board.element('.corner'));
+  for (let step = 0; step < 14; step++) await board.key('+');
+  await board.key('n');
   await board.point(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end')`, 'hover');
   await s
     .client()
