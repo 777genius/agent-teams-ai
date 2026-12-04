@@ -29,6 +29,7 @@ interface ValidatedLaunch {
   runId: string;
   text: string;
   row: TeamLaunchRecord;
+  fullValidation: boolean;
 }
 
 /** Read-only projection of the one authoritative launch record, never a second registry. */
@@ -69,7 +70,13 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       else if (row.definition.launchId !== initial.runId) throw new TeamOwnerError('hold');
       // Size bounds reuse only; fresh reads, authority and larger valid records keep their old path.
       if (initial.runId === runId && Buffer.byteLength(text, 'utf8') <= 1024 * 1024)
-        completed = { name, runId, text, row };
+        completed = {
+          name,
+          runId,
+          text,
+          row,
+          fullValidation: previous?.row === row && previous.fullValidation === true,
+        };
       return row;
     } finally {
       // An outer failure also discards any entry published by a reentrant read.
@@ -95,6 +102,17 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
       throw new TeamOwnerError('hold');
     }
     return row;
+  }
+  /** Structural proof belongs only to the same privately decoded bytes, never to a caller row. */
+  private validateFull(record: TeamLaunchRecord): void {
+    const entry = this.validated;
+    if (entry?.row === record && entry.fullValidation) return;
+    validateLaunchRecord(
+      liveRosterValidationRecord(record),
+      record.fingerprint,
+      record.definition.members.length
+    );
+    if (this.validated === entry && entry?.row === record) entry.fullValidation = true;
   }
   private sameMember(initial: RuntimeMemberBinding, value: RuntimeMemberBinding): boolean {
     return (
@@ -125,11 +143,7 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     if (!original) return { selection: undefined, pairs: undefined };
     const { member, record } = original;
     try {
-      validateLaunchRecord(
-        liveRosterValidationRecord(record),
-        record.fingerprint,
-        record.definition.members.length
-      );
+      this.validateFull(record);
       if (
         !validProfileDigestPairs(member) ||
         !/^[a-f0-9]{64}$/.test(member.configurationDigest ?? '') ||
@@ -221,15 +235,9 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
             runtimeDigest(a.selected.binding) === initialDigest)
       ) ||
       row.restorations?.some(
-        (r) =>
-          runtimeDigest(r.member.restore?.sourceBinding) === initialDigest
+        (r) => runtimeDigest(r.member.restore?.sourceBinding) === initialDigest
       );
-    if (
-      !originalKnown ||
-      (!member.restore &&
-        !selectedAction &&
-        bindingDigest !== initialDigest)
-    )
+    if (!originalKnown || (!member.restore && !selectedAction && bindingDigest !== initialDigest))
       throw new TeamOwnerError('hold');
     if (
       member.restore &&
@@ -289,11 +297,7 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     reference: string
   ): NonNullable<TeamRuntimeSelection['checkpointSource']> {
     try {
-      validateLaunchRecord(
-        liveRosterValidationRecord(row),
-        row.fingerprint,
-        row.definition.members.length
-      );
+      this.validateFull(row);
       const restore = member.restore;
       if (!restore || restore.reference !== reference || !/^cp1-[a-f0-9]{64}$/.test(reference))
         throw new Error();

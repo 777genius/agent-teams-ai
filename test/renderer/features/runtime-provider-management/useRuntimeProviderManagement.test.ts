@@ -7200,7 +7200,13 @@ describe('useRuntimeProviderManagement', () => {
         async (): Promise<RuntimeProviderManagementProviderResponse> => ({
           schemaVersion: 1,
           runtimeId: 'claude',
-          provider: { ...changed, modelCount: 0 },
+          provider: {
+            ...createOpenAiLocalProvider(),
+            providerId: changed.providerId,
+            displayName: changed.displayName,
+            state: changed.state,
+            modelCount: 0,
+          },
         })
       );
       Object.defineProperty(window, 'electronAPI', {

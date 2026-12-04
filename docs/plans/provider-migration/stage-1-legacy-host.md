@@ -885,6 +885,13 @@ focused tests и затронутые source-size/provisioning guards. Итог�
 | M15: авторизация Claude | Claude публиковал данные в общий OpenCode cache; запоздалые ответы могли перезаписать текущий UI, завершение оставляло пустую форму | Изоляция общего cache, прекращение старых локальных чтений при подтверждённой мутации, сохранение последнего intent и видимые завершение/отмена. Existing hook/panel/action suites проверяют реальные handlers, отложенные ответы, вход, выход и retry. |
 | M15/M18: OpenCode Dashboard | Dashboard и настройки по-разному определяли источник при тех же version/path | Обе поверхности используют существующую полную runtime identity. Existing Dashboard/Quick Connect suites проверяют смену source revision и отказ позднего ответа. |
 
+Полная structural-валидация launch record также переиспользуется только внутри
+существующего приватного decoder cache при тех же свежепрочитанных bytes и run.
+Getter-backed fallback, каждый physical read, current member/profile projection
+и checkpoint-specific проверки сохраняются; existing decode suite проверяет
+full-only corruption, изменённые bytes, reentrancy и отсутствие утечки private row.
+Это уточнение M01/M02 не означает устранения runtime timeout failures.
+
 Открытый parity gap: retained Launch для `per_project` должен сохранить настоящий
 канонический execution alias, readonly roster, progress/settings, исходный account
 и cleanup. Нужны exclusion до materialization, проверка исторических import/debt
