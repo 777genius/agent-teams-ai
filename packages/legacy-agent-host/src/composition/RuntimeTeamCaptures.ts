@@ -24,6 +24,8 @@ import { restoreNativeRuntimeEntries } from './restoreNativeRuntimeEntries.js';
 import { restoreLiveRosterRuntimeEntries } from './captureLiveRosterMember.js';
 import {
   readRuntimeCaptureRecord,
+  createRuntimeCaptureRecordReader,
+  createRuntimeCaptureSourceComparator,
   assertRuntimeCaptureRecordScope,
   readRuntimeCaptureSourceOriginal,
   readOriginalRuntimeBindings as readOriginalBindings,
@@ -119,7 +121,11 @@ export class RuntimeTeamCaptures {
     ];
   }
 
-  private originalsFor(teamId?: string, launchId?: string, initialOnly = false): RuntimeOriginalInventory[] {
+  private originalsFor(
+    teamId?: string,
+    launchId?: string,
+    initialOnly = false
+  ): RuntimeOriginalInventory[] {
     this.options.assertOriginal();
     this.initializeMetadata();
     return this.originals.filter(
@@ -143,7 +149,9 @@ export class RuntimeTeamCaptures {
   /** Keep all member captures before any final close; witnesses never outlive this invocation. */
   assertOriginals(teamId: string, launchId: string): void {
     const closing = this.originalsFor(teamId, launchId).flatMap((original) => {
-      const observations = this.rows(original).map((row) => row.captureOriginal?.() ?? row.observation);
+      const observations = this.rows(original).map(
+        (row) => row.captureOriginal?.() ?? row.observation
+      );
       if (original.initial)
         assertInitialRuntimeInventory({ ...this.options, team: original.team, observations });
       return observations.map((observation) => () => observation.assertOriginal());
@@ -177,8 +185,9 @@ export class RuntimeTeamCaptures {
   }
 
   readInitialRuntimeObservations(teamId?: string): readonly RuntimeMemberObservation[] {
-    return this.originalsFor(teamId, undefined, true)
-      .flatMap((original) => original.readInitial?.() ?? []);
+    return this.originalsFor(teamId, undefined, true).flatMap(
+      (original) => original.readInitial?.() ?? []
+    );
   }
 
   private active(original: RuntimeOriginalInventory): boolean {
@@ -335,8 +344,9 @@ export class RuntimeTeamCaptures {
     if (!saved || saved.revision !== roster.revision)
       throw new TeamLaunchError('conflict', 'capture-source-revision');
     const store = this.store(team),
-      launchId = effectId('team-launch', teamId, commandId);
-    const original = readRuntimeCaptureRecord(store, launchId);
+      launchId = effectId('team-launch', teamId, commandId),
+      readRecord = createRuntimeCaptureRecordReader(launchId);
+    const original = readRecord(store);
     if (original?.readiness?.capture?.phase === 'capturing') {
       team.owner.withLaunchAuthority(operator, 'control', () =>
         store.write(`launches/${runtimeDigest(launchId)}.json`, {
@@ -380,8 +390,8 @@ export class RuntimeTeamCaptures {
         runtimeCaptureRegistration(team, seed),
         excludeOpening
       );
-    const expectedSources: RuntimeCaptureSource[] = original
-      ? [runtimeCaptureSourceSchema.parse(seed)]
+    const expectedSources = original
+      ? [createRuntimeCaptureSourceComparator(runtimeCaptureSourceSchema.parse(seed))]
       : [];
     const capturedScope = structuredClone(team.definition.scope),
       owner = team.owner;
@@ -392,7 +402,7 @@ export class RuntimeTeamCaptures {
       this.options.assertOriginal();
       if (team.owner !== owner || !managementValuesEqual(team.definition.scope, capturedScope))
         throw new TeamLaunchError('hold', 'capture-owner-changed');
-      const retained = readRuntimeCaptureRecord(store, launchId);
+      const retained = readRecord(store);
       if (!retained) {
         if (sourceSeen) throw new TeamLaunchError('hold', 'capture-record-lost');
         return;
@@ -406,10 +416,7 @@ export class RuntimeTeamCaptures {
         selectedSeen = true;
       }
       for (const value of [retained.worktreePreparation?.intent, retained.definition.capture])
-        if (
-          value !== undefined &&
-          !expectedSources.some((source) => sameRuntimeCaptureSource(value, source))
-        )
+        if (value !== undefined && !expectedSources.some((matches) => matches(value)))
           throw new TeamLaunchError('hold', 'capture-source-changed');
       sourceSeen = true;
     };
@@ -434,13 +441,13 @@ export class RuntimeTeamCaptures {
             ) !== expectedAdmission
       )
         throw new TeamLaunchError('hold', 'capture-authority-changed');
-      const retained = readRuntimeCaptureRecord(store, launchId)?.readiness?.capture;
+      const retained = readRecord(store)?.readiness?.capture;
       if (retained && (retained.phase === 'retired' || Date.now() >= retained.cutoff))
         throw new TeamLaunchError('hold', 'capture-readiness-expired');
     };
     const readIntent = () => {
       stable();
-      const retained = readRuntimeCaptureRecord(store, launchId);
+      const retained = readRecord(store);
       if (!retained) throw new TeamLaunchError('hold', 'capture-record');
       return runtimeCaptureSourceSchema.parse(
         retained.worktreePreparation?.intent ?? retained.definition.capture
@@ -456,8 +463,8 @@ export class RuntimeTeamCaptures {
       assertPreparationCurrent: assertAuthority,
     });
     let intent = prepared.source;
-    if (!expectedSources.some((source) => sameRuntimeCaptureSource(intent, source)))
-      expectedSources.push(structuredClone(intent));
+    if (!expectedSources.some((matches) => matches(intent)))
+      expectedSources.push(createRuntimeCaptureSourceComparator(structuredClone(intent)));
     const assertCurrent = () => {
       assertAuthority();
       prepared.assertPreparationCurrent();
@@ -581,7 +588,7 @@ export class RuntimeTeamCaptures {
         assertPreparationCurrent: assertCurrent,
       });
       assertCurrent();
-      expectedSources.push(structuredClone(final.source));
+      expectedSources.push(createRuntimeCaptureSourceComparator(structuredClone(final.source)));
       return final;
     };
     let final: Awaited<ReturnType<typeof prepareRuntimeCaptureProfiles>>;
@@ -615,7 +622,7 @@ export class RuntimeTeamCaptures {
           assertPreparationCurrent: assertAuthority,
         });
         intent = prepared.source;
-        expectedSources.push(structuredClone(intent));
+        expectedSources.push(createRuntimeCaptureSourceComparator(structuredClone(intent)));
         withCaptureAuthority(() => {
           assertCurrent();
           prepareWorktreeLaunch(store, {
@@ -638,9 +645,7 @@ export class RuntimeTeamCaptures {
           team,
           source,
           readOriginal: () =>
-            runtimeCaptureSourceSchema.parse(
-              readRuntimeCaptureRecord(store, launchId)?.definition.capture
-            ),
+            runtimeCaptureSourceSchema.parse(readRecord(store)?.definition.capture),
           previous: prepared.profileProofs,
           assertStableOriginal: stable,
           assertPreparationCurrent: assertCurrent,
@@ -660,7 +665,7 @@ export class RuntimeTeamCaptures {
         final = await finalize({
           worktrees: intent.worktrees,
           worktreeIntentDigest: runtimeDigest(intent),
-          worktreeBindings: readRuntimeCaptureRecord(store, launchId)!.worktrees!.map((receipt) => {
+          worktreeBindings: readRecord(store)!.worktrees!.map((receipt) => {
             if (receipt.state !== 'completed' || !receipt.binding)
               throw new TeamLaunchError('hold', 'worktree-receipt-incomplete');
             return receipt.binding;
@@ -673,10 +678,7 @@ export class RuntimeTeamCaptures {
         team,
         source: runtimeCaptureSourceSchema.parse(original.definition.capture),
         previous: prepared.profileProofs,
-        readOriginal: () =>
-          runtimeCaptureSourceSchema.parse(
-            readRuntimeCaptureRecord(store, launchId)?.definition.capture
-          ),
+        readOriginal: () => runtimeCaptureSourceSchema.parse(readRecord(store)?.definition.capture),
         assertStableOriginal: stable,
         assertPreparationCurrent: assertCurrent,
       });
@@ -735,8 +737,11 @@ export class RuntimeTeamCaptures {
     );
   }
 
-  private source(team: HostedTeam, registration: TeamRuntimeCapture,
-    withSource?: (source: RuntimeCaptureSource) => undefined) {
+  private source(
+    team: HostedTeam,
+    registration: TeamRuntimeCapture,
+    withSource?: (source: RuntimeCaptureSource) => undefined
+  ) {
     return readRuntimeCaptureSourceOriginal(this.options.profile, team, registration, withSource);
   }
   private capturedPreparation(

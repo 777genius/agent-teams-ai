@@ -571,3 +571,118 @@ test('a reentrant read cannot receive full validation completed for a different 
   assert.equal(f.bindings.profileOriginal(f.binding).selection?.generation, 1);
   assert.equal(f.counts.fileReads, 5);
 });
+
+test('profile original keeps nested identity copies separate while preserving private-row aliases', (t) => {
+  const f = fixture(t),
+    member = f.row.definition.members[0]!;
+  const identity: NonNullable<typeof member.configurationIdentity> = {
+    version: 1,
+    fingerprintKdf: { version: 1, salt: 'a'.repeat(32) },
+  };
+  member.configurationIdentity = identity;
+  member.baseConfigurationIdentity = identity;
+  f.row.fingerprint = runtimeDigest(f.row.definition);
+  const text = f.stringify(f.row);
+  f.write(text);
+  const read = f.store.read.bind(f.store);
+  for (const ignoreDecoder of [false, true]) {
+    const bindings = ignoreDecoder
+      ? f.reading(<T>(name: string): T | undefined => {
+          const value = read<TeamLaunchRecord>(name);
+          if (!value) return undefined;
+          const selected = value.definition.members[0]!;
+          // The original fallback may return shared objects, unlike a decoded JSON graph.
+          selected.baseConfigurationIdentity = selected.configurationIdentity!;
+          return value as T;
+        })
+      : f.bindings;
+    const reads = f.counts.fileReads,
+      first = bindings.profileOriginal(f.binding);
+    const expected = structuredClone(first);
+    assert.ok(first.selection?.configurationIdentity);
+    assert.ok(first.selection.baseConfigurationIdentity);
+    assert.ok(first.pairs?.configurationIdentity);
+    assert.ok(first.pairs.baseConfigurationIdentity);
+    assert.notEqual(first.selection.configurationIdentity, first.pairs.configurationIdentity);
+    assert.notEqual(
+      first.selection.configurationIdentity.fingerprintKdf,
+      first.pairs.configurationIdentity.fingerprintKdf
+    );
+    if (ignoreDecoder) {
+      assert.equal(
+        first.selection.configurationIdentity,
+        first.selection.baseConfigurationIdentity
+      );
+      assert.equal(first.pairs.configurationIdentity, first.pairs.baseConfigurationIdentity);
+    }
+    first.selection.configurationIdentity.fingerprintKdf.salt = 'b'.repeat(32);
+    assert.equal(first.pairs.configurationIdentity.fingerprintKdf.salt, 'a'.repeat(32));
+    first.pairs.configurationIdentity.fingerprintKdf.salt = 'c'.repeat(32);
+    assert.equal(first.selection.configurationIdentity.fingerprintKdf.salt, 'b'.repeat(32));
+    if (ignoreDecoder)
+      assert.equal(first.pairs.baseConfigurationIdentity.fingerprintKdf.salt, 'c'.repeat(32));
+    assert.deepEqual(bindings.profileOriginal(f.binding), expected);
+    assert.deepEqual(bindings.current(f.binding), expected.selection);
+    assert.equal(f.counts.fileReads, reads + 3, 'each current projection reads the actual file');
+  }
+  assert.equal(fs.readFileSync(f.path, 'utf8'), text);
+});
+
+test('one bindings reader routes exact launch files across warm hits, misses and failed reads', (t) => {
+  const f = fixture(t),
+    other = structuredClone(f.row),
+    otherRunId = 'TEST-other-run';
+  other.definition.launchId = otherRunId;
+  for (const member of other.definition.members) {
+    assert.ok(member.binding);
+    member.binding.runId = otherRunId;
+  }
+  other.definition.members[0]!.skipped = true;
+  other.fingerprint = runtimeDigest(other.definition);
+  const otherName = `launches/${runtimeDigest(otherRunId)}.json`;
+  f.store.write(otherName, other);
+  const otherBinding = { ...f.binding, runId: otherRunId };
+  const missing = { ...f.binding, runId: 'TEST-missing-run' };
+  const missingName = `launches/${runtimeDigest(missing.runId)}.json`;
+  const seen: string[] = [],
+    read = f.store.read.bind(f.store);
+  const failure = new Error('TEST-after-physical-read');
+  let failNext: string | undefined;
+  const bindings = f.reading(<T>(name: string, decode?: (text: string) => T): T | undefined => {
+    seen.push(name);
+    const value = read<T>(name, decode);
+    if (name === failNext) {
+      failNext = undefined;
+      throw failure;
+    }
+    return value;
+  });
+  assert.equal(bindings.current(f.binding)?.workAllowed, true);
+  assert.equal(bindings.current(f.binding)?.binding.runId, f.binding.runId);
+  assert.equal(bindings.current(otherBinding)?.workAllowed, false);
+  assert.equal(bindings.current(otherBinding)?.binding.runId, otherRunId);
+  assert.equal(bindings.current(missing), undefined);
+  assert.equal(bindings.profileOriginal(f.binding).selection?.workAllowed, true);
+  failNext = otherName;
+  assert.throws(
+    () => bindings.profileOriginal(otherBinding),
+    (error) => error === failure
+  );
+  assert.equal(bindings.current(f.binding)?.binding.runId, f.binding.runId);
+  assert.equal(bindings.current(otherBinding)?.workAllowed, false);
+  assert.equal(bindings.current(f.binding)?.workAllowed, true);
+  assert.deepEqual(seen, [
+    f.name,
+    f.name,
+    otherName,
+    otherName,
+    missingName,
+    f.name,
+    otherName,
+    f.name,
+    otherName,
+    f.name,
+  ]);
+  assert.equal(fs.readFileSync(f.path, 'utf8'), f.text);
+  assert.deepEqual(f.store.read<TeamLaunchRecord>(otherName), other);
+});

@@ -1,11 +1,7 @@
-import type {
-  MemberEntry,
-  MemberProfileOriginal,
-  RuntimeMemberOriginal,
-} from './MemberEntry.js';
+import type { MemberEntry, MemberProfileOriginal, RuntimeMemberOriginal } from './MemberEntry.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { RuntimeOwnerError } from '../runtime/contracts.js';
-import { managementValuesEqual } from '../management/identity.js';
+import { canonicalManagementValue, managementValuesEqual } from '../management/identity.js';
 import { sameProfileDigestPair, validProfileDigestPairs } from '../management/commandIdentity.js';
 import { readUnconfiguredInitialMember } from '../team-launch/applyUnconfiguredMemberSelections.js';
 import type { DeliveryBinding } from '../team/contracts.js';
@@ -83,8 +79,8 @@ export function readRuntimeCaptureRecord(
   return record;
 }
 
-/** One immutable initial launch; every call reads and parses its actual original bytes. */
-function initialRuntimeCaptureRecordReader(launchId: string) {
+/** One fixed launch; every call reads and parses its actual original bytes. */
+export function createRuntimeCaptureRecordReader(launchId: string) {
   let validated: string | undefined;
   return (store: Pick<TeamOwnerStore, 'directory' | 'read'>): TeamLaunchRecord | undefined => {
     const previous = validated;
@@ -93,8 +89,11 @@ function initialRuntimeCaptureRecordReader(launchId: string) {
     try {
       const path = runtimeCaptureRecordPath(store, launchId);
       if (path === undefined) return undefined;
-      const selected: { token?: object; entry?: { text: string; record: TeamLaunchRecord } | undefined } = {};
-      const value = store.read<unknown>(path, text => {
+      const selected: {
+        token?: object;
+        entry?: { text: string; record: TeamLaunchRecord } | undefined;
+      } = {};
+      const value = store.read<unknown>(path, (text) => {
         selected.token = Object.freeze({});
         selected.entry = undefined;
         selected.entry = { text, record: JSON.parse(text) as TeamLaunchRecord };
@@ -110,6 +109,13 @@ function initialRuntimeCaptureRecordReader(launchId: string) {
       validated = completed;
     }
   };
+}
+
+/** Capture a private parsed/cloned original; every current value is inspected afresh. */
+export function createRuntimeCaptureSourceComparator(source: RuntimeCaptureSource) {
+  const expected = canonicalManagementValue(source);
+  return (value: unknown) =>
+    isDeepStrictEqual(value, source) || canonicalManagementValue(value) === expected;
 }
 
 export function assertRuntimeCaptureRecordScope(
@@ -242,8 +248,10 @@ function hasRetainedRuntime(profile: TeamHostProfile, team: HostedTeam): boolean
 
 /** Product-only Teams have no Runtime inventory; retained history is still validated. */
 export function needsRuntimeRestore(profile: TeamHostProfile, team: HostedTeam): boolean {
-  return hasRetainedRuntime(profile, team) ||
-    !!profile.runtime?.members.some(member => member.teamId === team.definition.binding.teamId);
+  return (
+    hasRetainedRuntime(profile, team) ||
+    !!profile.runtime?.members.some((member) => member.teamId === team.definition.binding.teamId)
+  );
 }
 
 /** Missing current runtime does not erase original seed/capture history or its cleanup debt. */
@@ -501,7 +509,7 @@ export function createInitialRuntimeMemberOriginal(options: {
     team.definition.binding.teamName,
     { createNamespace: false }
   );
-  const readRecord = initialRuntimeCaptureRecordReader(delivery.runId);
+  const readRecord = createRuntimeCaptureRecordReader(delivery.runId);
   let seenRecord = false,
     seenPairs = false,
     lost = false;

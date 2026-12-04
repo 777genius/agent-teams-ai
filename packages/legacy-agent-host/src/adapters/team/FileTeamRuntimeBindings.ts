@@ -43,7 +43,10 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     let completed: ValidatedLaunch | undefined;
     try {
       const runId = initial.runId,
-        name = `launches/${runtimeDigest(runId)}.json`;
+        name =
+          typeof runId === 'string' && previous?.runId === runId
+            ? previous.name
+            : `launches/${runtimeDigest(runId)}.json`;
       const selected: {
         token?: object;
         entry?: { text: string; row: TeamLaunchRecord } | undefined;
@@ -153,9 +156,9 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
     } catch {
       throw new TeamOwnerError('hold');
     }
-    return structuredClone({
+    return {
       selection: original.selection,
-      pairs: {
+      pairs: structuredClone({
         configurationDigest: member.configurationDigest!,
         ...(member.configurationIdentity
           ? { configurationIdentity: member.configurationIdentity }
@@ -164,8 +167,8 @@ export class FileTeamRuntimeBindings implements TeamRuntimeBindings {
         ...(member.baseConfigurationIdentity
           ? { baseConfigurationIdentity: member.baseConfigurationIdentity }
           : {}),
-      },
-    });
+      }),
+    };
   }
 
   private currentOriginal(initial: RuntimeMemberBinding, checkpointRef?: string) {

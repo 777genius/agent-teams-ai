@@ -969,6 +969,47 @@ publication и изменение раннего участника поздни
 Два targeted captured worktree cases, Host build и строгие Host test types
 проходят. Остальные business failures этим результатом не отменяются.
 
+На следующем проверенном состоянии warm capture переиспользует тот же reader
+одного фиксированного Launch, что и initial path: семь прежних физических чтений,
+новый JSON parse и строгий fallback остаются, переиспользуется только успешная
+валидация неизменного текста до 1 MiB. Сравнение исходного capture заранее
+сериализует лишь приватную отделённую expected source; текущие значения по-прежнему
+читаются и сравниваются при каждом вызове. `FileTeamRuntimeBindings` сохраняет
+первую отделённую selection, отдельно копирует весь объект pairs и переиспользует
+уже вычисленное имя файла только для того же primitive-string run. Два новых
+теста проверяют nested identity isolation, допустимые aliases и десять реальных
+чтений при смене run, пропаже файла и ошибке после чтения. Build143 и полные строгие
+Host test types144 прошли. Полные bootstrap/template/decode suites146 дают
+**140/140 PASS**: 72, 49 и 19 соответственно, включая исходный cold initial.
+Результаты прежних overlapping suites к этому числу не прибавляются. Первый
+исходный worktree case145 пока не открыл ожидаемого участника; полного runtime
+PASS и устранения остальных business failures этот результат не доказывает.
+Нормальное форматирование этих четырёх TS-файлов завершено; чистый comparator
+перенесён в уже существующий `retainedRuntimeCapture` без нового dependency edge,
+владельца или изменения четырёх точек capture. Independent source review подтвердил
+эквивалентность. После этого build150 и полные strict test types151 прошли;
+production files содержат 511/799/675 строк, cap и 139 exceptions неизменны.
+На том же состоянии critical152 даёт 1 PASS / 5 FAIL / 0 cancelled: live Add,
+OpenCode live Add, C10 revoke=false, Codex Restart и selected Restore остаются
+открытыми; C10 revoke=true проходит. Диагностика worktree148 до форматирования
+подтвердила исходный deadline у lead ещё до Runtime/provider allocation.
+
+Source review выявил отдельный approval parity gap: существующая настройка
+допускает autoAllow/autoDeny через 300 секунд, но исходная Host interaction с
+default TTL 300000 ms к этому времени уже просрочена. Policy начинает отсчёт
+при своём первом наблюдении, тогда как Runtime фиксирует expiry при создании;
+истёкшая interaction исключается до автоматического ответа. Legacy application
+path мог отправить такое решение, пока native request оставался pending; это
+не гарантия, что каждый provider принимает ответ через пять минут. Возможность
+Host dispatch на этом пределе пока не восстановлена. Installed Claude driver
+также завершает native pending callback по profile timeout до более позднего
+Host policy deadline; повышение только Host TTL не доказывает native parity.
+Нужен interaction-specific retention contract, а не изменение launch/probe budget.
+Ручные Allow/Deny, пять настроек, original routing и отказ поздних ответов
+проверены по исходному коду; это source review, а не новое фактическое native/UI
+qualification. Существующие issued expiry, launch/probe deadlines и late-reply
+guards не изменены.
+
 Первый Linux management UI run остановился при сборке Main из-за V8 heap OOM
 до CDP/Host/UI; native SQLite probe прошёл, app process group был пуст после cleanup.
 Через существующее закрытое TEST окружение добавлен фиксированный heap 4096 MiB
