@@ -264,6 +264,8 @@ export default defineConfig({
         // The asset-bearing package stays external; bundle its shared React Aria
         // entries together so nested CommonJS shims retain browser ESM interop.
         '@pr-monitor/react > @heroui/react',
+        '@pr-monitor/react > react-aria-components',
+        '@pr-monitor/react > react-aria-components/Tooltip',
         '@pr-monitor/react > react-aria/PortalProvider',
         // React Aria imports this CommonJS shim by explicit file subpath. Since
         // @pr-monitor/react is excluded to preserve asset-relative import.meta.url,
