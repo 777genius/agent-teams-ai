@@ -265,6 +265,10 @@ export default defineConfig({
         // entries together so nested CommonJS shims retain browser ESM interop.
         '@pr-monitor/react > @heroui/react',
         '@pr-monitor/react > react-aria/PortalProvider',
+        // React Aria imports this CommonJS shim by explicit file subpath. Since
+        // @pr-monitor/react is excluded to preserve asset-relative import.meta.url,
+        // optimize the shim directly so Vite does not serve raw CJS to the renderer.
+        'use-sync-external-store/shim/index.js',
         '@pr-monitor/react > @theexperiencecompany/gaia-icons/solid-rounded',
       ],
       exclude: [
