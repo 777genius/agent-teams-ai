@@ -89,14 +89,11 @@ type WitnessBoard = RepositoryBoardSnapshot & {
   };
 };
 
-/** True when every traced native board read has completed, thrown or been aborted. */
-export function nativeBoardReadsSettled(events: readonly unknown[]): boolean {
+/** True when every traced native board read has completed or thrown. */
+function nativeBoardReadsSettled(events: readonly unknown[]): boolean {
   const open = new Map<string, number>();
   for (const event of events) {
-    if (
-      !isRecord(event) ||
-      (event.provider !== 'native-board-read' && event.provider !== 'native-board-abort')
-    ) continue;
+    if (!isRecord(event) || event.provider !== 'native-board-read') continue;
     const key = String(event.requestId);
     open.set(key, (open.get(key) ?? 0) + (event.event === 'started' ? 1 : -1));
   }
