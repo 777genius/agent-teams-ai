@@ -248,6 +248,8 @@ export async function qualifyTooltipFamily(
   const contentAdaptation = qualifyTooltipContent(name, keyboardText[0]!, keyboardText[1]!);
   if (captureImage) await capture(name + '-focus');
   for (const [index, board] of boards.entries()) {
+    const expression = target.expression(board);
+    const selector = await target.selector(board);
     await board.key('Escape');
     await board.cdp.waitFor(
       `!(${expression})?.getAttribute('aria-describedby')`,
@@ -260,7 +262,7 @@ export async function qualifyTooltipFamily(
     );
     await board.point(expression, 'hover');
     assert.equal(
-      (await board.tooltipWitness(await target.selector(board))).text,
+      (await board.tooltipWitness(selector)).text,
       keyboardText[index],
       'Mouse and keyboard expose different tooltip content'
     );
