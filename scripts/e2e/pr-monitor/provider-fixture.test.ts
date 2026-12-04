@@ -21,8 +21,8 @@ import {
   createRepositoryBoardReader,
 } from '@pr-monitor/github';
 
-import { nativeBoardReadsSettled } from './scenario.ts';
 import { contextFixturePlugin } from './context-fixture.ts';
+import { nativeBoardReadsSettled } from './scenario.ts';
 import { parseFixtureState, writeFixtureState } from './fixture-state.ts';
 import { githubFixtureFetch } from './oauth-fixture.ts';
 import { assertRestoredHistory, historyRunFacts } from './history-scenario.ts';
