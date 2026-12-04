@@ -5,7 +5,7 @@ import { createEmulatedSourceLaunch } from './nativeEmulatedProfile';
 import {
   createEmulatedSourceJobObservations,
   observeEmulatedSourceFailure,
-} from './nativeGateDiagnostics';
+} from './nativeEmulatedSourceDiagnostics';
 /** TEST original Main source admission through Host/D and separately retained Windows Jobs. */
 import assert from 'node:assert/strict';
 import type { ChildProcess } from 'node:child_process';
