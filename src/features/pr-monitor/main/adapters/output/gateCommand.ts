@@ -4,6 +4,39 @@
  */
 export type GateLabel = 'tests' | 'quality check';
 
+const NON_RUNNING_OPTIONS = new Set([
+  '-h',
+  '-list',
+  '--help',
+  '--version',
+  '--dry-run',
+  '--list',
+  '--listTests',
+  '--list-tests',
+  '--showConfig',
+  '--show-config',
+  '--collect-only',
+  '--collectonly',
+  '--co',
+  '--fixtures',
+  '--fixtures-per-test',
+  '--markers',
+  '--setup-plan',
+  '--setup-only',
+  '--no-run',
+  '--clearCache',
+  '--clear-cache',
+  '--init',
+  '--if-present',
+]);
+
+function isInformationalGateOption(arg: string): boolean {
+  const option = arg.split('=', 1)[0];
+  return (
+    NON_RUNNING_OPTIONS.has(option) || /^-V+$/.test(option) || arg === '--help-config'
+  );
+}
+
 /** Consume only workspace selection, never a change of project directory. */
 function skipNpmWorkspaceOptions(args: string[]): boolean {
   for (let option = args[0]; option !== undefined; option = args[0]) {
@@ -43,17 +76,7 @@ export function classifyGateCommand(tokens: readonly string[]): GateLabel | null
     executable = manager;
   }
   // These forms may exit successfully without running a gate.
-  if (
-    args.some(
-      (arg) =>
-        /^(?:-h|-V+|--(?:help|version|dry-run|list(?:Tests|-tests)?|showConfig|show-config|collect-only|collectonly|co|fixtures(?:-per-test)?|markers|setup-plan|setup-only|no-run|clearCache|clear-cache|init|if-present))(?:=|$)/.test(
-          arg
-        ) ||
-        /^-list(?:=|$)/.test(arg) ||
-        arg === '--help-config'
-    )
-  )
-    return null;
+  if (args.some(isInformationalGateOption)) return null;
   if (executable === 'pnpm') {
     while (args.length > 0) {
       if (args[0] === '--filter' || args[0] === '-F') {
