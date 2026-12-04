@@ -545,6 +545,9 @@ export class TeamLaunchOwner {
     this.options.store.fenced(() => {
       const current = this.load();
       for (const member of projected.members) {
+        const opening = this.active.get(`${member.memberId}:${member.currentAttemptId}`);
+        // Pending preparation projects status without changing its captured original journal.
+        if (opening && !opening.claimReady) continue;
         // Historical attempts are projected for reads, never republished by a replacement Host.
         if (this.current(member).hostIncarnation !== this.options.hostIncarnation) continue;
         const target = current.members.find((item) => item.memberId === member.memberId)!;

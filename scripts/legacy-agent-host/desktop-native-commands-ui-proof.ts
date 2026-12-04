@@ -131,6 +131,58 @@ export async function captureDesktopCodexCostReply<T>(
   return screenshot;
 }
 
+/** Observe the one original command; receipt publication precedes its completed effect. */
+async function waitForOriginalDesktopNativeCommand(
+  read: () => Promise<Row[]>,
+  before: ReadonlySet<unknown>,
+  raw: string,
+  assertCurrent: () => void
+): Promise<Row> {
+  const deadline = Date.now() + 60_000;
+  let original: Row | undefined;
+  const assertWithin = (): void => {
+    assertCurrent();
+    assert.ok(Date.now() < deadline,
+      'original UI command receipt; the original mutation is never repeated');
+  };
+  for (;;) {
+    assertWithin();
+    const entries = await read();
+    assertWithin();
+    const matches = entries.filter(
+      (row) =>
+        !before.has(row.commandId) &&
+        row.principalId === 'TEST-human' &&
+        record(row.command).operation === 'message.send' &&
+        String(record(record(row.command).payload).text).trim() === raw
+    );
+    if (original || matches.length) {
+      assert.equal(matches.length, 1);
+      const receipt = matches[0]!;
+      const { phase: _phase, result: _result, ...identity } = receipt;
+      assert.equal(record(receipt.command).commandId, receipt.commandId);
+      if (original) assert.deepEqual(identity, original, 'original UI command receipt changed');
+      else original = structuredClone(identity);
+      if (receipt.phase === 'completed') {
+        const result = record(receipt.result);
+        const message = record(result.message);
+        const payload = record(record(receipt.command).payload);
+        assert.equal(result.messageId, receipt.commandId);
+        assert.equal(result.deliveryId, record(receipt.effects).deliveryId);
+        assert.equal(message.messageId, receipt.commandId);
+        assert.equal(message.to, payload.to);
+        assert.equal(message.text, payload.text);
+        assert.equal(message.timestamp, receipt.createdAt);
+        assertWithin();
+        return receipt;
+      }
+      assert.ok(receipt.phase === 'prepared' || receipt.phase === 'applying',
+        'original UI command receipt did not complete');
+    }
+    await new Promise<void>((done) => setTimeout(done, 100));
+  }
+}
+
 /** Called after the existing Launch turn and before its Stop; every send comes from actual Composer controls. */
 export async function runDesktopNativeCommandsUiProof(
   cdp: UiCdpPort,
@@ -243,28 +295,16 @@ export async function runDesktopNativeCommandsUiProof(
         assert.equal(catalog.includes(excluded), false);
       proof.catalog = catalog;
     });
-    const original = await poll(
+    const receipt = await waitForOriginalDesktopNativeCommand(
       commandRows,
-      (entries) =>
-        entries.some(
-          (row) =>
-            !before.has(row.commandId) &&
-            row.principalId === 'TEST-human' &&
-            record(row.command).operation === 'message.send' &&
-            String(record(record(row.command).payload).text).trim() === raw
-        ),
-      'original UI command receipt'
+      before,
+      raw,
+      () => {
+        options.assertOwnedRenderer();
+        assert.deepEqual(model.failures, []);
+      }
     );
-    const matches = original.filter(
-      (row) =>
-        !before.has(row.commandId) &&
-        row.principalId === 'TEST-human' &&
-        record(row.command).operation === 'message.send' &&
-        String(record(record(row.command).payload).text).trim() === raw
-    );
-    assert.equal(matches.length, 1);
-    const receipt = matches[0]!,
-      payload = record(record(receipt.command).payload);
+    const payload = record(record(receipt.command).payload);
     assert.equal(receipt.phase, 'completed');
     assert.equal(payload.to, 'alice');
     assert.equal(payload.nativeCommand, true);

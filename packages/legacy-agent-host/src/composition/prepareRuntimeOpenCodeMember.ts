@@ -332,6 +332,14 @@ export function prepareRuntimeOpenCodeMember(
               throw new RuntimeOwnerError('hold');
             if (!readiness.consumer.initialProfile)
               assertLaunchReadinessConsumable(readiness.consumer, () => currentAttempt);
+          } else if (phase === 'retained') {
+            if (
+              !originalAttempt.claimed ||
+              originalAttempt.noAllocation ||
+              !isDeepStrictEqual(currentAttempt, originalAttempt)
+            )
+              throw new RuntimeOwnerError('hold');
+            assertLaunchReadinessConsumable(readiness.consumer, () => currentAttempt);
           } else if (phase === 'claimed') {
             assertLaunchReadinessConsumable(readiness.consumer, () => currentAttempt);
           } else throw new RuntimeOwnerError('hold');

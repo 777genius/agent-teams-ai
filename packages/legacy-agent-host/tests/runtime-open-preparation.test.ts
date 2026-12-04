@@ -25,9 +25,15 @@ import {
   assertLaunchReadinessConsumable,
   launchReadinessSchema,
 } from '../dist/team-launch/launchReadiness.js';
-import type { LaunchAttempt, TeamLaunchRecord } from '../dist/team-launch/contracts.js';
+import type {
+  ExpectedLaunchMember,
+  LaunchAttempt,
+  TeamLaunchOptions,
+  TeamLaunchRecord,
+} from '../dist/team-launch/contracts.js';
 import type {
   RuntimeBinding,
+  RuntimeLaunchPreparationEvidence,
   RuntimeOpenPreparationContext,
   RuntimeOwnerOptions,
   RuntimePreparedOpen,
@@ -77,6 +83,7 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
   const ends: Array<ReturnType<typeof Promise.withResolvers<void>>> = [];
   const drivers: Session[] = [];
   const work = new Set<Promise<unknown>>();
+  const cleanup: (() => void | Promise<void>)[] = [];
   const track = <T>(promise: Promise<T>): Promise<T> => {
     work.add(promise);
     void promise.then(
@@ -179,7 +186,7 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
       );
     },
   };
-  const owner = new RuntimeOwner({
+  const options: RuntimeOwnerOptions = {
     store,
     checkpoints: files,
     ...(withEvents ? { events: files } : {}),
@@ -188,10 +195,12 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
     hostIncarnation: 'TEST-host',
     authorize: (_binding, action) =>
       action === 'control' ? controlled : action === 'read' ? sourceReadable : admitted,
-  });
+  };
+  const owner = new RuntimeOwner(options);
   t.after(async () => {
     release.resolve();
     openBarrier?.resolve();
+    for (const close of cleanup) await close();
     await Promise.allSettled([...work]);
     for (const end of ends) end.resolve();
     await tick();
@@ -201,6 +210,8 @@ function fixture(t: TestContext, withEvents = false, withoutPreparation = false)
     root,
     files,
     owner,
+    reopen: (hostIncarnation: string) => new RuntimeOwner({ ...options, hostIncarnation }),
+    onCleanup: (close: () => void | Promise<void>) => cleanup.push(close),
     writes,
     track,
     drivers,
@@ -1310,8 +1321,11 @@ function aggregatePreparation(
     runtime: {
       read: () => {
         const original = f.owner.readCapturedSession(binding());
-        return { ...(original.record ? { record: original.record } : {}),
-          attached: original.attached, nativeReady: false };
+        return {
+          ...(original.record ? { record: original.record } : {}),
+          attached: original.attached,
+          nativeReady: false,
+        };
       },
       prepareMember: (_memberId, authority, original) => {
         const flight = f.owner.prepareSession(
@@ -1496,3 +1510,338 @@ test(
     a.launch.seal();
   }
 );
+
+async function retainedAggregatePreparation(
+  t: TestContext,
+  options: {
+    hostIncarnation?: string;
+    prepare?: boolean;
+    inspect?: (prepared: RuntimeSessionPreparation) => void;
+  } = {}
+) {
+  const f = fixture(t),
+    request = await retained(f);
+  const store = new TeamOwnerStore(f.root, 'TEST-team');
+  const launchId = 'TEST-retained-aggregate',
+    path = `launches/${runtimeDigest(launchId)}.json`;
+  const source: ExpectedLaunchMember = {
+    memberId: request.binding.memberId,
+    binding: request.sourceBinding,
+    configurationDigest: runtimeDigest(config()),
+    contextDigest: runtimeDigest('TEST-context'),
+    configRevision: request.config.configRevision,
+    runtimeGeneration: 1,
+    timeoutMs: 30_000,
+    skipped: false,
+  };
+  const assertSource = () => {
+    const original = f.owner.readSession(request.sourceBinding).record;
+    assert.equal(original?.phase, 'closed');
+    assert.equal(original?.custody, 'released');
+    assert.ok(
+      original?.checkpoints?.some(
+        (row) => row.status === 'published' && row.reference === request.reference
+      )
+    );
+  };
+  let selected = request.sourceBinding,
+    now = Date.now();
+  const entered = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  const old = new TeamLaunchOwner({
+    definition: { launchId, rosterRevision: 'TEST-roster', members: [source] },
+    store,
+    hostIncarnation: 'TEST-host',
+    now: () => now,
+    authorized: (_action, action) => store.fenced(action),
+    runtime: {
+      read: () => {
+        const original = f.owner.readCapturedSession(selected);
+        return {
+          ...(original.record ? { record: original.record } : {}),
+          attached: original.attached,
+          nativeReady: false,
+        };
+      },
+      open: async () => {
+        entered.resolve();
+        await release.promise;
+        // Simulate a crash after the actual aggregate claim and before Runtime admission.
+      },
+    },
+  });
+  const commandId = 'TEST-retained-restore';
+  old.selectRestore(
+    {
+      commandId,
+      member: {
+        ...source,
+        binding: request.binding,
+        runtimeGeneration: request.config.generation,
+        configurationDigest: runtimeDigest(request.config),
+        baseConfigurationDigest: source.configurationDigest!,
+        restore: { commandId, reference: request.reference, sourceBinding: request.sourceBinding },
+      },
+    },
+    assertSource,
+    () => {
+      selected = request.binding;
+    }
+  );
+  const opening = old.startMember(request.binding.memberId, assertSource);
+  assert.ok(opening);
+  try {
+    await Promise.race([
+      entered.promise,
+      opening.then(() => assert.fail('original open was not entered')),
+    ]);
+  } finally {
+    old.seal();
+    release.resolve();
+    await opening;
+  }
+  const saved = store.fenced(() => store.read<TeamLaunchRecord>(path)!);
+  const member = saved.members[0]!;
+  const originalAttempt = structuredClone(
+    member.attempts.find((row) => row.attemptId === member.currentAttemptId)!
+  );
+  assert.equal(originalAttempt.claimed, true);
+  assert.equal(originalAttempt.hostIncarnation, 'TEST-host');
+  assert.equal(originalAttempt.status, 'pending-bootstrap');
+  assert.equal(f.owner.readCapturedSession(request.binding).record, undefined);
+  const bytes = readFileSync(join(store.directory, path));
+  const checkpoint = readFileSync(join(f.root, 'runtime-checkpoints', request.reference + '.json'));
+  const hostIncarnation = options.hostIncarnation ?? 'TEST-cold-host';
+  const owner = f.reopen(hostIncarnation),
+    adopted: LaunchAttempt[] = [];
+  const readAttempt = () =>
+    store.fenced(() => {
+      const current = store.read<TeamLaunchRecord>(path)!.members[0]!;
+      return structuredClone(
+        current.attempts.find((row) => row.attemptId === current.currentAttemptId)!
+      );
+    });
+  let evidence: RuntimeLaunchPreparationEvidence | undefined;
+  let inspection: Promise<void> | undefined;
+  const runtime: TeamLaunchOptions['runtime'] = {
+    read: () => {
+      const original = owner.readCapturedSession(request.binding);
+      return {
+        ...(original.record ? { record: original.record } : {}),
+        attached: original.attached,
+        nativeReady: false,
+      };
+    },
+    open: async (_memberId, authority, prepared) => {
+      const current = readAttempt();
+      assert.equal(current.claimed, true);
+      assert.equal(current.noAllocation, false);
+      assert.equal(current.hostIncarnation, hostIncarnation);
+      assert.equal(current.status, 'pending-bootstrap');
+      assert.equal(current.reason, 'opening');
+      assert.equal(current.startedAtMs, originalAttempt.startedAtMs);
+      assert.equal(current.deadlineMs, originalAttempt.deadlineMs);
+      adopted.push(current);
+      if (options.prepare === false) {
+        assert.equal(prepared, undefined);
+        await owner.restoreSession(request, authority);
+      } else {
+        assert.ok(prepared instanceof RuntimeSessionPreparation);
+        assert.ok(evidence);
+        assert.equal(evidence.assertAttempt(originalAttempt, current), 'claimed');
+        evidence.assertClaimed();
+        RuntimeSessionPreparation.prototype.assertMatches.call(prepared, {
+          kind: 'restore',
+          ...request,
+        });
+        await RuntimeSessionPreparation.prototype.open.call(prepared);
+      }
+    },
+  };
+  if (options.prepare !== false)
+    runtime.prepareMember = (_memberId, authority, original) => {
+      evidence = original;
+      const flight = owner.prepareSession({ kind: 'restore', ...request }, authority, original);
+      const inspect = options.inspect;
+      if (inspect) inspection = flight.result.then(inspect);
+      return flight;
+    };
+  const launch = TeamLaunchOwner.reopenOriginal({
+    launchId,
+    store,
+    hostIncarnation,
+    runtime,
+    now: () => now,
+    authorized: (_action, action) => store.fenced(action),
+    assertOriginal: () => {
+      const original = store.read<TeamLaunchRecord>(path);
+      assert.deepEqual(original?.definition, saved.definition);
+    },
+  });
+  assert.ok(launch);
+  f.onCleanup(async () => {
+    launch.seal();
+    const stopping = owner.stopCapturedSession(request.binding);
+    await Promise.allSettled([stopping, launch.settlePreparations()]);
+    await owner.settlePreparations();
+  });
+  return {
+    f,
+    request,
+    store,
+    path,
+    owner,
+    launch,
+    originalAttempt,
+    bytes,
+    checkpoint,
+    assertSource,
+    readAttempt,
+    adopted,
+    inspection: () => inspection,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+for (const hostIncarnation of ['TEST-host', 'TEST-cold-host'])
+  test(
+    'retained restore qualifies its original claim before adoption by ' + hostIncarnation,
+    { timeout: 10000 },
+    async (t) => {
+      let premature = 0;
+      const a = await retainedAggregatePreparation(t, {
+        hostIncarnation,
+        inspect(prepared) {
+          assert.throws(() => prepared.open(), /Team launch hold/);
+          premature++;
+        },
+      });
+      const opening = a.launch.startMember(a.request.binding.memberId, a.assertSource)!;
+      const context = await a.f.entered();
+      assert.ok(context.launch);
+      assert.equal(context.launch.assertAttempt(a.originalAttempt, a.readAttempt()), 'retained');
+      assert.throws(() => context.launch!.assertClaimed(), /Team launch hold/);
+      assert.throws(
+        () =>
+          context.launch!.assertAttempt(
+            { ...a.originalAttempt, hostIncarnation: 'TEST-foreign-host' },
+            a.readAttempt()
+          ),
+        /Team launch hold/
+      );
+      assert.equal(context.launch.assertAttempt(a.originalAttempt, a.readAttempt()), 'retained');
+      assert.equal(a.launch.read().members[0]!.attempt.reason, 'preparing');
+      a.launch.refresh();
+      assert.deepEqual(
+        readFileSync(join(a.store.directory, a.path)),
+        a.bytes,
+        'read and refresh cannot rewrite the original retained attempt before adoption'
+      );
+      assert.deepEqual(a.f.targetWrites(2), []);
+      await assert.rejects(
+        a.owner.restoreSession(a.request),
+        held,
+        'an ordinary same-request waiter cannot consume the aggregate preparation'
+      );
+      a.f.release();
+      await opening;
+      await a.inspection();
+      assert.equal(premature, 1);
+      assert.equal(a.adopted.length, 1);
+      assert.deepEqual(a.f.count(), { prepares: 1, opens: 2 });
+      assert.equal(
+        a.owner.readCapturedSession(a.request.binding).record?.hostIncarnation,
+        hostIncarnation
+      );
+      assert.deepEqual(
+        readFileSync(join(a.f.root, 'runtime-checkpoints', a.request.reference + '.json')),
+        a.checkpoint
+      );
+      await a.owner.stopSession(a.request.binding);
+      a.launch.seal();
+      await a.launch.settlePreparations();
+    }
+  );
+
+test(
+  'retained restore preserves its original after actual source authority refusal before adoption',
+  { timeout: 10000 },
+  async (t) => {
+    const a = await retainedAggregatePreparation(t);
+    const opening = a.launch.startMember(a.request.binding.memberId, a.assertSource)!;
+    const context = await a.f.entered();
+    assert.ok(context.launch);
+    a.f.readSource(false);
+    assert.throws(() => context.launch!.assertCurrent(), { code: 'forbidden' });
+    a.f.readSource(true);
+    assert.throws(() => context.launch!.assertCurrent(), /Team launch hold/);
+    a.f.release();
+    await opening;
+    await a.launch.settlePreparations();
+    assert.equal(a.adopted.length, 0);
+    assert.deepEqual(a.f.targetWrites(2), []);
+    assert.deepEqual(a.f.count(), { prepares: 1, opens: 1 });
+    assert.deepEqual(readFileSync(join(a.store.directory, a.path)), a.bytes);
+    a.launch.seal();
+  }
+);
+
+test(
+  'retained restore cannot replace its original expired deadline with a new Host budget',
+  { timeout: 10000 },
+  async (t) => {
+    const a = await retainedAggregatePreparation(t);
+    const opening = a.launch.startMember(a.request.binding.memberId, a.assertSource)!;
+    await a.f.entered();
+    a.advance(30_001);
+    a.f.release();
+    await opening;
+    await a.launch.settlePreparations();
+    assert.equal(a.adopted.length, 0);
+    assert.deepEqual(a.f.targetWrites(2), []);
+    assert.deepEqual(a.f.count(), { prepares: 1, opens: 1 });
+    assert.deepEqual(readFileSync(join(a.store.directory, a.path)), a.bytes);
+    a.launch.seal();
+  }
+);
+
+for (const denied of [false, true])
+  test(
+    'standalone retained restore keeps synchronous original adoption (authority denied=' +
+      denied +
+      ')',
+    { timeout: 10000 },
+    async (t) => {
+      const a = await retainedAggregatePreparation(t, { prepare: false });
+      if (denied) {
+        a.f.readSource(false);
+        assert.throws(() => a.launch.startMember(a.request.binding.memberId, a.assertSource), {
+          code: 'forbidden',
+        });
+        assert.deepEqual(readFileSync(join(a.store.directory, a.path)), a.bytes);
+        assert.equal(a.adopted.length, 0);
+        assert.deepEqual(a.f.targetWrites(2), []);
+        assert.deepEqual(a.f.count(), { prepares: 0, opens: 1 });
+      } else {
+        const opening = a.launch.startMember(a.request.binding.memberId, a.assertSource)!;
+        const current = a.readAttempt();
+        assert.equal(current.hostIncarnation, 'TEST-cold-host');
+        assert.equal(current.reason, 'opening');
+        assert.equal(current.noAllocation, false);
+        assert.equal(current.startedAtMs, a.originalAttempt.startedAtMs);
+        assert.equal(current.deadlineMs, a.originalAttempt.deadlineMs);
+        const context = await a.f.entered();
+        assert.equal(context.launch, undefined);
+        assert.equal(a.adopted.length, 1);
+        assert.deepEqual(a.f.targetWrites(2), []);
+        a.f.release();
+        await opening;
+        assert.deepEqual(a.f.count(), { prepares: 1, opens: 2 });
+        await a.owner.stopSession(a.request.binding);
+      }
+      a.launch.seal();
+      await a.launch.settlePreparations();
+    }
+  );

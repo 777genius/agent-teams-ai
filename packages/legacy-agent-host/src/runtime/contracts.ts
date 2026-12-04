@@ -124,7 +124,7 @@ export interface RuntimeLaunchPreparationEvidence {
   assertAttempt(
     original: import('../team-launch/contracts.js').LaunchAttempt,
     current: import('../team-launch/contracts.js').LaunchAttempt
-  ): 'preparing' | 'claimed';
+  ): 'preparing' | 'retained' | 'claimed';
 }
 
 export type RuntimePreparationSettlement = { confirmed: true } | { confirmed: false };

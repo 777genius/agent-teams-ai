@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { hasUnopenedLaunchQueue } from './launchRetry.js';
 import type { TeamLaunchOptions, RuntimeLaunchObservation } from './contracts.js';
 import type { LaunchOpening } from './launchPreparation.js';
@@ -173,13 +174,23 @@ export function projectLaunchRecord(
       attempt.usable = false;
       continue;
     }
+    const preparing = this.active.get(`${member.memberId}:${attempt.attemptId}`);
+    if (preparing && !preparing.claimReady) {
+      const current =
+        !preparing.lost &&
+        isDeepStrictEqual(member, preparing.expected) &&
+        isDeepStrictEqual(record.definition, preparing.definition) &&
+        isDeepStrictEqual(this.options.definition, preparing.definition) &&
+        this.now() < attempt.deadlineMs;
+      attempt.nativeReady = false;
+      attempt.usable = false;
+      attempt.controlAvailable = false;
+      attempt.status = current ? 'pending-bootstrap' : 'unknown';
+      attempt.reason = current ? 'preparing' : 'preparation-unsettled';
+      continue;
+    }
     if (!attempt.claimed) {
-      const preparing = this.active.get(`${member.memberId}:${attempt.attemptId}`);
-      if (preparing) {
-        const current = !preparing.lost && this.now() < attempt.deadlineMs;
-        attempt.status = current ? 'pending-bootstrap' : 'unknown';
-        attempt.reason = current ? 'preparing' : 'preparation-unsettled';
-      } else if (
+      if (
         attempt.noAllocation &&
         attempt.startedAtMs > 0 &&
         ['pending-bootstrap', 'unknown'].includes(attempt.status)

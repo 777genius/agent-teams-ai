@@ -457,6 +457,14 @@ export function createLaunchOpeningOperations(ports: LaunchOpeningPorts) {
         attempt.claimed = !prepare;
         attempt.noAllocation = !!prepare;
         ports.write(record);
+      } else if (!prepare) {
+        // The standalone synchronous route adopts a retained restore before Runtime opening.
+        // Its existing claim clock remains the only allocation deadline.
+        attempt.hostIncarnation = launch.hostIncarnation;
+        attempt.status = 'pending-bootstrap';
+        attempt.reason = 'opening';
+        attempt.noAllocation = false;
+        ports.write(record);
       }
       const original = structuredClone(member);
       return {
@@ -495,7 +503,12 @@ export function createLaunchOpeningOperations(ports: LaunchOpeningPorts) {
           !isDeepStrictEqual(current, ports.current(opening.expected))
         )
           held('opening-attempt-changed');
-        return opening.claimed ? 'claimed' : 'preparing';
+        if (opening.claimReady) {
+          if (!opening.claimed || !current.claimed) held('aggregate-claim-required');
+          return 'claimed';
+        }
+        // An old claim is an original to qualify, never this flight's allocation witness.
+        return originalAttempt.claimed ? 'retained' : 'preparing';
       },
     });
     const priorTimer = deadlines.get(opening.key);
@@ -527,23 +540,21 @@ export function createLaunchOpeningOperations(ports: LaunchOpeningPorts) {
           launch.runtime.assertModelReadiness?.(memberId);
           assertOpeningOriginal(opening);
           launch.store.fenced(() => {
-              const record = ports.load(),
-                member = checkRecord(opening, record),
-                attempt = ports.current(member);
-              if (!attempt.claimed) {
-                attempt.claimed = true;
-                attempt.noAllocation = false;
-                attempt.status = 'pending-bootstrap';
-                attempt.reason = 'opening';
-              }
-              // A retained restore adopts this Host only after exact Runtime/source preparation.
-              // Its original claim time and deadline never receive another budget.
-              attempt.hostIncarnation = launch.hostIncarnation;
-              if (!isDeepStrictEqual(member, opening.expected)) ports.write(record);
-              opening.expected = structuredClone(member);
-              opening.claimed = true;
-              opening.claimReady = true;
-            });
+            const record = ports.load(),
+              member = checkRecord(opening, record),
+              attempt = ports.current(member);
+            attempt.claimed = true;
+            attempt.noAllocation = false;
+            attempt.status = 'pending-bootstrap';
+            attempt.reason = 'opening';
+            // A retained restore adopts this Host only after exact Runtime/source preparation.
+            // Its original claim time and deadline never receive another budget.
+            attempt.hostIncarnation = launch.hostIncarnation;
+            if (!isDeepStrictEqual(member, opening.expected)) ports.write(record);
+            opening.expected = structuredClone(member);
+            opening.claimed = true;
+            opening.claimReady = true;
+          });
           evidence.assertClaimed();
           opening.consumed = true;
           await launch.runtime.open(memberId, assertAuthority, prepared.value);

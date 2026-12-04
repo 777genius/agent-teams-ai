@@ -180,3 +180,219 @@ test('live Quit exact 256-entry cap and acquisition-versus-scan errors stay fail
   assert.throws(() => scanning.read(), error => error === scanError);
   assert.equal(scanning.counts.releases, 1); released(f);
 });
+
+const nativeCommandSource = stripTypeScriptTypes(fs.readFileSync(
+  new URL('./desktop-native-commands-ui-proof.ts', import.meta.url), 'utf8'), { mode: 'strip' });
+const nativeCommandDeclaration = nativeCommandSource.match(
+  /^async function waitForOriginalDesktopNativeCommand\b[\s\S]*?^}/m);
+assert.ok(nativeCommandDeclaration, 'actual original command observation declaration');
+const nativeCommandRecord = nativeCommandSource.slice(
+  nativeCommandSource.indexOf('const record ='), nativeCommandSource.indexOf('const json ='));
+assert.ok(nativeCommandRecord.startsWith('const record ='));
+const commandObservation = new Function('assert', 'Date', 'setTimeout',
+  nativeCommandRecord + '\n' + nativeCommandDeclaration[0] +
+  '\nreturn waitForOriginalDesktopNativeCommand;');
+const atomic = require(atomicPath);
+
+function commandObservationFixture(t, phase = 'applying') {
+  const f = fixture(t);
+  const commandId = '9b76cbd4-381d-5e12-91e7-81d9a8a0e134';
+  const raw = '/cost';
+  const original = {
+    schemaVersion: 1,
+    binding: { backendId: 'TEST-owner', teamId: 'TEST-team', teamName: 'test-desktop-backend' },
+    commandId,
+    principalId: 'TEST-human',
+    fingerprint: 'a'.repeat(64),
+    command: { commandId, operation: 'message.send',
+      payload: { to: 'alice', text: raw, messageId: commandId, nativeCommand: true } },
+    effects: { taskId: 'original-task', commentId: 'original-comment',
+      messageId: commandId, deliveryId: 'original-delivery' },
+    createdAt: '2026-12-04T00:00:00.000Z',
+    authorityRevision: 7,
+    deliveryBinding: { backendId: 'TEST-owner', teamId: 'TEST-team',
+      memberId: 'alice-id', runId: 'original-run' },
+    phase,
+  };
+  const path = join(f.directory, commandId + '.json');
+  let now = 0, reads = 0, writes = 0, guards = 0, onTick;
+  const ticks = [];
+  const write = (value, target = path) => {
+    canonical.withFileLockSync(f.authority,
+      () => atomic.writeJsonFileSync(target, value), { createParent: false });
+    writes++;
+  };
+  const complete = () => ({
+    ...structuredClone(original), phase: 'completed',
+    result: { messageId: commandId, deliveryId: original.effects.deliveryId,
+      message: { from: 'user', to: 'alice', text: raw, timestamp: original.createdAt,
+        messageId: commandId, read: false } },
+  });
+  const read = async () => {
+    reads++;
+    const names = (await fs.promises.readdir(f.directory))
+      .filter(name => /^[A-Za-z0-9_-]+\.json$/.test(name)).sort();
+    return Promise.all(names.map(async name =>
+      JSON.parse(await fs.promises.readFile(join(f.directory, name), 'utf8'))));
+  };
+  const wait = commandObservation(assert, { now: () => now }, (callback, ms) => {
+    ticks.push(ms); now += ms;
+    if (onTick) onTick();
+    queueMicrotask(callback);
+  });
+  write(phase === 'completed' ? complete() : original);
+  return {
+    ...f, path, original, raw, write, complete, read, ticks,
+    setNow(value) { now = value; },
+    onTick(callback) { onTick = callback; },
+    get now() { return now; },
+    get reads() { return reads; },
+    get writes() { return writes; },
+    get guards() { return guards; },
+    observe(options = {}) {
+      return wait(options.read ?? read, options.before ?? new Set(), raw, () => {
+        guards++;
+        options.assertCurrent?.();
+      });
+    },
+  };
+}
+
+test('native command observes the same prepared or applying receipt through actual atomic completion', async t => {
+  for (const phase of ['prepared', 'applying']) await t.test(phase, async child => {
+    const f = commandObservationFixture(child, phase);
+    f.onTick(() => f.write(Object.fromEntries(Object.entries(f.complete()).reverse())));
+    const receipt = await f.observe();
+    assert.deepEqual(receipt, f.complete());
+    assert.deepEqual(f.ticks, [100]);
+    assert.equal(f.reads, 2);
+    assert.equal(f.writes, 2, 'one prepared record and one producer completion, no replay');
+    assert.equal(fs.readdirSync(f.directory).length, 1);
+    released(f);
+  });
+  await t.test('already completed is accepted without observing applying', async child => {
+    const f = commandObservationFixture(child, 'completed');
+    assert.deepEqual(await f.observe(), f.complete());
+    assert.deepEqual(f.ticks, []);
+    assert.equal(f.writes, 1);
+    assert.equal(f.reads, 1);
+    released(f);
+  });
+});
+
+test('native command uses one original 60s cutoff before and after each read', async t => {
+  for (const at of [60_000, 60_001]) await t.test('completed read at ' + at, async child => {
+    const f = commandObservationFixture(child, 'completed');
+    await assert.rejects(f.observe({ read: async () => {
+      const rows = await f.read(); f.setNow(at); return rows;
+    } }), /original mutation is never repeated/);
+    assert.equal(f.reads, 1);
+    assert.deepEqual(f.ticks, []);
+  });
+  await t.test('absence cannot extend the original budget', async child => {
+    const f = commandObservationFixture(child);
+    fs.unlinkSync(f.path);
+    await assert.rejects(f.observe(), /original mutation is never repeated/);
+    assert.equal(f.now, 60_000);
+    assert.equal(f.reads, 600);
+    assert.equal(f.ticks.length, 600);
+    assert.ok(f.ticks.every(ms => ms === 100));
+  });
+  await t.test('late first receipt does not start a new completion budget', async child => {
+    const f = commandObservationFixture(child);
+    fs.unlinkSync(f.path);
+    f.onTick(() => {
+      if (f.ticks.length === 1) {
+        f.setNow(59_900);
+        f.write({ ...structuredClone(f.original), phase: 'prepared' });
+      } else f.write(f.complete());
+    });
+    await assert.rejects(f.observe(), /original mutation is never repeated/);
+    assert.equal(f.now, 60_000);
+    assert.equal(f.reads, 2);
+    assert.deepEqual(f.ticks, [100, 100]);
+  });
+});
+
+test('native command refuses replacement, missing or ambiguous original receipts', async t => {
+  const mutations = [
+    ['command ID', row => { row.commandId = 'replacement'; }],
+    ['canonical command ID', row => { row.command.commandId = 'replacement'; }],
+    ['fingerprint', row => { row.fingerprint = 'b'.repeat(64); }],
+    ['full command', row => { row.command.payload.nativeCommand = false; }],
+    ['command text', row => { row.command.payload.text = '/review'; }],
+    ['binding', row => { row.binding.teamId = 'other-team'; }],
+    ['delivery binding', row => { row.deliveryBinding.runId = 'other-run'; }],
+    ['effects', row => { row.effects.deliveryId = 'other-delivery'; }],
+    ['authority', row => { row.authorityRevision++; }],
+    ['createdAt', row => { row.createdAt = '2026-12-04T01:00:00.000Z'; }],
+    ['additional original field', row => { row.taskHash = 'not-a-message-field'; }],
+  ];
+  for (const [name, mutate] of mutations) await t.test(name, async child => {
+    const f = commandObservationFixture(child);
+    f.onTick(() => { const row = f.complete(); mutate(row); f.write(row); });
+    await assert.rejects(f.observe(), { code: 'ERR_ASSERTION' });
+    assert.equal(f.reads, 2);
+    assert.deepEqual(f.ticks, [100]);
+  });
+  await t.test('missing after capture', async child => {
+    const f = commandObservationFixture(child);
+    f.onTick(() => fs.unlinkSync(f.path));
+    await assert.rejects(f.observe(), { code: 'ERR_ASSERTION' });
+    assert.equal(f.reads, 2);
+  });
+  await t.test('duplicate after capture', async child => {
+    const f = commandObservationFixture(child);
+    f.onTick(() => {
+      const duplicate = f.complete();
+      duplicate.commandId = duplicate.command.commandId = 'another-original';
+      f.write(duplicate, join(f.directory, 'another-original.json'));
+    });
+    await assert.rejects(f.observe(), { code: 'ERR_ASSERTION' });
+    assert.equal(f.reads, 2);
+  });
+});
+
+test('native command refuses failed phases and unrelated completed results', async t => {
+  for (const phase of ['held', 'rejected', 'unknown']) await t.test(phase, async child => {
+    const f = commandObservationFixture(child, phase);
+    await assert.rejects(f.observe(), /original UI command receipt did not complete/);
+    assert.equal(f.reads, 1);
+    assert.deepEqual(f.ticks, []);
+  });
+  const results = [
+    ['missing result', row => { delete row.result; }],
+    ['message ID', row => { row.result.messageId = 'other'; }],
+    ['delivery ID', row => { row.result.deliveryId = 'other'; }],
+    ['message identity', row => { row.result.message.messageId = 'other'; }],
+    ['recipient', row => { row.result.message.to = 'bob'; }],
+    ['content', row => { row.result.message.text = '/review'; }],
+    ['timestamp', row => { row.result.message.timestamp = 'other'; }],
+  ];
+  for (const [name, mutate] of results) await t.test(name, async child => {
+    const f = commandObservationFixture(child, 'completed');
+    const row = f.complete(); mutate(row); f.write(row);
+    await assert.rejects(f.observe(), { code: 'ERR_ASSERTION' });
+    assert.equal(f.reads, 1);
+    assert.deepEqual(f.ticks, []);
+  });
+});
+
+test('native command preserves original renderer/model and I/O failures without another action', async t => {
+  for (const boundary of [1, 2]) await t.test('guard call ' + boundary, async child => {
+    const f = commandObservationFixture(child, 'completed');
+    const failure = new Error('original renderer or model failed');
+    let calls = 0;
+    await assert.rejects(f.observe({ assertCurrent() {
+      if (++calls === boundary) throw failure;
+    } }), error => error === failure);
+    assert.equal(f.reads, boundary - 1);
+    assert.equal(f.writes, 1);
+    assert.deepEqual(f.ticks, []);
+  });
+  const f = commandObservationFixture(t);
+  const failure = new Error('original receipt read failed');
+  await assert.rejects(f.observe({ read: async () => { throw failure; } }), error => error === failure);
+  assert.equal(f.writes, 1);
+  assert.deepEqual(f.ticks, []);
+});
