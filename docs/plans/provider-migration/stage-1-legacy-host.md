@@ -880,10 +880,28 @@ focused tests и затронутые source-size/provisioning guards. Итог�
 | Сценарий | Ожидаемое поведение и найденный gap | Минимальное исправление и проверка |
 | --- | --- | --- |
 | M01/M02: повторное чтение OwnerState | Каждый вызов читает фактическое состояние; повторная чистая валидация одинакового текста добавляла работу | Переиспользуется только результат валидации точных байтов и binding digest. Чтение, новый parse, recovery и проверки grants сохранены; существующий registration suite проверяет изменения, отказы и reentrancy. Это не доказательство исправления оставшихся runtime timeout failures. |
+| M02/M08: чтение native/live history | Потерянный исходный namespace должен давать отказ без записей; два history reader-конструктора восстанавливали `.host-owner`, а четыре observation/preparation-конструктора повторяли риск после callbacks | Все шесть используют существующий `createNamespace:false`. Existing namespace suite проверяет обычное пустое чтение, физическое удаление TEST namespace, HOLD и неизменность файлов/каталогов. Два native callback cases проходят после фактического первого capture и завершения текущего TEST input через Session result; live callback cases ещё блокируются до своего seam и не засчитаны как PASS. |
+| M02: первый сохранённый capture | Prepared Launch уже имеет новый run, но Team до регистрации ещё хранит исходные delivery; финальная проверка ошибочно отвергала уже доказанное освобождение этих исходных ресурсов | Тот же вызов получает точные полные delivery только после повторного чтения Team и реальных Runtime release checks. Подмена member/backend/team/run/generation не получает это разрешение; существующий NDJSON suite проверяет переход и занятый initial Runtime. |
 | M02/M08: исходная cold metadata | Потеря исходных metadata/grant не должна исчезать после восстановления файлов | Отказ исходного наблюдения остаётся необратимым; отдельная Header-проверка не уничтожает structural custody. Проверка использует фактический worktree capture и registration. |
 | M16/M18: original Launch | Renderer import cycle и отказ после открытия оставляли ненадёжный маршрут и незакрытый выбор | API захватывается только при новом intent; поздний отказ закрывает именно исходный выбор. Existing client/dialog suites проверяют replay, capture и cleanup. |
 | M15: авторизация Claude | Claude публиковал данные в общий OpenCode cache; запоздалые ответы могли перезаписать текущий UI, завершение оставляло пустую форму | Изоляция общего cache, прекращение старых локальных чтений при подтверждённой мутации, сохранение последнего intent и видимые завершение/отмена. Existing hook/panel/action suites проверяют реальные handlers, отложенные ответы, вход, выход и retry. |
 | M15/M18: OpenCode Dashboard | Dashboard и настройки по-разному определяли источник при тех же version/path | Обе поверхности используют существующую полную runtime identity. Existing Dashboard/Quick Connect suites проверяют смену source revision и отказ позднего ответа. |
+
+В reopened Launch исходное состояние проверяется до и после фактического
+синхронного authorized callback под тем же Team fence. Раньше два отдельных
+пустых callback удваивали обход исходных наблюдений. Проверки record/fingerprint,
+текущего grant и необратимой потери сохранены; existing launch suite проверяет
+подмену после callback, локальный отказ прав и Runtime-чтения вне Team fence.
+
+Чтения source, binding и дополнительного Launch record используют один исходный
+Team fence; все три physical reads, отдельные current grants и structural checks
+сохранены. Initial observation получает уже захваченное фактическое `captured.value`
+по существующему порту: повторный seed-read устранён, проверки текущего состояния
+и необратимой потери остаются. Host build и strict test types проходят, original
+authority suite — 17/17, namespace suite — 15/15. Контрольные runtime сценарии
+после этих изменений дают 10/16: cold initial, live Add, OpenCode live Add,
+cold model-probe replay, Codex Restart и выбранный Restore пока не проходят.
+Эти результаты не подтверждают полную runtime/frontend parity.
 
 Полная structural-валидация launch record также переиспользуется только внутри
 существующего приватного decoder cache при тех же свежепрочитанных bytes и run.

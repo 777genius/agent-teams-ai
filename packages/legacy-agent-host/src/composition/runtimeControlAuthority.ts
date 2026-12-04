@@ -13,6 +13,7 @@ import { memberBinding } from '../team/DeliveryRecovery.js';
 import { hostedTeamDefinitionSchema } from '../team-registry/definition.js';
 import { managementValuesEqual } from '../management/identity.js';
 import type { OwnerState } from '../team/ownerState.js';
+import type { DeliveryBinding } from '../team/contracts.js';
 import type { TeamHostProfile } from './TeamHost.js';
 import type { RuntimeOwner } from '../runtime/RuntimeOwner.js';
 
@@ -26,7 +27,7 @@ export function assertInitialRuntimeReleased(options: {
   teamId: string;
   runtime: Pick<RuntimeOwner, 'assertMemberReleased'>;
   assertCurrent(): void;
-}): void {
+}): readonly DeliveryBinding[] {
   options.assertCurrent();
   const team = options.teams.get(options.teamId);
   if (!team) throw new RuntimeOwnerError('hold');
@@ -195,6 +196,7 @@ export function assertInitialRuntimeReleased(options: {
   for (const member of deliveries)
     options.runtime.assertMemberReleased(memberBinding(member.delivery!));
   if (!managementValuesEqual(inspect(), before)) throw new RuntimeOwnerError('hold');
+  return deliveries.map((member) => structuredClone(member.delivery!));
 }
 
 /** Retain the trusted caller's grant epoch across async control/allocation fences. */
@@ -532,8 +534,9 @@ export function assertRuntimeRosterReleased(
   const retained = [...input.retainedLaunches.values()].filter(
     (row) => row.team.definition.binding.teamId === input.teamId
   );
+  let releasedInitial: readonly DeliveryBinding[] = [];
   if (!retained.length || !input.isCaptured) {
-    assertInitialRuntimeReleased({
+    releasedInitial = assertInitialRuntimeReleased({
       profile: ports.options.profile,
       teams: ports.options.teams,
       teamId: input.teamId,
@@ -632,6 +635,11 @@ export function assertRuntimeRosterReleased(
             memberId: member.memberId,
             runId: member.delivery.runId,
           })
+        ) &&
+        !releasedInitial.some(
+          (delivery) =>
+            delivery.memberId === member.memberId &&
+            managementValuesEqual(delivery, member.delivery)
         )
     )
   )

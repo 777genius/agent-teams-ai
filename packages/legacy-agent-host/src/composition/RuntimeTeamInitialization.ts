@@ -310,6 +310,7 @@ export function createInitialRuntimePreparation(options: {
             : {}),
         },
         delivery,
+        observedOriginal: captured.value,
         assertOriginal: captured.assertCurrent,
         readOriginal: () => {
           captured.assertCurrent();
@@ -461,9 +462,11 @@ export function createCapturedRuntimePreparation(options: {
     )
       throw new RuntimeOwnerError('hold');
   };
-  const readOriginal = () => {
+  const readSelectedOriginal = (includeRecord: boolean) => {
     structural();
-    const selectedOriginal: { value?: MemberProfileOriginal } = {};
+    const selectedOriginal: {
+      value?: MemberProfileOriginal; record?: ReturnType<typeof readRuntimeCaptureRecord>;
+    } = {};
     options.readSource((current) => {
       if (!sameRuntimeCaptureSource(current, source)) throw new RuntimeOwnerError('hold');
       selectedOriginal.value = owner.withLaunchAuthority(options.profile.principalId, 'read', (_revision, original) => {
@@ -475,22 +478,20 @@ export function createCapturedRuntimePreparation(options: {
           bindingOriginal = previous;
         }
       }, true);
+      if (includeRecord && !selectedOriginal.value) throw new RuntimeOwnerError('hold');
+      if (includeRecord) selectedOriginal.record = owner.withLaunchAuthority(
+        options.profile.principalId, 'read', (_revision, current) => readRuntimeCaptureRecord(
+          { directory: store.directory, read: current.read }, registration.launchId
+        ), true
+      );
       return undefined;
     });
     if (!selectedOriginal.value) throw new RuntimeOwnerError('hold');
-    return selectedOriginal.value;
+    return { value: selectedOriginal.value, record: selectedOriginal.record };
   };
+  const readOriginal = () => readSelectedOriginal(false).value;
   const observe = () => {
-    const original = readOriginal(),
-      record = owner.withLaunchAuthority(
-        options.profile.principalId,
-        'read',
-        (_revision, current) =>
-          readRuntimeCaptureRecord(
-            { directory: store.directory, read: current.read },
-            registration.launchId
-          )
-      );
+    const { value: original, record } = readSelectedOriginal(true);
     const binding = normalizeBinding(original.selection?.binding ?? selected.delivery);
     const current =
       (record ? liveRosterSegment(record, binding)?.member : undefined) ??

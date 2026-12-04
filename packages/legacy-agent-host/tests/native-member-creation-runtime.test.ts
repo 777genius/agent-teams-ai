@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, mkdirSync, writeFileSync, unlinkSync, existsSync, renameSync, readFileSync } from 'node:fs';
 import { CapturedClaudeMcpCatalogReader } from '../dist/mcp-catalog/captureClaudeCatalog.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,8 @@ import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFi
 import { PreparedRuntimeRecipeTemplates } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { nativeMemberRuntimeCaptureSchema } from '../dist/composition/nativeMemberRuntimeCapture.js';
 import { restoreNativeRuntimeEntries } from '../dist/composition/restoreNativeRuntimeEntries.js';
+import { capturedTeam } from '../dist/composition/runtimeCaptureSource.js';
+import { readRuntimeCaptureSourceOriginal } from '../dist/composition/retainedRuntimeCapture.js';
 import { readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { prepareOpenCodeProbeAccount } from '../dist/composition/openCodeProbeAccount.js';
 import { managementValuesEqual } from '../dist/management/identity.js';
@@ -87,6 +89,15 @@ class ControlledSession implements Session {
     ok: true,
     value: undefined,
   });
+  result(index = 0): void {
+    const input = this.submits[index], next = this.waiting;
+    assert.ok(input && next && !this.done);
+    this.waiting = undefined;
+    next({ done: false, value: {
+      kind: 'result', sessionRef: this.sessionRef, inputId: input.inputId,
+      operationRef: input.operationRef, outcome: 'succeeded',
+    } });
+  }
   close: Session['close'] = async () => {
     this.closed = true;
     this.done = true;
@@ -162,7 +173,7 @@ async function fixture(
       scope: {
         projectId: 'TEST-project',
         workspaceId: 'TEST-workspace',
-        ...binding,
+        teamId: binding.teamId,
         runId: 'TEST-run',
         memberId: 'TEST-host',
         generation: '1',
@@ -776,3 +787,68 @@ test('lead MCP source changing A to C during native model preflight holds before
     'original snapshot must never be recaptured as C'
   );
 });
+
+for (const boundary of ['observation', 'preparation'] as const) {
+  test(`native ${boundary} refuses callback-time namespace loss without recreating custody`, async (t) => {
+    const f = await fixture(t);
+    const created = await f.tool.callAsync('team_member_create', f.input);
+    assert.equal(created.isError, undefined);
+    f.sessions[0]!.result();
+    await until(() => new FileRuntimeStore(f.root).fenced(
+      normalizeBinding(f.contexts[0]!.endpoint.binding),
+      (tx) => tx.get()?.inputs[0]?.phase === 'terminal'
+    ));
+    await f.coordinator().close();
+    assert.equal(f.sessions.every((session) => session.closed), true);
+    const record = f.store.read<TeamLaunchRecord>(f.path)!;
+    assert.equal(record.nativeAdditions?.length, 1);
+    const registration = f.owner.runtimeCaptures(f.profile.principalId)
+      .find((row) => row.launchId === record.definition.launchId);
+    assert.ok(registration);
+    const team = capturedTeam(f.team,
+      readRuntimeCaptureSourceOriginal(f.profile, f.team, registration), registration);
+    const directory = f.store.directory, detached = directory + '-TEST-callback-original';
+    const launchBytes = readFileSync(join(directory, f.path));
+    const stateBytes = readFileSync(join(directory, 'state.json'));
+    const opens = f.contexts.length;
+    let removed = false;
+    const removeOriginal = () => {
+      assert.equal(removed, false, 'the original callback boundary is reached once');
+      renameSync(directory, detached);
+      removed = true;
+    };
+    const readRows = () => restoreNativeRuntimeEntries({
+      profile: f.profile,
+      team,
+      assertCurrent() {
+        f.owner.withLaunchAuthority(f.profile.principalId, 'read', () => undefined);
+        if (boundary === 'observation') removeOriginal();
+      },
+      captureFingerprintIdentity(descriptor) {
+        const identity = f.captureFingerprintIdentity();
+        assert.deepEqual(descriptor, identity.value.fingerprintKdf);
+        if (boundary === 'preparation') removeOriginal();
+        return identity;
+      },
+    });
+    try {
+      if (boundary === 'observation') assert.throws(readRows, { code: 'hold' });
+      else {
+        const rows = readRows();
+        assert.equal(rows.length, 1);
+        await assert.rejects(rows[0]!.prepare(() =>
+          f.owner.withLaunchAuthority(f.profile.principalId, 'read', () => undefined)), { code: 'hold' });
+      }
+      assert.equal(removed, true, 'the test exercised physical loss after the original read');
+      assert.equal(existsSync(directory), false, 'checking continuation must not mkdir the lost namespace');
+      assert.equal(f.contexts.length, opens, 'a failed original continuation allocates no provider');
+    } finally {
+      if (removed) {
+        if (existsSync(directory)) rmSync(directory, { recursive: true });
+        renameSync(detached, directory);
+      }
+    }
+    assert.deepEqual(readFileSync(join(directory, f.path)), launchBytes);
+    assert.deepEqual(readFileSync(join(directory, 'state.json')), stateBytes);
+  });
+}

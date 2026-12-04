@@ -83,7 +83,9 @@ function observeNativeRuntimeEntry(
   options.assertCurrent();
   const { addition, receipt } = first,
     capture = nativeMemberRuntimeCaptureSchema.parse(addition.capture);
-  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
+  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
+    createNamespace: false,
+  });
   const owner = team.owner;
   const scope = structuredClone(team.definition.scope),
     sourceCapture = structuredClone(team.capture);
@@ -309,7 +311,9 @@ async function prepareNativeRuntimeEntry(input: {
   } = input;
   const { profile, team } = options,
     teamId = team.definition.binding.teamId;
-  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
+  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
+    createNamespace: false,
+  });
   const raw = runtimeRecipeRawSelection(
     profile.runtime,
     teamId,
@@ -444,7 +448,9 @@ export function validateRetainedNativeRuntimeEntries(
 
 function retainedNativeAdditions(profile: TeamHostProfile, team: HostedTeam) {
   const launchId = team.launchId ?? team.definition.scope.runId;
-  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
+  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
+    createNamespace: false,
+  });
   const name = `launches/${runtimeDigest(launchId)}.json`;
   let stat;
   try {

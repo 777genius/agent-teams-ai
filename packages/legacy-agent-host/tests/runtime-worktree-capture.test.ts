@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -42,6 +43,8 @@ import type { Session } from '@agent-teams/provider-session-contracts';
 import { canFinalizeWorktreeLaunch } from '../dist/team-launch/worktreePreparation.js';
 import { capturedMcpSourceCurrent } from '../dist/mcp-catalog/capturedSource.js';
 import { liveRuntimeCaptureSchema, restoreLiveRosterRuntimeEntries } from '../dist/composition/captureLiveRosterMember.js';
+import { restoreLiveRuntimeOriginals } from '../dist/composition/liveRuntimeCaptureSchema.js';
+import { liveRosterHostedTeam, compileLiveProfile } from '../dist/composition/nativeMemberRuntimeCapture.js';
 import { readMemberProfilePairs } from '../dist/composition/createMemberEntry.js';
 import { selectedLaunchConfiguration } from '../dist/composition/launchConfiguration.js';
 import type { RetainedNativeLaunch } from '../dist/composition/createRuntimeNativeMemberCreation.js';
@@ -519,6 +522,37 @@ test(`actual qualified live member keeps selected profile choices and rejects a 
     assert.deepEqual(original.configuration, selectedLaunchConfiguration(entry.profile));
     assert.deepEqual(original.profilePairs, pairs);
     assert.equal(derive.mock.callCount(), 0);
+    const directory = f.store.directory, detached = directory + '-TEST-live-callback-original';
+    const launchPath = join(directory, 'launches', `${runtimeDigest(view.launchId)}.json`);
+    const launchBytes = readFileSync(launchPath);
+    let removed = false;
+    try {
+      assert.throws(() => restoreLiveRuntimeOriginals({
+        profile: f.profile,
+        team: retained.team,
+        assertCurrent() { assert.equal([...owner.retainedLaunches.values()].includes(retained), true); },
+        captureFingerprintIdentity: f.captureFingerprintIdentity,
+      }, {
+        hostedTeam(selectedTeam, member, selection, revision) {
+          const target = liveRosterHostedTeam(selectedTeam, member, selection, revision);
+          assert.equal(removed, false);
+          renameSync(directory, detached);
+          removed = true;
+          return target;
+        },
+        compileProfile: compileLiveProfile,
+        prepare: async () => assert.fail('metadata inspection cannot prepare a native member'),
+      }), { code: 'hold' });
+      assert.equal(removed, true, 'the actual hosted-Team callback removed the original namespace');
+      assert.equal(existsSync(directory), false, 'metadata continuation must not recreate missing custody');
+      assert.equal(derive.mock.callCount(), 0);
+    } finally {
+      if (removed) {
+        if (existsSync(directory)) rmSync(directory, { recursive: true });
+        renameSync(detached, directory);
+      }
+    }
+    assert.deepEqual(readFileSync(launchPath), launchBytes);
   } finally { derive.mock.restore(); syncBuiltinESMExports(); }
   await assertRuntimeWorktree(entry);
   const opens = f.observed.length;

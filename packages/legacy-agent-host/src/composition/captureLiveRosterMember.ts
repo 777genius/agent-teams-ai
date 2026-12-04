@@ -659,7 +659,9 @@ async function prepareLiveRuntimeEntry(input: LiveRuntimePreparationInput) {
     assertPreparationCurrent: preparing,
   });
   preparing();
-  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
+  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
+    createNamespace: false,
+  });
   const selected = loadCapturedRuntimeMcpRecipe(
     store,
     capture.commandId,

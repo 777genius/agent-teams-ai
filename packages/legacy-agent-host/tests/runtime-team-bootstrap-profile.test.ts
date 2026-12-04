@@ -569,13 +569,13 @@ test('initial members resume selected qualification from a real cold no-allocati
       success(await rpc('runtime.read', { memberId: 'worker' }));
       assert.equal(kdf.mock.callCount(), 1, 'cold metadata cannot rederive the retained lead');
       assert.equal(opens, 0);
-      success(await rpc('runtime.open', { memberId: 'worker' }));
+      const opened = success(await rpc('runtime.open', { memberId: 'worker' }));
       const after = readRuntimeCaptureRecord(f.store, f.selected.teams[0]!.scope.runId);
       assert.ok(after);
       assert.deepEqual(after.definition.members[0], before.definition.members[0]);
       assert.ok(after.definition.members[1]!.configurationIdentity);
       assert.equal(kdf.mock.callCount(), 2);
-      assert.equal(opens, 1);
+      assert.equal(opens, 1, JSON.stringify({ opened, attempts: after.members }));
     } finally {
       if (host) assert.equal((await host.dispose()).cleanup, 'completed');
       lines.close(); input.destroy(); output.destroy();

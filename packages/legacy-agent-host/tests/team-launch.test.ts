@@ -436,11 +436,51 @@ for (const uncertain of [false, true]) {
   });
 }
 
+test('checking-only authorization rechecks callback mutations and keeps observed loss sticky', async (t) => {
+  const f = await setup(t, ['A']);
+  f.make();
+  const ports = originalLaunchPorts(f);
+  const authorized = ports.options.authorized;
+  const name = `launches/${runtimeDigest(f.definition.launchId)}.json`;
+  const path = join(f.store.directory, name);
+  const bytes = await readFile(path);
+  let replaceAfterCallback = false;
+  ports.options.authorized = (action, operation) => authorized(action, () => {
+    const value = operation();
+    if (replaceAfterCallback) {
+      const changed = f.store.read<TeamLaunchRecord>(name)!;
+      changed.definition.rosterRevision = 'TEST-foreign-revision';
+      changed.fingerprint = runtimeDigest(changed.definition);
+      f.store.write(name, changed);
+    }
+    return value;
+  });
+  const owner = TeamLaunchOwner.reopenOriginal(ports.options);
+  assert.ok(owner);
+  replaceAfterCallback = true;
+  assert.throws(() => owner.readModelProbeSelection('read'), { code: 'hold' });
+  replaceAfterCallback = false;
+  await writeFile(path, bytes);
+  assert.throws(() => owner.readModelProbeSelection('read'), { code: 'hold' });
+  const fresh = TeamLaunchOwner.reopenOriginal(ports.options);
+  assert.ok(fresh);
+  assert.equal(fresh.readModelProbeSelection('read').rosterRevision, f.definition.rosterRevision);
+  assert.deepEqual(await readFile(path), bytes);
+  assert.equal(ports.opens(), 0);
+});
+
 test('original launch preparation and adoption retain the same control fence on publication and replay', async t => {
   const f = await setup(t, ['A']);
   f.definition.members[0]!.baseConfigurationDigest = 'a'.repeat(64);
   f.definition.members[0]!.runtimeGeneration = 1;
   f.make();
+  const originalFence = f.store.fenced.bind(f.store);
+  let fenceDepth = 0;
+  t.mock.method(f.store, 'fenced', <T>(operation: () => T): T => originalFence(() => {
+    fenceDepth++;
+    try { return operation(); }
+    finally { fenceDepth--; }
+  }));
   const ports = originalLaunchPorts(f), authorized = ports.options.authorized;
   let controlDepth = 0;
   ports.options.authorized = (action, operation) => authorized(action, () => {
@@ -451,6 +491,7 @@ test('original launch preparation and adoption retain the same control fence on 
   const readRuntime = ports.options.runtime.read;
   ports.options.runtime.read = memberId => {
     assert.equal(controlDepth, 0, 'Runtime observation keeps its original lock order');
+    assert.equal(fenceDepth, 0, 'Runtime observation is outside the actual Team store fence');
     return readRuntime(memberId);
   };
   const owner = TeamLaunchOwner.reopenOriginal(ports.options); assert.ok(owner);

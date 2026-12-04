@@ -4,7 +4,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { TeamLaunchError } from '../team-launch/contracts.js';
-import { liveRosterSegment, liveRosterValidationRecord, validateLiveRosterLaunch } from '../team-launch/liveRosterMembership.js';
+import {
+  liveRosterSegment,
+  liveRosterValidationRecord,
+  validateLiveRosterLaunch,
+} from '../team-launch/liveRosterMembership.js';
 import { validateLaunchRecord } from '../team-launch/validateLaunchRecord.js';
 import { runtimeDigest, normalizeBinding } from '../runtime/identity.js';
 import { effectId } from '../team/identity.js';
@@ -15,12 +19,21 @@ import { applyLaunchConfiguration, selectedLaunchConfiguration } from './launchC
 import { validateCapturedRuntimeMcpRecipe } from './capturedRuntimeMcpRecipes.js';
 import type { TeamLaunchRecord } from '../team-launch/contracts.js';
 import type { TeamHostProfile } from './TeamHost.js';
-import type { HostedTeam, MemberEntry, MemberProfileOriginal, RuntimeMemberObservation, RuntimeMemberPreparation } from './MemberEntry.js';
+import type {
+  HostedTeam,
+  MemberEntry,
+  MemberProfileOriginal,
+  RuntimeMemberObservation,
+  RuntimeMemberPreparation,
+} from './MemberEntry.js';
 import type { RuntimeRecipeSources } from './runtimeSourceContracts.js';
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
-import type { PrepareRuntimeRecipeTemplates, PreparedRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTemplates.js';
+import type {
+  PrepareRuntimeRecipeTemplates,
+  PreparedRuntimeRecipeTemplates,
+} from './PreparedRuntimeRecipeTemplates.js';
 
 const held = (reason = 'live-roster-capture'): never => {
   throw new TeamLaunchError('hold', reason);
@@ -28,10 +41,16 @@ const held = (reason = 'live-roster-capture'): never => {
 
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
-import { profileDigestIdentitySchema, validProfileDigestPairs } from '../management/commandIdentity.js';
+import {
+  profileDigestIdentitySchema,
+  validProfileDigestPairs,
+} from '../management/commandIdentity.js';
 import { memberSettingsSchema, savedTeamSettingsSchema } from '../team/rosterSchema.js';
 import { liveExpectedMemberSchema } from '../team-launch/liveRosterMembership.js';
-import { launchWorktreePlanSchema, ownedWorktreeBindingSchema } from '../team-launch/worktreeSchema.js';
+import {
+  launchWorktreePlanSchema,
+  ownedWorktreeBindingSchema,
+} from '../team-launch/worktreeSchema.js';
 import { runtimeSourceReferenceSchema } from './runtimeSourceContracts.js';
 import { capturedRuntimeMcpReferencesSchema } from './capturedRuntimeMcpReferences.js';
 import { runtimeTemplateIdentitySchema } from './runtimeTemplateIdentity.js';
@@ -107,7 +126,9 @@ interface LiveRuntimeObservationPorts {
 
 /** Validate original Team/launch joins before consulting any current private source recipe. */
 export function retainedLiveCaptures(profile: TeamHostProfile, team: HostedTeam) {
-  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
+  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
+    createNamespace: false,
+  });
   const launchId = team.launchId ?? team.definition.scope.runId;
   const name = `launches/${runtimeDigest(launchId)}.json`;
   let stat;
@@ -190,9 +211,10 @@ export function retainedLiveCaptures(profile: TeamHostProfile, team: HostedTeam)
         receipt,
         capture,
         // A captured target has no published membership segment until selection completes.
-        current: row.selected?.binding && ['selected', 'removed', 'compensated'].includes(row.phase)
-          ? (liveRosterSegment(record, row.selected.binding)?.member ?? row.selected)
-          : undefined,
+        current:
+          row.selected?.binding && ['selected', 'removed', 'compensated'].includes(row.phase)
+            ? (liveRosterSegment(record, row.selected.binding)?.member ?? row.selected)
+            : undefined,
       },
     ];
   });
@@ -268,7 +290,9 @@ function observeLiveRuntimeEntry(
     sourceCapture = structuredClone(team.capture);
   const target = ports.hostedTeam(team, capture.member, initial, receipt.revision);
   const definition = structuredClone(target.definition);
-  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName);
+  const store = new TeamOwnerStore(profile.owner.storageRoot, team.definition.binding.teamName, {
+    createNamespace: false,
+  });
   let lost = false;
   const stable = () => {
     if (lost) return held();

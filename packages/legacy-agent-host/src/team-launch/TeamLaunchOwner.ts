@@ -231,14 +231,11 @@ export class TeamLaunchOwner {
         }
       },
     };
-    this.options.authorized = (action, callback) => {
-      this.options.store.fenced(() => {});
-      try {
-        return authorized(action, callback);
-      } finally {
-        this.options.store.fenced(() => {});
-      }
-    };
+    // The captured composition joins both operations to the same synchronous
+    // Team fence. Check the original around the actual authorized callback,
+    // instead of opening two additional fences around empty callbacks.
+    this.options.authorized = (action, callback) =>
+      this.options.store.fenced(() => authorized(action, callback));
   }
   /** Private native-add admission; actual original Team authority is supplied by its receipt owner. */
   appendExpectedNativeMember(

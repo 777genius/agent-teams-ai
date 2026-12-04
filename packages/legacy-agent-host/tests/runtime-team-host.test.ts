@@ -19,6 +19,7 @@ import { FileTeamRuntimeBindings } from '../dist/adapters/team/FileTeamRuntimeBi
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { createTeamHost, teamHostProfileSchema } from '../dist/composition/TeamHost.js';
 import { RuntimeTeamCoordinator } from '../dist/composition/RuntimeTeamCoordinator.js';
+import { RuntimeTeamCaptures } from '../dist/composition/RuntimeTeamCaptures.js';
 import { RuntimeSourceIndex } from '../dist/composition/RuntimeSourceIndex.js';
 import { PreparedRuntimeRecipeTemplates, PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -329,6 +330,125 @@ test('never-opened lead and an original no-allocation Skip retain an empty conve
   await f.restart();
   await empty();
   await skipped();
+});
+
+test('first saved capture accepts only exact released initial deliveries before its real registration', async (t) => {
+  const f = await fixture(t, {
+    changeProfile(value) {
+      value.teams[0]!.members = [{ ...value.teams[0]!.members[0]!, role: 'lead' }];
+      value.teams[0]!.savedSettings = { cwd: value.owner.storageRoot };
+    },
+  });
+  const roster = z.object({ ok: z.literal(true), value: z.object({ revision: z.string() }).passthrough() })
+    .parse(await f.rpc('team.roster.read', {}));
+  const rosterCommandId = 'TEST-exact-initial-release-roster';
+  z.object({ ok: z.literal(true) }).passthrough().parse(await f.rpc('team.roster.replace', {
+    expectedRevision: roster.value.revision, members: [], savedSettings: { cwd: f.root },
+  }, { commandId: rosterCommandId }));
+  const definition = f.selected.teams[0]!;
+  const store = new TeamOwnerStore(f.root, definition.binding.teamName, { createNamespace: false });
+  const statePath = join(store.directory, 'state.json');
+  const released = new Map<string, RuntimeBinding>();
+  const assertMemberReleased = RuntimeOwner.prototype.assertMemberReleased;
+  t.mock.method(RuntimeOwner.prototype, 'assertMemberReleased', function (
+    this: RuntimeOwner, binding: RuntimeBinding
+  ) {
+    const result = assertMemberReleased.call(this, binding);
+    if (binding.teamId === f.runtimeBinding.teamId && binding.runId === f.runtimeBinding.runId)
+      released.set(runtimeDigest(binding), structuredClone(binding));
+    return result;
+  });
+  let checked = 0;
+  let guardFailure: unknown;
+  const assertRosterReleased = RuntimeTeamCaptures.prototype.assertRosterReleased;
+  t.mock.method(RuntimeTeamCaptures.prototype, 'assertRosterReleased', function (
+    this: RuntimeTeamCaptures, input: Parameters<typeof assertRosterReleased>[0]
+  ) {
+    try {
+    const prepared = [...input.retainedLaunches.values()].find(row =>
+      row.team.definition.binding.teamId === f.runtimeBinding.teamId &&
+      row.team.launchId !== undefined && row.team.launchId !== f.runtimeBinding.runId);
+    if (checked || input.teamId !== f.runtimeBinding.teamId || input.isCaptured || !prepared)
+      return assertRosterReleased.call(this, input);
+    const member = input.members.find(row => row.memberId === f.runtimeBinding.memberId);
+    assert.ok(member?.delivery);
+    const delivery = member.delivery;
+    assert.deepEqual(normalizeBinding(delivery), f.runtimeBinding);
+    assert.equal(store.read<OwnerState>('state.json')?.runtimeCaptures?.length ?? 0, 0,
+      'this is the actual prepared first Launch before Team registration');
+    const launchPath = join(store.directory, 'launches', runtimeDigest(prepared.team.launchId) + '.json');
+    const stateBytes = readFileSync(statePath), launchBytes = readFileSync(launchPath);
+    assertRosterReleased.call(this, input);
+    checked++;
+    for (const field of ['backendId', 'teamId', 'teamName', 'runId', 'generation', 'memberId'] as const) {
+      const changed = { ...delivery, [field]: `TEST-foreign-${field}` };
+      assert.throws(() => assertRosterReleased.call(this, {
+        ...input,
+        members: input.members.map(row => row === member ? { ...member, delivery: changed } : row),
+      }), { code: 'hold' }, `a released original cannot authorize a different ${field}`);
+    }
+    assert.throws(() => assertRosterReleased.call(this, {
+      ...input,
+      members: input.members.map(row => row === member
+        ? { ...member, memberId: 'TEST-foreign-member', delivery: { ...delivery, memberId: 'TEST-foreign-member' } }
+        : row),
+    }), { code: 'hold' }, 'a different member cannot borrow the original delivery release');
+    assert.deepEqual(readFileSync(statePath), stateBytes);
+    assert.deepEqual(readFileSync(launchPath), launchBytes);
+    } catch (error) { guardFailure = error; throw error; }
+  });
+  const commandId = 'TEST-exact-initial-release-capture';
+  const reply = await f.rpc('team.launch.capture', { rosterCommandId }, { commandId });
+  if (guardFailure) throw guardFailure;
+  assert.equal((reply as { ok: boolean }).ok, true, JSON.stringify(reply));
+  const captured = z.object({ ok: z.literal(true), value: z.object({ launch: z.object({
+    launchId: z.string(), rosterRevision: z.string(),
+  }).passthrough() }).passthrough() }).parse(reply);
+  assert.equal(checked, 1, 'the actual capture crossed the prepared-but-unregistered boundary');
+  assert.deepEqual([...released.values()].sort((a, b) => a.memberId.localeCompare(b.memberId)),
+    definition.members.filter(member => member.delivery !== undefined)
+      .map(member => normalizeBinding(member.delivery!)).sort((a, b) => a.memberId.localeCompare(b.memberId)));
+  assert.notEqual(captured.value.launch.launchId, f.runtimeBinding.runId);
+  const registrations = store.read<OwnerState>('state.json')!.runtimeCaptures!;
+  assert.equal(registrations.length, 1);
+  assert.equal(registrations[0]!.commandId, commandId);
+  assert.equal(registrations[0]!.launchId, captured.value.launch.launchId);
+  for (const binding of released.values())
+    assert.equal(new FileRuntimeStore(f.root).fenced(binding, tx => tx.get()), undefined);
+  assert.equal(f.opens(), 0);
+  assert.deepEqual(f.contexts, []);
+});
+
+test('first saved capture still refuses an actually attached original initial Runtime', async (t) => {
+  const f = await fixture(t, {
+    changeProfile(value) {
+      value.teams[0]!.members = [{ ...value.teams[0]!.members[0]!, role: 'lead' }];
+      value.teams[0]!.savedSettings = { cwd: value.owner.storageRoot };
+    },
+  });
+  const roster = z.object({ ok: z.literal(true), value: z.object({ revision: z.string() }).passthrough() })
+    .parse(await f.rpc('team.roster.read', {}));
+  const rosterCommandId = 'TEST-attached-initial-release-roster';
+  z.object({ ok: z.literal(true) }).passthrough().parse(await f.rpc('team.roster.replace', {
+    expectedRevision: roster.value.revision, members: [], savedSettings: { cwd: f.root },
+  }, { commandId: rosterCommandId }));
+  const opened = await f.rpc('runtime.open', { memberId: f.runtimeBinding.memberId });
+  assert.equal((opened as { ok: boolean }).ok, true, JSON.stringify(opened));
+  z.object({ ok: z.literal(true), value: z.object({ phase: z.literal('allocated'), attached: z.literal(true) }).passthrough() })
+    .parse(opened);
+  const store = new TeamOwnerStore(f.root, f.selected.teams[0]!.binding.teamName, { createNamespace: false });
+  const statePath = join(store.directory, 'state.json'), stateBytes = readFileSync(statePath);
+  const launchNames = fs.readdirSync(join(store.directory, 'launches')).sort();
+  const opens = f.opens();
+  assert.equal(opens, 1);
+  assert.deepEqual(await f.rpc('team.launch.capture', { rosterCommandId }, {
+    commandId: 'TEST-attached-initial-release-capture',
+  }), { ok: false, code: 'hold', outcome: 'unknown' });
+  assert.deepEqual(readFileSync(statePath), stateBytes);
+  assert.deepEqual(fs.readdirSync(join(store.directory, 'launches')).sort(), launchNames);
+  z.object({ ok: z.literal(true), value: z.object({ phase: z.literal('allocated'), attached: z.literal(true) }).passthrough() })
+    .parse(await f.rpc('runtime.read', { memberId: f.runtimeBinding.memberId }));
+  assert.equal(f.opens(), opens);
 });
 
 test('ordinary long replies preserve 30 KiB snapshots and 300 KiB Unicode through signed fragments and cold reads', async t => {
