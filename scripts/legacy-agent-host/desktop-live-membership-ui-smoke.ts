@@ -4,6 +4,7 @@ import { lstat, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { runtimeSourceRecordSchema } from '../../packages/legacy-agent-host/dist/adapters/profile/FileRuntimeSourceIndex.js';
+import { protectedRuntimeSourceRecordSchema, protectedRuntimeSourceRevision } from '../../packages/legacy-agent-host/dist/composition/runtimeSourceContracts.js';
 import { storedModelProbeSchema } from '../../packages/legacy-agent-host/dist/management/commandRecords.js';
 import { managementDigest } from '../../packages/legacy-agent-host/dist/management/identity.js';
 import { runtimeDigest } from '../../packages/legacy-agent-host/dist/runtime/identity.js';
@@ -133,7 +134,8 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     assert.equal(await fileDigest(project.path), project.sha256);
   };
   let sourceSeen = false;
-  let previousSourceRecords: ReturnType<typeof runtimeSourceRecordSchema.parse>[] = [];
+  type SourceRecord = ReturnType<typeof runtimeSourceRecordSchema.parse> | ReturnType<typeof protectedRuntimeSourceRecordSchema.parse>;
+  let previousSourceRecords: SourceRecord[] = [];
   const selectSourceProfiles = (envelope: Row | undefined) => {
     if (envelope === undefined) {
       assert.equal(sourceSeen, false, 'an original source index cannot disappear');
@@ -142,12 +144,16 @@ export async function runDesktopLiveMembershipUiSmoke(cdp: UiCdpPort, options: {
     }
     sourceSeen = true;
     const { digest, ...body } = envelope; assert.equal(digest, runtimeDigest(body));
-    assert.deepEqual(Object.keys(body).sort(), ['current', 'records', 'schemaVersion']); assert.equal(body.schemaVersion, 1);
-    const records = rows(body.records).map(row => runtimeSourceRecordSchema.parse(row)), pointers = rows(body.current, 256);
+    assert.deepEqual(Object.keys(body).sort(), ['current', 'records', 'schemaVersion']); assert.ok(body.schemaVersion === 1 || body.schemaVersion === 2);
+    // Version 2 is the mixed graph that also carries protected Host source records; version 1 has only legacy rows.
+    const records: SourceRecord[] = rows(body.records).map(row => body.schemaVersion === 2 && Object.hasOwn(row, 'sourceIdentity')
+      ? protectedRuntimeSourceRecordSchema.parse(row) : runtimeSourceRecordSchema.parse(row)), pointers = rows(body.current, 256);
     assert.equal(new Set(records.map(row => row.revision)).size, records.length);
     assert.equal(new Set(records.map(row => row.commandId)).size, records.length);
     assert.equal(new Set(pointers.map(row => row.sourceId)).size, pointers.length);
-    for (const { revision, ...value } of records) assert.equal(revision, runtimeDigest(value));
+    for (const { revision, previousRevision, ...value } of records) assert.equal(revision, Object.hasOwn(value, 'sourceIdentity')
+      ? protectedRuntimeSourceRevision({ expectedRevision: previousRevision, ...value } as Parameters<typeof protectedRuntimeSourceRevision>[0])
+      : runtimeDigest({ previousRevision, ...value }));
     assert.deepEqual(records.slice(0, previousSourceRecords.length), previousSourceRecords);
     for (const pointer of pointers) {
       assert.deepEqual(Object.keys(pointer).sort(), ['commandId', 'revision', 'sourceId']);
