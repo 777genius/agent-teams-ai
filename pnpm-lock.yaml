@@ -261,7 +261,7 @@ importers:
         version: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz
       '@pr-monitor/react':
         specifier: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz
-        version: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-aria-components@1.22.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+        version: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@radix-ui/react-alert-dialog':
         specifier: ^1.1.15
         version: 1.1.15(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -3491,17 +3491,17 @@ packages:
     resolution: {integrity: sha512-Qg6Gl7/1vlr8+gPtBi5gwnLgAgiyFoKOVmTvTtDcvya9cpTwZfna7rQmkGQ4B63CunUYNNbOlqcwiUwUDyTK6w==}
 
   '@pr-monitor/core@file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz':
-    resolution: {integrity: sha512-NDz7B8g/71fRBCtk+J8nPvCQyhIaIPSkyBhAc2GT40rrteyrTX5GEwGHqdYFEFKxH44QVQK4w6LTsvdcEYRsMA==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz}
+    resolution: {integrity: sha512-UGYxVwQ3a92xKhAA+Z1YpONGXZCkRXQrcZcqhpnydI8/SFkfcgTsx9hqKUjoiNDvAL/zrlWR0oQaHw1RmdZfrg==, tarball: file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 
   '@pr-monitor/github@file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz':
-    resolution: {integrity: sha512-sl1B0io+4xTkaL6U3FyHLEGXP231xGczB3AGfeCVqbyCZWoh1u2TYr4juAv8iIpMb8mU94fw0ikr0rBvAhonEw==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz}
+    resolution: {integrity: sha512-vqZGCTpBayrcNwp/8ynlBhT35e308v3OjSe+aBPrIeTVcQLcyFs08iLDphy3TESHK5MDQH3nUdQIaAckGmd4MQ==, tarball: file:vendor/pr-monitor/pr-monitor-github-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
 
   '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz':
-    resolution: {integrity: sha512-UxEnljsJVwhQQ93fgONhZjNiEl3Q66rRG2Puv6AaDrDw7xguqxl7x15f3476U+hkEQSh4l499ewdcucD/a4s0Q==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz}
+    resolution: {integrity: sha512-QwKfnU6k5l6Ef7CF+jIwEExYUwHo1UB6RJEwUKCBLpNG+1e8yaas17EM/QMhOFPF5wUXousNvrFze12+0ujYqA==, tarball: file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz}
     version: 0.2.0
     engines: {node: '>=24.22.3 <25 || >=26.11.1 <27'}
     peerDependencies:
@@ -4728,6 +4728,7 @@ packages:
   '@sentry/cli@2.58.5':
     resolution: {integrity: sha512-tavJ7yGUZV+z3Ct2/ZB6mg339i08sAk6HDkgqmSRuQEu2iLS5sl9HIvuXfM6xjv8fwlgFOSy++WNABNAcGHUbg==}
     engines: {node: '>= 10'}
+    deprecated: Use the sentry package instead.
     hasBin: true
 
   '@sentry/core@10.42.0':
@@ -16023,8 +16024,9 @@ snapshots:
       '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz
       yaml: 2.9.0
 
-  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-aria-components@1.22.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
+  '@pr-monitor/react@file:vendor/pr-monitor/pr-monitor-react-0.2.0.tgz(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
     dependencies:
+      '@floating-ui/dom': 1.7.6
       '@heroui/react': 3.2.8(@internationalized/date@3.12.4)(@react-aria/ssr@3.10.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-aria/utils@3.34.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@react-spectrum/provider@3.11.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-aria-components@1.22.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-aria@3.53.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(tailwindcss@4.3.5)
       '@heroui/styles': 3.2.8(tailwindcss@4.3.5)
       '@pr-monitor/core': file:vendor/pr-monitor/pr-monitor-core-0.2.0.tgz
@@ -16032,6 +16034,7 @@ snapshots:
       clsx: 2.1.1
       react: 19.2.5
       react-aria: 3.53.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      react-aria-components: 1.22.1(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       simple-icons: 16.38.1
       tailwind-merge: 3.7.1
       tailwindcss: 4.3.5
@@ -16042,7 +16045,6 @@ snapshots:
       - '@react-spectrum/provider'
       - '@types/react'
       - '@types/react-dom'
-      - react-aria-components
       - react-dom
 
   '@prisma/instrumentation@7.2.0(@opentelemetry/api@1.9.0)(supports-color@10.2.2)':
