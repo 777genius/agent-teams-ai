@@ -92,6 +92,7 @@ interface Receipt {
   packagedFont?: PackagedFontReceipt;
   error?: string;
   boardReadFailureTrace?: Record<string, unknown>[];
+  boardReadFailureTraceUnavailable?: true;
 }
 
 const deviceFlow = process.argv.includes('--device-flow');
@@ -1246,7 +1247,8 @@ try {
         abortReason: entry.abortReason,
       }));
   } catch {
-    // The original failing assertion must survive unavailable diagnostics.
+    // Preserve the original assertion; never include raw audit errors or payloads.
+    receipt.boardReadFailureTraceUnavailable = true;
   }
 } finally {
   for (const command of observedCommands)

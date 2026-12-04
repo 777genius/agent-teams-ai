@@ -145,6 +145,29 @@ async function withholdOffscreenForecast(
   };
 }
 
+// Zoom only when the known opened marker occludes the forecast-end hit target.
+// Do not retry unrelated pointer errors or replace native input with DOM events.
+async function hoverForecastEnd(board: VisualBoard, target: string): Promise<void> {
+  for (let step = 0; step <= 14; step++) {
+    try {
+      await board.point(target, 'hover');
+      return;
+    } catch (error) {
+      if (
+        step === 14 ||
+        !(error instanceof assert.AssertionError) ||
+        !error.message.startsWith('Visual interaction is occluded/outside the pane:') ||
+        typeof error.actual !== 'string' ||
+        !/\bmarker-opened\b/.test(error.actual)
+      )
+        throw error;
+    }
+    if (step === 0) await board.click(board.element('.corner'));
+    await board.key('+');
+    await board.key('n');
+  }
+}
+
 /** The positive path never calls observeProjection directly: only the mounted original board may acknowledge it. */
 export async function qualifyObservedAccuracy(
   s: NativeScenario,
@@ -209,19 +232,13 @@ export async function qualifyObservedAccuracy(
     'Displayed running forecast did not predict a future finish'
   );
   let board = new VisualBoard(s.client(), boardRoot());
-  // The default fit on narrow packaged panes can overlap the distinct opened
-  // and forecast-end marks. Exercise the real zoom controls before the hover;
-  // the existing hit-test must still prove that the pointer reaches this mark.
-  await board.click(board.element('.corner'));
-  for (let step = 0; step < 14; step++) await board.key('+');
-  await board.key('n');
-  await board.point(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end')`, 'hover');
-  await s
-    .client()
-    .waitFor(
-      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('replay samples') && !${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('No comparable')`,
-      'proven PR workflow exposes comparable replay calibration in the actual tooltip'
-    );
+  const forecastTrigger = `${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .proj-end')`;
+  await hoverForecastEnd(board, forecastTrigger);
+  const forecastTooltip = await board.tooltipWitness(forecastTrigger);
+  assert(
+    forecastTooltip.text.includes('replay samples') && !forecastTooltip.text.includes('No comparable'),
+    'Proven PR workflow does not expose comparable replay calibration in its actual tooltip'
+  );
   await board.neutralPointer();
   await s.click(`${boardRoot()}?.querySelector('[data-pr="${ETA_PR}"] .gutter .title')`);
   await s
@@ -275,13 +292,12 @@ export async function qualifyObservedAccuracy(
   assert.equal(score.medianAbsSec, Math.abs(result.actual - result.predicted) / 1000);
   assert.equal(score.p90AbsSec, score.medianAbsSec);
   assert.equal(score.biasSec, (result.actual - result.predicted) / 1000);
-  await board.point(`${boardRoot()}?.querySelector('.tb-accuracy')`, 'hover');
-  await s
-    .client()
-    .waitFor(
-      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('1 estimates on 1 PR')`,
-      'actual scored accuracy tooltip'
-    );
+  const accuracyTrigger = `${boardRoot()}?.querySelector('.tb-accuracy')`;
+  await board.point(accuracyTrigger, 'hover');
+  assert(
+    (await board.tooltipWitness(accuracyTrigger)).text.includes('1 estimates on 1 PR'),
+    'Actual scored accuracy tooltip is missing the single scored estimate'
+  );
   await s.client().screenshot(path.join(s.output, 'e09-scored-accuracy.png'));
   await board.neutralPointer();
 
@@ -394,13 +410,11 @@ export async function qualifyObservedAccuracy(
   const final = (await ledgers(directory)).find((ledger) => ledger.file === scored.file);
   assert(final && final.value.scored.filter(matches).length === 1);
   board = new VisualBoard(s.client(), boardRoot());
-  await board.point(`${boardRoot()}?.querySelector('.tb-accuracy')`, 'hover');
-  await s
-    .client()
-    .waitFor(
-      `${boardRoot()}?.querySelector('[role="tooltip"]')?.innerText.includes('1 estimates on 1 PR')`,
-      'restored native accuracy remains single'
-    );
+  await board.point(accuracyTrigger, 'hover');
+  assert(
+    (await board.tooltipWitness(accuracyTrigger)).text.includes('1 estimates on 1 PR'),
+    'Restored native accuracy tooltip does not remain single'
+  );
   await s.client().screenshot(path.join(s.output, 'e09-after-process-restart.png'));
   await board.neutralPointer();
   // Disconnect is disabled only while a board read is in flight; a poll may be running here.

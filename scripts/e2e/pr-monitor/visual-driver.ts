@@ -285,8 +285,8 @@ export class VisualBoard {
   ): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
     try {
       await this.cdp.waitFor(
-        `(()=>{const e=${expression};return(e?.getAttribute('aria-describedby')??'').split(/\\s+/).some(id=>document.getElementById(id)?.getAttribute('role')==='tooltip');})()`,
-        'tooltip is associated with its actual trigger in ' + this.root
+        `(()=>{const e=${expression};return(e?.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).some(t=>t?.getAttribute('role')==='tooltip'&&getComputedStyle(t).visibility==='visible');})()`,
+        'visible tooltip is associated with its actual trigger in ' + this.root
       );
     } catch (error) {
       const state: unknown = await this.cdp
@@ -297,7 +297,7 @@ export class VisualBoard {
       throw new Error(`${String(error)}; state ${JSON.stringify(state)}`);
     }
     const value = await this.cdp.evaluate(
-      `(()=>{const e=${expression},tip=(e.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).find(t=>t?.getAttribute('role')==='tooltip');if(!tip)return null;const r=tip.getBoundingClientRect();let left=0,top=0,right=innerWidth,bottom=innerHeight;for(let p=tip.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowX)){left=Math.max(left,b.left+p.clientLeft);right=Math.min(right,b.left+p.clientLeft+p.clientWidth);}if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowY)){top=Math.max(top,b.top+p.clientTop);bottom=Math.min(bottom,b.top+p.clientTop+p.clientHeight);}}return{text:tip.innerText,focused:document.activeElement===e,unclipped:r.width>0&&r.height>0&&r.left>=left-1&&r.right<=right+1&&r.top>=top-1&&r.bottom<=bottom+1};})()`
+      `(()=>{const e=${expression},tip=(e?.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).find(t=>t?.getAttribute('role')==='tooltip'&&getComputedStyle(t).visibility==='visible');if(!tip)return null;const r=tip.getBoundingClientRect(),clips=[];let left=0,top=0,right=innerWidth,bottom=innerHeight;for(let p=tip.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect(),x=/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowX),y=/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowY);if(x||y)clips.push({tag:p.tagName,overflowX:s.overflowX,overflowY:s.overflowY,left:b.left+p.clientLeft,top:b.top+p.clientTop,right:b.left+p.clientLeft+p.clientWidth,bottom:b.top+p.clientTop+p.clientHeight});if(x){left=Math.max(left,b.left+p.clientLeft);right=Math.min(right,b.left+p.clientLeft+p.clientWidth);}if(y){top=Math.max(top,b.top+p.clientTop);bottom=Math.min(bottom,b.top+p.clientTop+p.clientHeight);}}return{geometry:{tooltip:{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height},clip:{left,top,right,bottom},clips},text:tip.innerText,focused:document.activeElement===e,unclipped:r.width>0&&r.height>0&&r.left>=left-1&&r.right<=right+1&&r.top>=top-1&&r.bottom<=bottom+1};})()`
     );
     assert(
       isRecord(value) &&
@@ -306,8 +306,12 @@ export class VisualBoard {
         typeof value.unclipped === 'boolean'
     );
     assert(value.text.trim(), 'Tooltip has no accessible content');
-    assert.equal(value.unclipped, true, 'Tooltip is clipped by the viewport or an ancestor');
-    return value as { text: string; focused: boolean; unclipped: boolean };
+    assert.equal(
+      value.unclipped,
+      true,
+      'Tooltip is clipped by the viewport or an ancestor: ' + JSON.stringify(value.geometry)
+    );
+    return { text: value.text, focused: value.focused, unclipped: value.unclipped };
   }
   async neutralPointer(): Promise<void> {
     const box = await this.box(this.element('.corner'));
