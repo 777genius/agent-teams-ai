@@ -11,6 +11,7 @@ import {
   buildDeferredProviderListEntry,
   commitProviderConfigWithCredential,
   createProviderApiKeyReference,
+  resolveConfiguredProviderPreset,
   writeProviderApiKeyReference,
 } from './OpenCodeLocalProviderSupport';
 
@@ -33,6 +34,19 @@ describe('OpenCodeLocalProviderSupport', () => {
 
   afterEach(async () => {
     await fs.rm(tempDir, { recursive: true, force: true });
+  });
+
+  it('resolves built-in remote and local provider presets cleanly', () => {
+    expect(
+      resolveConfiguredProviderPreset('opendesign-go', 'https://amr-link.open-design.ai/v1')?.id
+    ).toBe('opendesign-go');
+    expect(resolveConfiguredProviderPreset('remote-compatible', 'https://example.com/v1')?.id).toBe(
+      'custom'
+    );
+    expect(resolveConfiguredProviderPreset('ollama', 'http://127.0.0.1:11434/v1')?.id).toBe(
+      'ollama'
+    );
+    expect(resolveConfiguredProviderPreset('ollama', 'https://example.com/v1')?.id).toBe('custom');
   });
 
   it('preserves small-model and private-network state in deferred entries', () => {
