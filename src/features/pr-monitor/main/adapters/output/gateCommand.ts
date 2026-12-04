@@ -4,6 +4,32 @@
  */
 export type GateLabel = 'tests' | 'quality check';
 
+/** Consume only workspace selection, never a change of project directory. */
+function skipNpmWorkspaceOptions(args: string[]): boolean {
+  for (let option = args[0]; option !== undefined; option = args[0]) {
+    if (option === '--workspace' || option === '-w') {
+      const value = args[1];
+      if (!value || value.startsWith('-')) return false;
+      args.splice(0, 2);
+    } else if (/^(?:--workspace|-w)=.+$/.test(option)) {
+      args.shift();
+    } else if (
+      [
+        '--workspaces',
+        '--no-workspaces',
+        '--include-workspace-root',
+        '--no-include-workspace-root',
+      ].includes(option)
+    ) {
+      args.shift();
+      if (args[0] === 'true' || args[0] === 'false') args.shift();
+    } else if (/^--(?:workspaces|include-workspace-root)=(?:true|false)$/.test(option)) {
+      args.shift();
+    } else break;
+  }
+  return true;
+}
+
 export function classifyGateCommand(tokens: readonly string[]): GateLabel | null {
   const [program, ...args] = tokens;
   let executable = (program ?? '')
@@ -45,6 +71,12 @@ export function classifyGateCommand(tokens: readonly string[]): GateLabel | null
     const workspace = args[1];
     if (!workspace || workspace.startsWith('-')) return null;
     args.splice(0, 2);
+  }
+  if (executable === 'npm') {
+    const separator = args.indexOf('--');
+    const managerArgs = separator < 0 ? args : args.slice(0, separator);
+    if (managerArgs.some((arg) => /^--prefix(?:=|$)/.test(arg))) return null;
+    if (!skipNpmWorkspaceOptions(args)) return null;
   }
   let command = args.shift();
   if (
@@ -135,8 +167,10 @@ export function classifyGateCommand(tokens: readonly string[]): GateLabel | null
   }
   if (executable === 'jest') return 'tests';
   if (managers.includes(executable)) {
-    if (command === 'run' || command === 'run-script') command = args.shift();
-    else if (executable === 'npm' && command !== 'test') return null;
+    if (command === 'run' || command === 'run-script') {
+      if (executable === 'npm' && !skipNpmWorkspaceOptions(args)) return null;
+      command = args.shift();
+    } else if (executable === 'npm' && command !== 'test') return null;
   } else if (executable === 'mise') {
     if (command !== 'run') return null;
     command = args.shift();
