@@ -428,7 +428,16 @@ describe('native session activity', () => {
       result('silent-list-query', 3),
       call('gate-one', 4, 'pnpm --filter app test:e2e'),
       result('gate-one', 3),
+      call('gate-coverage', 3, 'vitest --run --coverage'),
+      result('gate-coverage', 2),
+      call('gate-forwarded', 2, 'npm run test -- -v'),
+      result('gate-forwarded', 1),
+      call('coverage-list-query', 2, 'vitest --coverage list'),
+      result('coverage-list-query', 1),
       call('pending-one', 1, 'pnpm lint -- --secret=do-not-expose'),
+      call('pending-coverage', 0, 'npx vitest --coverage'),
+      call('pending-forwarded', 0, 'npm run test -- -v'),
+      call('pending-coverage-list', 0, 'vitest --coverage list'),
       call('pending-other', 0, 'cd ../other-project && git push'),
       call('pending-conditional', 0, 'true || git push'),
       call('pending-preview', 0, 'git push --dry-run origin feature'),
@@ -461,9 +470,13 @@ describe('native session activity', () => {
       expect.objectContaining({ kind: 'commit', label: 'git commit', ok: true }),
       expect.objectContaining({ kind: 'push', label: 'git push', ok: false }),
       expect.objectContaining({ kind: 'gate', label: 'tests', ok: true }),
+      expect.objectContaining({ kind: 'gate', label: 'tests', ok: true }),
+      expect.objectContaining({ kind: 'gate', label: 'tests', ok: true }),
     ]);
     expect(summary?.commands).toEqual([
       expect.objectContaining({ command: 'quality check', branch: 'feature' }),
+      expect.objectContaining({ command: 'tests', branch: 'feature' }),
+      expect.objectContaining({ command: 'tests', branch: 'feature' }),
     ]);
     expect(JSON.stringify(summary)).not.toContain('do-not-expose');
     expect(JSON.stringify(summary)).not.toContain('private command output');

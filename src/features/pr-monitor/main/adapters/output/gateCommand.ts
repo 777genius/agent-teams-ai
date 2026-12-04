@@ -77,9 +77,12 @@ export function classifyGateCommand(tokens: readonly string[]): GateLabel | null
   }
   // Resolve wrapper commands first: -v is informational for Jest and Vitest,
   // but pytest uses it to increase verbosity while running tests.
+  const separator = args.indexOf('--');
+  const versionArgs =
+    managers.includes(executable) && separator >= 0 ? args.slice(0, separator) : args;
   if (
     (managers.includes(executable) || executable === 'vitest' || executable === 'jest') &&
-    (command === '-v' || args.includes('-v'))
+    (command === '-v' || versionArgs.includes('-v'))
   )
     return null;
   if (executable === 'vitest') {
@@ -93,6 +96,9 @@ export function classifyGateCommand(tokens: readonly string[]): GateLabel | null
       ) {
         const value = args.shift();
         if (value === undefined || value.startsWith('-')) return null;
+      } else if (command === '--coverage' || command === '--coverage.enabled') {
+        // Coverage enables a real run, but an explicit boolean is not a subcommand.
+        if (args[0] === 'true' || args[0] === 'false') args.shift();
       } else if (command === '--silent') {
         // Vitest accepts an optional value; never mistake it for a file filter.
         const value = args[0];
@@ -103,6 +109,7 @@ export function classifyGateCommand(tokens: readonly string[]): GateLabel | null
       } else if (
         !/^--(?:config|root|dir|project|mode|environment|reporter|testNamePattern)=.+$/.test(command) &&
         !/^--silent=(?:true|false|yes|no|passed-only)$/.test(command) &&
+        !/^--coverage(?:\.enabled)?=(?:true|false)$/.test(command) &&
         !['--run', '--watch', '--no-watch', '--passWithNoTests'].includes(command)
       ) {
         return null;
