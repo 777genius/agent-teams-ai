@@ -4,6 +4,26 @@ Measured on PR head f96182cd1 (CI) and reproduced locally. Everything marked FIX
 in the branch fix/pr982-e2e-batch3 (on top of f96182cd1). Everything marked OPEN needs a decision
 or knowledge of the Stage 1 design; none of it was guessed at.
 
+## Agreed direction (owner decision, 2026-12-05)
+
+Migrate the implementation behind the existing product, not the product:
+same Launch button, saved teams, member/model/provider settings, accounts, Stop/Resume/Restart.
+The new Host becomes the default path automatically. The Host descriptor/profile is an internal detail
+built from existing settings through the existing resolvers and provider-management adapters
+(captureDesktopRetainedLegacyRuntime already reuses ClaudeBinaryResolver, CodexBinaryResolver, the OpenCode
+installer, ConfigManager and ProviderConnectionService); integrity pins for binaries/config stay.
+Existing teams are imported automatically with the existing stopped-import code (originals are kept until a
+confirmed migration; never co-owned by Legacy and Host). Legacy stays read-only for migration until proven
+unnecessary. Planned slices: (1) automatic Host profile from existing settings, (2) import/compatibility glue,
+(3) switch the existing Launch to the Host by default, packaging, safe fallback.
+
+Consequences for the open items in this file:
+- Items 1, 5 and 7 below (Launch visibility with unknown liveness, installer after restart, OAuth restore) decide
+  whether slice 3 is safe: with Host as default they hit every user. The conservative `isAlive === false`
+  rule exists to avoid double ownership; slice 3 has to supply a proof of "not running" for migrated teams.
+- The stopped-import lanes (import, import-lifecycle) are red in CI; slice 2 depends on them.
+- A live-account verification harness is only worth building after slice 1 (no hand-made descriptor).
+
 ## How to reproduce quickly
 
 - Node must be exactly 24.21.0 (the native tests assert it). Rebuild better-sqlite3 for Node first:
