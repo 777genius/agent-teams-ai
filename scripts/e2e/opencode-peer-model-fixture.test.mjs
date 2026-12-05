@@ -15,7 +15,7 @@ function body(input) {
   }]]);
   const actions = new Map();
   if (input.challengeStarted || input.challengeCompleted) {
-    actions.set('challenge:' + nonce, {
+    if (omitAction !== 'challenge') actions.set('challenge:' + nonce, {
       kind: 'challenge',
       from: 'alice',
       to: 'bob',
@@ -86,7 +86,7 @@ function body(input) {
   return { decision, candidate: candidates.get(nonce), actions };
 }
 
-function peerBody(kind) {
+function peerBody(kind, omitAction) {
   const candidates = new Map([[
     nonce,
     { from: 'alice', to: 'bob', seedMessageId: messageId },
@@ -106,7 +106,7 @@ function peerBody(kind) {
     callId: challengeCallId,
     messageId: challengeMessageId,
   });
-  if (kind === 'ack') {
+  if (kind === 'ack' && omitAction !== 'ack') {
     actions.set('ack:' + nonce, {
       kind: 'ack',
       from: 'bob',
@@ -227,4 +227,16 @@ test('runtime-delivered peer ACK uses the local-user envelope and commits a sile
   const result = peerBody('ack');
   assert.equal(result.decision?.id, 'silent_' + nonce.replaceAll('-', ''));
   assert.equal(result.decision?.text, '');
+});
+
+test('runtime-delivered peer challenge without its completed send receipt is refused', () => {
+  const result = peerBody('challenge', 'challenge');
+  assert.equal(result.decision?.id, 'rejected_' + nonce);
+  assert.equal(result.decision?.name, undefined);
+});
+
+test('runtime-delivered peer ACK without its completed send receipt is refused', () => {
+  const result = peerBody('ack', 'ack');
+  assert.equal(result.decision?.id, 'rejected_' + nonce);
+  assert.equal(result.decision?.name, undefined);
 });
