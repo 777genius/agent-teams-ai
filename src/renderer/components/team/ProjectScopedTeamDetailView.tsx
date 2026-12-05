@@ -335,19 +335,6 @@ export const ProjectScopedTeamDetailView = ({
     context?.state === 'pending' && context.runId !== null && context.runId === provisioningRunId;
   const incomplete = context?.state === 'pending' && context.reason === 'incomplete';
   const unresolved = context?.state === 'pending' && context.reason === 'unknown';
-
-  // A launch started from this very view keeps the full team screen (members,
-  // tasks, messages, launch banner) instead of a bare progress placeholder.
-  if (showPendingBanner && !incomplete && !unresolved && !error) {
-    return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-team-name={teamName}>
-        <div className="flex min-h-0 min-w-0 flex-1">
-          <TeamDetailView teamName={teamName} isActive={isActive} isPaneFocused={isPaneFocused} />
-        </div>
-      </div>
-    );
-  }
-
   const canStart =
     Boolean(selectedProjectPath) &&
     launchingKey === null &&
