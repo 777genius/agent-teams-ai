@@ -1,6 +1,8 @@
 /** Exact passive queries made by the app shell; the runtime fixture still refuses them. */
 const passiveCommands: readonly (readonly string[])[] = [
   ['--version'],
+  // Exact no-op response from the Windows-only startup-cleanup fixture; no agent process runs.
+  ['__fixture_opencode_startup_cleanup_drained__'],
   ['auth', 'status'],
   ...['anthropic', 'codex'].map((provider) => ['auth', 'status', '--json', '--provider', provider]),
   ...['anthropic', 'codex', 'opencode'].map((provider) => [
