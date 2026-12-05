@@ -375,7 +375,8 @@ it('rejects invalid retained history modes and injected project bindings in a pr
 });
 
 it('captures global and exact project provider scopes without Team handles or default-owner fallback', async () => {
-  const setup = await fixture();
+  // Fresh OpenCode source authority requires the owner's exact raw Host profile original.
+  const setup = { ...(await capturedDescriptorFiles()), bindingDirectory: await root() };
   const projectPath = await root();
   const binding = {
     runtimeId: 'opencode' as const,

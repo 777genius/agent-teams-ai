@@ -71,7 +71,14 @@ FileManagementCommandStore.prototype.write = function(record) {
 };`
     : ''
 }
-const server = createTeamHost(JSON.parse(readFileSync(${JSON.stringify(profileFile)}, 'utf8')), { input: process.stdin, output: process.stdout });
+const env = process.env;
+// The same source authority the production CLI derives from the variables its Main client supplies.
+const sourceInstallation = env.LEGACY_AGENT_HOST_SOURCE_AUTHORITY_KIND === 'desktop'
+  ? { kind: 'file-desktop',
+    profile: { path: env.LEGACY_AGENT_HOST_PROFILE_PATH, sha256: env.LEGACY_AGENT_HOST_PROFILE_SHA256 },
+    descriptor: { path: env.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_PATH, sha256: env.LEGACY_AGENT_HOST_DESKTOP_DESCRIPTOR_SHA256 } }
+  : undefined;
+const server = createTeamHost(JSON.parse(readFileSync(${JSON.stringify(profileFile)}, 'utf8')), { input: process.stdin, output: process.stdout }, undefined, sourceInstallation);
 void server.closed.then(() => process.exit(0));`;
   await writeFile(hostEntry, source, { mode: 0o600 });
   const bytes =
@@ -183,7 +190,13 @@ void server.closed.then(() => process.exit(0));`;
         timeoutMs: 1000,
       },
     ];
-  await writeFile(profileFile, JSON.stringify(profile), { mode: 0o600 });
+  const profileBytes = JSON.stringify(profile);
+  await writeFile(profileFile, profileBytes, { mode: 0o600 });
+  // Like production, the descriptor names the exact Host profile original that owns its source authority.
+  Object.assign(owner.profile.env, {
+    LEGACY_AGENT_HOST_PROFILE_PATH: profileFile,
+    LEGACY_AGENT_HOST_PROFILE_SHA256: digest(profileBytes),
+  });
   const binding = {
     runtimeId,
     owner: { ownerId: owner.ownerId, revision: owner.revision },
