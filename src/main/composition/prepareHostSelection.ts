@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
@@ -18,6 +18,33 @@ export interface HostSelectionInputs {
   homeDir?: string;
   model?: string;
   contextIds?: readonly string[];
+}
+
+/**
+ * Environment of the Claude process the Host runs. USER/LOGNAME are required on macOS so the CLI finds the
+ * account's Keychain login (without them it reports "Not logged in"). The flags keep the process to the one
+ * selected model, which the Host's model preflight requires of the terminal usage record.
+ */
+export function claudeHostEnvironment(input: {
+  home: string;
+  tmp: string;
+  path: string;
+}): Record<string, string> {
+  const user = process.env.USER || userInfo().username;
+  return {
+    HOME: input.home,
+    TMPDIR: input.tmp,
+    PATH: input.path,
+    SHELL: '/bin/sh',
+    USER: user,
+    LOGNAME: process.env.LOGNAME || user,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    DISABLE_AUTOUPDATER: '1',
+    DISABLE_TELEMETRY: '1',
+    DISABLE_ERROR_REPORTING: '1',
+    NO_COLOR: '1',
+  };
 }
 
 const sha256 = (path: string): string =>
@@ -53,12 +80,11 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
     claude: {
       executable: pin(input.claudePath),
       sdkRevision: '0.3.305',
-      environment: {
-        HOME: home,
-        TMPDIR: join(root, 'tmp'),
-        PATH: `${dirname(node.path)}:/usr/bin:/bin`,
-        SHELL: '/bin/sh',
-      },
+      environment: claudeHostEnvironment({
+        home,
+        tmp: join(root, 'tmp'),
+        path: `${dirname(node.path)}:/usr/bin:/bin`,
+      }),
       model: input.model ?? 'claude-sonnet-4-6',
       accountBinding: 'desktop-claude-account',
     },
