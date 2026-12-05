@@ -1,8 +1,48 @@
 # Inflight implementation qualification
 
-## Current continuation checkpoint — 2026-12-05
+## Evidence and delivery rules
 
-This is the authoritative status for the current continuation. Earlier sections below are historical checkpoints and must not override these exact HEADs or current run states.
+Qualification belongs to an exact commit. The [live Desktop PR #1339](https://github.com/777genius/agent-teams-ai/pull/1339) and its Actions runs identify the current candidate. All dated sections below are last-observed evidence snapshots; a green step, an older HEAD, a skipped matrix or a metadata-only workflow cannot qualify later code. Historical references are retained for diagnosis, not as current gate status.
+
+The owner explicitly waived an independent third-party GitHub `APPROVED` review and a separate owner gallery signoff for this integration. Substantive source review, fixes and inspection of the actual gallery remain part of the work. Required CI/security checks and protected squash merge remain mandatory.
+
+Producer [PR #3](https://github.com/777genius/pr-monitor/pull/3) was squash-merged at `605c45e015b12c34608c98bbfa5a6e61bd0b3e92`. Its post-merge [CI 47517527597](https://github.com/777genius/pr-monitor/actions/runs/47517527597) completed successfully. The immutable vendored 0.2.0 cohort was built from `796bb8576836bfbdcc3eb77005035527cb5b1dc6`; the artifact source must not be rewritten to the squash commit. Archive identities are recorded in [`vendor/pr-monitor/manifest.json`](../../vendor/pr-monitor/manifest.json) and can be verified against the actual local tarball bytes. Normal Producer [CI 47395494396](https://github.com/777genius/pr-monitor/actions/runs/47395494396) and [publisher 47395482669](https://github.com/777genius/pr-monitor/actions/runs/47395482669) are the corresponding source-cohort references.
+
+## Inspected Desktop evidence — a29a8ee6, 2026-12-05
+
+These observations apply only to `a29a8ee6df6ff067b5bccc590e7a230a36a8b65a`, not to later fixes.
+
+| Gate | Actual observed result |
+| --- | --- |
+| [Native Electron 47532286555](https://github.com/777genius/agent-teams-ai/actions/runs/47532286555) | Overall FAIL. Actual CLI receipt PASS (26 checks), Device Flow/system keychain receipt PASS (28 checks), current/rollback/recovery receipt PASS. Visual receipt FAIL. |
+| Original/embedded visual | INCOMPLETE: 22/67 strict pairs, 2/40 tooltip families, 0/2 equivalent triggers, 1/1 accessibility correction. Seven pixel failures; renderer reload returned to the Desktop dashboard before the remaining captures. No full E10 or E01–E18 aggregate PASS. |
+| [Packaged 47532286585](https://github.com/777genius/agent-teams-ai/actions/runs/47532286585) | Linux x64 and Windows x64 receipts PASS (27 checks each). Windows ARM64 and macOS ARM64 FAIL. macOS x64 subsequently failed waiting for the first reader result; its native read had started but had not settled. |
+| [Packaged 47532430313](https://github.com/777genius/agent-teams-ai/actions/runs/47532430313) | Metadata-only success; the platform matrix was skipped. Not packaged evidence. |
+| [Full CI 47532286724](https://github.com/777genius/agent-teams-ai/actions/runs/47532286724) | FAIL at dependency audit: four HIGH Vue I18n 11.4.16 records in unchanged Landing dependencies (GHSA-9qc3-h48f-7h96). Test shards and lint lanes passed. Required `Full qualification` remains unsatisfied. |
+| [CodeQL 47532286615](https://github.com/777genius/agent-teams-ai/actions/runs/47532286615), [Dependency Review 47532286674](https://github.com/777genius/agent-teams-ai/actions/runs/47532286674), [OpenCode native 47532286574](https://github.com/777genius/agent-teams-ai/actions/runs/47532286574) | Completed SUCCESS for this SHA. |
+
+The [native evidence artifact](https://github.com/777genius/agent-teams-ai/actions/runs/47532286555/artifacts/15939423268) was downloaded and its ZIP SHA-256 verified as `ab67c0a87d796e20eb4e85ab3683ee32e66a87f9ce864b06936b1aaa2c5dccf7`. Receipts, screenshots, comparison JSON and original source/font provenance were inspected. The two failed packaged screenshots and native traces were inspected as well.
+
+### Corrections following that evidence
+
+- Open the actual collapsed history groups before asserting the stacked-child row in the Windows queue scenario; retain the native source and UI assertions.
+- Wait for a stable, hit-tested point after tab auto-scroll and dispatch the real mouse events to that same point; verify the original project tab becomes active after opening a local session.
+- Re-enter the same project through its real team action after renderer reload, then compare the persisted board preferences. Do not assume Desktop navigation automatically restores on every renderer reload.
+- Reset both independent boards to the same view after the separate RunSheet focus test before starting keyboard parity; preserve both original and embedded tooltip witnesses.
+- Keep the programmatic board root from acquiring a browser-default outline while preserving focus indicators on its actual controls.
+- Split actual LF/CRLF log lines correctly and sanitize credential-bearing diagnostics consistently before writing receipts and logs.
+
+These changes require fresh exact-HEAD native, visual and five-platform packaged results. The strict 0.5% pixel threshold, channel delta 16, 1 CSS-pixel geometry bound and full acceptance counts are unchanged. The remaining tooltip rasterization/positioning differences are still genuine unresolved visual evidence, not masked pixels.
+
+Local preflight for these corrections passed 49 Node regression tests, syntax checks, changed-source formatting and `git diff --check`. Full and feature typechecks were terminated with exit 137 by the execution environment, so neither is claimed PASS. The local Xvfb/D-Bus session cannot open Unix sockets in this environment; actual native qualification must come from the unchanged CI route.
+
+E09/E16 retain the original invariant: `native-board-abort` is an AbortSignal notification, not terminal settlement. Only the actual completed/threw `feature.read` receipt is terminal; E16 keeps the raw response held after abort and verifies rejection/no private publication after release.
+
+---
+
+## Historical checkpoint snapshot — 2026-12-05
+
+This section records the state observed at the historical `490407d1` checkpoint. Its HEADs, run states and review counts are not current qualification. Later source changes supersede the byte-for-byte restoration statement below; use the live PR HEAD and the exact-SHA evidence described above.
 
 ### Producer PR #3 — qualified source cohort
 
@@ -79,7 +119,7 @@ Agent Teams Desktop; it does not add hosted Web, GitLab, a public package releas
 changes to Review Router. The upstream source remains pinned to
 `55f9859add5a5e968b5af95940d7ab7524abef64`.
 
-## Current continuation checkpoint — 2026-12-04
+## Historical checkpoint snapshot — 2026-12-04
 
 ### Producer #3 — tooltip fix and source replay
 
@@ -171,7 +211,7 @@ Historical run IDs `47357013526`, `47362111051`, `47373255044`,
 at this checkpoint and are withdrawn as evidence. No queued, cancelled,
 skipped, missing or unverified run is counted as PASS.
 
-## Current continuation checkpoint — 2026-12-04
+## Historical checkpoint snapshot — 2026-12-04
 
 ### Producer #3 — tooltip-context fix and source replay
 

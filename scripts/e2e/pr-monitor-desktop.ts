@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { contextFixturePlugin } from './pr-monitor/context-fixture.ts';
+import { applicationFailureDiagnostics, redactDiagnosticLog } from './pr-monitor/diagnostic-log.ts';
 import { qualifyObservedAccuracy } from './pr-monitor/accuracy-scenario.ts';
 import {
   qualifyDeviceLogin,
@@ -189,16 +190,27 @@ const page = `document.querySelector('section[aria-label="Pull Requests"]')`;
 const button = (name: string) =>
   `Array.from(${page}.querySelectorAll('button')).find(e => e.textContent?.trim() === ${JSON.stringify(name)})`;
 async function click(expression: string) {
-  await until(
-    () =>
-      evaluate(
-        `(() => {const e=${expression}; if(!e || e.disabled)return false; e.scrollIntoView({block:'center'}); const r=e.getBoundingClientRect(); const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2); return r.width>0&&r.height>0&&(hit===e||e.contains(hit));})()`
-      ),
-    'enabled visible control'
-  );
-  const point = await evaluate(
-    `(() => {const r=(${expression}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};})()`
-  );
+  let point: unknown;
+  await until(async () => {
+    // Switching tabs starts the host's smooth auto-scroll in an effect. Wait
+    // for stable geometry after bringing the target into view, then dispatch
+    // to that same hit-tested point instead of sampling a moving tab again.
+    point = await evaluate(`(async () => {
+        const e=${expression};
+        if(!e || e.disabled)return null;
+        e.scrollIntoView({behavior:'instant',block:'center',inline:'nearest'});
+        const before=e.getBoundingClientRect();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        if(!e.isConnected || e.disabled)return null;
+        const r=e.getBoundingClientRect();
+        if(['x','y','width','height'].some(key=>Math.abs(r[key]-before[key])>0.5))return null;
+        const x=r.x+r.width/2,y=r.y+r.height/2;
+        const hit=document.elementFromPoint(x,y);
+        return r.width>0&&r.height>0&&(hit===e||e.contains(hit))?{x,y}:null;
+      })()`);
+    return isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number';
+  }, 'enabled visible control with stable native hit point');
   assert(isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number');
   for (const type of ['mousePressed', 'mouseReleased'])
     await client().send('Input.dispatchMouseEvent', {
@@ -329,7 +341,6 @@ async function qualifyCliConnection(): Promise<void> {
     'E02: real gh auth token, initial and token-bound /user identity probes, repository GraphQL inventory, no credential in audit or renderer'
   );
 }
-
 
 async function setup() {
   await Promise.all(
@@ -700,6 +711,37 @@ async function run() {
         fixture: originalFixture,
         server: originalServer,
         output,
+        reopenEmbedded: async () => {
+          // A renderer reload returns to the Desktop dashboard. Re-enter the
+          // same project through its real team action before checking the
+          // board's separately persisted display preferences.
+          await client().waitFor('window.__agentTeamsDevStore', 'reloaded Desktop navigation');
+          assert.equal(
+            await selectRegisteredFixtureProject(client(), project),
+            projectId,
+            'Renderer reload changed the registered fixture project'
+          );
+          await evaluate(
+            `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`
+          );
+          await client().waitFor(teamAction, 'same sandbox project entry after renderer reload');
+          await click(teamAction);
+          await client().waitFor(page, 'same project Pull Requests tab after renderer reload');
+          await client().waitFor(
+            `Boolean(document.querySelector('.inflight-board')) || Boolean(${button('Connect GitHub')})`,
+            'restored project authorization state'
+          );
+          if (await evaluate(`Boolean(${button('Connect GitHub')})`)) {
+            await click(button('Connect GitHub'));
+          }
+          assert.equal(
+            await evaluate(
+              `window.__agentTeamsDevStore.getState().getAllPaneTabs().find(t=>t.id===window.__agentTeamsDevStore.getState().activeTabId)?.projectId`
+            ),
+            projectId,
+            'Renderer reload changed the project used for visual preferences'
+          );
+        },
       }))
     );
     const invocations = (await readFile(runtimeAudit, 'utf8'))
@@ -906,6 +948,10 @@ async function run() {
   );
   await click(
     `Array.from(document.querySelectorAll('[role="tab"]')).find(e=>e.textContent?.includes('Pull Requests'))`
+  );
+  await client().waitFor(
+    `window.__agentTeamsDevStore.getState().activeTabId===${JSON.stringify(firstTab)}`,
+    'native tab activation returns to the original project board'
   );
   await client().waitFor(
     `${localPanel}?.innerText.includes('TEST idle transcript')`,
@@ -1337,29 +1383,31 @@ try {
       .map((entry) => {
         const safe: Record<string, unknown> = {};
         for (const key of [
-          'provider', 'event', 'path', 'method', 'operation', 'phase', 'states',
-          'after', 'repository', 'nodes', 'responseStatus', 'delayed', 'id',
-          'abortName', 'aborted',
+          'provider',
+          'event',
+          'path',
+          'method',
+          'operation',
+          'phase',
+          'states',
+          'after',
+          'repository',
+          'nodes',
+          'responseStatus',
+          'delayed',
+          'id',
+          'abortName',
+          'aborted',
         ] as const) {
           if (key in entry) safe[key] = entry[key];
         }
         return safe;
       });
-    const diagnosticLines = log.split(/\\r?\\n/).filter((line) =>
-      /pr-monitor|github|graphql|fetch|electron|renderer|error|failed|offline|timeout/i.test(line)
-    );
-    receipt.applicationFailureDiagnostics = diagnosticLines
-      .slice(-60)
-      .map((line) => line
-        .replaceAll(root, '<TEST_ROOT>')
-        .replace(/(?:Bearer\\s+)[^\\s]+/gi, 'Bearer <redacted>')
-        .replace(/(?:gh[pousr]_[A-Za-z0-9_]{20,})/g, '<redacted-token>')
-        .replace(/TEST_PRIVATE_[A-Z0-9_]+/g, '<redacted-fixture-secret>')
-        .replace(/TEST_SECRET_[A-Z0-9_]+/g, '<redacted-fixture-secret>'));
   } catch {
     // Preserve the original assertion; never include raw audit errors or payloads.
     receipt.boardReadFailureTraceUnavailable = true;
   }
+  receipt.applicationFailureDiagnostics = applicationFailureDiagnostics(log, root);
 } finally {
   for (const command of observedCommands)
     await stopOwnedCommand(command).catch((error: unknown) => {
@@ -1388,9 +1436,10 @@ try {
       receipt.error = String(error);
       process.exitCode = 1;
     });
+  if (receipt.error) receipt.error = redactDiagnosticLog(receipt.error, root);
   await Promise.all([
     writeFile(path.join(output, 'receipt.json'), JSON.stringify(receipt, null, 2)),
-    writeFile(path.join(output, 'app.log'), log),
+    writeFile(path.join(output, 'app.log'), redactDiagnosticLog(log, root)),
   ]);
   process.stdout.write(JSON.stringify(receipt, null, 2) + '\n');
 }

@@ -67,6 +67,7 @@ export async function qualifyVisualParity(input: {
   fixture: OriginalFixture;
   server: OriginalServer;
   output: string;
+  reopenEmbedded(): Promise<void>;
 }): Promise<string[]> {
   const { fixture, server } = input;
   const output = path.join(input.output, 'visual');
@@ -277,16 +278,17 @@ export async function qualifyVisualParity(input: {
       ['05-time-split-hover', '.tb-split'],
     ]) {
       assert(name && selector);
+      const witnesses: Awaited<ReturnType<VisualBoard['tooltipWitness']>>[] = [];
       await both(async (board) => {
         await board.point(board.element(selector), 'hover');
         // Existence alone is insufficient: React Aria may retain a hidden portal.
         // Require the tooltip associated with this exact trigger to be visible and unclipped.
-        const witness = await board.tooltipWitness(selector);
-        await writeFile(
-          path.join(output, name + '-tooltip.json'),
-          JSON.stringify({ name, ...witness }, null, 2)
-        );
+        witnesses.push(await board.tooltipWitness(selector));
       });
+      await writeFile(
+        path.join(output, name + '-tooltip.json'),
+        JSON.stringify({ name, original: witnesses[0], embedded: witnesses[1] }, null, 2)
+      );
       await capture(name);
       await both((board) => board.neutralPointer());
     }
@@ -376,6 +378,20 @@ export async function qualifyVisualParity(input: {
     );
     await qualifyRunSheetFocusRestoration(boards, pr.number, output);
     await both((board) => board.click(board.element('.panel [aria-label="Close"]')));
+    // The standalone focus correction intentionally observes different restoration
+    // behavior. Start keyboard parity from the same snapshot and view controls so
+    // its Tab traversal cannot leave only one Next live strip scrolled sideways.
+    await showSnapshot(snapshot);
+    await both(async (board) => {
+      await board.choose('Grouping', 'Stage');
+      await board.choose('Ordering', 'Merge status');
+      assert.equal(
+        await board.cdp.evaluate(`${board.element('.tb-next')}.scrollLeft`),
+        0,
+        'Keyboard parity must start with the complete Next live strip visible'
+      );
+    });
+    await alignVerticalViewport('keyboard-parity-baseline');
     await both((board) => board.click(board.element('.corner')));
     await both((board) => board.key('j'));
     await capture('16-keyboard-next-row');
@@ -414,6 +430,9 @@ export async function qualifyVisualParity(input: {
       'Preference is not scoped to the single fixture project'
     );
     await reloadPage(input.embedded);
+    // Desktop starts on its dashboard after a renderer reload. Re-enter the same
+    // owned project through the host UI before checking the board's saved view.
+    await input.reopenEmbedded();
     await embedded.ready();
     await embedded.settle();
     assert.deepEqual(
@@ -477,8 +496,7 @@ export async function qualifyVisualParity(input: {
             related
               ? `${board.element(related)}.closest('[data-pr]').querySelector(${JSON.stringify(selector)})`
               : board.element(selector),
-          selector: () =>
-            related ? `[data-pr]:has(${related}) ${selector}` : selector,
+          selector: () => (related ? `[data-pr]:has(${related}) ${selector}` : selector),
         },
         !['needs-summary', 'landed-summary', 'time-split'].includes(name)
       );
@@ -558,15 +576,11 @@ export async function qualifyVisualParity(input: {
         'the failed supplemental row has an agent fixing its exact branch'
       )
     );
-    const agentFixing = await qualifyTooltipFamily(
-      boards,
-      capture,
-      '43-row-detail-agent-fixing',
-      {
-        expression: (board) => board.element(`[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`),
-        selector: () => `[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`,
-      }
-    );
+    const agentFixing = await qualifyTooltipFamily(boards, capture, '43-row-detail-agent-fixing', {
+      expression: (board) =>
+        board.element(`[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`),
+      selector: () => `[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`,
+    });
     assert(agentFixing.text.startsWith('Agent fixing'), 'AgentFixingTip branch missing');
     tooltipInteractions.push(agentFixing);
     await both((board) =>
