@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { createLogger } from '@shared/utils/logger';
+import { createLogger } from '../../../../shared/utils/logger';
 
 import {
   decodeClaudeCloseDiagnostics,
