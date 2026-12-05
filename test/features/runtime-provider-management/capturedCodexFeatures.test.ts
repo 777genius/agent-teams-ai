@@ -196,6 +196,24 @@ it('Codex status uses its explicit captured runtime and cannot fall through to a
   expect(otherRuntime).not.toHaveBeenCalled();
 });
 
+it('Codex status reports the signed-in account as authoritative authentication but still never grants launch', async () => {
+  const f = fixture();
+  Object.assign(f.value, { account: { type: 'chatgpt', email: 'TEST', planType: 'plus' } });
+  const status = createCapturedRuntimeProviderStatusClient({
+    capture: vi.fn(),
+    captureCodex: f.capture,
+    readHealth: async () => ({ buildId: 'TEST-host' }),
+  });
+  expect(await status.getProviderStatus('codex')).toMatchObject({
+    providerId: 'codex',
+    authenticated: true,
+    authMethod: 'chatgpt',
+    statusCheckOutcome: 'authoritative',
+    verificationState: 'verified',
+    capabilities: { teamLaunch: false },
+  });
+});
+
 it('automatic quota refresh remains a captured read and does not silently force token refresh', async () => {
   const f = fixture();
   Object.assign(f.value, {
