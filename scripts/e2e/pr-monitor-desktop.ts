@@ -108,6 +108,8 @@ const launchMode = packaged ? 'packaged file:// renderer' : 'dev:mcp';
 const noSandbox = process.env.PR_MONITOR_E2E_NO_SANDBOX === '1';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-TEST-')));
+const isolatedTemp = path.join(root, 'tmp');
+await mkdir(isolatedTemp, { recursive: true });
 const output = process.env.PR_MONITOR_E2E_OUTPUT_DIR ?? path.join(root, 'evidence');
 const claude = path.join(root, 'claude');
 const userData = path.join(root, 'user-data');
@@ -453,6 +455,10 @@ export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlug
     XDG_DATA_HOME: path.join(root, 'data'),
     XDG_CACHE_HOME: path.join(root, 'cache'),
     XDG_STATE_HOME: path.join(root, 'state'),
+    // Electron app.getPath('temp') must resolve inside this test's disposable root.
+    TMPDIR: isolatedTemp,
+    TMP: isolatedTemp,
+    TEMP: isolatedTemp,
     AGENT_TEAMS_MCP_HTTP: '0',
     AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
     CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
