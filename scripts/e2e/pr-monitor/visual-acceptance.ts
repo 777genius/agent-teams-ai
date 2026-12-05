@@ -400,6 +400,7 @@ export async function qualifyRunSheetFocusRestoration(
         code: 'Enter',
         windowsVirtualKeyCode: 13,
         nativeVirtualKeyCode: 13,
+        ...(type === 'keyDown' ? { text: '\\r', unmodifiedText: '\\r' } : {}),
       });
     }
     await board.cdp.waitFor(
