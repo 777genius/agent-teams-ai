@@ -115,8 +115,12 @@ Frontend shard failures other than the ones listed above (all reproduced locally
   DesktopBackendManagementTargets.restoreOAuthManagement -> restoreOriginalManagementTarget ->
   CapturedRuntimeSources.managementOriginal gets Host `held`. The Host handler
   (createRuntimeSourceMethods.ts, managementOriginal) requires the stored OAuth command to be phase
-  `completed`, but submitCode runs while the operation is still in flight, so pasting a code can never
-  succeed on the Host path. The check in the test's `finally` block also masks this error with a credential
+  `completed`, but submitCode runs while the operation is still in flight. DesktopBackendManagementTargets
+  only takes that branch when `targetId(selected) !== saved.targetId`, i.e. when the saved intent points at a
+  source revision other than the selected row's current one. So the failure needs a revision change between
+  starting the OAuth operation and submitting the code (the e2e does that); pasting a code with no revision
+  change was not shown to fail. The gap is: a restore for an in-flight operation reuses a completed-only
+  lookup. The check in the test's `finally` block also masks this error with a credential
   count assertion (only assert it when the body passed).
 - OPEN, shard 4/4 and others may also contain env-only noise: the sqlite module must be rebuilt for Node.
 
