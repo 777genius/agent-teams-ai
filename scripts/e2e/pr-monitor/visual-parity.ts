@@ -279,7 +279,13 @@ export async function qualifyVisualParity(input: {
       assert(name && selector);
       await both(async (board) => {
         await board.point(board.element(selector), 'hover');
-        await board.cdp.waitFor('document.querySelector("[role=tooltip]")', name);
+        // Existence alone is insufficient: React Aria may retain a hidden portal.
+        // Require the tooltip associated with this exact trigger to be visible and unclipped.
+        const witness = await board.tooltipWitness(selector);
+        await writeFile(
+          path.join(output, name + '-tooltip.json'),
+          JSON.stringify({ name, ...witness }, null, 2)
+        );
       });
       await capture(name);
       await both((board) => board.neutralPointer());
