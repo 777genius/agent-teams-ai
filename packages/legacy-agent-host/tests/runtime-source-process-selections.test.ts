@@ -515,6 +515,9 @@ async function runtimeFixture(
   const owner = f.open(),
     team = { definition };
   await owner.initialize();
+  let preparedIdentities = new Map<string, PreparedRuntimeProfileIdentity>();
+  const profileIdentity = (recipe: import('../dist/composition/runtimeProfile.js').RuntimeMemberProfile) =>
+    preparedIdentities.get(runtimeDigest(recipe)) ?? assert.fail('Missing prepared TEST profile identity');
   const capture = async () => {
     const header = f.captureFingerprintIdentity();
     const identities = new Map<string, PreparedRuntimeProfileIdentity>();
@@ -526,6 +529,7 @@ async function runtimeFixture(
         assertPreparationCurrent: f.assertCurrent,
       }));
     }
+    preparedIdentities = identities;
     return captureRuntimeSource(
       f.profile,
       team,
@@ -537,14 +541,10 @@ async function runtimeFixture(
         removedMembers: [],
         members: [{ memberId: seed.memberId, name: 'team-lead', role: 'lead', settings: {} }],
       },
-      {
-        deferMcp: true,
-        sources: owner,
-        profileIdentity: (recipe) => identities.get(runtimeDigest(recipe)) ?? assert.fail('Missing prepared TEST profile identity'),
-      }
+      { deferMcp: true, sources: owner, profileIdentity }
     );
   };
-  return { ...f, scope, seed, owner, team, capture };
+  return { ...f, scope, seed, owner, team, capture, profileIdentity };
 }
 
 test('launcher source keeper refuses changed run, member and generation before preparation', async (t) => {
@@ -666,7 +666,7 @@ test('complete original Team scopes and member references produce private exact 
   );
   const captureA = await f.capture(),
     bytesA = JSON.stringify(captureA);
-  const profileA = compileRuntimeCapture(f.profile, f.team, captureA, 'model-preflight', f.owner)
+  const profileA = compileRuntimeCapture(f.profile, f.team, captureA, 'model-preflight', f.owner, undefined, { profileIdentity: f.profileIdentity })
     .profiles[0]!;
   const profileBytes = JSON.stringify(profileA),
     probeA = await teamModelProbeProfile(profileA, f.captureFingerprintIdentity(), f.assertCurrent);
@@ -714,7 +714,7 @@ test('complete original Team scopes and member references produce private exact 
     () => {}
   );
   const captureB = await f.capture();
-  const profileB = compileRuntimeCapture(f.profile, f.team, captureB, 'model-preflight', f.owner)
+  const profileB = compileRuntimeCapture(f.profile, f.team, captureB, 'model-preflight', f.owner, undefined, { profileIdentity: f.profileIdentity })
     .profiles[0]!;
   const recipeB = f.owner.resolveRecipe(captureB.recipeSources![0]!, f.scope, f.root, f.seed);
   assert.deepEqual(
