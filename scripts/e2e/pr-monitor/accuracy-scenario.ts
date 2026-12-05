@@ -313,7 +313,10 @@ export async function qualifyObservedAccuracy(
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
   assert(isRecord(saved) && saved.group === 'stage' && saved.order === 'number');
+  assert.equal(typeof saved.leftBeforeNowMs, 'number');
+  const restartStartedAt = Date.now();
   const restarted = await input.restart();
+  const restartElapsedMs = Date.now() - restartStartedAt;
   assert.equal(
     (await s.audit()).length,
     restarted.readsBeforeLaunch,
@@ -332,11 +335,33 @@ export async function qualifyObservedAccuracy(
     scored.value.scored.filter(matches),
     'Normal app disposal lost completed accuracy observations'
   );
-  const restoredPrefs = await s.client().evaluate(prefs);
-  assert.equal(
-    restoredPrefs,
-    previousPrefs,
-    'Scoped view preferences did not survive a real app process restart'
+  const restoredPrefsRaw = await s.client().evaluate(prefs);
+  assert.equal(typeof restoredPrefsRaw, 'string');
+  const restoredPrefs: unknown = JSON.parse(restoredPrefsRaw);
+  assert(isRecord(restoredPrefs));
+  assert.deepEqual(
+    {
+      pxPerMin: restoredPrefs.pxPerMin,
+      scrollTop: restoredPrefs.scrollTop,
+      group: restoredPrefs.group,
+      order: restoredPrefs.order,
+    },
+    {
+      pxPerMin: saved.pxPerMin,
+      scrollTop: saved.scrollTop,
+      group: saved.group,
+      order: saved.order,
+    },
+    'Stable scoped view preferences did not survive a real app process restart'
+  );
+  assert.equal(typeof restoredPrefs.leftBeforeNowMs, 'number');
+  assert.ok(
+    Math.abs(
+      (restoredPrefs.leftBeforeNowMs as number) -
+      (saved.leftBeforeNowMs as number) -
+      restartElapsedMs
+    ) <= 1_000,
+    'The timeline anchor must advance with the clock rather than freeze at the old wall time'
   );
   await input.openProject();
   await s

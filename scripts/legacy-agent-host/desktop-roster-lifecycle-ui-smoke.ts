@@ -26,8 +26,13 @@ export async function runDesktopRosterLifecycleUiSmoke(
     memberName = 'test-roster-member';
   const created = record(record(record(options.evidence.createConfigDialogProof).creation).record);
   assert.equal(created.teamName, teamName);
-  const teamSelection = hostTeamSelectionKey(String(record(created.binding).handleId));
-  const teamSelector = `[data-team-name=${JSON.stringify(teamSelection)}]`;
+  const createdHandleId = String(record(created.binding).handleId);
+  // A newly created Team owns its own handle; the pre-seeded fixture handle
+  // belongs to the neighboring Team used to prove isolation during lifecycle edits.
+  assert.notEqual(createdHandleId, options.fixture.handleId);
+  const teamSelection = hostTeamSelectionKey(createdHandleId);
+  assert.match(teamSelection, /^[A-Za-z0-9:_-]+$/);
+  const teamSelector = `[data-team-name="${teamSelection}"]`;
   const memberIdentitySelector = '[data-section-id="team"] [role="button"] span.font-medium';
   const team = join(root, 'hoststore/teams', teamName),
     ownerPath = join(team, '.host-owner/state.json');

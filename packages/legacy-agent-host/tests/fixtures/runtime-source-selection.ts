@@ -53,7 +53,12 @@ export async function runtimeSourceSelectionFixture(
       workspaceId: scope.workspaceId,
     })),
   };
-  const index = new RuntimeSourceIndex(profile, assertWriter, { captureFingerprintIdentity });
+  const index = new RuntimeSourceIndex(profile, assertWriter, {
+    captureFingerprintIdentity,
+    // The fixture has one exact Host owner; replayed published receipts must
+    // re-read that same Header rather than failing due to a missing test port.
+    captureOriginalFingerprintIdentity: () => captureFingerprintIdentity(),
+  });
   await index.initialize();
   return {
     index,

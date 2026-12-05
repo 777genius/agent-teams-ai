@@ -6201,7 +6201,7 @@ test('the original passive Runtime projection receiver writes only bounded exit 
   const overflow = create(); for (const digit of 'abcde') overflow.receive(copy({ viewDigest: digit.repeat(64) })); overflow.exit();
   assert.deepEqual(JSON.parse(overflow.writes[0]!), { status: 'unknown', reason: 'capacity' });
 
-  const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeGateDiagnostics.ts', import.meta.url), 'utf8');
+  const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceDiagnostics.ts', import.meta.url), 'utf8');
   const readerBegin = '  // TEST_RUNTIME_PROJECTION_READER_BEGIN';
   const readerEnd = '  // TEST_RUNTIME_PROJECTION_READER_END';
   assert.equal(scenario.split(readerBegin).length, 2); assert.equal(scenario.split(readerEnd).length, 2);
@@ -7462,7 +7462,7 @@ test('source standalone keeps captured authority, original relative defaults, cl
 });
 
 test('source failure stdout preserves original refusal and emits only bounded captured readiness afterward', () => {
-  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeGateDiagnostics.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const source = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceDiagnostics.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const scenario = readFileSync(new URL('../../../tools/owned-process-broker/nativeEmulatedSourceScenario.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const begin = "  if (options.failure)\n    try {\n      const diagnostic = JSON.stringify({\n        kind: 'TEST_SOURCE_FIRST_REFUSAL',";
   assert.equal(source.split(begin).length, 2);

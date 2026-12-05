@@ -120,12 +120,18 @@ liveDescribe('OpenCode local provider app launch live e2e', () => {
     );
     expect(verificationModes).toEqual(['compatibility', 'deep']);
     expect(preflight.status, JSON.stringify(preflight, null, 2)).toBe('notes');
+    // Source metadata alone is not execution proof. The normal owned native
+    // probe below proves the model by observing its original terminal and cleanup.
     expect(
       preflight.modelResultsById[LOCAL_MODEL],
       JSON.stringify(preflight, null, 2)
     ).toMatchObject({
-      status: 'ready',
+      status: 'notes',
     });
+    expect(
+      JSON.stringify(preflight.modelResultsById[LOCAL_MODEL]),
+      JSON.stringify(preflight, null, 2)
+    ).toContain('Source availability is verified');
     expect(preflight.warnings).toEqual([
       expect.stringContaining('does not expose enough runtime metadata'),
     ]);

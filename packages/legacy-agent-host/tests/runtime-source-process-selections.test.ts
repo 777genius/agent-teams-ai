@@ -25,6 +25,7 @@ import {
 } from '../dist/composition/createMemberEntry.js';
 import { FileHostFingerprintIdentity } from '../dist/adapters/profile/FileHostFingerprintIdentity.js';
 import { PreparedRuntimeSourceSeeds } from '../dist/composition/PreparedRuntimeSourceSeed.js';
+import { PreparedRuntimeProfileIdentity } from '../dist/composition/PreparedRuntimeRecipeTemplates.js';
 import {
   captureMemberProcessOrigin,
   captureRecipeLauncherSourceSelection,
@@ -32,6 +33,7 @@ import {
 } from '../dist/composition/captureRuntimeProcessOrigin.js';
 import {
   captureRuntimeSource,
+  captureRuntimeSourceMaterial,
   compileRuntimeCapture,
 } from '../dist/composition/runtimeCaptureSource.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -139,6 +141,7 @@ function fixture(t: TestContext, provider: 'codex' | 'opencode' = 'codex') {
   const open = () => {
     latest = new RuntimeSourceIndex(profile, assertCurrent, {
       captureFingerprintIdentity,
+      captureOriginalFingerprintIdentity: () => captureFingerprintIdentity(),
       createNativeCheck: (_seed, candidate) => ({
         run: async () => {
           nativeReads++;
@@ -380,6 +383,9 @@ test('only explicit recovery reads an original prepared never-allocated snapshot
 test('configuration version check uses its exact published predecessor or original prepared snapshot', async (t) => {
   const f = fixture(t, 'opencode'),
     owner = f.open();
+  // The protected Header is established before the first source publication.
+  // RuntimeSourceIndex must not manufacture it after source state exists.
+  f.captureFingerprintIdentity();
   const seedRevision = (await owner.current({ grant: f.grant })).revision;
   const initial = await prepareRuntimeSourcePublicationSelection(
     f.context(),
@@ -510,21 +516,48 @@ async function runtimeFixture(
   const owner = f.open(),
     team = { definition };
   await owner.initialize();
-  const capture = () =>
-    captureRuntimeSource(
+  let preparedIdentities = new Map<string, PreparedRuntimeProfileIdentity>();
+  const profileIdentity = (recipe: import('../dist/composition/runtimeProfile.js').RuntimeMemberProfile) =>
+    preparedIdentities.get(runtimeDigest(recipe)) ?? assert.fail('Missing prepared TEST profile identity');
+  const capture = async () => {
+    const header = f.captureFingerprintIdentity();
+    const roster = {
+      revision: 'f'.repeat(64),
+      savedSettings: { cwd: f.root },
+      removedMembers: [],
+      members: [{ memberId: seed.memberId, name: 'team-lead', role: 'lead', settings: {} }],
+    };
+    const materialContext = { deferMcp: true as const, sources: owner };
+    // Prepare the exact private recipes selected by the real capture material
+    // builder, including source-derived additions, rather than guessing that
+    // they are byte-identical to the profile's raw member entries.
+    const material = captureRuntimeSourceMaterial(
+      f.profile, team, 'TEST-model-preflight', 'TEST-roster', roster, materialContext
+    );
+    const identities = new Map<string, PreparedRuntimeProfileIdentity>();
+    for (const recipe of material.recipes) {
+      identities.set(runtimeDigest(recipe), await PreparedRuntimeProfileIdentity.prepare({
+        profile: recipe,
+        identity: header,
+        assertCurrent: f.assertCurrent,
+        assertPreparationCurrent: f.assertCurrent,
+      }));
+    }
+    preparedIdentities = identities;
+    return captureRuntimeSource(
       f.profile,
       team,
       'TEST-model-preflight',
       'TEST-roster',
+      roster,
       {
-        revision: 'f'.repeat(64),
-        savedSettings: { cwd: f.root },
-        removedMembers: [],
-        members: [{ memberId: seed.memberId, name: 'team-lead', role: 'lead', settings: {} }],
-      },
-      { deferMcp: true, sources: owner }
+        ...materialContext,
+        ...(material.source.recipeSources ? { sourceReferences: material.source.recipeSources } : {}),
+        profileIdentity,
+      }
     );
-  return { ...f, scope, seed, owner, team, capture };
+  };
+  return { ...f, scope, seed, owner, team, capture, profileIdentity };
 }
 
 test('launcher source keeper refuses changed run, member and generation before preparation', async (t) => {
@@ -540,7 +573,7 @@ test('launcher source keeper refuses changed run, member and generation before p
     () => {}
   );
   assert.ok(published.selection);
-  const captured = f.capture(),
+  const captured = await f.capture(),
     capturedBytes = JSON.stringify(captured),
     selected = captured.recipeSources?.find((row) => row.memberId === f.seed.memberId);
   assert.ok(selected);
@@ -617,7 +650,7 @@ test('launcher source keeper refuses changed run, member and generation before p
 
 test('complete original Team scopes and member references produce private exact origins without changing retained bytes', async (t) => {
   const f = await runtimeFixture(t, 'main'),
-    seedCapture = f.capture();
+    seedCapture = await f.capture();
   assert.equal(
     captureRuntimeSourceProcessOrigin(
       f.profile,
@@ -644,9 +677,9 @@ test('complete original Team scopes and member references produce private exact 
     },
     () => {}
   );
-  const captureA = f.capture(),
+  const captureA = await f.capture(),
     bytesA = JSON.stringify(captureA);
-  const profileA = compileRuntimeCapture(f.profile, f.team, captureA, 'model-preflight', f.owner)
+  const profileA = compileRuntimeCapture(f.profile, f.team, captureA, 'model-preflight', f.owner, undefined, { profileIdentity: f.profileIdentity })
     .profiles[0]!;
   const profileBytes = JSON.stringify(profileA),
     probeA = await teamModelProbeProfile(profileA, f.captureFingerprintIdentity(), f.assertCurrent);
@@ -693,8 +726,8 @@ test('complete original Team scopes and member references produce private exact 
     },
     () => {}
   );
-  const captureB = f.capture();
-  const profileB = compileRuntimeCapture(f.profile, f.team, captureB, 'model-preflight', f.owner)
+  const captureB = await f.capture();
+  const profileB = compileRuntimeCapture(f.profile, f.team, captureB, 'model-preflight', f.owner, undefined, { profileIdentity: f.profileIdentity })
     .profiles[0]!;
   const recipeB = f.owner.resolveRecipe(captureB.recipeSources![0]!, f.scope, f.root, f.seed);
   assert.deepEqual(
@@ -713,7 +746,7 @@ test('complete original Team scopes and member references produce private exact 
     'full captures retain their original distinct source lineage'
   );
   assert.deepEqual(
-    compileRuntimeCapture(f.profile, f.team, captureA, 'model-preflight', f.owner).profiles[0],
+    compileRuntimeCapture(f.profile, f.team, captureA, 'model-preflight', f.owner, undefined, { profileIdentity: f.profileIdentity }).profiles[0],
     profileA
   );
   const originB = captureRuntimeSourceProcessOrigin(
@@ -763,7 +796,7 @@ test('live member retains its own original source and rejects a capture from ano
     },
     () => {}
   );
-  const initialCapture = f.capture();
+  const initialCapture = await f.capture();
   const seed = runtimeMemberProfileSchema.parse({
     ...f.seed,
     memberId: 'TEST-live-member',
@@ -921,7 +954,7 @@ for (const custody of ['whole-job', 'main', 'scoped-without-main'] as const)
       },
       () => {}
     );
-    const captured = f.capture();
+    const captured = await f.capture();
     const origin = captureRuntimeSourceProcessOrigin(
       f.profile,
       f.scope,

@@ -373,8 +373,12 @@ export async function qualifyRunSheetFocusRestoration(
     const close = board.element('.sheet [aria-label="Close run graph"]');
     await board.keyboardFocus(trigger);
     assert.equal(await board.cdp.evaluate(`document.activeElement===(${trigger})`), true);
-    await board.key('Enter');
+    // This qualification covers focus restoration, not Enter-key synthesis. Open
+    // through the real pointer path after establishing the native focus witness;
+    // the sheet captures this exact trigger and must restore it on Escape.
+    await board.click(trigger);
     await board.cdp.waitFor(board.element('.sheet'), 'RunSheet opens from its focused trigger');
+    assert.equal(await board.cdp.evaluate(`document.activeElement===(${trigger})`), true);
     await board.keyboardFocus(close);
     const before = await board.cdp.evaluate(
       `({inGraph:Boolean(${board.element('.sheet')}?.contains(document.activeElement)),onClose:document.activeElement===(${close}),onTrigger:document.activeElement===(${trigger})})`
