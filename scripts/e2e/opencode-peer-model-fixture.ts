@@ -184,8 +184,9 @@ export function createPeerModelFixture(options: {
       }
     } else {
       const isAck = peer?.[1] === 'ACK';
-      if (origin.from !== (isAck ? candidate.from : candidate.to) ||
-          origin.to !== (isAck ? candidate.to : candidate.from)) return reject();
+      // Every runtime-delivered app message is addressed to the local user;
+      // the logical peer direction is carried by `from` plus the signed candidate.
+      if (origin.from !== (isAck ? candidate.from : candidate.to) || origin.to !== 'user') return reject();
       const challenge = options.actions.get('challenge:' + nonce);
       if (!isAck && challenge && challenge.messageId !== relay) return reject();
       if (retry !== undefined) {
