@@ -1,0 +1,226 @@
+import { createHash } from 'node:crypto';
+import { closeSync, constants, fstatSync, lstatSync, openSync, read, realpathSync } from 'node:fs';
+import { verifyOpenCodeV2EmbeddedGraph } from '../adapters/providers/OpenCodeV2EmbeddedGraph.js';
+import {
+  captureOpenCodeConfigurationSource,
+  OpenCodeConfigurationError,
+} from '../adapters/providers/OpenCodeConfigurationSource.js';
+import { runtimeDigest } from '../runtime/identity.js';
+import {
+  readOpenCodeConfiguredModel,
+  selectOpenCodeV2ProviderConfiguration,
+} from './openCodeSelectedProviderConfiguration.js';
+import { ManagementCommandError } from '../management/commandRecords.js';
+import type { ProviderManagementProfile } from '../management/profile.js';
+import type { RuntimeSourceCandidate, RuntimeSourceRefusal } from './runtimeSourceContracts.js';
+
+export class RuntimeSourceAdmissionError extends ManagementCommandError {
+  constructor(readonly reason: RuntimeSourceRefusal) {
+    super('held');
+  }
+}
+
+/** Exact native protocols only; 0.169.0 has been qualified on Darwin ARM64. */
+export function qualifiedCodexProtocolRevision(version: string): '0.162.0' | '0.169.0' {
+  if (version === '0.162.0') return version;
+  if (version === '0.169.0' && process.platform === 'darwin' && process.arch === 'arm64')
+    return version;
+  throw new RuntimeSourceAdmissionError('unqualified-version');
+}
+
+/** Existing four provider routes only. Identity does not qualify a new native protocol. */
+export function assertRuntimeSourceNativePolicy(
+  seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate
+): void {
+  const cli = candidate.nativeCli;
+  if (!cli) return;
+  const unqualified = (): never => {
+    throw new RuntimeSourceAdmissionError('unqualified-version');
+  };
+  const [major, minor] = cli.version.split('.').map(Number);
+  if (seed.provider === 'opencode') {
+    const generation = seed.nativeGeneration ?? 'v1';
+    if (cli.generation !== generation)
+      throw new RuntimeSourceAdmissionError('generation-change-unqualified');
+    // Same stable V1 minimum as the existing installer, generation.ts (1.16.0).
+    // Stable V2 CLI is only a selector; the seed's qualified 2.1.4 engine still executes.
+    if (
+      generation === 'v1'
+        ? major !== 1 || minor! < 16
+        : major !== 2 || seed.protocolRevision !== '2.1.4' || seed.embedded?.version !== '2.1.4'
+    )
+      unqualified();
+  } else {
+    if (cli.generation !== undefined)
+      throw new RuntimeSourceAdmissionError('generation-change-unqualified');
+    if (seed.provider === 'codex') qualifiedCodexProtocolRevision(cli.version);
+    // Claude CLI compatibility is proven against the original seed's actual version below;
+    // its SDK revision is deliberately not used as a CLI version.
+  }
+  if (
+    !(seed.provider === 'opencode' && seed.nativeGeneration === 'v2') &&
+    (cli.executable.path !== candidate.executable.path ||
+      cli.executable.sha256 !== candidate.executable.sha256)
+  )
+    throw new RuntimeSourceAdmissionError('source-changed');
+}
+
+/** Persisted selections retain the seed qualification, even before native bytes are opened again. */
+export function assertRuntimeSourceQualification(
+  seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate
+): void {
+  const held = (): never => {
+    throw new ManagementCommandError('held');
+  };
+  assertRuntimeSourceNativePolicy(seed, candidate);
+  if (
+    candidate.executable.sha256 !== seed.executable.sha256 &&
+    (!candidate.nativeCli || (seed.provider === 'opencode' && seed.nativeGeneration === 'v2'))
+  )
+    held();
+  const embedded = seed.provider === 'opencode' ? seed.embedded : undefined;
+  if (candidate.openCodePreferences && seed.provider !== 'opencode') held();
+  if (
+    candidate.openCodeConfiguration &&
+    (!embedded || seed.provider !== 'opencode' || seed.nativeGeneration !== 'v2')
+  )
+    held();
+  if (candidate.openCodeDefault && !candidate.openCodeConfiguration) held();
+  if (
+    candidate.sourceKind === 'captured' &&
+    (candidate.executable.path !== seed.executable.path ||
+      candidate.executable.sha256 !== seed.executable.sha256)
+  )
+    held();
+  if (
+    candidate.embedded &&
+    (!embedded ||
+      candidate.embedded.version !== embedded.version ||
+      candidate.embedded.manifestSha256 !== embedded.manifestSha256 ||
+      candidate.embedded.platform !== embedded.platform ||
+      candidate.embedded.arch !== embedded.arch)
+  )
+    held();
+}
+
+/** Qualification precedes any native allocation; the whole immutable engine delivery remains pinned. */
+export async function verifyRuntimeSourceCandidate(
+  seed: ProviderManagementProfile,
+  candidate: RuntimeSourceCandidate,
+  assertCurrent: () => void
+): Promise<void> {
+  assertCurrent();
+  assertRuntimeSourceQualification(seed, candidate);
+  const configuration = candidate.openCodeConfiguration
+    ? captureOpenCodeConfigurationSource(seed, candidate.openCodeConfiguration)
+    : undefined;
+  if (configuration && seed.provider === 'opencode') {
+    const config = configuration.read(),
+      selected = readOpenCodeConfiguredModel(config);
+    if (
+      runtimeDigest(selected ?? null) !== runtimeDigest(candidate.openCodeDefault ?? null) ||
+      !(selected ?? seed.nativeModel)
+    )
+      throw new OpenCodeConfigurationError('configuration-changed');
+    const effective =
+      readOpenCodeConfiguredModel({
+        model: candidate.openCodePreferences?.defaultModelId ?? undefined,
+      }) ??
+      selected ??
+      seed.nativeModel;
+    selectOpenCodeV2ProviderConfiguration(config, effective!, seed.environment);
+  }
+  const checks: Awaited<ReturnType<typeof verifyRuntimeSourceExecutable>>[] = [];
+  try {
+    checks.push(await verifyRuntimeSourceExecutable(candidate.executable, assertCurrent));
+    if (candidate.nativeCli && candidate.nativeCli.executable.path !== candidate.executable.path)
+      checks.push(
+        await verifyRuntimeSourceExecutable(candidate.nativeCli.executable, assertCurrent)
+      );
+    const embedded = seed.provider === 'opencode' ? seed.embedded : undefined;
+    if (embedded) await verifyOpenCodeV2EmbeddedGraph(candidate.embedded ?? embedded);
+    for (const check of checks) check.assertCurrent();
+    if (configuration && !configuration.isCurrent())
+      throw new OpenCodeConfigurationError('configuration-changed');
+  } finally {
+    for (const check of checks) check.close();
+  }
+}
+
+/** Bounded reads retain the original descriptor until the caller's synchronous acceptance. */
+export async function verifyRuntimeSourceExecutable(
+  executable: { path: string; sha256: string },
+  assertOwnerCurrent: () => void
+): Promise<{ assertCurrent(): void; close(): void }> {
+  const held = (): never => {
+    throw new ManagementCommandError('held');
+  };
+  assertOwnerCurrent();
+  const path = executable.path;
+  if (realpathSync(path) !== path) held();
+  const before = lstatSync(path, { bigint: true });
+  if (
+    !before.isFile() ||
+    before.isSymbolicLink() ||
+    before.size > 1024n * 1024n * 1024n ||
+    (process.platform !== 'win32' && (before.mode & 0o111n) === 0n)
+  )
+    held();
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  let closed = false;
+  const close = () => {
+    if (!closed) {
+      closed = true;
+      closeSync(fd);
+    }
+  };
+  const assertCurrent = () => {
+    assertOwnerCurrent();
+    if (closed || realpathSync(path) !== path) held();
+    for (const after of [fstatSync(fd, { bigint: true }), lstatSync(path, { bigint: true })]) {
+      if (
+        !after.isFile() ||
+        after.isSymbolicLink() ||
+        before.dev !== after.dev ||
+        before.ino !== after.ino ||
+        before.size !== after.size ||
+        before.mode !== after.mode ||
+        before.mtimeNs !== after.mtimeNs ||
+        before.ctimeNs !== after.ctimeNs
+      )
+        held();
+    }
+  };
+  try {
+    assertCurrent();
+    const hash = createHash('sha256'),
+      buffer = Buffer.allocUnsafe(64 * 1024),
+      size = Number(before.size);
+    let position = 0;
+    while (position < size) {
+      assertOwnerCurrent();
+      const count = await new Promise<number>((resolve, reject) => {
+        read(
+          fd,
+          buffer,
+          0,
+          Math.min(buffer.length, size - position),
+          position,
+          (error, bytesRead) => (error ? reject(error) : resolve(bytesRead))
+        );
+      });
+      assertOwnerCurrent();
+      if (count <= 0 || count > size - position) held();
+      hash.update(buffer.subarray(0, count));
+      position += count;
+    }
+    assertCurrent();
+    if (hash.digest('hex') !== executable.sha256) held();
+    return { assertCurrent, close };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}

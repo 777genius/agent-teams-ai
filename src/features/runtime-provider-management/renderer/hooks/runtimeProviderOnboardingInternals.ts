@@ -1,5 +1,13 @@
 import {
+  classifyAnalyticsError,
+  elapsedMsSince,
+  recordProviderOnboardingStepEnd,
+  type AnalyticsOnboardingStep,
+  type AnalyticsOnboardingStepOutcome,
+} from '@renderer/analytics/productAnalytics';
+import {
   findRuntimeProviderOnboardingPlanEntry,
+  getRuntimeProviderOnboardingCredentialUrls,
   getOpenCodeV2PlanLimitation,
   getRuntimeProviderOnboardingPlanProviderIds,
   isRuntimeProviderOnboardingPlanRoutable,
@@ -8,15 +16,78 @@ import {
   RUNTIME_PROVIDER_ONBOARDING_PLANS,
 } from '../../core/domain';
 
-import type { RuntimeProviderDirectoryEntryDto } from '../../contracts';
+import type { RuntimeProviderDirectoryEntryDto, RuntimeProviderModelDto } from '../../contracts';
 import type {
   OpenCodeGeneration,
   RuntimeProviderOnboardingPlan,
   RuntimeProviderOnboardingPlanId,
   RuntimeProviderOnboardingProgress,
+  RuntimeProviderOnboardingStage,
+  RuntimeProviderQuickConnectGate,
 } from '../../core/domain';
-import type { RuntimeProviderManagementState } from './useRuntimeProviderManagement';
-import type { RuntimeProviderOnboardingPlanStatus } from './useRuntimeProviderOnboarding';
+import type {
+  RuntimeProviderManagementState,
+  RuntimeProviderManagementActions,
+} from './runtimeProviderManagementTypes';
+import type { RuntimeProviderOnboardingProgressRepository } from '../adapters/runtimeProviderOnboardingProgressRepository';
+
+export type RuntimeProviderOnboardingMode = 'provider' | 'wizard';
+export interface RuntimeProviderOnboardingPlanStatus {
+  readonly plan: RuntimeProviderOnboardingPlan;
+  readonly state: 'pending' | 'connected' | 'active' | 'ready';
+}
+
+export interface RuntimeProviderOnboardingState {
+  readonly mode: RuntimeProviderOnboardingMode;
+  readonly plans: readonly RuntimeProviderOnboardingPlan[];
+  readonly selectedPlanIds: readonly RuntimeProviderOnboardingPlanId[];
+  readonly wizardStarted: boolean;
+  readonly resumable: boolean;
+  readonly progress: RuntimeProviderOnboardingProgress | null;
+  readonly openCodeGeneration: OpenCodeGeneration;
+  readonly activePlan: RuntimeProviderOnboardingPlan | null;
+  readonly planStatuses: readonly RuntimeProviderOnboardingPlanStatus[];
+  readonly stage: RuntimeProviderOnboardingStage;
+  readonly stageError: string | null;
+  readonly recommendedModel: RuntimeProviderModelDto | null;
+  readonly verifiedModelId: string | null;
+  readonly runtimeGate: RuntimeProviderQuickConnectGate;
+  readonly runtimeUpdateRequired: boolean;
+  readonly runtimePreparing: boolean;
+  readonly management: RuntimeProviderManagementState;
+}
+
+export interface RuntimeProviderOnboardingActions {
+  readonly management: RuntimeProviderManagementActions;
+  togglePlan(planId: RuntimeProviderOnboardingPlanId): void;
+  startWizard(): Promise<void>;
+  restartWizard(): void;
+  installOrUpdateRuntime(): Promise<void>;
+  beginConnect(): void;
+  beginVerification(): void;
+  submitConnect(): Promise<boolean>;
+  verifyModel(modelId: string): Promise<void>;
+  acceptVerifiedModel(): void;
+  /** Opens the given key page of the active plan, or its primary page. */
+  openCredentialPage(url?: string): Promise<void>;
+  /** Picks the V2 integration for one console domain of the active plan. */
+  chooseRoute(v2ProviderId: string): void;
+  clearCompletedWizard(): void;
+}
+
+export interface UseRuntimeProviderOnboardingOptions {
+  readonly enabled: boolean;
+  readonly mode: RuntimeProviderOnboardingMode;
+  readonly providerId?: string | null;
+  readonly projectPath?: string | null;
+  readonly runtimeGate: RuntimeProviderQuickConnectGate;
+  /** Plans with routes connect per route on V2; defaults to V1. */
+  readonly openCodeGeneration?: OpenCodeGeneration;
+  readonly runtimeUpdateRequired?: boolean;
+  readonly onInstallOrUpdateRuntime: () => Promise<void> | void;
+  readonly onProviderChanged?: () => Promise<void> | void;
+  readonly progressRepository?: RuntimeProviderOnboardingProgressRepository;
+}
 
 export const DEFAULT_WIZARD_PLAN_IDS: readonly RuntimeProviderOnboardingPlanId[] = [
   'supergrok',
@@ -98,7 +169,9 @@ export function getOnboardingPlanStatuses(
     if (progress?.completedPlanIds.includes(plan.id)) return { plan, state: 'ready' };
     if (activePlan?.id === plan.id && wizardStarted) return { plan, state: 'active' };
     const entry = findRuntimeProviderOnboardingPlanEntry(
-      plan.id, generation, management.directoryEntries
+      plan.id,
+      generation,
+      management.directoryEntries
     );
     return {
       plan,
@@ -124,7 +197,8 @@ export function getSupportedWizardProgress(
   if (!selectedPlanIds.length) return null;
   const completedPlanIds = progress.completedPlanIds.filter((id) => selectedPlanIds.includes(id));
   const currentPlanId =
-    progress.currentPlanId && selectedPlanIds.includes(progress.currentPlanId) &&
+    progress.currentPlanId &&
+    selectedPlanIds.includes(progress.currentPlanId) &&
     !completedPlanIds.includes(progress.currentPlanId)
       ? progress.currentPlanId
       : (selectedPlanIds.find((id) => !completedPlanIds.includes(id)) ?? null);
@@ -141,11 +215,81 @@ export function toggleSupportedWizardPlan(
   planId: RuntimeProviderOnboardingPlanId,
   generation: OpenCodeGeneration
 ): readonly RuntimeProviderOnboardingPlanId[] {
-  if (getOpenCodeV2PlanLimitation(planId, generation)) return getSupportedWizardPlanIds(current, generation);
+  if (getOpenCodeV2PlanLimitation(planId, generation))
+    return getSupportedWizardPlanIds(current, generation);
   const toggled = current.includes(planId)
     ? current.filter((id) => id !== planId)
     : RUNTIME_PROVIDER_ONBOARDING_PLANS.filter(
         (plan) => current.includes(plan.id) || plan.id === planId
       ).map((plan) => plan.id);
   return getSupportedWizardPlanIds(toggled, generation);
+}
+
+export type RecordOnboardingStep = (
+  step: AnalyticsOnboardingStep,
+  success: boolean,
+  startedAtMs: number,
+  error?: unknown,
+  providerOverride?: string | null,
+  outcomeOverride?: AnalyticsOnboardingStepOutcome
+) => void;
+export async function openOnboardingCredentialPage(
+  activePlan: RuntimeProviderOnboardingPlan | null,
+  url: string | undefined,
+  selectRoute: (planId: RuntimeProviderOnboardingPlanId, providerId: string) => void,
+  openExternal: (url: string) => Promise<unknown>,
+  recordStep: RecordOnboardingStep
+): Promise<void> {
+  const startedAtMs = Date.now();
+  const credentialUrls = activePlan ? getRuntimeProviderOnboardingCredentialUrls(activePlan) : [];
+  // Only the plan's own pages may be opened.
+  const credentialUrl =
+    url === undefined ? credentialUrls[0] : credentialUrls.find((item) => item === url);
+  if (!activePlan || !credentialUrl) {
+    return;
+  }
+  // On V2, the key page the user opens picks the integration for that account region.
+  const route = activePlan.routeChoices?.find((item) => item.credentialUrl === credentialUrl);
+  if (route) {
+    selectRoute(activePlan.id, route.v2ProviderId);
+  }
+  try {
+    await openExternal(credentialUrl);
+    recordStep('credential_open', true, startedAtMs, null, activePlan.providerId);
+  } catch (error) {
+    recordStep('credential_open', false, startedAtMs, error, activePlan.providerId);
+    throw error;
+  }
+}
+
+export function recordOnboardingStepResult(
+  providerId: string | null,
+  step: AnalyticsOnboardingStep,
+  success: boolean,
+  startedAtMs: number,
+  error: unknown,
+  providerOverride: string | null,
+  outcomeOverride?: AnalyticsOnboardingStepOutcome
+): void {
+  const outcome = outcomeOverride ?? (success ? 'completed' : 'failed');
+  recordProviderOnboardingStepEnd({
+    provider: providerOverride ?? providerId,
+    step,
+    outcome,
+    durationMs: elapsedMsSince(startedAtMs),
+    errorClass: outcome === 'failed' ? classifyAnalyticsError(error) : 'none',
+  });
+}
+
+export function createOnboardingStepRecorder(providerId: string | null): RecordOnboardingStep {
+  return (step, success, startedAtMs, error = null, providerOverride = null, outcomeOverride) =>
+    recordOnboardingStepResult(
+      providerId,
+      step,
+      success,
+      startedAtMs,
+      error,
+      providerOverride,
+      outcomeOverride
+    );
 }

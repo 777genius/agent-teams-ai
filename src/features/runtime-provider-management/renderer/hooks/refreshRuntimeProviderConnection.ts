@@ -28,10 +28,14 @@ interface ConnectionRefreshInput {
 }
 
 async function refreshSharedDirectory(input: ConnectionRefreshInput): Promise<boolean> {
-  if (!input.directorySupported) return true;
+  if (input.runtimeId !== 'opencode' || !input.directorySupported) return true;
   // A deep-linked directory may be filtered. Publish an unfiltered summary for
   // selectors without treating that page as authority or changing its query.
   const readToken = getRuntimeProviderDirectoryReadToken(input.projectPath);
+  const isCurrent = (): boolean =>
+    input.isContextCurrent() &&
+    input.isRuntimeRevisionCurrent() &&
+    getRuntimeProviderDirectoryReadToken(input.projectPath) === readToken;
   try {
     const response = await withUiTimeout(
       api.runtimeProviderManagement.loadProviderDirectory({
@@ -46,7 +50,7 @@ async function refreshSharedDirectory(input: ConnectionRefreshInput): Promise<bo
       }),
       'Provider metadata refresh timed out'
     );
-    if (!input.isContextCurrent() || !input.isRuntimeRevisionCurrent()) return false;
+    if (!isCurrent()) return false;
     if (response.error || !response.directory || response.directory.entries.length === 0) {
       markRuntimeProviderDirectoryScopeUnverified(input.projectPath);
       return false;
@@ -75,7 +79,7 @@ async function refreshSharedDirectory(input: ConnectionRefreshInput): Promise<bo
     }
     return true;
   } catch {
-    if (input.isContextCurrent() && input.isRuntimeRevisionCurrent()) {
+    if (isCurrent()) {
       markRuntimeProviderDirectoryScopeUnverified(input.projectPath);
     }
     return false;
@@ -87,25 +91,34 @@ async function refreshSharedDirectory(input: ConnectionRefreshInput): Promise<bo
 export async function refreshRuntimeProviderConnection(
   input: ConnectionRefreshInput
 ): Promise<'refreshed' | 'warning' | 'stale'> {
+  const isCurrent = (): boolean => input.isContextCurrent() && input.isRuntimeRevisionCurrent();
+  if (!isCurrent()) return 'stale';
   // Preserve the existing full cache if the post-write refresh succeeds.
   // Stale in-flight pre-write reads may no longer publish into this scope.
-  invalidateRuntimeProviderDirectoryScopeReads(input.projectPath);
+  if (input.runtimeId === 'opencode')
+    invalidateRuntimeProviderDirectoryScopeReads(input.projectPath);
+  const mutationReadToken = getRuntimeProviderDirectoryReadToken(input.projectPath);
   const sharedDirectoryRefresh = refreshSharedDirectory(input);
   try {
     const externalRefreshResult = await input.refreshExternal();
-    if (!input.isContextCurrent()) return 'stale';
+    if (!isCurrent()) return 'stale';
     // A failed summary invalidates the scope again. Let it settle before
     // either replacement read starts, while keeping view and directory parallel.
     const sharedDirectoryRefreshed = await sharedDirectoryRefresh;
-    if (!input.isContextCurrent()) return 'stale';
+    if (!isCurrent()) return 'stale';
     // Observe both results before downgrading cache authority. Otherwise a
     // fast view failure can invalidate an in-flight, successful directory read.
+    const replacementReadToken = getRuntimeProviderDirectoryReadToken(input.projectPath);
     const [viewResult, directoryResult] = await Promise.allSettled([
-      Promise.resolve().then(() => input.refreshView()),
-      Promise.resolve().then(() => input.refreshDirectory()),
+      Promise.resolve().then(() => (isCurrent() ? input.refreshView() : false)),
+      Promise.resolve().then(() => (isCurrent() ? input.refreshDirectory() : false)),
     ]);
-    if (!input.isContextCurrent() || !input.isRuntimeRevisionCurrent()) return 'stale';
-    if (directoryResult.status === 'rejected') {
+    if (!isCurrent()) return 'stale';
+    if (
+      input.runtimeId === 'opencode' &&
+      directoryResult.status === 'rejected' &&
+      getRuntimeProviderDirectoryReadToken(input.projectPath) === replacementReadToken
+    ) {
       markRuntimeProviderDirectoryScopeUnverified(input.projectPath);
     }
     const viewRefreshed = viewResult.status === 'fulfilled' && viewResult.value === true;
@@ -119,8 +132,15 @@ export async function refreshRuntimeProviderConnection(
       : 'refreshed';
   } catch {
     await sharedDirectoryRefresh;
-    if (!input.isContextCurrent()) return 'stale';
-    markRuntimeProviderDirectoryScopeUnverified(input.projectPath);
+    if (!isCurrent()) return 'stale';
+    // A newer credential change owns its own cache generation. If our summary
+    // failed and already invalidated this generation, no second mark is needed.
+    if (
+      input.runtimeId === 'opencode' &&
+      getRuntimeProviderDirectoryReadToken(input.projectPath) === mutationReadToken
+    ) {
+      markRuntimeProviderDirectoryScopeUnverified(input.projectPath);
+    }
     return 'warning';
   }
 }

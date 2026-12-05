@@ -1,0 +1,176 @@
+# PR 982 (Stage 1 host migration): open failures after the e2e pass
+
+Measured on PR head f96182cd1 (CI) and reproduced locally. Everything marked FIXED is already
+in the branch fix/pr982-e2e-batch3 (on top of f96182cd1). Everything marked OPEN needs a decision
+or knowledge of the Stage 1 design; none of it was guessed at.
+
+## Agreed direction (owner decision, 2026-12-05)
+
+Migrate the implementation behind the existing product, not the product:
+same Launch button, saved teams, member/model/provider settings, accounts, Stop/Resume/Restart.
+The new Host becomes the default path automatically. The Host descriptor/profile is an internal detail
+built from existing settings through the existing resolvers and provider-management adapters
+(captureDesktopRetainedLegacyRuntime already reuses ClaudeBinaryResolver, CodexBinaryResolver, the OpenCode
+installer, ConfigManager and ProviderConnectionService); integrity pins for binaries/config stay.
+Existing teams are imported automatically with the existing stopped-import code (originals are kept until a
+confirmed migration; never co-owned by Legacy and Host). Legacy stays read-only for migration until proven
+unnecessary. Planned slices: (1) automatic Host profile from existing settings, (2) import/compatibility glue,
+(3) switch the existing Launch to the Host by default, packaging, safe fallback.
+
+Consequences for the open items in this file:
+- Items 1, 5 and 7 below (Launch visibility with unknown liveness, installer after restart, OAuth restore) decide
+  whether slice 3 is safe: with Host as default they hit every user. The conservative `isAlive === false`
+  rule exists to avoid double ownership; slice 3 has to supply a proof of "not running" for migrated teams.
+- The stopped-import lanes (import, import-lifecycle) are red in CI; slice 2 depends on them.
+- A live-account verification harness is only worth building after slice 1 (no hand-made descriptor).
+
+## How to reproduce quickly
+
+- Node must be exactly 24.21.0 (the native tests assert it). Rebuild better-sqlite3 for Node first:
+  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many
+  vitest files fail for environment reasons only.
+- Build first: `pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build`.
+- Frontend shard as CI runs it:
+  `pnpm exec vitest run --maxWorkers=2 --shard=2/4 --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'`
+- Offline Host Desktop lane (Linux, about 1 minute after install/build):
+  prepare inputs with the steps of `.github/actions/prepare-host-emulated-inputs`, then run
+  `xvfb-run ... node scripts/legacy-agent-host/desktop-backend-smoke.ts` with
+  `LEGACY_DESKTOP_BACKEND_GO=1 LEGACY_DESKTOP_EMULATED_ONLY=1 LEGACY_DESKTOP_PROOF_MODE=emulated-claude-runtime-ui`.
+  The smoke exposes `window.__agentTeamsDevStore.getState()` over CDP, which is enough to read
+  `selectedTeamData.isAlive` while it waits.
+
+## FIXED in this branch
+
+- Launch screen regression: while this project owns the launching run, ProjectScopedTeamDetailView
+  renders the full team screen again (members, tasks, chat, banner) instead of only a progress bar.
+- Strict broker tsconfig: src/features/agent-backend was pulled into tools/owned-process-broker
+  through nativeGateContext -> nativeGateDiagnostics -> nativeCapturedScenario (197 TS errors on
+  Host process fixtures and owned native, all platforms). Heavy diagnostics split into
+  nativeEmulatedSourceDiagnostics.ts, tsconfig excludes/includes adjusted.
+  NOTE: nativeEmulatedOwnerLossScenario.ts compared `binding.profileDigest`, which no longer exists;
+  I replaced it with `binding.mainEpoch`. That is a guess at the intent, please confirm.
+- Landing audit: vue-i18n and the pinned @intlify overrides 11.4.16 -> 11.4.25 (new advisories,
+  same pin is on main, so `build` and `Exact-SHA production-domain static artifacts` fail there too).
+- native-prompt-suggestions-host.native.ts now calls `team.launch.capture {initial:true}` before
+  `team.launch.start` (verified with the real Claude CLI).
+- member-attachment-delivery tests: bounds and the Codex profile are selected through the fixture
+  (`selectProfile`) before qualification. Editing a qualified profile afterwards is correctly refused
+  by the protected profile identity (and the loss latch is sticky). Two tests passed before only
+  because the mutation itself produced the expected `hold`.
+- desktopRuntimeSources / desktopBackendFeature fixtures: the owner needs
+  LEGACY_AGENT_HOST_PROFILE_PATH/SHA256 in its descriptor env and the test Host entry must pass the
+  same `sourceInstallation` that packages/legacy-agent-host/src/cli.ts derives from the env.
+- opencode-v2-management smoke waits for the Models tab to be enabled and spinners to stop; the
+  live-membership smoke reads protected v2 runtime source records.
+
+## OPEN, needs the author
+
+1. Offline Host Desktop lanes (linux claude, codex, selection; same frames in each):
+   `desktop-emulated-runtime-ui.ts:84` waits for a `Launch` button on the saved team page and times out.
+   The page shows the team, but no offline banner. TeamDetailView now renders the banner only when
+   `data.isAlive === false` (main used `!data.isAlive`). In the seeded team there is no persisted launch
+   (`team.launch.read` yields no launch before the initial capture) and `runtimeNeverLaunched` is not set
+   because alice has a delivery binding, so createHostTeamsApi.getData passes `isAlive` undefined and there
+   is no Launch control at all. Decide: seed the team as never launched, run the initial capture earlier,
+   or offer Launch when liveness is unknown (the last one weakens the double-launch protection).
+   I tried "not-started members of a never-submitted launch are offline" in createHostTeamLifecycle; it did
+   not change this case and was reverted.
+2. Shard 2/4, 20 tests: test/features/agent-backend/capturedWindowsSelection.test.ts (11) and
+   capturedWindowsSourceHistory.test.ts (9). `CapturedWindowsRuntimeSources.select()` returns undefined
+   because recipes are only registered by the asynchronous prepare path introduced in e91550e88; the
+   fixtures never prepare. Needs a rewrite to the new prepare/settle contract.
+3. capturedOpenCodeLaunchTransfer.test.ts (2): uses the old error code `held` (now `hold`) and reads the
+   launch before any initial capture. Adding the capture alone makes the model probe fail afterwards.
+4. runtimeActivityFacade.test.ts ("projects actual NDJSON Runtime activity ..."): after `team.launch.capture`
+   succeeds, `team.launch.start` for TEST-ordinary-launch answers `{ok:false, code:'hold', outcome:'unknown'}`.
+   No TeamLaunchError, TeamOwnerError, RuntimeOwnerError or BackendRoutingError is constructed for it, so it
+   is not a thrown refusal (look at the Host reply path and timeouts).
+5. Possible product bug: desktopRuntimeSources "restarted installer resumes the Host snapshot before any new
+   acquisition". After a restart with an interrupted install (receipt phase `prepared`),
+   CapturedOpenCodeRuntimeInstaller.select() calls `sources.current()`, which the Host answers `held`
+   (recoverRuntimeSourcePublication/familyOriginals: one unfinished command), so install never reaches recover.
+6. Real Runtime Provider Count E2E, job `pinned CLI metadata (linux-x64)`, step "Real OpenCode Alice/Bob peer
+   delivery with localhost model": alice sends the challenge, bob sends the ACK, then the relay of the ACK to
+   alice fails with "OpenCode existing host is unhealthy or its process identity changed" (orchestrator).
+   Failed in 3 of the last 6 completed runs. Artifacts: opencode-alice-bob-local-model-*.
+7. Offline Host Desktop (darwin-arm64, opencode-v2-resume): "captured group cleanup unconfirmed; receipt
+   retains debt and no further signal is authorized" (desktop-proof-evidence.ts:80). The same message appeared on
+   Linux right after the live-membership assertion in item 8 failed (mixed Create + Launch had already completed
+   with the real Claude, Codex and OpenCode binaries against scripted model servers), so it may be a consequence
+   of an earlier failed step and not a separate cleanup bug. Not reproduced on darwin.
+8. live-membership smoke (opencode-v2-management lane on Linux): the poll "original global and project source
+   capture while Create is open" times out because only the global seed protected record exists. Contract
+   decision for the author (should a project record exist at that point?).
+9. Behavior seen with real agents on the current head (legacy path):
+   - SIGTERM to the Electron main process orphans teammate runtimes (ppid 1) and a relaunch may start a
+     duplicate runtime (sweep and self-heal are off by design).
+   - Opening a running per-project team from the home "Running teams" card while another project is selected
+     shows "Not launched in this project yet" with a Launch button (risk of a double launch).
+   - After Create the UI stayed on the Teams list; the new team appeared only after an app restart
+     (not confirmed, only observed once).
+
+## Additional failures found after the full CI run on f96182cd1 (49 red checks)
+
+CI grouped by failing step: Embedded V2.1.4 original Host (5, same member-attachment-delivery family as
+above, FIXED), Host process fixtures (5) and owned native (2) (TS, FIXED), frontend shards 1/4, 2/4, 3/4, 4/4,
+Offline Host Desktop lanes (about 17: linux claude, codex, opencode, collaboration, import, import-lifecycle,
+cross-team, team, selection, claude-lifecycle, opencode-v2-management; darwin opencode-v2-*, installer),
+packaged smokes (darwin and win32), windows-v2 packaged, plan jobs, packaged full gate, Full qualification,
+and the dependency audits (FIXED). Most lane failures are expected to be the same Launch/isAlive and
+source-contract families above; they were not each reproduced.
+
+Frontend shard failures other than the ones listed above (all reproduced locally on Node 24):
+
+- FIXED test/features/runtime-provider-management/capturedClaudeAuthentication.test.ts: the fixture
+  `restore` mock asserted a target id string, production passes the whole intent object.
+- FIXED src/renderer/components/dashboard/DashboardProviderSummary.test.tsx (4): the module mock lacked
+  `resolveOpenCodeQuickConnectRuntimeRevision`, newly imported by useProviderConnectionSummary (c55129f42).
+- FIXED test/main/features/runtime-provider-management/registerRuntimeProviderManagementIpc.test.ts:
+  generic connect now receives `{ isCurrent }` and binds its sender through captureSender.
+- OPEN test/features/agent-backend/hostAttachmentUpload.test.ts ("resolves native bytes only for the exact
+  current claimed input ..."): builds a synthetic MemberEntry without protected profile identities, so
+  projectMemberInput holds. Needs the real native-member-actions fixture instead of a hand-built entry.
+- OPEN test/features/agent-backend/capturedWindowsSourceProofLifetime.test.ts (9): same Windows source
+  contract family as item 2 above.
+- OPEN, LIKELY PRODUCT BUG test/features/runtime-provider-management/capturedManagement.safe-e2e.test.ts
+  (actual IPC facade -> captured Desktop owner -> standalone Host -> TEST native process): submitting an OAuth
+  code fails with "Unable to confirm the original sign-in operation." CapturedProviderOAuth.submitCode ->
+  DesktopBackendManagementTargets.restoreOAuthManagement -> restoreOriginalManagementTarget ->
+  CapturedRuntimeSources.managementOriginal gets Host `held`. The Host handler
+  (createRuntimeSourceMethods.ts, managementOriginal) requires the stored OAuth command to be phase
+  `completed`, but submitCode runs while the operation is still in flight. DesktopBackendManagementTargets
+  only takes that branch when `targetId(selected) !== saved.targetId`, i.e. when the saved intent points at a
+  source revision other than the selected row's current one. So the failure needs a revision change between
+  starting the OAuth operation and submitting the code (the e2e does that); pasting a code with no revision
+  change was not shown to fail. The gap is: a restore for an in-flight operation reuses a completed-only
+  lookup. The check in the test's `finally` block also masks this error with a credential
+  count assertion (only assert it when the body passed).
+- OPEN, shard 4/4 and others may also contain env-only noise: the sqlite module must be rebuilt for Node.
+
+## What the Host path has and has not been verified with
+
+The Host path is opt-in: the app uses it only when AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH and
+AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 are set (AGENT_TEAMS_HOST_CANDIDATE=1 for dev:mcp); nothing in product
+code writes that descriptor, only test fixtures do. The existing native lanes run the real Claude, Codex and
+OpenCode binaries against local scripted model servers. There is no harness that runs the Host path with real
+accounts. Everything under "Verified OK with real agents" below was run on the legacy path.
+
+## Host-mode launch readiness (found with the dev Host switch)
+
+With the Host selected, the Create/Launch dialog stays blocked ("Runtime environment is not available - launch is blocked") even when
+the Host's own model probes pass (Claude `opus`, Codex `gpt-6-astra`: `ok: true`). Measured: catalogs are well formed and fresh, the Codex
+account snapshot via the Host is healthy (`launchAllowed`, ChatGPT), Claude is `authenticated`/`authoritative`, but
+`capabilities.teamLaunch` is `false`. `src/main/ipc/cliInstaller.ts` (`projectProviderAuthority`) only reports `teamLaunch` when the
+provider status already has `teamLaunch === true`, and the Host-fed status sources hard-code `false`
+(`CapturedRuntimeProviderStatusClient.ts` for Codex and OpenCode, `capturedClaudeMetadata.ts` for Claude); Codex is also `model_only`,
+`unknown`, unauthenticated there, with the account truth merged later in the renderer. So `hasEffectiveProviderLaunchAuthority` can never
+become true in Host mode. It looked ready once only because the legacy CLI status (`teamLaunch: true`) was still shown before the
+Host-fed status replaced it (and a catalog older than 30 s is projected stale). Suggested rule, no new subsystem: `teamLaunch` is true
+when the descriptor has a management target for the runtime, the provider is authenticated and its catalog is fresh; the Host's
+create/launch preflight stays the proof of execution. Needs a decision because those sources and their tests state the opposite on purpose.
+
+## Verified OK with real agents (legacy path, PR head c6659ae10 plus the fixes above)
+
+Mixed Claude + Codex + OpenCode team (3-task pipeline, review approved, cross-provider DMs in all
+directions, user DMs to all providers, Stop + Relaunch with history), live add/remove of members,
+OpenCode-only team, cross-team messages between two leads.

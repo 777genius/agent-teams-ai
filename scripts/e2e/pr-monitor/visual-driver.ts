@@ -156,18 +156,34 @@ export class VisualBoard {
         `(()=>{const e=${expression},hit=document.elementFromPoint(${point.x},${point.y});return hit===e||e.contains(hit)?true:(hit?hit.tagName+'.'+String(hit.className).slice(0,80):'none');})()`
       );
     const center = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    const visiblePoint = async (box: Box) => {
+      let point = center(box);
+      let result = await hit(point);
+      // Dense timelines can overlap a marker's enlarged hit area with the center
+      // of a forecast. Use a visible part of the same control, as a real pointer
+      // can; every candidate must still hit the intended element or its child.
+      for (const [horizontal, vertical] of [
+        [0.1, 0.1],
+        [0.9, 0.1],
+        [0.1, 0.9],
+        [0.9, 0.9],
+      ] as const) {
+        if (result === true) break;
+        point = { x: box.x + box.width * horizontal, y: box.y + box.height * vertical };
+        result = await hit(point);
+      }
+      return { point, result };
+    };
     await this.cdp.evaluate(`(${expression}).scrollIntoView({block:'nearest',inline:'nearest'})`);
     let box = await this.box(expression);
     assert(box.width > 0 && box.height > 0, 'Visual control is not displayed');
-    let point = center(box);
-    let result = await hit(point);
+    let { point, result } = await visiblePoint(box);
     if (result !== true) {
       // "nearest" can align a row under the board's sticky time axis. Both boards
       // apply the same deterministic fallback before the real pointer input.
       await this.cdp.evaluate(`(${expression}).scrollIntoView({block:'center',inline:'nearest'})`);
       box = await this.box(expression);
-      point = center(box);
-      result = await hit(point);
+      ({ point, result } = await visiblePoint(box));
     }
     assert.equal(
       result,

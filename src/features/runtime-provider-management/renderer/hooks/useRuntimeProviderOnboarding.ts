@@ -1,23 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import {
-  classifyAnalyticsError,
-  elapsedMsSince,
-  recordProviderOnboardingStepEnd,
-} from '@renderer/analytics/productAnalytics';
 import { api } from '@renderer/api';
 
 import {
   completeRuntimeProviderOnboardingPlan,
   createRuntimeProviderOnboardingProgress,
   findRuntimeProviderOnboardingPlanByProviderId,
-  getRuntimeProviderOnboardingCredentialUrls,
   getRuntimeProviderOnboardingPlan,
   isRuntimeProviderOnboardingPlanRoutable,
   rankRecommendedRuntimeProviderModels,
   resolveRuntimeProviderOnboardingPlan,
   RUNTIME_PROVIDER_ONBOARDING_PLANS,
 } from '../../core/domain';
+import { canConnectCompletedProvider } from './runtimeProviderConnectionUi';
 import {
   createRuntimeProviderOnboardingProgressRepository,
   type RuntimeProviderOnboardingProgressRepository,
@@ -34,84 +29,26 @@ import {
   getSupportedWizardProgress,
   isCopilotExplicitModelUnsupported,
   toggleSupportedWizardPlan,
+  openOnboardingCredentialPage,
+  createOnboardingStepRecorder,
+  type UseRuntimeProviderOnboardingOptions,
+  type RuntimeProviderOnboardingState,
+  type RuntimeProviderOnboardingActions,
 } from './runtimeProviderOnboardingInternals';
-import {
-  type RuntimeProviderManagementActions,
-  type RuntimeProviderManagementState,
-  useRuntimeProviderManagement,
-} from './useRuntimeProviderManagement';
+import { useRuntimeProviderManagement } from './useRuntimeProviderManagement';
 
 import type { RuntimeProviderModelDto } from '../../contracts';
 import type {
-  OpenCodeGeneration,
-  RuntimeProviderOnboardingPlan,
   RuntimeProviderOnboardingPlanId,
   RuntimeProviderOnboardingProgress,
   RuntimeProviderOnboardingStage,
-  RuntimeProviderQuickConnectGate,
 } from '../../core/domain';
-import type {
-  AnalyticsOnboardingStep,
-  AnalyticsOnboardingStepOutcome,
-} from '@renderer/analytics/productAnalytics';
-
-export type RuntimeProviderOnboardingMode = 'provider' | 'wizard';
-export interface RuntimeProviderOnboardingPlanStatus {
-  readonly plan: RuntimeProviderOnboardingPlan;
-  readonly state: 'pending' | 'connected' | 'active' | 'ready';
-}
-
-export interface RuntimeProviderOnboardingState {
-  readonly mode: RuntimeProviderOnboardingMode;
-  readonly plans: readonly RuntimeProviderOnboardingPlan[];
-  readonly selectedPlanIds: readonly RuntimeProviderOnboardingPlanId[];
-  readonly wizardStarted: boolean;
-  readonly resumable: boolean;
-  readonly progress: RuntimeProviderOnboardingProgress | null;
-  readonly openCodeGeneration: OpenCodeGeneration;
-  readonly activePlan: RuntimeProviderOnboardingPlan | null;
-  readonly planStatuses: readonly RuntimeProviderOnboardingPlanStatus[];
-  readonly stage: RuntimeProviderOnboardingStage;
-  readonly stageError: string | null;
-  readonly recommendedModel: RuntimeProviderModelDto | null;
-  readonly verifiedModelId: string | null;
-  readonly runtimeGate: RuntimeProviderQuickConnectGate;
-  readonly runtimeUpdateRequired: boolean;
-  readonly runtimePreparing: boolean;
-  readonly management: RuntimeProviderManagementState;
-}
-
-export interface RuntimeProviderOnboardingActions {
-  readonly management: RuntimeProviderManagementActions;
-  togglePlan(planId: RuntimeProviderOnboardingPlanId): void;
-  startWizard(): Promise<void>;
-  restartWizard(): void;
-  installOrUpdateRuntime(): Promise<void>;
-  beginConnect(): void;
-  beginVerification(): void;
-  submitConnect(): Promise<boolean>;
-  verifyModel(modelId: string): Promise<void>;
-  acceptVerifiedModel(): void;
-  /** Opens the given key page of the active plan, or its primary page. */
-  openCredentialPage(url?: string): Promise<void>;
-  /** Picks the V2 integration for one console domain of the active plan. */
-  chooseRoute(v2ProviderId: string): void;
-  clearCompletedWizard(): void;
-}
-
-interface UseRuntimeProviderOnboardingOptions {
-  readonly enabled: boolean;
-  readonly mode: RuntimeProviderOnboardingMode;
-  readonly providerId?: string | null;
-  readonly projectPath?: string | null;
-  readonly runtimeGate: RuntimeProviderQuickConnectGate;
-  /** Plans with routes connect per route on V2; defaults to V1. */
-  readonly openCodeGeneration?: OpenCodeGeneration;
-  readonly runtimeUpdateRequired?: boolean;
-  readonly onInstallOrUpdateRuntime: () => Promise<void> | void;
-  readonly onProviderChanged?: () => Promise<void> | void;
-  readonly progressRepository?: RuntimeProviderOnboardingProgressRepository;
-}
+export type {
+  RuntimeProviderOnboardingMode,
+  RuntimeProviderOnboardingState,
+  RuntimeProviderOnboardingActions,
+  RuntimeProviderOnboardingPlanStatus,
+} from './runtimeProviderOnboardingInternals';
 
 export function useRuntimeProviderOnboarding({
   enabled,
@@ -143,7 +80,9 @@ export function useRuntimeProviderOnboarding({
   >({});
   const [selectedPlanIds, setSelectedPlanIds] =
     useState<readonly RuntimeProviderOnboardingPlanId[]>(DEFAULT_WIZARD_PLAN_IDS);
-  const [savedWizardProgress, setProgress] = useState<RuntimeProviderOnboardingProgress | null>(null);
+  const [savedWizardProgress, setProgress] = useState<RuntimeProviderOnboardingProgress | null>(
+    null
+  );
   const progress = useMemo(
     () => getSupportedWizardProgress(savedWizardProgress, openCodeGeneration),
     [savedWizardProgress, openCodeGeneration]
@@ -172,11 +111,19 @@ export function useRuntimeProviderOnboarding({
   const initializedSessionRef = useRef<string | null>(null);
   const connectStartedPlanRef = useRef<RuntimeProviderOnboardingPlanId | null>(null);
   const transientSetupRetryPlanRef = useRef<RuntimeProviderOnboardingPlanId | null>(null);
-  const activePlanRef = useRef<RuntimeProviderOnboardingPlanId | null>(null);
+  const activePlanRef = useRef<string | null>(null);
+  const connectionAttemptRef = useRef(0);
   const runtimePrepareStartedAtRef = useRef<number | null>(null);
   const probeSequenceRef = useRef(0);
   const [management, managementActions] = useRuntimeProviderManagement({
     runtimeId: 'opencode',
+    connectionUiScope: JSON.stringify([
+      mode,
+      providerId,
+      openCodeGeneration,
+      progress?.currentPlanId,
+      routeProviderIds,
+    ]),
     enabled,
     directoryPageSize: 100,
     directorySummaryOnEnable: true,
@@ -194,7 +141,7 @@ export function useRuntimeProviderOnboarding({
       initializedSessionRef.current = null;
       return;
     }
-    const sessionKey = `${mode}:${providerId ?? ''}`;
+    const sessionKey = JSON.stringify([mode, providerId, projectPath, openCodeGeneration]);
     if (initializedSessionRef.current === sessionKey) {
       return;
     }
@@ -238,7 +185,7 @@ export function useRuntimeProviderOnboarding({
     setSelectedPlanIds(DEFAULT_WIZARD_PLAN_IDS);
     setWizardStarted(false);
     setResumable(false);
-  }, [directPlan, enabled, mode, openCodeGeneration, providerId]);
+  }, [directPlan, enabled, mode, openCodeGeneration, providerId, projectPath]);
   useEffect(() => {
     if (mode === 'wizard' && savedWizardProgress) repositoryRef.current?.save(savedWizardProgress);
   }, [mode, savedWizardProgress]);
@@ -268,26 +215,32 @@ export function useRuntimeProviderOnboarding({
     [basePlan, chosenRouteProviderId, connectedRouteProviderId, routeGeneration]
   );
 
+  const frameKey = JSON.stringify([
+    enabled,
+    mode,
+    providerId,
+    projectPath,
+    openCodeGeneration,
+    wizardStarted,
+    activePlan?.id,
+    activePlan?.providerId,
+    chosenRouteProviderId,
+    routeGeneration,
+  ]);
+  const frameRef = useRef({ key: frameKey, enabled });
+  if (frameRef.current.key !== frameKey) {
+    frameRef.current = { key: frameKey, enabled };
+    probeSequenceRef.current += 1;
+    connectionAttemptRef.current += 1;
+  }
+  const completedConnection =
+    management.completedConnection?.completion.providerId === activePlan?.providerId
+      ? management.completedConnection
+      : null;
   const v2ConnectionMessage = getOnboardingV2ConnectionMessage(activePlan, openCodeGeneration);
-  const recordOnboardingStep = useCallback(
-    (
-      step: AnalyticsOnboardingStep,
-      success: boolean,
-      startedAtMs: number,
-      error: unknown = null,
-      providerOverride: string | null = null,
-      outcomeOverride?: AnalyticsOnboardingStepOutcome
-    ): void => {
-      const outcome = outcomeOverride ?? (success ? 'completed' : 'failed');
-      recordProviderOnboardingStepEnd({
-        provider:
-          providerOverride ?? activePlan?.providerId ?? directPlan?.providerId ?? providerId,
-        step,
-        outcome,
-        durationMs: elapsedMsSince(startedAtMs),
-        errorClass: outcome === 'failed' ? classifyAnalyticsError(error) : 'none',
-      });
-    },
+  const recordOnboardingStep = useMemo(
+    () =>
+      createOnboardingStepRecorder(activePlan?.providerId ?? directPlan?.providerId ?? providerId),
     [activePlan?.providerId, directPlan?.providerId, providerId]
   );
 
@@ -318,7 +271,7 @@ export function useRuntimeProviderOnboarding({
   }, [managementActions, recordOnboardingStep, runtimeGate, runtimePreparing, stageError]);
 
   useEffect(() => {
-    const nextActivePlanId = activePlan?.id ?? null;
+    const nextActivePlanId = frameKey;
     if (activePlanRef.current === nextActivePlanId) {
       return;
     }
@@ -334,12 +287,13 @@ export function useRuntimeProviderOnboarding({
     setStageError(null);
     setRecommendedModel(null);
     setVerifiedModelId(null);
-  }, [activePlan, wizardStarted]);
+  }, [activePlan, wizardStarted, frameKey]);
 
   useEffect(() => {
     const setupErrorCode = management.setupFormErrorDiagnostics?.errorCode ?? null;
     const transientSetupError =
       enabled &&
+      !completedConnection &&
       activePlan &&
       runtimeGate === 'ready' &&
       !runtimeUpdateRequired &&
@@ -366,6 +320,7 @@ export function useRuntimeProviderOnboarding({
     activePlan,
     enabled,
     management.activeFormProviderId,
+    completedConnection,
     management.savingProviderId,
     management.setupFormError,
     management.setupFormErrorDiagnostics?.errorCode,
@@ -377,7 +332,7 @@ export function useRuntimeProviderOnboarding({
 
   const verifyModelCandidates = useCallback(
     async (modelIds: readonly string[]): Promise<void> => {
-      if (!activePlan) {
+      if (!enabled || !activePlan || completedConnection) {
         return;
       }
       const models = modelIds
@@ -417,7 +372,7 @@ export function useRuntimeProviderOnboarding({
       setStage('error');
       setStageError(lastError);
     },
-    [activePlan, management.models, managementActions]
+    [activePlan, management.models, managementActions, enabled, completedConnection]
   );
 
   const verifyModel = useCallback(
@@ -427,6 +382,11 @@ export function useRuntimeProviderOnboarding({
 
   useEffect(() => {
     if (!enabled || !activePlan || runtimeGate !== 'ready' || runtimeUpdateRequired) {
+      return;
+    }
+    if (completedConnection) {
+      setStage('connect');
+      setStageError(null);
       return;
     }
     if (v2ConnectionMessage) {
@@ -531,6 +491,7 @@ export function useRuntimeProviderOnboarding({
   }, [
     activePlan,
     acceptedConnectionProof,
+    completedConnection,
     enabled,
     management,
     managementActions,
@@ -545,9 +506,14 @@ export function useRuntimeProviderOnboarding({
     v2ConnectionMessage,
   ]);
 
-  const togglePlan = useCallback((planId: RuntimeProviderOnboardingPlanId): void => {
-    setSelectedPlanIds((current) => toggleSupportedWizardPlan(current, planId, openCodeGeneration));
-  }, [openCodeGeneration]);
+  const togglePlan = useCallback(
+    (planId: RuntimeProviderOnboardingPlanId): void => {
+      setSelectedPlanIds((current) =>
+        toggleSupportedWizardPlan(current, planId, openCodeGeneration)
+      );
+    },
+    [openCodeGeneration]
+  );
 
   const installOrUpdateRuntime = useCallback(async (): Promise<void> => {
     const startedAtMs = Date.now();
@@ -611,10 +577,14 @@ export function useRuntimeProviderOnboarding({
 
   const beginConnect = useCallback((): void => {
     const startedAtMs = Date.now();
-    if (!activePlan || activePlan.routeChoices) {
+    if (!enabled || !activePlan || activePlan.routeChoices) {
       return;
     }
     if (v2ConnectionMessage) return;
+    if (completedConnection) {
+      const entry = findDirectoryEntry(management, activePlan.providerId);
+      if (!canConnectCompletedProvider(enabled, entry)) return;
+    }
     setStage('connect');
     setStageError(null);
     setReconnectRequestedPlanId(activePlan.id);
@@ -629,8 +599,9 @@ export function useRuntimeProviderOnboarding({
     recordOnboardingStep('connect_start', true, startedAtMs, null, activePlan.providerId);
   }, [
     activePlan,
-    management.directoryError,
-    management.directoryLoaded,
+    enabled,
+    completedConnection,
+    management,
     managementActions,
     recordOnboardingStep,
     v2ConnectionMessage,
@@ -638,28 +609,59 @@ export function useRuntimeProviderOnboarding({
 
   const beginVerification = useCallback((): void => {
     const startedAtMs = Date.now();
-    if (!activePlan) {
-      return;
-    }
+    if (!enabled || !activePlan) return;
     if (v2ConnectionMessage) return;
+    if (
+      completedConnection &&
+      (completedConnection.needsRefresh ||
+        !isRuntimeProviderOnboardingPlanRoutable(
+          activePlan,
+          findDirectoryEntry(management, activePlan.providerId)
+        ) ||
+        !managementActions.acknowledgeCompletedConnection(activePlan.providerId))
+    )
+      return;
     setReconnectRequestedPlanId(null);
     setVerificationRequestedPlanId(activePlan.id);
     setStage('verifying');
     setStageError(null);
     recordOnboardingStep('verification_start', true, startedAtMs, null, activePlan.providerId);
-  }, [activePlan, recordOnboardingStep, v2ConnectionMessage]);
+  }, [
+    activePlan,
+    enabled,
+    completedConnection,
+    management,
+    managementActions,
+    recordOnboardingStep,
+    v2ConnectionMessage,
+  ]);
 
   const submitConnect = useCallback(async (): Promise<boolean> => {
     const startedAtMs = Date.now();
-    if (!activePlan) {
+    if (!enabled || !activePlan || completedConnection) {
       return false;
     }
     if (v2ConnectionMessage) return false;
+    const originalFrame = frameRef.current,
+      attempt = ++connectionAttemptRef.current;
+    const isCurrent = () =>
+      frameRef.current === originalFrame && connectionAttemptRef.current === attempt;
     setPendingConnectionPlanId(activePlan.id);
     setAcceptedConnectionProof(null);
     try {
       const outcome = await managementActions.submitConnect(activePlan.providerId);
+      if (!isCurrent()) return false;
       setPendingConnectionPlanId(null);
+      if (outcome?.status === 'completed-needs-refresh') {
+        setAcceptedConnectionProof(null);
+        setVerificationRequestedPlanId(null);
+        setReconnectRequestedPlanId(null);
+        setRecommendedModel(null);
+        setVerifiedModelId(null);
+        setStage('connect');
+        setStageError(null);
+        return false;
+      }
       const connected = outcome?.status === 'connected';
       const cancelled = outcome?.status === 'cancelled';
       recordOnboardingStep(
@@ -681,11 +683,19 @@ export function useRuntimeProviderOnboarding({
       }
       return connected;
     } catch (error) {
+      if (!isCurrent()) return false;
       setPendingConnectionPlanId(null);
       recordOnboardingStep('connection_submit', false, startedAtMs, error, activePlan.providerId);
       throw error;
     }
-  }, [activePlan, managementActions, recordOnboardingStep, v2ConnectionMessage]);
+  }, [
+    activePlan,
+    enabled,
+    completedConnection,
+    managementActions,
+    recordOnboardingStep,
+    v2ConnectionMessage,
+  ]);
 
   const acceptVerifiedModel = useCallback((): void => {
     const startedAtMs = Date.now();
@@ -706,30 +716,15 @@ export function useRuntimeProviderOnboarding({
   }, [activePlan, managementActions, mode, recordOnboardingStep, verifiedModelId]);
 
   const openCredentialPage = useCallback(
-    async (url?: string): Promise<void> => {
-      const startedAtMs = Date.now();
-      const credentialUrls = activePlan
-        ? getRuntimeProviderOnboardingCredentialUrls(activePlan)
-        : [];
-      // Only the plan's own pages may be opened.
-      const credentialUrl =
-        url === undefined ? credentialUrls[0] : credentialUrls.find((item) => item === url);
-      if (!activePlan || !credentialUrl) {
-        return;
-      }
-      // On V2, the key page the user opens picks the integration for that account region.
-      const route = activePlan.routeChoices?.find((item) => item.credentialUrl === credentialUrl);
-      if (route) {
-        setRouteProviderIds((current) => ({ ...current, [activePlan.id]: route.v2ProviderId }));
-      }
-      try {
-        await api.openExternal(credentialUrl);
-        recordOnboardingStep('credential_open', true, startedAtMs, null, activePlan.providerId);
-      } catch (error) {
-        recordOnboardingStep('credential_open', false, startedAtMs, error, activePlan.providerId);
-        throw error;
-      }
-    },
+    (url?: string): Promise<void> =>
+      openOnboardingCredentialPage(
+        activePlan,
+        url,
+        (planId, selected) =>
+          setRouteProviderIds((current) => ({ ...current, [planId]: selected })),
+        (value) => api.openExternal(value),
+        recordOnboardingStep
+      ),
     [activePlan, recordOnboardingStep]
   );
 
@@ -754,7 +749,11 @@ export function useRuntimeProviderOnboarding({
   }, []);
 
   const planStatuses = getOnboardingPlanStatuses(
-    activePlan, progress, wizardStarted && progress !== null, openCodeGeneration, management
+    activePlan,
+    progress,
+    wizardStarted && progress !== null,
+    openCodeGeneration,
+    management
   );
 
   return [
