@@ -428,7 +428,7 @@ export async function nativeEmulatedOwnerLossScenario(sandbox: string, broker: s
     const b = new CapturedHostClient(selected.host, observed); clients.push(b);
     const bHello = await b.start(), bAttachment = rememberHost(1, bHello);
     assert.notEqual(bHello.hostIncarnation, aHello.hostIncarnation);
-    assert.equal(bAttachment.context.binding.profileDigest, aAttachment.context.binding.profileDigest);
+    assert.equal(bAttachment.context.binding.mainEpoch, aAttachment.context.binding.mainEpoch);
     const coldRead = value(await rpc(b, 'runtime.read', 'TEST-owner-loss-read', { memberId: binding.memberId }));
     if (afterEffect) {
       assert.equal(coldRead.memberId, binding.memberId); assert.equal(coldRead.generation, binding.generation);
