@@ -132,6 +132,7 @@ export function createPeerModelFixture(options: {
     if (origin?.teamName !== options.teamName || typeof relay !== 'string' || !relay.trim() ||
         (retry !== undefined && retry !== relay)) return reject();
     const human = !!seed || (retry !== undefined && !peer);
+    let firstSeedObservationOnRetry = false;
     if (human) {
       if (origin.from !== candidate.from || origin.to !== 'user' ||
           (seed && (seed[1] !== candidate.from || seed[2] !== candidate.to)) ||
@@ -145,6 +146,7 @@ export function createPeerModelFixture(options: {
           // later retries still require the exact completed challenge receipt.
           if (challenge || report) return reject();
           candidate.seedMessageId = relay;
+          firstSeedObservationOnRetry = true;
         } else if (candidate.seedMessageId !== relay ||
             !matchesCompleted(challenge, 'challenge', nonce,
               candidate.from, candidate.to, 'CHALLENGE:' + nonce)) return reject();
@@ -212,7 +214,7 @@ export function createPeerModelFixture(options: {
     }
     // Watchdog retries may finish the original human report, but never issue
     // another peer challenge. The original tool result must already be known.
-    if (retry === undefined) {
+    if (retry === undefined || firstSeedObservationOnRetry) {
       const challenge = send('challenge', candidate.from, candidate.to, 'CHALLENGE:' + nonce);
       if (challenge) return challenge;
     }
