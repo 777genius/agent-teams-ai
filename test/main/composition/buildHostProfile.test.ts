@@ -38,7 +38,42 @@ const withCodex: HostProfileFacts = {
   },
 };
 
+const withOpenCode: HostProfileFacts = {
+  ...withCodex,
+  opencode: {
+    executable: { path: '/tmp/TEST-host/opencode/opencode', sha256: hash('9') },
+    protocolRevision: '1.19.4',
+    environment: {
+      HOME: '/tmp/TEST-home',
+      TMPDIR: '/tmp/TEST-tmp',
+      PATH: '/usr/bin:/bin',
+      XDG_CONFIG_HOME: '/tmp/TEST-home/.config',
+      XDG_DATA_HOME: '/tmp/TEST-home/.local/share',
+      XDG_STATE_HOME: '/tmp/TEST-home/.local/state',
+      XDG_CACHE_HOME: '/tmp/TEST-home/.cache',
+    },
+    providerId: 'opencode',
+    model: 'big-pickle',
+    accountBinding: 'opencode-account-1',
+    memberEndpoint: 'http://127.0.0.1:41001',
+    managementEndpoint: 'http://127.0.0.1:41002',
+  },
+};
+
 describe('buildHostProfile', () => {
+  it('adds an OpenCode template and management row the Host schemas accept', () => {
+    const profile = buildHostProfile(withOpenCode);
+    expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
+    expect(profile.runtime.providerTemplates.map((row) => row.provider)).toEqual([
+      'claude',
+      'codex',
+      'opencode',
+    ]);
+    const descriptor = buildHostDescriptor(withOpenCode, { path: '/tmp/TEST-host/profile.json', sha256: hash('d') });
+    expect(() => decodeDesktopBackendDescriptor(descriptor)).not.toThrow();
+    expect(descriptor.management.map((row) => row.runtimeId)).toEqual(['claude', 'codex', 'opencode']);
+  });
+
   it('adds Codex templates and management rows the Host schemas accept', () => {
     const profile = buildHostProfile(withCodex);
     expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();

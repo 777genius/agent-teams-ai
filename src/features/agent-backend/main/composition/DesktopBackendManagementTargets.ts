@@ -100,12 +100,16 @@ export class DesktopBackendManagementTargets {
     await this.context.initialize();
     assertBackendRequestGuard(guard);
     if (this.context.sealed) throw new BackendRoutingError('shutting-down');
-    const selected = this.context.descriptor?.management?.find(
-      (entry) =>
-        entry.runtimeId === runtimeId &&
-        entry.contextId === contextId &&
-        entry.projectPath === selectedPath
+    const rows = this.context.descriptor?.management?.filter(
+      (entry) => entry.runtimeId === runtimeId && entry.contextId === contextId
     );
+    // A descriptor that lists no project rows serves every project through its global row (one Host
+    // profile); a descriptor that lists project rows stays exact.
+    const selected =
+      rows?.find((entry) => entry.projectPath === selectedPath) ??
+      (rows?.some((entry) => entry.projectPath !== null)
+        ? undefined
+        : rows?.find((entry) => entry.projectPath === null));
     return this.captureCurrentManagementTarget(selected, guard);
   }
 

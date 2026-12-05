@@ -1,7 +1,7 @@
 /**
  * Pure construction of the internal Host profile and desktop descriptor from facts the app already
- * resolves (binaries, environment, accounts). No I/O, no resolution, no hashing: the caller supplies
- * pinned facts, writes the profile first, then builds the descriptor from the written file's hash.
+ * resolves (binaries, environment, accounts). No I/O and no resolution: the caller supplies pinned facts,
+ * writes the profile first, then builds the descriptor from the written file's hash.
  * Validation stays with the Host's own schemas (see the unit test).
  */
 
@@ -32,6 +32,20 @@ export interface HostProfileFacts {
     model: string;
     accountBinding: string;
   };
+  /** Optional: present only when a pinned OpenCode executable was resolved. */
+  opencode?: {
+    executable: PinnedFile;
+    protocolRevision: '1.19.4';
+    /** HOME and the XDG directories of the user's own OpenCode installation. */
+    environment: Readonly<Record<string, string>>;
+    /** Default selection only; members choose their own provider/model in the dialogs. */
+    providerId: string;
+    model: string;
+    accountBinding: string;
+    /** Loopback servers the Host starts: one for members, one for management. Must differ. */
+    memberEndpoint: string;
+    managementEndpoint: string;
+  };
   /** Optional: present only when a pinned Codex executable was resolved. */
   codex?: {
     executable: PinnedFile;
@@ -44,6 +58,20 @@ export interface HostProfileFacts {
 }
 
 const TEMPLATE_ID = 'template';
+
+type ProviderKey = 'claude' | 'codex' | 'opencode';
+
+function revision(
+  facts: HostProfileFacts,
+  provider: ProviderKey,
+  scope: 'session' | 'management'
+): string {
+  return `${facts.profileId}-${provider}${scope === 'management' ? '-management-config' : ''}`;
+}
+
+function managementProfileId(facts: HostProfileFacts, provider: ProviderKey): string {
+  return `${facts.profileId}-${provider}-management`;
+}
 
 const limits = {
   queuedInputs: 8,
@@ -63,7 +91,7 @@ function claudeTemplate(facts: HostProfileFacts) {
     principalId: TEMPLATE_ID,
     sessionId: TEMPLATE_ID,
     generation: 1,
-    configRevision: `${facts.profileId}-claude`,
+    configRevision: revision(facts, 'claude', 'session'),
     configNamespace: 'native-default' as const,
     cwd: facts.cwd,
     model: facts.claude.model,
@@ -80,8 +108,8 @@ function claudeManagement(facts: HostProfileFacts) {
   return {
     provider: 'claude' as const,
     sdkRevision: facts.claude.sdkRevision,
-    profileId: `${facts.profileId}-claude-management`,
-    configRevision: `${facts.profileId}-claude-management-config`,
+    profileId: managementProfileId(facts, 'claude'),
+    configRevision: revision(facts, 'claude', 'management'),
     configNamespace: 'native-default' as const,
     accountBinding: facts.claude.accountBinding,
     cwd: facts.cwd,
@@ -103,7 +131,7 @@ function codexTemplate(facts: HostProfileFacts) {
     principalId: TEMPLATE_ID,
     sessionId: TEMPLATE_ID,
     generation: 1,
-    configRevision: `${facts.profileId}-codex`,
+    configRevision: revision(facts, 'codex', 'session'),
     cwd: facts.cwd,
     model: codex.model,
     accountBinding: codex.accountBinding,
@@ -119,13 +147,54 @@ function codexManagement(facts: HostProfileFacts) {
   return {
     provider: 'codex' as const,
     protocolRevision: codex.protocolRevision,
-    profileId: `${facts.profileId}-codex-management`,
-    configRevision: `${facts.profileId}-codex-management-config`,
+    profileId: managementProfileId(facts, 'codex'),
+    configRevision: revision(facts, 'codex', 'management'),
     accountBinding: codex.accountBinding,
     cwd: facts.cwd,
     executable: { ...codex.executable },
     environment: { ...codex.environment },
     timeoutMs: 15_000,
+  };
+}
+
+const OPENCODE_AGENT = 'agent-teams-member';
+
+function openCodeTemplate(facts: HostProfileFacts) {
+  const opencode = facts.opencode!;
+  return {
+    provider: 'opencode' as const,
+    protocolRevision: opencode.protocolRevision,
+    teamId: TEMPLATE_ID,
+    memberId: TEMPLATE_ID,
+    principalId: TEMPLATE_ID,
+    sessionId: TEMPLATE_ID,
+    generation: 1,
+    configRevision: revision(facts, 'opencode', 'session'),
+    cwd: facts.cwd,
+    endpoint: opencode.memberEndpoint,
+    model: opencode.model,
+    accountBinding: opencode.accountBinding,
+    executable: { ...opencode.executable },
+    environment: { ...opencode.environment },
+    nativeOptions: { providerId: opencode.providerId, agent: OPENCODE_AGENT },
+    limits: { ...limits, inputBytes: 256 * 1024, outputBytes: 1_000_000, outputEvents: 100_000 },
+  };
+}
+
+function openCodeManagement(facts: HostProfileFacts) {
+  const opencode = facts.opencode!;
+  return {
+    provider: 'opencode' as const,
+    profileId: managementProfileId(facts, 'opencode'),
+    configRevision: revision(facts, 'opencode', 'management'),
+    accountBinding: opencode.accountBinding,
+    cwd: facts.cwd,
+    executable: { ...opencode.executable },
+    environment: { ...opencode.environment },
+    endpoint: opencode.managementEndpoint,
+    // A cold OpenCode server installs its plugin cache first, and free models answer slowly.
+    timeoutMs: 60_000,
+    modelProbeTimeoutMs: 120_000,
   };
 }
 
@@ -148,9 +217,17 @@ export function buildHostProfile(facts: HostProfileFacts) {
     teams: [] as never[],
     runtime: {
       members: [] as never[],
-      providerTemplates: [claudeTemplate(facts), ...(facts.codex ? [codexTemplate(facts)] : [])],
+      providerTemplates: [
+        claudeTemplate(facts),
+        ...(facts.codex ? [codexTemplate(facts)] : []),
+        ...(facts.opencode ? [openCodeTemplate(facts)] : []),
+      ],
     },
-    management: [claudeManagement(facts), ...(facts.codex ? [codexManagement(facts)] : [])],
+    management: [
+      claudeManagement(facts),
+      ...(facts.codex ? [codexManagement(facts)] : []),
+      ...(facts.opencode ? [openCodeManagement(facts)] : []),
+    ],
   };
 }
 
@@ -191,13 +268,19 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
       },
     ],
     management: facts.contextIds.flatMap((contextId) =>
-      (['claude', ...(facts.codex ? ['codex'] : [])] as const).map((runtimeId) => ({
+      (
+        [
+          'claude',
+          ...(facts.codex ? ['codex'] : []),
+          ...(facts.opencode ? ['opencode'] : []),
+        ] as const
+      ).map((runtimeId) => ({
         runtimeId,
         owner,
         contextId,
         projectPath: null,
-        profileId: `${facts.profileId}-${runtimeId}-management`,
-        configRevision: `${facts.profileId}-${runtimeId}-management-config`,
+        profileId: managementProfileId(facts, runtimeId as ProviderKey),
+        configRevision: revision(facts, runtimeId as ProviderKey, 'management'),
       }))
     ),
     handles: [] as never[],

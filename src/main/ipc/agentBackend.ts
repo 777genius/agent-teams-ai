@@ -590,6 +590,7 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
           hostEntryPath: env.AGENT_TEAMS_HOST_ENTRY,
           claudePath: env.AGENT_TEAMS_HOST_CLAUDE,
           ...(env.AGENT_TEAMS_HOST_CODEX ? { codexPath: env.AGENT_TEAMS_HOST_CODEX } : {}),
+          ...(env.AGENT_TEAMS_HOST_OPENCODE ? { opencodePath: env.AGENT_TEAMS_HOST_OPENCODE } : {}),
         })
       : undefined;
   const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH ?? generated?.path;
