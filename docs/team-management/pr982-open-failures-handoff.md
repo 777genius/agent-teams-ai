@@ -1,8 +1,18 @@
-# PR 982 (Stage 1 host migration): open failures after the e2e pass
+# PR 982 (Stage 1 host migration): historical failure handoff
 
-Measured on PR head f96182cd1 (CI) and reproduced locally. Everything marked FIXED is already
-in the branch fix/pr982-e2e-batch3 (on top of f96182cd1). Everything marked OPEN needs a decision
-or knowledge of the Stage 1 design; none of it was guessed at.
+> **Status note — 2026-12-05.** The original findings below were measured on PR head
+> `f96182cd1` and are historical reproduction notes, not a current acceptance ledger.
+> Re-check every item against the live #982 head before treating it as open or fixed.
+>
+> - Main PR #982 remains OPEN/unmerged at `4c18d00d46f308e2e6f711655b300153b72c2901`.
+> - Safe integration child #1340 targets `feat/provider-migration-stage-1`; its current head and exact-head CI are tracked on the PR, not inferred from this historical note.
+> - The retained source branch `fix/pr982-e2e-batch3` remains untouched. Its unverified `binding.profileDigest` → `binding.mainEpoch` substitution was **not** integrated; `nativeEmulatedOwnerLossScenario.ts` was restored byte-for-byte from the current #982 source.
+> - The pending project-context UI candidate that mounted `TeamDetailView` with the logical team name was excluded after review: pending IPC does not expose the physical execution identity until verified. Keep the pending presentation until the ready view supplies `executionTeamName`.
+> - The joined branch separates heavy native diagnostics and adjusts the strict broker TypeScript project boundaries. Exact-host fixture CI, not the old failure log, decides whether the strict build is now fixed.
+> - Root `.nvmrc` and `.node-version` are aligned to Node `24.21.0`, matching the Host/ledger engine ranges. The old Landing log used Node `26.12.1` and installed Vue I18n `11.4.21`; the joined branch updates both runtime pin and `vue-i18n`/`@intlify` pins to `11.4.25`. The new exact-head audit is still required.
+> - The old Alice/Bob artifact showed a first-observation delivery retry being rejected before the peer challenge. The joined branch now admits that exact original seed retry only when no challenge/report effect has started, adds focused fixture tests, and runs them before the genuine Electron/OpenCode peer E2E. The real peer E2E must pass on the joined head before this is considered closed.
+
+The sections below preserve the original reproduction details and open questions from the `f96182cd1` investigation. They must not be read as current-head verification.
 
 ## How to reproduce quickly
 
@@ -21,16 +31,13 @@ or knowledge of the Stage 1 design; none of it was guessed at.
 
 ## FIXED in this branch
 
-- Launch screen regression: while this project owns the launching run, ProjectScopedTeamDetailView
-  renders the full team screen again (members, tasks, chat, banner) instead of only a progress bar.
+- Project-scoped pending UI: the earlier candidate that mounted the full TeamDetailView while a launch was pending was excluded from safe integration. The logical name is not the verified physical execution identity; keep the pending presentation until the ready response supplies that identity.
 - Strict broker tsconfig: src/features/agent-backend was pulled into tools/owned-process-broker
   through nativeGateContext -> nativeGateDiagnostics -> nativeCapturedScenario (197 TS errors on
   Host process fixtures and owned native, all platforms). Heavy diagnostics split into
   nativeEmulatedSourceDiagnostics.ts, tsconfig excludes/includes adjusted.
-  NOTE: nativeEmulatedOwnerLossScenario.ts compared `binding.profileDigest`, which no longer exists;
-  I replaced it with `binding.mainEpoch`. That is a guess at the intent, please confirm.
-- Landing audit: vue-i18n and the pinned @intlify overrides 11.4.16 -> 11.4.25 (new advisories,
-  same pin is on main, so `build` and `Exact-SHA production-domain static artifacts` fail there too).
+  The batch3 candidate's `binding.profileDigest` → `binding.mainEpoch` substitution was an unverified guess and is explicitly excluded from the safe integration branch; the current #982 file is preserved byte-for-byte.
+- Landing audit candidate: `vue-i18n` and pinned `@intlify` overrides move to 11.4.25. The old failure was measured with Node 26.12.1 and installed vue-i18n 11.4.21; only the new exact-head audit can qualify the updated lockfile and Node 24.21.0 pin.
 - native-prompt-suggestions-host.native.ts now calls `team.launch.capture {initial:true}` before
   `team.launch.start` (verified with the real Claude CLI).
 - member-attachment-delivery tests: bounds and the Codex profile are selected through the fixture
