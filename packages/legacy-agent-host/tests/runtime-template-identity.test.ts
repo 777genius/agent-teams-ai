@@ -33,12 +33,16 @@ import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.j
 import { selectRuntimeObservation } from '../dist/composition/resolveRuntimeControlEntry.js';
 import {
   createInitialRuntimeMemberOriginal,
+  createRuntimeCaptureRecordReader,
+  readRuntimeCaptureRecord,
   readOriginalRuntimeBindings,
 } from '../dist/composition/retainedRuntimeCapture.js';
 import {
   registerRuntimeOpening,
   hasRuntimeOpening,
 } from '../dist/composition/createRuntimeLifecyclePorts.js';
+import { runtimeCaptureSourceSchema } from '../dist/composition/runtimeCaptureSource.js';
+import type { RuntimeCaptureSource } from '../dist/composition/runtimeCaptureSource.js';
 import { storedModelProbeSchema } from '../dist/management/commandRecords.js';
 import {
   profileDigestIdentitySchema,
@@ -1992,5 +1996,401 @@ test(
     work.resolve('TEST-complete');
     assert.equal(await pending, 'TEST-complete');
     assert.equal(opening.size, 0);
+  }
+);
+
+function captureSourceReaderFixture(t: TestContext) {
+  const f = memberFixture(t);
+  historicalMember(f);
+  const initial = f.record();
+  assert.ok(initial);
+  const definition = structuredClone(initial.definition);
+  const source = runtimeCaptureSourceSchema.parse({
+    commandId: 'TEST-private-current-capture',
+    rosterCommandId: definition.rosterRevision,
+    configurationRevision: f.team.connection.readRoster().revision,
+    savedSettings: { cwd: f.root },
+    members: [
+      {
+        memberId: f.base.memberId,
+        name: 'captain',
+        role: 'lead',
+        settings: {},
+        recipeDigest: runtimeDigest(f.base),
+      },
+    ],
+  });
+  const name = 'launches/' + runtimeDigest(definition.launchId) + '.json';
+  const path = join(f.store.directory, name);
+  const publish = (
+    capture: RuntimeCaptureSource,
+    members: TeamLaunchRecord['definition']['members'] = definition.members
+  ) =>
+    f.team.owner.withLaunchAuthority(f.principalId, 'control', () => {
+      // No Runtime was allocated. The real owner authors each historical record.
+      rmSync(path, { force: true });
+      return new TeamLaunchOwner({
+        definition: { ...definition, members, capture: JSON.parse(JSON.stringify(capture)) },
+        store: f.store,
+        hostIncarnation: 'TEST-incarnation',
+        runtime: f.runtime,
+        onProgress() {},
+        authorized: (action, callback) =>
+          f.team.owner.withLaunchAuthority(f.principalId, action, callback),
+      });
+    });
+  publish(source);
+  const make = () => createRuntimeCaptureRecordReader(definition.launchId);
+  return { ...f, source, path, name, publish, make, reader: make() };
+}
+function captureCanonicalCensus(t: TestContext, commandId: string) {
+  let roots = 0;
+  const entries = Object.entries;
+  const observer = t.mock.method(Object, 'entries', (value: object) => {
+    if (Object.getOwnPropertyDescriptor(value, 'commandId')?.value === commandId) roots++;
+    return entries(value);
+  });
+  return { roots: () => roots, restore: () => observer.mock.restore() };
+}
+function expectCanonicalSource(f: ReturnType<typeof captureSourceReaderFixture>) {
+  f.reader.beginSources({ ...structuredClone(f.source), commandId: 'TEST-other-capture' });
+  f.reader.expectSource({ ...structuredClone(f.source), worktreeIntentDigest: undefined });
+}
+const captureSourceReason = (reason: string) => (error: unknown) =>
+  error instanceof TeamLaunchError && error.code === 'hold' && error.reason === reason;
+
+test(
+  'capture source comparison owns fresh JSON and never trusts a returned mutable row',
+  options,
+  (t) => {
+    const f = captureSourceReaderFixture(t);
+    expectCanonicalSource(f);
+    let reads = 0,
+      tokens = 0,
+      escapedReads = 0;
+    const actual = f.store.read.bind(f.store);
+    t.mock.method(f.store, 'read', function <T>(name: string, decode?: (text: string) => T):
+      | T
+      | undefined {
+      reads++;
+      const value = actual<T>(name, decode);
+      if (decode) {
+        tokens++;
+        assert.ok(value && typeof value === 'object');
+        assert.equal(Object.isFrozen(value), true);
+        assert.deepEqual(Reflect.ownKeys(value), [], 'the delegated store sees no parsed record');
+      }
+      return value;
+    });
+    const census = captureCanonicalCensus(t, f.source.commandId);
+    try {
+      readRuntimeCaptureRecord(f.store, f.delivery.runId);
+      const validation = census.roots();
+      assert.equal(f.reader.assertSources(f.store, f.team), undefined);
+      assert.equal(census.roots() - validation, validation + 1);
+      const returned = f.reader(f.store);
+      assert.ok(returned);
+      Object.defineProperty(returned.definition, 'capture', {
+        get() {
+          escapedReads++;
+          throw new Error('TEST previously exposed row must not be reused');
+        },
+      });
+      const before = census.roots();
+      f.reader.assertSources(f.store, f.team);
+      assert.equal(
+        census.roots() - before,
+        1,
+        'one current canonical value per ordered comparison'
+      );
+      assert.equal(escapedReads, 0);
+      assert.equal(reads, 4);
+      assert.equal(tokens, 3);
+      assert.equal(f.opens(), 0);
+    } finally {
+      census.restore();
+    }
+  }
+);
+
+test(
+  'capture source comparison keeps deep short circuit and generic comparison semantics',
+  options,
+  (t) => {
+    const f = captureSourceReaderFixture(t);
+    f.reader.beginSources(structuredClone(f.source));
+    const census = captureCanonicalCensus(t, f.source.commandId);
+    try {
+      readRuntimeCaptureRecord(f.store, f.delivery.runId);
+      const validation = census.roots();
+      f.reader.assertSources(f.store, f.team);
+      assert.equal(
+        census.roots() - validation,
+        validation,
+        'deep equality does not serialize current'
+      );
+    } finally {
+      census.restore();
+    }
+    const generic = f.make(),
+      value = structuredClone(f.source);
+    generic.beginSources({ ...structuredClone(f.source), commandId: 'TEST-other-capture' });
+    generic.expectSource({ ...structuredClone(f.source), worktreeIntentDigest: undefined });
+    let canonical = 0;
+    const entries = Object.entries;
+    const observer = t.mock.method(Object, 'entries', (current: object) => {
+      if (current === value) canonical++;
+      return entries(current);
+    });
+    try {
+      assert.equal(generic.matchesSource(value), true);
+      assert.equal(canonical, 2, 'external current values are inspected at every comparison');
+      assert.equal(f.opens(), 0);
+    } finally {
+      observer.mock.restore();
+    }
+  }
+);
+
+for (const mode of ['no-decoder', 'copied-token', 'getter-row'] as const) {
+  test(`capture source comparison preserves the original ${mode} fallback`, options, (t) => {
+    const f = captureSourceReaderFixture(t);
+    expectCanonicalSource(f);
+    const bytes = readFileSync(f.path),
+      actual = f.store.read.bind(f.store);
+    let capture: object | undefined,
+      canonical = 0,
+      reads = 0;
+    const entries = Object.entries;
+    const observer = t.mock.method(Object, 'entries', (value: object) => {
+      if (value === capture) canonical++;
+      return entries(value);
+    });
+    t.mock.method(f.store, 'read', function <T>(name: string, decode?: (text: string) => T):
+      | T
+      | undefined {
+      reads++;
+      if (mode === 'copied-token') return structuredClone(actual<T>(name, decode));
+      const value = actual<T>(name);
+      assert.ok(value && typeof value === 'object');
+      const definition: unknown = Reflect.get(value, 'definition');
+      assert.ok(definition && typeof definition === 'object');
+      const current: unknown = Reflect.get(definition, 'capture');
+      assert.ok(current && typeof current === 'object');
+      capture = current;
+      if (mode === 'getter-row')
+        Object.defineProperty(current, 'worktreeIntentDigest', {
+          enumerable: true,
+          get: () => (canonical === 1 ? 'e'.repeat(64) : undefined),
+        });
+      return value;
+    });
+    try {
+      if (mode === 'copied-token') {
+        assert.throws(() => f.reader.assertSources(f.store, f.team), held);
+        assert.equal(canonical, 0, 'copied tokens remain invalid records');
+      } else {
+        f.reader.assertSources(f.store, f.team);
+        assert.equal(
+          canonical,
+          2,
+          'fallback accessors are observed separately in ordered comparisons'
+        );
+      }
+      assert.equal(reads, 1);
+      assert.deepEqual(readFileSync(f.path), bytes);
+      assert.equal(f.opens(), 0);
+    } finally {
+      observer.mock.restore();
+    }
+  });
+}
+
+test(
+  'capture source comparison invalidates provenance on reentry and preserves outer failure',
+  options,
+  (t) => {
+    const f = captureSourceReaderFixture(t);
+    expectCanonicalSource(f);
+    const bytes = readFileSync(f.path),
+      actual = f.store.read.bind(f.store);
+    let reenter = true,
+      fail = false,
+      reads = 0;
+    const wrapper = t.mock.method(f.store, 'read', function <
+      T,
+    >(name: string, decode?: (text: string) => T): T | undefined {
+      const value = actual<T>(name, decode);
+      reads++;
+      if (reenter) {
+        reenter = false;
+        assert.ok(f.reader(f.store));
+        if (fail) throw undefined;
+      }
+      return value;
+    });
+    const census = captureCanonicalCensus(t, f.source.commandId);
+    try {
+      f.reader.assertSources(f.store, f.team);
+      assert.equal(census.roots(), 2, 'reentrant output retains per-comparison current reads');
+      assert.equal(reads, 2);
+      reenter = true;
+      fail = true;
+      assert.throws(
+        () => f.reader.assertSources(f.store, f.team),
+        (error) => error === undefined
+      );
+      assert.equal(reads, 4);
+      assert.deepEqual(readFileSync(f.path), bytes);
+      wrapper.mock.restore();
+      const before = census.roots();
+      f.reader.assertSources(f.store, f.team);
+      assert.equal(
+        census.roots() - before,
+        1,
+        'a later fresh read receives only its own provenance'
+      );
+      assert.equal(f.opens(), 0);
+    } finally {
+      census.restore();
+    }
+  }
+);
+
+test(
+  'capture source comparison keeps validation, changed bytes and source-seen custody',
+  options,
+  (t) => {
+    const f = captureSourceReaderFixture(t),
+      bytes = readFileSync(f.path);
+    f.reader.beginSources();
+    f.reader.expectSource(structuredClone(f.source));
+    rmSync(f.path);
+    f.reader.assertSources(f.store, f.team);
+    writeFileSync(f.path, bytes);
+    f.reader.assertSources(f.store, f.team);
+    rmSync(f.path);
+    assert.throws(
+      () => f.reader.assertSources(f.store, f.team),
+      captureSourceReason('capture-record-lost')
+    );
+    writeFileSync(f.path, bytes);
+    const corrupt = f.record();
+    assert.ok(corrupt);
+    Reflect.set(corrupt, 'nativeAdditions', 'TEST-invalid-current-record');
+    f.store.write(f.name, corrupt);
+    assert.throws(() => f.reader.assertSources(f.store, f.team), held);
+    writeFileSync(f.path, bytes);
+    f.publish({ ...structuredClone(f.source), commandId: 'TEST-replaced-capture' });
+    assert.throws(
+      () => f.reader.assertSources(f.store, f.team),
+      captureSourceReason('capture-source-changed')
+    );
+    writeFileSync(f.path, bytes);
+    f.reader.assertSources(f.store, f.team);
+    assert.equal(f.opens(), 0);
+  }
+);
+
+test(
+  'capture source comparison records selected custody before a later source refusal',
+  options,
+  (t) => {
+    const f = captureSourceReaderFixture(t),
+      bytes = readFileSync(f.path);
+    f.reader.beginSources({ ...structuredClone(f.source), commandId: 'TEST-other-capture' });
+    f.reader.selectSource(structuredClone(f.source));
+    assert.throws(
+      () => f.reader.assertSources(f.store, f.team),
+      captureSourceReason('capture-source-changed')
+    );
+    f.reader.expectSource(structuredClone(f.source));
+    f.publish(f.source, []);
+    assert.throws(
+      () => f.reader.assertSources(f.store, f.team),
+      captureSourceReason('capture-selection-lost')
+    );
+    writeFileSync(f.path, bytes);
+    f.reader.assertSources(f.store, f.team);
+    assert.equal(f.opens(), 0);
+  }
+);
+
+test(
+  'capture source comparison propagates the first canonical exception before later expectations',
+  options,
+  (t) => {
+    const f = captureSourceReaderFixture(t);
+    expectCanonicalSource(f);
+    const actual = f.store.read.bind(f.store),
+      failure = new Error('TEST current canonical failure');
+    let capture: object | undefined;
+    const wrapper = t.mock.method(f.store, 'read', function <T>(name: string): T | undefined {
+      const value = actual<T>(name);
+      assert.ok(value && typeof value === 'object');
+      const definition: unknown = Reflect.get(value, 'definition');
+      assert.ok(definition && typeof definition === 'object');
+      const current: unknown = Reflect.get(definition, 'capture');
+      assert.ok(current && typeof current === 'object');
+      capture = current;
+      return value;
+    });
+    const entries = Object.entries;
+    const observer = t.mock.method(Object, 'entries', (value: object) => {
+      if (value === capture) throw failure;
+      return entries(value);
+    });
+    try {
+      assert.throws(
+        () => f.reader.assertSources(f.store, f.team),
+        (error) => error === failure
+      );
+    } finally {
+      observer.mock.restore();
+      wrapper.mock.restore();
+    }
+    f.reader.assertSources(f.store, f.team);
+    assert.equal(f.opens(), 0);
+  }
+);
+
+test(
+  'capture source comparison eagerly checks every admitted expected source before reading',
+  options,
+  (t) => {
+    const f = captureSourceReaderFixture(t),
+      original = structuredClone(f.source);
+    const failure = new Error('TEST expected canonical failure'),
+      entries = Object.entries;
+    let reads = 0;
+    const actual = f.store.read.bind(f.store);
+    t.mock.method(f.store, 'read', function <T>(name: string, decode?: (text: string) => T):
+      | T
+      | undefined {
+      reads++;
+      return actual<T>(name, decode);
+    });
+    const observer = t.mock.method(Object, 'entries', (value: object) => {
+      if (value === original) throw failure;
+      return entries(value);
+    });
+    try {
+      assert.throws(
+        () => f.reader.beginSources(original),
+        (error) => error === failure
+      );
+      assert.equal(reads, 0);
+      f.reader.beginSources(structuredClone(f.source));
+      assert.throws(
+        () => f.reader.expectSource(original),
+        (error) => error === failure
+      );
+      assert.equal(reads, 0);
+    } finally {
+      observer.mock.restore();
+    }
+    f.reader.assertSources(f.store, f.team);
+    assert.equal(reads, 1);
+    assert.equal(f.opens(), 0);
   }
 );

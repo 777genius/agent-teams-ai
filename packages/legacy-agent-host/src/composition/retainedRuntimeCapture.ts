@@ -19,6 +19,7 @@ import { validateNativeLaunchAdditions } from '../team-launch/nativeLaunchAdditi
 import { liveRosterValidationRecord } from '../team-launch/liveRosterMembership.js';
 import {
   runtimeCaptureSourceSchema,
+  sameRuntimeCaptureSource,
   runtimeCaptureRegistration,
   validateRuntimeCaptureMcpArtifacts,
 } from './runtimeCaptureSource.js';
@@ -81,14 +82,24 @@ export function readRuntimeCaptureRecord(
 
 /** One fixed launch; every call reads and parses its actual original bytes. */
 export function createRuntimeCaptureRecordReader(launchId: string) {
-  let validated: string | undefined;
-  return (store: Pick<TeamOwnerStore, 'directory' | 'read'>): TeamLaunchRecord | undefined => {
-    const previous = validated;
+  let validated: string | undefined,
+    invocation: object | undefined,
+    reading = 0;
+  const read = (
+    store: Pick<TeamOwnerStore, 'directory' | 'read'>
+  ): {
+    record: TeamLaunchRecord | undefined;
+    decoded?: object;
+  } => {
+    const previous = validated,
+      original = {};
     validated = undefined;
+    invocation = original;
+    const nested = reading++ > 0;
     let completed: string | undefined;
     try {
       const path = runtimeCaptureRecordPath(store, launchId);
-      if (path === undefined) return undefined;
+      if (path === undefined) return { record: undefined };
       const selected: {
         token?: object;
         entry?: { text: string; record: TeamLaunchRecord } | undefined;
@@ -103,19 +114,80 @@ export function createRuntimeCaptureRecordReader(launchId: string) {
       const record = (entry ? entry.record : value) as TeamLaunchRecord | undefined;
       if (!entry || previous !== entry.text) validateRuntimeCaptureRecord(record, launchId);
       if (entry && Buffer.byteLength(entry.text, 'utf8') <= 1024 * 1024) completed = entry.text;
-      return record;
+      return {
+        record,
+        ...(entry && !nested && invocation === original ? { decoded: original } : {}),
+      };
     } finally {
+      reading--;
       // A failed outer read discards any validation published by a reentrant read.
       validated = completed;
     }
   };
-}
-
-/** Capture a private parsed/cloned original; every current value is inspected afresh. */
-export function createRuntimeCaptureSourceComparator(source: RuntimeCaptureSource) {
-  const expected = canonicalManagementValue(source);
-  return (value: unknown) =>
-    isDeepStrictEqual(value, source) || canonicalManagementValue(value) === expected;
+  // These originals previously belonged to the same capture closure; no matcher receives a row.
+  const expectedSources: { source: RuntimeCaptureSource; canonical: string }[] = [];
+  let sourceState:
+    | {
+        sourceSeen: boolean;
+        selectedSeen: boolean;
+        selectedSource?: RuntimeCaptureSource;
+      }
+    | undefined;
+  const expectSource = (source: RuntimeCaptureSource) => {
+    const canonical = canonicalManagementValue(source);
+    expectedSources.push({ source, canonical });
+  };
+  const matchesSource = (value: unknown, current?: () => string) =>
+    expectedSources.some(
+      ({ source, canonical }) =>
+        isDeepStrictEqual(value, source) ||
+        (current ? current() : canonicalManagementValue(value)) === canonical
+    );
+  return Object.assign((store: Pick<TeamOwnerStore, 'directory' | 'read'>) => read(store).record, {
+    beginSources(source?: RuntimeCaptureSource): void {
+      if (sourceState) throw new TeamLaunchError('hold', 'capture-source');
+      if (source !== undefined) expectSource(source);
+      sourceState = { sourceSeen: source !== undefined, selectedSeen: false };
+    },
+    expectSource,
+    matchesSource: (value: unknown) => matchesSource(value),
+    selectSource(source: RuntimeCaptureSource): void {
+      if (!sourceState) throw new TeamLaunchError('hold', 'capture-source');
+      sourceState.selectedSource = source;
+    },
+    assertSources(store: Pick<TeamOwnerStore, 'directory' | 'read'>, team: HostedTeam): void {
+      if (!sourceState) throw new TeamLaunchError('hold', 'capture-source');
+      // read's validation finally completes before any scope/source check, as on ordinary reads.
+      const observed = read(store),
+        retained = observed.record;
+      if (!retained) {
+        if (sourceState.sourceSeen) throw new TeamLaunchError('hold', 'capture-record-lost');
+        return;
+      }
+      assertRuntimeCaptureRecordScope(team, retained);
+      if (sourceState.selectedSeen && retained.definition.members.length === 0)
+        throw new TeamLaunchError('hold', 'capture-selection-lost');
+      if (sourceState.selectedSource && retained.definition.members.length) {
+        if (!sameRuntimeCaptureSource(retained.definition.capture, sourceState.selectedSource))
+          throw new TeamLaunchError('hold', 'capture-selection-changed');
+        sourceState.selectedSeen = true;
+      }
+      for (const value of [retained.worktreePreparation?.intent, retained.definition.capture]) {
+        let canonical: string | undefined;
+        // The decoder never exposed this row; fallback values keep every comparison.
+        const current =
+          observed.decoded === undefined
+            ? undefined
+            : () =>
+                observed.decoded === invocation
+                  ? (canonical ??= canonicalManagementValue(value))
+                  : canonicalManagementValue(value);
+        if (value !== undefined && !matchesSource(value, current))
+          throw new TeamLaunchError('hold', 'capture-source-changed');
+      }
+      sourceState.sourceSeen = true;
+    },
+  });
 }
 
 export function assertRuntimeCaptureRecordScope(

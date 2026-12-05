@@ -1053,6 +1053,38 @@ completed Restore/noAllocation сам по себе не означает уда
 Отсутствующий completion proof относится только к действительно settled/deleted
 Pending, и UI исправление не подменяет этот proof отсутствием Runtime record.
 
+Следующий current-source pass сохраняет каждый физический read, новый JSON parse,
+исходную валидацию, original/source guards и порядок сравнений. Только для свежего
+JSON value, который не вышел из private fixed-launch reader, canonical fallback
+вычисляется один раз внутри того же синхронного ordered comparison. Deep equality
+по-прежнему выполняется первой для каждого expected value; общий comparator,
+внешние getters, скопированный opaque token и reentry используют прежний путь.
+Expected canonical admissions, source/selection latches и finally также сохранены.
+Новых модулей нет; production files содержат 747 и 775 строк. Build171 и полные
+strict Host test types172 прошли. В full bootstrap/template/decode run173 прошли
+149/150 cases; единственный отказ был в новом тесте, который пытался публиковать
+следующий source через реального owner до восстановления специально повреждённого
+файла. После восстановления bytes этот case отдельно прошёл в174. Это 150 разных
+прошедших cases по173/174, а не один повторный full run после fixture correction.
+Независимые source reviews подтвердили границы reuse и сохранение отказов.
+
+На том же production-состоянии целиком прошёл исходный Codex cost/Restart case176.
+Selected checkpoint case180 также прошёл целиком: новый Host/generation, Team delivery,
+старые controls, сохранённая usage history, replay, повреждённая и отсутствующая
+история, source-proof refusal и реальный unknown-cleanup outcome. Для отдельной
+missing-history fixture добавлены существующие explicit initial capture и ожидание
+реальной подготовки после Start; после удаления журнала и cold restart новый seed
+теперь создаётся тем же explicit capture. Отдельно проверено, что metadata-only
+startup не создаёт Launch. Все прежние assertions, profile и deadlines сохранены.
+Открыты live Add и OpenCode live Add из176, а также исходный worktree case175.
+Diagnostic177 снова застал первоначальный worktree deadline до Runtime/provider
+allocation; это не доказательство performance PASS. Отдельный фактический
+diagnostic179 подтвердил, что действительно settled/deleted Restore preparation
+оставляет обычный Stop в hold, но освобождает reservation для fresh retry того же
+target. Временный characterization test восстановлен после запуска; отказ Stop
+не закреплён как желаемый production contract. Общий runtime/Electron E2E PASS
+по этим результатам не заявляется.
+
 Source review выявил отдельный approval parity gap: существующая настройка
 допускает autoAllow/autoDeny через 300 секунд, но исходная Host interaction с
 default TTL 300000 ms к этому времени уже просрочена. Policy начинает отсчёт

@@ -25,7 +25,6 @@ import { restoreLiveRosterRuntimeEntries } from './captureLiveRosterMember.js';
 import {
   readRuntimeCaptureRecord,
   createRuntimeCaptureRecordReader,
-  createRuntimeCaptureSourceComparator,
   assertRuntimeCaptureRecordScope,
   readRuntimeCaptureSourceOriginal,
   readOriginalRuntimeBindings as readOriginalBindings,
@@ -48,7 +47,6 @@ import {
 import { TeamLaunchError } from '../team-launch/contracts.js';
 import {
   capturedTeam,
-  sameRuntimeCaptureSource,
   runtimeCaptureSourceSchema,
   runtimeCaptureMaterialSchema,
   runtimeCaptureRegistration,
@@ -390,35 +388,14 @@ export class RuntimeTeamCaptures {
         runtimeCaptureRegistration(team, seed),
         excludeOpening
       );
-    const expectedSources = original
-      ? [createRuntimeCaptureSourceComparator(runtimeCaptureSourceSchema.parse(seed))]
-      : [];
+    readRecord.beginSources(original ? runtimeCaptureSourceSchema.parse(seed) : undefined);
     const capturedScope = structuredClone(team.definition.scope),
       owner = team.owner;
-    let sourceSeen = original !== undefined;
-    let selectedSource: RuntimeCaptureSource | undefined;
-    let selectedSeen = false;
     const stable = () => {
       this.options.assertOriginal();
       if (team.owner !== owner || !managementValuesEqual(team.definition.scope, capturedScope))
         throw new TeamLaunchError('hold', 'capture-owner-changed');
-      const retained = readRecord(store);
-      if (!retained) {
-        if (sourceSeen) throw new TeamLaunchError('hold', 'capture-record-lost');
-        return;
-      }
-      assertRuntimeCaptureRecordScope(team, retained);
-      if (selectedSeen && retained.definition.members.length === 0)
-        throw new TeamLaunchError('hold', 'capture-selection-lost');
-      if (selectedSource && retained.definition.members.length) {
-        if (!sameRuntimeCaptureSource(retained.definition.capture, selectedSource))
-          throw new TeamLaunchError('hold', 'capture-selection-changed');
-        selectedSeen = true;
-      }
-      for (const value of [retained.worktreePreparation?.intent, retained.definition.capture])
-        if (value !== undefined && !expectedSources.some((matches) => matches(value)))
-          throw new TeamLaunchError('hold', 'capture-source-changed');
-      sourceSeen = true;
+      readRecord.assertSources(store, team);
     };
     const readAuthority = () =>
       team.owner.withLaunchAuthority(operator, 'control', (revision, original) => ({
@@ -463,8 +440,7 @@ export class RuntimeTeamCaptures {
       assertPreparationCurrent: assertAuthority,
     });
     let intent = prepared.source;
-    if (!expectedSources.some((matches) => matches(intent)))
-      expectedSources.push(createRuntimeCaptureSourceComparator(structuredClone(intent)));
+    if (!readRecord.matchesSource(intent)) readRecord.expectSource(structuredClone(intent));
     const assertCurrent = () => {
       assertAuthority();
       prepared.assertPreparationCurrent();
@@ -588,7 +564,7 @@ export class RuntimeTeamCaptures {
         assertPreparationCurrent: assertCurrent,
       });
       assertCurrent();
-      expectedSources.push(createRuntimeCaptureSourceComparator(structuredClone(final.source)));
+      readRecord.expectSource(structuredClone(final.source));
       return final;
     };
     let final: Awaited<ReturnType<typeof prepareRuntimeCaptureProfiles>>;
@@ -622,7 +598,7 @@ export class RuntimeTeamCaptures {
           assertPreparationCurrent: assertAuthority,
         });
         intent = prepared.source;
-        expectedSources.push(createRuntimeCaptureSourceComparator(structuredClone(intent)));
+        readRecord.expectSource(structuredClone(intent));
         withCaptureAuthority(() => {
           assertCurrent();
           prepareWorktreeLaunch(store, {
@@ -703,7 +679,7 @@ export class RuntimeTeamCaptures {
     });
     assertCurrent();
     final.assertPreparationCurrent();
-    selectedSource = structuredClone(source);
+    readRecord.selectSource(structuredClone(source));
     this.options.install(target, entries, 'prepare');
     assertCurrent();
     team.owner.registerRuntime(operator, final.registration, excludeOpening);

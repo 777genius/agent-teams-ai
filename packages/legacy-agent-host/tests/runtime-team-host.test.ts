@@ -5962,14 +5962,16 @@ test('selected checkpoint resumes through a new Host/generation, retains Team de
   writeFileSync(journalPath, originalJournal);
 
   // A separate controlled original, with no configuration override, demonstrates that
-  // a newly manufactured seed journal cannot qualify the retained opaque checkpoint.
+  // a newly captured seed journal cannot qualify the retained opaque checkpoint.
   const missingHistory = await fixture(t, { checkpointHistory: true, requireCheckpointSource: true });
+  await prepareInitialLaunch(missingHistory);
   const scope = await missingHistory.rpc('team.launch.read', {}) as {
     value: { launchId: string; rosterRevision: string };
   };
   assert.equal((await missingHistory.rpc('team.launch.start', {
     launchId: scope.value.launchId, rosterRevision: scope.value.rosterRevision,
   }, { commandId: 'TEST-missing-history-launch' }) as { ok: boolean }).ok, true);
+  await settleLaunch();
   assert.equal((await missingHistory.rpc('runtime.open', { memberId: 'alice-id' }) as { ok: boolean }).ok, true);
   await missingHistory.rpc('team.execute', {
     operation: 'message.send', payload: { to: 'alice', text: 'TEST_ORIGINAL_MISSING_HISTORY' },
@@ -6000,6 +6002,8 @@ test('selected checkpoint resumes through a new Host/generation, retains Team de
     sourceBytes = readFileSync(sourcePath, 'utf8');
     rmSync(missingLaunchPath); // Only after the original owner's real close.
   });
+  assert.equal(fs.existsSync(missingLaunchPath), false, 'metadata-only restart does not manufacture a Launch');
+  await prepareInitialLaunch(missingHistory);
   const recreated = JSON.parse(readFileSync(missingLaunchPath, 'utf8')) as TeamLaunchRecord;
   const oldClaim = (JSON.parse(originalLaunch) as TeamLaunchRecord).members[0]!.attempts[0]!;
   const newSeed = recreated.members[0]!.attempts[0]!;
