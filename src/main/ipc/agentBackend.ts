@@ -36,7 +36,6 @@ import { createDesktopHostSchedules } from '../composition/createDesktopHostSche
 import { createDesktopProviderStatusPort } from '../composition/createDesktopProviderStatusPort';
 import { createDesktopStoppedTeamOperations } from '../composition/createDesktopStoppedTeamOperations';
 import { createLegacySourceWriteAdmissionPolicy } from '../composition/legacySourceWriteAdmission';
-import { prepareHostSelection } from '../composition/prepareHostSelection';
 import { configureCapturedExtensionCommandRunner } from '../services/extensions/runtime/CapturedExtensionCommandLedger';
 import { CapturedNativeExtensions } from '../services/extensions/runtime/CapturedNativeExtensions';
 import { CapturedSkills } from '../services/extensions/skills/CapturedSkills';
@@ -80,6 +79,11 @@ interface BackendShellOptions {
   userDataPath: string;
   /** Captured main-process environment, never renderer arguments. */
   env: Readonly<Record<string, string | undefined>>;
+  /**
+   * Descriptor Main generated from the app's own resolved runtimes. Null keeps the legacy path for the
+   * whole session. An explicit descriptor in `env` still wins, so test launches stay in control.
+   */
+  hostSelection?: { path: string; sha256: string } | null;
   publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
   /** Per-provider opt-ins captured from trusted Main config before first Host spawn. */
   nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
@@ -575,25 +579,8 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
     env.NODE_ENV === 'development'
       ? getDevRendererLocation(env).url
       : pathToFileURL(options.rendererIndexPath).href;
-  // Development opt-in: build the internal Host profile and descriptor from pinned local inputs
-  // when no descriptor is supplied. The production default will resolve these inputs itself.
-  const generated =
-    !env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH &&
-    !env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 &&
-    env.AGENT_TEAMS_HOST_AUTO === '1' &&
-    env.AGENT_TEAMS_HOST_NODE &&
-    env.AGENT_TEAMS_HOST_ENTRY &&
-    env.AGENT_TEAMS_HOST_CLAUDE
-      ? prepareHostSelection({
-          userDataPath: options.userDataPath,
-          nodePath: env.AGENT_TEAMS_HOST_NODE,
-          hostEntryPath: env.AGENT_TEAMS_HOST_ENTRY,
-          claudePath: env.AGENT_TEAMS_HOST_CLAUDE,
-          ...(env.AGENT_TEAMS_HOST_CODEX ? { codexPath: env.AGENT_TEAMS_HOST_CODEX } : {}),
-        })
-      : undefined;
-  const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH ?? generated?.path;
-  const sha256 = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 ?? generated?.sha256;
+  const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH ?? options.hostSelection?.path;
+  const sha256 = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 ?? options.hostSelection?.sha256;
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
     // Partial/invalid configuration must fail closed, not select another backend.

@@ -155,6 +155,7 @@ export function initializeAgentBackendConnection(
     rendererIndexPath: string;
     publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
     nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
+    hostSelection?: { path: string; sha256: string } | null;
   }
 ): void {
   registerDesktopAgentBackend({

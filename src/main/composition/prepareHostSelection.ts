@@ -16,6 +16,8 @@ export interface HostSelectionInputs {
   claudePath: string;
   /** Optional pinned Codex CLI; Codex gets its own home (CODEX_HOME defaults to ~/.codex). */
   codexPath?: string;
+  /** Protocol revision of that Codex CLI; defaults to the first supported one. */
+  codexProtocolRevision?: '0.162.0' | '0.169.0';
   /** Account environment the Claude process runs with (real HOME, no test overrides). */
   homeDir?: string;
   model?: string;
@@ -83,7 +85,7 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
       ? {
           codex: {
             executable: pin(input.codexPath),
-            protocolRevision: '0.162.0' as const,
+            protocolRevision: input.codexProtocolRevision ?? ('0.162.0' as const),
             environment: {
               ...claudeHostEnvironment({
                 home,
