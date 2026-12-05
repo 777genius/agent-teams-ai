@@ -387,7 +387,7 @@ export async function qualifyObservedAccuracy(
   );
   const restoredPrefs = await s.client().evaluate(prefs);
   assert(typeof restoredPrefs === 'string');
-  const restoredViewPrefs: unknown = JSON.parse(restoredViewPrefsPrefs);
+  const restoredViewPrefs: unknown = JSON.parse(restoredPrefs);
   assert(
     isRecord(restoredViewPrefs) &&
       typeof restoredViewPrefs.leftBeforeNowMs === 'number' &&
