@@ -7,11 +7,11 @@ const version = process.env.PR_MONITOR_E2E_RUNTIME_VERSION;
 assert(audit && version, 'Owned runtime fixture configuration is required.');
 const args = process.argv.slice(2);
 
-// Windows starts one bounded OpenCode startup-cleanup bridge before the app is
-// ready. It is not an agent/runtime launch: the disposable fixture has no hosts,
+// Electron starts one bounded OpenCode startup-cleanup bridge before the app is
+// ready on supported desktop platforms. It is not an agent/runtime launch: the disposable fixture has no hosts,
 // so the only truthful answer is "drained". Validate the exact read-only request
 // and deny every other bridge command or agent invocation.
-if (process.platform === 'win32' && args[0] === 'runtime' && args[1] === 'opencode-command') {
+if (args[0] === 'runtime' && args[1] === 'opencode-command') {
   assert.deepEqual(args.filter((_, index) => index !== 4 && index !== 6), [
     'runtime', 'opencode-command', '--json', '--input', '--output',
   ]);
