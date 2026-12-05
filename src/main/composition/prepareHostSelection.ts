@@ -123,6 +123,30 @@ export function stripProviderSecrets(value: unknown): unknown {
   return kept;
 }
 
+/** Used only when the user's own Codex config names no default model. */
+export const FALLBACK_CODEX_MODEL = 'gpt-5.5';
+
+/**
+ * The default model from the user's own Codex config (the top-level `model = "..."` key of
+ * `$CODEX_HOME/config.toml`). The Host's Codex template model is what a member on the default model
+ * runs, so it must be one the user's account accepts; no model name is assumed on their behalf.
+ */
+export function readUserCodexModel(codexHome: string): string | null {
+  let text: string;
+  try {
+    text = readFileSync(join(codexHome, 'config.toml'), 'utf8');
+  } catch {
+    return null;
+  }
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) break; // Top-level keys end at the first table.
+    const match = /^model\s*=\s*(?:"([^"\\\n]+)"|'([^'\n]+)')\s*(?:#.*)?$/.exec(trimmed);
+    if (match) return (match[1] ?? match[2])!.trim() || null;
+  }
+  return null;
+}
+
 /** What the user's own OpenCode installation says: the default model and the providers they connected. */
 export function readUserOpenCodeSettings(home: string): {
   model: { providerId: string; model: string } | null;
@@ -290,7 +314,9 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
               }),
               CODEX_HOME: join(home, '.codex'),
             },
-            model: 'gpt-5.5',
+            model:
+              readUserCodexModel(process.env.CODEX_HOME || join(home, '.codex')) ??
+              FALLBACK_CODEX_MODEL,
             accountBinding: 'desktop-codex-account',
           },
         }
