@@ -43,13 +43,41 @@ function body(input) {
     source: 'runtime_delivery',
     relayOfMessageId: relay,
   });
+  const messages = [{
+    role: 'user',
+    content: '<opencode_app_message_delivery>' + envelope +
+      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+      inbound + '</opencode_inbound_app_message>',
+  }];
+  if (input.challengeContinuation) {
+    const callId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
+    const sentId = 'committed-challenge-message';
+    const challengeInput = {
+      teamName,
+      from: 'alice',
+      to: 'bob',
+      text: 'CHALLENGE:' + nonce,
+    };
+    messages.push({
+      role: 'assistant',
+      tool_calls: [{
+        id: callId,
+        type: 'function',
+        function: { name: 'agent-teams_message_send', arguments: JSON.stringify(challengeInput) },
+      }],
+    });
+    messages.push({
+      role: 'tool',
+      tool_call_id: callId,
+      content: JSON.stringify({
+        deliveredToInbox: true,
+        messageId: sentId,
+        message: { ...challengeInput, messageId: sentId },
+      }),
+    });
+  }
   const decision = model({
-    messages: [{
-      role: 'user',
-      content: '<opencode_app_message_delivery>' + envelope +
-        '</opencode_app_message_delivery>\n<opencode_inbound_app_message>' +
-        inbound + '</opencode_inbound_app_message>',
-    }],
+    messages,
     tools: [{
       type: 'function',
       function: { name: 'agent-teams_message_send' },
@@ -105,4 +133,20 @@ test('a retry after a completed challenge continues the original report without 
     'Sent the requested peer challenge CHALLENGE:' + nonce + ' to bob.'
   );
   assert.equal(result.decision?.input?.relayOfMessageId, messageId);
+});
+
+test('the exact challenge tool receipt on a retry continuation is accepted before reporting', () => {
+  const result = body({
+    retry: true,
+    candidateSeedMessageId: messageId,
+    challengeContinuation: true,
+  });
+  assert.equal(
+    result.actions.get('challenge:' + nonce)?.messageId,
+    'committed-challenge-message'
+  );
+  assert.equal(result.decision?.name, 'agent-teams_message_send');
+  assert.equal(result.decision?.id, 'call_' + nonce.replaceAll('-', '') + '_seed-report');
+  assert.equal(result.decision?.input?.text,
+    'Sent the requested peer challenge CHALLENGE:' + nonce + ' to bob.');
 });
