@@ -7,16 +7,10 @@ const teamName = 'TEST-peer-retry-team';
 const nonce = '57d2b81b-c0c0-4921-be92-968a2d0b7739';
 const messageId = '4c46bedc-6f40-4c6b-8506-d47a379660f4';
 
-function body(input: {
-  retry: boolean;
-  relayOfMessageId?: string;
-  candidateSeedMessageId?: string;
-  challengeStarted?: boolean;
-  challengeCompleted?: boolean;
-}) {
+function body(input) {
   const candidates = new Map([[nonce, {
-    from: 'alice' as const,
-    to: 'bob' as const,
+    from: 'alice',
+    to: 'bob',
     ...(input.candidateSeedMessageId ? { seedMessageId: input.candidateSeedMessageId } : {}),
   }]]);
   const actions = new Map();
