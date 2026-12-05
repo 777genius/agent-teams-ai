@@ -7,6 +7,8 @@ import type { HostSelectionInputs } from './prepareHostSelection';
 
 /** Codex protocol revisions the Host profile schema accepts; any other CLI is left out of the Host. */
 const SUPPORTED_CODEX_VERSIONS = new Set(['0.162.0', '0.169.0']);
+/** OpenCode V1 revisions the Host profile schema accepts; other generations stay on the legacy path. */
+const SUPPORTED_OPENCODE_VERSIONS = new Set(['1.18.35', '1.19.4']);
 
 export type HostSelectionUnavailableReason =
   | 'disabled'
@@ -32,6 +34,8 @@ export interface DefaultHostSelectionInput {
   resolveClaude(): Promise<string | null>;
   resolveCodex(): Promise<string | null>;
   codexVersion(path: string): Promise<string | null>;
+  /** Optional: the app's verified OpenCode binary and its exact version. */
+  resolveOpenCode?(): Promise<{ path: string; version: string } | null>;
   prepare?: (input: HostSelectionInputs) => { path: string; sha256: string };
 }
 
@@ -81,6 +85,14 @@ export async function resolveDefaultHostSelection(
     codexPath && codexVersion && SUPPORTED_CODEX_VERSIONS.has(codexVersion)
       ? { codexPath, codexProtocolRevision: codexVersion as '0.162.0' | '0.169.0' }
       : {};
+  const openCodeBinary = await input.resolveOpenCode?.().catch(() => null);
+  const opencode =
+    openCodeBinary && SUPPORTED_OPENCODE_VERSIONS.has(openCodeBinary.version)
+      ? {
+          opencodePath: openCodeBinary.path,
+          opencodeProtocolRevision: openCodeBinary.version as '1.18.35' | '1.19.4',
+        }
+      : {};
   try {
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
@@ -88,6 +100,7 @@ export async function resolveDefaultHostSelection(
       hostEntryPath,
       claudePath,
       ...codex,
+      ...opencode,
     });
     return { selected };
   } catch {

@@ -100,6 +100,7 @@ import {
 } from '@features/user-attention/main';
 import {
   inspectOpenCodeLocalModelRuntimeReadiness,
+  probeOpenCodeBinaryVersion,
   registerRuntimeProviderManagementIpc,
   removeRuntimeProviderManagementIpc,
   type RuntimeProviderManagementFeatureFacade,
@@ -386,6 +387,7 @@ import {
   NotificationManager,
   isSupportedOpenCodeRuntimeBinaryPath,
   OpenCodeRuntimeInstallerService,
+  resolveVerifiedOpenCodeRuntimeBinaryPath,
   OpenCodeReadinessBridge,
   OpenCodeTeamRuntimeAdapter,
   PtyTerminalService,
@@ -1727,6 +1729,12 @@ async function selectHostForStartup(): Promise<void> {
     resolveClaude: () => ClaudeBinaryResolver.resolveNative(),
     resolveCodex: () => CodexBinaryResolver.resolve(),
     codexVersion: (binary) => CodexBinaryResolver.resolveVersion(binary),
+    resolveOpenCode: async () => {
+      const binary = await resolveVerifiedOpenCodeRuntimeBinaryPath();
+      if (!binary) return null;
+      const probe = await probeOpenCodeBinaryVersion(binary);
+      return probe.ok && probe.version ? { path: binary, version: probe.version } : null;
+    },
   });
   startupHostSelection = selection.selected;
   if (!selection.selected)

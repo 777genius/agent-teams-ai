@@ -47,6 +47,30 @@ describe('resolveDefaultHostSelection', () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+  it('adds OpenCode only for a supported V1 version and never blocks the Host without it', async () => {
+    stage();
+    const prepare = vi.fn((_input: HostSelectionInputs) => ({ path: '/p', sha256: 'b'.repeat(64) }));
+    await resolveDefaultHostSelection(
+      input({ prepare, resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.4' }) })
+    );
+    expect(prepare).toHaveBeenLastCalledWith(
+      expect.objectContaining({ opencodePath: '/bin/opencode', opencodeProtocolRevision: '1.19.4' })
+    );
+    await resolveDefaultHostSelection(
+      input({ prepare, resolveOpenCode: async () => ({ path: '/bin/opencode', version: '2.1.4' }) })
+    );
+    expect(prepare.mock.lastCall![0]).not.toHaveProperty('opencodePath');
+    const failed = await resolveDefaultHostSelection(
+      input({
+        prepare,
+        resolveOpenCode: async () => {
+          throw new Error('no opencode');
+        },
+      })
+    );
+    expect(failed).toEqual({ selected: { path: '/p', sha256: 'b'.repeat(64) } });
+  });
+
   it('selects the Host from the staged Node, the built entry and the resolved CLIs', async () => {
     stage();
     const prepare = vi.fn((_input: HostSelectionInputs) => ({ path: '/p', sha256: 'b'.repeat(64) }));
