@@ -216,6 +216,25 @@ export class VisualBoard {
       box = await this.box(expression);
       point = center(box);
       result = await hit(point);
+      if (result !== true) {
+        // Some small timeline markers intentionally straddle the sticky gutter.
+        // Probe only points inside the real target; never dispatch through an
+        // overlapping row label or synthesize a DOM event.
+        for (const [x, y] of [
+          [0.75, 0.5],
+          [0.25, 0.5],
+          [0.5, 0.25],
+          [0.5, 0.75],
+          [0.75, 0.25],
+          [0.75, 0.75],
+          [0.25, 0.25],
+          [0.25, 0.75],
+        ]) {
+          point = { x: box.x + box.width * x, y: box.y + box.height * y };
+          result = await hit(point);
+          if (result === true) break;
+        }
+      }
     }
     assert.equal(
       result,
