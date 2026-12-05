@@ -93,8 +93,8 @@ function fixture() {
         return true;
       },
     },
-    restore: async (id) => {
-      expect(id).toBe(target.targetId);
+    restore: async (intent) => {
+      expect(intent.targetId).toBe(target.targetId);
       return target;
     },
     openExternal,
