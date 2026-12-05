@@ -155,6 +155,20 @@ code writes that descriptor, only test fixtures do. The existing native lanes ru
 OpenCode binaries against local scripted model servers. There is no harness that runs the Host path with real
 accounts. Everything under "Verified OK with real agents" below was run on the legacy path.
 
+## Host-mode launch readiness (found with the dev Host switch)
+
+With the Host selected, the Create/Launch dialog stays blocked ("Runtime environment is not available - launch is blocked") even when
+the Host's own model probes pass (Claude `opus`, Codex `gpt-6-astra`: `ok: true`). Measured: catalogs are well formed and fresh, the Codex
+account snapshot via the Host is healthy (`launchAllowed`, ChatGPT), Claude is `authenticated`/`authoritative`, but
+`capabilities.teamLaunch` is `false`. `src/main/ipc/cliInstaller.ts` (`projectProviderAuthority`) only reports `teamLaunch` when the
+provider status already has `teamLaunch === true`, and the Host-fed status sources hard-code `false`
+(`CapturedRuntimeProviderStatusClient.ts` for Codex and OpenCode, `capturedClaudeMetadata.ts` for Claude); Codex is also `model_only`,
+`unknown`, unauthenticated there, with the account truth merged later in the renderer. So `hasEffectiveProviderLaunchAuthority` can never
+become true in Host mode. It looked ready once only because the legacy CLI status (`teamLaunch: true`) was still shown before the
+Host-fed status replaced it (and a catalog older than 30 s is projected stale). Suggested rule, no new subsystem: `teamLaunch` is true
+when the descriptor has a management target for the runtime, the provider is authenticated and its catalog is fresh; the Host's
+create/launch preflight stays the proof of execution. Needs a decision because those sources and their tests state the opposite on purpose.
+
 ## Verified OK with real agents (legacy path, PR head c6659ae10 plus the fixes above)
 
 Mixed Claude + Codex + OpenCode team (3-task pipeline, review approved, cross-provider DMs in all
