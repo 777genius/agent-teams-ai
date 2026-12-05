@@ -387,22 +387,22 @@ export async function qualifyObservedAccuracy(
   );
   const restoredPrefs = await s.client().evaluate(prefs);
   assert(typeof restoredPrefs === 'string');
-  const restored: unknown = JSON.parse(restoredPrefs);
+  const restoredViewPrefs: unknown = JSON.parse(restoredViewPrefsPrefs);
   assert(
-    isRecord(restored) &&
-      typeof restored.leftBeforeNowMs === 'number' &&
-      Number.isFinite(restored.leftBeforeNowMs),
+    isRecord(restoredViewPrefs) &&
+      typeof restoredViewPrefs.leftBeforeNowMs === 'number' &&
+      Number.isFinite(restoredViewPrefs.leftBeforeNowMs),
     'Restart did not restore scoped view preferences'
   );
   for (const key of ['pxPerMin', 'scrollTop', 'group', 'order'] as const) {
     assert.equal(
-      restored[key],
+      restoredViewPrefs[key],
       saved[key],
       `Scoped view preference ${key} did not survive a real app process restart`
     );
   }
   const horizontalDriftCssPx =
-    (Math.abs(restored.leftBeforeNowMs - saved.leftBeforeNowMs) *
+    (Math.abs(restoredViewPrefs.leftBeforeNowMs - saved.leftBeforeNowMs) *
       saved.pxPerMin) /
     60_000;
   assert(
