@@ -343,7 +343,7 @@ export class VisualBoard {
         assert(isRecord(response) && !response.exceptionDetails && isRecord(response.result) && 'value' in response.result, 'Tooltip witness CDP probe failed');
         return response.result.value;
       };
-      const deadline = Date.now() + 30_000;
+      const deadline = Date.now() + 5_000;
       let probe: unknown;
       do {
         probe = await inspect();
