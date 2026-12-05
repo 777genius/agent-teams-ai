@@ -32,6 +32,15 @@ export interface HostProfileFacts {
     model: string;
     accountBinding: string;
   };
+  /** Optional: present only when a pinned Codex executable was resolved. */
+  codex?: {
+    executable: PinnedFile;
+    protocolRevision: '0.162.0' | '0.169.0';
+    /** Must include HOME and CODEX_HOME. */
+    environment: Readonly<Record<string, string>>;
+    model: string;
+    accountBinding: string;
+  };
 }
 
 const TEMPLATE_ID = 'template';
@@ -84,6 +93,42 @@ function claudeManagement(facts: HostProfileFacts) {
   };
 }
 
+function codexTemplate(facts: HostProfileFacts) {
+  const codex = facts.codex!;
+  return {
+    provider: 'codex' as const,
+    protocolRevision: codex.protocolRevision,
+    teamId: TEMPLATE_ID,
+    memberId: TEMPLATE_ID,
+    principalId: TEMPLATE_ID,
+    sessionId: TEMPLATE_ID,
+    generation: 1,
+    configRevision: `${facts.profileId}-codex`,
+    cwd: facts.cwd,
+    model: codex.model,
+    accountBinding: codex.accountBinding,
+    executable: { ...codex.executable },
+    environment: { ...codex.environment },
+    nativeOptions: { approvalPolicy: 'on-request' as const, sandbox: 'workspace-write' as const },
+    limits: { ...limits, outputBytes: 1_048_576 },
+  };
+}
+
+function codexManagement(facts: HostProfileFacts) {
+  const codex = facts.codex!;
+  return {
+    provider: 'codex' as const,
+    protocolRevision: codex.protocolRevision,
+    profileId: `${facts.profileId}-codex-management`,
+    configRevision: `${facts.profileId}-codex-management-config`,
+    accountBinding: codex.accountBinding,
+    cwd: facts.cwd,
+    executable: { ...codex.executable },
+    environment: { ...codex.environment },
+    timeoutMs: 15_000,
+  };
+}
+
 /** Team Host profile: empty roster (teams are created from the UI) with one template per provider. */
 export function buildHostProfile(facts: HostProfileFacts) {
   return {
@@ -101,8 +146,11 @@ export function buildHostProfile(facts: HostProfileFacts) {
     principalId: facts.principalId,
     creation: { contextIds: [...facts.contextIds] },
     teams: [] as never[],
-    runtime: { members: [] as never[], providerTemplates: [claudeTemplate(facts)] },
-    management: [claudeManagement(facts)],
+    runtime: {
+      members: [] as never[],
+      providerTemplates: [claudeTemplate(facts), ...(facts.codex ? [codexTemplate(facts)] : [])],
+    },
+    management: [claudeManagement(facts), ...(facts.codex ? [codexManagement(facts)] : [])],
   };
 }
 
@@ -140,14 +188,16 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
         },
       },
     ],
-    management: facts.contextIds.map((contextId) => ({
-      runtimeId: 'claude' as const,
-      owner,
-      contextId,
-      projectPath: null,
-      profileId: `${facts.profileId}-claude-management`,
-      configRevision: `${facts.profileId}-claude-management-config`,
-    })),
+    management: facts.contextIds.flatMap((contextId) =>
+      (['claude', ...(facts.codex ? ['codex'] : [])] as const).map((runtimeId) => ({
+        runtimeId,
+        owner,
+        contextId,
+        projectPath: null,
+        profileId: `${facts.profileId}-${runtimeId}-management`,
+        configRevision: `${facts.profileId}-${runtimeId}-management-config`,
+      }))
+    ),
     handles: [] as never[],
   };
 }

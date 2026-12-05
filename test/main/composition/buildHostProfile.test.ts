@@ -27,7 +27,27 @@ const facts: HostProfileFacts = {
   },
 };
 
+const withCodex: HostProfileFacts = {
+  ...facts,
+  codex: {
+    executable: { path: '/tmp/TEST-host/codex/codex', sha256: hash('f') },
+    protocolRevision: '0.162.0',
+    environment: { HOME: '/tmp/TEST-home', CODEX_HOME: '/tmp/TEST-home/.codex', TMPDIR: '/tmp/TEST-tmp', PATH: '/usr/bin:/bin' },
+    model: 'gpt-5.5',
+    accountBinding: 'codex-account-1',
+  },
+};
+
 describe('buildHostProfile', () => {
+  it('adds Codex templates and management rows the Host schemas accept', () => {
+    const profile = buildHostProfile(withCodex);
+    expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
+    expect(profile.runtime.providerTemplates.map((row) => row.provider)).toEqual(['claude', 'codex']);
+    const descriptor = buildHostDescriptor(withCodex, { path: '/tmp/TEST-host/profile.json', sha256: hash('d') });
+    expect(() => decodeDesktopBackendDescriptor(descriptor)).not.toThrow();
+    expect(descriptor.management.map((row) => row.runtimeId)).toEqual(['claude', 'codex']);
+  });
+
   it('produces a profile and descriptor the Host schemas accept', () => {
     const profile = buildHostProfile(facts);
     expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();

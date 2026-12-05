@@ -14,6 +14,8 @@ export interface HostSelectionInputs {
   nodePath: string;
   hostEntryPath: string;
   claudePath: string;
+  /** Optional pinned Codex CLI; Codex gets its own home (CODEX_HOME defaults to ~/.codex). */
+  codexPath?: string;
   /** Account environment the Claude process runs with (real HOME, no test overrides). */
   homeDir?: string;
   model?: string;
@@ -77,6 +79,24 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
     hostEntry: pin(input.hostEntryPath),
     cwd: home,
     contextIds: input.contextIds ?? ['local'],
+    ...(input.codexPath
+      ? {
+          codex: {
+            executable: pin(input.codexPath),
+            protocolRevision: '0.162.0' as const,
+            environment: {
+              ...claudeHostEnvironment({
+                home,
+                tmp: join(root, 'tmp'),
+                path: `${dirname(node.path)}:/usr/bin:/bin`,
+              }),
+              CODEX_HOME: join(home, '.codex'),
+            },
+            model: 'gpt-5.5',
+            accountBinding: 'desktop-codex-account',
+          },
+        }
+      : {}),
     claude: {
       executable: pin(input.claudePath),
       sdkRevision: '0.3.305',
