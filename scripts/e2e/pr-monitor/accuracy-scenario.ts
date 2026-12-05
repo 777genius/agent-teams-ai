@@ -313,6 +313,7 @@ export async function qualifyObservedAccuracy(
   assert(typeof previousPrefs === 'string');
   const saved: unknown = JSON.parse(previousPrefs);
   assert(isRecord(saved) && saved.group === 'stage' && saved.order === 'number');
+  assert.equal(typeof saved.leftBeforeNowMs, 'number');
   const restartStartedAt = Date.now();
   const restarted = await input.restart();
   const restartElapsedMs = Date.now() - restartStartedAt;
