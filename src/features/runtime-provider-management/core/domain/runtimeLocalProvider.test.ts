@@ -47,12 +47,18 @@ describe('runtimeLocalProvider', () => {
         baseUrl: 'http://amr-link.open-design.ai/v1',
       })
     ).toThrow('must use HTTPS');
-    expect(() =>
-      normalizeRuntimeLocalProviderTarget({
-        presetId: 'opendesign-go',
-        baseUrl: 'https://models.example.com/v1',
-      })
-    ).toThrow('Choose Custom OpenAI-compatible server');
+    for (const baseUrl of [
+      'https://models.example.com/v1',
+      'http://localhost:8080/v1',
+      'http://127.0.0.1:8080/v1',
+    ]) {
+      expect(() =>
+        normalizeRuntimeLocalProviderTarget({
+          presetId: 'opendesign-go',
+          baseUrl,
+        })
+      ).toThrow('Choose Custom OpenAI-compatible server');
+    }
   });
 
   it('allows loopback and trusted remote HTTPS URLs for custom providers', () => {
