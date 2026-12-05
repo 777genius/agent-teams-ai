@@ -56,10 +56,10 @@ if (process.platform === 'win32' && args[0] === 'runtime' && args[1] === 'openco
     },
   };
   writeFileSync(output, JSON.stringify(response), { flag: 'wx' });
-  appendFileSync(audit, JSON.stringify(['__fixture_opencode_startup_cleanup_drained__']) + '\\n');
-  process.stdout.write(JSON.stringify(response) + '\\n');
+  appendFileSync(audit, JSON.stringify(['__fixture_opencode_startup_cleanup_drained__']) + '\n');
+  process.stdout.write(JSON.stringify(response) + '\n');
 } else {
-  appendFileSync(audit, JSON.stringify(args) + '\\n');
-  if (args.length === 1 && args[0] === '--version') process.stdout.write(version + '\\n');
+  appendFileSync(audit, JSON.stringify(args) + '\n');
+  if (args.length === 1 && args[0] === '--version') process.stdout.write(version + '\n');
   else process.exitCode = 77;
 }
