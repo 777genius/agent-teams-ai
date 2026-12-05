@@ -15,7 +15,7 @@ function body(input) {
   }]]);
   const actions = new Map();
   if (input.challengeStarted || input.challengeCompleted) {
-    if (omitAction !== 'challenge') actions.set('challenge:' + nonce, {
+    actions.set('challenge:' + nonce, {
       kind: 'challenge',
       from: 'alice',
       to: 'bob',
@@ -96,7 +96,7 @@ function peerBody(kind, omitAction) {
   const ackMessageId = 'committed-ack-message';
   const challengeCallId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
   const ackCallId = 'call_' + nonce.replaceAll('-', '') + '_ack';
-  actions.set('challenge:' + nonce, {
+  if (omitAction !== 'challenge') actions.set('challenge:' + nonce, {
     kind: 'challenge',
     from: 'alice',
     to: 'bob',
