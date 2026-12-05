@@ -1116,3 +1116,152 @@ if (!fs.existsSync(${JSON.stringify(release)})) process.exit(2);
   assert.equal(f.record('TEST-close-during-checkout').members.length, 0);
   assert.equal(f.observed.length, 0);
 });
+
+test('private raw selection keeps the first canonical refusal for unsupported actual template material', async (t) => {
+  const f = await fixture(t),
+    command = 'TEST-raw-first-canonical';
+  await f.capture(command);
+  const template = f.profile.runtime!.providerTemplates![0]!;
+  const environment = template.environment;
+  const key = 'TEST_FIRST_CANONICAL_UNSUPPORTED';
+  assert.equal(Object.hasOwn(environment, key), false);
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  const cases = [
+    { name: 'cycle', value: circular, error: 'RangeError' },
+    { name: 'bigint', value: 1n, error: 'TypeError' },
+  ];
+  const headerReads = t.mock.method(FileHostFingerprintIdentity.prototype, 'readExisting');
+  try {
+    for (const selected of cases) {
+      Reflect.set(environment, key, selected.value);
+      try {
+        await assert.rejects(f.prepareCapture(command), (error: unknown) => {
+          assert.ok(error instanceof Error);
+          assert.equal(error.name, selected.error, selected.name);
+          assert.match(
+            error.stack ?? '',
+            /management[\\/]identity\.js/,
+            'the actual first canonical comparator must refuse, before later preparation'
+          );
+          return true;
+        });
+        assert.equal(
+          headerReads.mock.callCount(),
+          0,
+          'unsupported raw material must not pass the first comparison and reach Header qualification'
+        );
+        assert.equal(f.observed.length, 0);
+      } finally {
+        Reflect.deleteProperty(environment, key);
+      }
+    }
+  } finally {
+    Reflect.deleteProperty(environment, key);
+    headerReads.mock.restore();
+  }
+  const fresh = await f.prepareCapture(command);
+  fresh.assertStableOriginal();
+  assert.equal(
+    f.observed.length,
+    0,
+    'the actual saved capture remains usable after each failed private preparation is discarded'
+  );
+});
+
+test('private raw selection rereads actual profile getters and keeps canonical equivalent omissions', async (t) => {
+  const f = await fixture(t),
+    command = 'TEST-raw-current-extraction';
+  await f.capture(command);
+  const prepared = await f.prepareCapture(command);
+  assert.equal(prepared.sources, undefined, 'this actual preparation owns no external source slot');
+  const template = f.profile.runtime!.providerTemplates![0]!;
+  const environment = template.environment;
+  const home = environment.HOME;
+  assert.equal(typeof home, 'string');
+  const homeDescriptor = Object.getOwnPropertyDescriptor(environment, 'HOME');
+  assert.ok(homeDescriptor);
+  const optionalDescriptor = Object.getOwnPropertyDescriptor(template, 'mcpLifetimeMs');
+  assert.equal(optionalDescriptor, undefined);
+  const path = join(
+    f.store.directory,
+    'launches',
+    runtimeDigest(f.record(command).definition.launchId) + '.json'
+  );
+  const bytes = readFileSync(path);
+  let reads = 0;
+  Object.defineProperty(environment, 'HOME', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      reads++;
+      return home;
+    },
+  });
+  try {
+    prepared.assertStableOriginal();
+    const readsPerCheck = reads;
+    assert.ok(readsPerCheck > 0, 'the real current profile was read during raw selection');
+    prepared.assertStableOriginal();
+    assert.equal(
+      reads,
+      2 * readsPerCheck,
+      'each complete check repeats the actual current extraction; a successful prior check is not reused'
+    );
+  } finally {
+    Object.defineProperty(environment, 'HOME', homeDescriptor);
+  }
+  try {
+    template.environment = Object.fromEntries(Object.entries(environment).toReversed());
+    assert.deepEqual(Object.keys(template.environment), Object.keys(environment).toReversed());
+    assert.notDeepEqual(Object.keys(template.environment), Object.keys(environment));
+    Reflect.set(template, 'mcpLifetimeMs', undefined);
+    assert.equal(Object.hasOwn(template, 'mcpLifetimeMs'), true);
+    prepared.assertStableOriginal();
+    assert.deepEqual(
+      readFileSync(path),
+      bytes,
+      'canonical equivalent source spelling does not rewrite the real capture'
+    );
+    assert.equal(f.observed.length, 0);
+  } finally {
+    template.environment = environment;
+    Reflect.deleteProperty(template, 'mcpLifetimeMs');
+  }
+  prepared.assertStableOriginal();
+});
+
+test('private raw selection material loss stays refused after the real template is restored', async (t) => {
+  const f = await fixture(t),
+    command = 'TEST-raw-current-material-loss';
+  await f.capture(command);
+  const prepared = await f.prepareCapture(command);
+  const environment = f.profile.runtime!.providerTemplates![0]!.environment;
+  const key = 'TEST_CHANGED_RAW_MATERIAL';
+  assert.equal(Object.hasOwn(environment, key), false);
+  prepared.assertStableOriginal();
+  try {
+    environment[key] = 'TEST-changed';
+    assert.throws(
+      () => prepared.assertStableOriginal(),
+      {
+        code: 'hold',
+        reason: 'capture-profile-preparation',
+      },
+      'the actual raw material comparison must reject the changed current profile'
+    );
+  } finally {
+    Reflect.deleteProperty(environment, key);
+  }
+  assert.throws(
+    () => prepared.assertStableOriginal(),
+    {
+      code: 'hold',
+      reason: 'capture-profile-preparation',
+    },
+    'restoring the selected raw bytes cannot revive the preparation that observed the loss'
+  );
+  const fresh = await f.prepareCapture(command);
+  fresh.assertStableOriginal();
+  assert.equal(f.observed.length, 0);
+});

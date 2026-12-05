@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { createRuntimeLaunchOpeningPorts } from './createRuntimeLifecyclePorts.js';
 import { captureDefaultRuntimeAllocationAuthority } from './runtimeControlAuthority.js';
 import { captureTeamAccountRead } from './captureTeamAccountRead.js';
@@ -419,6 +420,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
       member,
       providerId,
       raw,
+      rawCompared: false,
       original,
       sourceGuard: undefined as (() => void) | undefined,
       launcherSource: undefined as RuntimeLauncherSourceOriginal | undefined,
@@ -443,19 +445,16 @@ export async function prepareRuntimeCaptureProfiles(options: {
       )
         held();
       for (const row of selected) {
-        if (
-          !managementValuesEqual(
-            runtimeRecipeRawSelection(
-              options.profile.runtime,
-              teamId,
-              row.member.memberId,
-              row.providerId,
-              !!options.readOriginal
-            ),
-            row.raw
-          )
-        )
-          held();
+        const raw = runtimeRecipeRawSelection(
+          options.profile.runtime,
+          teamId,
+          row.member.memberId,
+          row.providerId,
+          !!options.readOriginal
+        );
+        const same = row.rawCompared && isDeepStrictEqual(raw, row.raw);
+        if (!same && !managementValuesEqual(raw, row.raw)) held();
+        row.rawCompared = sourceOwner === undefined;
         row.sourceGuard?.();
       }
       header?.assertCurrent();

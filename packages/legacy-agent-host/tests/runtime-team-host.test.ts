@@ -3394,7 +3394,12 @@ for (const deny of [false, true]) {
       if (!deny)
         z.object({ ok: z.literal(true) })
           .passthrough()
-          .parse(await cold.rpc('runtime.stop', { memberId: targetBinding.memberId }));
+          .parse(
+            await cold.rpc('runtime.stop', {
+              memberId: targetBinding.memberId,
+              expectedGeneration: targetBinding.generation,
+            })
+          );
     } finally {
       release.resolve();
       try {

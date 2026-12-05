@@ -994,6 +994,34 @@ OpenCode live Add, C10 revoke=false, Codex Restart и selected Restore оста�
 открытыми; C10 revoke=true проходит. Диагностика worktree148 до форматирования
 подтвердила исходный deadline у lead ещё до Runtime/provider allocation.
 
+Отказ C10 revoke=false локализован в завершающем Stop после успешного restore:
+TEST caller не передавал generation уже восстановленной сессии. Исправлен только
+payload этого положительного вызова: он использует `targetBinding.generation`,
+полученный из того же фактического сохранённого Launch и сверенный с Runtime
+preparation/custody. Production refusal для отсутствующей или старой generation,
+исходный `ok:true` assertion, deadlines и cleanup сохранены. Targeted C10 run154
+прошёл целиком, включая Stop и cleanup; revoke=true прошёл в run152. Остальные
+четыре critical failures и первый worktree этим исправлением не закрываются.
+
+В private raw selection первое исходное canonical-сравнение остаётся обязательным
+для каждой строки. Только после его успеха и при отсутствии внешнего source owner
+следующий свежий отделённый снимок сначала сравнивается структурно с тем же
+приватным original; несовпадение проходит прежний canonical fallback. Каждый
+recipe lookup, index lookup, `structuredClone`, getter и original/source/Header
+guard сохранён. Ветка с внешним owner и доступным ему raw slot не оптимизируется.
+Три actual-capture регрессии158 прошли: первый отказ на cycle/BigInt до Header,
+повторные getter reads и допустимые canonical omissions, sticky отказ при реальном
+изменении материала после восстановления. Восемь existing source/worktree guards159
+также прошли, включая внешний project source, подмену inode, ACK-loss replay,
+history, оба original closing cases, preallocation и drain фактического Git capture.
+Build155, строгие Host test types156, independent source review и normal Prettier
+проходят; production-файл содержит 799 строк. Full worktree157 потерял управляющую
+executor session и не записал итог: сохранились только три FAIL и два PASS до
+оставшейся части, поэтому этот запуск не считается завершённой qualification.
+Его процессы не принимались под управление по чужим PID; отдельные158/159 завершены
+со стабильными source/dist/test pins. Исправление исходного worktree deadline
+и полный runtime PASS по этим результатам не заявляются.
+
 Source review выявил отдельный approval parity gap: существующая настройка
 допускает autoAllow/autoDeny через 300 секунд, но исходная Host interaction с
 default TTL 300000 ms к этому времени уже просрочена. Policy начинает отсчёт
