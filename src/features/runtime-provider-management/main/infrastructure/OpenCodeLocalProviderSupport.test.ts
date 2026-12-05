@@ -47,6 +47,12 @@ describe('OpenCodeLocalProviderSupport', () => {
       'ollama'
     );
     expect(resolveConfiguredProviderPreset('ollama', 'https://example.com/v1')?.id).toBe('custom');
+    expect(resolveConfiguredProviderPreset('opendesign-go', 'https://proxy.example/v1')?.id).toBe(
+      'custom'
+    );
+    expect(resolveConfiguredProviderPreset('opendesign-go', 'http://localhost:8080/v1')?.id).toBe(
+      'custom'
+    );
   });
 
   it('preserves small-model and private-network state in deferred entries', () => {
