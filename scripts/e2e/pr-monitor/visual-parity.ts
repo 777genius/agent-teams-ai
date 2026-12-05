@@ -563,6 +563,15 @@ export async function qualifyVisualParity(input: {
       for (let i = 0; i < 16; i++) await board.key('-');
       for (let i = 0; i < 4; i++) await board.key('+', 8);
       await board.key('n');
+      for (const selector of ['.local-run', '.tick']) {
+        const target = await board.box(
+          board.element(`[data-pr="${SUPPLEMENTAL_LOCAL_PR}"] ${selector}`)
+        );
+        assert(
+          target.width > 0 && target.height > 0,
+          'Supplemental local tooltip target is not rendered: ' + selector
+        );
+      }
       await board.cdp.waitFor(
         board.element(`[data-pr="${SUPPLEMENTAL_CANCELLED_PR}"] .seg-cancelled`),
         'cancelled attempt remains visible'
@@ -752,7 +761,7 @@ export function renderVisualGallery(
 ): string {
   const escape = (value: string) =>
     value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
-  const status = `<section aria-label="Visual run status"><h2 class="${summary.passed ? '' : 'fail'}">Visual matrix: ${summary.status}</h2><p>${summary.complete ? 'Every required state has a receipt.' : 'This run is incomplete; passing individual captures do not qualify E10.'} Owner visual review remains required.</p><table><thead><tr><th>Evidence</th><th>Completed</th><th>Required</th></tr></thead><tbody>${Object.entries(
+  const status = `<section aria-label="Visual run status"><h2 class="${summary.passed ? '' : 'fail'}">Visual matrix: ${summary.status}</h2><p>${summary.complete ? 'Every required state has a receipt.' : 'This run is incomplete; passing individual captures do not qualify E10.'} Inspection of the actual gallery remains required.</p><table><thead><tr><th>Evidence</th><th>Completed</th><th>Required</th></tr></thead><tbody>${Object.entries(
     summary.counts
   )
     .map(

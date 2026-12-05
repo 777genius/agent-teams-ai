@@ -16,7 +16,32 @@ export interface Geometry {
   scroll: { left: number; top: number };
 }
 
-const TOOLTIP_PROBE = "function(selector) {\n  const trigger = this.querySelector(selector);\n  const active = document.activeElement;\n  const describedBy = trigger?.getAttribute('aria-describedby') ?? null;\n  const tooltip = (describedBy ?? '').split(/\\s+/)\n    .map((id) => document.getElementById(id))\n    .find((element) => element?.getAttribute('role') === 'tooltip' && getComputedStyle(element).visibility === 'visible');\n  const rect = trigger?.getBoundingClientRect();\n  const state = {\n    target: Boolean(trigger),\n    focused: active === trigger,\n    active: active ? active.tagName + '.' + String(active.className).slice(0, 60) : null,\n    describedBy,\n    box: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,\n    tooltips: Array.from(document.querySelectorAll('[role=\"tooltip\"]')).map((item) => item.innerText.slice(0, 60)),\n  };\n  if (!tooltip) return { visible: false, state, value: null };\n  const r = tooltip.getBoundingClientRect();\n  const clips = [];\n  let left = 0, top = 0, right = innerWidth, bottom = innerHeight;\n  for (let p = tooltip.parentElement; p; p = p.parentElement) {\n    const style = getComputedStyle(p), bounds = p.getBoundingClientRect();\n    const clipX = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowX);\n    const clipY = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowY);\n    if (clipX || clipY) clips.push({ tag: p.tagName, overflowX: style.overflowX, overflowY: style.overflowY, left: bounds.left + p.clientLeft, top: bounds.top + p.clientTop, right: bounds.left + p.clientLeft + p.clientWidth, bottom: bounds.top + p.clientTop + p.clientHeight });\n    if (clipX) { left = Math.max(left, bounds.left + p.clientLeft); right = Math.min(right, bounds.left + p.clientLeft + p.clientWidth); }\n    if (clipY) { top = Math.max(top, bounds.top + p.clientTop); bottom = Math.min(bottom, bounds.top + p.clientTop + p.clientHeight); }\n  }\n  return { visible: true, state, value: { geometry: { tooltip: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, clip: { left, top, right, bottom }, clips }, text: tooltip.innerText, focused: active === trigger, unclipped: r.width > 0 && r.height > 0 && r.left >= left - 1 && r.right <= right + 1 && r.top >= top - 1 && r.bottom <= bottom + 1 } };\n}";
+const BOX_PROBE = `function() {
+  const r = this.getBoundingClientRect();
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+}`;
+const HIT_PROBE = `function(point) {
+  const hit = this.ownerDocument.elementFromPoint(point.x, point.y);
+  return hit === this || this.contains(hit)
+    ? true
+    : (hit ? hit.tagName + '.' + String(hit.className).slice(0, 80) : 'none');
+}`;
+const SCROLL_PROBE = `function(block) {
+  this.scrollIntoView({ block, inline: 'nearest' });
+  return true;
+}`;
+const RUN_SHEET_OPENER_PROBE = `function(selector) {
+  const e = this.querySelector(selector);
+  return {
+    focused: this.ownerDocument.activeElement === e,
+    disabled: e?.disabled ?? null,
+    label: e?.innerText?.trim() ?? null,
+    hasGraphAction: Boolean(e?.querySelector('.path-open')),
+  };
+}`;
+
+const TOOLTIP_PROBE =
+  "function(selector) {\n  const trigger = this.querySelector(selector);\n  const active = document.activeElement;\n  const describedBy = trigger?.getAttribute('aria-describedby') ?? null;\n  const tooltip = (describedBy ?? '').split(/\\s+/)\n    .map((id) => document.getElementById(id))\n    .find((element) => element?.getAttribute('role') === 'tooltip' && getComputedStyle(element).visibility === 'visible');\n  const rect = trigger?.getBoundingClientRect();\n  const state = {\n    target: Boolean(trigger),\n    focused: active === trigger,\n    active: active ? active.tagName + '.' + String(active.className).slice(0, 60) : null,\n    describedBy,\n    box: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,\n    tooltips: Array.from(document.querySelectorAll('[role=\"tooltip\"]')).map((item) => item.innerText.slice(0, 60)),\n  };\n  if (!tooltip) return { visible: false, state, value: null };\n  const r = tooltip.getBoundingClientRect();\n  const clips = [];\n  let left = 0, top = 0, right = innerWidth, bottom = innerHeight;\n  for (let p = tooltip.parentElement; p; p = p.parentElement) {\n    const style = getComputedStyle(p), bounds = p.getBoundingClientRect();\n    const clipX = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowX);\n    const clipY = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowY);\n    if (clipX || clipY) clips.push({ tag: p.tagName, overflowX: style.overflowX, overflowY: style.overflowY, left: bounds.left + p.clientLeft, top: bounds.top + p.clientTop, right: bounds.left + p.clientLeft + p.clientWidth, bottom: bounds.top + p.clientTop + p.clientHeight });\n    if (clipX) { left = Math.max(left, bounds.left + p.clientLeft); right = Math.min(right, bounds.left + p.clientLeft + p.clientWidth); }\n    if (clipY) { top = Math.max(top, bounds.top + p.clientTop); bottom = Math.min(bottom, bounds.top + p.clientTop + p.clientHeight); }\n  }\n  return { visible: true, state, value: { geometry: { tooltip: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, clip: { left, top, right, bottom }, clips }, text: tooltip.innerText, focused: active === trigger, unclipped: r.width > 0 && r.height > 0 && r.left >= left - 1 && r.right <= right + 1 && r.top >= top - 1 && r.bottom <= bottom + 1 } };\n}";
 
 export async function freezeVisualEnvironment(
   cdp: FixtureCdp,
@@ -81,6 +106,70 @@ export class VisualBoard {
   constructor(cdp: FixtureCdp, root: string) {
     this.cdp = cdp;
     this.root = root;
+  }
+  private async withObject<T>(
+    expression: string,
+    inspect: (objectId: string) => Promise<T>
+  ): Promise<T> {
+    // Resolve the existing target expression without embedding it in another
+    // JavaScript function. All subsequent DOM probes use this owned handle.
+    const evaluated = await this.cdp.send('Runtime.evaluate', {
+      expression,
+      returnByValue: false,
+    });
+    assert(
+      isRecord(evaluated) &&
+        isRecord(evaluated.result) &&
+        typeof evaluated.result.objectId === 'string',
+      'Visual target missing'
+    );
+    const objectId = evaluated.result.objectId;
+    try {
+      assert(!evaluated.exceptionDetails, 'Visual target evaluation failed');
+      return await inspect(objectId);
+    } finally {
+      await this.cdp.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
+    }
+  }
+  private async callObject(
+    objectId: string,
+    functionDeclaration: string,
+    values: unknown[] = []
+  ): Promise<unknown> {
+    const response = await this.cdp.send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration,
+      arguments: values.map((value) => ({ value })),
+      returnByValue: true,
+    });
+    if (
+      isRecord(response) &&
+      response.exceptionDetails &&
+      isRecord(response.result) &&
+      typeof response.result.objectId === 'string'
+    ) {
+      await this.cdp
+        .send('Runtime.releaseObject', {
+          objectId: response.result.objectId,
+        })
+        .catch(() => undefined);
+    }
+    assert(
+      isRecord(response) &&
+        !response.exceptionDetails &&
+        isRecord(response.result) &&
+        'value' in response.result,
+      'Visual target CDP probe failed'
+    );
+    return response.result.value;
+  }
+  private async objectBox(objectId: string): Promise<Box> {
+    const result = await this.callObject(objectId, BOX_PROBE);
+    assert(
+      isRecord(result) &&
+        ['x', 'y', 'width', 'height'].every((key) => typeof result[key] === 'number')
+    );
+    return result as unknown as Box;
   }
   element(selector: string): string {
     return `${this.root}.querySelector(${JSON.stringify(selector)})`;
@@ -188,69 +277,62 @@ export class VisualBoard {
     await pause(220);
   }
   async box(expression = this.root): Promise<Box> {
-    const result = await this.cdp.evaluate(
-      `(() => {const e=${expression};if(!e)throw new Error('Visual target missing');const r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};})()`
-    );
-    assert(
-      isRecord(result) &&
-        ['x', 'y', 'width', 'height'].every((key) => typeof result[key] === 'number')
-    );
-    return result as unknown as Box;
+    return this.withObject(expression, (objectId) => this.objectBox(objectId));
   }
   async point(expression: string, type: 'click' | 'hover'): Promise<void> {
     await this.cdp.waitFor(`Boolean(${expression})`, 'visual interaction target');
-    const hit = (point: { x: number; y: number }) =>
-      this.cdp.evaluate(
-        `(()=>{const e=${expression},hit=document.elementFromPoint(${point.x},${point.y});return hit===e||e.contains(hit)?true:(hit?hit.tagName+'.'+String(hit.className).slice(0,80):'none');})()`
-      );
-    const center = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-    await this.cdp.evaluate(`(${expression}).scrollIntoView({block:'nearest',inline:'nearest'})`);
-    let box = await this.box(expression);
-    assert(box.width > 0 && box.height > 0, 'Visual control is not displayed');
-    let point = center(box);
-    let result = await hit(point);
-    if (result !== true) {
-      // "nearest" can align a row under the board's sticky time axis. Both boards
-      // apply the same deterministic fallback before the real pointer input.
-      await this.cdp.evaluate(`(${expression}).scrollIntoView({block:'center',inline:'nearest'})`);
-      box = await this.box(expression);
-      point = center(box);
-      result = await hit(point);
+    await this.withObject(expression, async (objectId) => {
+      const hit = (point: { x: number; y: number }) =>
+        this.callObject(objectId, HIT_PROBE, [point]);
+      const center = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      await this.callObject(objectId, SCROLL_PROBE, ['nearest']);
+      let box = await this.objectBox(objectId);
+      assert(box.width > 0 && box.height > 0, 'Visual control is not displayed');
+      let point = center(box);
+      let result = await hit(point);
       if (result !== true) {
-        // Some small timeline markers intentionally straddle the sticky gutter.
-        // Probe only points inside the real target; never dispatch through an
-        // overlapping row label or synthesize a DOM event.
-        for (const [x, y] of [
-          [0.75, 0.5],
-          [0.25, 0.5],
-          [0.5, 0.25],
-          [0.5, 0.75],
-          [0.75, 0.25],
-          [0.75, 0.75],
-          [0.25, 0.25],
-          [0.25, 0.75],
-        ]) {
-          point = { x: box.x + box.width * x, y: box.y + box.height * y };
-          result = await hit(point);
-          if (result === true) break;
+        // "nearest" can align a row under the board's sticky time axis. Both boards
+        // apply the same deterministic fallback before the real pointer input.
+        await this.callObject(objectId, SCROLL_PROBE, ['center']);
+        box = await this.objectBox(objectId);
+        point = center(box);
+        result = await hit(point);
+        if (result !== true) {
+          // Some small timeline markers intentionally straddle the sticky gutter.
+          // Probe only points inside the real target; never dispatch through an
+          // overlapping row label or synthesize a DOM event.
+          for (const [x, y] of [
+            [0.75, 0.5],
+            [0.25, 0.5],
+            [0.5, 0.25],
+            [0.5, 0.75],
+            [0.75, 0.25],
+            [0.75, 0.75],
+            [0.25, 0.25],
+            [0.25, 0.75],
+          ]) {
+            point = { x: box.x + box.width * x, y: box.y + box.height * y };
+            result = await hit(point);
+            if (result === true) break;
+          }
         }
       }
-    }
-    assert.equal(
-      result,
-      true,
-      'Visual interaction is occluded/outside the pane: ' +
-        JSON.stringify({ root: this.root, box, occludedBy: result })
-    );
-    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    if (type === 'click')
-      for (const event of ['mousePressed', 'mouseReleased'])
-        await this.cdp.send('Input.dispatchMouseEvent', {
-          type: event,
-          ...point,
-          button: 'left',
-          clickCount: 1,
-        });
+      assert.equal(
+        result,
+        true,
+        'Visual interaction is occluded/outside the pane: ' +
+          JSON.stringify({ root: this.root, box, occludedBy: result })
+      );
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      if (type === 'click')
+        for (const event of ['mousePressed', 'mouseReleased'])
+          await this.cdp.send('Input.dispatchMouseEvent', {
+            type: event,
+            ...point,
+            button: 'left',
+            clickCount: 1,
+          });
+    });
   }
   async click(expression: string): Promise<void> {
     await this.point(expression, 'click');
@@ -352,14 +434,35 @@ export class VisualBoard {
     }
     throw new Error('Native Tab navigation did not reach the requested board control');
   }
-  async tooltipWitness(selector: string): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
-    const evaluated = await this.cdp.send('Runtime.evaluate', { expression: this.root, returnByValue: false });
-    assert(isRecord(evaluated) && isRecord(evaluated.result) && typeof evaluated.result.objectId === 'string', 'Board root is unavailable for the tooltip witness');
+  async tooltipWitness(
+    selector: string
+  ): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
+    const evaluated = await this.cdp.send('Runtime.evaluate', {
+      expression: this.root,
+      returnByValue: false,
+    });
+    assert(
+      isRecord(evaluated) &&
+        isRecord(evaluated.result) &&
+        typeof evaluated.result.objectId === 'string',
+      'Board root is unavailable for the tooltip witness'
+    );
     const objectId = evaluated.result.objectId;
     try {
       const inspect = async (): Promise<unknown> => {
-        const response = await this.cdp.send('Runtime.callFunctionOn', { objectId, functionDeclaration: TOOLTIP_PROBE, arguments: [{ value: selector }], returnByValue: true });
-        assert(isRecord(response) && !response.exceptionDetails && isRecord(response.result) && 'value' in response.result, 'Tooltip witness CDP probe failed');
+        const response = await this.cdp.send('Runtime.callFunctionOn', {
+          objectId,
+          functionDeclaration: TOOLTIP_PROBE,
+          arguments: [{ value: selector }],
+          returnByValue: true,
+        });
+        assert(
+          isRecord(response) &&
+            !response.exceptionDetails &&
+            isRecord(response.result) &&
+            'value' in response.result,
+          'Tooltip witness CDP probe failed'
+        );
         return response.result.value;
       };
       const deadline = Date.now() + 5_000;
@@ -369,16 +472,40 @@ export class VisualBoard {
         if (isRecord(probe) && probe.visible === true) break;
         await pause(50);
       } while (Date.now() < deadline);
-      assert(isRecord(probe) && isRecord(probe.state), 'Tooltip witness returned an invalid probe result');
-      if (probe.visible !== true) throw new Error('Timed out waiting for visible tooltip associated with its actual trigger in ' + this.root + '; state ' + JSON.stringify(probe.state));
+      assert(
+        isRecord(probe) && isRecord(probe.state),
+        'Tooltip witness returned an invalid probe result'
+      );
+      if (probe.visible !== true)
+        throw new Error(
+          'Timed out waiting for visible tooltip associated with its actual trigger in ' +
+            this.root +
+            '; state ' +
+            JSON.stringify(probe.state)
+        );
       const value = probe.value;
-      assert(isRecord(value) && typeof value.text === 'string' && typeof value.focused === 'boolean' && typeof value.unclipped === 'boolean', 'Visible tooltip witness returned incomplete geometry or text');
+      assert(
+        isRecord(value) &&
+          typeof value.text === 'string' &&
+          typeof value.focused === 'boolean' &&
+          typeof value.unclipped === 'boolean',
+        'Visible tooltip witness returned incomplete geometry or text'
+      );
       assert(value.text.trim(), 'Tooltip has no accessible content');
-      assert.equal(value.unclipped, true, 'Tooltip is clipped by the viewport or an ancestor: ' + JSON.stringify(value.geometry));
+      assert.equal(
+        value.unclipped,
+        true,
+        'Tooltip is clipped by the viewport or an ancestor: ' + JSON.stringify(value.geometry)
+      );
       return { text: value.text, focused: value.focused, unclipped: value.unclipped };
     } finally {
       await this.cdp.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
     }
+  }
+  async runSheetOpenerWitness(selector: string): Promise<unknown> {
+    return this.withObject(this.root, (objectId) =>
+      this.callObject(objectId, RUN_SHEET_OPENER_PROBE, [selector])
+    );
   }
   async neutralPointer(): Promise<void> {
     const box = await this.box(this.element('.corner'));

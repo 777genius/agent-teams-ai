@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { contextFixturePlugin } from './pr-monitor/context-fixture.ts';
 import { applicationFailureDiagnostics, redactDiagnosticLog } from './pr-monitor/diagnostic-log.ts';
+import { observeInitialBoardRead } from './pr-monitor/initial-read.ts';
 import { qualifyObservedAccuracy } from './pr-monitor/accuracy-scenario.ts';
 import {
   qualifyDeviceLogin,
@@ -96,6 +97,10 @@ interface Receipt {
   boardReadFailureTraceUnavailable?: true;
   providerFailureTrace?: Record<string, unknown>[];
   applicationFailureDiagnostics?: string[];
+  initialBoardReadTiming?: {
+    waitForStartMs: number;
+    waitForContentMs?: number;
+  };
 }
 
 const deviceFlow = process.argv.includes('--device-flow');
@@ -764,10 +769,39 @@ async function run() {
     receipt.passed = true;
     return;
   }
-  await client().waitFor(
-    `${page}.innerText.includes('TEST deterministic pull request')`,
-    'real reader list'
-  );
+  // Consent/authentication and the native board read have separate product
+  // deadlines. Start the unchanged UI budget only once this project's read has
+  // actually begun, so a slow CLI login does not consume the read's allowance.
+  const timing: NonNullable<Receipt['initialBoardReadTiming']> = { waitForStartMs: 0 };
+  receipt.initialBoardReadTiming = timing;
+  const waitForStart = performance.now();
+  try {
+    await until(async () => {
+      const read = observeInitialBoardRead(await audit(), request);
+      return read !== null;
+    }, 'initial native board read for the connected project');
+  } finally {
+    timing.waitForStartMs = Math.round(performance.now() - waitForStart);
+  }
+  const waitForContent = performance.now();
+  try {
+    await until(
+      async () => {
+        const read = observeInitialBoardRead(await audit(), request);
+        assert(read, 'Initial native board read disappeared from its audit');
+        return (
+          read.completed &&
+          (await evaluate(
+            `Boolean(${page}?.innerText.includes('TEST deterministic pull request'))`
+          ))
+        );
+      },
+      'real reader list',
+      30_000
+    );
+  } finally {
+    timing.waitForContentMs = Math.round(performance.now() - waitForContent);
+  }
   await client().waitFor(
     `document.querySelector('.inflight-board') && document.querySelector('.inflight-board').innerText.includes('TEST deterministic pull request')`,
     'original Inflight board rendered from repository-wide GraphQL evidence'

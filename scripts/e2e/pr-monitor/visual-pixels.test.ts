@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { buildInflightRows, groupInflightRows, type InflightSnapshot } from '@pr-monitor/core';
 import type { FixtureCdp } from './cdp.ts';
 import { compareScreenshots, decodeScreenshot, encodeScreenshot } from './visual-pixels.ts';
 import {
@@ -13,6 +14,7 @@ import {
 import { compareFirstKeyboardGeometry, type Geometry, VisualBoard } from './visual-driver.ts';
 import { originalWindowBanner } from './visual-original.ts';
 import { renderVisualGallery } from './visual-parity.ts';
+import { supplementalSnapshot, SUPPLEMENTAL_LOCAL_PR } from './visual-supplemental.ts';
 
 test('independent original window is presented after app readiness and releases its owned handle', async () => {
   let markReady: (() => void) | undefined;
@@ -59,9 +61,19 @@ test('independent original window is presented after app readiness and releases 
 test('surface capture retains its exact pane clip and identifies a failing independent endpoint', async () => {
   const png = encodeScreenshot({ width: 1, height: 1, rgba: Buffer.from([1, 2, 3, 255]) });
   const failure = new Error('CDP command timed out: Page.captureScreenshot');
+  let failCapture = false;
   const cdp: FixtureCdp = {
-    evaluate: () => Promise.resolve({ x: 24, y: 315, width: 1592, height: 790 }),
+    evaluate: () => Promise.reject(new Error('Box geometry must use its owned CDP handle')),
     send(method, params) {
+      if (method === 'Runtime.evaluate')
+        return Promise.resolve({ result: { objectId: 'TEST-board' } });
+      if (method === 'Runtime.callFunctionOn') {
+        assert.equal(params?.objectId, 'TEST-board');
+        return Promise.resolve({
+          result: { value: { x: 24, y: 315, width: 1592, height: 790 } },
+        });
+      }
+      if (method === 'Runtime.releaseObject') return Promise.resolve({});
       assert.equal(method, 'Page.captureScreenshot');
       assert.deepEqual(params, {
         format: 'png',
@@ -69,6 +81,7 @@ test('surface capture retains its exact pane clip and identifies a failing indep
         captureBeyondViewport: false,
         clip: { x: 24, y: 315, width: 1592, height: 790, scale: 1 },
       });
+      if (failCapture) return Promise.reject(failure);
       return Promise.resolve({ data: png.toString('base64') });
     },
     waitFor: () => Promise.resolve(),
@@ -77,7 +90,7 @@ test('surface capture retains its exact pane clip and identifies a failing indep
     on() {},
   };
   assert.deepEqual(await new VisualBoard(cdp, 'TEST embedded board').screenshot(), png);
-  cdp.send = () => Promise.reject(failure);
+  failCapture = true;
   await assert.rejects(new VisualBoard(cdp, 'TEST independent original').screenshot(), (error) => {
     assert(error instanceof Error);
     assert.match(error.message, /TEST independent original.*Page\.captureScreenshot/);
@@ -367,4 +380,106 @@ test('gallery exposes an incomplete run even when every captured pair passed', (
   assert.match(html, /&lt;TEST failure>/);
   assert.doesNotMatch(html, /<TEST failure>/);
   assert.doesNotMatch(html, /Visual matrix: PASSED/);
+});
+
+test('supplemental local tooltips remain in active draft rows while the bb session still waits', () => {
+  const at = '2026-12-01T12:00:00.000Z';
+  const medians = { checks: 60, queue: 60, verify: 60, deploy: 60 };
+  const original: InflightSnapshot = {
+    generatedAt: at,
+    windowStart: '2026-12-01T08:00:00.000Z',
+    repo: 'TEST/fixture',
+    prs: [
+      {
+        number: 1978,
+        title: 'TEST local template',
+        url: 'https://github.com/TEST/fixture/pull/1978',
+        branch: 'TEST-template',
+        base: 'main',
+        state: 'open',
+        isDraft: false,
+        createdAt: at,
+        mergedAt: null,
+        additions: 0,
+        deletions: 0,
+        changedFiles: 0,
+        stackParent: null,
+        stackChildren: [],
+        mergeState: 'CLEAN',
+        unresolvedThreads: 0,
+        queue: null,
+        spans: [],
+        markers: [],
+        sessionIds: [],
+        needsYou: [],
+        local: null,
+        shippedBy: null,
+      },
+    ],
+    sessions: [
+      {
+        id: 'TEST-template-session',
+        tool: 'claude-code',
+        title: 'TEST template session',
+        folder: 'TEST-owned',
+        branch: 'TEST-template',
+        state: 'idle',
+        model: null,
+        start: at,
+        end: at,
+        activity: [],
+        branchActivity: {},
+        lastWords: null,
+        recent: [],
+        activity_state: null,
+        costUsd: null,
+        tokens: null,
+        contextPct: null,
+      },
+    ],
+    medians,
+    p90: medians,
+    workflow: [],
+    jobDurations: {},
+    etaFactor: { checks: 1, queue: 1 },
+    etaBand: { checks: 0, queue: 0 },
+    sources: { githubAt: at, localAt: at, githubError: null },
+    accuracy: { live: null, checks: null },
+    registry: { builds: {}, live: [], readAt: at },
+  };
+  const supplemental = supplementalSnapshot({ ...original }) as unknown as InflightSnapshot;
+  const rows = buildInflightRows(supplemental, Date.parse(at));
+  const row = rows.find((item) => item.pr.number === SUPPLEMENTAL_LOCAL_PR);
+  assert(row);
+  assert.equal(row.status.kind, 'draft');
+  for (const group of ['stage', 'none'] as const) {
+    const section = groupInflightRows(rows, Date.parse(at), group, 'number').find((item) =>
+      item.rows.some((entry) => entry.pr.number === SUPPLEMENTAL_LOCAL_PR)
+    );
+    assert(section && !section.history, 'Local tooltip targets cannot render in a history row');
+  }
+  assert(row.pr.spans.some((span) => span.kind === 'local' && span.end !== null));
+  assert(
+    row.pr.markers.some(
+      (marker) =>
+        marker.kind === 'gate' &&
+        !marker.ok &&
+        marker.durationMs !== undefined &&
+        marker.durationMs > 0 &&
+        marker.durationMs <= 60_000
+    )
+  );
+  assert.deepEqual(row.pr.local?.agentCommands, []);
+  assert.equal(row.sessions.length, 1);
+  assert.equal(row.lead?.tool, 'bb');
+  assert.equal(row.lead?.state, 'waiting');
+  assert.equal(row.lead?.activity_state, 'waiting');
+  assert.match(row.lead?.lastWords?.text ?? '', /waiting for the requested decision/);
+  const activity = row.lead?.branchActivity[row.pr.branch]?.[0];
+  const verification = row.pr.spans.find(
+    (span) => span.kind === 'local' && span.outcome === 'success'
+  );
+  assert(activity && verification?.end);
+  assert(Date.parse(verification.start) >= Date.parse(activity[0]));
+  assert(Date.parse(verification.end) <= Date.parse(activity[1]));
 });

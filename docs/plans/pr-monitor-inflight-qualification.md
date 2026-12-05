@@ -8,6 +8,10 @@ The owner explicitly waived an independent third-party GitHub `APPROVED` review 
 
 Producer [PR #3](https://github.com/777genius/pr-monitor/pull/3) was squash-merged at `605c45e015b12c34608c98bbfa5a6e61bd0b3e92`. Its post-merge [CI 47517527597](https://github.com/777genius/pr-monitor/actions/runs/47517527597) completed successfully. The immutable vendored 0.2.0 cohort was built from `796bb8576836bfbdcc3eb77005035527cb5b1dc6`; the artifact source must not be rewritten to the squash commit. Archive identities are recorded in [`vendor/pr-monitor/manifest.json`](../../vendor/pr-monitor/manifest.json) and can be verified against the actual local tarball bytes. Normal Producer [CI 47395494396](https://github.com/777genius/pr-monitor/actions/runs/47395494396) and [publisher 47395482669](https://github.com/777genius/pr-monitor/actions/runs/47395482669) are the corresponding source-cohort references.
 
+### Tooltip correction after the Producer merge
+
+The native gallery exposed a source correction after Producer PR #3 had merged. The single active continuation is [Producer PR #4](https://github.com/777genius/pr-monitor/pull/4), source `cb05740e1a103eb7f130798587fe55ff8ff9e221`. It preserves the merged main and previous qualified source ancestry without rewriting the old immutable cohort. Nine strict-compiled production-middleware geometry regressions, four replay/tamper regressions, the actual 146-file source replay, canonical architecture/topology and pinned formatting passed locally. Independent review covered the fractional containing block, borders, scrollbars and existing collision middleware. The complete local `pnpm check` stopped before its declared steps in the existing ignored `bun@1.4.3` build-policy preflight; no build policy change was retained. Full Producer CI, immutable publication and the native original/embedded gallery remain separate required evidence for the correction.
+
 ## Inspected Desktop evidence — a29a8ee6, 2026-12-05
 
 These observations apply only to `a29a8ee6df6ff067b5bccc590e7a230a36a8b65a`, not to later fixes.
@@ -23,9 +27,14 @@ These observations apply only to `a29a8ee6df6ff067b5bccc590e7a230a36a8b65a`, not
 
 The [native evidence artifact](https://github.com/777genius/agent-teams-ai/actions/runs/47532286555/artifacts/15939423268) was downloaded and its ZIP SHA-256 verified as `ab67c0a87d796e20eb4e85ab3683ee32e66a87f9ce864b06936b1aaa2c5dccf7`. Receipts, screenshots, comparison JSON and original source/font provenance were inspected. The two failed packaged screenshots and native traces were inspected as well.
 
+The successful CodeQL workflow still reported three open medium alerts: [651](https://github.com/777genius/agent-teams-ai/security/code-scanning/651), [652](https://github.com/777genius/agent-teams-ai/security/code-scanning/652) and [679](https://github.com/777genius/agent-teams-ai/security/code-scanning/679). Their actual GitHub cards and data paths were inspected. A scan completing successfully does not establish that its findings are closed.
+
 ### Corrections following that evidence
 
 - Open the actual collapsed history groups before asserting the stacked-child row in the Windows queue scenario; retain the native source and UI assertions.
+- Wait for this project's actual first native read to start before applying the unchanged 30-second read/UI budget. Match context, project and request identity; fail on actual unsuccessful settlement and keep AbortSignal notifications nonterminal. Numeric stage timings distinguish consent/start delay from read/UI delay.
+- Resolve visual targets to owned CDP object handles and run fixed geometry, scroll, hit-test and RunSheet-witness functions with structured arguments. Preserve the native input and occlusion assertions, release handles on success and failure, and verify those semantics with in-process V8 Inspector regressions. Alert closure remains an exact-source CodeQL gate.
+- Keep the supplemental local-work PR as an unfinished draft, so the original renders its local-run and failed-gate targets outside history while its `bb` session still waits. Separate the two observed test events at the existing common zoom; retain strict native hit-testing for each target. Both the pinned original and consumed row/group algorithms were checked against this fixture.
 - Wait for a stable, hit-tested point after tab auto-scroll and dispatch the real mouse events to that same point; verify the original project tab becomes active after opening a local session.
 - Re-enter the same project through its real team action after renderer reload, then compare the persisted board preferences. Do not assume Desktop navigation automatically restores on every renderer reload.
 - Reset both independent boards to the same view after the separate RunSheet focus test before starting keyboard parity; preserve both original and embedded tooltip witnesses.

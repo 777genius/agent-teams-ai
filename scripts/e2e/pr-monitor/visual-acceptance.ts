@@ -381,16 +381,16 @@ export async function qualifyRunSheetFocusRestoration(
   assert.equal(boards.length, 2);
   const observations = [];
   for (const board of boards) {
-    // Static selector: no PR data is interpolated into the CDP JavaScript source.
     // :has() selects the actual graph action, not a forecast/decorative path item.
-    const trigger = board.element('.panel[aria-label^="PR "] button.path-item:has(.path-open)');
+    const triggerSelector = '.panel[aria-label^="PR "] button.path-item:has(.path-open)';
+    const trigger = board.element(triggerSelector);
     const close = board.element('.sheet [aria-label="Close run graph"]');
     await board.keyboardFocus(trigger);
-    const focused = await board.cdp.evaluate(
-      `(()=>{const e=${trigger};return{focused:document.activeElement===e,disabled:e?.disabled??null,label:e?.innerText?.trim()??null,hasGraphAction:Boolean(e?.querySelector('.path-open'))};})()`
+    const focused = await board.runSheetOpenerWitness(triggerSelector);
+    assert(
+      isRecord(focused) && focused.focused && focused.disabled === false && focused.hasGraphAction,
+      'RunSheet opener was not the enabled, focused graph action: ' + JSON.stringify(focused)
     );
-    assert(isRecord(focused) && focused.focused && focused.disabled === false && focused.hasGraphAction,
-      'RunSheet opener was not the enabled, focused graph action: ' + JSON.stringify(focused));
     // Supply the native Enter virtual-key identity explicitly. This is a real
     // keyboard activation; do not call HTMLElement.click() as a test shortcut.
     for (const type of ['keyDown', 'keyUp']) {
