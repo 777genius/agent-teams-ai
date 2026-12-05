@@ -182,7 +182,9 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
             LEGACY_AGENT_HOST_PROFILE_SHA256: profileFile.sha256,
           },
           startupTimeoutMs: 60_000,
-          requestTimeoutMs: 60_000,
+          // A team launch request covers stopping the previous run and bootstrapping every member, which
+          // exceeds a minute on a relaunch; a shorter budget reports a healthy launch as "result unknown".
+          requestTimeoutMs: 180_000,
           writeTimeoutMs: 5_000,
           shutdownTimeoutMs: 10_000,
         },
