@@ -14,7 +14,14 @@ describe('resolveDefaultHostSelection', () => {
 
   const stage = (options: { node?: boolean; entry?: boolean } = {}) => {
     if (options.node !== false) {
-      const folder = join(root, 'resources', 'legacy-agent-host', 'node', 'v24.21.0', 'darwin-arm64');
+      const folder = join(
+        root,
+        'resources',
+        'legacy-agent-host',
+        'node',
+        'v24.21.0',
+        'darwin-arm64'
+      );
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, 'node'), '');
     }
@@ -25,7 +32,9 @@ describe('resolveDefaultHostSelection', () => {
     }
   };
 
-  const input = (overrides: Partial<DefaultHostSelectionInput> = {}): DefaultHostSelectionInput => ({
+  const input = (
+    overrides: Partial<DefaultHostSelectionInput> = {}
+  ): DefaultHostSelectionInput => ({
     userDataPath: join(root, 'userData'),
     appRoot: root,
     packaged: false,
@@ -47,11 +56,51 @@ describe('resolveDefaultHostSelection', () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+  it('finds the staged Node and Host closure in the packaged resources layout', async () => {
+    const resources = join(root, 'Resources');
+    const nodeFolder = join(resources, 'legacy-agent-host', 'node', 'v24.21.0', 'darwin-arm64');
+    const entryFolder = join(resources, 'legacy-agent-host', 'host', 'packages', '0000', 'dist');
+    mkdirSync(nodeFolder, { recursive: true });
+    mkdirSync(entryFolder, { recursive: true });
+    writeFileSync(join(nodeFolder, 'node'), '');
+    writeFileSync(join(entryFolder, 'cli.js'), '');
+    const prepare = vi.fn((_input: HostSelectionInputs) => ({
+      path: '/p',
+      sha256: 'c'.repeat(64),
+    }));
+    const result = await resolveDefaultHostSelection(
+      input({ appRoot: resources, packaged: true, prepare })
+    );
+    expect(result).toEqual({ selected: { path: '/p', sha256: 'c'.repeat(64) } });
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodePath: join(nodeFolder, 'node'),
+        hostEntryPath: join(entryFolder, 'cli.js'),
+      })
+    );
+  });
+
+  it('stays on the legacy path when the packaged app ships Node but not the Host closure', async () => {
+    const resources = join(root, 'Resources');
+    const nodeFolder = join(resources, 'legacy-agent-host', 'node', 'v24.21.0', 'darwin-arm64');
+    mkdirSync(nodeFolder, { recursive: true });
+    writeFileSync(join(nodeFolder, 'node'), '');
+    await expect(
+      resolveDefaultHostSelection(input({ appRoot: resources, packaged: true }))
+    ).resolves.toEqual({ selected: null, reason: 'host-entry-missing' });
+  });
+
   it('adds OpenCode only for a supported V1 version and never blocks the Host without it', async () => {
     stage();
-    const prepare = vi.fn((_input: HostSelectionInputs) => ({ path: '/p', sha256: 'b'.repeat(64) }));
+    const prepare = vi.fn((_input: HostSelectionInputs) => ({
+      path: '/p',
+      sha256: 'b'.repeat(64),
+    }));
     await resolveDefaultHostSelection(
-      input({ prepare, resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.4' }) })
+      input({
+        prepare,
+        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.4' }),
+      })
     );
     expect(prepare).toHaveBeenLastCalledWith(
       expect.objectContaining({ opencodePath: '/bin/opencode', opencodeProtocolRevision: '1.19.4' })
@@ -73,7 +122,10 @@ describe('resolveDefaultHostSelection', () => {
 
   it('selects the Host from the staged Node, the built entry and the resolved CLIs', async () => {
     stage();
-    const prepare = vi.fn((_input: HostSelectionInputs) => ({ path: '/p', sha256: 'b'.repeat(64) }));
+    const prepare = vi.fn((_input: HostSelectionInputs) => ({
+      path: '/p',
+      sha256: 'b'.repeat(64),
+    }));
     const result = await resolveDefaultHostSelection(input({ prepare }));
     expect(result).toEqual({ selected: { path: '/p', sha256: 'b'.repeat(64) } });
     expect(prepare).toHaveBeenCalledWith(
@@ -91,7 +143,10 @@ describe('resolveDefaultHostSelection', () => {
   ] as const)('keeps the legacy path when the %s is missing', async (_name, staged, reason) => {
     stage(staged);
     const prepare = vi.fn();
-    expect(await resolveDefaultHostSelection(input({ prepare }))).toEqual({ selected: null, reason });
+    expect(await resolveDefaultHostSelection(input({ prepare }))).toEqual({
+      selected: null,
+      reason,
+    });
     expect(prepare).not.toHaveBeenCalled();
   });
 
@@ -117,7 +172,10 @@ describe('resolveDefaultHostSelection', () => {
 
   it('leaves Codex out of the Host when its version is not one the profile supports', async () => {
     stage();
-    const prepare = vi.fn((_input: HostSelectionInputs) => ({ path: '/p', sha256: 'c'.repeat(64) }));
+    const prepare = vi.fn((_input: HostSelectionInputs) => ({
+      path: '/p',
+      sha256: 'c'.repeat(64),
+    }));
     await resolveDefaultHostSelection(input({ prepare, codexVersion: async () => '0.99.0' }));
     expect(prepare.mock.calls[0]?.[0]).not.toHaveProperty('codexPath');
   });

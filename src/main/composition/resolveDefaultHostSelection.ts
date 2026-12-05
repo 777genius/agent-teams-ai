@@ -39,6 +39,12 @@ export interface DefaultHostSelectionInput {
   prepare?: (input: HostSelectionInputs) => { path: string; sha256: string };
 }
 
+/**
+ * Host entry inside the packaged `legacy-agent-host` resource folder: the closure root staged by
+ * scripts/legacy-agent-host/stage-host.ts, whose installed dependencies sit next to it.
+ */
+const PACKAGED_HOST_ENTRY = ['host', 'packages', '0000', 'dist', 'cli.js'] as const;
+
 /** `AGENT_TEAMS_BACKEND=legacy` keeps the legacy execution path for this run. */
 export const BACKEND_SELECTION_ENV = 'AGENT_TEAMS_BACKEND';
 
@@ -74,7 +80,7 @@ export async function resolveDefaultHostSelection(
   const nodePath = stagedNode(resourceRoot, input.platform, input.arch);
   if (!nodePath) return { selected: null, reason: 'node-missing' };
   const hostEntryPath = input.packaged
-    ? join(input.appRoot, 'legacy-agent-host', 'dist', 'cli.js')
+    ? join(input.appRoot, 'legacy-agent-host', ...PACKAGED_HOST_ENTRY)
     : join(input.appRoot, 'packages', 'legacy-agent-host', 'dist', 'cli.js');
   if (!existsSync(hostEntryPath)) return { selected: null, reason: 'host-entry-missing' };
   const claudePath = await input.resolveClaude().catch(() => null);
