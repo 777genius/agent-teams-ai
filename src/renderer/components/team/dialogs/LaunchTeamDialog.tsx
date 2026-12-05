@@ -2100,6 +2100,15 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     rosterUnavailable: t('members.list.unavailable'),
     recipientUnavailable: t('messages.manualQueue.recipientUnavailable'),
   });
+  // The captured Host proves every selected model with its own native check, so its current proof for
+  // this exact draft replaces the status-based availability check, which Host-fed statuses cannot supply.
+  const hostVerifiedSelection =
+    isLaunchMode &&
+    isHostTeamSelectionKey(effectiveTeamName) &&
+    selectedMemberProviders.length > 0 &&
+    selectedMemberProviders.every((providerId) =>
+      capturedReadiness.permits(providerId, Date.now())
+    );
   const modelValidationError = useMemo(
     () =>
       gatewayBindings.error ??
@@ -2164,7 +2173,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   const activeError =
     localError ??
     (!isSchedule || isEditing || scheduleFormTouched ? validationErrors[0] : null) ??
-    (usesSavedTeamRuntime ? null : modelValidationError) ??
+    (usesSavedTeamRuntime || hostVerifiedSelection ? null : modelValidationError) ??
     provisioningError;
   const effectivePrepare = useMemo(
     () =>
@@ -2282,7 +2291,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
       setLocalError(validationErrors[0]);
       return;
     }
-    if (modelValidationError && !usesSavedTeamRuntime) {
+    if (modelValidationError && !usesSavedTeamRuntime && !hostVerifiedSelection) {
       setLocalError(modelValidationError);
       return;
     }
@@ -2507,7 +2516,7 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
           launchInFlight ||
           (prepareState === 'loading' && !canSkipPreflight()) ||
           validationErrors.length > 0 ||
-          !!modelValidationError ||
+          (!!modelValidationError && !hostVerifiedSelection) ||
           (prepareState !== 'idle' && !canSkipPreflight() && launchGuard.blocked(isLaunchMode)) ||
           hasInvalidLaunchMemberNames ||
           hasDuplicateLaunchMemberNames ||

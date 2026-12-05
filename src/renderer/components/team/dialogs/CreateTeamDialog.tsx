@@ -1900,6 +1900,9 @@ export const CreateTeamDialog = ({
       Date.now(),
       loadingCliStatus?.providers
     );
+  // The captured Host proves every selected model with its own native check, so its current proof for
+  // this exact draft replaces the status-based availability check, which Host-fed statuses cannot supply.
+  const hostVerifiedSelection = launchTeam && Boolean(createdReadiness.readiness);
   const hasCreateFormErrors =
     (launchTeam && createdReadiness.blocksSubmission) ||
     gatewayBindings.pending ||
@@ -1907,7 +1910,7 @@ export const CreateTeamDialog = ({
     isNameTakenByExistingTeam ||
     isNameProvisioning ||
     !requestValidation.valid ||
-    (!runtimeSelectionUnresolved && !!modelValidationError) ||
+    (!runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
     (launchTeam && runtimeSelectionUnresolved) ||
     (launchAuthorityBlocked && !launchPreflightCanResolveBlockers && !canSkipPreflight()) ||
     teammateRuntimeCompatibility.blocksSubmission ||
@@ -2009,7 +2012,10 @@ export const CreateTeamDialog = ({
     [members, persistCurrentMemberRuntimePreferences, setMembers, setSyncModelsWithLead]
   );
   const activeError =
-    localError ?? modelValidationError ?? provisioningErrorsByTeam[request.teamName] ?? null;
+    localError ??
+    (hostVerifiedSelection ? null : modelValidationError) ??
+    provisioningErrorsByTeam[request.teamName] ??
+    null;
   const effectivePrepare = useMemo(
     () =>
       deriveEffectiveProvisioningPrepareState({
@@ -2105,7 +2111,7 @@ export const CreateTeamDialog = ({
       setLocalError(messages.join(' · ') || t('create.validation.checkFormFields'));
       return;
     }
-    if (modelValidationError && !runtimeSelectionUnresolved) {
+    if (modelValidationError && !runtimeSelectionUnresolved && !hostVerifiedSelection) {
       setLocalError(modelValidationError);
       return;
     }
