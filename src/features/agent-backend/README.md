@@ -113,7 +113,11 @@ HTTP workflows.
 
 Trusted launch configuration selects `AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH` and
 `AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256`; partial/invalid selection holds instead of
-falling back. Without selection discovery is safely unconfigured. The descriptor
+falling back. Without an explicit descriptor Main builds one (`resolveDefaultHostSelection`)
+from the staged Node, the built Host entry and the app's own Claude/Codex resolvers, before the
+window opens. The Host is therefore the default launch path. If any input is missing, or
+`AGENT_TEAMS_BACKEND=legacy` is set, discovery stays unconfigured and the legacy path owns every
+team for that whole session; one session never mixes owners. The descriptor
 and immutable bindings remain main-owned in isolated app userData. Accepted Quit
 seals this feature synchronously before awaited service cleanup begins.
 Connection handlers are registered after the local context exists and before the
