@@ -83,6 +83,13 @@ describe('buildHostProfile', () => {
     expect(descriptor.management.map((row) => row.runtimeId)).toEqual(['claude', 'codex']);
   });
 
+  it('grants the human principal import authority so stopped legacy teams can move to the Host', () => {
+    const descriptor = buildHostDescriptor(facts, { path: '/tmp/TEST-host/profile.json', sha256: hash('d') });
+    expect(decodeDesktopBackendDescriptor(descriptor).creation?.importAuthority).toEqual({
+      principalId: 'human',
+    });
+  });
+
   it('produces a profile and descriptor the Host schemas accept', () => {
     const profile = buildHostProfile(facts);
     expect(() => teamHostProfileSchema.parse(profile)).not.toThrow();
