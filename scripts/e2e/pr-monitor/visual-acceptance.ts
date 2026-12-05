@@ -381,11 +381,9 @@ export async function qualifyRunSheetFocusRestoration(
   assert.equal(boards.length, 2);
   const observations = [];
   for (const board of boards) {
-    assert(Number.isSafeInteger(expectedPr) && expectedPr > 0 && expectedPr <= 999_999);
-    const panelSelector = '.panel[aria-label=' + JSON.stringify('PR ' + String(expectedPr)) + ']';
-    const panel = board.element(panelSelector);
-    // Select the actual run-graph action, not a forecast or decorative path item.
-    const trigger = `Array.from(${panel}?.querySelectorAll('button.path-item')??[]).find(button=>button.querySelector('.path-open'))`;
+    // Static selector: no PR data is interpolated into the CDP JavaScript source.
+    // :has() selects the actual graph action, not a forecast/decorative path item.
+    const trigger = board.element('.panel[aria-label^="PR "] button.path-item:has(.path-open)');
     const close = board.element('.sheet [aria-label="Close run graph"]');
     await board.keyboardFocus(trigger);
     const focused = await board.cdp.evaluate(
