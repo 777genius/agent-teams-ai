@@ -201,6 +201,7 @@ jobs:
         env:
           OPENCODE_PEER_E2E_EVIDENCE: ${{ runner.temp }}/opencode-peer-local-model
         run: |
+          node --test scripts/e2e/opencode-peer-model-fixture.test.mjs
           node --check scripts/e2e/opencode-alice-bob-local-model.mjs
           xvfb-run -a node scripts/e2e/opencode-alice-bob-local-model.mjs
       - name: Preserve Alice/Bob original peer/read receipts
