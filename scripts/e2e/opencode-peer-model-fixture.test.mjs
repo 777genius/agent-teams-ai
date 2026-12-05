@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { createPeerModelFixture } from './opencode-peer-model-fixture.ts';
+
+const teamName = 'TEST-peer-retry-team';
+const nonce = '57d2b81b-c0c0-4921-be92-968a2d0b7739';
+const messageId = '4c46bedc-6f40-4c6b-8506-d47a379660f4';
+
+function body(input: {
+  retry: boolean;
+  relayOfMessageId?: string;
+  candidateSeedMessageId?: string;
+  challengeStarted?: boolean;
+}) {
+  const candidates = new Map([[nonce, {
+    from: 'alice' as const,
+    to: 'bob' as const,
+    ...(input.candidateSeedMessageId ? { seedMessageId: input.candidateSeedMessageId } : {}),
+  }]]);
+  const actions = new Map();
+  if (input.challengeStarted) {
+    actions.set('challenge:' + nonce, {
+      kind: 'challenge',
+      from: 'alice',
+      to: 'bob',
+      nonce,
+      text: 'CHALLENGE:' + nonce,
+      completedToolResult: false,
+      callId: 'call_' + nonce.replaceAll('-', '') + '_challenge',
+      messageId: 'uncertain-message-id',
+    });
+  }
+  const seedReports = new Map();
+  const model = createPeerModelFixture({ teamName, candidates, actions, seedReports });
+  const relay = input.relayOfMessageId ?? messageId;
+  const command = 'PEER_SEED:alice:bob:' + nonce;
+  const inbound = input.retry
+    ? '<opencode_delivery_retry>\\n' +
+      'Retry attempt 2/3 for inbound app messageId "' + messageId + '".\\n' +
+      'Send a concrete reply using message_send with relayOfMessageId="' + relay + '".\\n' +
+      '</opencode_delivery_retry>\\n\\n' + command
+    : command;
+  const envelope = JSON.stringify({
+    teamName,
+    to: 'user',
+    from: 'alice',
+    source: 'runtime_delivery',
+    relayOfMessageId: relay,
+  });
+  const decision = model({
+    messages: [{
+      role: 'user',
+      content: '<opencode_app_message_delivery>' + envelope +
+        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+        inbound + '</opencode_inbound_app_message>',
+    }],
+    tools: [{
+      type: 'function',
+      function: { name: 'agent-teams_message_send' },
+    }],
+  });
+  return { decision, candidate: candidates.get(nonce), actions };
+}
+
+test('first observation of the original human seed is admitted on a delivery retry', () => {
+  const result = body({ retry: true });
+  assert.equal(result.candidate?.seedMessageId, messageId);
+  assert.equal(result.decision?.name, 'agent-teams_message_send');
+  assert.equal(result.decision?.input?.text, 'CHALLENGE:' + nonce);
+  assert.equal(result.decision?.input?.from, 'alice');
+  assert.equal(result.decision?.input?.to, 'bob');
+});
+
+test('a retry cannot repeat a challenge once its original send is uncertain', () => {
+  const result = body({
+    retry: true,
+    candidateSeedMessageId: messageId,
+    challengeStarted: true,
+  });
+  assert.equal(result.decision?.id, 'rejected_' + nonce);
+  assert.equal(result.decision?.name, undefined);
+});
+
+test('a retry cannot claim a different original human message', () => {
+  const result = body({ retry: true, relayOfMessageId: 'different-original-message' });
+  assert.equal(result.decision?.id, 'rejected_retry');
+  assert.equal(result.decision?.name, undefined);
+});
+
+test('an unwrapped original human seed keeps its existing admission path', () => {
+  const result = body({ retry: false });
+  assert.equal(result.candidate?.seedMessageId, messageId);
+  assert.equal(result.decision?.name, 'agent-teams_message_send');
+  assert.equal(result.decision?.input?.text, 'CHALLENGE:' + nonce);
+});
