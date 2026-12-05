@@ -267,3 +267,18 @@ test('retained exact histories stay readable when saved parent mode is shared, w
   f.live.add(child.teamId);
   assert.throws(() => f.contexts.assertLaunchAllowed(target), { code: 'hold' });
 });
+
+test('a logical lead carrying its own row settings, as an imported legacy team does, does not close the project copy launch', t => {
+  const f = projectTeamFixture(t), logical = f.create().record;
+  f.prepare(logical, 'TEST-launch');
+  const child = f.child(logical), logicalTeam = f.target(logical).team, read = logicalTeam.connection.readRoster.bind(logicalTeam.connection);
+  assert.doesNotThrow(() => f.contexts.assertLaunchAllowed(f.target(child)));
+  const connection = Object.fromEntries(Object.entries(logicalTeam.connection).map(([key, value]) =>
+    [key, typeof value === 'function' ? value.bind(logicalTeam.connection) : value])) as typeof logicalTeam.connection;
+  connection.readRoster = () => {
+    const roster = read();
+    return { ...roster, members: roster.members.map(row => row.role === 'lead' ? { ...row, settings: { model: 'TEST-lead-model' } } : row) };
+  };
+  logicalTeam.connection = connection;
+  assert.doesNotThrow(() => f.contexts.assertLaunchAllowed(f.target(child)));
+});

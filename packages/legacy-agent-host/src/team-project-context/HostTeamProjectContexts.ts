@@ -175,7 +175,10 @@ export class HostTeamProjectContexts {
     const inFlight = this.launching.get(source.target.team.definition.binding.teamId);
     if (inFlight && inFlight !== target.team.definition.binding.teamId) throw new TeamOwnerError('hold');
     (this.options.identifyPath ?? hostProjectPathIdentity)(source.alias.projectPath, true);
-    const product = (value: typeof roster) => value.members.map(row => ({ name: row.name, role: row.role, settings: row.settings }));
+    // A project copy never inherits the lead's own settings (roster sync skips the lead, the lead runs on the
+    // saved settings), so an imported legacy lead that carries its own row settings must not read as a conflict.
+    const product = (value: typeof roster) => value.members.map(row => ({
+      name: row.name, role: row.role, settings: row.role === 'lead' ? undefined : row.settings }));
     if (digest(product(logical)) !== digest(product(roster)) ||
         digest(projectAuthoredSettings(logical.savedSettings, source.alias.projectPath)) !==
           digest(projectAuthoredSettings(roster.savedSettings, source.alias.projectPath))) throw new TeamOwnerError('conflict');

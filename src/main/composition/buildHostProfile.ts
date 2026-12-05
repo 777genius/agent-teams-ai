@@ -237,7 +237,12 @@ export function buildHostDescriptor(facts: HostProfileFacts, profileFile: Pinned
   return {
     schemaVersion: 1 as const,
     defaultOwner: owner,
-    creation: { owner, contextIds: [...facts.contextIds] },
+    // Without import authority Launch cannot move an existing stopped legacy team onto the Host.
+    creation: {
+      owner,
+      contextIds: [...facts.contextIds],
+      importAuthority: { principalId: facts.principalId },
+    },
     owners: [
       {
         ...owner,
