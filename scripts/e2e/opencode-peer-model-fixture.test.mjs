@@ -36,10 +36,10 @@ function body(input: {
   const relay = input.relayOfMessageId ?? messageId;
   const command = 'PEER_SEED:alice:bob:' + nonce;
   const inbound = input.retry
-    ? '<opencode_delivery_retry>\\n' +
-      'Retry attempt 2/3 for inbound app messageId "' + messageId + '".\\n' +
-      'Send a concrete reply using message_send with relayOfMessageId="' + relay + '".\\n' +
-      '</opencode_delivery_retry>\\n\\n' + command
+    ? '<opencode_delivery_retry>\n' +
+      'Retry attempt 2/3 for inbound app messageId "' + messageId + '".\n' +
+      'Send a concrete reply using message_send with relayOfMessageId="' + relay + '".\n' +
+      '</opencode_delivery_retry>\n\n' + command
     : command;
   const envelope = JSON.stringify({
     teamName,
@@ -52,7 +52,7 @@ function body(input: {
     messages: [{
       role: 'user',
       content: '<opencode_app_message_delivery>' + envelope +
-        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+        '</opencode_app_message_delivery>\n<opencode_inbound_app_message>' +
         inbound + '</opencode_inbound_app_message>',
     }],
     tools: [{
