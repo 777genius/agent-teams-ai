@@ -424,3 +424,71 @@ describe('Host team Resume source', () => {
   });
 });
 import { webcrypto } from 'node:crypto';
+
+describe('Host Resume selected but not opened', () => {
+  it.each(['original', 'other-generation'] as const)(
+    'reports definitive failure only for the original selected generation (%s)',
+    async (selection) => {
+      vi.stubGlobal('crypto', webcrypto);
+      const f = fixture();
+      const invoke = f.invoke.getMockImplementation()!;
+      f.invoke.mockImplementation(async (request): Promise<BackendOperationResult> => {
+        const result = await invoke(request);
+        if (request.operation !== 'runtime.restore') return result;
+        const restored = f.ledger.restorations.at(-1)!;
+        Object.assign(restored, { phase: 'unopened', custody: 'released', attached: false });
+        Object.assign(f.configuration.launch, { status: 'failed', ready: 0 });
+        Object.assign(f.configuration.launch.members[0], {
+          status: 'failed',
+          nativeReady: false,
+          usable: false,
+          controlAvailable: false,
+          noAllocation: true,
+          reason: 'no-allocation',
+          ...(selection === 'other-generation' ? { generation: 'TEST-other-generation' } : {}),
+        });
+        return {
+          ok: true,
+          value: {
+            memberId: restored.memberId,
+            generation: restored.selectedGeneration,
+            phase: 'unopened',
+            sealed: false,
+            custody: 'released',
+            nativeReady: false,
+            attached: false,
+            inputs: [],
+            interactions: [],
+          },
+        };
+      });
+      const source = await f.controller.read();
+      const choices = { 'TEST-member': source.members[0].availability.checkpoints[0].reference };
+      const result = await f.controller.submit(source, choices);
+      expect(result).toMatchObject({
+        ready: false,
+        failed: selection === 'original',
+        queryOnly: true,
+      });
+      expect(await f.controller.submit(source, choices)).toMatchObject({
+        ready: false,
+        failed: selection === 'original',
+        queryOnly: true,
+      });
+      expect(
+        f.invoke.mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+      ).toHaveLength(1);
+      expect(
+        f.invoke.mock.calls.filter(
+          ([request]) => request.operation === 'team.launch.resume.prepare'
+        )
+      ).toHaveLength(1);
+      expect(
+        f.invoke.mock.calls.some(
+          ([request]) =>
+            request.operation === 'team.launch.capture' || request.operation === 'team.launch.start'
+        )
+      ).toBe(false);
+    }
+  );
+});

@@ -200,7 +200,32 @@ export function createHostTeamResume(input: {
         )
       )
     );
-    return { restorations, ready, queryOnly: true as const };
+    const failed = Boolean(
+      preparation &&
+      source.members.some((member) =>
+        restorations.restorations.some(
+          (row) =>
+            row.memberId === member.memberId &&
+            row.current &&
+            preparation.members.some(
+              (choice) =>
+                choice.requested &&
+                !choice.refused &&
+                choice.memberId === row.memberId &&
+                choice.commandId === row.commandId &&
+                choice.reference === row.reference &&
+                choice.sourceGeneration === row.sourceGeneration
+            ) &&
+            launch.members.some(
+              (selected) =>
+                selected.memberId === row.memberId &&
+                selected.generation === row.selectedGeneration &&
+                selected.status === 'failed'
+            )
+        )
+      )
+    );
+    return { restorations, ready, failed, queryOnly: true as const };
   }
   async function read(): Promise<HostTeamResumeSource> {
     assertCurrent();

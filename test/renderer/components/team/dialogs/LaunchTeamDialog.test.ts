@@ -1478,7 +1478,7 @@ describe('LaunchTeamDialog', () => {
       }
     }
   );
-  it.each(['fresh', 'unknown', 'edited', 'ready', 'pending'] as const)(
+  it.each(['fresh', 'unknown', 'edited', 'ready', 'pending', 'failed', 'late-rejection'] as const)(
     'preserves Fresh Launch and explicit Resume in the existing dialog (%s)',
     async (outcome) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -1517,6 +1517,9 @@ describe('LaunchTeamDialog', () => {
           },
         ],
       };
+      let rejectRestore: ((error: Error) => void) | undefined;
+      let releaseStatus: (() => void) | undefined;
+      let deferNextStatus = false;
       const ledger: any = {
         launchId: launch.launchId,
         rosterRevision: launch.rosterRevision,
@@ -1566,8 +1569,15 @@ describe('LaunchTeamDialog', () => {
               ],
             },
           };
-        if (request.operation === 'team.launch.restorations.read')
+        if (request.operation === 'team.launch.restorations.read') {
+          if (deferNextStatus) {
+            deferNextStatus = false;
+            await new Promise<void>((resolve) => {
+              releaseStatus = resolve;
+            });
+          }
           return { ok: true, value: structuredClone(ledger) };
+        }
         if (request.operation === 'team.launch.resume.prepare') {
           const prepared = {
             resumeId: request.payload.resumeId,
@@ -1579,35 +1589,45 @@ describe('LaunchTeamDialog', () => {
         }
         if (request.operation === 'runtime.restore') {
           ledger.preparations[0].members[0].requested = true;
-          if (outcome !== 'ready' && outcome !== 'pending')
+          if (outcome === 'late-rejection')
+            return new Promise((_resolve, reject) => {
+              rejectRestore = reject;
+            });
+          if (outcome !== 'ready' && outcome !== 'pending' && outcome !== 'failed')
             throw new Error('TEST original restore ACK unknown before selection');
           provisioningActivity.active = outcome === 'pending';
           launch.rosterRevision = 'TEST-live-restored-roster';
           ledger.rosterRevision = launch.rosterRevision;
           Object.assign(launch.members[0], {
             generation: 'TEST-restored-generation',
-            status: outcome === 'pending' ? 'pending-bootstrap' : 'ready',
-            nativeReady: outcome !== 'pending',
-            usable: outcome !== 'pending',
+            status:
+              outcome === 'failed'
+                ? 'failed'
+                : outcome === 'pending'
+                  ? 'pending-bootstrap'
+                  : 'ready',
+            nativeReady: outcome === 'ready',
+            usable: outcome === 'ready',
+            ...(outcome === 'failed' ? { noAllocation: true, reason: 'no-allocation' } : {}),
           });
           ledger.restorations.push({
             ...ledger.preparations[0].members[0],
             selectedGeneration: 'TEST-restored-generation',
             current: true,
-            phase: 'allocated',
-            custody: 'owned',
-            attached: true,
+            phase: outcome === 'failed' ? 'unopened' : 'allocated',
+            custody: outcome === 'failed' ? 'released' : 'owned',
+            attached: outcome !== 'failed',
           });
           return {
             ok: true,
             value: {
               memberId: 'TEST-lead',
               generation: 'TEST-restored-generation',
-              phase: 'allocated',
+              phase: outcome === 'failed' ? 'unopened' : 'allocated',
               sealed: false,
-              custody: 'owned',
-              nativeReady: outcome !== 'pending',
-              attached: true,
+              custody: outcome === 'failed' ? 'released' : 'owned',
+              nativeReady: outcome === 'ready',
+              attached: outcome !== 'failed',
               inputs: [],
               interactions: [],
             },
@@ -1721,14 +1741,112 @@ describe('LaunchTeamDialog', () => {
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(openTeamTab).toHaveBeenCalledWith(key, '/tmp/project');
             expect(
-              vi.mocked(api.agentBackend.invoke).mock.calls.filter(
-                ([request]) => request.operation === 'runtime.restore'
-              )
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
             ).toHaveLength(1);
             expect(
-              vi.mocked(api.agentBackend.invoke).mock.calls.filter(
-                ([request]) => request.operation === 'team.launch.resume.prepare'
-              )
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(
+                  ([request]) => request.operation === 'team.launch.resume.prepare'
+                )
+            ).toHaveLength(1);
+          } else if (outcome === 'failed') {
+            expect(onClose).not.toHaveBeenCalled();
+            expect(openTeamTab).not.toHaveBeenCalled();
+            expect(host.textContent).toContain('Original Resume has failed members');
+            expect(host.textContent).not.toContain('Original Resume remains pending or unknown');
+            expect(button('Check Resume status').disabled).toBe(false);
+            await act(async () => {
+              button('Check Resume status').click();
+              await flush();
+            });
+            await settle();
+            expect(host.textContent).toContain('Original Resume has failed members');
+            expect(button('Check Resume status').disabled).toBe(false);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+            ).toHaveLength(1);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(
+                  ([request]) => request.operation === 'team.launch.resume.prepare'
+                )
+            ).toHaveLength(1);
+          } else if (outcome === 'late-rejection') {
+            expect(rejectRestore).toBeTypeOf('function');
+            await act(async () => {
+              render(false);
+              await flush();
+            });
+            await act(async () => {
+              render();
+              await flush();
+            });
+            await settle();
+            expect(host.querySelector<HTMLSelectElement>('#launch-continuation-mode')?.value).toBe(
+              'resume'
+            );
+            const statusReads = () =>
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(
+                  ([request]) => request.operation === 'team.launch.restorations.read'
+                ).length;
+            const readsBeforeCheck = statusReads();
+            const statusButton = button('Check Resume status');
+            expect(statusButton.disabled).toBe(false);
+            deferNextStatus = true;
+            await act(async () => {
+              statusButton.click();
+              statusButton.click();
+              await flush();
+            });
+            expect(statusReads()).toBe(readsBeforeCheck + 1);
+            expect(releaseStatus).toBeTypeOf('function');
+            expect(host.textContent).toContain('Reading original Resume status');
+            expect(statusButton.disabled).toBe(true);
+            await act(async () => {
+              rejectRestore!(new Error('TEST obsolete Restore transport rejection'));
+              await flush();
+            });
+            await settle();
+            expect(statusReads()).toBe(readsBeforeCheck + 1);
+            expect(host.textContent).toContain('Reading original Resume status');
+            expect(statusButton.disabled).toBe(true);
+            await act(async () => {
+              releaseStatus!();
+              await flush();
+            });
+            await settle();
+            expect(statusReads()).toBe(readsBeforeCheck + 1);
+            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
+            expect(host.textContent).not.toContain('TEST obsolete Restore transport rejection');
+            expect(onClose).not.toHaveBeenCalled();
+            expect(openTeamTab).not.toHaveBeenCalled();
+            expect(button('Check Resume status').disabled).toBe(false);
+            await act(async () => {
+              button('Check Resume status').click();
+              await flush();
+            });
+            await settle();
+            expect(host.textContent).not.toContain('Team context changed. Reopen launch.');
+            expect(statusReads()).toBe(readsBeforeCheck + 2);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(([request]) => request.operation === 'runtime.restore')
+            ).toHaveLength(1);
+            expect(
+              vi
+                .mocked(api.agentBackend.invoke)
+                .mock.calls.filter(
+                  ([request]) => request.operation === 'team.launch.resume.prepare'
+                )
             ).toHaveLength(1);
           } else if (outcome === 'ready') {
             expect(onClose).toHaveBeenCalledTimes(1);
@@ -1785,7 +1903,12 @@ describe('LaunchTeamDialog', () => {
             )
         ).toBe(false);
       } finally {
-        await act(async () => root.unmount());
+        await act(async () => {
+          root.unmount();
+          rejectRestore?.(new Error('TEST fixture cleanup'));
+          releaseStatus?.();
+          await flush();
+        });
         vi.mocked(api.teams.getSavedRequest).mockResolvedValue(null);
       }
     }

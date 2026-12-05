@@ -1022,6 +1022,37 @@ executor session и не записал итог: сохранились тол�
 со стабильными source/dist/test pins. Исправление исходного worktree deadline
 и полный runtime PASS по этим результатам не заявляются.
 
+В Resume UI исправлены три воспроизведённых дефекта. Точный отказ выбранной
+исходной Restore generation больше не показывается как pending/unknown; чужая
+generation не становится её отказом. Завершение observation учитывает cleanup
+исходного effect, поэтому поздний reject не пишет ошибку в повторно открытый
+диалог той же команды. Busy принадлежит существующему private controller каждого
+observation: новый Check status читает исходные команды даже до старого ACK,
+а старый finally не снимает блокировку нового чтения. Query-only, unresolved
+obligations, exact readiness и исходные Prepare/Restore commands сохранены.
+
+Четыре новые проверки161 сначала дали ожидаемый RED на старом production;
+исправление159 дало 4/4 PASS162. Расширенная фактическим read count регрессия163
+затем отдельно воспроизвела busy defect: после нажатия оставались три чтения
+вместо четырёх. На окончательном исправлении полные два файла164 дают **192/192
+PASS**, включая прежние Create/Launch/settings/schedule cases и двойной клик,
+новое чтение до старого reject, удержание busy и последующее повторное чтение.
+Source/dist/test pins стабильны. Fast lint166, architecture/source-size/whitespace
+проходят; normal Prettier выполнен для обоих production-файлов (457/221 строк),
+малого controller test и затронутой matrix большого dialog test. Новых модулей нет.
+Строгая проверка169 обоих изменённых source/test файлов с их зависимостями и
+исходными ambient declarations прошла; настройки strict наследуются без ослабления.
+Это scoped typecheck, не полная root qualification. Full root165/168 получили
+SIGKILL без TypeScript diagnostics; run167 при 2 GiB был завершён через его
+собственную executor session после продолжительного исполнения без результата.
+Ни один из этих трёх запусков не считается PASS.
+Эти проверки не являются Electron/native E2E qualification и не закрывают четыре
+оставшихся runtime failures. По backend Stop сохраняется отдельная граница:
+completed Restore/noAllocation сам по себе не означает удаления Runtime Pending;
+ранний отказ после consumed Launch может сохранить исходный Pending для retire.
+Отсутствующий completion proof относится только к действительно settled/deleted
+Pending, и UI исправление не подменяет этот proof отсутствием Runtime record.
+
 Source review выявил отдельный approval parity gap: существующая настройка
 допускает autoAllow/autoDeny через 300 секунд, но исходная Host interaction с
 default TTL 300000 ms к этому времени уже просрочена. Policy начинает отсчёт

@@ -39,6 +39,7 @@ export function useHostTeamResume(input: {
   const [observation, setObservation] = useState<{
     scope: string;
     controller: ReturnType<typeof createHostTeamResume>;
+    current: () => boolean;
     source: HostTeamResumeSource;
   } | null>(null);
   const active = observation?.scope === scope ? observation : null;
@@ -48,7 +49,7 @@ export function useHostTeamResume(input: {
   const [selections, setSelections] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
   const baseline = useRef<{ scope: string; signature: string } | null>(null);
-  const busy = useRef(false);
+  const busy = useRef<ReturnType<typeof createHostTeamResume> | null>(null);
   const setMode = useRef(input.onModeChange);
   setMode.current = input.onModeChange;
 
@@ -75,7 +76,7 @@ export function useHostTeamResume(input: {
       .read()
       .then((source) => {
         if (!current()) return;
-        setObservation({ scope, controller, source });
+        setObservation({ scope, controller, current, source });
         if (!hasUnresolvedHostResume(source.restorations)) setFreshScope(scope);
         if (hasUnresolvedHostResume(source.restorations)) {
           const prepared = pendingHostResume(source.restorations);
@@ -154,16 +155,17 @@ export function useHostTeamResume(input: {
             )
         );
       async function submit(): Promise<boolean> {
-        if (!active || loading || busy.current) return false;
+        if (!active || !active.current() || loading || busy.current === active.controller)
+          return false;
         if (!queryOnly && (changed || missing || !form.hydrated))
           throw new Error(
             formMessage ?? 'Select an available saved checkpoint for every teammate.'
           );
-        busy.current = true;
+        busy.current = active.controller;
         setLoading(true);
         try {
           const result = await active.controller.submit(active.source, selections);
-          if (latestScope.current !== scope) return false;
+          if (!active.current()) return false;
           setObservation({
             ...active,
             source: { ...active.source, restorations: result.restorations },
@@ -171,19 +173,24 @@ export function useHostTeamResume(input: {
           setMessage(
             result.ready
               ? 'Original Resume is ready.'
-              : 'Original Resume remains pending or unknown. Check status to query the original commands.'
+              : result.failed
+                ? 'Original Resume has failed members. Review the team launch diagnostics.'
+                : 'Original Resume remains pending or unknown. Check status to query the original commands.'
           );
           if (result.ready) {
             await useStore.getState().refreshTeamData(input.teamName);
-            if (latestScope.current === scope) {
+            if (active.current()) {
               useStore.getState().openTeamTab(input.teamName, active.source.savedRequest.cwd);
               form.onReady();
             }
           }
           return result.ready;
+        } catch (error) {
+          if (!active.current()) return false;
+          throw error;
         } finally {
-          busy.current = false;
-          if (latestScope.current === scope) {
+          if (busy.current === active.controller) busy.current = null;
+          if (active.current()) {
             setLoading(false);
             setSubmitted(active.controller.hasSubmitted());
           }
