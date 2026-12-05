@@ -46,6 +46,14 @@ export const RUNTIME_LOCAL_PROVIDER_PRESETS: readonly RuntimeLocalProviderPreset
     scannable: true,
   },
   {
+    id: 'opendesign-go',
+    providerId: 'opendesign-go',
+    displayName: 'OpenDesign Go',
+    defaultBaseUrl: 'https://amr-link.open-design.ai/v1',
+    description: 'Connect to OpenDesign Go (https://go.open-design.ai/) with an API key.',
+    scannable: false,
+  },
+  {
     id: 'custom',
     providerId: 'local',
     displayName: 'Custom OpenAI-compatible server',
@@ -116,7 +124,14 @@ export function normalizeRuntimeLocalProviderTarget(input: {
     );
   }
   const loopback = isLoopbackHostname(url.hostname);
-  if (!loopback && preset.id !== 'custom') {
+  const allowedRemotePresetHost =
+    preset.id !== 'custom' && !isRuntimeLocalProviderLoopbackUrl(preset.defaultBaseUrl)
+      ? new URL(preset.defaultBaseUrl).hostname
+      : null;
+  if (
+    preset.id !== 'custom' &&
+    (allowedRemotePresetHost ? url.hostname !== allowedRemotePresetHost : !loopback)
+  ) {
     throw new RuntimeLocalProviderValidationError(
       'Choose Custom OpenAI-compatible server for a remote endpoint.'
     );

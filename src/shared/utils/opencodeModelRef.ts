@@ -26,6 +26,7 @@ const OPEN_CODE_SOURCE_LABELS: Record<string, string> = {
   ollama: 'Ollama',
   opencode: 'OpenCode Zen',
   'opencode-go': 'OpenCode Go',
+  'opendesign-go': 'OpenDesign Go',
   openai: 'OpenAI',
   'openai-compatible': 'OpenAI Compatible',
   openrouter: 'OpenRouter',

@@ -72,10 +72,20 @@ export function resolveConfiguredProviderPreset(
   const customPreset = RUNTIME_LOCAL_PROVIDER_PRESETS.find(
     (candidate) => candidate.id === 'custom'
   );
-  if (!isRuntimeLocalProviderLoopbackUrl(baseUrl)) return customPreset;
+  let configuredUrl: URL;
+  try {
+    configuredUrl = new URL(baseUrl);
+  } catch {
+    return customPreset;
+  }
+  const isLoopback = isRuntimeLocalProviderLoopbackUrl(baseUrl);
   return (
-    RUNTIME_LOCAL_PROVIDER_PRESETS.find((candidate) => candidate.providerId === providerId) ??
-    customPreset
+    RUNTIME_LOCAL_PROVIDER_PRESETS.find((candidate) => {
+      if (candidate.id === 'custom' || candidate.providerId !== providerId) return false;
+      if (isLoopback) return isRuntimeLocalProviderLoopbackUrl(candidate.defaultBaseUrl);
+      if (isRuntimeLocalProviderLoopbackUrl(candidate.defaultBaseUrl)) return false;
+      return new URL(candidate.defaultBaseUrl).hostname === configuredUrl.hostname;
+    }) ?? customPreset
   );
 }
 
