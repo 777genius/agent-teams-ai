@@ -16,18 +16,33 @@ The sections below preserve the original reproduction details and open questions
 
 ## How to reproduce quickly
 
-- Node must be exactly 24.21.0 (the native tests assert it). Rebuild better-sqlite3 for Node first:
-  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many
-  vitest files fail for environment reasons only.
+- Root `.nvmrc`/`.node-version` use Node 24.22.1 so packaged CI receives the patched bundled undici. The Host process-fixture and Host-emulated workflows deliberately pin Node 24.21.0 and assert that exact runner tuple; reproduce those native lanes with their workflow pin. Rebuild better-sqlite3 for the selected Node first:
+  `node scripts/ci/rebuild-better-sqlite3-node.cjs`. On Node 26 or with an Electron-ABI sqlite many vitest files fail for environment reasons only.
 - Build first: `pnpm --filter agent-teams-mcp build && pnpm --filter @agent-teams/legacy-agent-host build`.
 - Frontend shard as CI runs it:
   `pnpm exec vitest run --maxWorkers=2 --shard=2/4 --exclude '**/*.live.test.*' --exclude '**/*.live-e2e.test.*' --exclude '**/*.native.test.*'`
-- Offline Host Desktop lane (Linux, about 1 minute after install/build):
-  prepare inputs with the steps of `.github/actions/prepare-host-emulated-inputs`, then run
-  `xvfb-run ... node scripts/legacy-agent-host/desktop-backend-smoke.ts` with
-  `LEGACY_DESKTOP_BACKEND_GO=1 LEGACY_DESKTOP_EMULATED_ONLY=1 LEGACY_DESKTOP_PROOF_MODE=emulated-claude-runtime-ui`.
-  The smoke exposes `window.__agentTeamsDevStore.getState()` over CDP, which is enough to read
-  `selectedTeamData.isAlive` while it waits.
+- Offline Host Desktop lane (Linux): prepare the same pinned inputs as `.github/actions/prepare-host-emulated-inputs` and write its `host-emulated-inputs.json` to `$RUNNER_TEMP` (the composite action appends the generated values to `$GITHUB_ENV`; that does not export them into a separate local shell). After the file exists, load its exact values without shell-evaluating the JSON:
+
+  ```bash
+  while IFS='=' read -r key encoded; do
+    export "$key=$(printf '%s' "$encoded" | base64 --decode)"
+  done < <(node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    const input = JSON.parse(readFileSync(process.argv[1], "utf8"));
+    for (const [key, value] of Object.entries(input.values))
+      process.stdout.write(`${key}=${Buffer.from(String(value)).toString("base64")}\\n`);
+  ' "$RUNNER_TEMP/host-emulated-inputs.json")
+  ```
+
+  Then run the complete CI display wrapper (do not replace it with bare `xvfb-run`):
+
+  ```bash
+  LEGACY_DESKTOP_BACKEND_GO=1 LEGACY_DESKTOP_EMULATED_ONLY=1 LEGACY_DESKTOP_PROOF_MODE=emulated-claude-runtime-ui \\
+    xvfb-run --auto-servernum --server-args='-screen 0 1600x1000x24 -nolisten tcp' \\
+    bash -euo pipefail -c 'export LEGACY_DESKTOP_TEST_DISPLAY="$DISPLAY" LEGACY_DESKTOP_TEST_XAUTHORITY="$XAUTHORITY"; exec node scripts/legacy-agent-host/desktop-backend-smoke.ts'
+  ```
+
+  The smoke exposes `window.__agentTeamsDevStore.getState()` over CDP, which is enough to read `selectedTeamData.isAlive` while it waits.
 
 ## FIXED in this branch
 
