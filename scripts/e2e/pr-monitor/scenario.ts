@@ -70,6 +70,15 @@ export async function unfoldHistory(s: Pick<NativeScenario, 'client' | 'click'>)
 }
 
 export async function refresh(scenario: NativeScenario, visible?: string): Promise<void> {
+  // A preceding read can leave the board's refresh action disabled briefly.
+  // Wait for the real control to become actionable before sending native input.
+  await scenario
+    .client()
+    .waitFor(
+      `Boolean(${boardRoot()}) && Boolean(${hostButton('Refresh')}) && (${hostButton('Refresh')})?.disabled===false`,
+      'native board refresh control is enabled before a new request',
+      90_000
+    );
   await scenario.click(hostButton('Refresh'));
   await scenario
     .client()
