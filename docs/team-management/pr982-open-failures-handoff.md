@@ -6,7 +6,7 @@
 >
 > - Main PR #982 remains OPEN/unmerged at `4c18d00d46f308e2e6f711655b300153b72c2901`.
 > - Safe integration child #1340 targets `feat/provider-migration-stage-1`; its current head and exact-head CI are tracked on the PR, not inferred from this historical note.
-> - The retained source branch `fix/pr982-e2e-batch3` remains untouched. Its unverified `binding.profileDigest` → `binding.mainEpoch` substitution was **not** integrated; `nativeEmulatedOwnerLossScenario.ts` was restored byte-for-byte from the current #982 source.
+> - The retained source branch `fix/pr982-e2e-batch3` remains untouched. The initial safe integration excluded its `binding.profileDigest` → `binding.mainEpoch` substitution pending contract verification. The current `hostCustodyBindingSchema` defines `mainEpoch` and `hostIncarnation` (not `profileDigest`); the owner-loss scenario explicitly expects a new Host incarnation under the same Main epoch. The corrected `mainEpoch` equality is now integrated and will be qualified by exact-head native CI.
 > - The pending project-context UI candidate that mounted `TeamDetailView` with the logical team name was excluded after review: pending IPC does not expose the physical execution identity until verified. Keep the pending presentation until the ready view supplies `executionTeamName`.
 > - The joined branch separates heavy native diagnostics and adjusts the strict broker TypeScript project boundaries. Exact-host fixture CI, not the old failure log, decides whether the strict build is now fixed.
 > - Root `.nvmrc` and `.node-version` are aligned to Node `24.21.0`, matching the Host/ledger engine ranges. The old Landing log used Node `26.12.1` and installed Vue I18n `11.4.21`; the joined branch updates both runtime pin and `vue-i18n`/`@intlify` pins to `11.4.25`. The new exact-head audit is still required.
@@ -36,7 +36,7 @@ The sections below preserve the original reproduction details and open questions
   through nativeGateContext -> nativeGateDiagnostics -> nativeCapturedScenario (197 TS errors on
   Host process fixtures and owned native, all platforms). Heavy diagnostics split into
   nativeEmulatedSourceDiagnostics.ts, tsconfig excludes/includes adjusted.
-  The batch3 candidate's `binding.profileDigest` → `binding.mainEpoch` substitution was an unverified guess and is explicitly excluded from the safe integration branch; the current #982 file is preserved byte-for-byte.
+  The batch3 candidate's `binding.profileDigest` → `binding.mainEpoch` substitution was initially excluded pending verification. It is now confirmed by `hostCustodyBindingSchema` and the intended owner-loss invariant: `hostIncarnation` changes across Host restart while `mainEpoch` remains stable. The integrated assertion compares `mainEpoch`; native CI must still pass.
 - Landing audit candidate: `vue-i18n` and pinned `@intlify` overrides move to 11.4.25. The old failure was measured with Node 26.12.1 and installed vue-i18n 11.4.21; only the new exact-head audit can qualify the updated lockfile and Node 24.21.0 pin.
 - native-prompt-suggestions-host.native.ts now calls `team.launch.capture {initial:true}` before
   `team.launch.start` (verified with the real Claude CLI).
