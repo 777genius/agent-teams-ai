@@ -197,14 +197,18 @@ test('original captured Host forwards native Claude follow-up for the exact huma
     assert.ok((initial.capabilities as string[]).includes('runtime.member-session'));
     const launchRead=await host.rpc('team.launch.read',envelope('TEST-launch-read',{}));
     assert.equal(launchRead.ok,true);
-    const selection=scalar(launchRead.value);
+    // The Stage 1 Host selects its original initial inventory explicitly before any launch is admitted.
+    phase = 'native-capture';
+    const captured=await host.rpc('team.launch.capture',envelope('TEST-launch-capture',{initial:true}));
+    assert.equal(captured.ok,true,'original Host selects the initial native inventory '+JSON.stringify(captured));
+    const selection=scalar(scalar(captured.value).launch);
     phase = 'native-launch';
     const started=await host.rpc('team.launch.start',envelope('TEST-launch',{
       launchId:selection.launchId,rosterRevision:selection.rosterRevision,
       configuration:{members:[{memberId:'alice-id',model:'claude-sonnet-4-6',
         effort:'low',fastMode:false,permissions:'bypass',context:'model-default'}]},
     }));
-    assert.equal(started.ok,true,'original Host launches same selected native SDK');
+    assert.equal(started.ok,true,'original Host launches same selected native SDK '+JSON.stringify(started));
     phase = 'native-readiness';
     const readyUntil=Date.now()+35_000;let ready=false;
     while(Date.now()<readyUntil){
