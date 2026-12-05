@@ -12,6 +12,7 @@ function body(input: {
   relayOfMessageId?: string;
   candidateSeedMessageId?: string;
   challengeStarted?: boolean;
+  challengeCompleted?: boolean;
 }) {
   const candidates = new Map([[nonce, {
     from: 'alice' as const,
@@ -19,16 +20,16 @@ function body(input: {
     ...(input.candidateSeedMessageId ? { seedMessageId: input.candidateSeedMessageId } : {}),
   }]]);
   const actions = new Map();
-  if (input.challengeStarted) {
+  if (input.challengeStarted || input.challengeCompleted) {
     actions.set('challenge:' + nonce, {
       kind: 'challenge',
       from: 'alice',
       to: 'bob',
       nonce,
       text: 'CHALLENGE:' + nonce,
-      completedToolResult: false,
+      completedToolResult: input.challengeCompleted === true,
       callId: 'call_' + nonce.replaceAll('-', '') + '_challenge',
-      messageId: 'uncertain-message-id',
+      messageId: input.challengeCompleted ? 'committed-challenge-message' : 'uncertain-message-id',
     });
   }
   const seedReports = new Map();
@@ -93,4 +94,21 @@ test('an unwrapped original human seed keeps its existing admission path', () =>
   assert.equal(result.candidate?.seedMessageId, messageId);
   assert.equal(result.decision?.name, 'agent-teams_message_send');
   assert.equal(result.decision?.input?.text, 'CHALLENGE:' + nonce);
+});
+
+test('a retry after a completed challenge continues the original report without resending it', () => {
+  const result = body({
+    retry: true,
+    candidateSeedMessageId: messageId,
+    challengeCompleted: true,
+  });
+  assert.equal(result.decision?.name, 'agent-teams_message_send');
+  assert.equal(result.decision?.id, 'call_' + nonce.replaceAll('-', '') + '_seed-report');
+  assert.equal(result.decision?.input?.from, 'alice');
+  assert.equal(result.decision?.input?.to, 'user');
+  assert.equal(
+    result.decision?.input?.text,
+    'Sent the requested peer challenge CHALLENGE:' + nonce + ' to bob.'
+  );
+  assert.equal(result.decision?.input?.relayOfMessageId, messageId);
 });
