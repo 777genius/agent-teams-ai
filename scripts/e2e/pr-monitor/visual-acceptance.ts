@@ -381,12 +381,31 @@ export async function qualifyRunSheetFocusRestoration(
   assert.equal(boards.length, 2);
   const observations = [];
   for (const board of boards) {
-    const trigger = board.element(`.panel[aria-label="PR ${expectedPr}"] button.path-item`);
+    const panel = board.element(`.panel[aria-label="PR ${expectedPr}"]`);
+    // Select the actual run-graph action, not a forecast or decorative path item.
+    const trigger = `Array.from(${panel}?.querySelectorAll('button.path-item')??[]).find(button=>button.querySelector('.path-open'))`;
     const close = board.element('.sheet [aria-label="Close run graph"]');
     await board.keyboardFocus(trigger);
-    assert.equal(await board.cdp.evaluate(`document.activeElement===(${trigger})`), true);
-    await board.key('Enter');
-    await board.cdp.waitFor(board.element('.sheet'), 'RunSheet opens from its focused trigger');
+    const focused = await board.cdp.evaluate(
+      `(()=>{const e=${trigger};return{focused:document.activeElement===e,disabled:e?.disabled??null,label:e?.innerText?.trim()??null,hasGraphAction:Boolean(e?.querySelector('.path-open'))};})()`
+    );
+    assert(isRecord(focused) && focused.focused && focused.disabled === false && focused.hasGraphAction,
+      'RunSheet opener was not the enabled, focused graph action: ' + JSON.stringify(focused));
+    // Supply the native Enter virtual-key identity explicitly. This is a real
+    // keyboard activation; do not call HTMLElement.click() as a test shortcut.
+    for (const type of ['keyDown', 'keyUp']) {
+      await board.cdp.send('Input.dispatchKeyEvent', {
+        type,
+        key: 'Enter',
+        code: 'Enter',
+        windowsVirtualKeyCode: 13,
+        nativeVirtualKeyCode: 13,
+      });
+    }
+    await board.cdp.waitFor(
+      `Boolean(${board.element('.sheet')})`,
+      'RunSheet opens from its focused trigger after native Enter activation'
+    );
     await board.keyboardFocus(close);
     const before = await board.cdp.evaluate(
       `({inGraph:Boolean(${board.element('.sheet')}?.contains(document.activeElement)),onClose:document.activeElement===(${close}),onTrigger:document.activeElement===(${trigger})})`
