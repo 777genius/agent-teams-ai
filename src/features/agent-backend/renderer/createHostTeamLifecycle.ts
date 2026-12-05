@@ -48,8 +48,16 @@ export function createHostTeamLifecycle(backend: AgentBackendApi) {
     // Keep one control request in flight even for the maximum roster, rather
     // than exhausting the Host's reserved control slots with our own read.
     const sessions: BackendRuntimeSnapshot[] = [];
+    // A saved launch that was never submitted allocated nothing: its not-started members are
+    // offline, not unknown, so the ordinary offline Launch control stays available.
+    const neverSubmitted = launch.admission === undefined;
     const unknownMembers = launch.members
-      .filter((member) => member.generation === null && !member.noAllocation)
+      .filter(
+        (member) =>
+          member.generation === null &&
+          !member.noAllocation &&
+          !(neverSubmitted && member.status === 'not-started')
+      )
       .map((member) => member.memberId);
     for (const member of launch.members.filter((member) => member.generation !== null)) {
       current(check);
