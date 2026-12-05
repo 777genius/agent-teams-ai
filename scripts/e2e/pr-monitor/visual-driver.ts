@@ -143,7 +143,15 @@ export class VisualBoard {
         return{url:name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
       })()`
     );
-    return result as { url: string; sha256: string };
+    assert(
+      isRecord(result) &&
+        typeof result.url === 'string' &&
+        result.url.length > 0 &&
+        typeof result.sha256 === 'string' &&
+        /^[a-f0-9]{64}$/.test(result.sha256),
+      'Font witness returned an invalid URL or SHA-256 digest'
+    );
+    return { url: result.url, sha256: result.sha256 };
   }
   async animationWitness(): Promise<unknown> {
     await this.cdp.send('Emulation.setEmulatedMedia', {
