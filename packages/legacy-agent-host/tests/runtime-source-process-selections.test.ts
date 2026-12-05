@@ -733,7 +733,7 @@ test('complete original Team scopes and member references produce private exact 
     'full captures retain their original distinct source lineage'
   );
   assert.deepEqual(
-    compileRuntimeCapture(f.profile, f.team, captureA, 'model-preflight', f.owner).profiles[0],
+    compileRuntimeCapture(f.profile, f.team, captureA, 'model-preflight', f.owner, undefined, { profileIdentity: f.profileIdentity }).profiles[0],
     profileA
   );
   const originB = captureRuntimeSourceProcessOrigin(
