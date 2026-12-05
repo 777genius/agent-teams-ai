@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 
 import { AttachmentArtifactStore } from '../dist/attachments/AttachmentArtifactStore.js';
 import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
@@ -20,8 +20,13 @@ import { fixture } from './native-member-actions-fixture.ts';
 
 import type { Input } from '@agent-teams/provider-session-contracts';
 
+/** The input bound belongs to the protected captured profile identity, so it is selected before qualification and never edited afterwards. */
+const boundedFixture = (t: TestContext, inputBytes: number) =>
+  fixture(t, true, undefined, (profile) => ({ ...profile, limits: { ...profile.limits, inputBytes } }));
+
 test('context admission refuses oversized saved-file decoration even without a pending context epoch', async (t) => {
-  const f = await fixture(t);
+  const content = 'TEST original content';
+  const f = await boundedFixture(t, Buffer.byteLength(content) + 1);
   const entry = f.lead, bytes = Buffer.from('TEST bounded file');
   const artifacts = new AttachmentArtifactStore(f.root, f.team.definition.binding, f.store);
   const uploaded = artifacts.upload({
@@ -30,8 +35,6 @@ test('context admission refuses oversized saved-file decoration even without a p
     digest: sha(bytes), offset: 0, base64: bytes.toString('base64'),
   });
   assert.ok(uploaded.reference);
-  const content = 'TEST original content';
-  entry.profile.limits.inputBytes = entry.baseProfile.limits.inputBytes = Buffer.byteLength(content) + 1;
   const callbacks = createTeamContextPreparation({
     entries: f.entries, principalId: 'profile-admin', storageRoot: f.root,
     assertCurrent() {},
@@ -49,21 +52,21 @@ test('context admission refuses oversized saved-file decoration even without a p
 });
 
 test('context admission applies the captured content limit before preserving a native slash command', async (t) => {
-  const f = await fixture(t), entry = f.lead;
-  const callbacks = createTeamContextPreparation({
-    entries: f.entries, principalId: 'profile-admin', storageRoot: f.root,
-    assertCurrent() {},
-  });
   const content = '/compact ' + '漢'.repeat(50);
   const request = {
     sessionRef: 'TEST-session-L-1', inputId: 'TEST-slash-input', operationRef: 'TEST-slash-operation',
     intentFingerprint: 'b'.repeat(64), originalContent: content,
     originalContentBytes: Buffer.byteLength(content), epochs: [], priorProofs: [],
   };
-  entry.profile.limits.inputBytes = entry.baseProfile.limits.inputBytes = Buffer.byteLength(content) - 1;
-  assert.throws(() => callbacks.prepareInput!(entry.binding, request), /hold/);
-  entry.profile.limits.inputBytes++; entry.baseProfile.limits.inputBytes++;
-  assert.equal(callbacks.prepareInput!(entry.binding, request), undefined);
+  for (const [bound, accepted] of [[Buffer.byteLength(content) - 1, false], [Buffer.byteLength(content), true]] as const) {
+    const f = await boundedFixture(t, bound), entry = f.lead;
+    const callbacks = createTeamContextPreparation({
+      entries: f.entries, principalId: 'profile-admin', storageRoot: f.root,
+      assertCurrent() {},
+    });
+    if (accepted) assert.equal(callbacks.prepareInput!(entry.binding, request), undefined);
+    else assert.throws(() => callbacks.prepareInput!(entry.binding, request), /hold/);
+  }
 });
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -453,23 +456,20 @@ test('captured mixed attachment delivery retains custody identity and native ord
 
 for (const provider of ['claude', 'codex'] as const) {
   test(`${provider} teammate keeps native images; captured Codex text uses references without changing qualified legacy routing`, async (t) => {
-    const f = await fixture(t);
-    const original = [...f.entries.values()].find((value) => value.binding.memberId === 'A')!;
-    const entry =
-      provider === 'claude'
-        ? original
-        : {
-            ...original,
-            profile: {
-              ...original.profile,
-              provider: 'codex' as const,
-              protocolRevision: '0.162.0' as const,
-              environment: { HOME: f.root, CODEX_HOME: f.root },
-              nativeOptions: { approvalPolicy: 'never' as const, sandbox: 'read-only' as const },
-            },
-          };
-    // This explicit TEST Codex capture has the same original base and effective profile.
-    entry.baseProfile = structuredClone(entry.profile);
+    // This explicit TEST Codex capture has the same original base and effective profile, selected before qualification.
+    const f = await fixture(t, true, undefined, (profile, root) => {
+      if (provider !== 'codex' || profile.memberId !== 'A') return profile;
+      // Claude-only tool lists are not part of the Codex profile schema.
+      const { nativeTools: _tools, autoAllowedTools: _auto, ...shared } = profile as typeof profile & Record<string, unknown>;
+      return {
+            ...shared,
+            provider: 'codex' as const,
+            protocolRevision: '0.162.0' as const,
+            environment: { HOME: root, CODEX_HOME: root },
+            nativeOptions: { approvalPolicy: 'never' as const, sandbox: 'read-only' as const },
+      } as typeof profile;
+    });
+    const entry = [...f.entries.values()].find((value) => value.binding.memberId === 'A')!;
     const store = new AttachmentArtifactStore(f.root, f.team.definition.binding, f.store);
     const refs = [
       {
@@ -703,8 +703,9 @@ for (const removed of ['owner', 'team'] as const) {
   });
 }
 
-test('context budgets the exact attachment suffix and retains original prefix plus raw proof bytes', async t => {
-  const f = await fixture(t), entry = f.lead;
+/** One isolated Host with the given captured input bound and a bound-independent intent over one image and one file. */
+async function budgetCase(t: TestContext, bound: number) {
+  const f = await boundedFixture(t, bound), entry = f.lead;
   const { projectMemberInput } = await import('../dist/composition/projectMemberInput.js');
   const artifacts = new AttachmentArtifactStore(f.root, f.team.definition.binding, f.store);
   const refs = [
@@ -721,9 +722,8 @@ test('context budgets the exact attachment suffix and retains original prefix pl
   });
   const intent = { binding: entry.binding, deliveryId: 'TEST-budget-delivery',
     inputId: 'TEST-budget-input', messageId: 'TEST-budget-message', content: 'TEST original content', attachments: refs };
-  const projected = projectMemberInput({ entry, storageRoot: f.root, input: intent, assertCurrent() {} });
-  assert.deepEqual(projected.attachments, [refs[0]]);
-  assert.ok(Buffer.byteLength(projected.content) > Buffer.byteLength(intent.content));
+  const project = (input: { content: string; attachments: typeof refs }) =>
+    projectMemberInput({ entry, storageRoot: f.root, input, assertCurrent() {} });
   const callbacks = createTeamContextPreparation({ entries: f.entries, principalId: 'profile-admin',
     storageRoot: f.root, assertCurrent() {} });
   const request = { sessionRef: f.drivers.get('L:1')!.sessionRef, inputId: intent.inputId,
@@ -731,44 +731,55 @@ test('context budgets the exact attachment suffix and retains original prefix pl
     originalContent: intent.content, originalContentBytes: Buffer.byteLength(intent.content),
     attachments: refs, epochs: [], priorProofs: [] };
   const prepare = f.owner.contextReminders.prepare.bind(f.owner.contextReminders);
-  let offered: number | undefined;
+  const seen: { offered?: number } = {};
   t.mock.method(f.owner.contextReminders, 'prepare',
     (...args: Parameters<typeof f.owner.contextReminders.prepare>) => {
-      offered = args[1].maxPrefixBytes;
+      seen.offered = args[1].maxPrefixBytes;
       return prepare(...args);
     });
   const statePath = join(f.root, 'teams', entry.delivery.teamName, '.host-owner', 'state.json');
-  const before = readFileSync(statePath, 'utf8');
-  const setBound = (bytes: number) => {
-    entry.profile.limits.inputBytes = entry.baseProfile.limits.inputBytes = bytes;
-  };
+  return { f, entry, refs, intent, project, callbacks, request, seen, statePath, before: readFileSync(statePath, 'utf8') };
+}
+
+test('context budgets the exact attachment suffix and retains original prefix plus raw proof bytes', async t => {
+  const first = await budgetCase(t, 65536);
+  const projected = first.project({ content: first.intent.content, attachments: first.refs });
+  assert.deepEqual(projected.attachments, [first.refs[0]]);
+  assert.ok(Buffer.byteLength(projected.content) > Buffer.byteLength(first.intent.content));
   const exactBytes = Buffer.byteLength(projected.content);
-  setBound(exactBytes - 1);
-  assert.throws(() => callbacks.prepareInput!(entry.binding, request), /hold/);
-  assert.equal(offered, undefined, 'oversized original refuses before preparing any Team context');
-  setBound(exactBytes);
-  assert.equal(callbacks.prepareInput!(entry.binding, request), undefined);
-  assert.equal(offered, 0);
-  setBound(exactBytes + 17);
-  assert.equal(callbacks.prepareInput!(entry.binding, request), undefined);
-  assert.equal(offered, 17, 'native binary media does not consume the text prefix budget');
-  const epoch = { sessionRef: request.sessionRef, sourceRef: 'TEST-prefix-epoch',
-    epochId: runtimeDigest({ binding: entry.binding, sessionRef: request.sessionRef, sourceRef: 'TEST-prefix-epoch' }) };
-  assert.throws(() => callbacks.prepareInput!(entry.binding, { ...request, epochs: [epoch] }), /hold/);
-  assert.equal(readFileSync(statePath, 'utf8'), before, 'an unfit mandatory prefix has no preparation write');
-  setBound(exactBytes + 64 * 1024);
-  const prepared = callbacks.prepareInput!(entry.binding, { ...request, epochs: [epoch] });
+
+  const below = await budgetCase(t, exactBytes - 1);
+  assert.throws(() => below.callbacks.prepareInput!(below.entry.binding, below.request), /hold/);
+  assert.equal(below.seen.offered, undefined, 'oversized original refuses before preparing any Team context');
+
+  const exact = await budgetCase(t, exactBytes);
+  assert.equal(exact.callbacks.prepareInput!(exact.entry.binding, exact.request), undefined);
+  assert.equal(exact.seen.offered, 0);
+
+  const spare = await budgetCase(t, exactBytes + 17);
+  assert.equal(spare.callbacks.prepareInput!(spare.entry.binding, spare.request), undefined);
+  assert.equal(spare.seen.offered, 17, 'native binary media does not consume the text prefix budget');
+  const epoch = { sessionRef: spare.request.sessionRef, sourceRef: 'TEST-prefix-epoch',
+    epochId: runtimeDigest({ binding: spare.entry.binding, sessionRef: spare.request.sessionRef, sourceRef: 'TEST-prefix-epoch' }) };
+  assert.throws(() => spare.callbacks.prepareInput!(spare.entry.binding, { ...spare.request, epochs: [epoch] }), /hold/);
+  assert.equal(readFileSync(spare.statePath, 'utf8'), spare.before, 'an unfit mandatory prefix has no preparation write');
+
+  const roomy = await budgetCase(t, exactBytes + 64 * 1024);
+  const roomyEpoch = { sessionRef: roomy.request.sessionRef, sourceRef: 'TEST-prefix-epoch',
+    epochId: runtimeDigest({ binding: roomy.entry.binding, sessionRef: roomy.request.sessionRef, sourceRef: 'TEST-prefix-epoch' }) };
+  const prepared = roomy.callbacks.prepareInput!(roomy.entry.binding, { ...roomy.request, epochs: [roomyEpoch] });
   assert.ok(prepared);
-  const native = projectMemberInput({ entry, storageRoot: f.root,
-    input: { content: prepared.prefix + intent.content, attachments: refs }, assertCurrent() {} });
-  assert.equal(native.content, prepared.prefix + projected.content);
-  assert.ok(Buffer.byteLength(native.content) <= entry.profile.limits.inputBytes);
-  assert.deepEqual(native.attachments, [refs[0]]);
-  assert.equal(request.originalContent, intent.content);
-  assert.equal(request.intentFingerprint, deliveryFingerprint(intent));
+  const native = roomy.project({ content: prepared.prefix + roomy.intent.content, attachments: roomy.refs });
+  const roomyProjected = roomy.project({ content: roomy.intent.content, attachments: roomy.refs });
+  assert.equal(Buffer.byteLength(roomyProjected.content), exactBytes, 'the suffix budget does not depend on the Host root');
+  assert.equal(native.content, prepared.prefix + roomyProjected.content);
+  assert.ok(Buffer.byteLength(native.content) <= roomy.entry.profile.limits.inputBytes);
+  assert.deepEqual(native.attachments, [roomy.refs[0]]);
+  assert.equal(roomy.request.originalContent, roomy.intent.content);
+  assert.equal(roomy.request.intentFingerprint, deliveryFingerprint(roomy.intent));
 });
 
-test('context holds changed original profiles without attachments and accepts the original selected profile', async t => {
+test('context holds changed original profiles without attachments and a forged selection cannot launder them', async t => {
   const f = await fixture(t), entry = f.lead;
   const callbacks = createTeamContextPreparation({ entries: f.entries, principalId: 'profile-admin',
     storageRoot: f.root, assertCurrent() {} });
@@ -776,14 +787,15 @@ test('context holds changed original profiles without attachments and accepts th
     operationRef: 'TEST-profile-operation', intentFingerprint: 'c'.repeat(64),
     originalContent: 'TEST profile', originalContentBytes: 12, epochs: [], priorProofs: [] };
   assert.equal(callbacks.prepareInput!(entry.binding, request), undefined);
-  const before = readFileSync(join(f.root, 'teams', entry.delivery.teamName, '.host-owner', 'state.json'), 'utf8');
+  const statePath = join(f.root, 'teams', entry.delivery.teamName, '.host-owner', 'state.json');
+  const before = readFileSync(statePath, 'utf8');
   entry.profile.limits.inputBytes++;
   assert.throws(() => callbacks.prepareInput!(entry.binding, request), /hold/);
-  assert.equal(readFileSync(join(f.root, 'teams', entry.delivery.teamName, '.host-owner', 'state.json'), 'utf8'), before);
+  assert.equal(readFileSync(statePath, 'utf8'), before);
+  // The protected identity, not a caller-supplied selection digest, decides which profile is original.
   entry.selection = { binding: entry.binding, generation: entry.profile.generation,
     baseConfigurationDigest: runtimeDigest(entry.baseProfile), configurationDigest: runtimeDigest(entry.profile) };
-  assert.equal(callbacks.prepareInput!(entry.binding, request), undefined,
-    'an actual selected profile can differ from its separately pinned original base');
-  entry.selection.baseConfigurationDigest = 'd'.repeat(64);
-  assert.throws(() => callbacks.prepareInput!(entry.binding, request), /hold/);
+  assert.throws(() => callbacks.prepareInput!(entry.binding, request), /hold/,
+    'a forged selection cannot accept a profile whose protected identity changed');
+  assert.equal(readFileSync(statePath, 'utf8'), before);
 });
