@@ -46,6 +46,12 @@ import type {
 import type { ProviderModelProbeSnapshot } from './contracts.js';
 import type { ManagementResourceFence } from './ManagementResourceFence.js';
 const id = identity.shape.commandId;
+/**
+ * Native cleanup of a deadline-bound probe must finish inside the same admitted window, otherwise its
+ * custody stays held. The cancel therefore fires this much before the deadline, leaving time to stop
+ * and confirm the native process instead of cancelling at the instant cleanup is already late.
+ */
+export const probeCleanupReserveMs = 8_000;
 export interface NativeModelProbe {
   timeoutMs: number;
   run(signal: AbortSignal, originalDeadline?: number): Promise<boolean>;
@@ -476,7 +482,7 @@ export class ModelProbeOwner {
         void this.finish(entry, 'cancelled', false);
       },
       purpose || privateScope
-        ? Math.max(0, entry.saved.expiresAt - Date.now())
+        ? Math.max(0, entry.saved.expiresAt - Date.now() - probeCleanupReserveMs)
         : entry.native.timeoutMs
     );
     entry.timer.unref();
