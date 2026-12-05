@@ -91,7 +91,7 @@ export function createPeerModelFixture(options: {
 }): (body: Json) => Decision | undefined {
   // This single TEST model instance sees every emitted ACK. A wrapped first
   // model observation is not a repeat of an ACK this fixture already issued.
-  const issuedAcks = new Map<string, string | null>();
+  const issuedAcks = new Map<string, { active: string; relay: string }>();
   return (body) => {
     const messages = (Array.isArray(body.messages) ? body.messages : [])
       .map(record).filter((message): message is Json => message !== undefined);
@@ -208,7 +208,7 @@ export function createPeerModelFixture(options: {
       // uncertain. Only its exact original tool-result continuation can settle it.
       const issued = issuedAcks.get(nonce);
       if (issued !== undefined) {
-        if (issued !== active) return reject();
+        if (issued.relay !== relay || (retry === undefined && issued.active !== active)) return reject();
         const ackCallId = 'call_' + nonce.replaceAll('-', '') + '_ack';
         const ackMessageId = toolResult(continuation, ackCallId, {
           teamName: options.teamName,
@@ -252,7 +252,7 @@ export function createPeerModelFixture(options: {
     if (!human) {
       const extra = { source: 'runtime_delivery', relayOfMessageId: relay };
       const decision = send('ack', candidate.to, candidate.from, 'ACK:' + nonce, extra);
-      if (decision?.name) issuedAcks.set(nonce, active);
+      if (decision?.name) issuedAcks.set(nonce, { active, relay });
       return decision ?? done();
     }
     // Watchdog retries may finish the original human report, but never issue
