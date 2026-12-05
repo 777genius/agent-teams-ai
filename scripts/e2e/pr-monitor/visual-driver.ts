@@ -16,6 +16,8 @@ export interface Geometry {
   scroll: { left: number; top: number };
 }
 
+const TOOLTIP_PROBE = "function(selector) {\n  const trigger = this.querySelector(selector);\n  const active = document.activeElement;\n  const describedBy = trigger?.getAttribute('aria-describedby') ?? null;\n  const tooltip = (describedBy ?? '').split(/\\s+/)\n    .map((id) => document.getElementById(id))\n    .find((element) => element?.getAttribute('role') === 'tooltip' && getComputedStyle(element).visibility === 'visible');\n  const rect = trigger?.getBoundingClientRect();\n  const state = {\n    target: Boolean(trigger),\n    focused: active === trigger,\n    active: active ? active.tagName + '.' + String(active.className).slice(0, 60) : null,\n    describedBy,\n    box: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,\n    tooltips: Array.from(document.querySelectorAll('[role=\"tooltip\"]')).map((item) => item.innerText.slice(0, 60)),\n  };\n  if (!tooltip) return { visible: false, state, value: null };\n  const r = tooltip.getBoundingClientRect();\n  const clips = [];\n  let left = 0, top = 0, right = innerWidth, bottom = innerHeight;\n  for (let p = tooltip.parentElement; p; p = p.parentElement) {\n    const style = getComputedStyle(p), bounds = p.getBoundingClientRect();\n    const clipX = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowX);\n    const clipY = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowY);\n    if (clipX || clipY) clips.push({ tag: p.tagName, overflowX: style.overflowX, overflowY: style.overflowY, left: bounds.left + p.clientLeft, top: bounds.top + p.clientTop, right: bounds.left + p.clientLeft + p.clientWidth, bottom: bounds.top + p.clientTop + p.clientHeight });\n    if (clipX) { left = Math.max(left, bounds.left + p.clientLeft); right = Math.min(right, bounds.left + p.clientLeft + p.clientWidth); }\n    if (clipY) { top = Math.max(top, bounds.top + p.clientTop); bottom = Math.min(bottom, bounds.top + p.clientTop + p.clientHeight); }\n  }\n  return { visible: true, state, value: { geometry: { tooltip: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, clip: { left, top, right, bottom }, clips }, text: tooltip.innerText, focused: active === trigger, unclipped: r.width > 0 && r.height > 0 && r.left >= left - 1 && r.right <= right + 1 && r.top >= top - 1 && r.bottom <= bottom + 1 } };\n}";
+
 export async function freezeVisualEnvironment(
   cdp: FixtureCdp,
   clock: number,
@@ -100,9 +102,55 @@ export class VisualBoard {
   }
   async fontWitness(): Promise<{ url: string; sha256: string }> {
     const result = await this.cdp.evaluate(
-      `(async()=>{const resources=performance.getEntriesByType('resource');const r=resources.find(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name));if(!r||new URL(r.name).origin!==location.origin)throw new Error('Allo must load from this owned bundle: '+JSON.stringify({resources:resources.length,fontResourceFound:Boolean(r),fontOrigin:r?new URL(r.name).origin:null,locationOrigin:location.origin}));const bytes=await(await fetch(r.name)).arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return{url:r.name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};})()`
+      `(async()=>{
+        await document.fonts.ready;
+        const resources=performance.getEntriesByType('resource').map(r=>r.name);
+        const cssResources=[];
+        const visit=(rules,base)=>{
+          for(const rule of Array.from(rules)){
+            if(rule.type===CSSRule.FONT_FACE_RULE){
+              const family=rule.style.getPropertyValue('font-family').replace(/["']/g,'').trim();
+              if(family!=='Allo')continue;
+              const src=rule.style.getPropertyValue('src');
+              for(const match of src.matchAll(/url\\(\\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\\s*\\)/g)){
+                const raw=(match[1]??match[2]??match[3]).trim();
+                cssResources.push(new URL(raw,base).href);
+              }
+            }else if(rule.cssRules){
+              visit(rule.cssRules,base);
+            }else if(rule.styleSheet?.cssRules){
+              const imported=rule.styleSheet;
+              visit(imported.cssRules,imported.href||base);
+            }
+          }
+        };
+        for(const sheet of Array.from(document.styleSheets)){
+          const owner=sheet.ownerNode;
+          const viteId=owner?.getAttribute?.('data-vite-dev-id');
+          const base=sheet.href||(viteId?new URL(viteId,location.origin).href:document.baseURI);
+          try{visit(sheet.cssRules,base);}catch{}
+        }
+        const faces=Array.from(document.fonts).filter(face=>face.family.replace(/["']/g,'').trim()==='Allo');
+        const loaded=faces.some(face=>face.status==='loaded');
+        const candidates=[...resources,...cssResources].filter(n=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(n));
+        const name=candidates.find(n=>{try{return new URL(n).origin===location.origin;}catch{return false;}});
+        const fontOrigin=name?new URL(name).origin:(candidates[0]?new URL(candidates[0]).origin:null);
+        if(!loaded||!name)throw new Error('Allo must load from this owned bundle: '+JSON.stringify({resources:resources.length,cssResources,fontFaces:faces.map(face=>({family:face.family,status:face.status})),fontResourceFound:Boolean(name),fontOrigin,locationOrigin:location.origin}));
+        const response=await fetch(name,{credentials:'same-origin'});
+        if(!response.ok)throw new Error('Allo font fetch failed: '+response.status+' '+name);
+        const bytes=await response.arrayBuffer();
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        return{url:name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
+      })()`
     );
-    assert(isRecord(result) && typeof result.url === 'string' && typeof result.sha256 === 'string');
+    assert(
+      isRecord(result) &&
+        typeof result.url === 'string' &&
+        result.url.length > 0 &&
+        typeof result.sha256 === 'string' &&
+        /^[a-f0-9]{64}$/.test(result.sha256),
+      'Font witness returned an invalid URL or SHA-256 digest'
+    );
     return { url: result.url, sha256: result.sha256 };
   }
   async animationWitness(): Promise<unknown> {
@@ -168,6 +216,25 @@ export class VisualBoard {
       box = await this.box(expression);
       point = center(box);
       result = await hit(point);
+      if (result !== true) {
+        // Some small timeline markers intentionally straddle the sticky gutter.
+        // Probe only points inside the real target; never dispatch through an
+        // overlapping row label or synthesize a DOM event.
+        for (const [x, y] of [
+          [0.75, 0.5],
+          [0.25, 0.5],
+          [0.5, 0.25],
+          [0.5, 0.75],
+          [0.75, 0.25],
+          [0.75, 0.75],
+          [0.25, 0.25],
+          [0.25, 0.75],
+        ]) {
+          point = { x: box.x + box.width * x, y: box.y + box.height * y };
+          result = await hit(point);
+          if (result === true) break;
+        }
+      }
     }
     assert.equal(
       result,
@@ -207,6 +274,11 @@ export class VisualBoard {
         ...(key.length === 1 && type === 'keyDown' ? { text: key } : {}),
       });
     await this.settle();
+  }
+  /** Original Inflight keyboard contract: '+' zooms 1.4×; 'n' recenters the timeline on now. */
+  async zoomInAndCenterNow(): Promise<void> {
+    await this.key('+');
+    await this.key('n');
   }
   /** Match a reloaded reference's vertical viewport with real wheel input. */
   async scrollToTop(): Promise<{
@@ -280,34 +352,33 @@ export class VisualBoard {
     }
     throw new Error('Native Tab navigation did not reach the requested board control');
   }
-  async tooltipWitness(
-    expression: string
-  ): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
+  async tooltipWitness(selector: string): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
+    const evaluated = await this.cdp.send('Runtime.evaluate', { expression: this.root, returnByValue: false });
+    assert(isRecord(evaluated) && isRecord(evaluated.result) && typeof evaluated.result.objectId === 'string', 'Board root is unavailable for the tooltip witness');
+    const objectId = evaluated.result.objectId;
     try {
-      await this.cdp.waitFor(
-        `(()=>{const e=${expression};return(e?.getAttribute('aria-describedby')??'').split(/\\s+/).some(id=>document.getElementById(id)?.getAttribute('role')==='tooltip');})()`,
-        'tooltip is associated with its actual trigger in ' + this.root
-      );
-    } catch (error) {
-      const state: unknown = await this.cdp
-        .evaluate(
-          `(()=>{const e=${expression},a=document.activeElement,r=e?.getBoundingClientRect();return{target:Boolean(e),focused:a===e,active:a?a.tagName+'.'+String(a.className).slice(0,60):null,describedBy:e?.getAttribute('aria-describedby')??null,box:r?{x:r.x,y:r.y,width:r.width,height:r.height}:null,tooltips:Array.from(document.querySelectorAll('[role="tooltip"]')).map(t=>t.innerText.slice(0,60))};})()`
-        )
-        .catch((reason: unknown) => String(reason));
-      throw new Error(`${String(error)}; state ${JSON.stringify(state)}`);
+      const inspect = async (): Promise<unknown> => {
+        const response = await this.cdp.send('Runtime.callFunctionOn', { objectId, functionDeclaration: TOOLTIP_PROBE, arguments: [{ value: selector }], returnByValue: true });
+        assert(isRecord(response) && !response.exceptionDetails && isRecord(response.result) && 'value' in response.result, 'Tooltip witness CDP probe failed');
+        return response.result.value;
+      };
+      const deadline = Date.now() + 5_000;
+      let probe: unknown;
+      do {
+        probe = await inspect();
+        if (isRecord(probe) && probe.visible === true) break;
+        await pause(50);
+      } while (Date.now() < deadline);
+      assert(isRecord(probe) && isRecord(probe.state), 'Tooltip witness returned an invalid probe result');
+      if (probe.visible !== true) throw new Error('Timed out waiting for visible tooltip associated with its actual trigger in ' + this.root + '; state ' + JSON.stringify(probe.state));
+      const value = probe.value;
+      assert(isRecord(value) && typeof value.text === 'string' && typeof value.focused === 'boolean' && typeof value.unclipped === 'boolean', 'Visible tooltip witness returned incomplete geometry or text');
+      assert(value.text.trim(), 'Tooltip has no accessible content');
+      assert.equal(value.unclipped, true, 'Tooltip is clipped by the viewport or an ancestor: ' + JSON.stringify(value.geometry));
+      return { text: value.text, focused: value.focused, unclipped: value.unclipped };
+    } finally {
+      await this.cdp.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
     }
-    const value = await this.cdp.evaluate(
-      `(()=>{const e=${expression},tip=(e.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).find(t=>t?.getAttribute('role')==='tooltip');if(!tip)return null;const r=tip.getBoundingClientRect();let left=0,top=0,right=innerWidth,bottom=innerHeight;for(let p=tip.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowX)){left=Math.max(left,b.left+p.clientLeft);right=Math.min(right,b.left+p.clientLeft+p.clientWidth);}if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowY)){top=Math.max(top,b.top+p.clientTop);bottom=Math.min(bottom,b.top+p.clientTop+p.clientHeight);}}return{text:tip.innerText,focused:document.activeElement===e,unclipped:r.width>0&&r.height>0&&r.left>=left-1&&r.right<=right+1&&r.top>=top-1&&r.bottom<=bottom+1};})()`
-    );
-    assert(
-      isRecord(value) &&
-        typeof value.text === 'string' &&
-        typeof value.focused === 'boolean' &&
-        typeof value.unclipped === 'boolean'
-    );
-    assert(value.text.trim(), 'Tooltip has no accessible content');
-    assert.equal(value.unclipped, true, 'Tooltip is clipped by the viewport or an ancestor');
-    return value as { text: string; focused: boolean; unclipped: boolean };
   }
   async neutralPointer(): Promise<void> {
     const box = await this.box(this.element('.corner'));

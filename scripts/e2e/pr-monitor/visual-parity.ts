@@ -279,7 +279,13 @@ export async function qualifyVisualParity(input: {
       assert(name && selector);
       await both(async (board) => {
         await board.point(board.element(selector), 'hover');
-        await board.cdp.waitFor('document.querySelector("[role=tooltip]")', name);
+        // Existence alone is insufficient: React Aria may retain a hidden portal.
+        // Require the tooltip associated with this exact trigger to be visible and unclipped.
+        const witness = await board.tooltipWitness(selector);
+        await writeFile(
+          path.join(output, name + '-tooltip.json'),
+          JSON.stringify({ name, ...witness }, null, 2)
+        );
       });
       await capture(name);
       await both((board) => board.neutralPointer());
@@ -332,9 +338,10 @@ export async function qualifyVisualParity(input: {
     // only by the approved early measurement (pair 26 covers hover), so leave it first.
     await both((board) => board.neutralPointer());
     await capture('13-agent-detail');
-    const medianTiming = await qualifyTooltipFamily(boards, capture, '28-median-timing', (board) =>
-      board.element('.panel .stage-usual')
-    );
+    const medianTiming = await qualifyTooltipFamily(boards, capture, '28-median-timing', {
+      expression: (board) => board.element('.panel .stage-usual'),
+      selector: () => '.panel .stage-usual',
+    });
     assert(medianTiming.text.startsWith('The tick is the usual time:'));
     tooltipInteractions.push(medianTiming);
     await both((board) => board.click(board.element('.panel button.path-item')));
@@ -355,7 +362,10 @@ export async function qualifyVisualParity(input: {
         boards,
         capture,
         '31-run-node',
-        (board) => board.element('.sheet .node:not(.inert)'),
+        {
+          expression: (board) => board.element('.sheet .node:not(.inert)'),
+          selector: () => '.sheet .node:not(.inert)',
+        },
         false
       )
     );
@@ -462,10 +472,14 @@ export async function qualifyVisualParity(input: {
         boards,
         capture,
         '32-' + name,
-        (board) =>
-          related
-            ? `${board.element(related)}.closest('[data-pr]').querySelector(${JSON.stringify(selector)})`
-            : board.element(selector),
+        {
+          expression: (board) =>
+            related
+              ? `${board.element(related)}.closest('[data-pr]').querySelector(${JSON.stringify(selector)})`
+              : board.element(selector),
+          selector: () =>
+            related ? `[data-pr]:has(${related}) ${selector}` : selector,
+        },
         !['needs-summary', 'landed-summary', 'time-split'].includes(name)
       );
       if (name === 'row-detail-status')
@@ -480,7 +494,10 @@ export async function qualifyVisualParity(input: {
           boards,
           capture,
           '32-' + name + '-rail-trigger',
-          (board) => board.element(related),
+          {
+            expression: (board) => board.element(related),
+            selector: () => related,
+          },
           false
         );
         assert.equal(equivalent.text, receipt.text, 'Reused tooltip imagery has different content');
@@ -489,7 +506,10 @@ export async function qualifyVisualParity(input: {
       tooltipInteractions.push(receipt);
     }
     tooltipInteractions.push(
-      await qualifyTooltipFamily(boards, capture, '33-refresh', (board) => board.button('Refresh'))
+      await qualifyTooltipFamily(boards, capture, '33-refresh', {
+        expression: (board) => board.button('Refresh'),
+        selector: () => '.tb-controls button[aria-describedby]',
+      })
     );
     await qualifyRefreshVariants(boards, server, capture, output);
     await both((board) => board.click(shipped(board)));
@@ -500,9 +520,10 @@ export async function qualifyVisualParity(input: {
     ]) {
       assert(name && selector);
       tooltipInteractions.push(
-        await qualifyTooltipFamily(boards, capture, '34-' + name, (board) =>
-          board.element(selector)
-        )
+        await qualifyTooltipFamily(boards, capture, '34-' + name, {
+          expression: (board) => board.element(selector),
+          selector: () => selector,
+        })
       );
     }
     await both((board) => board.click(shipped(board)));
@@ -541,7 +562,10 @@ export async function qualifyVisualParity(input: {
       boards,
       capture,
       '43-row-detail-agent-fixing',
-      (board) => board.element(`[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`)
+      {
+        expression: (board) => board.element(`[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`),
+        selector: () => `[data-pr="${SUPPLEMENTAL_AGENT_FIXING_PR}"] .detail-line`,
+      }
     );
     assert(agentFixing.text.startsWith('Agent fixing'), 'AgentFixingTip branch missing');
     tooltipInteractions.push(agentFixing);
@@ -556,14 +580,16 @@ export async function qualifyVisualParity(input: {
     );
     await capture('36-supplemental-local-waiting-bb-detail');
     tooltipInteractions.push(
-      await qualifyTooltipFamily(boards, capture, '37-agent-quote', (board) =>
-        board.element('.panel .quote')
-      )
+      await qualifyTooltipFamily(boards, capture, '37-agent-quote', {
+        expression: (board) => board.element('.panel .quote'),
+        selector: () => '.panel .quote',
+      })
     );
     tooltipInteractions.push(
-      await qualifyTooltipFamily(boards, capture, '38-agent-context', (board) =>
-        board.element('.panel .ctx')
-      )
+      await qualifyTooltipFamily(boards, capture, '38-agent-context', {
+        expression: (board) => board.element('.panel .ctx'),
+        selector: () => '.panel .ctx',
+      })
     );
     await both((board) => board.click(board.element('.panel [aria-label="Close"]')));
     for (const [name, selector] of [
@@ -572,9 +598,10 @@ export async function qualifyVisualParity(input: {
     ]) {
       assert(name && selector);
       tooltipInteractions.push(
-        await qualifyTooltipFamily(boards, capture, '39-' + name, (board) =>
-          board.element(`[data-pr="${SUPPLEMENTAL_LOCAL_PR}"] ${selector}`)
-        )
+        await qualifyTooltipFamily(boards, capture, '39-' + name, {
+          expression: (board) => board.element(`[data-pr="${SUPPLEMENTAL_LOCAL_PR}"] ${selector}`),
+          selector: () => `[data-pr="${SUPPLEMENTAL_LOCAL_PR}"] ${selector}`,
+        })
       );
     }
     const quiet = (board: VisualBoard) =>

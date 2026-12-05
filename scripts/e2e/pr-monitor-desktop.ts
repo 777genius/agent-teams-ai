@@ -91,6 +91,10 @@ interface Receipt {
   checks: string[];
   packagedFont?: PackagedFontReceipt;
   error?: string;
+  boardReadFailureTrace?: Record<string, unknown>[];
+  boardReadFailureTraceUnavailable?: true;
+  providerFailureTrace?: Record<string, unknown>[];
+  applicationFailureDiagnostics?: string[];
 }
 
 const deviceFlow = process.argv.includes('--device-flow');
@@ -104,6 +108,8 @@ const launchMode = packaged ? 'packaged file:// renderer' : 'dev:mcp';
 const noSandbox = process.env.PR_MONITOR_E2E_NO_SANDBOX === '1';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-TEST-')));
+const isolatedTemp = path.join(root, 'tmp');
+await mkdir(isolatedTemp, { recursive: true });
 const output = process.env.PR_MONITOR_E2E_OUTPUT_DIR ?? path.join(root, 'evidence');
 const claude = path.join(root, 'claude');
 const userData = path.join(root, 'user-data');
@@ -254,6 +260,77 @@ async function text(): Promise<string> {
   return value;
 }
 
+async function qualifyCliConnection(): Promise<void> {
+  // The demo board is fixture-backed and can render before the native reader
+  // writes its asynchronous GraphQL inventory audit. Wait for the actual read.
+  await until(
+    async () =>
+      (await audit()).some(
+        (event) =>
+          isRecord(event) &&
+          event.path === '/graphql' &&
+          event.method === 'POST' &&
+          event.operation === 'RepositoryBoardInventory' &&
+          event.repository === 'fixture'
+      ),
+    'E02 repository-scoped GraphQL inventory audit'
+  );
+  const events = await audit();
+  const calls = events.filter(
+    (event): event is Record<string, unknown> => isRecord(event) && Array.isArray(event.args)
+  );
+  const isUserProbe = (event: Record<string, unknown>) => {
+    const args = event.args;
+    return Array.isArray(args) && args[0] === 'api' && args[6] === '/user';
+  };
+  const initialUser = calls.findIndex(isUserProbe);
+  const credential = calls.findIndex((event) => {
+    const args = event.args;
+    return (
+      Array.isArray(args) &&
+      args[0] === 'auth' &&
+      args[1] === 'token' &&
+      args[2] === '--hostname' &&
+      args[3] === 'github.com'
+    );
+  });
+  const credentialUser = calls.findIndex(
+    (event, index) => index > credential && isUserProbe(event)
+  );
+  assert(
+    initialUser >= 0 && credential > initialUser,
+    'E02 did not probe the signed-in GitHub CLI identity before obtaining its short-lived credential'
+  );
+  assert(
+    credentialUser > credential,
+    'E02 did not rebind the short-lived CLI credential to the same /user identity'
+  );
+  assert(
+    events.some(
+      (event) =>
+        isRecord(event) &&
+        event.path === '/graphql' &&
+        event.method === 'POST' &&
+        event.operation === 'RepositoryBoardInventory' &&
+        event.repository === 'fixture'
+    ),
+    'E02 did not complete a repository-scoped GraphQL inventory read'
+  );
+  const auditText = JSON.stringify(events);
+  assert(
+    !auditText.includes('TEST_PRIVATE_CLI_ACCESS'),
+    'E02 leaked the CLI credential into its audit'
+  );
+  assert(
+    !(await text()).includes('TEST_PRIVATE_CLI_ACCESS'),
+    'E02 leaked the CLI credential into the renderer'
+  );
+  receipt.checks.push(
+    'E02: real gh auth token, initial and token-bound /user identity probes, repository GraphQL inventory, no credential in audit or renderer'
+  );
+}
+
+
 async function setup() {
   await Promise.all(
     [
@@ -378,6 +455,10 @@ export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlug
     XDG_DATA_HOME: path.join(root, 'data'),
     XDG_CACHE_HOME: path.join(root, 'cache'),
     XDG_STATE_HOME: path.join(root, 'state'),
+    // Electron app.getPath('temp') must resolve inside this test's disposable root.
+    TMPDIR: isolatedTemp,
+    TMP: isolatedTemp,
+    TEMP: isolatedTemp,
     AGENT_TEAMS_MCP_HTTP: '0',
     AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
     CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
@@ -611,6 +692,7 @@ async function run() {
       `document.querySelector('.inflight-board [data-pr]')`,
       'exact pinned demo in the actual Desktop board'
     );
+    if (!deviceFlow) await qualifyCliConnection();
     receipt.checks.push(
       ...(await qualifyVisualParity({
         embedded: client(),
@@ -648,6 +730,7 @@ async function run() {
     `document.querySelector('.inflight-board') && document.querySelector('.inflight-board').innerText.includes('TEST deterministic pull request')`,
     'original Inflight board rendered from repository-wide GraphQL evidence'
   );
+  if (!deviceFlow) await qualifyCliConnection();
   await client().waitFor(
     `(() => { const board = document.querySelector('.inflight-board'); if (!board) return false; const style = getComputedStyle(board); return style.display === 'flex' && style.getPropertyValue('--gutter').trim() !== '' && style.fontFamily.includes('Allo') && Array.from(document.fonts).some(font => font.family.replace(/["']/g, '') === 'Allo' && font.status === 'loaded'); })()`,
     'packed Inflight stylesheet and original Allo font are applied in real Electron'
@@ -1223,6 +1306,60 @@ try {
 } catch (error) {
   receipt.error = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.exitCode = 1;
+  // Capture only the test-bundle's sanitized native-read timing/abort receipts.
+  // Take the snapshot before process cleanup can obscure the original failure.
+  try {
+    const events = await audit();
+    receipt.boardReadFailureTrace = events
+      .filter(isRecord)
+      .filter(
+        (entry) => entry.provider === 'native-board-read' || entry.provider === 'native-board-abort'
+      )
+      .slice(-120)
+      .map((entry) => ({
+        provider: entry.provider,
+        event: entry.event,
+        requestId: entry.requestId,
+        contextId: entry.contextId,
+        projectId: entry.projectId,
+        monotonicNs: entry.monotonicNs,
+        ok: entry.ok,
+        hasValue: entry.hasValue,
+        errorKind: entry.errorKind,
+        abortReason: entry.abortReason,
+      }));
+    // Provider fixture evidence is strictly allow-listed: never copy argv,
+    // authorization, response bodies, URLs with query strings or token material.
+    receipt.providerFailureTrace = events
+      .filter(isRecord)
+      .filter((entry) => entry.provider === 'oauth' || entry.provider === 'held-inventory')
+      .slice(-100)
+      .map((entry) => {
+        const safe: Record<string, unknown> = {};
+        for (const key of [
+          'provider', 'event', 'path', 'method', 'operation', 'phase', 'states',
+          'after', 'repository', 'nodes', 'responseStatus', 'delayed', 'id',
+          'abortName', 'aborted',
+        ] as const) {
+          if (key in entry) safe[key] = entry[key];
+        }
+        return safe;
+      });
+    const diagnosticLines = log.split(/\\r?\\n/).filter((line) =>
+      /pr-monitor|github|graphql|fetch|electron|renderer|error|failed|offline|timeout/i.test(line)
+    );
+    receipt.applicationFailureDiagnostics = diagnosticLines
+      .slice(-60)
+      .map((line) => line
+        .replaceAll(root, '<TEST_ROOT>')
+        .replace(/(?:Bearer\\s+)[^\\s]+/gi, 'Bearer <redacted>')
+        .replace(/(?:gh[pousr]_[A-Za-z0-9_]{20,})/g, '<redacted-token>')
+        .replace(/TEST_PRIVATE_[A-Z0-9_]+/g, '<redacted-fixture-secret>')
+        .replace(/TEST_SECRET_[A-Z0-9_]+/g, '<redacted-fixture-secret>'));
+  } catch {
+    // Preserve the original assertion; never include raw audit errors or payloads.
+    receipt.boardReadFailureTraceUnavailable = true;
+  }
 } finally {
   for (const command of observedCommands)
     await stopOwnedCommand(command).catch((error: unknown) => {

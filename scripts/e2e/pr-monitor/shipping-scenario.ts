@@ -16,7 +16,13 @@ import {
   SHIPPING_REPLACEMENT_SHA,
 } from './production-fixture.ts';
 import { REPLACEMENT_RUN, SHIPPING_RUN } from './provider-shipping-fixture.ts';
-import { assertHostLink, boardRoot, readBoardWithAudit, refresh } from './scenario.ts';
+import {
+  assertHostLink,
+  boardRoot,
+  readBoardWithAudit,
+  refresh,
+  setPhaseAfterBoardReadsSettle,
+} from './scenario.ts';
 
 import type { FixtureState } from './fixture-state.ts';
 import type { NativeScenario } from './scenario.ts';
@@ -32,7 +38,7 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
     'replacement-unproven',
     'replacement',
   ] as const satisfies readonly NonNullable<FixtureState['shippingEvidence']>[]) {
-    await s.phase('production', { shippingEvidence: mode });
+    await setPhaseAfterBoardReadsSettle(s, 'production', { shippingEvidence: mode });
     await refresh(s);
     const { source, calls } = await readBoardWithAudit(s, 'shipping-' + mode);
     assert(
@@ -175,7 +181,7 @@ export async function qualifySharedShipping(s: NativeScenario): Promise<string[]
       2
     )
   );
-  await s.phase('production', { shippingEvidence: undefined });
+  await setPhaseAfterBoardReadsSettle(s, 'production', { shippingEvidence: undefined });
   await refresh(
     s,
     `${panel}?.innerText.includes('observed live') && !${panel}.innerText.includes('Deployed with')`
