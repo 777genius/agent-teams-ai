@@ -86,6 +86,69 @@ function body(input) {
   return { decision, candidate: candidates.get(nonce), actions };
 }
 
+function peerBody(kind) {
+  const candidates = new Map([[
+    nonce,
+    { from: 'alice', to: 'bob', seedMessageId: messageId },
+  ]]);
+  const actions = new Map();
+  const challengeMessageId = 'committed-challenge-message';
+  const ackMessageId = 'committed-ack-message';
+  const challengeCallId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
+  const ackCallId = 'call_' + nonce.replaceAll('-', '') + '_ack';
+  actions.set('challenge:' + nonce, {
+    kind: 'challenge',
+    from: 'alice',
+    to: 'bob',
+    nonce,
+    text: 'CHALLENGE:' + nonce,
+    completedToolResult: true,
+    callId: challengeCallId,
+    messageId: challengeMessageId,
+  });
+  if (kind === 'ack') {
+    actions.set('ack:' + nonce, {
+      kind: 'ack',
+      from: 'bob',
+      to: 'alice',
+      nonce,
+      text: 'ACK:' + nonce,
+      completedToolResult: true,
+      callId: ackCallId,
+      messageId: ackMessageId,
+    });
+  }
+  const from = kind === 'challenge' ? 'bob' : 'alice';
+  const relayOfMessageId = kind === 'challenge' ? challengeMessageId : ackMessageId;
+  const command = kind === 'challenge' ? 'CHALLENGE:' + nonce : 'ACK:' + nonce;
+  const envelope = JSON.stringify({
+    teamName,
+    to: 'user',
+    from,
+    source: 'runtime_delivery',
+    relayOfMessageId,
+  });
+  const model = createPeerModelFixture({
+    teamName,
+    candidates,
+    actions,
+    seedReports: new Map(),
+  });
+  const decision = model({
+    messages: [{
+      role: 'user',
+      content: '<opencode_app_message_delivery>' + envelope +
+        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+        command + '</opencode_inbound_app_message>',
+    }],
+    tools: [{
+      type: 'function',
+      function: { name: 'agent-teams_message_send' },
+    }],
+  });
+  return { decision, actions };
+}
+
 test('first observation of the original human seed is admitted on a delivery retry', () => {
   const result = body({ retry: true });
   assert.equal(result.candidate?.seedMessageId, messageId);
@@ -149,4 +212,19 @@ test('the exact challenge tool receipt on a retry continuation is accepted befor
   assert.equal(result.decision?.id, 'call_' + nonce.replaceAll('-', '') + '_seed-report');
   assert.equal(result.decision?.input?.text,
     'Sent the requested peer challenge CHALLENGE:' + nonce + ' to bob.');
+});
+
+test('runtime-delivered peer challenge uses the local-user envelope and emits ACK', () => {
+  const result = peerBody('challenge');
+  assert.equal(result.decision?.name, 'agent-teams_message_send');
+  assert.equal(result.decision?.input?.from, 'bob');
+  assert.equal(result.decision?.input?.to, 'alice');
+  assert.equal(result.decision?.input?.text, 'ACK:' + nonce);
+  assert.equal(result.decision?.input?.relayOfMessageId, 'committed-challenge-message');
+});
+
+test('runtime-delivered peer ACK uses the local-user envelope and commits a silent read', () => {
+  const result = peerBody('ack');
+  assert.equal(result.decision?.id, 'silent_' + nonce.replaceAll('-', ''));
+  assert.equal(result.decision?.text, '');
 });
