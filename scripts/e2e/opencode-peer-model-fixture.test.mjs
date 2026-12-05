@@ -83,7 +83,7 @@ function body(input) {
       function: { name: 'agent-teams_message_send' },
     }],
   });
-  return { decision, candidate: candidates.get(nonce), actions };
+  return { decision, candidate: candidates.get(nonce), actions, model, messages, tools };
 }
 
 function peerBody(kind, omitAction) {
@@ -286,4 +286,108 @@ test('ordinary challenge continuation records the exact ACK receipt and never re
   const duplicate = result.model({ messages: result.messages, tools: result.tools });
   assert.equal(duplicate?.id, 'done_' + nonce);
   assert.equal(duplicate?.name, undefined);
+});
+
+test('seed retry reconciles the original challenge receipt before the retry user frame', () => {
+  const result = body({ retry: true });
+  const callId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
+  const input = { teamName, from: 'alice', to: 'bob', text: 'CHALLENGE:' + nonce };
+  const receipt = {
+    deliveredToInbox: true,
+    messageId: 'committed-challenge-before-retry',
+    message: { ...input, messageId: 'committed-challenge-before-retry' },
+  };
+  const retryEnvelope = JSON.stringify({
+    teamName,
+    to: 'user',
+    from: 'alice',
+    source: 'runtime_delivery',
+    relayOfMessageId: messageId,
+  });
+  const retryMessage = {
+    role: 'user',
+    content: '<opencode_app_message_delivery>' + retryEnvelope +
+      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+      '<opencode_delivery_retry>\\n' +
+      'Retry attempt 2/3 for inbound app messageId "' + messageId + '".\\n' +
+      'Send a concrete reply using message_send with relayOfMessageId="' + messageId + '".\\n' +
+      '</opencode_delivery_retry>\\n\\nPEER_SEED:alice:bob:' + nonce +
+      '</opencode_inbound_app_message>',
+  };
+  const resumed = result.model({
+    messages: [
+      ...result.messages,
+      {
+        role: 'assistant',
+        tool_calls: [{
+          id: callId,
+          type: 'function',
+          function: { name: 'agent-teams_message_send', arguments: JSON.stringify(input) },
+        }],
+      },
+      { role: 'tool', tool_call_id: callId, content: JSON.stringify(receipt) },
+      retryMessage,
+    ],
+    tools: result.tools,
+  });
+  assert.equal(result.actions.get('challenge:' + nonce)?.messageId, receipt.messageId);
+  assert.equal(resumed?.id, 'call_' + nonce.replaceAll('-', '') + '_seed-report');
+  assert.equal(resumed?.input?.to, 'user');
+});
+
+test('challenge retry reconciles the original ACK receipt before the retry user frame', () => {
+  const result = peerBody('challenge');
+  const callId = 'call_' + nonce.replaceAll('-', '') + '_ack';
+  const input = {
+    teamName,
+    from: 'bob',
+    to: 'alice',
+    text: 'ACK:' + nonce,
+    source: 'runtime_delivery',
+    relayOfMessageId: result.challengeMessageId,
+  };
+  const ackId = 'committed-ack-before-retry';
+  const retryEnvelope = JSON.stringify({
+    teamName,
+    to: 'user',
+    from: 'bob',
+    source: 'runtime_delivery',
+    relayOfMessageId: result.challengeMessageId,
+  });
+  const retryMessage = {
+    role: 'user',
+    content: '<opencode_app_message_delivery>' + retryEnvelope +
+      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+      '<opencode_delivery_retry>\\n' +
+      'Retry attempt 2/3 for inbound app messageId "' + result.challengeMessageId + '".\\n' +
+      'Send a concrete reply using message_send with relayOfMessageId="' + result.challengeMessageId + '".\\n' +
+      '</opencode_delivery_retry>\\n\\nCHALLENGE:' + nonce +
+      '</opencode_inbound_app_message>',
+  };
+  const resumed = result.model({
+    messages: [
+      ...result.messages,
+      {
+        role: 'assistant',
+        tool_calls: [{
+          id: callId,
+          type: 'function',
+          function: { name: 'agent-teams_message_send', arguments: JSON.stringify(input) },
+        }],
+      },
+      {
+        role: 'tool',
+        tool_call_id: callId,
+        content: JSON.stringify({
+          deliveredToInbox: true,
+          messageId: ackId,
+          message: { ...input, messageId: ackId },
+        }),
+      },
+      retryMessage,
+    ],
+    tools: result.tools,
+  });
+  assert.equal(result.actions.get('ack:' + nonce)?.messageId, ackId);
+  assert.equal(resumed?.id, 'done_' + nonce);
 });
