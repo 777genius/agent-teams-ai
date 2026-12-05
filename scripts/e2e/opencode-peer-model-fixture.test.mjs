@@ -134,19 +134,19 @@ function peerBody(kind, omitAction) {
     actions,
     seedReports: new Map(),
   });
-  const decision = model({
-    messages: [{
-      role: 'user',
-      content: '<opencode_app_message_delivery>' + envelope +
-        '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
-        command + '</opencode_inbound_app_message>',
-    }],
-    tools: [{
-      type: 'function',
-      function: { name: 'agent-teams_message_send' },
-    }],
-  });
-  return { decision, actions };
+  const messages = [{
+    role: 'user',
+    content: '<opencode_app_message_delivery>' + envelope +
+      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+      command + '</opencode_inbound_app_message>',
+  }];
+  const tools = [{
+    type: 'function',
+    function: { name: 'agent-teams_message_send' },
+  }];
+  const decision = model({ messages, tools });
+  return { decision, actions, model, messages, tools, challengeMessageId, relayOfMessageId };
+
 }
 
 test('first observation of the original human seed is admitted on a delivery retry', () => {
@@ -239,4 +239,51 @@ test('runtime-delivered peer ACK without its completed send receipt is refused',
   const result = peerBody('ack', 'ack');
   assert.equal(result.decision?.id, 'rejected_' + nonce);
   assert.equal(result.decision?.name, undefined);
+});
+
+test('ordinary duplicate challenge cannot emit a second ACK before the first receipt', () => {
+  const result = peerBody('challenge');
+  assert.equal(result.decision?.name, 'agent-teams_message_send');
+  const repeated = result.model({ messages: result.messages, tools: result.tools });
+  assert.equal(repeated?.id, 'rejected_' + nonce);
+  assert.equal(repeated?.name, undefined);
+});
+
+test('ordinary challenge continuation records the exact ACK receipt and never resends', () => {
+  const result = peerBody('challenge');
+  const callId = 'call_' + nonce.replaceAll('-', '') + '_ack';
+  const input = {
+    teamName,
+    from: 'bob',
+    to: 'alice',
+    text: 'ACK:' + nonce,
+    source: 'runtime_delivery',
+    relayOfMessageId: result.challengeMessageId,
+  };
+  const messages = [
+    ...result.messages,
+    {
+      role: 'assistant',
+      tool_calls: [{
+        id: callId,
+        type: 'function',
+        function: { name: 'agent-teams_message_send', arguments: JSON.stringify(input) },
+      }],
+    },
+    {
+      role: 'tool',
+      tool_call_id: callId,
+      content: JSON.stringify({
+        deliveredToInbox: true,
+        messageId: 'committed-ack-message',
+        message: { ...input, messageId: 'committed-ack-message' },
+      }),
+    },
+  ];
+  const completed = result.model({ messages, tools: result.tools });
+  assert.equal(completed?.id, 'done_' + nonce);
+  assert.equal(result.actions.get('ack:' + nonce)?.messageId, 'committed-ack-message');
+  const duplicate = result.model({ messages: result.messages, tools: result.tools });
+  assert.equal(duplicate?.id, 'done_' + nonce);
+  assert.equal(duplicate?.name, undefined);
 });
