@@ -4,7 +4,22 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readUserOpenCodeSettings } from '../../../src/main/composition/prepareHostSelection';
+import { readUserOpenCodeSettings, stripProviderSecrets } from '../../../src/main/composition/prepareHostSelection';
+
+describe('stripProviderSecrets', () => {
+  it('drops credential fields and file references but keeps endpoint and models', () => {
+    const definition = {
+      npm: '@ai-sdk/openai-compatible',
+      options: { baseURL: 'http://localhost:11434/v1', apiKey: 'sk-secret', headers: { Authorization: 'x' } },
+      models: { m: { name: 'm', options: { accessToken: 't', note: '{file:~/secret}' } } },
+    };
+    expect(stripProviderSecrets(definition)).toEqual({
+      npm: '@ai-sdk/openai-compatible',
+      options: { baseURL: 'http://localhost:11434/v1' },
+      models: { m: { name: 'm', options: {} } },
+    });
+  });
+});
 
 describe('readUserOpenCodeSettings', () => {
   const roots: string[] = [];
@@ -20,7 +35,7 @@ describe('readUserOpenCodeSettings', () => {
     mkdirSync(join(root, 'data', 'opencode'), { recursive: true });
     writeFileSync(
       join(root, 'config', 'opencode', 'opencode.jsonc'),
-      '// local model\n{ "model": "ollama/qwen", "provider": { "ollama": { "npm": "x" } } }'
+      '// local model\n{ "model": "ollama/qwen", "provider": { "ollama": { "npm": "x", "options": { "apiKey": "sk-secret" } } } }'
     );
     writeFileSync(join(root, 'data', 'opencode', 'auth.json'), JSON.stringify({ openai: {} }));
     vi.stubEnv('XDG_CONFIG_HOME', join(root, 'config'));
@@ -29,7 +44,7 @@ describe('readUserOpenCodeSettings', () => {
     const settings = readUserOpenCodeSettings(root);
     expect(settings.model).toEqual({ providerId: 'ollama', model: 'qwen' });
     expect(settings.providerIds.sort()).toEqual(['ollama', 'openai']);
-    expect(settings.providers).toEqual({ ollama: { npm: 'x' } });
+    expect(settings.providers).toEqual({ ollama: { npm: 'x', options: {} } });
   });
 
   it('reports nothing when OpenCode is not configured', () => {

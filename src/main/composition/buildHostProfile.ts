@@ -35,7 +35,7 @@ export interface HostProfileFacts {
   /** Optional: present only when a pinned OpenCode executable was resolved. */
   opencode?: {
     executable: PinnedFile;
-    protocolRevision: '1.19.4';
+    protocolRevision: '1.18.35' | '1.19.4';
     /** HOME and the XDG directories of the user's own OpenCode installation. */
     environment: Readonly<Record<string, string>>;
     /** Default selection only; members choose their own provider/model in the dialogs. */

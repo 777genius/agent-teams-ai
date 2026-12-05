@@ -20,6 +20,10 @@ export interface HostSelectionInputs {
   codexPath?: string;
   /** Optional pinned OpenCode CLI (native executable); it runs with the user's own OpenCode directories. */
   opencodePath?: string;
+  /** Exact version of that OpenCode CLI; defaults to the newest supported one. */
+  opencodeProtocolRevision?: '1.18.35' | '1.19.4';
+  /** Protocol revision of that Codex CLI; defaults to the first supported one. */
+  codexProtocolRevision?: '0.162.0' | '0.169.0';
   /** Account environment the Claude process runs with (real HOME, no test overrides). */
   homeDir?: string;
   model?: string;
@@ -99,6 +103,26 @@ function openCodeEndpoints(root: string, node: string): { member: string; manage
   return { member: `http://127.0.0.1:${member}`, management: `http://127.0.0.1:${management}` };
 }
 
+/** Fields that can carry credentials; the user's logins stay in OpenCode's own auth store, never in the Host profile. */
+const SECRET_FIELD = /key|token|secret|password|authorization|credential|header|cookie/iu;
+
+/**
+ * Copies a user provider definition without anything secret-bearing: credential-like fields and file
+ * references are dropped (the server reads logins from its data dir), the rest (endpoint, models) stays.
+ */
+export function stripProviderSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripProviderSecrets);
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object') return value;
+  const kept: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (SECRET_FIELD.test(key)) continue;
+    if (typeof entry === 'string' && entry.includes('{file:')) continue;
+    kept[key] = stripProviderSecrets(entry);
+  }
+  return kept;
+}
+
 /** What the user's own OpenCode installation says: the default model and the providers they connected. */
 export function readUserOpenCodeSettings(home: string): {
   model: { providerId: string; model: string } | null;
@@ -125,7 +149,7 @@ export function readUserOpenCodeSettings(home: string): {
       if (config.provider && typeof config.provider === 'object')
         for (const [id, definition] of Object.entries(config.provider)) {
           providerIds.add(id);
-          providers[id] = definition;
+          providers[id] = stripProviderSecrets(definition);
         }
     } catch {
       /* Missing or unreadable config: nothing connected through it. */
@@ -171,6 +195,8 @@ export function openCodeHostEnvironment(input: {
     XDG_STATE_HOME: process.env.XDG_STATE_HOME || join(input.home, '.local', 'state'),
     XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || join(input.home, '.cache'),
     npm_config_cache: input.npmCache,
+    // Project-level opencode.json and .opencode plugins are not part of the Host's policy.
+    OPENCODE_DISABLE_PROJECT_CONFIG: '1',
     OPENCODE_DISABLE_AUTOUPDATE: '1',
     OPENCODE_DISABLE_SHARE: '1',
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
@@ -241,7 +267,7 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
           return {
             opencode: {
               executable: pin(input.opencodePath),
-              protocolRevision: '1.19.4' as const,
+              protocolRevision: input.opencodeProtocolRevision ?? ('1.19.4' as const),
               environment: dirs,
               ...selection,
               accountBinding: 'desktop-opencode-account',
@@ -255,7 +281,7 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
       ? {
           codex: {
             executable: pin(input.codexPath),
-            protocolRevision: '0.162.0' as const,
+            protocolRevision: input.codexProtocolRevision ?? ('0.162.0' as const),
             environment: {
               ...claudeHostEnvironment({
                 home,
