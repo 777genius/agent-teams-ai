@@ -86,6 +86,40 @@ or knowledge of the Stage 1 design; none of it was guessed at.
    - After Create the UI stayed on the Teams list; the new team appeared only after an app restart
      (not confirmed, only observed once).
 
+## Additional failures found after the full CI run on f96182cd1 (49 red checks)
+
+CI grouped by failing step: Embedded V2.1.4 original Host (5, same member-attachment-delivery family as
+above, FIXED), Host process fixtures (5) and owned native (2) (TS, FIXED), frontend shards 1/4, 2/4, 3/4, 4/4,
+Offline Host Desktop lanes (about 17: linux claude, codex, opencode, collaboration, import, import-lifecycle,
+cross-team, team, selection, claude-lifecycle, opencode-v2-management; darwin opencode-v2-*, installer),
+packaged smokes (darwin and win32), windows-v2 packaged, plan jobs, packaged full gate, Full qualification,
+and the dependency audits (FIXED). Most lane failures are expected to be the same Launch/isAlive and
+source-contract families above; they were not each reproduced.
+
+Frontend shard failures other than the ones listed above (all reproduced locally on Node 24):
+
+- FIXED test/features/runtime-provider-management/capturedClaudeAuthentication.test.ts: the fixture
+  `restore` mock asserted a target id string, production passes the whole intent object.
+- FIXED src/renderer/components/dashboard/DashboardProviderSummary.test.tsx (4): the module mock lacked
+  `resolveOpenCodeQuickConnectRuntimeRevision`, newly imported by useProviderConnectionSummary (c55129f42).
+- FIXED test/main/features/runtime-provider-management/registerRuntimeProviderManagementIpc.test.ts:
+  generic connect now receives `{ isCurrent }` and binds its sender through captureSender.
+- OPEN test/features/agent-backend/hostAttachmentUpload.test.ts ("resolves native bytes only for the exact
+  current claimed input ..."): builds a synthetic MemberEntry without protected profile identities, so
+  projectMemberInput holds. Needs the real native-member-actions fixture instead of a hand-built entry.
+- OPEN test/features/agent-backend/capturedWindowsSourceProofLifetime.test.ts (9): same Windows source
+  contract family as item 2 above.
+- OPEN, LIKELY PRODUCT BUG test/features/runtime-provider-management/capturedManagement.safe-e2e.test.ts
+  (actual IPC facade -> captured Desktop owner -> standalone Host -> TEST native process): submitting an OAuth
+  code fails with "Unable to confirm the original sign-in operation." CapturedProviderOAuth.submitCode ->
+  DesktopBackendManagementTargets.restoreOAuthManagement -> restoreOriginalManagementTarget ->
+  CapturedRuntimeSources.managementOriginal gets Host `held`. The Host handler
+  (createRuntimeSourceMethods.ts, managementOriginal) requires the stored OAuth command to be phase
+  `completed`, but submitCode runs while the operation is still in flight, so pasting a code can never
+  succeed on the Host path. The check in the test's `finally` block also masks this error with a credential
+  count assertion (only assert it when the body passed).
+- OPEN, shard 4/4 and others may also contain env-only noise: the sqlite module must be rebuilt for Node.
+
 ## Verified OK with real agents (legacy path, PR head c6659ae10 plus the fixes above)
 
 Mixed Claude + Codex + OpenCode team (3-task pipeline, review approved, cross-provider DMs in all
