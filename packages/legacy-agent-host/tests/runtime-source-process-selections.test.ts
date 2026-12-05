@@ -140,6 +140,7 @@ function fixture(t: TestContext, provider: 'codex' | 'opencode' = 'codex') {
   const open = () => {
     latest = new RuntimeSourceIndex(profile, assertCurrent, {
       captureFingerprintIdentity,
+      captureOriginalFingerprintIdentity: () => captureFingerprintIdentity(),
       createNativeCheck: (_seed, candidate) => ({
         run: async () => {
           nativeReads++;
