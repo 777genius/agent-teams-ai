@@ -10,7 +10,7 @@ import { inspect } from 'node:util';
 import { FileManagementCommandStore } from '../dist/adapters/providers/FileManagementCommandStore.js';
 import { CredentialCommandOwner } from '../dist/management/CredentialCommandOwner.js';
 import { ManagementResourceFence } from '../dist/management/ManagementResourceFence.js';
-import { ModelProbeOwner, nativeCoordinationPurpose, nativeLocalReadinessPurpose } from '../dist/management/ModelProbeOwner.js';
+import { ModelProbeOwner, nativeCoordinationPurpose, nativeLocalReadinessPurpose, probeCleanupReserveMs } from '../dist/management/ModelProbeOwner.js';
 import { OpenCodeManagementHost } from '../dist/adapters/providers/OpenCodeManagementHost.js';
 import { createOpenCodeLocalModelReadiness } from '../dist/adapters/providers/OpenCodeLocalModelReadiness.js';
 import { closeCoordinationByDeadline, OpenCodeCoordinationEndpoint, coordinationPrompt } from '../dist/adapters/providers/OpenCodeCoordinationEndpoint.js';
@@ -477,6 +477,24 @@ test('expiry and orderly shutdown cancel only their original probe', async (t) =
   const late = closeCoordinationByDeadline(Promise.resolve(true), deadline);
   t.mock.timers.setTime(deadline + 1); // Move Date without dispatching the queued timer callback.
   assert.equal(await late, false);
+});
+
+test('a deadline-bound probe is cancelled early enough for cleanup to finish inside its admitted window', async (t) => {
+  const admittedAt = Date.now();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: admittedAt });
+  const f = fixture({ timeoutMs: 60_000, blockClose: true });
+  t.after(f.cleanup);
+  const input = { ...start, context: 'f'.repeat(64) };
+  const admitted = f.owner.startNativeCoordination(input, () => true);
+  t.mock.timers.tick(60_000 - probeCleanupReserveMs - 1);
+  assert.equal(f.closes(), 0);
+  t.mock.timers.tick(1);
+  await until(() => f.closes() === 1);
+  // Cleanup starts while the admitted window is still open, so a confirmed stop is not "late".
+  assert.ok(Date.now() < admitted.expiresAt);
+  f.close.resolve(true);
+  await until(() => f.owner.read(lookup)?.phase === 'cancelled');
+  assert.equal(f.base.read(start.commandId)?.resourceHeld, false);
 });
 
 test('initial probe publication followed by an exception preserves live and cold resource custody', async (t) => {
