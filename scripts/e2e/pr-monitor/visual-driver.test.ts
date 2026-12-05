@@ -11,7 +11,11 @@ interface Call {
 }
 
 /** Real V8 CDP argument/handle semantics, without a socket or a native window. */
-function inspectorFixture(t: TestContext, target: object) {
+function inspectorFixture(
+  t: TestContext,
+  target: object,
+  onMouseEvent?: (params: Record<string, unknown>) => void
+) {
   const session = new Session();
   session.connect();
   const key = '__TEST_prMonitorVisualTarget';
@@ -26,7 +30,10 @@ function inspectorFixture(t: TestContext, target: object) {
     },
     async send(method, params = {}) {
       trace.push({ method, params });
-      if (method === 'Input.dispatchMouseEvent') return {};
+      if (method === 'Input.dispatchMouseEvent') {
+        onMouseEvent?.(params);
+        return {};
+      }
       return session.post(method, params);
     },
     async waitFor(expression) {
@@ -223,5 +230,160 @@ test('a DOM probe exception fails closed and releases the target and exception o
   const released = fixture.trace.filter((call) => call.method === 'Runtime.releaseObject');
   assert.equal(released.length, 2);
   assert.notEqual(released[0]?.params.objectId, released[1]?.params.objectId);
+  await fixture.assertReleased();
+});
+
+function openedMarkerFixture(t: TestContext) {
+  const state = { scrollLeft: 9811, blocked: false };
+  const markerHeight = 8.48529052734375;
+  const rect = (x: number, y: number, width: number, height: number) => ({
+    x,
+    y,
+    width,
+    height,
+    left: x,
+    top: y,
+    right: x + width,
+    bottom: y + height,
+  });
+  const rail = {};
+  const blocker = { tagName: 'DIV', className: 'blocking-pane' };
+  const gutter = {
+    tagName: 'DIV',
+    className: 'tooltip__trigger state num truncate tone-ship',
+    getBoundingClientRect: () => rect(12, 166, 520, 58),
+  };
+  const row = { querySelector: (selector: string) => (selector === '.gutter' ? gutter : null) };
+  const scroller = {
+    get scrollLeft() {
+      return state.scrollLeft;
+    },
+    clientLeft: 0,
+    clientTop: 0,
+    clientWidth: 1554,
+    clientHeight: 706,
+    getBoundingClientRect: () => rect(12, 58, 1566, 718),
+    contains: (hit: unknown) => hit === rail || hit === gutter || hit === target,
+  };
+  const track = {
+    closest: (selector: string) =>
+      selector === '.scroller' ? scroller : selector === '.row' ? row : null,
+  };
+  const target = {
+    closest: (selector: string) => (selector === '.track' ? track : null),
+    getBoundingClientRect: () =>
+      rect(481.6640625 + 9811 - state.scrollLeft, 190 - markerHeight / 2, 8.484375, markerHeight),
+    scrollIntoView() {},
+    contains: () => false,
+    ownerDocument: {
+      elementFromPoint(x: number, y: number): unknown {
+        if (state.blocked) return blocker;
+        if (x < 532) return gutter;
+        const box = target.getBoundingClientRect();
+        return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? target : rail;
+      },
+    },
+  };
+  const fixture = inspectorFixture(t, target, (params) => {
+    if (params.type === 'mouseWheel') {
+      assert.equal(typeof params.deltaX, 'number');
+      state.scrollLeft = Math.round(state.scrollLeft + Number(params.deltaX));
+    }
+  });
+  return { ...fixture, state };
+}
+
+test('native horizontal pan exposes the original opened marker and detects focus undoing it', async (t) => {
+  const fixture = openedMarkerFixture(t);
+  const pan = await fixture.board.revealTimelineTarget(fixture.root);
+  assert(pan);
+  assert.equal(pan.before.target.x, 481.6640625);
+  assert.equal(pan.before.left, 532);
+  assert.equal(pan.before.deltaX, -58.3359375);
+  assert.equal(pan.after.scrollLeft, 9753);
+  assert.equal(pan.after.deltaX, 0);
+  await fixture.board.assertTimelineTargetVisible(fixture.root);
+  await fixture.board.point(fixture.root, 'hover');
+  assert.deepEqual(
+    fixture.trace
+      .filter((call) => call.method === 'Input.dispatchMouseEvent')
+      .map((call) => call.params),
+    [
+      { type: 'mouseWheel', x: 1307.5, y: 190, deltaX: -58.3359375, deltaY: 0 },
+      { type: 'mouseMoved', x: 543.90625, y: 190 },
+    ]
+  );
+  assert.equal(await fixture.board.revealTimelineTarget(fixture.root), null);
+  fixture.state.scrollLeft = 9811;
+  await assert.rejects(
+    fixture.board.assertTimelineTargetVisible(fixture.root),
+    /Keyboard re-entry hid/
+  );
+  const probes = fixture.trace.filter(
+    (call) =>
+      call.method === 'Runtime.callFunctionOn' &&
+      String(call.params.functionDeclaration).includes("this.closest('.track')")
+  );
+  assert.equal(new Set(probes.map((call) => call.params.functionDeclaration)).size, 1);
+  assert(probes.every((call) => !String(call.params.functionDeclaration).includes(fixture.root)));
+  assert(probes.every((call) => JSON.stringify(call.params.arguments) === '[]'));
+  await fixture.assertReleased();
+});
+
+test('timeline pan rejects a covering pane before any input and releases its target', async (t) => {
+  const fixture = openedMarkerFixture(t);
+  fixture.state.blocked = true;
+  await assert.rejects(
+    fixture.board.revealTimelineTarget(fixture.root),
+    /occluded before its native horizontal pan/
+  );
+  assert.equal(fixture.state.scrollLeft, 9811);
+  assert.equal(
+    fixture.trace.some((call) => call.method === 'Input.dispatchMouseEvent'),
+    false
+  );
+  await fixture.assertReleased();
+});
+
+test('tooltip baseline witness reads genuine Display focus and preserves hidden-strip scroll evidence', async (t) => {
+  const display = { textContent: ' Display ' };
+  const next = { scrollLeft: 0 };
+  const ownerDocument = {
+    activeElement: null as object | null,
+    querySelector: () => null,
+  };
+  const fixture = inspectorFixture(t, {
+    ownerDocument,
+    querySelectorAll(selector: string) {
+      assert.equal(selector, '.tb-controls button');
+      return [display];
+    },
+    querySelector(selector: string) {
+      assert.equal(selector, '.tb-next');
+      return next;
+    },
+  });
+  assert.deepEqual(await fixture.board.tooltipBaselineWitness(), {
+    displayFocused: false,
+    displayOpen: false,
+    nextScrollLeft: 0,
+  });
+  ownerDocument.activeElement = display;
+  assert.deepEqual(await fixture.board.tooltipBaselineWitness(), {
+    displayFocused: true,
+    displayOpen: false,
+    nextScrollLeft: 0,
+  });
+  next.scrollLeft = 140;
+  assert.deepEqual(await fixture.board.tooltipBaselineWitness(), {
+    displayFocused: true,
+    displayOpen: false,
+    nextScrollLeft: 140,
+  });
+  assert.equal(next.scrollLeft, 140);
+  assert.equal(
+    fixture.trace.some((call) => call.method.startsWith('Input.')),
+    false
+  );
   await fixture.assertReleased();
 });

@@ -19,6 +19,7 @@ import {
 } from './visual-original.ts';
 import { compareScreenshots } from './visual-pixels.ts';
 import {
+  prepareTooltipFamilyBaseline,
   qualifyFirstKeyboardTruncation,
   qualifyInitialFit,
   qualifyKeyboardRoutes,
@@ -451,6 +452,7 @@ export async function qualifyVisualParity(input: {
       `document.documentElement.className=${JSON.stringify(hostTheme)}`
     );
     await qualifyKeyboardRoutes(boards, capture, output);
+    await prepareTooltipFamilyBaseline(boards, output);
 
     // Each original tooltip family is reached through native Tab order and mouse input.
     for (const [name, selector] of [

@@ -15,6 +15,24 @@ export interface Geometry {
   style: Record<string, string>;
   scroll: { left: number; top: number };
 }
+interface TimelineViewport {
+  target: Box;
+  scrollLeft: number;
+  left: number;
+  right: number;
+  deltaX: number;
+  wheelPoint: { x: number; y: number };
+  wheelAllowed: boolean;
+}
+export interface TimelinePan {
+  before: TimelineViewport;
+  after: TimelineViewport;
+}
+export interface TooltipBaseline {
+  displayFocused: boolean;
+  displayOpen: boolean;
+  nextScrollLeft: number;
+}
 
 const BOX_PROBE = `function() {
   const r = this.getBoundingClientRect();
@@ -29,6 +47,40 @@ const HIT_PROBE = `function(point) {
 const SCROLL_PROBE = `function(block) {
   this.scrollIntoView({ block, inline: 'nearest' });
   return true;
+}`;
+const TIMELINE_VIEWPORT_PROBE = `function() {
+  const track = this.closest('.track');
+  if (!track) return null;
+  const scroller = track.closest('.scroller');
+  const gutter = track.closest('.row')?.querySelector('.gutter');
+  if (!scroller || !gutter) throw new Error('Timeline target has no owned scroller/gutter');
+  const r = this.getBoundingClientRect(), v = scroller.getBoundingClientRect();
+  const left = Math.max(v.left + scroller.clientLeft, gutter.getBoundingClientRect().right);
+  const right = v.left + scroller.clientLeft + scroller.clientWidth;
+  if (right <= left || r.width <= 0 || r.height <= 0) throw new Error('Timeline target has no exposed viewport');
+  const visible = Math.min(r.right, right) > Math.max(r.left, left);
+  const deltaX = visible ? 0 : r.right <= left ? r.left - left - 8 : r.right - right + 8;
+  const wheelPoint = {
+    x: left + (right - left) * 0.75,
+    y: Math.max(v.top + scroller.clientTop + 8, Math.min(v.top + scroller.clientTop + scroller.clientHeight - 8, r.top + r.height / 2)),
+  };
+  const hit = this.ownerDocument.elementFromPoint(wheelPoint.x, wheelPoint.y);
+  return {
+    target: { x: r.x, y: r.y, width: r.width, height: r.height },
+    scrollLeft: scroller.scrollLeft, left, right, deltaX, wheelPoint,
+    wheelAllowed: hit === scroller || scroller.contains(hit),
+  };
+}`;
+const TOOLTIP_BASELINE_PROBE = `function() {
+  const display = Array.from(this.querySelectorAll('.tb-controls button'))
+    .find(button => button.textContent?.trim() === 'Display');
+  const next = this.querySelector('.tb-next');
+  if (!display || !next) throw new Error('Tooltip family baseline controls are missing');
+  return {
+    displayFocused: this.ownerDocument.activeElement === display,
+    displayOpen: Boolean(this.ownerDocument.querySelector('.display-pop')),
+    nextScrollLeft: next.scrollLeft,
+  };
 }`;
 const RUN_SHEET_OPENER_PROBE = `function(selector) {
   const e = this.querySelector(selector);
@@ -170,6 +222,78 @@ export class VisualBoard {
         ['x', 'y', 'width', 'height'].every((key) => typeof result[key] === 'number')
     );
     return result as unknown as Box;
+  }
+  private async objectTimelineViewport(objectId: string): Promise<TimelineViewport | null> {
+    const result = await this.callObject(objectId, TIMELINE_VIEWPORT_PROBE);
+    if (result === null) return null;
+    assert(
+      isRecord(result) &&
+        isRecord(result.target) &&
+        isRecord(result.wheelPoint) &&
+        typeof result.wheelAllowed === 'boolean' &&
+        ['scrollLeft', 'left', 'right', 'deltaX'].every(
+          (key) => typeof result[key] === 'number' && Number.isFinite(result[key])
+        )
+    );
+    const target = result.target;
+    const wheelPoint = result.wheelPoint;
+    assert(
+      ['x', 'y', 'width', 'height'].every(
+        (key) => typeof target[key] === 'number' && Number.isFinite(target[key])
+      ) &&
+        ['x', 'y'].every(
+          (key) => typeof wheelPoint[key] === 'number' && Number.isFinite(wheelPoint[key])
+        )
+    );
+    return result as unknown as TimelineViewport;
+  }
+  /** Native Tab can expose a marker to the scroller while leaving it under the sticky gutter. */
+  async revealTimelineTarget(expression: string): Promise<TimelinePan | null> {
+    return this.withObject(expression, async (objectId) => {
+      const before = await this.objectTimelineViewport(objectId);
+      if (!before || before.deltaX === 0) return null;
+      assert(
+        before.wheelAllowed,
+        'The exposed timeline is occluded before its native horizontal pan'
+      );
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        ...before.wheelPoint,
+        deltaX: before.deltaX,
+        deltaY: 0,
+      });
+      let after = await this.objectTimelineViewport(objectId);
+      for (let attempt = 0; after && after.deltaX !== 0 && attempt < 50; attempt++) {
+        await pause(100);
+        after = await this.objectTimelineViewport(objectId);
+      }
+      assert(
+        after && after.deltaX === 0,
+        'Native horizontal pan did not expose its owned target: ' +
+          JSON.stringify({ before, after })
+      );
+      return { before, after };
+    });
+  }
+  async assertTimelineTargetVisible(expression: string): Promise<void> {
+    const viewport = await this.withObject(expression, (id) => this.objectTimelineViewport(id));
+    assert(
+      viewport === null || viewport.deltaX === 0,
+      'Keyboard re-entry hid its timeline target under the sticky gutter: ' +
+        JSON.stringify(viewport)
+    );
+  }
+  async tooltipBaselineWitness(): Promise<TooltipBaseline> {
+    const result = await this.withObject(this.root, (id) =>
+      this.callObject(id, TOOLTIP_BASELINE_PROBE)
+    );
+    assert(
+      isRecord(result) &&
+        typeof result.displayFocused === 'boolean' &&
+        typeof result.displayOpen === 'boolean' &&
+        typeof result.nextScrollLeft === 'number'
+    );
+    return result as unknown as TooltipBaseline;
   }
   element(selector: string): string {
     return `${this.root}.querySelector(${JSON.stringify(selector)})`;

@@ -4,7 +4,12 @@ import path from 'node:path';
 
 import { buildInflightRows, fitInflightWindow } from '@pr-monitor/core';
 
-import { compareFirstKeyboardGeometry, isRecord, VisualBoard } from './visual-driver.ts';
+import {
+  compareFirstKeyboardGeometry,
+  isRecord,
+  VisualBoard,
+  type TimelinePan,
+} from './visual-driver.ts';
 import { compareScreenshots } from './visual-pixels.ts';
 
 import type { OriginalServer } from './visual-original.ts';
@@ -28,6 +33,7 @@ export interface TooltipFamilyReceipt {
   embeddedText: string;
   contentAdaptation?: string;
   tabSteps: number[];
+  timelinePans?: (TimelinePan | null)[];
   keyboardAndHoverUnclipped: boolean;
   escapeRetainedFocus: boolean;
   hoverMatchesKeyboard: boolean;
@@ -218,6 +224,49 @@ export interface TooltipTarget {
   selector: (board: VisualBoard) => string | Promise<string>;
 }
 
+/** Start both Tab routes at the same real control, after the overflow-hidden Next live strip. */
+export async function prepareTooltipFamilyBaseline(
+  boards: VisualBoard[],
+  output: string
+): Promise<void> {
+  assert.equal(boards.length, 2);
+  const observations = [];
+  for (const board of boards) {
+    const before = await board.tooltipBaselineWitness();
+    assert.equal(
+      before.nextScrollLeft,
+      0,
+      'Next live was already scrolled before tooltip families'
+    );
+    assert.equal(before.displayOpen, false, 'Display was already open before tooltip families');
+    // A previous native run reached the first family in 6 vs 19 Tabs and
+    // scrolled only one Next live strip. The corner/root focus difference
+    // may give different traversal starts; establish actual shared focus.
+    await board.click(board.button('Display'));
+    await board.cdp.waitFor(
+      'document.querySelector(".display-pop")',
+      'Display opens for shared focus'
+    );
+    await board.key('Escape');
+    await board.cdp.waitFor(
+      '!document.querySelector(".display-pop")',
+      'Display closes for shared focus'
+    );
+    const after = await board.tooltipBaselineWitness();
+    assert.deepEqual(
+      after,
+      { displayFocused: true, displayOpen: false, nextScrollLeft: 0 },
+      'Tooltip families must begin from actual Display focus and an unscrolled Next live strip'
+    );
+    await board.neutralPointer();
+    observations.push({ before, after });
+  }
+  await writeFile(
+    path.join(output, 'tooltip-family-baseline.json'),
+    JSON.stringify({ original: observations[0], embedded: observations[1] }, null, 2)
+  );
+}
+
 export async function qualifyTooltipFamily(
   boards: VisualBoard[],
   capture: CapturePair,
@@ -227,15 +276,18 @@ export async function qualifyTooltipFamily(
 ): Promise<TooltipFamilyReceipt> {
   const keyboardText: string[] = [];
   const tabSteps: number[] = [];
+  const timelinePans: (TimelinePan | null)[] = [];
   for (const board of boards) {
     const expression = target.expression(board);
     const selector = await target.selector(board);
     tabSteps.push(await board.keyboardFocus(expression));
+    timelinePans.push(await board.revealTimelineTarget(expression));
     // Focus can scroll the panel or timeline, and React Aria closes a tooltip whose
     // ancestor scrolls; the pinned original and the embedded board both do this.
     // Leave and re-enter with the same real keys once the viewport is stable.
     await board.key('Tab', 8);
     await board.key('Tab');
+    await board.assertTimelineTargetVisible(expression);
     assert.equal(
       await board.cdp.evaluate(`document.activeElement===(${expression})`),
       true,
@@ -278,6 +330,7 @@ export async function qualifyTooltipFamily(
     embeddedText: keyboardText[1]!,
     ...(contentAdaptation ? { contentAdaptation } : {}),
     tabSteps,
+    ...(timelinePans.some(Boolean) ? { timelinePans } : {}),
     keyboardAndHoverUnclipped: true,
     escapeRetainedFocus: true,
     hoverMatchesKeyboard: true,

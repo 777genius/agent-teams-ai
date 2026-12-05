@@ -22,6 +22,7 @@ import {
 } from '@pr-monitor/github';
 
 import { contextFixturePlugin } from './context-fixture.ts';
+import { writeExecutableFixture } from './executable-fixture.ts';
 import { parseFixtureState, writeFixtureState } from './fixture-state.ts';
 import { githubFixtureFetch } from './oauth-fixture.ts';
 import { assertRestoredHistory, historyRunFacts } from './history-scenario.ts';
@@ -589,6 +590,60 @@ test('raw startup and refresh details preserve the exact complete unresolved rev
   );
 });
 
+test('raw detail batches preserve mixed repository order, duplicates and phase freshness', () => {
+  const state: FixtureState = {
+    phase: 'inventory',
+    cliAuthenticated: true,
+    oauthApproved: false,
+    productionAt: new Date(clock).toISOString(),
+  };
+  const details = (ids: unknown[]) => {
+    const result = graphqlFixture(state, {
+      query: 'RepositoryBoardPullRequestDetails',
+      variables: { ids },
+    });
+    assert(result.data.nodes);
+    return result.data.nodes;
+  };
+  const ids = [
+    'PR_B_node_3',
+    'PR_node_900',
+    'PR_node_3',
+    'PR_node_901',
+    'PR_B_node_3',
+    'PR_node_900',
+  ];
+  const inventory = details(ids);
+  assert.deepEqual(
+    inventory.map((pull) => pull.id),
+    ids
+  );
+  assert.deepEqual(
+    inventory.map((pull) => pull.timelineItems.nodes.map((event) => event.__typename)),
+    [[], ['MergedEvent'], [], ['ClosedEvent'], [], ['MergedEvent']]
+  );
+  assert.deepEqual(inventory[1], inventory[5]);
+  assert.notEqual(inventory[1], inventory[5], 'Duplicate IDs still receive independent details');
+  assert.throws(
+    () => details(['PR_node_900', 'PR_B_node_900']),
+    /Unknown TEST pull request detail node/,
+    'A primary repository node must not satisfy a secondary repository lookup'
+  );
+  state.phase = 'passed';
+  const passed = details(['PR_node_3', 'PR_B_node_3']);
+  assert.deepEqual(
+    passed.map((pull) => pull.reviewThreads.totalCount),
+    [1, 0]
+  );
+  assert.throws(() => details(['PR_node_900']), /Unknown TEST pull request detail node/);
+  state.phase = 'inventory';
+  assert.deepEqual(details(ids), inventory, 'A later request must use its current fixture phase');
+  assert.deepEqual(details([]), []);
+  assert.throws(() => details(['PR_node_9999']), /Unknown TEST pull request detail node/);
+  assert.throws(() => details(['FOREIGN_node_3']), /Unknown TEST GraphQL node/);
+  assert.throws(() => details([3]), { name: 'AssertionError' });
+});
+
 test('raw provider fixture paginates 301 open plus terminal history through the actual reader', async () => {
   const f = scenario('inventory');
   const { board } = await f.read();
@@ -951,15 +1006,114 @@ test('CLI auth and identity probes succeed without the repository fixture graph'
   }
 });
 
-test('external CLI process returns conditional raw source responses and audits only owned repository requests', async () => {
+test('concurrent executable fixtures retain native launchers and lazy repository chunks', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "pr-monitor-compiled-TEST-#' space-"));
+  try {
+    const executable = path.join(root, process.platform === 'win32' ? 'gh.cmd' : 'gh');
+    const runtime = path.join(
+      root,
+      process.platform === 'win32' ? 'deny-runtime.cmd' : 'deny-runtime'
+    );
+    await Promise.all([
+      writeExecutableFixture(executable, new URL('./gh-fixture.ts', import.meta.url)),
+      writeExecutableFixture(runtime, new URL('./deny-runtime.ts', import.meta.url)),
+    ]);
+    const directories = fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory());
+    assert.equal(directories.length, 2, 'Concurrent builds must have separate owned outputs');
+    const ghDirectory = directories.find((entry) =>
+      entry.name.startsWith(path.basename(executable) + '.compiled-')
+    );
+    assert(ghDirectory);
+    const ghBuild = path.join(root, ghDirectory.name);
+    const chunks = fs.readdirSync(ghBuild).filter((name) => /^chunk-.*\.mjs$/.test(name));
+    assert(chunks.length > 0, 'The repository fixture must remain a lazy ESM chunk');
+    for (const chunk of chunks) await rm(path.join(ghBuild, chunk));
+
+    const statePath = path.join(root, 'state.json');
+    const auditPath = path.join(root, 'audit.ndjson');
+    const runtimeAudit = path.join(root, 'runtime.ndjson');
+    await writeFixtureState(statePath, scenario().state);
+    const env = {
+      ...process.env,
+      GH_TOKEN: 'TEST_PRIVATE_CLI_ACCESS',
+      PR_MONITOR_E2E_STATE: statePath,
+      PR_MONITOR_E2E_AUDIT: auditPath,
+      PR_MONITOR_E2E_RUNTIME_AUDIT: runtimeAudit,
+      PR_MONITOR_E2E_RUNTIME_VERSION: 'TEST compiled runtime',
+    };
+    const invoke = async (file: string, args: string[]) => {
+      if (process.platform === 'win32') {
+        const shim = await readFile(file, 'utf8');
+        assert(shim.includes(`"%_prog%" "${file}.mjs" %*`));
+        return promisify(execFile)(process.execPath, [`${file}.mjs`, ...args], {
+          env,
+          timeout: 10_000,
+        });
+      }
+      return promisify(execFile)(file, args, { env, timeout: 10_000 });
+    };
+    const auth = await invoke(executable, ['auth', 'token', '--hostname', 'github.com']);
+    assert.equal(auth.stdout, 'TEST_PRIVATE_CLI_ACCESS\n');
+    const identity = await invoke(executable, [
+      'api',
+      '--hostname',
+      'github.com',
+      '--method',
+      'GET',
+      '--include',
+      '/user',
+      '--jq',
+      '{id: .id}',
+    ]);
+    assert.equal(
+      identity.stdout,
+      'HTTP/2.0 200 Fixture\r\nContent-Type: application/json\r\n\r\n{"id":123}'
+    );
+    await assert.rejects(
+      invoke(executable, [
+        'api',
+        '--hostname',
+        'github.com',
+        '--method',
+        'GET',
+        '--include',
+        '/repos/test/fixture/pulls/3',
+      ]),
+      (error: unknown) =>
+        typeof error === 'object' &&
+        error !== null &&
+        'stderr' in error &&
+        typeof error.stderr === 'string' &&
+        error.stderr.includes('ERR_MODULE_NOT_FOUND')
+    );
+    const version = await invoke(runtime, ['--version']);
+    assert.equal(version.stdout, 'TEST compiled runtime\n');
+    await assert.rejects(invoke(runtime, ['TEST-denied-launch']), { code: 77 });
+    assert.deepEqual(
+      (await readFile(runtimeAudit, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line): unknown => JSON.parse(line)),
+      [['--version'], ['TEST-denied-launch']]
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('compiled CLI children preserve source bytes, conditional responses and fresh authorization state', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-provider-TEST-'));
   try {
     const statePath = path.join(root, 'state.json');
     const auditPath = path.join(root, 'audit.ndjson');
+    const sourceAuditPath = path.join(root, 'source-audit.ndjson');
     await writeFile(statePath, JSON.stringify(scenario('eta-running').state));
-    const executable = fileURLToPath(new URL('./gh-fixture.ts', import.meta.url));
+    const source = new URL('./gh-fixture.ts', import.meta.url);
+    const executable = path.join(root, process.platform === 'win32' ? 'gh.cmd' : 'gh');
+    await writeExecutableFixture(executable, source);
     const args = [
-      executable,
       'api',
       '--hostname',
       'github.com',
@@ -974,9 +1128,30 @@ test('external CLI process returns conditional raw source responses and audits o
       PR_MONITOR_E2E_STATE: statePath,
       PR_MONITOR_E2E_AUDIT: auditPath,
     };
-    const authArgs = [executable, 'auth', 'token', '--hostname', 'github.com'];
+    const invoke = async (entry: string, probe: string[], audit: string) => {
+      try {
+        const output = await promisify(execFile)(process.execPath, [entry, ...probe], {
+          env: { ...env, PR_MONITOR_E2E_AUDIT: audit },
+          timeout: 10_000,
+        });
+        return { code: 0, stdout: output.stdout, stderr: output.stderr };
+      } catch (error) {
+        assert(typeof error === 'object' && error !== null);
+        assert('code' in error && typeof error.code === 'number');
+        assert('stdout' in error && typeof error.stdout === 'string');
+        assert('stderr' in error && typeof error.stderr === 'string');
+        return { code: error.code, stdout: error.stdout, stderr: error.stderr };
+      }
+    };
+    const compare = async (probe: string[]) => {
+      const maintained = await invoke(fileURLToPath(source), probe, sourceAuditPath);
+      const compiled = await invoke(`${executable}.mjs`, probe, auditPath);
+      assert.deepEqual(compiled, maintained);
+      assert.equal(await readFile(auditPath, 'utf8'), await readFile(sourceAuditPath, 'utf8'));
+      return compiled;
+    };
+    const authArgs = ['auth', 'token', '--hostname', 'github.com'];
     const userArgs = [
-      executable,
       'api',
       '--hostname',
       'github.com',
@@ -987,60 +1162,59 @@ test('external CLI process returns conditional raw source responses and audits o
       '--jq',
       '{id: .id}',
     ];
-    const auth = await promisify(execFile)(process.execPath, authArgs, { env });
+    const auth = await compare(authArgs);
+    assert.equal(auth.code, 0);
     assert.equal(auth.stdout.trim(), 'TEST_PRIVATE_CLI_ACCESS');
-    const identity = await promisify(execFile)(process.execPath, userArgs, { env });
+    const identity = await compare(userArgs);
+    assert.equal(identity.code, 0);
     assert.match(identity.stdout, /HTTP\/2.0 200/);
     assert.match(identity.stdout, /"id":123/);
-    await writeFixtureState(statePath, { ...scenario('eta-running').state, cliAuthenticated: false });
+    await writeFixtureState(statePath, {
+      ...scenario('eta-running').state,
+      cliAuthenticated: false,
+    });
     for (const probe of [authArgs, userArgs]) {
-      await assert.rejects(
-        promisify(execFile)(process.execPath, probe, { env }),
-        (error: unknown) =>
-          typeof error === 'object' && error !== null && 'code' in error && error.code === 4
-      );
+      const denied = await compare(probe);
+      assert.equal(denied.code, 4);
+      assert.equal(denied.stdout, '');
     }
     await writeFixtureState(statePath, scenario('eta-running').state);
-    const response = await promisify(execFile)(process.execPath, args, { env });
+    const response = await compare(args);
+    assert.equal(response.code, 0);
     assert.match(response.stdout, /HTTP\/2.0 200/);
     assert.match(response.stdout, /TEST observed forecast pull request/);
     const etag = /ETag: (.+)\r\n/.exec(response.stdout)?.[1];
     assert(etag);
-    await assert.rejects(
-      promisify(execFile)(process.execPath, [...args, '--header', `If-None-Match: ${etag}`], {
-        env,
-      }),
-      (error: unknown) =>
-        typeof error === 'object' &&
-        error !== null &&
-        'stdout' in error &&
-        typeof error.stdout === 'string' &&
-        /HTTP\/2.0 304/.test(error.stdout)
-    );
+    const conditional = await compare([...args, '--header', `If-None-Match: ${etag}`]);
+    assert.equal(conditional.code, 1);
+    assert.match(conditional.stdout, /HTTP\/2.0 304/);
+    assert.equal(conditional.stdout.split('\r\n\r\n')[1], '');
     await writeFixtureState(statePath, {
       ...scenario('eta-running').state,
       actionsUnavailable: true,
     });
-    await assert.rejects(
-      promisify(execFile)(
-        process.execPath,
-        [
-          ...args.slice(0, -1),
-          '/repos/test/fixture/actions/runs',
-          '--header',
-          `If-None-Match: ${etag}`,
-        ],
-        { env }
-      ),
-      (error: unknown) =>
-        typeof error === 'object' &&
-        error !== null &&
-        'stdout' in error &&
-        typeof error.stdout === 'string' &&
-        /HTTP\/2.0 503/.test(error.stdout)
-    );
-    const unaffected = await promisify(execFile)(process.execPath, args, { env });
+    const unavailable = await compare([
+      ...args.slice(0, -1),
+      '/repos/test/fixture/actions/runs',
+      '--header',
+      `If-None-Match: ${etag}`,
+    ]);
+    assert.equal(unavailable.code, 1);
+    assert.match(unavailable.stdout, /HTTP\/2.0 503/);
+    const unaffected = await compare(args);
+    assert.equal(unaffected.code, 0);
     assert.match(unaffected.stdout, /HTTP\/2.0 200/);
+    for (const [phase, status] of [
+      ['unauthorized', 401],
+      ['limited', 429],
+    ] as const) {
+      await writeFixtureState(statePath, scenario(phase).state);
+      const rejected = await compare(args);
+      assert.equal(rejected.code, 1);
+      assert.match(rejected.stdout, new RegExp(`HTTP/2.0 ${status}`));
+    }
+    await writeFixtureState(statePath, scenario('eta-running').state);
+    assert.deepEqual(await compare(args), response);
     assert(!(await readFile(auditPath, 'utf8')).includes('TEST_PRIVATE_CLI_ACCESS'));
   } finally {
     await rm(root, { recursive: true, force: true });
