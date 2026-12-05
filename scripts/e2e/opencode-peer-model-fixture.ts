@@ -137,10 +137,17 @@ export function createPeerModelFixture(options: {
           (seed && (seed[1] !== candidate.from || seed[2] !== candidate.to)) ||
           (candidate.seedMessageId !== undefined && candidate.seedMessageId !== relay)) return reject();
       if (retry !== undefined) {
-        if (candidate.seedMessageId !== relay ||
-            !matchesCompleted(options.actions.get('challenge:' + nonce), 'challenge', nonce,
-              candidate.from, candidate.to, 'CHALLENGE:' + nonce)) return reject();
+        const challenge = options.actions.get('challenge:' + nonce);
         const report = options.seedReports.get('seed-report:' + nonce);
+        if (candidate.seedMessageId === undefined) {
+          // A delivery retry may be the first model observation of the original
+          // human seed. Admit it only while no peer effect/report has started;
+          // later retries still require the exact completed challenge receipt.
+          if (challenge || report) return reject();
+          candidate.seedMessageId = relay;
+        } else if (candidate.seedMessageId !== relay ||
+            !matchesCompleted(challenge, 'challenge', nonce,
+              candidate.from, candidate.to, 'CHALLENGE:' + nonce)) return reject();
         if (report && !matchesCompleted(report, 'seed-report', nonce, candidate.from, 'user',
           'Sent the requested peer challenge CHALLENGE:' + nonce + ' to ' + candidate.to + '.')) return reject();
       } else {
