@@ -99,6 +99,7 @@ export function createPeerModelFixture(options: {
       message.role === 'user' && promptText(message.content).trim() !== '');
     if (userIndex < 0) return undefined;
     const active = promptText(messages[userIndex]!.content);
+    const continuation = messages.slice(userIndex + 1);
     const inbound = [...active.matchAll(/<opencode_inbound_app_message>([\s\S]*?)<\/opencode_inbound_app_message>/g)].at(-1);
     if (!inbound) return undefined;
     const header = active.slice(active.lastIndexOf('<opencode_app_message_delivery>', inbound.index), inbound.index);
@@ -147,9 +148,35 @@ export function createPeerModelFixture(options: {
           if (challenge || report) return reject();
           candidate.seedMessageId = relay;
           firstSeedObservationOnRetry = true;
-        } else if (candidate.seedMessageId !== relay ||
-            !matchesCompleted(challenge, 'challenge', nonce,
+        } else {
+          if (candidate.seedMessageId !== relay) return reject();
+          if (challenge) {
+            if (!matchesCompleted(challenge, 'challenge', nonce,
               candidate.from, candidate.to, 'CHALLENGE:' + nonce)) return reject();
+          } else {
+            // The original retry continuation may carry the first confirmed
+            // result for the challenge call emitted by the prior observation.
+            // Accept only that exact call/result; never emit it a second time.
+            const challengeId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
+            const messageId = toolResult(continuation, challengeId, {
+              teamName: options.teamName,
+              from: candidate.from,
+              to: candidate.to,
+              text: 'CHALLENGE:' + nonce,
+            });
+            if (typeof messageId !== 'string') return reject();
+            options.actions.set('challenge:' + nonce, {
+              kind: 'challenge',
+              from: candidate.from,
+              to: candidate.to,
+              nonce,
+              text: 'CHALLENGE:' + nonce,
+              completedToolResult: true,
+              callId: challengeId,
+              messageId,
+            });
+          }
+        }
         if (report && !matchesCompleted(report, 'seed-report', nonce, candidate.from, 'user',
           'Sent the requested peer challenge CHALLENGE:' + nonce + ' to ' + candidate.to + '.')) return reject();
       } else {
@@ -182,7 +209,6 @@ export function createPeerModelFixture(options: {
       record(row?.function)?.name ?? row?.name).find((name): name is string =>
         typeof name === 'string' && (name === 'message_send' || /(?:^|__|_)message_send$/.test(name)));
     assert(tool, 'Real OpenCode runtime did not expose message_send');
-    const continuation = messages.slice(userIndex + 1);
     function send(kind: Kind, from: Peer, to: Peer | 'user', message: string, extra: Json = {}): Decision | undefined {
       const key = kind + ':' + nonce;
       const completed = kind === 'seed-report' ? options.seedReports : options.actions;
