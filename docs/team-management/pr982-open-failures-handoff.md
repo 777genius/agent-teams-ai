@@ -74,7 +74,10 @@ or knowledge of the Stage 1 design; none of it was guessed at.
    alice fails with "OpenCode existing host is unhealthy or its process identity changed" (orchestrator).
    Failed in 3 of the last 6 completed runs. Artifacts: opencode-alice-bob-local-model-*.
 7. Offline Host Desktop (darwin-arm64, opencode-v2-resume): "captured group cleanup unconfirmed; receipt
-   retains debt and no further signal is authorized" (desktop-proof-evidence.ts:80). Not reproduced locally.
+   retains debt and no further signal is authorized" (desktop-proof-evidence.ts:80). The same message appeared on
+   Linux right after the live-membership assertion in item 8 failed (mixed Create + Launch had already completed
+   with the real Claude, Codex and OpenCode binaries against scripted model servers), so it may be a consequence
+   of an earlier failed step and not a separate cleanup bug. Not reproduced on darwin.
 8. live-membership smoke (opencode-v2-management lane on Linux): the poll "original global and project source
    capture while Create is open" times out because only the global seed protected record exists. Contract
    decision for the author (should a project record exist at that point?).
@@ -123,6 +126,14 @@ Frontend shard failures other than the ones listed above (all reproduced locally
   lookup. The check in the test's `finally` block also masks this error with a credential
   count assertion (only assert it when the body passed).
 - OPEN, shard 4/4 and others may also contain env-only noise: the sqlite module must be rebuilt for Node.
+
+## What the Host path has and has not been verified with
+
+The Host path is opt-in: the app uses it only when AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH and
+AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 are set (AGENT_TEAMS_HOST_CANDIDATE=1 for dev:mcp); nothing in product
+code writes that descriptor, only test fixtures do. The existing native lanes run the real Claude, Codex and
+OpenCode binaries against local scripted model servers. There is no harness that runs the Host path with real
+accounts. Everything under "Verified OK with real agents" below was run on the legacy path.
 
 ## Verified OK with real agents (legacy path, PR head c6659ae10 plus the fixes above)
 
