@@ -1334,11 +1334,17 @@ try {
       .filter(isRecord)
       .filter((entry) => entry.provider === 'oauth' || entry.provider === 'held-inventory')
       .slice(-100)
-      .map((entry) => Object.fromEntries(
-        ['provider','event','path','method','operation','phase','states','after','repository','nodes','responseStatus','delayed','id','abortName','aborted'].flatMap((key) =>
-          key in entry ? [[key, entry[key]]] : []
-        )
-      ));
+      .map((entry) => {
+        const safe: Record<string, unknown> = {};
+        for (const key of [
+          'provider', 'event', 'path', 'method', 'operation', 'phase', 'states',
+          'after', 'repository', 'nodes', 'responseStatus', 'delayed', 'id',
+          'abortName', 'aborted',
+        ] as const) {
+          if (key in entry) safe[key] = entry[key];
+        }
+        return safe;
+      });
     const diagnosticLines = log.split(/\\r?\\n/).filter((line) =>
       /pr-monitor|github|graphql|fetch|electron|renderer|error|failed|offline|timeout/i.test(line)
     );
