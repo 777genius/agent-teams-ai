@@ -33,6 +33,7 @@ import {
 } from '../dist/composition/captureRuntimeProcessOrigin.js';
 import {
   captureRuntimeSource,
+  captureRuntimeSourceMaterial,
   compileRuntimeCapture,
 } from '../dist/composition/runtimeCaptureSource.js';
 import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.js';
@@ -520,8 +521,21 @@ async function runtimeFixture(
     preparedIdentities.get(runtimeDigest(recipe)) ?? assert.fail('Missing prepared TEST profile identity');
   const capture = async () => {
     const header = f.captureFingerprintIdentity();
+    const roster = {
+      revision: 'f'.repeat(64),
+      savedSettings: { cwd: f.root },
+      removedMembers: [],
+      members: [{ memberId: seed.memberId, name: 'team-lead', role: 'lead', settings: {} }],
+    };
+    const materialContext = { deferMcp: true as const, sources: owner };
+    // Prepare the exact private recipes selected by the real capture material
+    // builder, including source-derived additions, rather than guessing that
+    // they are byte-identical to the profile's raw member entries.
+    const material = captureRuntimeSourceMaterial(
+      f.profile, team, 'TEST-model-preflight', 'TEST-roster', roster, materialContext
+    );
     const identities = new Map<string, PreparedRuntimeProfileIdentity>();
-    for (const recipe of f.profile.runtime!.members) {
+    for (const recipe of material.recipes) {
       identities.set(runtimeDigest(recipe), await PreparedRuntimeProfileIdentity.prepare({
         profile: recipe,
         identity: header,
@@ -535,13 +549,12 @@ async function runtimeFixture(
       team,
       'TEST-model-preflight',
       'TEST-roster',
+      roster,
       {
-        revision: 'f'.repeat(64),
-        savedSettings: { cwd: f.root },
-        removedMembers: [],
-        members: [{ memberId: seed.memberId, name: 'team-lead', role: 'lead', settings: {} }],
-      },
-      { deferMcp: true, sources: owner, profileIdentity }
+        ...materialContext,
+        ...(material.source.recipeSources ? { sourceReferences: material.source.recipeSources } : {}),
+        profileIdentity,
+      }
     );
   };
   return { ...f, scope, seed, owner, team, capture, profileIdentity };
