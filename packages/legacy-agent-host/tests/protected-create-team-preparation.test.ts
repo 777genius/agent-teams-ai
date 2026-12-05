@@ -471,6 +471,38 @@ test('Create READ validates a running original without joining the START pending
   assert.equal(f.counts().nativeRuns, 1);
 });
 
+test('a Create READ of the same draft reuses its START capture instead of a new Header and KDF pass', options, async t => {
+  const f = await fixture(t);
+  await f.coordinator.prepare('start', f.input);
+  const reads = f.counts().headerReads;
+  const first = await f.coordinator.prepare('read', f.input);
+  const second = await f.coordinator.prepare('read', f.input);
+  assert.equal(f.counts().headerReads, reads, 'unchanged draft needs no new Header capture');
+  assert.equal(second.draftDigest, first.draftDigest);
+  assert.equal(second.probes[0]!.commandId, first.probes[0]!.commandId);
+  await f.settle();
+});
+
+test('a Create READ of a changed draft is refused and never served from the START capture', options, async t => {
+  const f = await fixture(t);
+  await f.coordinator.prepare('start', f.input);
+  const changed = structuredClone(f.input);
+  changed.draft.savedSettings.prompt = 'TEST another draft';
+  await assert.rejects(f.coordinator.prepare('read', changed), { code: 'conflict' });
+  await f.settle();
+});
+
+test('Create cancellation drops the reusable capture so the next READ prepares from the original again', options, async t => {
+  const f = await fixture(t);
+  await f.coordinator.prepare('start', f.input);
+  await f.coordinator.prepare('cancel', f.input);
+  const reads = f.counts().headerReads;
+  const read = await f.coordinator.prepare('read', f.input);
+  assert.equal(read.ready, false);
+  assert.equal(read.probes[0]!.phase, 'cancelled');
+  assert.ok(f.counts().headerReads > reads, 'a cancelled preparation is prepared again, not reused');
+});
+
 test('a changed full original during readonly target preparation cannot be overwritten or submitted', options, async t => {
   const f = await fixture(t);
   await f.coordinator.prepare('start', f.input); await f.settle();
