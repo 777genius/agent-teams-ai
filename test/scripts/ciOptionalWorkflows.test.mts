@@ -256,7 +256,7 @@ test('selected native Desktop acceptance is required by the existing Full qualif
   assert.match(selectedJob, /needs\.plan\.outputs\.full == 'true'/);
   assert.match(selectedJob, /needs\.plan\.outputs\.reuse == 'false'/);
   assert.match(selectedJob, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-  assert.match(gate, /needs: \[[^\]]*retained-opencode-coexistence[^\]]*\]/);
+  assert.match(gate, /needs:\s*\[[\s\S]*?retained-opencode-coexistence[\s\S]*?\]/);
   assert.match(gate, /RETAINED_COEXISTENCE_RESULT: \$\{\{ needs\.retained-opencode-coexistence\.result \}\}/);
   assert.match(gate, /run: test "\$RETAINED_COEXISTENCE_RESULT" = success/);
   assert.doesNotMatch(job.split('\n    steps:\n')[0], /\$\{\{\s*runner\./,
@@ -288,7 +288,7 @@ test('selected native Desktop acceptance is required by the existing Full qualif
   assert.match(selectedAccount, /github\.event\.pull_request\.head\.ref == 'feat\/provider-migration-stage-1'/);
   assert.match(selectedAccount, /github\.event\.pull_request\.draft == false/);
   assert.match(selectedAccount, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-  assert.match(gate, /needs: \[[^\]]*codex-login-desktop[^\]]*\]/);
+  assert.match(gate, /needs:\s*\[[\s\S]*?codex-login-desktop[\s\S]*?\]/);
   assert.match(gate, /CODEX_LOGIN_RESULT: \$\{\{ needs\.codex-login-desktop\.result \}\}/);
   assert.match(gate, /run: test "\$CODEX_LOGIN_RESULT" = success/);
   assert.doesNotMatch(account!, /continue-on-error:/);

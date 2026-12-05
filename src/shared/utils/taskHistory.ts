@@ -35,6 +35,7 @@ export function getDerivedTaskStatus(
   const events = getTaskHistoryEvents(task);
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
+    if (!event) continue;
     if (event.type === 'task_created') return event.status;
     if (event.type === 'status_changed') return event.to;
   }
@@ -48,6 +49,7 @@ export function getDerivedReviewStateFromHistory(
   const events = getTaskHistoryEvents(task);
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
+    if (!event) continue;
     if (isReviewLifecycleEvent(event)) {
       return event.to;
     }
@@ -57,6 +59,7 @@ export function getDerivedReviewStateFromHistory(
     if (event.type === 'status_changed' && event.to === 'pending') {
       for (let previousIndex = i - 1; previousIndex >= 0; previousIndex--) {
         const previous = events[previousIndex];
+        if (!previous) continue;
         if (isReviewLifecycleEvent(previous)) {
           return previous.to === 'needsFix' ? 'needsFix' : 'none';
         }
@@ -87,6 +90,7 @@ export function getCurrentReviewStage(
   const events = getTaskHistoryEvents(task);
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
+    if (!event) continue;
     if (event.type === 'review_requested') {
       return event.stage === 'lead_signoff' ? 'lead_signoff' : 'reviewer';
     }
