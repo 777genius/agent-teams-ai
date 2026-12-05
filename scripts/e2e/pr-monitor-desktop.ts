@@ -93,6 +93,8 @@ interface Receipt {
   error?: string;
   boardReadFailureTrace?: Record<string, unknown>[];
   boardReadFailureTraceUnavailable?: true;
+  providerFailureTrace?: Record<string, unknown>[];
+  applicationFailureDiagnostics?: string[];
 }
 
 const deviceFlow = process.argv.includes('--device-flow');
@@ -1301,7 +1303,8 @@ try {
   // Capture only the test-bundle's sanitized native-read timing/abort receipts.
   // Take the snapshot before process cleanup can obscure the original failure.
   try {
-    receipt.boardReadFailureTrace = (await audit())
+    const events = await audit();
+    receipt.boardReadFailureTrace = events
       .filter(isRecord)
       .filter(
         (entry) => entry.provider === 'native-board-read' || entry.provider === 'native-board-abort'
@@ -1319,6 +1322,28 @@ try {
         errorKind: entry.errorKind,
         abortReason: entry.abortReason,
       }));
+    // Provider fixture evidence is strictly allow-listed: never copy argv,
+    // authorization, response bodies, URLs with query strings or token material.
+    receipt.providerFailureTrace = events
+      .filter(isRecord)
+      .filter((entry) => entry.provider === 'oauth' || entry.provider === 'held-inventory')
+      .slice(-100)
+      .map((entry) => Object.fromEntries(
+        ['provider','event','path','method','operation','phase','states','after','repository','nodes','responseStatus','delayed','id','abortName','aborted'].flatMap((key) =>
+          key in entry ? [[key, entry[key]]] : []
+        )
+      ));
+    const diagnosticLines = log.split(/\\r?\\n/).filter((line) =>
+      /pr-monitor|github|graphql|fetch|electron|renderer|error|failed|offline|timeout/i.test(line)
+    );
+    receipt.applicationFailureDiagnostics = diagnosticLines
+      .slice(-60)
+      .map((line) => line
+        .replaceAll(root, '<TEST_ROOT>')
+        .replace(/(?:Bearer\\s+)[^\\s]+/gi, 'Bearer <redacted>')
+        .replace(/(?:gh[pousr]_[A-Za-z0-9_]{20,})/g, '<redacted-token>')
+        .replace(/TEST_PRIVATE_[A-Z0-9_]+/g, '<redacted-fixture-secret>')
+        .replace(/TEST_SECRET_[A-Z0-9_]+/g, '<redacted-fixture-secret>'));
   } catch {
     // Preserve the original assertion; never include raw audit errors or payloads.
     receipt.boardReadFailureTraceUnavailable = true;
