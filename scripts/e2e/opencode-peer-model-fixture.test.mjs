@@ -46,7 +46,7 @@ function body(input) {
   const messages = [{
     role: 'user',
     content: '<opencode_app_message_delivery>' + envelope +
-      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+      '</opencode_app_message_delivery>\n<opencode_inbound_app_message>' +
       inbound + '</opencode_inbound_app_message>',
   }];
   if (input.challengeContinuation) {
@@ -137,7 +137,7 @@ function peerBody(kind, omitAction) {
   const messages = [{
     role: 'user',
     content: '<opencode_app_message_delivery>' + envelope +
-      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
+      '</opencode_app_message_delivery>\n<opencode_inbound_app_message>' +
       command + '</opencode_inbound_app_message>',
   }];
   const tools = [{
@@ -307,11 +307,11 @@ test('seed retry reconciles the original challenge receipt before the retry user
   const retryMessage = {
     role: 'user',
     content: '<opencode_app_message_delivery>' + retryEnvelope +
-      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
-      '<opencode_delivery_retry>\\n' +
-      'Retry attempt 2/3 for inbound app messageId "' + messageId + '".\\n' +
-      'Send a concrete reply using message_send with relayOfMessageId="' + messageId + '".\\n' +
-      '</opencode_delivery_retry>\\n\\nPEER_SEED:alice:bob:' + nonce +
+      '</opencode_app_message_delivery>\n<opencode_inbound_app_message>' +
+      '<opencode_delivery_retry>\n' +
+      'Retry attempt 2/3 for inbound app messageId "' + messageId + '".\n' +
+      'Send a concrete reply using message_send with relayOfMessageId="' + messageId + '".\n' +
+      '</opencode_delivery_retry>\n\nPEER_SEED:alice:bob:' + nonce +
       '</opencode_inbound_app_message>',
   };
   const resumed = result.model({
@@ -357,11 +357,11 @@ test('challenge retry reconciles the original ACK receipt before the retry user 
   const retryMessage = {
     role: 'user',
     content: '<opencode_app_message_delivery>' + retryEnvelope +
-      '</opencode_app_message_delivery>\\n<opencode_inbound_app_message>' +
-      '<opencode_delivery_retry>\\n' +
-      'Retry attempt 2/3 for inbound app messageId "' + result.challengeMessageId + '".\\n' +
-      'Send a concrete reply using message_send with relayOfMessageId="' + result.challengeMessageId + '".\\n' +
-      '</opencode_delivery_retry>\\n\\nCHALLENGE:' + nonce +
+      '</opencode_app_message_delivery>\n<opencode_inbound_app_message>' +
+      '<opencode_delivery_retry>\n' +
+      'Retry attempt 2/3 for inbound app messageId "' + result.challengeMessageId + '".\n' +
+      'Send a concrete reply using message_send with relayOfMessageId="' + result.challengeMessageId + '".\n' +
+      '</opencode_delivery_retry>\n\nCHALLENGE:' + nonce +
       '</opencode_inbound_app_message>',
   };
   const resumed = result.model({
