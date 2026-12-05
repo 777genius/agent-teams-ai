@@ -561,6 +561,28 @@ describe('existing Host provisioning status API', () => {
     ).toHaveLength(2);
     expect(f.legacy.cancelProvisioning).not.toHaveBeenCalled();
   });
+  it('accepts the Host preparation reasons a relaunch start returns', () => {
+    const launch = view().launch;
+    const raw = (reason: string, status: string) => ({
+      ...launch,
+      status: 'pending',
+      ready: 0,
+      members: launch.members.map((m) => ({
+        memberId: m.memberId,
+        binding: { memberId: m.memberId, generation: m.generation },
+        attempt: { ...m, status, reason, usable: false, nativeReady: false, controlAvailable: false },
+      })),
+    });
+    expect(projectLaunchSnapshot(raw('preparing', 'pending-bootstrap')).members[0]).toMatchObject({
+      status: 'pending-bootstrap',
+      reason: 'preparing',
+    });
+    expect(projectLaunchSnapshot(raw('preparation-unsettled', 'unknown')).members[0]).toMatchObject({
+      status: 'unknown',
+      reason: 'preparation-unsettled',
+    });
+    expect(() => projectLaunchSnapshot(raw('made-up', 'pending-bootstrap'))).toThrow();
+  });
   it('validates optional source timestamp pairs at the Main projection boundary', () => {
     const launch = view().launch;
     const raw = {
