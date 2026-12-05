@@ -36,6 +36,7 @@ import { createDesktopHostSchedules } from '../composition/createDesktopHostSche
 import { createDesktopProviderStatusPort } from '../composition/createDesktopProviderStatusPort';
 import { createDesktopStoppedTeamOperations } from '../composition/createDesktopStoppedTeamOperations';
 import { createLegacySourceWriteAdmissionPolicy } from '../composition/legacySourceWriteAdmission';
+import { prepareHostSelection } from '../composition/prepareHostSelection';
 import { configureCapturedExtensionCommandRunner } from '../services/extensions/runtime/CapturedExtensionCommandLedger';
 import { CapturedNativeExtensions } from '../services/extensions/runtime/CapturedNativeExtensions';
 import { CapturedSkills } from '../services/extensions/skills/CapturedSkills';
@@ -574,8 +575,24 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
     env.NODE_ENV === 'development'
       ? getDevRendererLocation(env).url
       : pathToFileURL(options.rendererIndexPath).href;
-  const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH;
-  const sha256 = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256;
+  // Development opt-in: build the internal Host profile and descriptor from pinned local inputs
+  // when no descriptor is supplied. The production default will resolve these inputs itself.
+  const generated =
+    !env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH &&
+    !env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 &&
+    env.AGENT_TEAMS_HOST_AUTO === '1' &&
+    env.AGENT_TEAMS_HOST_NODE &&
+    env.AGENT_TEAMS_HOST_ENTRY &&
+    env.AGENT_TEAMS_HOST_CLAUDE
+      ? prepareHostSelection({
+          userDataPath: options.userDataPath,
+          nodePath: env.AGENT_TEAMS_HOST_NODE,
+          hostEntryPath: env.AGENT_TEAMS_HOST_ENTRY,
+          claudePath: env.AGENT_TEAMS_HOST_CLAUDE,
+        })
+      : undefined;
+  const path = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH ?? generated?.path;
+  const sha256 = env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 ?? generated?.sha256;
   initializeLinuxChildLaunch(env);
   const feature = new DesktopBackendFeature({
     // Partial/invalid configuration must fail closed, not select another backend.
