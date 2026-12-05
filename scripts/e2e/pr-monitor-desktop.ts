@@ -257,6 +257,20 @@ async function text(): Promise<string> {
 }
 
 async function qualifyCliConnection(): Promise<void> {
+  // The demo board is fixture-backed and can render before the native reader
+  // writes its asynchronous GraphQL inventory audit. Wait for the actual read.
+  await until(
+    async () =>
+      (await audit()).some(
+        (event) =>
+          isRecord(event) &&
+          event.path === '/graphql' &&
+          event.method === 'POST' &&
+          event.operation === 'RepositoryBoardInventory' &&
+          event.repository === 'fixture'
+      ),
+    'E02 repository-scoped GraphQL inventory audit'
+  );
   const events = await audit();
   const calls = events.filter(
     (event): event is Record<string, unknown> => isRecord(event) && Array.isArray(event.args)
