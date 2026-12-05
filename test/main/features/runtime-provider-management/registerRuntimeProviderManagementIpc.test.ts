@@ -700,7 +700,7 @@ describe('registerRuntimeProviderManagementIpc', () => {
       method: 'api',
       apiKey: 'sk-secret-value',
       metadata: {},
-    }, undefined);
+    }, { isCurrent: expect.any(Function) });
     expect(JSON.stringify(genericConnectResponse)).not.toContain('sk-secret-value');
 
     const response = await handlers.get(RUNTIME_PROVIDER_MANAGEMENT_CONNECT_API_KEY)?.(
@@ -760,7 +760,8 @@ describe('registerRuntimeProviderManagementIpc', () => {
       projectPath: '/tmp/test-project',
     });
     expect(clearResponse).toEqual(viewResponse);
-    expect(captureSender).not.toHaveBeenCalled();
+    // Only the generic credential connect binds its original sender; the other handlers stay sender-free.
+    expect(captureSender).toHaveBeenCalledTimes(1);
   });
 
   it('sanitizes unexpected IPC error messages before returning them to the renderer', async () => {
