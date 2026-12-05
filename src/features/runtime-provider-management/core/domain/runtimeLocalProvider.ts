@@ -128,7 +128,10 @@ export function normalizeRuntimeLocalProviderTarget(input: {
     preset.id !== 'custom' && !isRuntimeLocalProviderLoopbackUrl(preset.defaultBaseUrl)
       ? new URL(preset.defaultBaseUrl).hostname
       : null;
-  if (!loopback && preset.id !== 'custom' && url.hostname !== allowedRemotePresetHost) {
+  if (
+    preset.id !== 'custom' &&
+    (allowedRemotePresetHost ? url.hostname !== allowedRemotePresetHost : !loopback)
+  ) {
     throw new RuntimeLocalProviderValidationError(
       'Choose Custom OpenAI-compatible server for a remote endpoint.'
     );
