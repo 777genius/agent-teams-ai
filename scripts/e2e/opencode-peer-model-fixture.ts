@@ -158,7 +158,7 @@ export function createPeerModelFixture(options: {
             // result for the challenge call emitted by the prior observation.
             // Accept only that exact call/result; never emit it a second time.
             const challengeId = 'call_' + nonce.replaceAll('-', '') + '_challenge';
-            const messageId = toolResult(continuation, challengeId, {
+            const messageId = toolResult(messages, challengeId, {
               teamName: options.teamName,
               from: candidate.from,
               to: candidate.to,
@@ -210,7 +210,7 @@ export function createPeerModelFixture(options: {
       if (issued !== undefined) {
         if (issued.relay !== relay || (retry === undefined && issued.active !== active)) return reject();
         const ackCallId = 'call_' + nonce.replaceAll('-', '') + '_ack';
-        const ackMessageId = toolResult(continuation, ackCallId, {
+        const ackMessageId = toolResult(messages, ackCallId, {
           teamName: options.teamName,
           from: candidate.to,
           to: candidate.from,
@@ -243,7 +243,7 @@ export function createPeerModelFixture(options: {
       if (completed.has(key)) return undefined;
       const id = 'call_' + nonce!.replaceAll('-', '') + '_' + kind;
       const input = { teamName: options.teamName, from, to, text: message, ...extra };
-      const messageId = toolResult(continuation, id, input);
+      const messageId = toolResult(messages, id, input);
       if (messageId === null) return reject();
       if (messageId === undefined) return { id, name: tool, input };
       completed.set(key, { kind, from, to, nonce: nonce!, text: message, completedToolResult: true, callId: id, messageId });
