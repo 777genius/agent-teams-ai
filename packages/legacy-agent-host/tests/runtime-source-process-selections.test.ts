@@ -517,7 +517,7 @@ async function runtimeFixture(
   await owner.initialize();
   const capture = async () => {
     const header = f.captureFingerprintIdentity();
-    const identities = new Map<string, InstanceType<typeof PreparedRuntimeProfileIdentity>>();
+    const identities = new Map<string, PreparedRuntimeProfileIdentity>();
     for (const recipe of f.profile.runtime!.members) {
       identities.set(runtimeDigest(recipe), await PreparedRuntimeProfileIdentity.prepare({
         profile: recipe,
