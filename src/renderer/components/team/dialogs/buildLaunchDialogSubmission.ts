@@ -15,6 +15,13 @@ import type {
 
 /** Fresh Launch and unchanged-form Resume inspect the same existing dialog choices. */
 export function buildLaunchDialogSubmission(input: {
+  const gatewayBindingRead = input.gatewayBindings as
+    | (typeof input.gatewayBindings & { pending?: boolean; error?: unknown })
+    | undefined;
+  if (gatewayBindingRead?.pending || gatewayBindingRead?.error) {
+    throw new Error('Saved GetTok participant bindings could not be verified. Refresh them before launching.');
+  }
+
   runtimeSelectionVersion?: 1;
   teamName: string;
   cwd: string;

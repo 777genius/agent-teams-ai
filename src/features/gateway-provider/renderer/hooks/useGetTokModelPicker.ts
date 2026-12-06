@@ -72,6 +72,10 @@ export function useGetTokModelPicker(input: {
   const context = `${target?.bindings.teamName ?? ''}\n${target?.memberName ?? ''}`;
   const contextRef = useRef(context);
   contextRef.current = context;
+  const contextEpoch = useRef({ context, value: 0 });
+  if (contextEpoch.current.context !== context) {
+    contextEpoch.current = { context, value: contextEpoch.current.value + 1 };
+  }
   const inputRef = useRef(input);
   inputRef.current = input;
   const appliedReconciliation = useRef<string | null>(null);
@@ -196,14 +200,14 @@ export function useGetTokModelPicker(input: {
         }
         target.bindings.markDetached?.(binding);
         pending.detached = true;
-        if (!mounted.current || contextRef.current !== context) return;
+        if (!mounted.current || contextRef.current !== context || contextEpoch.current.value !== contextVersion) return;
         if (inputRef.current.selectionDisabledReason) {
           setError(inputRef.current.selectionDisabledReason);
           return;
         }
         pendingOrdinary.current = null;
       }
-      if (!mounted.current || contextRef.current !== context) return;
+      if (!mounted.current || contextRef.current !== context || contextEpoch.current.value !== contextVersion) return;
       setInspected(false);
       selectOrdinary();
     });
