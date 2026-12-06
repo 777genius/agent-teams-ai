@@ -1,3 +1,4 @@
+import { nativeOutputWitness } from '../../scripts/e2e/gettok-native/runtimeOutputWitness.mts';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -751,3 +752,96 @@ await test(
     }
   }
 );
+
+// A failing anchor must publish finite identity facts before any public stream read.
+await test('output witness retains preflight identity refusal without private values', async () => {
+  const secret = 'PRIVATE_OUTPUT_IDENTITY_SENTINEL';
+  const evidence: unknown[] = [];
+  let streamReads = 0;
+  const desktop = {
+    page: {
+      evaluate: async (_fn: unknown, input: { section: string; method: string }) => {
+        if (input.method === 'getTeamAgentRuntime')
+          return {
+            teamName: secret,
+            runId: secret,
+            members: { 'team-lead': { providerId: 'opencode', runtimeSessionId: secret } },
+          };
+        streamReads++;
+        throw Error(secret);
+      },
+    },
+    evidence: async (_name: string, value: unknown) => {
+      evidence.push(value);
+    },
+  } as unknown as DesktopFixture;
+  await assert.rejects(
+    expectOutput(desktop, 'expected-team', 'team-lead', secret),
+    /Exact OpenCode runtime identity is required/
+  );
+  assert.equal(streamReads, 0);
+  assert.equal(evidence.length, 1);
+  const witness = evidence[0] as { stage: string; identity: { requestedTeam: boolean } };
+  assert.equal(witness.stage, 'identity');
+  assert.equal(witness.identity.requestedTeam, false);
+  assert(!JSON.stringify(evidence).includes(secret));
+});
+
+// Unknown provider diagnostics and every transcript field remain outside evidence.
+await test('output witness counts strict predicates and allowlists diagnostics only', () => {
+  const secret = 'PRIVATE_OUTPUT_BODY_SENTINEL';
+  const runtime = {
+    teamName: secret,
+    runId: secret,
+    members: { 'team-lead': { providerId: 'opencode', runtimeSessionId: secret } },
+  };
+  const response = {
+    type: 'assistant',
+    role: 'assistant',
+    sessionId: secret,
+    content: secret,
+    isMeta: false,
+    level: 'info',
+  };
+  const segment = {
+    source: {
+      provider: 'opencode_runtime',
+      label: 'OpenCode runtime',
+      sessionId: secret,
+      laneId: 'primary',
+    },
+    actor: { memberName: 'team-lead', sessionId: secret },
+    chunks: [{ chunkType: 'ai', responses: [response] }],
+  };
+  const input = {
+    team: secret,
+    member: 'team-lead',
+    laneId: 'primary',
+    sessionId: secret,
+    token: secret,
+    runtime,
+    current: runtime,
+    stream: {
+      segments: [segment],
+      coverage: [
+        { provider: 'opencode_runtime', status: 'skipped', reason: 'opencode_runtime_unavailable' },
+        { provider: secret, status: secret, reason: secret },
+      ],
+      warnings: [
+        { code: 'opencode_runtime_timeout', message: secret },
+        { code: secret, message: secret },
+      ],
+    },
+  } as unknown as Parameters<typeof nativeOutputWitness>[0];
+  const witnessed = nativeOutputWitness(input);
+  assert.equal(witnessed.counts.exactResponses, 1);
+  assert.equal(witnessed.identity.currentRun, true);
+  assert.deepEqual(witnessed.coverage[1], { provider: 'other', status: 'other', reason: 'other' });
+  assert.deepEqual(witnessed.warningCodes, ['opencode_runtime_timeout', 'other']);
+  assert(!JSON.stringify(witnessed).includes(secret));
+  segment.source.sessionId = 'wrong-session';
+  assert.equal(nativeOutputWitness(input).counts.exactResponses, 0);
+  segment.source.sessionId = secret;
+  response.content = 'Quoted ' + secret;
+  assert.equal(nativeOutputWitness(input).counts.exactResponses, 0);
+});

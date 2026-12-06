@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
+import { nativeOutputWitness } from './runtimeOutputWitness.mts';
 import { DEFAULT_OPENCODE_V1_INSTALL_VERSION } from '../../../src/features/opencode-runtime-installer/core/domain/installPolicy.ts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
@@ -123,6 +124,16 @@ export async function expectOutput(
   // The public primary snapshot omits its lane ID; TeamDataService assigns the
   // lead the canonical primary lane, while secondary members publish their lane.
   const laneId = selected?.laneId || (member === 'team-lead' ? 'primary' : undefined);
+  let witness = nativeOutputWitness({
+    team,
+    member,
+    laneId,
+    sessionId: selected?.runtimeSessionId,
+    token,
+    runtime,
+  });
+  const witnessName = `runtime-output-witness-${member}.json`;
+  await desktop.evidence(witnessName, { stage: 'identity', ...witness });
   assert(
     runtime.teamName === team &&
       runtime.runId &&
@@ -132,60 +143,88 @@ export async function expectOutput(
     'Exact OpenCode runtime identity is required for output evidence'
   );
   const sessionId = selected.runtimeSessionId;
-  await poll(`actual ${member} response fidelity`, async () => {
-    const stream = await invoke<MemberLogStreamResponse>(
-      desktop.page,
-      'memberLogStream',
-      'getMemberLogStream',
-      team,
-      member,
-      { laneId, forceRefresh: true }
-    );
-    const current = await invoke<TeamAgentRuntimeSnapshot>(
-      desktop.page,
-      'teams',
-      'getTeamAgentRuntime',
-      team
-    );
-    const currentMember = current.members[member];
-    if (
-      current.teamName !== team ||
-      current.runId !== runtime.runId ||
-      currentMember?.providerId !== 'opencode' ||
-      currentMember.runtimeSessionId !== sessionId ||
-      (currentMember.laneId || 'primary') !== laneId
-    )
-      return false;
-    return stream.segments.some(
-      (segment) =>
-        segment.source.provider === 'opencode_runtime' &&
-        segment.source.sessionId === sessionId &&
-        segment.source.laneId === laneId &&
-        segment.actor.memberName === member &&
-        segment.actor.sessionId === sessionId &&
-        segment.chunks.some(
-          (chunk) =>
-            chunk.chunkType === 'ai' &&
-            chunk.responses.some((response) => {
-              if (
-                response.type !== 'assistant' ||
-                response.role !== 'assistant' ||
-                response.isMeta ||
-                response.level === 'error' ||
-                response.sessionId !== sessionId
-              )
-                return false;
-              const text =
-                typeof response.content === 'string'
-                  ? response.content
-                  : response.content
-                      .map((block) => (block.type === 'text' ? block.text : ''))
-                      .join('');
-              return text.trim() === token;
-            })
-        )
-    );
-  });
+  let previousWitness = '';
+  try {
+    await poll(`actual ${member} response fidelity`, async () => {
+      const stream = await invoke<MemberLogStreamResponse>(
+        desktop.page,
+        'memberLogStream',
+        'getMemberLogStream',
+        team,
+        member,
+        { laneId, forceRefresh: true }
+      );
+      const current = await invoke<TeamAgentRuntimeSnapshot>(
+        desktop.page,
+        'teams',
+        'getTeamAgentRuntime',
+        team
+      );
+      witness = nativeOutputWitness({
+        team,
+        member,
+        laneId,
+        sessionId,
+        token,
+        runtime,
+        current,
+        stream,
+      });
+      const serialized = JSON.stringify(witness);
+      if (serialized !== previousWitness) {
+        await desktop.evidence(witnessName, { stage: 'stream', ...witness });
+        previousWitness = serialized;
+      }
+      const currentMember = current.members[member];
+      if (
+        current.teamName !== team ||
+        current.runId !== runtime.runId ||
+        currentMember?.providerId !== 'opencode' ||
+        currentMember.runtimeSessionId !== sessionId ||
+        (currentMember.laneId || 'primary') !== laneId
+      )
+        return false;
+      return stream.segments.some(
+        (segment) =>
+          segment.source.provider === 'opencode_runtime' &&
+          segment.source.sessionId === sessionId &&
+          segment.source.laneId === laneId &&
+          segment.actor.memberName === member &&
+          segment.actor.sessionId === sessionId &&
+          segment.chunks.some(
+            (chunk) =>
+              chunk.chunkType === 'ai' &&
+              chunk.responses.some((response) => {
+                if (
+                  response.type !== 'assistant' ||
+                  response.role !== 'assistant' ||
+                  response.isMeta ||
+                  response.level === 'error' ||
+                  response.sessionId !== sessionId
+                )
+                  return false;
+                const text =
+                  typeof response.content === 'string'
+                    ? response.content
+                    : response.content
+                        .map((block) => (block.type === 'text' ? block.text : ''))
+                        .join('');
+                return text.trim() === token;
+              })
+          )
+      );
+    });
+  } catch (error) {
+    await desktop.evidence(witnessName, {
+      stage: 'failed',
+      ...witness,
+      errorClass:
+        error instanceof Error && ['Error', 'AssertionError', 'TypeError'].includes(error.name)
+          ? error.name
+          : 'other',
+    });
+    throw error;
+  }
   await desktop.evidence(`runtime-response-${member}-${token}.json`, {
     team,
     member,
