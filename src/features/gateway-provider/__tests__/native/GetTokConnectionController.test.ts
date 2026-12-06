@@ -103,6 +103,24 @@ describe('GetTok native connection custody', () => {
     expect(f.client.revoke).not.toHaveBeenCalled();
   });
 
+  it('retries a queued credential read failure without consuming a refresh token', async () => {
+    const f = await setup();
+    await f.connect();
+    const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
+    f.secrets.set('grant-1', expired);
+    vi.mocked(f.credentials.read)
+      .mockResolvedValueOnce(expired)
+      .mockRejectedValueOnce(new Error('synthetic queued secure read failed'));
+    await expect(f.controller.token('grant-1')).rejects.toThrow('refresh could not start');
+    expect(f.client.refresh).not.toHaveBeenCalled();
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+    expect(f.controller.snapshot().phase).toBe('connected');
+    const refreshed = await f.controller.token('grant-1');
+    expect(refreshed).toEqual(f.token());
+    expect(f.client.refresh).toHaveBeenCalledTimes(1);
+    expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
+  });
+
   it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
     const f = await setup();
     const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
