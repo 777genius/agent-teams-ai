@@ -89,6 +89,7 @@ import { resolveUiOwnedProviderBackendId } from '@renderer/utils/providerBackend
 import { getAvailableTeamEffortValue } from '@renderer/utils/teamEffortOptions';
 import { normalizeExplicitTeamModelForUi } from '@renderer/utils/teamModelAvailability';
 import { isTeamProviderRuntimeStatusLoading } from '@renderer/utils/teamProviderRuntimeStatusLoading';
+import { createdTeamSelectionSignature } from '@shared/utils/createdTeamReadiness';
 import { isEphemeralProjectPath } from '@shared/utils/ephemeralProjectPath';
 import { getAnthropicRuntimeDefaultLaunchModel } from '@shared/utils/providerDefaultModel';
 import { resolveTeamLeadColorName } from '@shared/utils/teamMemberColors';
@@ -197,16 +198,17 @@ import { TeammateRuntimeCompatibilityNotice } from './TeammateRuntimeCompatibili
 import { getNextSuggestedTeamName } from './teamNameSets';
 import { useCreateConfigSubmission } from './useCreateConfigSubmission';
 import { useCreatedTeamLaunchReadiness } from './useCreatedTeamLaunchReadiness';
-import { useHostBackendSelected } from './useHostBackendSelected';
 import { useCreateTeamLaunchModel } from './useCreateTeamLaunchModel';
 import { useCreateTeamSubmission } from './useCreateTeamSubmission';
 import { useCreateTeamTemplateSelection } from './useCreateTeamTemplateSelection';
 import { useCustomProjectFolder } from './useCustomProjectFolder';
 import { useDialogMemberModelScope } from './useDialogMemberModelScope';
+import { useHostBackendSelected } from './useHostBackendSelected';
 import { useMemberWorkspaceInfo } from './useMemberWorkspaceInfo';
 import { useOpenCodeProviderScopedDialogModelState } from './useOpenCodeProviderScopedModelAuthority';
 import { useProjectScopedRuntimeProviderStatuses } from './useProjectScopedRuntimeProviderStatuses';
 import { useProvisioningPreparePresentationState } from './useProvisioningPreparePresentationState';
+import { useQueuedSubmit } from './useQueuedSubmit';
 import {
   getWorktreeGitBlockingMessage,
   getWorktreeGitControlDisabledReason,
@@ -215,6 +217,7 @@ import {
 } from './WorktreeGitReadinessBanner';
 
 import type { CreateTeamDialogProps } from './CreateTeamDialog.types';
+import type { QueuedSubmitState } from './useQueuedSubmit';
 import type {
   OrganizationPlacementSelection,
   OrganizationStructurePayload,
@@ -2349,13 +2352,77 @@ export const CreateTeamDialog = ({
       worktreeGitReadiness,
     ]
   );
+  // The button is the same disabled condition as before, split into "still waiting for checks" (a click
+  // queues the submit for this exact draft) and a definitive block (a click is not possible).
+  const createSubmitDisabled =
+    !canCreate ||
+    !draftLoaded ||
+    gatewayBindings.pending ||
+    isSubmitting ||
+    (launchTeam && !launchPreflightSelectionReady) ||
+    (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
+    hasCreateFormErrors ||
+    prepareBlocksCreate;
+  const createSubmitDefinitelyBlocked =
+    !canCreate ||
+    !draftLoaded ||
+    isSubmitting ||
+    !!teamNameInlineError ||
+    isNameTakenByExistingTeam ||
+    isNameProvisioning ||
+    !requestValidation.valid ||
+    (!runtimeSelectionUnresolved && !!modelValidationError && !hostVerifiedSelection) ||
+    teammateRuntimeCompatibility.blocksSubmission ||
+    worktreeGitBlocksSubmission ||
+    (launchTeam && customProjectFolder.blocksSubmit) ||
+    prepareBlocksCreate;
+  const createSubmitState: QueuedSubmitState =
+    launchTeam && !createSubmitDisabled && prepareState !== 'idle'
+      ? 'ready'
+      : !launchTeam
+        ? createSubmitDisabled
+          ? 'blocked'
+          : 'ready'
+        : createSubmitDefinitelyBlocked
+          ? 'blocked'
+          : 'pending';
+  const queuedCreate = useQueuedSubmit({
+    enabled: open && launchTeam,
+    draftKey: createdTeamSelectionSignature(request),
+    state: createSubmitState,
+    submit: handleSubmit,
+    onCancel: (reason) =>
+      setLocalError(
+        reason === 'blocked'
+          ? (effectivePrepare.message ?? t('launch.prepare.failed'))
+          : reason === 'timeout'
+            ? t('queuedSubmit.timeout')
+            : t('queuedSubmit.draftChanged')
+      ),
+  });
+  const handleSubmitClick = (): void => {
+    if (queuedCreate.queued) {
+      queuedCreate.cancel();
+      return;
+    }
+    if (createSubmitState !== 'pending') {
+      handleSubmit();
+      return;
+    }
+    if (prepareState === 'idle' && launchPreflightSelectionReady) {
+      setPrepareState('loading');
+      setPrepareMessage(t('create.prepare.checkingProviders'));
+    }
+    setLocalError(null);
+    queuedCreate.request();
+  };
   const createActionLabel = isSubmitting
     ? t('create.actions.creating')
-    : launchTeam && (presentedPrepareState === 'loading' || canSkipPreflight())
-      ? canSkipPreflight()
+    : queuedCreate.queued
+      ? t('create.actions.queued')
+      : launchTeam && canSkipPreflight()
         ? t('create.actions.skipPreflightAndCreate')
-        : t('create.prepare.checkingProviders')
-      : t('create.actions.create');
+        : t('create.actions.create');
   const providerSettingsOverlay = (
     <ProvisioningProviderRuntimeSettingsDialog
       openProviderId={active ? providerSettingsProviderId : null}
@@ -2589,18 +2656,15 @@ export const CreateTeamDialog = ({
                         : undefined
                     }
                     disabled={
-                      !canCreate ||
-                      !draftLoaded ||
-                      gatewayBindings.pending ||
-                      isSubmitting ||
-                      (launchTeam && !launchPreflightSelectionReady) ||
-                      (launchTeam && prepareState === 'loading' && !canSkipPreflight()) ||
-                      hasCreateFormErrors ||
-                      prepareBlocksCreate
+                      createSubmitState === 'ready' || createSubmitState === 'pending'
+                        ? isSubmitting
+                        : createSubmitDisabled
                     }
-                    onClick={handleSubmit}
+                    onClick={handleSubmitClick}
                   >
-                    {isSubmitting ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : null}
+                    {isSubmitting || queuedCreate.queued ? (
+                      <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                    ) : null}
                     {createActionLabel}
                   </Button>
                 </div>

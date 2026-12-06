@@ -145,7 +145,8 @@
       "creating": "Creating...",
       "openExisting": "Open Existing Team",
       "skipPreflightAndCreate": "Skip preflight and create",
-      "backToTeams": "Back to teams"
+      "backToTeams": "Back to teams",
+      "queued": "Creating when checks pass..."
     },
     "conflict": {
       "description": "Running two teams in the same directory is risky - they may conflict editing the same files. Consider using a different directory or a git worktree for isolation.",
@@ -1655,7 +1656,9 @@
       "relaunching": "Relaunching...",
       "saveChanges": "Save Changes",
       "saving": "Saving...",
-      "skipPreflightAndLaunch": "Skip preflight and launch"
+      "skipPreflightAndLaunch": "Skip preflight and launch",
+      "queuedLaunch": "Launching when checks pass...",
+      "queuedRelaunch": "Relaunching when checks pass..."
     },
     "billing": {
       "prefix": "Starting June 15, 2026, Anthropic bills",
@@ -3823,5 +3826,9 @@
       "saving": "Saving…",
       "title": "Edit template"
     }
+  },
+  "queuedSubmit": {
+    "draftChanged": "The form changed, so the waiting action was cancelled. Click again to continue.",
+    "timeout": "The checks took too long, so the waiting action was cancelled. Click again to retry."
   }
 }

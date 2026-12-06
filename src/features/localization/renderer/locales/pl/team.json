@@ -123,7 +123,8 @@
       "create": "Utwórz",
       "creating": "Tworzenie...",
       "openExisting": "Otwórz istniejący zespół",
-      "skipPreflightAndCreate": "Pomiń sprawdzenie wstępne i utwórz"
+      "skipPreflightAndCreate": "Pomiń sprawdzenie wstępne i utwórz",
+      "queued": "Utworzenie po zakończeniu sprawdzeń..."
     },
     "conflict": {
       "description": "Uruchamianie dwóch zespołów w tym samym katalogu jest ryzykowne - mogą one kolidować przy edycji tych samych plików. Rozważ użycie innego katalogu lub git worktree dla izolacji.",
@@ -1454,7 +1455,9 @@
       "relaunching": "Ponowne uruchamianie...",
       "saveChanges": "Zapisz zmiany",
       "saving": "Zapisywanie...",
-      "skipPreflightAndLaunch": "Pomiń kontrolę wstępną i uruchom"
+      "skipPreflightAndLaunch": "Pomiń kontrolę wstępną i uruchom",
+      "queuedLaunch": "Uruchomienie po zakończeniu sprawdzeń...",
+      "queuedRelaunch": "Ponowne uruchomienie po zakończeniu sprawdzeń..."
     },
     "workspaceTrust": {
       "description": "Podczas uruchamiania zespołu mogą zostać uruchomione polecenia projektu i serwery MCP."
@@ -3322,5 +3325,9 @@
     "retryLaunch": "Uruchom ponownie",
     "recoveryProject": "Sprawdź nieukończone uruchomienie w projekcie „{{project}}” przed edycją zespołu.",
     "openProject": "Otwórz projekt"
+  },
+  "queuedSubmit": {
+    "draftChanged": "Formularz się zmienił, więc oczekująca akcja została anulowana. Kliknij ponownie, aby kontynuować.",
+    "timeout": "Sprawdzanie trwało zbyt długo, więc oczekująca akcja została anulowana. Kliknij ponownie, aby spróbować jeszcze raz."
   }
 }
