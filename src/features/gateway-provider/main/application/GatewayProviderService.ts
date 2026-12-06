@@ -433,7 +433,7 @@ export class GatewayProviderService {
         credentialStatus: 'ready' as GatewayCredentialStatus,
         managed: source.managed,
         managedModelRoute: getManagedModelRoute(source),
-        ...(managed && saved && (!draftOwner || this.drafts)
+        ...(managed && saved && (!draftOwner || Boolean(this.drafts))
           ? { managedSaved: true as const }
           : {}),
       };
