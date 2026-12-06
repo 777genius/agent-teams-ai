@@ -375,6 +375,45 @@ describe('GatewayRunMetadataStore', () => {
     expect(repeated.endedAt).toBe(settled.endedAt);
   });
 
+  it('does not abort a Host receipt dispatched after a recovery read', async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
+    const store = new GatewayRunMetadataStore(path.join(directory, 'runs.json'));
+    const snapshot = {
+      teamName: 'sandbox',
+      memberName: 'alice',
+      providerId: 'opencode' as const,
+      gatewayUsageRef: 'original-source',
+      fundingSource: 'gettok' as const,
+      host: {
+        ownerResourceRef: 'TEST-owner',
+        contextId: 'TEST-context',
+        operation: 'launch' as const,
+        commandId: 'TEST-command',
+        selectionFingerprint: 'TEST-selection',
+      },
+    };
+    const id = await store.snapshotHostLaunch(snapshot);
+    const undispatched = await store.snapshotHostLaunch({
+      ...snapshot,
+      memberName: 'bob',
+      gatewayUsageRef: 'undispatched-source',
+    });
+    const stale = await store.readPendingHostLaunches();
+    expect(stale).toHaveLength(2);
+    expect(stale.every((row) => !row.hostDispatched)).toBe(true);
+    await store.markHostDispatched([id]);
+    for (const row of stale) await store.abortUnspawnedLaunch(row.id, 'undispatched-only');
+    expect(await store.hasUnfinishedRuns('original-source')).toBe(true);
+    expect(await store.hasUnfinishedRuns('undispatched-source')).toBe(false);
+    expect(await store.readPendingHostLaunches()).toEqual([
+      expect.objectContaining({ id, hostDispatched: true }),
+    ]);
+    // The separate definitive no-dispatch path can still release a receipt.
+    await store.abortUnspawnedLaunch(id, 'not-dispatched');
+    expect(await store.readPendingHostLaunches()).toHaveLength(0);
+    expect(undispatched).not.toBe(id);
+  });
+
   it('releases a known never-spawned attempt while preserving another live attempt', async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
     const store = new GatewayRunMetadataStore(path.join(directory, 'runs.json'));
