@@ -45,38 +45,34 @@ const contentId = useId();
   margin: 18px auto 0;
   color: rgba(136, 146, 176, 0.9);
 }
-.comparison-sources__toggle { display: none; }
-.comparison-sources__content { margin: 0; font-size: 0.78rem; line-height: 1.65; }
 .comparison-sources a { color: #00d4e6; text-decoration: none; }
 .comparison-sources a:hover { text-decoration: underline; }
 .v-theme--light .comparison-sources { color: #475569; }
 .v-theme--light .comparison-sources a { color: #0891b2; }
 
-@media (max-width: 767px) {
-  .comparison-sources__toggle {
-    display: flex;
-    width: 100%;
-    height: auto !important;
-    min-height: 60px;
-    padding: 10px 14px !important;
-    color: inherit;
-    border: 1px solid rgba(0, 180, 200, 0.24);
-    border-radius: 12px;
-    background: rgba(0, 180, 200, 0.04);
-    text-transform: none;
-    letter-spacing: normal;
-  }
-  .comparison-sources__toggle :deep(.v-btn__content) {
-    width: 100%;
-    justify-content: space-between;
-    gap: 12px;
-    white-space: normal;
-    text-align: start;
-  }
-  .comparison-sources__label { display: grid; gap: 4px; font-size: 0.86rem; }
-  .comparison-sources__label small { font-size: 0.7rem; opacity: 0.75; font-weight: 400; }
-  .comparison-sources__content { display: none; margin-top: 12px; font-size: 0.875rem; overflow-wrap: anywhere; }
-  .comparison-sources__content.is-expanded { display: block; }
-  .comparison-sources a { display: inline-block; padding-block: 5px; }
+.comparison-sources__toggle {
+  display: flex;
+  width: 100%;
+  height: auto !important;
+  min-height: 60px;
+  padding: 10px 14px !important;
+  color: inherit;
+  border: 1px solid rgba(0, 180, 200, 0.24);
+  border-radius: 12px;
+  background: rgba(0, 180, 200, 0.04);
+  text-transform: none;
+  letter-spacing: normal;
 }
+.comparison-sources__toggle :deep(.v-btn__content) {
+  width: 100%;
+  justify-content: space-between;
+  gap: 12px;
+  white-space: normal;
+  text-align: start;
+}
+.comparison-sources__label { display: grid; gap: 4px; font-size: 0.86rem; }
+.comparison-sources__label small { font-size: 0.7rem; opacity: 0.75; font-weight: 400; }
+.comparison-sources__content { display: none; margin: 12px 0 0; font-size: 0.875rem; line-height: 1.65; overflow-wrap: anywhere; }
+.comparison-sources__content.is-expanded { display: block; }
+.comparison-sources a { display: inline-block; padding-block: 5px; }
 </style>
