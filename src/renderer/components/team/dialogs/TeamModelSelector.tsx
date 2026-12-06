@@ -854,8 +854,11 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   });
   const preserveSelectedModel =
     preserveOrdinaryModel || getTok.managed || getTok.active || !getTok.bindingsReady;
+  // A funding detach awaits Main; apply the model through the latest roster callback.
+  const onOrdinaryValueChangeRef = useRef(onOrdinaryValueChange);
+  onOrdinaryValueChangeRef.current = onOrdinaryValueChange;
   const onValueChange = (nextModel: string): void => {
-    void getTok.navigate('ordinary', () => onOrdinaryValueChange(nextModel));
+    void getTok.navigate('ordinary', () => onOrdinaryValueChangeRef.current(nextModel));
   };
   const creationPageActive = useContext(CreateTeamPageActivityContext);
   const multimodelEnabled = useStore((s) => s.appConfig?.general?.multimodelEnabled ?? true);
