@@ -22,6 +22,8 @@ on:
       - 'packages/legacy-agent-host/**'
       - 'scripts/e2e/gettok-native*'
       - 'scripts/e2e/gettok-native/**'
+      - 'scripts/e2e/gateway-provider/mockUpstream.ts'
+      - 'scripts/tsconfig/tsconfig.desktop-e2e.json'
       - 'test/scripts/gettokNative*.test.mts'
       - 'vendor/gettok/**'
       - 'vendor/provider-migration/**'

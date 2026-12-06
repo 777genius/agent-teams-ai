@@ -1,6 +1,7 @@
 # Host + GetTok: журнал ревью плана
 
-Это review плана и границ реализации. Оно не подтверждает реализацию, native E2E,
+Первые R1–R10 относятся к плану и границам; R11 и далее — к реализации.
+Ни review документа, ни компонентные проверки не подтверждают native E2E,
 формальный GitHub APPROVED или готовность #982/#1362 к merge.
 
 ## Baseline
@@ -146,6 +147,78 @@ LOC обозначены как резерв; повторный учёт wiring
 
 Это source findings и требования к будущему diff; исправление продуктовых bugs
 и успешные runtime checks на этом этапе не заявляются.
+
+### R11 — независимое review продуктовых связей и исправлений
+
+Два reviewers проверили GetTok/Host lifetime и конкретную private artifact
+границу; третий проверил scope и existing native fixture. Автор дополнительно
+проверил original-operation wiring и Usage на existing Token Usage owner.
+
+Исправлены обнаруженные проблемы:
+
+- Потеря captured Host context между async recipient ensure и локальной записью:
+  current-context guard проходит до существующей атомарной мутации; удалённый
+  commit receipt не изображается откатанным.
+- В private Host config мог отсутствовать поздно созданный managed provider.
+  Переиспользован существующий artifact writer; собственник проверяется по
+  актуальному source/profile и exact canonical destination до/после записи.
+- Creation capture, `runtime.restore` и fresh open/retry одной generation
+  требуют исходной command/binding identity. Повтор не создаёт новый источник
+  и не заменяет старый ключ текущим binding.
+- Заведомый no-allocation с nullable binding и not-dispatched не должны оставлять
+  ложный unfinished hold; unknown recovery не получает такого права.
+- Ошибка gateway metadata не должна ломать ordinary provider dispatch или replay.
+  Для managed/mixed операций association по-прежнему обязательна.
+- Logical purge вызывает existing retirement только после подтверждённого
+  удаления; execution purge сохраняет saved logical bindings.
+- Picker сохраняет обеспеченный managed route, а Usage использует existing
+  alias callback. Проверен correction bucket 3 → 5 без переписывания истории.
+- Existing native harness различает измеренную версию и installer selector
+  `latest`; server-refusal proof связан с точным input/generation и server code,
+  а не с произвольной ошибкой провайдера.
+
+Повторное review Gateway slice не оставило критических замечаний в проверенной
+границе. Результаты соответствующих cohorts: 58, 58, 55, 117 и 40 passing tests;
+это отдельные перечисленные группы, а не общий счёт всех ранее выполненных тестов.
+Host producer build прошёл. Full-project typecheck и native E2E не объявлены PASS.
+Подробности и ограничения — в [qualification record](../../validation/host-gettok-integration.md).
+
+### R12 — найденная граница native admission
+
+Независимое review нашло два дополнительных критических случая за Desktop
+wrapper: native create может наследовать managed route lead, а native restart
+может выделить generation одновременно с retirement исходного source в Main.
+Read-only импорт action lineage после allocation не закрывает эту гонку.
+
+Выбрано ограниченное исправление: existing native owner отклоняет новый managed
+create/restart/retry до roster/runtime mutation, readiness и generation allocation.
+Main-managed create/add/restart/relaunch остаётся целевым поддержанным путём.
+Не добавляются второй provisioning, RPC, key store, launcher или unused importer.
+Mixed team не блокируется целиком; проверяется выбранный route операции.
+
+Независимое повторное review закрыло замечание в выбранной границе. Исправлены
+два промежуточных ordering дефекта: callback create теперь находится до единственной
+публикации в `TeamNativeMemberCreation.begin`; восстановление cold entry использует
+existing `onPrepared` до install/publication. Main-managed путь не получает этот
+запрет. Error class находится в domain contracts, MCP endpoint не зависит от
+composition и возвращает только фиксированную причину отказа.
+
+Окончательный focused набор: 17/17 PASS, включая 12 новых guard cases и 5 existing
+creation-owner cases; producer build и scoped Host TypeScript 7 PASS. Reviewer
+независимо проверил warm/create 14/14 и окончательные cold cases 3/3. Эти пересекающиеся
+прогоны не складываются в новый общий счёт. Он также проверил original retry:
+receipt/fingerprint replay не начинает второй эффект.
+
+В existing native harness добавлен один реальный MCP restart witness без нового
+API или serializer. Точный tool/command receipt, closed refusal reason, сохранение
+roster/binding/attempt/generation и продолжение работы прежнего участника проверяются
+вместе. Его deterministic helpers: 43/43 PASS; existing Desktop E2E TypeScript 7 PASS.
+Независимое source review witness не нашло P1/P2. Два existing lead inference
+запроса call/result имеют нулевую fixture cost; это не утверждение об отсутствии
+любой сетевой активности. SQL/финансовый oracle не менялся.
+
+Новых P1/P2 в проверенных продуктовых границах не осталось. Это не общий test-suite
+PASS: полный native E2E и exact-head CI по-прежнему обязательны и ещё не выполнены.
 
 ## Сверка движущихся веток
 

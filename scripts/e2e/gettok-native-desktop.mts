@@ -23,6 +23,7 @@ import {
   assertQualifiedRequests,
   assertSecureCustody,
   expectOutput,
+  expectManagedNativeRestartHold,
   installActualOpenCode,
   nativeMaximumInputBytes,
   nativeMaximumOutputTokens,
@@ -154,6 +155,11 @@ async function run(): Promise<void> {
       outputUsdPerToken: '0',
       nativeRequests,
     });
+
+    stage = 'native-managed-restart-hold';
+    await expectManagedNativeRestartHold(desktop, team, executionTeam, managedMember, upstream);
+    completed.push('native-managed-restart-held-with-original-runtime-retained');
+    stage = 'joined-scenario';
 
     await sendTurn(
       desktop,

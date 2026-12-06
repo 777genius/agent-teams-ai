@@ -51,10 +51,11 @@ export function createHostGatewayTeamOwnership(capture: () => Promise<HostReads 
   return {
     async resolveTeamName(selection: string) {
       const reads = await requireReads();
+      const draftName = selection.trim();
       // A new creation draft has no Host handle yet. Its authored name remains
       // the existing gateway owner; saved Host handles must be proved below.
       if (!isHostTeamSelectionKey(selection))
-        return { teamName: selection.trim(), assertCurrent: () => reads.assertCurrent() };
+        return { teamName: draftName, assertCurrent: () => reads.assertCurrent() };
       const binding = reads.logicalConnection(reads.connection(selection));
       const logical = hostTeamSelectionKey(binding.handle.handleId);
       const product = await reads.product(logical);

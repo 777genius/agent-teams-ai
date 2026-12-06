@@ -6,7 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
+import {
+  startMockUpstream,
+  nativeManagedRestartMarker,
+  nativeManagedRestartRefusal,
+} from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.mts';
 import {
   assertQualifiedRequests,
@@ -589,6 +593,173 @@ await test('native read evidence requires the issued tool call identity', async 
         (event) => event.kind === 'tool_result' && event.toolCallId === toolCallId
       )
     );
+  } finally {
+    await upstream.close();
+  }
+});
+
+await test('native managed restart witness accepts only the issued command and exact owner refusal', async () => {
+  const upstream = await startMockUpstream({
+    host: '127.0.0.1',
+    nativeReadOnlyToolPath: '/synthetic/README.md',
+    usage: () => ({ input: 0, output: 0 }),
+  });
+  try {
+    const input = {
+      commandId: 'native-restart',
+      launchId: 'original-launch',
+      memberId: 'paid',
+      rosterRevision: 'a'.repeat(64),
+      expectedGeneration: 'original-generation',
+      action: 'restart',
+    };
+    const user = {
+      role: 'user',
+      content: `${nativeManagedRestartMarker} ${JSON.stringify(input)}`,
+    };
+    const tool = { type: 'function', function: { name: 'team_team_member_action_prepare' } };
+    const request = (messages: unknown[], tools: unknown[] = [tool], stream = false) =>
+      fetch(upstream.baseUrl + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'gpt-5.1', messages, tools, stream }),
+      });
+    for (const catalog of [
+      [],
+      [tool, { ...tool, function: { name: 'other_team_member_action_prepare' } }],
+    ]) {
+      const refused = await request([user], catalog);
+      assert.equal(refused.status, 400);
+      await refused.arrayBuffer();
+    }
+    assert.equal(upstream.events.length, 0);
+    const issued = await request([user]);
+    assert.equal(issued.status, 200);
+    const first = (await issued.json()) as {
+      choices: {
+        message: {
+          role: string;
+          tool_calls: { id: string; function: { name: string; arguments: string } }[];
+        };
+      }[];
+    };
+    const assistant = first.choices[0]!.message;
+    const call = assistant.tool_calls[0]!;
+    assert.equal(call.function.name, tool.function.name);
+    assert.deepEqual(JSON.parse(call.function.arguments), input);
+    const result = {
+      role: 'tool',
+      tool_call_id: call.id,
+      content: JSON.stringify({ error: nativeManagedRestartRefusal }),
+    };
+    for (const content of [
+      'timeout',
+      JSON.stringify({ error: { code: 'internal' } }),
+      JSON.stringify({ error: { code: 'hold' } }),
+      JSON.stringify({ error: { code: 'hold', reason: 'other-owner' } }),
+      JSON.stringify({ error: { ...nativeManagedRestartRefusal, secret: 'PRIVATE' } }),
+    ]) {
+      const rejected = await request([user, assistant, { ...result, content }]);
+      assert.equal(rejected.status, 400);
+      await rejected.arrayBuffer();
+    }
+    const otherCall = await request([user, assistant, { ...result, tool_call_id: 'unissued' }]);
+    assert.equal(otherCall.status, 400);
+    await otherCall.arrayBuffer();
+    const otherCommand = await request([
+      {
+        ...user,
+        content: `${nativeManagedRestartMarker} ${JSON.stringify({ ...input, commandId: 'other-command' })}`,
+      },
+      assistant,
+      result,
+    ]);
+    assert.equal(otherCommand.status, 400);
+    await otherCommand.arrayBuffer();
+    assert(!upstream.events.some((event) => event.kind === 'tool_result'));
+    const accepted = await request([user, assistant, result]);
+    assert.equal(accepted.status, 200);
+    assert.match(await accepted.text(), /NATIVE_MANAGED_RESTART_HELD/);
+    assert.deepEqual(
+      upstream.events.map((event) => ({
+        kind: event.kind,
+        toolCallId: event.toolCallId,
+        nativeCommandId: event.nativeCommandId,
+        ...(event.refusal ? { refusal: event.refusal } : {}),
+      })),
+      [
+        { kind: 'tool_call', toolCallId: call.id, nativeCommandId: input.commandId },
+        {
+          kind: 'tool_result',
+          toolCallId: call.id,
+          nativeCommandId: input.commandId,
+          refusal: nativeManagedRestartRefusal,
+        },
+      ]
+    );
+    const duplicate = await request([user, assistant, result]);
+    assert.equal(duplicate.status, 400);
+    await duplicate.arrayBuffer();
+    assert(upstream.calls.every((call) => call.inputTokens === 0 && call.outputTokens === 0));
+  } finally {
+    await upstream.close();
+  }
+});
+
+await test('native managed restart uses the existing streaming tool-call and result protocol', async () => {
+  const upstream = await startMockUpstream({
+    host: '127.0.0.1',
+    nativeReadOnlyToolPath: '/synthetic/README.md',
+  });
+  try {
+    const input = {
+      commandId: 'streamed-restart',
+      launchId: 'launch',
+      memberId: 'paid',
+      rosterRevision: 'b'.repeat(64),
+      expectedGeneration: 'generation',
+      action: 'restart',
+    };
+    const user = {
+      role: 'user',
+      content: `${nativeManagedRestartMarker} ${JSON.stringify(input)}`,
+    };
+    const request = (messages: unknown[]) =>
+      fetch(upstream.baseUrl + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-5.1',
+          messages,
+          stream: true,
+          tools: [
+            { type: 'function', function: { name: 'mcp__team__team_member_action_prepare' } },
+          ],
+        }),
+      });
+    const response = await request([user]);
+    assert.equal(response.status, 200);
+    const stream = await response.text();
+    const chunks = stream
+      .split('\n')
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => JSON.parse(line.slice(6)));
+    const call = chunks[0].choices[0].delta.tool_calls[0];
+    assert.deepEqual(JSON.parse(call.function.arguments), input);
+    assert.equal(chunks[1].choices[0].finish_reason, 'tool_calls');
+    assert(stream.endsWith('data: [DONE]\n\n'));
+    const result = await request([
+      user,
+      { role: 'assistant', tool_calls: [call] },
+      {
+        role: 'tool',
+        tool_call_id: call.id,
+        content: JSON.stringify({ error: nativeManagedRestartRefusal }),
+      },
+    ]);
+    assert.equal(result.status, 200);
+    assert.match(await result.text(), /NATIVE_MANAGED_RESTART_HELD/);
+    assert.equal(upstream.events.length, 2);
   } finally {
     await upstream.close();
   }

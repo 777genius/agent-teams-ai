@@ -7,6 +7,7 @@ import {
 import type { PreparedModelReadinessReference } from './prepareTeamModelReadiness.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { assertNativeMemberAllocationAllowed } from './assertNativeMemberAllocationAllowed.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { FileTeamRuntimeBindings } from '../adapters/team/FileTeamRuntimeBindings.js';
 import { TeamOwnerError } from '../team/contracts.js';
@@ -54,6 +55,7 @@ import type { PrepareRuntimeRecipeTemplates } from './PreparedRuntimeRecipeTempl
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
 import type { SecretFingerprintKdf } from '../management/secretFingerprint.js';
 import { runtimeRecipeRawSelection } from './runtimeRecipe.js';
+import { compileRuntimeMemberProfile } from './runtimeCaptureSource.js';
 
 export interface RetainedNativeLaunch {
   team: HostedTeam;
@@ -117,17 +119,27 @@ export function createRuntimeNativeMemberCreation(options: {
           source.assertCurrent();
           if (!capturedMcpSourceCurrent(sourceEntry.profile)) throw new TeamOwnerError('hold');
         };
+        const leadProvider = sourceEntry.profile.provider === 'claude'
+          ? 'anthropic' : sourceEntry.profile.provider;
         const usecase = createNativeMemberCreation({
           owner,
           assertCurrent: options.assertCurrent,
           runtime: {
+            assertAdmission(input, expected) {
+              const intent = nativeMemberCaptureSource(team, input, expected, leadProvider);
+              const selected = runtimeRecipeRawSelection(
+                options.profile.runtime, team.definition.binding.teamId,
+                expected.memberId, input.member.providerId
+              );
+              // This pure projection only refuses a capability. The original preparation
+              // below still qualifies the template and captures the actual native profile.
+              assertNativeMemberAllocationAllowed(compileRuntimeMemberProfile(
+                selected.recipe, intent, intent.member, leadProvider, intent.launchId
+              ));
+            },
             async prepare(input, expected, original) {
               current();
               if (!options.preflight) throw new TeamOwnerError('hold');
-              const leadProvider =
-                sourceEntry.profile.provider === 'claude'
-                  ? 'anthropic'
-                  : sourceEntry.profile.provider;
               const selected = runtimeRecipeRawSelection(
                 options.profile.runtime,
                 team.definition.binding.teamId,
@@ -314,6 +326,7 @@ export function createRuntimeNativeMemberCreation(options: {
                 recipeIdentity: structuredClone(recipeIdentity.identity),
               };
               const compiledProfile = compileNativeMemberProfile(team, capture, selectedRecipe);
+              assertNativeMemberAllocationAllowed(compiledProfile);
               const compiledIdentity = await PreparedRuntimeProfileIdentity.prepareDerived({
                 profile: compiledProfile,
                 previous: recipeIdentity,

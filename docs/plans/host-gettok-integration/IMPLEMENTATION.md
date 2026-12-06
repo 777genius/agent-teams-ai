@@ -202,6 +202,19 @@ owner operation ordering; новый global lock/reconciliation loop запре�
 
 Выход: один подготовленный маршрут в existing Host launch, без второго provisioning.
 
+**Граница автоматических native-команд.** Main остаётся владельцем подготовки
+managed recipient, credential и source association перед новым запуском. Native
+owner синхронно отклоняет create/restart/retry, если итоговый route этой операции
+требует managed preparation. Проверка предшествует roster mutation, остановке
+или изменению действующего runtime, inference/readiness probe, публикации
+prepared member и generation allocation. Разрешена штатная проверка исходного
+retained profile, если captured entry нужно восстановить для определения route.
+Допустим штатный receipt отказа; новые participant, credential
+association, runtime generation и платный запрос не возникают. Read/lookup/skip
+и ordinary routes не блокируются. Host → Main provisioning RPC в эту итерацию
+не вводится. Это явное ограничение capability, а не успешная автоматическая
+native GetTok orchestration.
+
 ### B4. Lifecycle и Usage
 
 - До первого dispatch связать source с исходной Host command/admission identity
@@ -218,7 +231,9 @@ owner operation ordering; новый global lock/reconciliation loop запре�
 - Bridge не имеет собственной state machine, polling/reconciliation loop или
   хранилища. Новое correlation field — только при отсутствии факта в current receipt.
 
-Выход: общий набор identity/owners для всего lifecycle и recovery.
+Выход: общий набор identity/owners для поддержанного Main-managed lifecycle и
+его recovery; автоматические native paid allocations ограничены описанным выше
+admission guard.
 
 ## 4. Карта возможных изменений
 
@@ -297,11 +312,11 @@ Host, runtime, custody и GetTok. Это совместный набор док�
 
 | ID  | Сценарий                                                      | Требуемый результат                                                                                  | Минимальное доказательство                                                                  |
 | --- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| E1  | GetTok lead + teammate                                        | Два managed key, правильные routes                                                                   | Реальный native Host + synthetic GetTok                                                     |
+| E1  | GetTok lead + teammate, созданные через приложение            | Два managed key, правильные routes                                                                   | Реальный native Host + synthetic GetTok                                                     |
 | E2  | Mixed team                                                    | Обычный participant сохраняет свой funding/provider                                                  | Тот же native harness, независимые наблюдаемые routes                                       |
 | E3  | Saved-only → app restart → Launch                             | Модель/binding сохранены; до Launch нет inference                                                    | Lifecycle integration + реальный запуск сохранённого участника после app restart            |
-| E4  | Stop → Restart/Relaunch                                       | Binding переиспользован; новая попытка с точной identity                                             | Lifecycle contracts + native relaunch                                                       |
-| E5  | Add / cancel / remove                                         | Только свой member/attempt; unknown не объявлен stopped                                              | Lifecycle contracts для стадий cancel/stop; native add/remove одного участника              |
+| E4  | Main-managed Stop → Restart/Relaunch                          | Binding переиспользован; новая попытка с точной identity                                             | Lifecycle contracts + реальный Host relaunch через действие приложения                      |
+| E5  | Main-managed Add / cancel / remove                            | Только свой member/attempt; unknown не объявлен stopped                                              | Lifecycle contracts для стадий cancel/stop; реальный Host add/remove одного участника       |
 | E6  | Host принял launch, Desktop потерял ACK/перезапустился        | Та же association; saved binding сохранён, нет второго dispatch                                      | Existing deterministic crash/replay harness                                                 |
 | E7  | Per-project launch                                            | Исходный funding owner и правильный execution context                                                | Identity/command-association integration; отдельная native матрица не нужна                 |
 | E8  | Usage / correction / detach                                   | 3 → 5, retained history, нет дубля                                                                   | Metadata integration + existing финансовый oracle и Usage реального E1                      |
@@ -310,7 +325,16 @@ Host, runtime, custody и GetTok. Это совместный набор док�
 | E11 | Catalog / removed model                                       | Server-owned каталог, без автоматической подмены                                                     | Existing catalog contracts + проверка передачи выбранной модели                             |
 | E12 | OS custody / request bounds                                   | Keychain и actual model/protocol/input/output assertions; inference probes проходят тот же admission | Реальная затронутая custody-граница выбранной платформы и request assertions native harness |
 
-Все шесть исходных критериев сохраняются: отдельные ключи (E1), mixed routes (E2),
+Native admission guard проверяется deterministic regressions для managed
+create/restart/retry: отказ сохраняет действующий runtime и saved binding, не
+блокирует ordinary routes/read/lookup/skip. В existing native E2E нужен один
+ограниченный отрицательный вызов через фактическую native-границу с отказом,
+неизменными participant/binding/generation и отсутствием upstream-запроса.
+Receipt самого отказа допустим. Это не замена E9: server refusal подтверждается
+отдельным настоящим Host-запросом и точным финансовым witness.
+
+Все шесть исходных критериев сохраняются для поддержанного пути приложения:
+отдельные ключи (E1), mixed routes (E2),
 saved/restart (E3–E4), targeted lifecycle/recovery (E4–E6), правильный Usage (E8),
 server refusal без wallet fallback (E9). E7/E10–E12 проверяют необходимые границы
 identity, compatibility и custody, не расширяя функциональный scope.

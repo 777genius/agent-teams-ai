@@ -9,6 +9,7 @@ Status: implementation candidate; **not merge-qualified**. Updated 2026-12-06.
 | Host #982                      | `630209bd1cbd8357f4e8c2dcf48aa2e1aa6b8334` |
 | Desktop GetTok #1362           | `4465d8edf9bb539cc245f6eb3816c069baf93999` |
 | Composed dependencies in #1372 | `19488091bec97295ecbe3f621225b175ce198d97` |
+| First product checkpoint       | `b42030f7a98813e378af1cc4a2458c2fc4a04554` |
 | GetTok server fixture #13      | `50793f6350ccd7afcd177696db90f854aa218701` |
 
 The source changes are confined to the integration branch. The two Desktop
@@ -40,16 +41,38 @@ These are component checks of the working candidate, not a claim of final-head
 qualification. Counts refer to the named cohorts and must not be summed with
 earlier overlapping runs.
 
-| Check                                                                                                                            | Observed result                                              |
-| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Original operation reads/boundary, captured artifact owner, paired artifacts, GetTok picker and existing Usage alias integration | 58 tests passed, 7 suites                                    |
-| Gateway IPC/context, recipient coordinator, native IPC, saved Host ownership and draft recovery                                  | 58 tests passed, 5 suites                                    |
-| Existing renderer suites after the two mechanical helper/view moves                                                              | 117 tests passed, 5 suites                                   |
-| Existing native harness plus Host selection/current refusal regressions                                                          | 40 Node tests passed                                         |
-| Host producer build with the pinned local TypeScript 7 compiler                                                                  | Passed after restoring the exact provider dependency closure |
-| Complete root TypeScript 7 check                                                                                                 | Process exited 137 without diagnostics; no PASS claimed      |
-| Source-size guard                                                                                                                | Two inherited Host-parent violations remain, listed below    |
-| Real Host + GetTok joined native journey                                                                                         | Not yet qualified; use the new CI wiring below               |
+| Check                                                                                                                            | Observed result                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Original operation reads/boundary, captured artifact owner, paired artifacts, GetTok picker and existing Usage alias integration | 58 tests passed, 7 suites                                        |
+| Gateway IPC/context, recipient coordinator, native IPC, saved Host ownership and draft recovery                                  | 58 tests passed, 5 suites                                        |
+| Gateway Host lifecycle, shared launch runtime and existing/Host metadata                                                         | 55 tests passed, 4 suites                                        |
+| Existing renderer suites after the two mechanical helper/view moves                                                              | 117 tests passed, 5 suites                                       |
+| Existing native harness, Host selection/current refusal and managed native restart witness regressions                           | 43 Node tests passed                                             |
+| Existing desktop E2E TypeScript 7 project                                                                                        | Passed with the pinned compiler                                  |
+| Native managed create/restart/retry admission and existing creation owner                                                        | 17 tests passed, including warm and cold paths                   |
+| Scoped native admission TypeScript 7 project                                                                                     | Passed with the pinned compiler                                  |
+| Host producer build with the pinned local TypeScript 7 compiler                                                                  | Passed after restoring the exact provider dependency closure     |
+| Scoped integration TypeScript 7 check: 34 changed inputs and transitive imports, canonical compiler options                      | Passed after fixing nullable/mock and predicate narrowing errors |
+| Recheck after those typing fixes: Host runtime/ownership and original-operation boundary                                         | 46 tests passed, 4 suites; focused fast lint passed              |
+| Complete root TypeScript 7 check                                                                                                 | Process exited 137 without diagnostics; no PASS claimed          |
+| Source-size guard                                                                                                                | Two inherited Host-parent violations remain, listed below        |
+| Real Host + GetTok joined native journey                                                                                         | Not yet qualified; use the new CI wiring below                   |
+
+The scoped compiler check is not the full-project typecheck; a separate full
+agent-backend cohort retry was also terminated with exit 137. No compiler option
+or required gate was relaxed. The captured-router callback and readonly test
+payload typing errors found by the first backend pass were corrected.
+
+Broader Host checks are not reported as green. The existing native-action cohort
+had 11/12 passing cases; together with five creation-owner cases it was 16/17.
+The `forbidden` failure after revoking the fixture's profile-admin grant reproduced
+with the exact before-guard test, fixture and action source from tree
+`305044b9b221935f2f924362fe68cbe7686d0dc5`, using unchanged built dependencies.
+That proves it predates the new admission guard, not that all of #982 is qualified.
+Two earlier historical-restart cases also failed during runtime-source
+qualification; their exact baseline attribution is still being checked. The
+focused results above do not erase these failures, and no fixture assertion,
+runtime proof or deadline was weakened to pass them.
 
 The local checks ran on Node 24.22.3. The CI journey uses the repositories'
 pinned application Node and separately stages the Host interpreter through the
@@ -57,18 +80,34 @@ existing `legacy-host.lock.json` tooling.
 
 ## Review findings and remaining gates
 
-The implementation reviews found concrete lifetime issues: lost Host context
+The implementation reviews found and corrected concrete lifetime issues: lost Host context
 during recipient creation, missing `runtime.restore` coverage, definite
 not-dispatched cleanup, fresh open/retry of an already owned generation,
 ordinary-run metadata isolation, and a nullable binding on proven no-allocation
 results. Their focused regressions are part of the integration candidate.
-Final review must confirm their corrected source and test results before merge.
+Independent source review found no remaining P1/P2 in these inspected boundaries.
 
-The native MCP restart/retry path is an **open critical review item** at this
-checkpoint: it can bypass the Desktop operation wrapper. Its new generation
-must remain associated with the original source before retirement is allowed.
-Existing Host lifecycle receipts/owners are being examined for the minimal
-integration; a successful UI-only restart does not close this item.
+The native MCP create/restart/retry path was an **open critical review item** at
+the first product checkpoint: it could bypass Main managed-recipient admission.
+Creation can inherit the lead's managed route; restart can allocate a generation
+while Main retires the original source. Reading action lineage after allocation
+does not close that admission/retirement race.
+
+The selected scope is Desktop → Main → Host managed create/add/restart/relaunch.
+A narrow synchronous native-owner guard now refuses new managed allocations before readiness inference,
+prepared-member publication, roster/runtime mutation or generation allocation.
+Reading and qualifying a retained profile to determine its exact route remains
+the existing Host owner's responsibility; it is not new paid dispatch authority.
+It preserves ordinary routes in mixed teams, read/lookup/skip, and the running
+member when refusing restart. The cold path uses the existing `onPrepared` callback
+before installation/publication; create uses its existing Team fence before the
+single roster publication. Both use the original profile compiler and exact binding.
+No new Host → Main provisioning RPC, credential
+owner or unused lineage importer is added. Automatic native GetTok orchestration
+is explicitly unsupported in this iteration. The 17-test admission cohort and
+independent review close the code finding in this bounded capability scope.
+The real native witness remains unexecuted until CI runs; UI-only restart cannot
+substitute for it or for final-head qualification.
 
 The two remaining file-size failures predate this implementation:
 
@@ -95,6 +134,10 @@ native client and final SQL financial witness against this Desktop SHA. It
 runs Electron under Xvfb/D-Bus with GNOME Keyring and stages the real Host Node.
 The workflow's permissions are `contents: read`; all payment/account state is
 synthetic fixture state.
+
+The first published product checkpoint created
+[native run 47670998177](https://github.com/777genius/agent-teams-ai/actions/runs/47670998177).
+It was queued when recorded here; workflow creation is not a passing execution.
 
 The sole server patch is test-only observation in the existing scenario. It
 retains a bounded, credential-free witness of an actual allowlisted server 429

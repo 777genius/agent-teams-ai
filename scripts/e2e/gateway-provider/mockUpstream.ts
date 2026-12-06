@@ -1,10 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 const MODELS = ['claude-sonnet-4-5', 'gpt-5-codex', 'gpt-5.1'];
 const BOOTSTRAP_MARKER = '<agent_teams_native_app_managed_bootstrap_check>';
+export const nativeManagedRestartMarker = 'NATIVE_GETTOK_MANAGED_RESTART_HOLD';
+export const nativeManagedRestartRefusal = Object.freeze({
+  code: 'hold',
+  reason: 'native-managed-model-admission-unavailable',
+});
 
 export interface MockUpstreamCall {
   readonly requestId: string;
@@ -35,6 +41,8 @@ export interface MockUpstream {
     at: string;
     requestId: string;
     toolCallId?: string;
+    nativeCommandId?: string;
+    refusal?: typeof nativeManagedRestartRefusal;
   }[];
   readonly heldRequestIds: readonly string[];
   close(): Promise<void>;
@@ -260,7 +268,10 @@ export async function startMockUpstream(
   const calls: MockUpstreamCall[] = [];
   const events: MockUpstream['events'][number][] = [];
   const heldRequestIds = new Set<string>();
-  const issuedReadCalls = new Set<string>();
+  const issuedToolCalls = new Map<
+    string,
+    { kind: 'read' | 'managed-restart'; commandId?: string }
+  >();
   const server = createServer((request, response) => {
     void (async () => {
       const path = new URL(request.url ?? '/', 'http://mock.invalid').pathname;
@@ -358,57 +369,125 @@ export async function startMockUpstream(
       if (
         options.nativeReadOnlyToolPath &&
         path === '/v1/chat/completions' &&
-        prompt.includes('NATIVE_GETTOK_TOOL_READ')
+        (prompt.includes('NATIVE_GETTOK_TOOL_READ') || prompt.includes(nativeManagedRestartMarker))
       ) {
+        const restart = prompt.includes(nativeManagedRestartMarker);
+        let restartInput: JsonRecord | undefined;
+        if (restart) {
+          const selected = /NATIVE_GETTOK_MANAGED_RESTART_HOLD (\{[^\r\n]{1,4096}\})/.exec(prompt);
+          try {
+            restartInput = record(JSON.parse(selected?.[1] ?? ''));
+          } catch {
+            return json(response, 400, {
+              error: { message: 'Expected bounded native restart intent' },
+            });
+          }
+          if (
+            prompt.includes('NATIVE_GETTOK_TOOL_READ') ||
+            !isDeepStrictEqual(Object.keys(restartInput).sort(), [
+              'action',
+              'commandId',
+              'expectedGeneration',
+              'launchId',
+              'memberId',
+              'rosterRevision',
+            ]) ||
+            restartInput.action !== 'restart' ||
+            !['commandId', 'expectedGeneration', 'launchId', 'memberId'].every(
+              (key) =>
+                typeof restartInput![key] === 'string' &&
+                (restartInput![key] as string).trim() === restartInput![key] &&
+                (restartInput![key] as string).length > 0 &&
+                (restartInput![key] as string).length <= 256
+            ) ||
+            !/^[a-f0-9]{64}$/.test(String(restartInput.rosterRevision))
+          )
+            return json(response, 400, { error: { message: 'Invalid native restart intent' } });
+        }
+        const nativeCommandId = restartInput?.commandId as string | undefined;
         const messages = Array.isArray(body.messages) ? body.messages.map(record) : [];
         const lastUser = messages.findLastIndex((item) => item.role === 'user');
         const results = messages.slice(lastUser + 1).filter((item) => item.role === 'tool');
-        const result = results.find(
-          (item) => typeof item.tool_call_id === 'string' && issuedReadCalls.has(item.tool_call_id)
-        );
+        const result = results.find((item) => {
+          const issued =
+            typeof item.tool_call_id === 'string'
+              ? issuedToolCalls.get(item.tool_call_id)
+              : undefined;
+          return (
+            issued?.kind === (restart ? 'managed-restart' : 'read') &&
+            issued.commandId === nativeCommandId
+          );
+        });
         if (results.length) {
           if (!result)
             return json(response, 400, {
-              error: { message: 'Expected the issued fixture read tool call identity' },
+              error: { message: 'Expected the issued fixture tool call identity' },
             });
-          if (!contentText(result.content).includes('Disposable native GetTok Desktop fixture'))
+          let expected =
+            !restart &&
+            contentText(result.content).includes('Disposable native GetTok Desktop fixture');
+          if (restart && results.length === 1) {
+            const text = contentText(result.content);
+            try {
+              expected =
+                Buffer.byteLength(text) <= 4096 &&
+                isDeepStrictEqual(JSON.parse(text), { error: nativeManagedRestartRefusal });
+            } catch {
+              /* A generic exception or malformed tool result is not owner evidence. */
+            }
+          }
+          if (!expected)
             return json(response, 400, {
-              error: { message: 'Expected the actual fixture read tool result' },
+              error: { message: 'Expected the exact actual fixture tool result' },
             });
+          if (restart) issuedToolCalls.delete(result.tool_call_id as string);
           events.push({
             kind: 'tool_result',
             at: new Date().toISOString(),
             requestId,
             toolCallId: result.tool_call_id as string,
+            ...(restart ? { nativeCommandId, refusal: nativeManagedRestartRefusal } : {}),
           });
-          return chat(response, model, 'NATIVE_TOOL_RESULT_OK', usage, body.stream === true);
+          return chat(
+            response,
+            model,
+            restart ? 'NATIVE_MANAGED_RESTART_HELD' : 'NATIVE_TOOL_RESULT_OK',
+            usage,
+            body.stream === true
+          );
         }
         const functions = Array.isArray(body.tools)
           ? body.tools.map(record).map((item) => record(item.function))
           : [];
-        const read = functions.find(
-          (item) => typeof item.name === 'string' && /(?:^|_)read$/.test(item.name)
+        const matches = functions.filter(
+          (item) =>
+            typeof item.name === 'string' &&
+            (restart ? /(?:^|_)team_member_action_prepare$/ : /(?:^|_)read$/).test(item.name)
         );
-        if (!read)
+        const selectedTool = matches[0];
+        if (!selectedTool || (restart && matches.length !== 1))
           return json(response, 400, {
-            error: { message: 'Actual OpenCode read tool is required' },
+            error: { message: 'One actual native fixture tool is required' },
           });
         const toolCall = {
           id: `call_${randomUUID()}`,
           type: 'function',
           function: {
-            name: read.name,
-            arguments: JSON.stringify({ filePath: options.nativeReadOnlyToolPath }),
+            name: selectedTool.name,
+            arguments: JSON.stringify(restartInput ?? { filePath: options.nativeReadOnlyToolPath }),
           },
         };
-        // A matching heading from an unrelated tool cannot qualify the read.
-        // Retain the identity actually sent to the runtime for its continuation.
-        issuedReadCalls.add(toolCall.id);
+        // Only this original call and command can qualify its actual continuation.
+        issuedToolCalls.set(toolCall.id, {
+          kind: restart ? 'managed-restart' : 'read',
+          commandId: nativeCommandId,
+        });
         events.push({
           kind: 'tool_call',
           at: new Date().toISOString(),
           requestId,
           toolCallId: toolCall.id,
+          ...(restart ? { nativeCommandId } : {}),
         });
         const shell = {
           id: `chatcmpl-${randomUUID()}`,

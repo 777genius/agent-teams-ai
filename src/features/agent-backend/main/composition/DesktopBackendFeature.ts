@@ -505,12 +505,13 @@ export class DesktopBackendFeature {
   async captureTeamCreation(contextId: string, guard: BackendRequestGuard) {
     const target = await this.registry(contextId, guard);
     const captured = this.clients.get(ownerKey(target.owner));
-    if (!this.router || !captured) throw new BackendRoutingError('unavailable');
+    const router = this.router;
+    if (!router || !captured) throw new BackendRoutingError('unavailable');
     return withTeamCreationOperations(
       (creationCapture) =>
         captureCreatedTeamConversation({
           ...target,
-          router: this.router,
+          router,
           contextId,
           guard,
           requestTimeoutMs: captured.client.profile.requestTimeoutMs,
@@ -518,7 +519,7 @@ export class DesktopBackendFeature {
           refreshSources: (cwd) => this.refreshLaunchConfiguration(contextId, cwd, guard),
           register: (record) => this.registerDynamic(record, target.owner, contextId, guard),
         }),
-      { contextId, ownerResourceRef: this.router.ownerDisplayRef(target.owner) },
+      { contextId, ownerResourceRef: router.ownerDisplayRef(target.owner) },
       () => this.options.teamOperations?.()
     );
   }

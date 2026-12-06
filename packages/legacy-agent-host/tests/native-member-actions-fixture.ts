@@ -18,6 +18,7 @@ import { runtimeMemberProfileSchema } from '../dist/composition/runtimeProfile.j
 import { normalizeBinding, runtimeDigest as digest } from '../dist/runtime/identity.js';
 import type { RuntimeMemberProfile } from '../dist/composition/runtimeProfile.js';
 import type { HostedTeam, MemberEntry } from '../dist/composition/MemberEntry.js';
+import type { TeamSavedSettings } from '../dist/team/contracts.js';
 import type { Session, Event, Input } from '@agent-teams/provider-session-contracts';
 
 export class Driver implements Session {
@@ -75,7 +76,8 @@ export class Driver implements Session {
 }
 export async function fixture(t: TestContext, openTarget = true,
   readiness?: { now(): number; ready: Set<string> },
-  selectProfile?: (profile: RuntimeMemberProfile, root: string) => RuntimeMemberProfile) {
+  selectProfile?: (profile: RuntimeMemberProfile, root: string) => RuntimeMemberProfile,
+  savedSettings?: (root: string) => TeamSavedSettings) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-native-member-actions-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const binding = {
@@ -127,13 +129,16 @@ export async function fixture(t: TestContext, openTarget = true,
     })),
   ];
   const store = new TeamOwnerStore(root, binding.teamName);
-  const owner = createFilesystemTeamOwner({ root, store, binding, members, grants });
+  const saved = savedSettings?.(root);
+  const owner = createFilesystemTeamOwner({ root, store, binding, members, grants,
+    ...(saved ? { savedSettings: saved } : {}) });
   const human = owner.connect('human');
   const team: HostedTeam = {
     definition: {
       binding,
       members: structuredClone(members),
       grants,
+      ...(saved ? { savedSettings: saved } : {}),
       scope: {
         projectId: 'TEST-project',
         workspaceId: 'TEST-workspace',

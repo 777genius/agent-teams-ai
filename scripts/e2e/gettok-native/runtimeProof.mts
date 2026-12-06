@@ -6,10 +6,22 @@ import path from 'node:path';
 
 import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
+import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
+import {
+  nativeManagedRestartMarker,
+  nativeManagedRestartRefusal,
+} from '../gateway-provider/mockUpstream.ts';
 
 import type { ElectronAPI } from '../../../src/shared/types/api.ts';
 import type { MemberLogSummary, SendMessageResult } from '../../../src/shared/types/team.ts';
-import type { MockUpstreamCall } from '../gateway-provider/mockUpstream.ts';
+import type { MockUpstream, MockUpstreamCall } from '../gateway-provider/mockUpstream.ts';
+import type { BackendLaunchSnapshot } from '../../../src/features/agent-backend/contracts/launch.ts';
+import type { BackendRosterConfiguration } from '../../../src/features/agent-backend/contracts/roster.ts';
+import type {
+  BackendOperationResult,
+  BackendRuntimeSnapshot,
+} from '../../../src/features/agent-backend/contracts/operations.ts';
+import type { GatewayMemberBindingDto } from '../../../src/features/gateway-provider/contracts/index.ts';
 
 export const nativeMaximumOutputTokens = 32_000;
 export const nativeMaximumInputBytes = 65_536;
@@ -88,12 +100,14 @@ export async function sendTurn(
   team: string,
   member: string,
   text: string,
-  messageId = randomUUID()
+  messageId = randomUUID(),
+  actionMode?: 'do'
 ): Promise<SendMessageResult> {
   const result = await invoke<SendMessageResult>(desktop.page, 'teams', 'sendMessage', team, {
     member,
     text,
     messageId,
+    ...(actionMode ? { actionMode } : {}),
   });
   assert(
     result.deliveredToInbox || result.deliveredViaStdin || result.runtimeDelivery?.accepted,
@@ -130,6 +144,161 @@ export async function expectOutput(
     member,
     token,
     observed: true,
+  });
+}
+
+/** A refused native operation cannot replace an existing owner or stop its runtime. */
+export function assertNativeRestartPreserved(
+  before: {
+    roster: BackendRosterConfiguration;
+    launch: BackendLaunchSnapshot;
+    bindings: GatewayMemberBindingDto[];
+    runtime: BackendRuntimeSnapshot;
+  },
+  after: typeof before
+): void {
+  assert.deepEqual(after.roster, before.roster, 'Native hold must not change the saved roster');
+  assert.deepEqual(
+    after.bindings,
+    before.bindings,
+    'Native hold must retain every funding binding'
+  );
+  assert.equal(after.launch.launchId, before.launch.launchId);
+  assert.equal(after.launch.rosterRevision, before.launch.rosterRevision);
+  const allocations = (launch: BackendLaunchSnapshot) =>
+    launch.members.map((member) => ({
+      memberId: member.memberId,
+      generation: member.generation,
+      attemptId: member.attemptId,
+      status: member.status,
+      nativeReady: member.nativeReady,
+      usable: member.usable,
+    }));
+  assert.deepEqual(allocations(after.launch), allocations(before.launch));
+  assert.equal(after.runtime.memberId, before.runtime.memberId);
+  assert.equal(after.runtime.generation, before.runtime.generation);
+  assert.equal(after.runtime.phase, before.runtime.phase);
+  assert.equal(after.runtime.custody, 'owned');
+  assert(after.runtime.attached && after.runtime.nativeReady && !after.runtime.sealed);
+}
+
+/** Real lead DO -> native MCP -> exact owner refusal, followed by the same member working. */
+export async function expectManagedNativeRestartHold(
+  desktop: DesktopFixture,
+  logicalTeam: string,
+  executionTeam: string,
+  memberName: string,
+  upstream: MockUpstream
+): Promise<void> {
+  const handle = { handleId: parseHostTeamSelectionKey(executionTeam) };
+  const read = async (
+    operation: 'team.roster.read' | 'team.launch.read' | 'runtime.read',
+    payload: object = {}
+  ) => {
+    const result = await invoke<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
+      handle,
+      commandId: randomUUID(),
+      operation,
+      payload,
+    });
+    assert(result.ok && result.value, 'The original Host owner must remain readable');
+    return result.value;
+  };
+  const observe = async () => {
+    const roster = await read('team.roster.read');
+    const launch = await read('team.launch.read');
+    assert('removedMembers' in roster && 'revision' in roster && 'members' in roster);
+    assert('launchId' in launch && 'rosterRevision' in launch && 'members' in launch);
+    const original = (roster as BackendRosterConfiguration).members.filter(
+      (member) => member.name === memberName
+    );
+    assert.equal(original.length, 1, 'The authored member must have one original Host identity');
+    const selected = (launch as BackendLaunchSnapshot).members.filter(
+      (member) => member.memberId === original[0]!.memberId
+    );
+    assert.equal(selected.length, 1);
+    assert(selected[0]!.generation && selected[0]!.nativeReady && selected[0]!.usable);
+    const runtime = await read('runtime.read', {
+      memberId: selected[0]!.memberId,
+      expectedGeneration: selected[0]!.generation,
+    });
+    assert('inputs' in runtime && 'generation' in runtime);
+    assert.equal(runtime.memberId, selected[0]!.memberId);
+    assert.equal(runtime.generation, selected[0]!.generation);
+    const bindings = await invoke<GatewayMemberBindingDto[]>(
+      desktop.page,
+      'gatewayProvider',
+      'listGatewayBindings',
+      logicalTeam
+    );
+    bindings.sort((a, b) => a.memberName.localeCompare(b.memberName));
+    assert(bindings.find((binding) => binding.memberName === memberName)?.managed);
+    return {
+      roster: roster as BackendRosterConfiguration,
+      launch: launch as BackendLaunchSnapshot,
+      runtime: runtime as BackendRuntimeSnapshot,
+      bindings,
+    };
+  };
+  const before = await observe();
+  assertNativeRestartPreserved(before, before);
+  const commandId = randomUUID();
+  const input = {
+    commandId,
+    launchId: before.launch.launchId,
+    memberId: before.runtime.memberId,
+    rosterRevision: before.launch.rosterRevision,
+    expectedGeneration: before.runtime.generation,
+    action: 'restart',
+  };
+  const callsBefore = upstream.calls.length;
+  const eventsBefore = upstream.events.length;
+  const sent = await sendTurn(
+    desktop,
+    executionTeam,
+    'team-lead',
+    `${nativeManagedRestartMarker} ${JSON.stringify(input)}`,
+    randomUUID(),
+    'do'
+  );
+  await expectOutput(desktop, executionTeam, 'team-lead', 'NATIVE_MANAGED_RESTART_HELD');
+  const events = upstream.events
+    .slice(eventsBefore)
+    .filter((event) => event.nativeCommandId === commandId);
+  assert.equal(events.length, 2, 'One original tool call must have one actual owner result');
+  assert.equal(events[0]!.kind, 'tool_call');
+  assert.equal(events[1]!.kind, 'tool_result');
+  assert(events[0]!.toolCallId && events[0]!.toolCallId === events[1]!.toolCallId);
+  assert.deepEqual(events[1]!.refusal, nativeManagedRestartRefusal);
+  const calls = upstream.calls.slice(callsBefore);
+  assert.equal(calls.length, 2, 'Only the existing lead call and result continuation may infer');
+  assertQualifiedRequests(calls, {
+    outputTokens: nativeMaximumOutputTokens,
+    outputControl: 'max_completion_tokens',
+  });
+  assert(calls.every((call) => call.inputTokens === 0 && call.outputTokens === 0));
+  const afterHold = await observe();
+  assertNativeRestartPreserved(before, afterHold);
+  assert.deepEqual(
+    afterHold.runtime.inputs,
+    before.runtime.inputs,
+    'Native hold cannot dispatch to the target'
+  );
+  const token = `STRICT_LAUNCH_NATIVE_AFTER_GUARD_${commandId}`;
+  await sendTurn(desktop, executionTeam, memberName, `Output only this exact token: ${token}`);
+  await expectOutput(desktop, executionTeam, memberName, token);
+  const continued = await observe();
+  assertNativeRestartPreserved(before, continued);
+  await desktop.evidence('native-managed-restart-hold.json', {
+    input,
+    messageId: sent.messageId,
+    toolCallId: events[0]!.toolCallId,
+    refusal: events[1]!.refusal,
+    existingLeadInferenceRequests: calls.length,
+    rosterUnchanged: true,
+    fundingBindingsUnchanged: true,
+    continuedGeneration: continued.runtime.generation,
+    continuedResponse: token,
   });
 }
 

@@ -249,10 +249,14 @@ async function fixture() {
   const recoveryFailure = vi.fn();
   const connector = {
     configureGatewayProvider: vi.fn<OpenCodeLocalProviderConnector['configureGatewayProvider']>(
-      async (input) => ({
-        providerId: input.providerId,
-        modelRoute: buildOpenCodeGatewayModelRoute(input),
-      })
+      async (input) => {
+        const providerId = input.providerId;
+        if (!providerId) throw new Error('The gateway fixture requires its managed provider.');
+        return {
+          providerId,
+          modelRoute: buildOpenCodeGatewayModelRoute({ ...input, providerId }),
+        };
+      }
     ),
   };
   const create = () =>

@@ -75,7 +75,7 @@ function fixture() {
 }
 
 describe('Host gateway original-operation reads', () => {
-  it.each([
+  it.each<[string, HostTeamOperation['payload'], string]>([
     [
       'runtime.open',
       { memberId: 'TEST-member', expectedGeneration: 'TEST-generation' },
@@ -111,7 +111,7 @@ describe('Host gateway original-operation reads', () => {
       { launchId: 'TEST-launch' },
       'team.launch.configuration.read',
     ],
-  ] as const)(
+  ])(
     'reads %s through an explicit control method without invoking work',
     async (method, payload, readMethod) => {
       const f = fixture();

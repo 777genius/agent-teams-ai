@@ -9,6 +9,7 @@ import {
   readNativeDenialWitness,
 } from '../../scripts/e2e/gettok-native/exhaustionProof.mts';
 import { captureNativeLaunchDiagnostics } from '../../scripts/e2e/gettok-native/launchDiagnostics.mts';
+import { assertNativeRestartPreserved } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import { expectBucket, expectOrdinaryRun } from '../../scripts/e2e/gettok-native/usageProof.mts';
 import { hostTeamRunId } from '../../src/features/agent-backend/contracts/teamRunSelection.ts';
 import { hostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
@@ -194,4 +195,99 @@ await test('Host launch diagnostics require the original public owner and run wi
   bundle.source = 'legacy';
   await assert.rejects(() => captureNativeLaunchDiagnostics(desktop, teamName, runId));
   assert.equal(evidence.length, 1);
+});
+
+await test('native hold proof rejects changed roster, funding or runtime generation and a stopped original member', () => {
+  const before: Parameters<typeof assertNativeRestartPreserved>[0] = {
+    roster: {
+      revision: 'original-roster',
+      removedMembers: [],
+      members: [{ memberId: 'paid', name: 'metered', role: 'member', settings: {} }],
+    },
+    launch: {
+      launchId: 'launch',
+      rosterRevision: 'original-roster',
+      status: 'ready',
+      ready: 1,
+      expected: 1,
+      retryCapability: 'same-binding-no-allocation-only',
+      members: [
+        {
+          memberId: 'paid',
+          generation: 'original-generation',
+          attemptId: 'attempt',
+          status: 'ready',
+          nativeReady: true,
+          usable: true,
+          controlAvailable: true,
+          noAllocation: false,
+          reason: 'context-applied',
+        },
+      ],
+    },
+    bindings: [
+      {
+        teamName: 'logical',
+        memberName: 'metered',
+        profileId: 'connection',
+        profileDisplayName: 'GetTok',
+        gatewayUsageRef: 'original-source',
+        boundAt: 'original-binding',
+        credentialStatus: 'ready',
+        managedModelRoute: 'gateway-managed/model',
+      },
+    ],
+    runtime: { ...runtime, memberId: 'paid', generation: 'original-generation', inputs: [] },
+  };
+  assertNativeRestartPreserved(before, structuredClone(before));
+  const continued = structuredClone(before);
+  continued.runtime.inputs.push({
+    inputId: 'later-original-member-turn',
+    phase: 'terminal',
+    terminal: 'succeeded',
+  });
+  assertNativeRestartPreserved(before, continued);
+  const changes: ((state: typeof before) => void)[] = [
+    (state) => {
+      state.roster.members.push({ memberId: 'new', name: 'new', role: 'member', settings: {} });
+    },
+    (state) => {
+      state.roster.revision = 'another-roster';
+    },
+    (state) => {
+      state.bindings[0]!.gatewayUsageRef = 'another-source';
+    },
+    (state) => {
+      state.bindings[0]!.boundAt = 'another-binding';
+    },
+    (state) => {
+      state.launch.members[0]!.generation = 'new-generation';
+    },
+    (state) => {
+      state.launch.members[0]!.attemptId = 'new-attempt';
+    },
+    (state) => {
+      state.runtime.memberId = 'another-member';
+    },
+    (state) => {
+      state.runtime.generation = 'new-generation';
+    },
+    (state) => {
+      state.runtime.attached = false;
+    },
+    (state) => {
+      state.runtime.sealed = true;
+    },
+    (state) => {
+      state.runtime.nativeReady = false;
+    },
+    (state) => {
+      state.runtime.custody = 'unknown';
+    },
+  ];
+  for (const change of changes) {
+    const after = structuredClone(before);
+    change(after);
+    assert.throws(() => assertNativeRestartPreserved(before, after));
+  }
 });
