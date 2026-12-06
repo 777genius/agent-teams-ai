@@ -137,4 +137,65 @@ describe('captured Create application boundary', () => {
     expect(target.submit).not.toHaveBeenCalled();
     expect(JSON.stringify(checked)).not.toContain('profileId');
   });
+  it('gives every provider group its own request budget so three sequential groups can outlast one shared clock', async () => {
+    vi.useFakeTimers({ toFake: ['performance', 'Date'] });
+    try {
+      const groups = ['team-lead', 'alice', 'bob'];
+      let started = 0;
+      let startedAt = 0;
+      const budgets: number[] = [];
+      const view = () => ({
+        preparationId: 'TEST-preparation',
+        draftDigest: 'a'.repeat(64),
+        ready: started === groups.length && performance.now() - startedAt >= 40_000,
+        probes: groups.map((memberName, index) => {
+          const done =
+            index < started - 1 || (index === started - 1 && performance.now() - startedAt >= 40_000);
+          return {
+            memberName,
+            commandId: `TEST-probe-${index}`,
+            model: 'TEST-model',
+            phase: index >= started ? ('not-started' as const) : done ? ('completed' as const) : ('running' as const),
+            ok: done,
+            expiresAt: Date.now() + 120_000,
+          };
+        }),
+      });
+      const target: CapturedTeamCreationPort = {
+        prepare: vi.fn(async (action, _input, readiness) => {
+          if (action === 'prepare') {
+            started += 1;
+            startedAt = performance.now();
+            if (readiness) budgets.push(readiness.remainingMs());
+          }
+          return view();
+        }),
+        submit: vi.fn(),
+      };
+      const request = structuredClone(draft);
+      request.members = [
+        { name: 'alice', providerId: 'opencode', model: 'x/TEST' },
+      ] as TeamCreateRequest['members'];
+      const checked = await prepareCreatedHostTeam({
+        target,
+        contextId: 'local',
+        preparationId: 'TEST-preparation',
+        draft: request,
+        guard: { isCurrent: () => true },
+        wait: async () => {
+          vi.advanceTimersByTime(5_000);
+        },
+      });
+      // 3 groups x 40 s = 120 s of flow: it timed out at the old shared 90 s clock.
+      expect(checked.ready).toBe(true);
+      expect(started).toBe(3);
+      expect(budgets).toHaveLength(3);
+      for (const budget of budgets) {
+        expect(budget).toBeLessThanOrEqual(100_000);
+        expect(budget).toBeGreaterThan(90_000);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

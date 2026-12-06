@@ -73,6 +73,13 @@ function managementProfileId(facts: HostProfileFacts, provider: ProviderKey): st
   return `${facts.profileId}-${provider}-management`;
 }
 
+/**
+ * A model check is valid until its admission plus this window. The Host checks provider groups one after
+ * another, so the window must outlast the slowest group plus the groups after it; every provider gets the
+ * same one so a Create or Launch with several providers does not lose its first proof before the last ends.
+ */
+const MODEL_PROBE_WINDOW_MS = 120_000;
+
 const limits = {
   queuedInputs: 8,
   inputBytes: 1_048_576,
@@ -117,7 +124,7 @@ function claudeManagement(facts: HostProfileFacts) {
     environment: { ...facts.claude.environment },
     settingSources: [] as string[],
     timeoutMs: 15_000,
-    modelProbeTimeoutMs: 30_000,
+    modelProbeTimeoutMs: MODEL_PROBE_WINDOW_MS,
   };
 }
 
@@ -154,6 +161,7 @@ function codexManagement(facts: HostProfileFacts) {
     executable: { ...codex.executable },
     environment: { ...codex.environment },
     timeoutMs: 15_000,
+    modelProbeTimeoutMs: MODEL_PROBE_WINDOW_MS,
   };
 }
 
@@ -194,7 +202,7 @@ function openCodeManagement(facts: HostProfileFacts) {
     endpoint: opencode.managementEndpoint,
     // A cold OpenCode server installs its plugin cache first, and free models answer slowly.
     timeoutMs: 60_000,
-    modelProbeTimeoutMs: 120_000,
+    modelProbeTimeoutMs: MODEL_PROBE_WINDOW_MS,
   };
 }
 
