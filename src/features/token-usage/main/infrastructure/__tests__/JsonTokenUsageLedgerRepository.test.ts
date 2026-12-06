@@ -375,14 +375,39 @@ describe('retained funding classification', () => {
       const ledger = new JsonTokenUsageLedgerRepository(file);
       await ledger.upsertRuns([run({ fundingSource: 'gettok' })]);
       await ledger.upsertEvents([
-        event({ fundingSource: 'gettok', cost: { estimatedUsd: 3, source: 'gateway' } }),
+        event({
+          fundingSource: 'gettok',
+          cost: {
+            estimatedUsd: 3,
+            billableUsd: 3,
+            apiEquivalentUsd: 3,
+            source: 'gateway',
+            billingMode: 'api',
+          },
+        }),
       ]);
       await ledger.upsertRuns([run({})]);
-      await ledger.upsertEvents([event({ cost: { estimatedUsd: 5, source: 'gateway' } })]);
+      await ledger.upsertEvents([
+        event({
+          cost: {
+            estimatedUsd: 5,
+            billableUsd: 5,
+            apiEquivalentUsd: 5,
+            source: 'gateway',
+            billingMode: 'api',
+          },
+        }),
+      ]);
       const retained = await new JsonTokenUsageLedgerRepository(file).readSnapshot();
       expect(retained.runs[0].fundingSource).toBe('gettok');
       expect(retained.events[0].fundingSource).toBe('gettok');
-      expect(retained.events[0].cost.estimatedUsd).toBe(5);
+      expect(retained.events[0].cost).toEqual({
+        estimatedUsd: 5,
+        billableUsd: 5,
+        apiEquivalentUsd: 5,
+        source: 'gateway',
+        billingMode: 'api',
+      });
       expect(retained.events).toHaveLength(1);
       const before = await readFile(file, 'utf8');
       await expect(ledger.upsertEvents([event({ fundingSource: 'other' })])).rejects.toThrow(
