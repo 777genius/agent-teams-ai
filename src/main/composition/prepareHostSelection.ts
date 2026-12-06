@@ -123,6 +123,21 @@ export function stripProviderSecrets(value: unknown): unknown {
   return kept;
 }
 
+/**
+ * The Host pins the OpenCode directories it runs in and refuses a path that is not its own real path
+ * (`profile-changed`). A user's HOME or XDG directory is often a symlink (data moved to another volume,
+ * `/tmp` on macOS), so the profile pins the resolved path instead of the one the user typed.
+ */
+export function canonicalizeDirectories(
+  environment: Record<string, string>,
+  keys: readonly string[]
+): void {
+  for (const key of keys) {
+    const path = environment[key];
+    if (path) environment[key] = realpathSync(path);
+  }
+}
+
 /** Used only when the user's own Codex config names no default model. */
 export const FALLBACK_CODEX_MODEL = 'gpt-5.5';
 
@@ -288,6 +303,13 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
             'npm_config_cache',
           ])
             mkdirSync(dirs[key]!, { recursive: true, mode: 0o700 });
+          canonicalizeDirectories(dirs, [
+            'HOME',
+            'XDG_CONFIG_HOME',
+            'XDG_DATA_HOME',
+            'XDG_STATE_HOME',
+            'XDG_CACHE_HOME',
+          ]);
           return {
             opencode: {
               executable: pin(input.opencodePath),
