@@ -15,6 +15,21 @@ export interface GetTokPickerTarget {
   bindings: GatewayMemberBindingsState;
 }
 
+function hasManagedReceipt(
+  bindings: readonly GatewayMemberBindingDto[],
+  receipt: GatewayMemberBindingDto
+): boolean {
+  return bindings.some(
+    (item) =>
+      item.teamName === receipt.teamName &&
+      item.memberName === receipt.memberName &&
+      item.gatewayUsageRef === receipt.gatewayUsageRef &&
+      item.boundAt === receipt.boundAt &&
+      item.managedModelRoute === receipt.managedModelRoute &&
+      item.managed?.kind === 'gettok'
+  );
+}
+
 /** Source selection and execution runtime are separate; ordinary same-runtime clicks clear funding. */
 export function useGetTokModelPicker(input: {
   target?: GetTokPickerTarget;
@@ -204,7 +219,7 @@ export function useGetTokModelPicker(input: {
       const ensured = target.bindings.runBinding
         ? await target.bindings.runBinding(ensure)
         : await ensure();
-      const replacedSaved = Boolean(binding && ensured.managedSaved === true);
+      const committedSaved = ensured.managedSaved === true;
       if (!ensured.managedModelRoute)
         throw new Error('GetTok did not return the selected participant model route.');
       // An accepted Main-side binding can outlive a failed follow-up UI read.
@@ -215,15 +230,16 @@ export function useGetTokModelPicker(input: {
         route: ensured.managedModelRoute,
       };
       let eligibilityLost = false;
+      let fresh: readonly GatewayMemberBindingDto[] | void;
       try {
-        await target.bindings.refresh();
+        fresh = await target.bindings.refresh();
       } finally {
         const current = inputRef.current;
         if (!mounted.current || contextRef.current !== context) {
           // Closing the picker does not commit its pending model choice.
           // The existing draft owner protects saved or superseding receipts.
           eligibilityLost = true;
-          if (!replacedSaved) {
+          if (!committedSaved) {
             pendingManaged.current = null;
             await target.bindings.discardBinding?.(ensured);
           }
@@ -233,7 +249,7 @@ export function useGetTokModelPicker(input: {
           !current.onSelectionChange
         ) {
           eligibilityLost = true;
-          if (!replacedSaved) {
+          if (!committedSaved) {
             pendingManaged.current = null;
             // The existing draft owner protects saved and replaced receipts.
             await target.bindings.discardBinding?.(ensured);
@@ -243,14 +259,19 @@ export function useGetTokModelPicker(input: {
             setInspected(true);
             setError(
               current.selectionDisabledReason ??
-                replacedSaved
+                (committedSaved
                   ? 'GetTok funding changed. Restore OpenCode readiness and refresh to reconcile its model.'
-                  : 'OpenCode is no longer available for this participant. GetTok selection was canceled.'
+                  : 'OpenCode is no longer available for this participant. GetTok selection was canceled.')
             );
           }
         }
       }
       if (eligibilityLost || !mounted.current || contextRef.current !== context) return;
+      if (!fresh) throw new Error('GetTok funding read did not confirm the selected recipient.');
+      if (!hasManagedReceipt(fresh, ensured)) {
+        pendingManaged.current = null;
+        throw new Error('Managed recipient changed during model setup.');
+      }
       pendingManaged.current = null;
       inputRef.current.onSelectionChange?.('opencode', ensured.managedModelRoute);
       setInspected(true);
@@ -270,15 +291,7 @@ export function useGetTokModelPicker(input: {
           target &&
           fresh
         ) {
-          const restored = fresh.find(
-            (item) => item.memberName === managedChoice.receipt.memberName
-          );
-          if (
-            !restored ||
-            restored.gatewayUsageRef !== managedChoice.receipt.gatewayUsageRef ||
-            restored.boundAt !== managedChoice.receipt.boundAt ||
-            restored.managedModelRoute !== managedChoice.route
-          ) {
+          if (!hasManagedReceipt(fresh, managedChoice.receipt)) {
             pendingManaged.current = null;
             throw new Error('Managed recipient changed during model recovery.');
           }

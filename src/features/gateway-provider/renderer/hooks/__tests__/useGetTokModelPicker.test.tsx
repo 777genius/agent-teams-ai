@@ -235,6 +235,7 @@ describe('GetTok source selection within the existing picker', () => {
     expect(newModel).toHaveBeenCalledOnce();
   });
   it('uses the existing draft owner and only sends a model selection, never endpoint or key data', async () => {
+    vi.mocked(target.bindings.refresh).mockResolvedValueOnce([receipt]);
     await render();
     await act(() => latest.choose(model));
     expect(target.bindings.runBinding).toHaveBeenCalledTimes(1);
@@ -246,6 +247,61 @@ describe('GetTok source selection within the existing picker', () => {
       subscriptionId: '10',
       runtimeId: 'opencode',
     });
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+  });
+  it('does not apply a managed selection when an authoritative read reports a superseding receipt', async () => {
+    const newer = {
+      ...receipt,
+      gatewayUsageRef: 'newer-ref',
+      boundAt: '2026-12-06T00:00:01Z',
+    };
+    vi.mocked(target.bindings.refresh).mockResolvedValueOnce([newer]);
+    await render();
+    await act(() => latest.choose(model));
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(latest.error).toContain('Retry');
+  });
+  it('recovers after a superseded binding read without repeating enrollment', async () => {
+    vi.mocked(target.bindings.refresh)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce([receipt]);
+    await render();
+    await act(() => latest.choose(model));
+    expect(selectRuntime).not.toHaveBeenCalled();
+    await act(() => latest.refresh());
+    expect(mocks.ensureRecipient).toHaveBeenCalledOnce();
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+  });
+  it('retains Main-confirmed saved funding even without a prior binding and preserves the lock reason', async () => {
+    target = createTarget([]);
+    const committed = { ...receipt, managedSaved: true as const };
+    mocks.ensureRecipient.mockResolvedValueOnce(committed);
+    let release!: () => void;
+    vi.mocked(target.bindings.refresh).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      })
+    );
+    await render();
+    let pending!: Promise<void>;
+    await act(() => {
+      pending = latest.choose(model);
+    });
+    await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
+    selectionDisabledReason = 'The teammate is synced with the lead model.';
+    await render();
+    await act(async () => {
+      release();
+      await pending;
+    });
+    expect(latest.error).toBe(selectionDisabledReason);
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    selectionDisabledReason = null;
+    await render();
+    vi.mocked(target.bindings.refresh).mockResolvedValueOnce([committed]);
+    await act(() => latest.refresh());
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
   it('recovers the exact GetTok model after its accepted binding read fails', async () => {
@@ -601,6 +657,7 @@ describe('GetTok source selection within the existing picker', () => {
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
   it('keeps the exact recipient route and refuses a missing route without a canonical-model fallback', async () => {
+    vi.mocked(target.bindings.refresh).mockResolvedValueOnce([receipt]);
     await render();
     await act(() => latest.choose(model));
     expect(selectRuntime).toHaveBeenLastCalledWith('opencode', receipt.managedModelRoute);
