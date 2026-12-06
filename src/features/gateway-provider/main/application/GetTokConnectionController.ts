@@ -241,8 +241,14 @@ export class GetTokConnectionController {
           try {
             await this.deps.client.revoke(token.accessToken);
             await this.deps.store.mutate((stored) => {
-              stored.connections[token.connection.grantId].revocationPending = false;
-              stored.connections[token.connection.grantId].revoked = true;
+              const grantId = token.connection.grantId;
+              const connection = stored.connections[grantId];
+              if (!connection) return;
+              connection.revocationPending = false;
+              connection.revoked = true;
+              if (stored.currentGrantId === grantId) delete stored.currentGrantId;
+              for (const recipient of Object.values(stored.recipients))
+                if (recipient.grantId === grantId) recipient.phase = 'revoked';
             });
           } catch {
             /* Retain the known cleanup obligation if remote custody is uncertain. */
