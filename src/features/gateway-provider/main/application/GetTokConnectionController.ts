@@ -77,7 +77,7 @@ export class GetTokConnectionController {
         throw new Error('Saved GetTok connection has no confirmed service origin.');
       stored.resource = this.deps.resource;
       if (stored.enrollment) stored.enrollment.phase = 'unknown';
-    });
+    }, { terminal: true });
     const local = await this.deps.store.read();
     // A retained withdrawal may already have reached the server before restart.
     for (const [grantId, connection] of Object.entries(local.connections))
@@ -249,7 +249,7 @@ export class GetTokConnectionController {
               if (stored.currentGrantId === grantId) delete stored.currentGrantId;
               for (const recipient of Object.values(stored.recipients))
                 if (recipient.grantId === grantId) recipient.phase = 'revoked';
-            });
+            }, { terminal: true });
           } catch {
             /* Retain the known cleanup obligation if remote custody is uncertain. */
           }
@@ -675,7 +675,7 @@ export class GetTokConnectionController {
         if (stored.currentGrantId && stored.connections[stored.currentGrantId])
           stored.connections[stored.currentGrantId].revocationPending = true;
         delete stored.currentGrantId;
-      });
+      }, { terminal: true });
       this.publish({
         phase: 'revocation_pending',
         status: null,
@@ -730,7 +730,7 @@ export class GetTokConnectionController {
             if (stored.currentGrantId === grantId) delete stored.currentGrantId;
             for (const recipient of Object.values(stored.recipients))
               if (recipient.grantId === grantId) recipient.phase = 'revoked';
-          });
+          }, { terminal: true });
           await this.deps.credentials.clear(grantId);
           this.revokingGrants.delete(grantId);
         });

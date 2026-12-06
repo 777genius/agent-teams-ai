@@ -55,6 +55,9 @@ const text = (value: unknown, limit: number): value is string =>
   !/[\x00-\x1f]/.test(value);
 
 /** Only non-secret receipts live here. Mutation identity is durable before a network mutation. */
+const MAX_STATE_BYTES = 1024 * 1024;
+const WITHDRAWAL_RESERVE_BYTES = 64 * 1024;
+
 export class JsonGetTokConnectionStore {
   private queue: Promise<unknown> = Promise.resolve();
   private confirmationRequired = true;
@@ -71,19 +74,25 @@ export class JsonGetTokConnectionStore {
     this.queue = work.catch(() => undefined);
     return work;
   }
-  mutate<T>(change: (state: GetTokLocalState) => T | Promise<T>): Promise<T> {
+  mutate<T>(
+    change: (state: GetTokLocalState) => T | Promise<T>,
+    options?: { terminal: true }
+  ): Promise<T> {
     const work = this.queue.then(async () => {
       const state = await this.load();
       const result = await change(state);
-      await this.persist(state);
+      await this.persist(state, options?.terminal === true);
       return result;
     });
     this.queue = work.catch(() => undefined);
     return work;
   }
-  private async persist(state: GetTokLocalState): Promise<void> {
+  private async persist(state: GetTokLocalState, terminal: boolean): Promise<void> {
     const body = JSON.stringify(state);
-    if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('GetTok state exceeds its limit.');
+    // New receipts cannot exhaust the bytes needed to durably withdraw a grant.
+    // Confirmed cleanup may use the reserve, never pending allocations.
+    const cap = terminal ? MAX_STATE_BYTES : MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES;
+    if (Buffer.byteLength(body) > cap) throw new Error('GetTok state exceeds its limit.');
     // A rejected rename or sync is not a rollback receipt. Confirm whichever
     // state remains visible before a later read can authorize remote work.
     this.confirmationRequired = true;

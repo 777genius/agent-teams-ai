@@ -247,7 +247,7 @@ export class GetTokRecipientCoordinator {
               current.revision = result.revision;
               current.keyId = result.keyId;
               return true;
-            });
+            }, { terminal: true });
             if (!recovered) continue;
           }
           const pending = await this.deps.store.mutate((stored) => {
@@ -262,7 +262,7 @@ export class GetTokRecipientCoordinator {
               current.expectedRevision = current.revision;
             }
             return structuredClone(current);
-          });
+          }, { terminal: true });
           if (!pending) continue;
           await this.deps.client.revokeRecipient(token.accessToken, pending.bindingId, {
             operationId: pending.operationId,
@@ -272,7 +272,7 @@ export class GetTokRecipientCoordinator {
             const current = stored.recipients[key];
             if (current?.operationId === pending.operationId && current.phase === 'revoking')
               current.phase = 'revoked';
-          });
+          }, { terminal: true });
         } catch (error) {
           // Retain this receipt for retry without starving independent abandoned recipients.
           failures.push(error);
