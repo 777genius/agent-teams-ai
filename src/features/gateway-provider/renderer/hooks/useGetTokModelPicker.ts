@@ -204,8 +204,7 @@ export function useGetTokModelPicker(input: {
       const ensured = target.bindings.runBinding
         ? await target.bindings.runBinding(ensure)
         : await ensure();
-      const replacedManaged =
-        managed && Boolean(binding?.managedModelRoute) && ensured.managedSaved === true;
+      const replacedSaved = Boolean(binding && ensured.managedSaved === true);
       if (!ensured.managedModelRoute)
         throw new Error('GetTok did not return the selected participant model route.');
       // An accepted Main-side binding can outlive a failed follow-up UI read.
@@ -224,7 +223,7 @@ export function useGetTokModelPicker(input: {
           // Closing the picker does not commit its pending model choice.
           // The existing draft owner protects saved or superseding receipts.
           eligibilityLost = true;
-          if (!replacedManaged) {
+          if (!replacedSaved) {
             pendingManaged.current = null;
             await target.bindings.discardBinding?.(ensured);
           }
@@ -234,7 +233,7 @@ export function useGetTokModelPicker(input: {
           !current.onSelectionChange
         ) {
           eligibilityLost = true;
-          if (!replacedManaged) {
+          if (!replacedSaved) {
             pendingManaged.current = null;
             // The existing draft owner protects saved and replaced receipts.
             await target.bindings.discardBinding?.(ensured);
@@ -244,7 +243,7 @@ export function useGetTokModelPicker(input: {
             setInspected(true);
             setError(
               current.selectionDisabledReason ??
-                replacedManaged
+                replacedSaved
                   ? 'GetTok funding changed. Restore OpenCode readiness and refresh to reconcile its model.'
                   : 'OpenCode is no longer available for this participant. GetTok selection was canceled.'
             );

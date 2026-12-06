@@ -463,6 +463,31 @@ describe('GetTok source selection within the existing picker', () => {
       expect(latest.error).toContain('no longer available');
     }
   );
+  it('keeps a committed GetTok switch after replacing a saved ordinary gateway source', async () => {
+    const ordinary = { ...receipt, managed: undefined, managedModelRoute: undefined };
+    target = createTarget([ordinary]);
+    await render();
+    const next = {
+      ...receipt,
+      gatewayUsageRef: 'new-gettok-from-ordinary',
+      boundAt: '2026-12-06T00:00:01Z',
+      managedSaved: true as const,
+    };
+    mocks.ensureRecipient.mockResolvedValueOnce(next);
+    let release!: () => void;
+    vi.mocked(target.bindings.refresh).mockImplementationOnce(
+      async () => new Promise<void>((resolve) => { release = resolve; })
+    );
+    let pending!: Promise<void>;
+    await act(() => { pending = latest.choose(model); });
+    await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
+    runtimeSelectable = false;
+    await render();
+    await act(async () => { release(); await pending; });
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(latest.error).toContain('funding changed');
+  });
   it('preserves a committed managed replacement when the previous saved model loses eligibility', async () => {
     await render();
     const nextReceipt: GatewayMemberBindingDto = {
