@@ -97,6 +97,7 @@ export function useGetTokModelPicker(input: {
       return;
     }
     if (!managed || !commitOrdinary) {
+      pendingOrdinary.current = null;
       setInspected(false);
       selectOrdinary();
       return;

@@ -214,6 +214,23 @@ describe('GetTok source selection within the existing picker', () => {
     expect(unbindGatewayMember).toHaveBeenCalledTimes(1);
     expect(selected).toHaveBeenCalledOnce();
   });
+  it('does not replay an old recovered choice after a newer ordinary model wins', async () => {
+    const oldModel = vi.fn();
+    vi.mocked(target.bindings.refresh)
+      .mockRejectedValueOnce(new Error('synthetic post-detach read failure'))
+      .mockResolvedValue([]);
+    await render();
+    await act(() => latest.navigate('opencode', oldModel));
+    expect(oldModel).not.toHaveBeenCalled();
+    target.bindings = { ...target.bindings, bindings: [], boundMemberNames: new Set() };
+    await render();
+    const newModel = vi.fn();
+    await act(() => latest.navigate('codex', newModel));
+    expect(newModel).toHaveBeenCalledOnce();
+    await act(() => latest.refresh());
+    expect(oldModel).not.toHaveBeenCalled();
+    expect(newModel).toHaveBeenCalledOnce();
+  });
   it('uses the existing draft owner and only sends a model selection, never endpoint or key data', async () => {
     await render();
     await act(() => latest.choose(model));
