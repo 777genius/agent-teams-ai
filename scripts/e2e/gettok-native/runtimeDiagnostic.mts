@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 import { startMockUpstream } from '../gateway-provider/mockUpstream.ts';
 import { stopOwnedGroup } from '../task-folders/shutdown.ts';
+import { nativeLifecycleSummary } from './nativeLifecycle.mts';
 import { nativeDesktopInheritedEnvironment, repo } from './support.mts';
 
 const selectedModel = 'gateway-native-diagnostic/gpt-5.1';
@@ -63,7 +64,10 @@ async function verifyFixtureDataRoot(dataRoot: string): Promise<void> {
     throw new DiagnosticFault('owner_unverified');
   for (const marker of ['.gettok-native-e2e-owner', '.gettok-native-runtime-diagnostic-owner']) {
     try {
-      const file = await open(path.join(root, marker), constants.O_RDONLY | constants.O_NOFOLLOW);
+      const file = await open(
+        path.join(root, marker),
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+      );
       try {
         const metadata = await file.stat();
         if (
@@ -104,6 +108,117 @@ async function childDirectories(parent: string): Promise<string[]> {
   return entries
     .filter((entry) => entry.isDirectory() && !entry.isSymbolicLink())
     .map((entry) => path.join(parent, entry.name));
+}
+
+/** Read only fixed native log paths beneath the exact private fixture marker. */
+export async function observeNativeLifecycle(dataRoot: string) {
+  const profiles: {
+    profile: number;
+    bytesRead: number;
+    sourceTruncated: boolean;
+    summary: ReturnType<typeof nativeLifecycleSummary>;
+  }[] = [];
+  let truncated = false;
+  let expired = false;
+  const deadline = Date.now() + 2000;
+  const checkDeadline = () => {
+    if (expired || Date.now() >= deadline) {
+      expired = true;
+      throw new DiagnosticFault('observation_deadline');
+    }
+  };
+  const snapshot = (code: 'observed' | DiagnosticCode) => ({
+    code,
+    profiles: [...profiles],
+    truncated: truncated || code === 'observation_deadline',
+  });
+  const capture = (async () => {
+    try {
+      await verifyFixtureDataRoot(dataRoot);
+      checkDeadline();
+      const roots = await childDirectories(path.join(dataRoot, 'opencode', 'profiles'));
+      checkDeadline();
+      truncated = roots.length > 8;
+      const filenames = [
+        path.join(dataRoot, 'opencode', 'log', 'opencode.log'),
+        ...roots
+          .sort()
+          .slice(0, 8)
+          .map((root) => path.join(root, 'data', 'opencode', 'log', 'opencode.log')),
+      ];
+      let budget = 2 * 1024 * 1024;
+      for (const [profile, filename] of filenames.entries()) {
+        checkDeadline();
+        if (budget <= 0) {
+          truncated = true;
+          break;
+        }
+        try {
+          if ((await realpath(filename)) !== filename) throw new DiagnosticFault('receipt_invalid');
+          checkDeadline();
+          const file = await open(
+            filename,
+            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+          );
+          try {
+            checkDeadline();
+            const metadata = await file.stat();
+            checkDeadline();
+            if (
+              !metadata.isFile() ||
+              metadata.nlink !== 1 ||
+              metadata.uid !== process.getuid?.() ||
+              !Number.isSafeInteger(metadata.size) ||
+              metadata.size < 0
+            )
+              throw new DiagnosticFault('receipt_invalid');
+            const length = Math.min(metadata.size, 524_288, budget);
+            const offset = metadata.size - length;
+            const buffer = Buffer.alloc(length);
+            const { bytesRead } = await file.read(buffer, 0, length, offset);
+            checkDeadline();
+            budget -= bytesRead;
+            let source = buffer.subarray(0, bytesRead).toString('utf8');
+            const incompleteLastLine = source.length > 0 && !source.endsWith('\n');
+            if (offset > 0) source = source.slice(source.indexOf('\n') + 1);
+            if (incompleteLastLine)
+              source = source.slice(0, Math.max(0, source.lastIndexOf('\n') + 1));
+            profiles.push({
+              profile,
+              bytesRead,
+              sourceTruncated: offset > 0 || bytesRead < length || incompleteLastLine,
+              summary: nativeLifecycleSummary(source),
+            });
+          } finally {
+            await file.close();
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+      }
+      checkDeadline();
+      return snapshot('observed');
+    } catch (error) {
+      return snapshot(error instanceof DiagnosticFault ? error.code : 'operation_failed');
+    }
+  })();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      capture,
+      new Promise<ReturnType<typeof snapshot>>((resolve) => {
+        timer = setTimeout(
+          () => {
+            expired = true;
+            resolve(snapshot('observation_deadline'));
+          },
+          Math.max(1, deadline - Date.now())
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 async function nativeReceipts(dataRoot: string, deadline: number): Promise<NativeReceipt[]> {
   await verifyFixtureDataRoot(dataRoot);
@@ -430,6 +545,40 @@ const runtimeStates = [
   'mcp_unavailable',
   'unknown_error',
 ] as const;
+const authorityErrorPrefixes = [
+  'OpenCode selected readiness authority changed during execution proof',
+  'OpenCode selected readiness host/config/auth/project/MCP authority is unavailable',
+] as const;
+const authorityPhases = [
+  'initial',
+  'live_config',
+  'app_mcp',
+  'project_behavior',
+  'profile_scope',
+  'effective_agents',
+  'authority_checks',
+  'behavior_evidence',
+] as const;
+const authorityErrorClasses = [
+  'TypeError',
+  'RangeError',
+  'SyntaxError',
+  'Error',
+  'non_error',
+] as const;
+
+/** Match the complete producer message; only fixed enum values leave this boundary. */
+function authorityExceptionFields(value: unknown) {
+  if (typeof value === 'string') {
+    for (const prefix of authorityErrorPrefixes)
+      for (const phase of authorityPhases)
+        for (const errorClass of authorityErrorClasses)
+          if (value === `${prefix} (exception:${phase}:${errorClass})`)
+            return { authorityPhase: phase, authorityErrorClass: errorClass };
+  }
+  return { authorityPhase: null, authorityErrorClass: null };
+}
+
 function classifyRuntimeFailure(value: unknown): string {
   if (typeof value !== 'string') return 'unknown';
   if (
@@ -438,14 +587,8 @@ function classifyRuntimeFailure(value: unknown): string {
     )
   )
     return 'native_request_timeout';
-  if (value.startsWith('OpenCode selected readiness authority changed during execution proof'))
-    return 'post_probe_authority_unavailable';
-  if (
-    value.startsWith(
-      'OpenCode selected readiness host/config/auth/project/MCP authority is unavailable'
-    )
-  )
-    return 'pre_probe_authority_unavailable';
+  if (value.startsWith(authorityErrorPrefixes[0])) return 'post_probe_authority_unavailable';
+  if (value.startsWith(authorityErrorPrefixes[1])) return 'pre_probe_authority_unavailable';
   if (
     [
       'native_custody_protocol',
@@ -474,6 +617,7 @@ export function nativeRuntimeDiagnosticSummary(value: unknown) {
     requiredToolsPresent: data.requiredToolsPresent === true,
     selectedModelMatched: data.modelId === selectedModel,
     errorCode: envelope.ok === false ? classifyRuntimeFailure(error.message) : null,
+    ...authorityExceptionFields(envelope.ok === false ? error.message : null),
     missing: Array.isArray(data.missing)
       ? data.missing.slice(0, 8).map(classifyRuntimeFailure)
       : [],
@@ -784,6 +928,7 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
   } finally {
     monitorStopped = true;
     await monitoring;
+    const lifecycle = await observeNativeLifecycle(dirs.data);
     if (pins && env) {
       try {
         const request = path.join(profile, 'cleanup-input.json'),
@@ -874,6 +1019,7 @@ async function runRuntimeDiagnostic(temporaryRoot: string): Promise<void> {
           exit,
           result,
           observations,
+          lifecycle,
           upstreamRequestCount: upstream?.calls.length ?? 0,
           cleanup: {
             exit: cleanupExit,

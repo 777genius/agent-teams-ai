@@ -83,6 +83,8 @@ await test('runtime diagnostic projects finite codes without private CLI config 
   assert.equal(value.launchAllowed, false);
   assert.equal(value.durationMs, null);
   assert.equal(value.missing.length, 8);
+  assert.equal(value.authorityPhase, null);
+  assert.equal(value.authorityErrorClass, null);
   assert(!JSON.stringify(value).includes(privateValue));
   assert.equal(
     nativeRuntimeDiagnosticSummary({
@@ -91,6 +93,86 @@ await test('runtime diagnostic projects finite codes without private CLI config 
     }).errorCode,
     'native_request_timeout'
   );
+});
+
+await test('runtime diagnostic retains exact authority exception phase and class', () => {
+  const privateValue = 'PRIVATE_AUTHORITY_EXCEPTION_DETAILS';
+  for (const [prefix, errorCode] of [
+    [
+      'OpenCode selected readiness authority changed during execution proof',
+      'post_probe_authority_unavailable',
+    ],
+    [
+      'OpenCode selected readiness host/config/auth/project/MCP authority is unavailable',
+      'pre_probe_authority_unavailable',
+    ],
+  ]) {
+    for (const [phase, errorClass] of [
+      ['initial', 'Error'],
+      ['live_config', 'Error'],
+      ['app_mcp', 'TypeError'],
+      ['project_behavior', 'RangeError'],
+      ['profile_scope', 'SyntaxError'],
+      ['effective_agents', 'Error'],
+      ['authority_checks', 'non_error'],
+      ['behavior_evidence', 'Error'],
+    ]) {
+      const value = nativeRuntimeDiagnosticSummary({
+        ok: false,
+        error: {
+          message: `${prefix} (exception:${phase}:${errorClass})`,
+          stack: privateValue,
+          headers: { authorization: privateValue },
+        },
+        data: { config: { apiKey: privateValue } },
+      });
+      assert.equal(value.errorCode, errorCode);
+      assert.equal(value.authorityPhase, phase);
+      assert.equal(value.authorityErrorClass, errorClass);
+      assert(!JSON.stringify(value).includes(privateValue));
+    }
+  }
+});
+
+await test('runtime diagnostic discards unknown and contaminated authority exception text', () => {
+  const privateValue = 'PRIVATE_AUTHORITY_PATH_OR_HEADER';
+  for (const prefix of [
+    'OpenCode selected readiness authority changed during execution proof',
+    'OpenCode selected readiness host/config/auth/project/MCP authority is unavailable',
+  ]) {
+    const valid = `${prefix} (exception:live_config:Error)`;
+    for (const message of [
+      undefined,
+      null,
+      1,
+      { toString: () => valid },
+      `${privateValue} ${valid}`,
+      ` ${valid}`,
+      `${valid} ${privateValue}`,
+      `${valid}\n${privateValue}`,
+      `${valid}\n`,
+      `${valid}\r\n`,
+      `${valid}\u2028`,
+      `${valid}\u2029`,
+      `${prefix} (exception:${privateValue}:Error)`,
+      `${prefix} (exception:live_config:${privateValue})`,
+      `${prefix} (exception:live_config:URIError)`,
+      `${prefix} (exception:live_config:Error:${privateValue})`,
+      `${prefix} (selected_config_match:provider)`,
+      prefix,
+    ]) {
+      const value = nativeRuntimeDiagnosticSummary({ ok: false, error: { message } });
+      assert.equal(value.authorityPhase, null);
+      assert.equal(value.authorityErrorClass, null);
+      assert(!JSON.stringify(value).includes(privateValue));
+    }
+    for (const ok of [true, undefined, 'false']) {
+      const value = nativeRuntimeDiagnosticSummary({ ok, error: { message: valid } });
+      assert.equal(value.errorCode, null);
+      assert.equal(value.authorityPhase, null);
+      assert.equal(value.authorityErrorClass, null);
+    }
+  }
 });
 
 await test(

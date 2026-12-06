@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { captureNativeLaunchDiagnostics } from './launchDiagnostics.mts';
 import {
   invoke,
   poll,
@@ -284,91 +285,96 @@ export async function launchOwnedTeam(
     allowExperimentalLocalModels: true,
   });
   assert(typeof launched.runId === 'string' && launched.runId.length > 0);
-  const prepared = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
-  const preparedLead = (await bindings(page, team)).find(
-    (binding) => binding.memberName === 'team-lead'
-  );
-  await desktop.evidence(receipt, {
-    mode,
-    stage: 'accepted',
-    leadBindingPresent: Boolean(preparedLead?.managed),
-    sameLeadSource: preparedLead?.gatewayUsageRef === lead.gatewayUsageRef,
-    leadModelMatchesSelection: prepared?.model === lead.managed.modelId,
-    leadModelMatchesRoute: prepared?.model === lead.managedModelRoute,
-  });
-  assert.equal(preparedLead?.gatewayUsageRef, lead.gatewayUsageRef);
-  await poll(
-    'actual OpenCode team readiness',
-    async () => {
-      const progress = await invoke<{ state: string; error?: string; message?: string }>(
+  try {
+    const prepared = await invoke<TeamCreateRequest | null>(page, 'teams', 'getSavedRequest', team);
+    const preparedLead = (await bindings(page, team)).find(
+      (binding) => binding.memberName === 'team-lead'
+    );
+    await desktop.evidence(receipt, {
+      mode,
+      stage: 'accepted',
+      leadBindingPresent: Boolean(preparedLead?.managed),
+      sameLeadSource: preparedLead?.gatewayUsageRef === lead.gatewayUsageRef,
+      leadModelMatchesSelection: prepared?.model === lead.managed.modelId,
+      leadModelMatchesRoute: prepared?.model === lead.managedModelRoute,
+    });
+    assert.equal(preparedLead?.gatewayUsageRef, lead.gatewayUsageRef);
+    await poll(
+      'actual OpenCode team readiness',
+      async () => {
+        const progress = await invoke<{ state: string; error?: string; message?: string }>(
+          page,
+          'teams',
+          'getProvisioningStatus',
+          launched.runId
+        );
+        await desktop.evidence('runtime-progress.json', progress);
+        assert(
+          !['failed', 'cancelled', 'disconnected'].includes(progress.state),
+          `Runtime ${progress.state}: ${progress.error ?? progress.message ?? ''}`
+        );
+        return progress.state === 'ready';
+      },
+      240_000
+    );
+    const context = await poll('owned project execution context', async () => {
+      const view = await invoke<TeamProjectContextView>(
         page,
         'teams',
-        'getProvisioningStatus',
-        launched.runId
+        'getProjectContextView',
+        team,
+        desktop.dirs.sandbox
       );
-      await desktop.evidence('runtime-progress.json', progress);
-      assert(
-        !['failed', 'cancelled', 'disconnected'].includes(progress.state),
-        `Runtime ${progress.state}: ${progress.error ?? progress.message ?? ''}`
+      assert.equal(view.mode, 'per_project', 'The actual default project history mode is required');
+      return view.state === 'ready' ? view : false;
+    });
+    assert.notEqual(context.executionTeamName, team);
+    const currentBindings = await bindings(page, team);
+    const sameLeadSource =
+      currentBindings.find((binding) => binding.memberName === 'team-lead')?.gatewayUsageRef ===
+      lead.gatewayUsageRef;
+    assert.deepEqual(
+      currentBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
+      selectedBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
+      'Preparing the project copy must preserve every logical participant funding source'
+    );
+    // Saved models are authored intent. The public live snapshot observes the
+    // qualified route actually prepared for this execution and its session.
+    const runtime = await poll('qualified funded runtime observations', async () => {
+      const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
+        page,
+        'teams',
+        'getTeamAgentRuntime',
+        context.executionTeamName
       );
-      return progress.state === 'ready';
-    },
-    240_000
-  );
-  const context = await poll('owned project execution context', async () => {
-    const view = await invoke<TeamProjectContextView>(
-      page,
-      'teams',
-      'getProjectContextView',
-      team,
-      desktop.dirs.sandbox
-    );
-    assert.equal(view.mode, 'per_project', 'The actual default project history mode is required');
-    return view.state === 'ready' ? view : false;
-  });
-  assert.notEqual(context.executionTeamName, team);
-  const currentBindings = await bindings(page, team);
-  const sameLeadSource =
-    currentBindings.find((binding) => binding.memberName === 'team-lead')?.gatewayUsageRef ===
-    lead.gatewayUsageRef;
-  assert.deepEqual(
-    currentBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
-    selectedBindings.map((binding) => [binding.memberName, binding.gatewayUsageRef]).sort(),
-    'Preparing the project copy must preserve every logical participant funding source'
-  );
-  // Saved models are authored intent. The public live snapshot observes the
-  // qualified route actually prepared for this execution and its session.
-  const runtime = await poll('qualified funded runtime observations', async () => {
-    const snapshot = await invoke<TeamAgentRuntimeSnapshot>(
-      page,
-      'teams',
-      'getTeamAgentRuntime',
-      context.executionTeamName
-    );
-    await desktop.evidence('actual-team-runtime.json', snapshot);
-    return snapshot.teamName === context.executionTeamName &&
-      snapshot.runId === launched.runId &&
-      currentBindings.every((binding) => {
-        const member = snapshot.members[binding.memberName];
-        return (
-          member?.providerId === 'opencode' &&
-          member.runtimeModel === binding.managedModelRoute &&
-          Boolean(member.runtimeSessionId)
-        );
-      })
-      ? snapshot
-      : false;
-  });
-  await desktop.evidence('runtime-project-context.json', {
-    mode,
-    state: context.state,
-    contextMode: context.mode,
-    distinctExecutionTeam: context.executionTeamName !== team,
-    sameRun: runtime.runId === launched.runId,
-    leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead.managedModelRoute,
-    sameLeadSource,
-  });
-  return context.executionTeamName;
+      await desktop.evidence('actual-team-runtime.json', snapshot);
+      return snapshot.teamName === context.executionTeamName &&
+        snapshot.runId === launched.runId &&
+        currentBindings.every((binding) => {
+          const member = snapshot.members[binding.memberName];
+          return (
+            member?.providerId === 'opencode' &&
+            member.runtimeModel === binding.managedModelRoute &&
+            Boolean(member.runtimeSessionId)
+          );
+        })
+        ? snapshot
+        : false;
+    });
+    await desktop.evidence('runtime-project-context.json', {
+      mode,
+      state: context.state,
+      contextMode: context.mode,
+      distinctExecutionTeam: context.executionTeamName !== team,
+      sameRun: runtime.runId === launched.runId,
+      leadModelMatchesRoute: runtime.members['team-lead']?.runtimeModel === lead.managedModelRoute,
+      sameLeadSource,
+    });
+    return context.executionTeamName;
+  } catch (error) {
+    await captureNativeLaunchDiagnostics(desktop, team, launched.runId).catch(() => undefined);
+    throw error;
+  }
 }
 export async function detachPaidMemberThroughUi(
   desktop: DesktopFixture,
