@@ -513,10 +513,15 @@ export async function createDesktopFixture(fixture: NativeFixture) {
         return false;
       });
       stage = 'secure-storage';
-      const storage = await invoke<{ encryptionMethod: string; backend: string }>(
-        page,
-        'apiKeys',
-        'getStorageStatus'
+      const storage = await poll(
+        'native secure storage startup status',
+        () =>
+          invoke<{ encryptionMethod: string; backend: string }>(
+            page,
+            'apiKeys',
+            'getStorageStatus'
+          ),
+        30_000
       );
       await evidence('secure-storage.json', storage);
       assert(
