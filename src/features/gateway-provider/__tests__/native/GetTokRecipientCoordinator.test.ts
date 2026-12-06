@@ -58,7 +58,7 @@ async function setup(savedMember?: boolean) {
       ? {}
       : {
           drafts: {
-            isMemberSaved: async () => savedMember,
+            isMemberSaved: async () => savedMember === true,
             hasSourceHistory: async () => false,
             configurationOperation: async (_team: string, action: () => Promise<void>) =>
               action(),
