@@ -500,7 +500,8 @@ export function createHostGatewayRuntime(deps: {
         const original = rows.find((row) => row.host.original)?.host.original;
         if (!original) continue;
         for (const snapshot of rows)
-          if (!snapshot.hostDispatched) await metadata.abortUnspawnedLaunch(snapshot.id);
+          if (!snapshot.hostDispatched)
+            await metadata.abortUnspawnedLaunch(snapshot.id, 'undispatched-only');
         if (!rows.some((row) => row.hostDispatched && !row.endedAt)) continue;
         try {
           const expected = rows[0]?.host.expectedBinding;
@@ -728,7 +729,9 @@ export function createHostGatewayRuntime(deps: {
             selected.current();
           }
         } catch (error) {
-          await Promise.allSettled(ids.map((id) => metadata.abortUnspawnedLaunch(id)));
+          await Promise.allSettled(
+            ids.map((id) => metadata.abortUnspawnedLaunch(id, 'undispatched-only'))
+          );
           throw error;
         }
         selected.current();
