@@ -89,6 +89,16 @@ function normalizeSourceState(value: unknown): TokenUsageGatewaySourceStateDto |
   const teamName = readString(record?.teamName);
   const agentName = readString(record?.agentName);
   if (!gatewayUsageRef || !teamName || !agentName) return null;
+  const unresolved = asRecord(record?.getTokUnresolvedDays);
+  let getTokUnresolvedDays: Record<string, TokenUsageGatewayDegradedReason> | undefined;
+  if (unresolved) {
+    getTokUnresolvedDays = {};
+    for (const [key, value] of Object.entries(unresolved)) {
+      const day = readUtcDay(key);
+      const reason = readDegradedReason(value);
+      if (day && reason) getTokUnresolvedDays[day] = reason;
+    }
+  }
   return {
     gatewayUsageRef,
     teamName,
@@ -96,6 +106,7 @@ function normalizeSourceState(value: unknown): TokenUsageGatewaySourceStateDto |
     agentId: readString(record?.agentId),
     watermarkDay: readString(record?.watermarkDay),
     getTokRepairDay: readString(record?.getTokRepairDay),
+    getTokUnresolvedDays,
     lastUsedAt: readString(record?.lastUsedAt),
     finalUsageDay: readString(record?.finalUsageDay),
     degraded: record?.degraded === true,

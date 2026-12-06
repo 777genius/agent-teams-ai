@@ -25,6 +25,35 @@ export function GetTokProviderTab({ supported, busy }: { supported: boolean; bus
   );
 }
 
+export function GetTokPickerFeedback({ picker }: { picker: GetTokModelPicker }) {
+  if (!picker.busy && !picker.error) return null;
+  return (
+    <div className="space-y-2 p-3 text-xs">
+      {picker.busy && (
+        <p role="status" className="flex items-center gap-2">
+          <LoaderCircle className="size-3 animate-spin" />
+          Preparing GetTok for this participant
+        </p>
+      )}
+      {picker.error && (
+        <>
+          <p role="alert" className="text-red-500">
+            {picker.error}
+          </p>
+          <button
+            type="button"
+            disabled={picker.busy}
+            onClick={() => void picker.refresh()}
+            className="rounded border border-border px-2 py-1 disabled:opacity-50"
+          >
+            Refresh participant funding
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function GetTokModelPane({
   picker,
   disabledReason,
@@ -54,7 +83,7 @@ export function GetTokModelPane({
             <p role="status" className="text-xs">
               Participant funding must be checked before selecting a model. Refresh and retry.
             </p>
-          ) : !picker.canChoose ? (
+          ) : !picker.canChoose && !disabledReason ? (
             <p role="status" className="text-xs">
               Name this team and participant before selecting a model.
             </p>
@@ -94,17 +123,6 @@ export function GetTokModelPane({
           </div>
         </>
       ) : null}
-      {picker.busy && (
-        <p role="status" className="flex items-center gap-2 text-xs">
-          <LoaderCircle className="size-3 animate-spin" />
-          Preparing GetTok for this participant
-        </p>
-      )}
-      {picker.error && (
-        <p role="alert" className="text-xs text-red-500">
-          {picker.error}
-        </p>
-      )}
     </div>
   );
 }

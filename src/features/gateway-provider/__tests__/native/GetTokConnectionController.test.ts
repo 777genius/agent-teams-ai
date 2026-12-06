@@ -61,6 +61,31 @@ describe('GetTok native connection custody', () => {
     f.callbacks[0].reject(new Error('cancelled fixture'));
   });
 
+  it('restores the prior connection when repeated cancellation overlaps its pending read', async () => {
+    const f = await setup();
+    await f.connect();
+    await f.controller.signIn();
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const read = f.store.read.bind(f.store);
+    vi.spyOn(f.store, 'read').mockImplementationOnce(async () => {
+      const local = await read();
+      entered.resolve();
+      await release.promise;
+      return local;
+    });
+    const first = f.controller.cancelSignIn();
+    await entered.promise;
+    const second = f.controller.cancelSignIn();
+    release.resolve();
+    await Promise.all([first, second]);
+    f.callbacks[0].reject(new Error('synthetic canceled browser'));
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '1' });
+    expect((await f.store.read()).currentGrantId).toBe('grant-1');
+    expect(f.client.exchange).not.toHaveBeenCalled();
+    expect(f.client.revoke).not.toHaveBeenCalled();
+  });
+
   it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
     const f = await setup();
     const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
@@ -214,6 +239,80 @@ describe('GetTok native connection custody', () => {
     await vi.waitFor(() => expect(f.secrets.has('grant-2')).toBe(false));
   });
 
+  it('keeps a canceled in-flight exchange distinct from an orphaned preparation receipt', async () => {
+    const f = await setup();
+    await f.connect();
+    const response = deferred<NativeTokenResult>();
+    f.client.exchange.mockReturnValueOnce(response.promise);
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-live-exchange-code');
+    await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+    await f.controller.cancelSignIn();
+    try {
+      await expect(f.controller.signIn()).rejects.toThrow('still being resolved');
+      expect(f.client.begin).toHaveBeenCalledTimes(1);
+    } finally {
+      response.reject(new Error('synthetic unknown exchange outcome'));
+    }
+    await vi.waitFor(async () => {
+      expect((await f.store.read()).enrollment?.phase).toBe('unknown');
+      expect(f.controller.snapshot().phase).toBe('reauth_required');
+    });
+    await f.controller.signIn();
+    expect(f.client.begin).toHaveBeenCalledTimes(2);
+    await f.controller.cancelSignIn();
+    f.callbacks[1].reject(new Error('synthetic recovery canceled'));
+    expect(f.client.exchange).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the canceled exchange worker after its receipt becomes unknown', async () => {
+    const f = await setup();
+    await f.connect();
+    const response = deferred<NativeTokenResult>();
+    f.client.exchange.mockReturnValueOnce(response.promise);
+    await f.controller.signIn();
+    const closed = deferred<void>();
+    const callback = await f.callback.mock.results[0].value;
+    callback.close = () => closed.resolve();
+    f.callbacks[0].resolve('synthetic-unconfirmed-exchange-code');
+    await vi.waitFor(() => expect(f.client.exchange).toHaveBeenCalledTimes(1));
+    await f.controller.cancelSignIn();
+
+    const caughtRead = deferred<void>();
+    const releaseRead = deferred<void>();
+    const read = f.store.read.bind(f.store);
+    vi.spyOn(f.store, 'read').mockImplementationOnce(async () => {
+      const local = await read();
+      caughtRead.resolve();
+      await releaseRead.promise;
+      return local;
+    });
+    response.reject(new Error('synthetic unresolved exchange outcome'));
+    await caughtRead.promise;
+    expect((await f.store.read()).enrollment?.phase).toBe('unknown');
+    try {
+      await expect(f.controller.signIn()).rejects.toThrow('still being resolved');
+      expect(f.client.begin).toHaveBeenCalledTimes(1);
+      expect(f.client.exchange).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseRead.resolve();
+      await closed.promise;
+      // The failing baseline must also settle a wrongly admitted browser attempt.
+      if (f.callbacks.length > 1) {
+        await f.controller.cancelSignIn();
+        f.callbacks[1].reject(new Error('synthetic unexpected successor canceled'));
+      }
+    }
+    await vi.waitFor(() => expect(f.controller.snapshot().phase).toBe('reauth_required'));
+    await f.controller.signIn();
+    expect(f.client.begin).toHaveBeenCalledTimes(2);
+    await f.controller.refresh();
+    expect(f.controller.snapshot().phase).toBe('authorizing');
+    await f.controller.cancelSignIn();
+    f.callbacks[1].reject(new Error('synthetic recovery browser canceled'));
+    expect(f.client.exchange).toHaveBeenCalledTimes(1);
+  });
+
   it('lets cancellation win while the account selection waits for the receipt store', async () => {
     const f = await setup();
     await f.connect();
@@ -283,6 +382,70 @@ describe('GetTok native connection custody', () => {
     await vi.waitFor(() => expect(f.secrets.has('grant-1')).toBe(false));
     expect((await f.store.read()).currentGrantId).toBe('grant-2');
     expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
+  });
+
+  it('persists withdrawal of the selected account while the former account cleanup waits', async () => {
+    const f = await setup();
+    await f.connect();
+    const cleanup = deferred<{ revoked: true; cleanupPending: boolean }>();
+    f.client.revoke.mockReturnValueOnce(cleanup.promise);
+    f.client.exchange.mockResolvedValueOnce(f.token('2', 'grant-2'));
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-switch-code');
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-1'));
+    expect(f.controller.snapshot()).toMatchObject({ phase: 'connected', accountId: '2' });
+    let withdrawalFailure: unknown;
+    const withdrawal = f.controller.disconnect().catch((error: unknown) => {
+      withdrawalFailure = error;
+    });
+    try {
+      await vi.waitFor(async () => {
+        expect(withdrawalFailure).toBeUndefined();
+        const local = await f.store.read();
+        expect(local.currentGrantId).toBeUndefined();
+        expect(local.connections['grant-2'].revocationPending).toBe(true);
+      });
+      await expect(f.controller.current()).rejects.toThrow('Sign in');
+    } finally {
+      cleanup.resolve({ revoked: true, cleanupPending: false });
+      await withdrawal;
+      await f.controller.refresh();
+    }
+    expect(withdrawalFailure).toBeUndefined();
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    expect(local.connections['grant-2'].revoked).toBe(true);
+    expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-2');
+    expect(f.controller.snapshot().phase).toBe('disconnected');
+  });
+
+  it('keeps a successor browser attempt when completed selection cleanup later fails', async () => {
+    const f = await setup();
+    await f.connect();
+    const cleanup = deferred<{ revoked: true; cleanupPending: boolean }>();
+    f.client.revoke.mockReturnValueOnce(cleanup.promise);
+    f.client.exchange.mockResolvedValueOnce(f.token('2', 'grant-2'));
+    f.client.status.mockResolvedValue(status('2', 'grant-2'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-switch-code');
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-1'));
+    try {
+      await f.controller.signIn();
+      expect(f.controller.snapshot().phase).toBe('authorizing');
+      vi.spyOn(f.store, 'read').mockRejectedValueOnce(new Error('synthetic cleanup read failure'));
+    } finally {
+      cleanup.resolve({ revoked: true, cleanupPending: false });
+      await f.controller.refresh().catch(() => undefined);
+    }
+    await vi.waitFor(() => expect(f.secrets.has('grant-1')).toBe(false));
+    expect(f.controller.snapshot().phase).toBe('authorizing');
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBe('grant-2');
+    expect(local.connections['grant-2'].refreshUnknown).toBeUndefined();
+    await f.controller.cancelSignIn();
+    f.callbacks[1].reject(new Error('synthetic successor canceled'));
+    expect(f.client.exchange).toHaveBeenCalledTimes(1);
   });
 
   it.each(['cancel', 'decline'] as const)(

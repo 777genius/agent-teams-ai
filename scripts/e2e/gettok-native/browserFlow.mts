@@ -119,27 +119,38 @@ export async function assertSharedStatus(desktop: DesktopFixture): Promise<void>
   const indicator = page.locator('[data-testid="gettok-subscription-indicator"]');
   assert.equal(await indicator.count(), 1, 'Exactly one global subscription indicator');
   const card = page.locator('[data-testid="gettok-subscription-card"]:visible').first();
-  await poll('both surfaces display the same complete native paid-period values', async () => {
-    const snapshot = await nativeSnapshot(page);
-    const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
-    if (!period || period.unlimited || period.remaining === null || period.limit === null)
-      return false;
-    const [label, detail] = await Promise.all([
-      indicator.getAttribute('aria-label'),
-      card.locator('p').first().textContent(),
-    ]);
-    const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
-    return Boolean(
-      paidLine?.startsWith(
-        `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until `
-      ) && detail?.trim().startsWith(`${period.remaining} ${period.unit} remaining · paid until `)
-    );
-  });
+  const confirmedPaidLine = await poll(
+    'both surfaces display the same complete native paid-period values',
+    async () => {
+      const snapshot = await nativeSnapshot(page);
+      const period = snapshot.status?.windows.find((window) => window.kind === 'paid_period');
+      if (!period || period.unlimited || period.remaining === null || period.limit === null)
+        return false;
+      const [label, detail, paidUntil] = await Promise.all([
+        indicator.getAttribute('aria-label'),
+        card.locator('p').first().textContent(),
+        page.evaluate(
+          (endsAt) =>
+            new Intl.DateTimeFormat(undefined, {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }).format(new Date(endsAt)),
+          period.endsAt
+        ),
+      ]);
+      const paidLine = label?.split('\n').find((line) => line.startsWith('Paid period: '));
+      const expectedLine = `Paid period: ${period.remaining} / ${period.limit} ${period.unit} · until ${paidUntil}`;
+      return paidLine === expectedLine &&
+        detail?.trim() === `${period.remaining} ${period.unit} remaining · paid until ${paidUntil}`
+        ? expectedLine
+        : false;
+    }
+  );
   await indicator.focus();
   await page.getByRole('tooltip').waitFor();
   assert(
-    (await page.getByRole('tooltip').textContent())?.includes('Paid period:'),
-    'Keyboard focus exposes the named window'
+    (await page.getByRole('tooltip').textContent())?.split('\n').includes(confirmedPaidLine),
+    'Keyboard focus exposes the same complete paid window and end date'
   );
   await page.screenshot({
     path: path.join(desktop.dirs.evidence, 'shared-status-keyboard-tooltip.png'),

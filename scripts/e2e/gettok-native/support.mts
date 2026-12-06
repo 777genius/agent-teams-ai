@@ -280,6 +280,38 @@ export function nativeStartupDiagnostic(input: {
   };
 }
 
+/** Retain package-manager launch identity without sharing the parent application profile.
+ * CI and PNPM_HOME keep the already verified dependency graph tied to its original
+ * install context. Values are inherited only when present; the fixture still
+ * creates its own HOME, XDG directories and genuine keychain process environment.
+ */
+export function nativeDesktopInheritedEnvironment(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of [
+    'PATH',
+    'LANG',
+    'LC_ALL',
+    'LC_CTYPE',
+    'DISPLAY',
+    'XAUTHORITY',
+    'XDG_CURRENT_DESKTOP',
+    'DESKTOP_SESSION',
+    'WAYLAND_DISPLAY',
+    'DBUS_SESSION_BUS_ADDRESS',
+    'LD_LIBRARY_PATH',
+    'ELECTRON_OVERRIDE_DIST_PATH',
+    'ELECTRON_CLI_ARGS',
+    'SystemRoot',
+    'ComSpec',
+    'WINDIR',
+    'CI',
+    'PNPM_HOME',
+    'pnpm_config_verify_deps_before_run',
+  ])
+    if (parent[key]) env[key] = parent[key];
+  return env;
+}
+
 export async function createDesktopFixture(fixture: NativeFixture) {
   const root = await mkdtemp(
     path.join(process.env.GETTOK_NATIVE_E2E_TMP ?? os.tmpdir(), 'gettok-native-desktop-')
@@ -363,27 +395,7 @@ export async function createDesktopFixture(fixture: NativeFixture) {
       .update(await readFile(path.join(repo, 'vendor/gettok/get-tok-native-client-0.1.0.tgz')))
       .digest('hex'),
   });
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of [
-    'PATH',
-    'LANG',
-    'LC_ALL',
-    'LC_CTYPE',
-    'DISPLAY',
-    'XAUTHORITY',
-    'XDG_CURRENT_DESKTOP',
-    'DESKTOP_SESSION',
-    'WAYLAND_DISPLAY',
-    'DBUS_SESSION_BUS_ADDRESS',
-    'LD_LIBRARY_PATH',
-    'ELECTRON_OVERRIDE_DIST_PATH',
-    'ELECTRON_CLI_ARGS',
-    'SystemRoot',
-    'ComSpec',
-    'WINDIR',
-    'pnpm_config_verify_deps_before_run',
-  ])
-    if (process.env[key]) env[key] = process.env[key];
+  const env = nativeDesktopInheritedEnvironment(process.env);
   Object.assign(env, {
     PATH: dirs.bin + path.delimiter + (process.env.PATH ?? ''),
     BROWSER: path.join(dirs.bin, 'xdg-open'),

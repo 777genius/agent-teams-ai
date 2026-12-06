@@ -114,6 +114,61 @@ async function setupLead(managed: boolean) {
 }
 
 describe('ordinary and managed OpenCode lead resolution', () => {
+  it('refuses a saved lead route after the binding changes to another source with the same model', async () => {
+    const { feature, runtime, connector, binding } = await setupLead(true);
+    const originalRoute = `${toOpenCodeGatewayProviderId(binding)}/gpt-5`;
+    const replacement = await feature.bindManagedGetTokMember(
+      {
+        teamName: 'sandbox',
+        memberName: 'team-lead',
+        profileId: binding.profileId,
+        apiKey: 'synthetic-replacement-secret',
+      },
+      {
+        kind: 'gettok',
+        accountId: '1',
+        grantId: 'synthetic-grant',
+        bindingId: 'synthetic-replacement-binding',
+        keyId: '2',
+        revision: 1,
+        runtimeId: 'opencode',
+        modelId: 'gpt-5',
+      }
+    );
+    const currentRoute = `${toOpenCodeGatewayProviderId(replacement)}/gpt-5`;
+    expect(currentRoute).not.toBe(originalRoute);
+    connector.configureGatewayProvider.mockResolvedValue({
+      providerId: toOpenCodeGatewayProviderId(replacement),
+      modelRoute: currentRoute,
+    });
+
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'sandbox', providerId: 'opencode', model: originalRoute },
+        runtime.seams
+      )
+    ).rejects.toThrow('no longer owns');
+    expect(connector.configureGatewayProvider).not.toHaveBeenCalled();
+    expect(
+      (await feature.listGatewayUsageSources()).find(
+        (source) => source.gatewayUsageRef === replacement.gatewayUsageRef
+      )?.hasRuntimeArtifact
+    ).toBe(false);
+
+    await expect(
+      resolveOpenCodeGatewayLeadModel(
+        { teamName: 'sandbox', providerId: 'opencode', model: ` \t${currentRoute}\n ` },
+        runtime.seams
+      )
+    ).resolves.toBe(currentRoute);
+    expect(connector.configureGatewayProvider).toHaveBeenCalledOnce();
+    expect(connector.configureGatewayProvider.mock.calls[0][0]).toMatchObject({
+      apiKey: 'synthetic-replacement-secret',
+      providerId: toOpenCodeGatewayProviderId(replacement),
+      defaultModelId: 'gpt-5',
+    });
+  });
+
   it('ignores an ordinary deleted key for plain lead preparation while preserving member and stale-route failures', async () => {
     const { feature, runtime, connector, binding, keys, values } = await setupLead(false);
     values.clear();

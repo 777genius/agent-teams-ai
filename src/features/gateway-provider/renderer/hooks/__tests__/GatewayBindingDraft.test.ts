@@ -80,6 +80,55 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).not.toHaveBeenCalled();
   });
 
+  it.each(['existing', 'saved'] as const)(
+    'does not automatically discard an %s receipt after a picker loses eligibility',
+    async (state) => {
+      const receipt = binding();
+      const { draft, unbind } = setup(['new'], state === 'existing' ? [receipt] : []);
+      await draft.runBinding(async () => receipt);
+      if (state === 'saved') draft.markSaved('team', ['new']);
+      await draft.discardBinding(receipt);
+      expect(unbind).not.toHaveBeenCalled();
+    }
+  );
+
+  it('discards only its exact still-provisional receipt after late picker cancellation', async () => {
+    const { draft, unbind } = setup();
+    const old = await draft.runBinding(async () => binding());
+    const current = await draft.runBinding(async () => ({
+      ...binding(),
+      gatewayUsageRef: 'replacement-usage',
+      boundAt: '2026-10-21T00:00:00.000Z',
+    }));
+    await draft.discardBinding(old);
+    expect(unbind).not.toHaveBeenCalled();
+    await draft.discardBinding(current);
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: 'team',
+      memberName: 'new',
+      expectedBinding: { gatewayUsageRef: current.gatewayUsageRef, boundAt: current.boundAt },
+    });
+  });
+
+  it('preserves a receipt saved after cleanup is requested but before network dispatch', async () => {
+    const { draft, unbind } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    const cleanup = draft.discardBinding(receipt);
+    draft.markSaved('team', ['new']);
+    await cleanup;
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('retains failed exact cleanup for retry without reporting a canceled receipt as retired', async () => {
+    const { draft, unbind, report } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    unbind.mockRejectedValueOnce(new Error('fixture retirement unavailable'));
+    await expect(draft.discardBinding(receipt)).rejects.toThrow('still requires cleanup');
+    expect(report).toHaveBeenCalledOnce();
+    await draft.discardBinding(receipt);
+    expect(unbind).toHaveBeenCalledTimes(2);
+  });
+
   it.each([true, false])(
     'waits for an in-flight save after close (success=%s)',
     async (success) => {

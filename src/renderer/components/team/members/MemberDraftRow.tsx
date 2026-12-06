@@ -734,6 +734,11 @@ export const MemberDraftRow = ({
           ) : (
             <>
               <TeamModelSelector
+                selectionDisabledReason={
+                  lockProviderModel || runtimeSelectionUnresolved || isRemoved
+                    ? (modelLockReason ?? t('memberDraft.model.liveDisabled'))
+                    : null
+                }
                 getTokRecipient={
                   gatewayBindings
                     ? { memberName: member.name, bindings: gatewayBindings }

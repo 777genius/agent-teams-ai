@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { unbindGatewayMember } from '../../adapters/gatewayProviderApi';
+import { createGatewayBindingDraft } from '../GatewayBindingDraft';
 import { type GetTokPickerTarget, useGetTokModelPicker } from '../useGetTokModelPicker';
 
 import type { GatewayMemberBindingDto, GetTokModelOption } from '../../../contracts';
@@ -59,13 +60,16 @@ let root: Root;
 let container: HTMLDivElement;
 let latest: ReturnType<typeof useGetTokModelPicker>;
 let target: GetTokPickerTarget;
+let draft: ReturnType<typeof createGatewayBindingDraft>;
 const selectRuntime = vi.fn();
 let runtimeSelectable: boolean;
+let selectionDisabledReason: string | null;
 function Harness({ target, selectable }: { target: GetTokPickerTarget; selectable: boolean }) {
   latest = useGetTokModelPicker({
     target,
     onSelectionChange: selectRuntime,
     isRuntimeSelectable: () => selectable,
+    selectionDisabledReason,
   });
   return null;
 }
@@ -74,25 +78,33 @@ async function render() {
     root.render(<Harness target={target} selectable={runtimeSelectable} />);
   });
 }
-beforeEach(() => {
-  vi.clearAllMocks();
-  runtimeSelectable = true;
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  container = document.createElement('div');
-  root = createRoot(container);
-  target = {
+function createTarget(bindings: GatewayMemberBindingDto[]): GetTokPickerTarget {
+  draft = createGatewayBindingDraft(unbindGatewayMember, vi.fn());
+  draft.observe('alpha', bindings);
+  draft.update({ teamName: 'alpha', memberNames: ['team-lead'], mode: 'roster' });
+  return {
     memberName: 'team-lead',
     bindings: {
       teamName: 'alpha',
-      bindings: [receipt],
-      boundMemberNames: new Set(['team-lead']),
+      bindings,
+      boundMemberNames: new Set(bindings.map((binding) => binding.memberName)),
       pending: false,
       error: null,
       refresh: vi.fn(async () => undefined),
       onBindingPendingChange: vi.fn(),
-      runBinding: vi.fn(async (work) => work()),
+      runBinding: vi.fn(draft.runBinding),
+      discardBinding: draft.discardBinding,
     },
   };
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  runtimeSelectable = true;
+  selectionDisabledReason = null;
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  container = document.createElement('div');
+  root = createRoot(container);
+  target = createTarget([receipt]);
   mocks.ensureRecipient.mockResolvedValue(receipt);
   mocks.signIn.mockResolvedValue(undefined);
   mocks.cancel.mockResolvedValue(undefined);
@@ -171,9 +183,15 @@ describe('GetTok source selection within the existing picker', () => {
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(latest.error).toContain('OpenCode');
   });
-  it.each(['ensure', 'refresh'] as const)(
-    'retires the exact new receipt when runtime eligibility changes during %s',
-    async (phase) => {
+  it.each([
+    ['ensure', false],
+    ['ensure', true],
+    ['refresh', false],
+    ['refresh', true],
+  ] as const)(
+    'retires only provisional funding when eligibility changes during %s (saved: %s)',
+    async (phase, saved) => {
+      target = createTarget(saved ? [receipt] : []);
       let finish!: () => void;
       const pending = new Promise<void>((resolve) => {
         finish = resolve;
@@ -201,15 +219,54 @@ describe('GetTok source selection within the existing picker', () => {
         await choosing;
       });
       expect(selectRuntime).not.toHaveBeenCalled();
-      expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
-        teamName: receipt.teamName,
-        memberName: receipt.memberName,
-        expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
-      });
+      if (saved) expect(unbindGatewayMember).not.toHaveBeenCalled();
+      else
+        expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+          teamName: receipt.teamName,
+          memberName: receipt.memberName,
+          expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+        });
       expect(latest.error).toContain('no longer available');
       expect(latest.busy).toBe(false);
     }
   );
+  it('preserves a provisional receipt saved before late eligibility loss', async () => {
+    target = createTarget([]);
+    let finish!: () => void;
+    vi.mocked(target.bindings.refresh).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    await render();
+    let choosing!: Promise<void>;
+    await act(() => {
+      choosing = latest.choose(model);
+    });
+    await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
+    draft.markSaved('alpha', ['team-lead']);
+    runtimeSelectable = false;
+    await render();
+    await act(async () => {
+      finish();
+      await choosing;
+    });
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+  });
+  it('blocks both funding enrollment and ordinary detach while the participant is locked', async () => {
+    selectionDisabledReason = 'The teammate is synced with the lead model.';
+    await render();
+    const ordinary = vi.fn();
+    await act(() => latest.navigate('opencode', ordinary));
+    await act(() => latest.choose(model));
+    expect(ordinary).not.toHaveBeenCalled();
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+    expect(latest.canChoose).toBe(false);
+    expect(latest.error).toBe(selectionDisabledReason);
+  });
   it.each(['pending', 'failed'] as const)(
     'blocks committed changes until %s funding authority is refreshed, while allowing inspection',
     async (state) => {

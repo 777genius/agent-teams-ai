@@ -30,6 +30,7 @@ export interface GatewayMemberBindingsState {
   refresh(binding?: GatewayMemberBindingDto): Promise<void>;
   onBindingPendingChange?: (pending: boolean) => void;
   runBinding?(operation: () => Promise<GatewayMemberBindingDto>): Promise<GatewayMemberBindingDto>;
+  discardBinding?(binding: GatewayMemberBindingDto): Promise<void>;
 }
 
 /** Dialog-local gateway facts and draft ownership; main revalidates credentials on launch. */
@@ -159,6 +160,7 @@ export function useGatewayMemberBindings(
       error: current?.error ?? draftError,
       run,
       runBinding: session.runBinding,
+      discardBinding: session.discardBinding,
       onBindingPendingChange,
       markSaved: (names: readonly string[]) =>
         session.markSaved(

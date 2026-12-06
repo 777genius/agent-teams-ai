@@ -1,3 +1,4 @@
+import { toOpenCodeGatewayProviderId } from '@features/gateway-provider/main';
 import { describe, expect, it, vi } from 'vitest';
 
 import { buildDirectTmuxRestartEnvAssignments, shellQuote } from '../TeamProvisioningDirectRestart';
@@ -283,6 +284,9 @@ describe('app-owned OpenCode gateway members', () => {
   it('configures only bound OpenCode teammates and carries their route into primary/secondary launch members', async () => {
     const resolved = connection({ spec: { ...connection().spec, model: 'gpt-5' } });
     const seams = seamsWithConnection(resolved);
+    const providerId = toOpenCodeGatewayProviderId(resolved);
+    const modelRoute = `${providerId}/gpt-5`;
+    vi.mocked(seams.configureOpenCodeLocalProvider).mockResolvedValue({ providerId, modelRoute });
     const snapshots: string[] = [];
     seams.snapshotLaunch = async (input) => {
       snapshots.push(input.gatewayUsageRef ?? 'unbound');
@@ -296,14 +300,14 @@ describe('app-owned OpenCode gateway members', () => {
         {
           name: 'builder',
           providerId: 'opencode',
-          model: 'gateway-team-a-builder-0123456789ab/gpt-5',
+          model: modelRoute,
         },
         { name: 'other', providerId: 'anthropic', model: 'claude-sonnet' },
       ],
     });
     expect(members.map((member) => member.model)).toEqual([
       'lead/default',
-      'gateway-team-a-builder-0123456789ab/gpt-5',
+      modelRoute,
       'claude-sonnet',
     ]);
     expect(seams.resolveMemberConnection).toHaveBeenCalledExactlyOnceWith(

@@ -324,3 +324,109 @@ The final genuine TS7 projections also passed with zero diagnostics for the
 Desktop evidence import graph. Both inherit their canonical compiler options
 and declarations. The broader workspace attempt remains recorded as exit137;
 the final unchanged CI command must still pass on the published commit.
+
+## Follow-up on a091: late review, startup and actual client boundary
+
+This section supersedes the repair-cursor and pending-startup statements above
+for the next publication. The source bases are Desktop
+`a09180a52f0528c903958dda26a59c0884558879` and GetTok
+`328b1e65fbfbe7a696e759810a2b16621f191b8c`. Each claim was checked against
+its owner before correction. Final commits and exact-head CI results belong
+to the existing implementation PRs; pending execution is not a pass.
+
+| Comment    | Confirmed defect                                                                                           | Existing-owner correction and regression boundary                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 4815602231 | Correct allowance amounts with a stale paid-until date passed the witness.                                 | Format native endsAt in the actual renderer locale/timezone; compare complete card/indicator lines and focused tooltip. Independent stale dates on both surfaces fail.                        |
+| 4815602233 | Former-account cleanup retained the completed commit guard and blocked Disconnect of the selected account. | Release completed selection before remote cleanup. The regression withdraws B while A revoke waits.                                                                                           |
+| 4815602234 | Repeated Cancel invalidated its own restoration and left authorizing visible.                              | Share restoration while advancing its cancellation generation fence.                                                                                                                          |
+| 4815602236 | Actual receipt capture overtook rotation and later exposed obsolete refresh uncertainty.                   | Serialize read capture with writes; the held-capture baseline failed its exact ordering assertion.                                                                                            |
+| 4815602239 | A visible rename after rejected directory sync could authorize remote revoke without durable custody.      | Strictly confirm visible state on a fresh owner and after failed persistence before exposing receipts; real fsync failures cover both paths.                                                  |
+| 4815602242 | Failed pre-exchange persistence left an exchanging receipt and blocked retry until restart.                | Separate the live worker from its retained receipt; recover uncertainty after it settles without redispatching the original code.                                                             |
+| 4815602243 | Late picker eligibility loss retired existing or saved funding.                                            | The draft owner discards only its exact still-provisional receipt. Existing, saved and replaced receipts stay protected.                                                                      |
+| 4815602247 | A missing old Usage day starved a later USD3 to USD5 correction.                                           | Persist unresolved day/reason custody separately from bounded rotation; real JSON restarts retain degradation and lastSuccessfulAt until each day recovers, including explicit-zero recovery. |
+| 4815602250 | Saved lead route A resolved source B with the same model.                                                  | Compare the normalized saved route with the canonical route of the one resolved source before runtime publication/configuration. A real feature/main-adapter baseline reproduced the defect.  |
+| 4815602253 | Padded gateway routes escaped inheritance stripping.                                                       | Trim in the shared model owner; space/tab/newline cases retain only the raw model for ordinary teammates.                                                                                     |
+| 4815602260 | Funding errors were hidden while the ordinary model pane was open.                                         | Common picker feedback includes Refresh participant funding; mounted pending/failed cases recover in the same pane.                                                                           |
+| 4815602262 | A row locked during enrollment ignored selection but retained the new binding.                             | Pass and recheck live eligibility; retire only the exact provisional receipt. Mounted sync/runtime-resolution cases cover the transition.                                                     |
+
+Root review found another deferred-removal race: discardBinding followed
+synchronously by markSaved dispatched removal after ownership ended. The
+baseline observed the unwanted unbind. The existing removal owner now rechecks
+exact receipt ownership immediately before dispatch. No new cleanup service
+or framework was added. Authentication is authored by gettok_n0, lead/Usage
+by payments_n0, and UI by desktop_n0. Root reviewed all lanes; payment and
+Desktop reviewers independently reviewed the other owners. These reviews are
+not formal GitHub approvals.
+
+### Actual startup observation and correction
+
+GetTok [47619421754](https://github.com/get-tok/get-tok/actions/runs/47619421754)
+pinned a091. Both embedded-route cases, clean frozen Desktop installation,
+unchanged full workspace TS7 and build passed. Actual browser checkout POST200,
+Active, native paid-grant SQL and original payment identity capture passed.
+Desktop exited1 at package-manager startup before all Electron/CDP/keychain
+markers. The bounded artifact SHA256 is
+`ab6a78da602121772aa4f1981edce26b43de9303825ef193df57f9e23e4a377f`.
+
+A pristine offline pnpm11.22.0 fixture independently reproduced
+ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY when CI and PNPM_HOME were dropped.
+Both inherited values preserved the installed graph unchanged; PNPM_HOME alone
+caused implicit reinstall. This is a matching reproduction, not recovered
+raw CI child output. Both Go-to-Node and Node-to-Desktop boundaries preserve
+inherited CI/PNPM_HOME without defaults or verification bypasses. Parent
+HOME/XDG isolation and genuine keychain qualification remain intact.
+
+### Installed public client witness and observed focused checks
+
+The paired TestNativeInstalledClientGoBoundary executes the new
+gettok-native-client-go.mts through installed @get-tok/native-client, actual
+registered Go routes and PostgreSQL. It covers exact account9007199254740993,
+capabilities/revision, absent subscription/windows/catalog, typed HTTP401,
+pre-dispatch abort and a committed refresh response discarded after real
+HTTP delivery. No automatic retry is allowed; SQL requires one grant at
+revision2, one revocation proof, no recipients/subscriptions and wallet100.
+This route-level case does not claim browser login or normal server startup.
+
+After workspace recovery, all 13 Node evidence cases passed without skips and
+the new installed-client entry passed a genuine strict TS7 projection. All 9
+installed package files match unchanged archive
+`bcd9ed64dcf793b66433d257726b5d07b1bc3f54f343cee477d167ea9efcff8b`.
+The four UI files passed 168 cases without skips; their canonical formatting,
+genuine strict TS7 projection and unchanged source-size guard also passed.
+Retained local dependencies provide preflight evidence; the next published
+revision still requires a clean installation and full repository qualification.
+
+Independent payment review found a second live-worker ordering defect after the
+first authentication correction: a canceled exchange could persist unknown, let
+a successor browser start, then publish its old recovery state over authorizing.
+The held real-read regression first failed because that successor was admitted.
+The existing controller now fences a live enrollment worker after every current
+read, including an unknown receipt, and retains its in-mutation fence. Only after
+that worker settles can a fresh recovery proceed. The final three authentication,
+store and real-composition files passed 38 cases with zero skips. The five
+lead/Usage/JSON-ledger files passed 73 cases with zero skips. Scoped canonical
+formatting passed for both lanes. Their final combined strict TS7 projection
+passed with the canonical compiler options and actual installed React ambient
+declarations. The complete changed evidence import graph also passed strict TS7.
+
+### Final source verification before publication
+
+| Check                                                      | Observed result                                                                                     |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Authentication, durable store and real runtime composition | 38 passed, zero skips.                                                                              |
+| Lead, Usage and real JSON ledger                           | 73 passed, zero skips.                                                                              |
+| Four UI and draft-ownership test files                     | 168 passed, zero skips.                                                                             |
+| Public feature boundary correction in MemberDraftRow       | All 32 affected cases passed again; the other 136 cases retain the preceding result.                |
+| Node evidence                                              | 13 passed, zero skips.                                                                              |
+| Strict TS7 projections                                     | Main/authentication/Usage, final UI and complete changed evidence graph passed without diagnostics. |
+| Canonical formatting                                       | Each changed source lane and this record passed.                                                    |
+| Fast ESLint on all 28 changed TypeScript/JavaScript paths  | Zero errors, 14 warnings; existing rules unchanged.                                                 |
+| Runtime-artifact and provisioning-architecture guards      | Passed on the final combined source.                                                                |
+| Source-size guard                                          | Passed with the existing frozen caps.                                                               |
+
+The public-boundary correction uses the existing useGetTokModelPicker and
+useGatewayMemberBindings exports in the mounted test. Its actual draft owner
+still verifies both late-lock cleanup scenarios. The final strict UI projection
+passed again after this correction. Earlier resource exits and lint failures
+remain historical failures; these scoped checks do not qualify actual startup,
+Electron/OpenCode inference or the required final-commit CI.

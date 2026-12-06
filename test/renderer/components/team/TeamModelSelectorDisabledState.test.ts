@@ -316,7 +316,7 @@ const inMaterializingRoster = (element: React.ReactElement): React.ReactElement 
   );
 
 describe('TeamModelSelector disabled Codex models', () => {
-  it.each(['multimodel-disabled', 'provider-disabled'] as const)(
+  it.each(['multimodel-disabled', 'provider-disabled', 'selection-locked'] as const)(
     'keeps GetTok inspectable but prevents enrollment when %s',
     async (gate) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -368,6 +368,8 @@ describe('TeamModelSelector disabled Codex models', () => {
               onValueChange: vi.fn(),
               onRuntimeSelectionChange,
               initiallyInspectGetTok: true,
+              selectionDisabledReason:
+                gate === 'selection-locked' ? 'This participant is synced with the lead' : null,
               providerReadyById: { opencode: true },
               providerDisabledReasonById:
                 gate === 'provider-disabled'
@@ -399,6 +401,81 @@ describe('TeamModelSelector disabled Codex models', () => {
         storeState.appConfig.general.multimodelEnabled = true;
         await act(async () => root.unmount());
       }
+    }
+  );
+  it.each(['pending', 'failed'] as const)(
+    'shows a recoverable %s funding guard while the ordinary model pane stays open',
+    async (state) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      storeState.cliStatus = {
+        flavor: 'agent_teams_orchestrator',
+        providers: [
+          {
+            providerId: 'anthropic',
+            authenticated: true,
+            supported: true,
+            verificationState: 'verified',
+            statusCheckOutcome: 'authoritative',
+            models: ['sonnet'],
+            capabilities: { teamLaunch: true, oneShot: true },
+          },
+        ],
+      };
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const onValueChange = vi.fn();
+      let pending = state === 'pending';
+      let error = state === 'failed' ? 'Fixture funding read failed' : null;
+      const refresh = vi.fn(async () => {
+        pending = false;
+        error = null;
+        render();
+      });
+      const render = (): void => {
+        root.render(
+          React.createElement(TeamModelSelector, {
+            providerId: 'anthropic',
+            value: '',
+            onProviderChange: vi.fn(),
+            onValueChange,
+            getTokRecipient: {
+              memberName: 'alice',
+              bindings: {
+                teamName: 'alpha',
+                bindings: [],
+                boundMemberNames: new Set<string>(),
+                pending,
+                error,
+                refresh,
+              },
+            },
+          })
+        );
+      };
+      await act(async () => render());
+      const option = (): HTMLButtonElement | null =>
+        host.querySelector(
+          '[data-testid="team-model-selector-model-option"][data-model-id="sonnet"]'
+        );
+      expect(option()).not.toBeNull();
+      expect(option()?.disabled).toBe(false);
+      await act(async () => option()?.click());
+      expect(onValueChange).not.toHaveBeenCalled();
+      expect(host.querySelector('[aria-label="GetTok models"]')).toBeNull();
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+        'funding must be checked'
+      );
+      const retry = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(
+        (button) => button.textContent === 'Refresh participant funding'
+      );
+      expect(retry).toBeDefined();
+      await act(async () => retry?.click());
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(host.querySelector('[aria-label="GetTok models"]')).toBeNull();
+      await act(async () => option()?.click());
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith('sonnet');
     }
   );
   it('invalidates the selected Create Team preflight before opening provider Settings', async () => {

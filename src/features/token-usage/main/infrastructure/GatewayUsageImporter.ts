@@ -136,6 +136,9 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
     let degradedReason: TokenUsageGatewayDegradedReason | undefined;
     let cursor = watermark;
     let getTokRepairDay = previousState?.getTokRepairDay ?? source.firstUsageDay;
+    const getTokUnresolvedDays: Record<string, TokenUsageGatewayDegradedReason> = {
+      ...previousState?.getTokUnresolvedDays,
+    };
     const days: string[] = [];
     for (let day = startDay; day <= endDay; day = addUtcDays(day, 1)) days.push(day);
     const repairEnd = minDay(addUtcDays(startDay, -1), endDay);
@@ -153,11 +156,16 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
 
     if (days.length > 0) {
       for (const day of days) {
+        // A failed old day retains its own durable reason while the bounded
+        // cursor advances, so unrelated delayed settlements still get repaired.
+        if (source.fundingSource === 'gettok' && day < startDay)
+          getTokRepairDay = addUtcDays(day, 1);
         let usage: TokenUsageGatewayModelUsage[];
         try {
           usage = await this.deps.usage.readUsageDay(source.gatewayUsageRef, day);
         } catch (error) {
           degradedReason = readCredentialReason(error) ?? 'http_unavailable';
+          if (source.fundingSource === 'gettok') getTokUnresolvedDays[day] = degradedReason;
           this.deps.logger?.warn('Failed to read gateway usage day', error);
           continue;
         }
@@ -170,11 +178,11 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
               !usage.some((current) => current.model === previous.model)
           );
         if (missingNativeHistory) degradedReason = 'history_incomplete';
+        if (source.fundingSource === 'gettok') {
+          if (missingNativeHistory) getTokUnresolvedDays[day] = 'history_incomplete';
+          else delete getTokUnresolvedDays[day];
+        }
         events.push(...buildDayEvents(attributedSource, day, usage, previousEvents, nowIso));
-        // Retain the existing durable repair cursor at an unresolved historical
-        // day; a later day's success cannot make that missing history healthy.
-        if (source.fundingSource === 'gettok' && day < startDay && !missingNativeHistory)
-          getTokRepairDay = addUtcDays(day, 1);
         if (
           !missingNativeHistory &&
           now.getTime() >= dayEndMs(day) + STABILIZATION_WINDOW_MS &&
@@ -191,6 +199,8 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
       if (previous.agentId !== agentId && !refreshedIds.has(previous.id))
         events.push({ ...previous, agentId, createdAt: nowIso });
     }
+    if (source.fundingSource === 'gettok')
+      degradedReason ??= Object.values(getTokUnresolvedDays)[0];
     const degraded = degradedReason !== undefined;
     return {
       events,
@@ -200,7 +210,7 @@ export class GatewayUsageImporter implements TokenUsageImporterPort {
         agentName: source.memberName,
         agentId,
         watermarkDay: cursor,
-        ...(source.fundingSource === 'gettok' ? { getTokRepairDay } : {}),
+        ...(source.fundingSource === 'gettok' ? { getTokRepairDay, getTokUnresolvedDays } : {}),
         lastUsedAt,
         finalUsageDay,
         degraded,

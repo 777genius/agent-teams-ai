@@ -214,6 +214,8 @@ export interface TokenUsageGatewaySourceStateDto {
   watermarkDay?: string;
   /** Next retained GetTok day to re-read for delayed settlement corrections. */
   getTokRepairDay?: string;
+  /** Failed retained reads remain degraded independently of the rotating repair cursor. */
+  getTokUnresolvedDays?: Record<string, TokenUsageGatewayDegradedReason>;
   lastUsedAt?: string;
   finalUsageDay?: string;
   degraded: boolean;

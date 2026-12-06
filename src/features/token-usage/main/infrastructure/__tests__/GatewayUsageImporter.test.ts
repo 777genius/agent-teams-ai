@@ -590,14 +590,22 @@ function previousEvent(day: string, model: string): TokenUsageEventDto {
 }
 
 describe('GetTok late settlement correction', () => {
-  it('keeps a missing retained day degraded across restart until that same day is recovered', async () => {
+  it('rotates retained repairs across restart without hiding unresolved days or starving later corrections', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'TEST-usage-history-repair-'));
     try {
       const ledgerPath = path.join(dir, 'ledger.json');
       let now = new Date('2026-06-06T12:00:00.000Z');
-      let retainedRows = [modelUsage({ billableUsd: 3 })];
+      let unavailableDay: string | undefined;
+      const rowsByDay = new Map([
+        ['2026-06-01', [modelUsage({ billableUsd: 3 })]],
+        ['2026-06-02', [modelUsage({ billableUsd: 3 })]],
+        ['2026-06-03', [modelUsage({ billableUsd: 1 })]],
+      ]);
       const gateway = fakeUsage(
-        (day) => (day === '2026-06-01' ? retainedRows : [modelUsage({ billableUsd: 1 })]),
+        (day) => {
+          if (day === unavailableDay) throw new Error('synthetic retained day unavailable');
+          return rowsByDay.get(day) ?? [];
+        },
         [
           source({
             fundingSource: 'gettok',
@@ -606,8 +614,8 @@ describe('GetTok late settlement correction', () => {
           }),
         ]
       );
-      // Every refresh recreates both owners, so repair progress and freshness come
-      // from the real persisted ledger rather than retained importer state.
+      // Recreate both real JSON owners on every pass. Pending history and the
+      // rotating cursor must survive independently of an importer instance.
       const refresh = async () => {
         const ledger = new JsonTokenUsageLedgerRepository(ledgerPath);
         const importer = new GatewayUsageImporter({
@@ -619,12 +627,14 @@ describe('GetTok late settlement correction', () => {
         return ledger.readSnapshot();
       };
       const initial = await refresh();
-      const original = initial.events.find((event) => event.gatewayDay === '2026-06-01');
-      expect(original?.cost.billableUsd).toBe(3);
+      const first = initial.events.find((event) => event.gatewayDay === '2026-06-01');
+      const second = initial.events.find((event) => event.gatewayDay === '2026-06-02');
+      expect(first?.cost.billableUsd).toBe(3);
+      expect(second?.cost.billableUsd).toBe(3);
       const lastSuccessfulAt = initial.sourceStates[0].lastSuccessfulAt;
       gateway.readDays.length = 0;
 
-      retainedRows = [];
+      rowsByDay.set('2026-06-01', []);
       now = new Date('2026-06-06T13:00:00.000Z');
       const missing = await refresh();
       expect(missing.sourceStates[0]).toMatchObject({
@@ -632,30 +642,76 @@ describe('GetTok late settlement correction', () => {
         degradedReason: 'history_incomplete',
         lastSuccessfulAt,
       });
+
+      rowsByDay.set('2026-06-02', [modelUsage({ billableUsd: 5 })]);
       now = new Date('2026-06-06T14:00:00.000Z');
-      const restarted = await refresh();
-      expect(restarted.sourceStates[0]).toMatchObject({
-        getTokRepairDay: '2026-06-01',
+      const corrected = await refresh();
+      expect(corrected.events.find((event) => event.id === second?.id)?.cost.billableUsd).toBe(5);
+      expect(corrected.events.find((event) => event.id === first?.id)).toEqual(first);
+      expect(corrected.sourceStates[0]).toMatchObject({
+        getTokRepairDay: '2026-06-03',
         degraded: true,
         degradedReason: 'history_incomplete',
         lastSuccessfulAt,
       });
-      expect(gateway.readDays).toEqual(['2026-06-01', '2026-06-01']);
-      expect(restarted.events.find((event) => event.id === original?.id)).toEqual(original);
+      expect(corrected.sourceStates[0].getTokUnresolvedDays).toEqual({
+        '2026-06-01': 'history_incomplete',
+      });
+      expect(gateway.readDays).toEqual(['2026-06-01', '2026-06-02']);
 
-      retainedRows = [modelUsage({ billableUsd: 5 })];
+      unavailableDay = '2026-06-03';
       now = new Date('2026-06-06T15:00:00.000Z');
+      const twoMissing = await refresh();
+      expect(twoMissing.sourceStates[0]).toMatchObject({
+        degraded: true,
+        lastSuccessfulAt,
+      });
+      expect(twoMissing.sourceStates[0].getTokUnresolvedDays).toEqual({
+        '2026-06-01': 'history_incomplete',
+        '2026-06-03': 'http_unavailable',
+      });
+      rowsByDay.set('2026-06-01', [modelUsage({ billableUsd: 3 })]);
+      now = new Date('2026-06-06T16:00:00.000Z');
+      const oneMissing = await refresh();
+      expect(oneMissing.sourceStates[0]).toMatchObject({
+        degraded: true,
+        lastSuccessfulAt,
+      });
+      expect(oneMissing.sourceStates[0].getTokUnresolvedDays).toEqual({
+        '2026-06-03': 'http_unavailable',
+      });
+      now = new Date('2026-06-06T17:00:00.000Z');
+      const healthyOtherDay = await refresh();
+      expect(healthyOtherDay.sourceStates[0]).toMatchObject({
+        degraded: true,
+        degradedReason: 'http_unavailable',
+        lastSuccessfulAt,
+      });
+
+      unavailableDay = undefined;
+      rowsByDay.set('2026-06-03', [modelUsage({ billableUsd: 0 })]);
+      now = new Date('2026-06-06T18:00:00.000Z');
       const recovered = await refresh();
-      expect(recovered.events.find((event) => event.id === original?.id)?.cost.billableUsd).toBe(5);
       expect(recovered.sourceStates[0]).toMatchObject({
-        getTokRepairDay: '2026-06-02',
         degraded: false,
         lastSuccessfulAt: now.toISOString(),
       });
+      expect(recovered.sourceStates[0].getTokUnresolvedDays).toEqual({});
       expect(recovered.sourceStates[0].degradedReason).toBeUndefined();
-      gateway.readDays.length = 0;
-      await refresh();
-      expect(gateway.readDays).toEqual(['2026-06-02']);
+      expect(recovered.events).toHaveLength(3);
+      expect(recovered.events.find((event) => event.id === first?.id)?.cost.billableUsd).toBe(3);
+      expect(recovered.events.find((event) => event.id === second?.id)?.cost.billableUsd).toBe(5);
+      expect(
+        recovered.events.find((event) => event.gatewayDay === '2026-06-03')?.cost.billableUsd
+      ).toBe(0);
+      expect(gateway.readDays).toEqual([
+        '2026-06-01',
+        '2026-06-02',
+        '2026-06-03',
+        '2026-06-01',
+        '2026-06-02',
+        '2026-06-03',
+      ]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

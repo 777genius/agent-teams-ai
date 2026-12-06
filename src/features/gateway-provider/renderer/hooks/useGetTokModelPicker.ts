@@ -21,6 +21,7 @@ export function useGetTokModelPicker(input: {
   initiallyInspectGetTok?: boolean;
   onSelectionChange?(providerId: TeamProviderId, model: string): void;
   isRuntimeSelectable?(): boolean;
+  selectionDisabledReason?: string | null;
 }) {
   const connection = useGetTokConnection();
   const target = input.target;
@@ -76,6 +77,10 @@ export function useGetTokModelPicker(input: {
       setInspected(true);
       return;
     }
+    if (commitOrdinary && inputRef.current.selectionDisabledReason) {
+      setError(inputRef.current.selectionDisabledReason);
+      return;
+    }
     if (commitOrdinary && !bindingsReady) {
       setError(
         'GetTok funding must be checked before changing this participant. Refresh and retry.'
@@ -102,6 +107,10 @@ export function useGetTokModelPicker(input: {
     });
   };
   const choose = async (model: GetTokModelOption) => {
+    if (inputRef.current.selectionDisabledReason) {
+      setError(inputRef.current.selectionDisabledReason);
+      return;
+    }
     if (!bindingsReady || input.isRuntimeSelectable?.() === false) {
       setError('GetTok selection is unavailable until this participant and OpenCode are ready.');
       return;
@@ -131,22 +140,20 @@ export function useGetTokModelPicker(input: {
         if (
           mounted.current &&
           contextRef.current === context &&
-          (current.isRuntimeSelectable?.() === false || !current.onSelectionChange)
+          (current.selectionDisabledReason ||
+            current.isRuntimeSelectable?.() === false ||
+            !current.onSelectionChange)
         ) {
           eligibilityLost = true;
-          await unbindGatewayMember({
-            teamName: ensured.teamName,
-            memberName: ensured.memberName,
-            expectedBinding: {
-              gatewayUsageRef: ensured.gatewayUsageRef,
-              boundAt: ensured.boundAt,
-            },
-          });
+          // The draft owner alone knows whether this exact receipt is still
+          // provisional. Repeated selection and a concurrent save retain funding.
+          await target.bindings.discardBinding?.(ensured);
           await current.target?.bindings.refresh();
           if (mounted.current && contextRef.current === context) {
             setInspected(true);
             setError(
-              'OpenCode is no longer available for this participant. GetTok selection was canceled.'
+              current.selectionDisabledReason ??
+                'OpenCode is no longer available for this participant. GetTok selection was canceled.'
             );
           }
         }
@@ -176,6 +183,7 @@ export function useGetTokModelPicker(input: {
     choose,
     canChoose: Boolean(
       bindingsReady &&
+      !input.selectionDisabledReason &&
       input.onSelectionChange &&
       target?.bindings.teamName &&
       target.memberName.trim()

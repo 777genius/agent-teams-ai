@@ -29,13 +29,15 @@ export function createGatewayBindingDraft(
     const active = removing.get(receiptId);
     if (active) return active;
     const operation = Promise.resolve()
-      .then(() =>
-        unbind({
+      .then(() => {
+        // Saving or replacing the receipt may happen before this deferred dispatch.
+        if (owned.get(id) !== binding) return;
+        return unbind({
           teamName: binding.teamName,
           memberName: binding.memberName,
           expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
-        })
-      )
+        });
+      })
       .then(() => {
         if (owned.get(id) === binding) owned.delete(id);
       })
@@ -91,6 +93,18 @@ export function createGatewayBindingDraft(
       latest.set(teamName, bindings);
     },
     register,
+    async discardBinding(binding: Binding): Promise<void> {
+      const receipt = owned.get(key(binding));
+      if (
+        !receipt ||
+        receipt.gatewayUsageRef !== binding.gatewayUsageRef ||
+        receipt.boundAt !== binding.boundAt
+      )
+        return;
+      await remove(receipt);
+      if (owned.get(key(binding)) === receipt)
+        throw new Error('The provisional gateway binding still requires cleanup.');
+    },
     update(next: Context | null): void {
       if (context && !next) generation++;
       context = next;

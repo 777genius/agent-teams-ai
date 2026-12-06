@@ -191,22 +191,25 @@ describe('managed GetTok lead credential isolation', () => {
       expect(members[1].model).toBeUndefined();
     }
   );
-  it('rebuilds a persisted lead route without inheriting it into an ordinary teammate', async () => {
-    const leadRoute = 'gateway-alpha-team-lead-0123456789ab/gpt-5';
-    const resolveLeadGatewayModel = vi.fn(async () => leadRoute);
-    const result = await prepareOpenCodeRuntimeAdapterLaunch(
-      {
-        request: launchRequest({ model: leadRoute }),
-        members: [
-          { name: 'ordinary', role: 'Developer', providerId: 'opencode' },
-          { name: 'external', role: 'Reviewer', providerId: 'codex', model: 'native-model' },
-        ],
-      },
-      createPorts({ resolveLeadGatewayModel })
-    );
-    expect(resolveLeadGatewayModel).toHaveBeenCalledTimes(1);
-    expect(result.runtimeLaunchMembers[0]).toMatchObject({ name: 'team-lead', model: leadRoute });
-    expect(result.effectiveMembers[0]).toMatchObject({ name: 'ordinary', model: 'gpt-5' });
-    expect(result.effectiveMembers[1]).toMatchObject({ name: 'external', model: 'native-model' });
-  });
+  it.each(['', ' ', '\t\n'])(
+    'rebuilds a persisted lead route without inheriting it into an ordinary teammate (padding %j)',
+    async (padding) => {
+      const leadRoute = 'gateway-alpha-team-lead-0123456789ab/gpt-5';
+      const resolveLeadGatewayModel = vi.fn(async () => leadRoute);
+      const result = await prepareOpenCodeRuntimeAdapterLaunch(
+        {
+          request: launchRequest({ model: `${padding}${leadRoute}${padding}` }),
+          members: [
+            { name: 'ordinary', role: 'Developer', providerId: 'opencode' },
+            { name: 'external', role: 'Reviewer', providerId: 'codex', model: 'native-model' },
+          ],
+        },
+        createPorts({ resolveLeadGatewayModel })
+      );
+      expect(resolveLeadGatewayModel).toHaveBeenCalledTimes(1);
+      expect(result.runtimeLaunchMembers[0]).toMatchObject({ name: 'team-lead', model: leadRoute });
+      expect(result.effectiveMembers[0]).toMatchObject({ name: 'ordinary', model: 'gpt-5' });
+      expect(result.effectiveMembers[1]).toMatchObject({ name: 'external', model: 'native-model' });
+    }
+  );
 });

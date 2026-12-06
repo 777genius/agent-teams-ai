@@ -55,28 +55,43 @@ const text = (value: unknown, limit: number): value is string =>
 /** Only non-secret receipts live here. Mutation identity is durable before a network mutation. */
 export class JsonGetTokConnectionStore {
   private queue: Promise<unknown> = Promise.resolve();
+  private confirmationRequired = true;
   constructor(private readonly file: string) {}
 
-  async read(): Promise<GetTokLocalState> {
-    await this.queue;
-    return this.load();
+  read(): Promise<GetTokLocalState> {
+    const work = this.queue.then(async () => {
+      const state = await this.load();
+      // A fresh owner cannot infer crash durability from a visible pathname.
+      // Failed writes likewise require confirmation before receipts are exposed.
+      if (this.confirmationRequired) await this.persist(state);
+      return state;
+    });
+    this.queue = work.catch(() => undefined);
+    return work;
   }
   mutate<T>(change: (state: GetTokLocalState) => T | Promise<T>): Promise<T> {
     const work = this.queue.then(async () => {
       const state = await this.load();
       const result = await change(state);
-      const body = JSON.stringify(state);
-      if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('GetTok state exceeds its limit.');
-      await atomicWriteAsync(this.file, body, {
-        mode: 0o600,
-        directoryMode: 0o700,
-        durability: 'strict',
-        syncDirectory: true,
-      });
+      await this.persist(state);
       return result;
     });
     this.queue = work.catch(() => undefined);
     return work;
+  }
+  private async persist(state: GetTokLocalState): Promise<void> {
+    const body = JSON.stringify(state);
+    if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('GetTok state exceeds its limit.');
+    // A rejected rename or sync is not a rollback receipt. Confirm whichever
+    // state remains visible before a later read can authorize remote work.
+    this.confirmationRequired = true;
+    await atomicWriteAsync(this.file, body, {
+      mode: 0o600,
+      directoryMode: 0o700,
+      durability: 'strict',
+      syncDirectory: true,
+    });
+    this.confirmationRequired = false;
   }
   private async load(): Promise<GetTokLocalState> {
     try {

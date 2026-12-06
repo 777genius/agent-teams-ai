@@ -39,6 +39,8 @@ export class GetTokConnectionController {
   };
   private attempt?: AbortController;
   private committingAttempt?: AbortController;
+  private enrollmentAttempt?: AbortController;
+  private cancellation?: { generation: number; work: Promise<void> };
   private attemptPriorPhase?: GetTokSnapshot['phase'];
   private signInWork?: Promise<void>;
   private attemptTimer?: ReturnType<typeof setTimeout>;
@@ -115,8 +117,19 @@ export class GetTokConnectionController {
     }
     const local = await this.deps.store.read();
     if (startingGeneration !== this.generation) return;
-    if (local.enrollment?.phase === 'exchanging')
+    // An unknown receipt can be durable before its old worker finishes publishing.
+    if (this.enrollmentAttempt)
       throw new Error('The previous GetTok sign-in is still being resolved.');
+    if (local.enrollment?.phase === 'exchanging') {
+      // A visible receipt can outlive a failed pre-dispatch disk commit. Once
+      // its worker has settled, durably retain uncertainty before recovery.
+      await this.deps.store.mutate((stored) => {
+        if (this.enrollmentAttempt)
+          throw new Error('The previous GetTok sign-in is still being resolved.');
+        if (stored.enrollment?.phase === 'exchanging') stored.enrollment.phase = 'unknown';
+      });
+      if (startingGeneration !== this.generation) return;
+    }
     const recoveringRevocation =
       !local.currentGrantId &&
       Object.values(local.connections).some((item) => item.revocationPending);
@@ -194,6 +207,7 @@ export class GetTokConnectionController {
       const code = await callback.result;
       const mayExchange = await this.serialize(async () => {
         if (attempt.signal.aborted || this.generation !== generation) return false;
+        this.enrollmentAttempt = attempt;
         await this.deps.store.mutate((stored) => {
           stored.enrollment = { previousGrantId: stored.currentGrantId, phase: 'exchanging' };
         });
@@ -267,10 +281,16 @@ export class GetTokConnectionController {
           delete stored.enrollment;
           return this.restoredConnection(stored, input.priorPhase);
         });
+        // Custody is confirmed now; a later cleanup failure cannot turn this
+        // completed exchange, or a successor browser attempt, into unknown authority.
+        exchanging = false;
         if (cancelled) {
           if (!this.attempt) this.publish({ ...restored, stale: true, message: null });
           return;
         }
+        // Selection is durably complete. Cleanup of a former account must not
+        // retain the browser attempt or prevent withdrawal of this new account.
+        this.settleAttempt(attempt);
         this.publish({
           phase: input.recoveringRevocation ? 'revocation_pending' : 'connected',
           accountId: input.recoveringRevocation ? undefined : token.connection.accountId,
@@ -302,15 +322,19 @@ export class GetTokConnectionController {
       }
     } finally {
       callback.close();
-      if (this.attempt === attempt) {
-        this.attempt = undefined;
-        this.attemptPriorPhase = undefined;
-        if (this.attemptTimer) clearTimeout(this.attemptTimer);
-        this.deps.onSignInSettled?.();
-      }
-      if (this.committingAttempt === attempt) this.committingAttempt = undefined;
+      this.settleAttempt(attempt);
       if (input.recoveringRevocation || attempt.signal.aborted) await this.refresh();
     }
+  }
+  /** Release only this settled attempt; a successor keeps its own timer and ownership. */
+  private settleAttempt(attempt: AbortController): void {
+    if (this.enrollmentAttempt === attempt) this.enrollmentAttempt = undefined;
+    if (this.committingAttempt === attempt) this.committingAttempt = undefined;
+    if (this.attempt !== attempt) return;
+    this.attempt = undefined;
+    this.attemptPriorPhase = undefined;
+    if (this.attemptTimer) clearTimeout(this.attemptTimer);
+    this.deps.onSignInSettled?.();
   }
   /** Cancellation wins before the synchronous selection decision; a claimed commit must finish. */
   async cancelSignIn(): Promise<void> {
@@ -319,6 +343,12 @@ export class GetTokConnectionController {
       throw new Error('GetTok sign-in is already completing. Wait for its result.');
     const generation = ++this.generation;
     if (!attempt) {
+      if (this.cancellation) {
+        // Repeated cancellation still invalidates a pending preflight, but shares
+        // the original restoration instead of making that restoration obsolete.
+        this.cancellation.generation = generation;
+        return this.cancellation.work;
+      }
       this.deps.onSignInSettled?.();
       return;
     }
@@ -328,9 +358,16 @@ export class GetTokConnectionController {
     this.attemptPriorPhase = undefined;
     if (this.attemptTimer) clearTimeout(this.attemptTimer);
     this.deps.onSignInSettled?.();
-    const current = await this.deps.store.read();
-    if (this.generation === generation)
-      this.publish({ ...this.restoredConnection(current, priorPhase), message: null });
+    const cancellation = { generation, work: Promise.resolve() };
+    this.cancellation = cancellation;
+    cancellation.work = (async () => {
+      const current = await this.deps.store.read();
+      if (this.cancellation === cancellation && this.generation === cancellation.generation)
+        this.publish({ ...this.restoredConnection(current, priorPhase), message: null });
+    })().finally(() => {
+      if (this.cancellation === cancellation) this.cancellation = undefined;
+    });
+    return cancellation.work;
   }
   /** Restore eligibility from durable custody, preserving an earlier server-required sign-in. */
   private restoredConnection(

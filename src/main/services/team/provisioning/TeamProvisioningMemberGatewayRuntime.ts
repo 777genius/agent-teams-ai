@@ -19,7 +19,10 @@ import { resolveTeamProviderId } from '@main/services/runtime/providerRuntimeEnv
 import { isLeadMember } from '@shared/utils/leadDetection';
 import { createLogger } from '@shared/utils/logger';
 
-import { normalizeTeamMemberProviderId } from './TeamProvisioningMemberSpecs';
+import {
+  getInheritableGatewayModel,
+  normalizeTeamMemberProviderId,
+} from './TeamProvisioningMemberSpecs';
 
 import type { ProviderModelLaunchIdentity, TeamCreateRequest, TeamProviderId } from '@shared/types';
 
@@ -105,13 +108,14 @@ export async function resolveMemberGatewayRuntimeArgs(
 ): Promise<MemberGatewayRuntimeArgs | null> {
   const teamName = input.teamName?.trim();
   if (!input.seams || !teamName) return null;
+  const model = input.model?.trim();
+  const inheritableModel =
+    input.providerId === 'opencode' && model ? getInheritableGatewayModel(model) : model;
+  const savedGatewayRoute = model !== inheritableModel ? model : undefined;
   const connection = await input.seams.resolveMemberConnection(
     teamName,
     input.memberName,
-    (input.providerId === 'opencode'
-      ? input.model?.replace(/^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//, '')
-      : input.model
-    )?.trim() || undefined,
+    inheritableModel?.trim() || undefined,
     input.connectionOptions
   );
   let launchSnapshotId: string | void;
@@ -134,10 +138,7 @@ export async function resolveMemberGatewayRuntimeArgs(
       await input.seams!.confirmLaunchStopped?.(launchSnapshotId);
   };
   if (!connection) {
-    if (
-      input.providerId === 'opencode' &&
-      /^gateway-[a-z0-9_-]+-[a-f0-9]{12}\//.test(input.model ?? '')
-    )
+    if (savedGatewayRoute)
       throw new Error(
         'This participant no longer owns the saved gateway route. Select its model again.'
       );
@@ -159,6 +160,13 @@ export async function resolveMemberGatewayRuntimeArgs(
         `Gateway binding for teammate "${input.memberName}" needs a model before its OpenCode provider entry can be configured.`
       );
     }
+    const modelRoute = buildOpenCodeGatewayModelRoute(artifact.input);
+    // A saved route identifies this exact credential source, not only a model
+    // name. Refuse a changed binding before publishing its runtime artifact.
+    if (savedGatewayRoute && savedGatewayRoute !== modelRoute)
+      throw new Error(
+        'This participant no longer owns the saved gateway route. Select its model again.'
+      );
     await input.seams.markRuntimeArtifactActive(connection.gatewayUsageRef);
     let configured: MemberGatewayRuntimeOpenCodeConfigured;
     try {
@@ -176,7 +184,7 @@ export async function resolveMemberGatewayRuntimeArgs(
       confirmStopped,
       envPatch: {},
       gatewayUsageRef: connection.gatewayUsageRef,
-      modelRoute: configured.modelRoute || buildOpenCodeGatewayModelRoute(artifact.input),
+      modelRoute: configured.modelRoute || modelRoute,
     };
   }
 

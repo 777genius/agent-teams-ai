@@ -1,9 +1,23 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import {
+  useGatewayMemberBindings,
+  useGetTokModelPicker,
+} from '@features/gateway-provider/renderer';
 import { ANTHROPIC_LONG_CONTEXT_PRICING_URL } from '@renderer/components/team/dialogs/AnthropicExtraUsageWarning';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type {
+  GatewayMemberBindingDto,
+  GetTokModelOption,
+  GetTokSnapshot,
+} from '@features/gateway-provider/contracts';
+import type { TeamModelSelectorProps } from '@renderer/components/team/dialogs/TeamModelSelector';
+
+const selectorOverride = vi.hoisted(() => ({
+  render: undefined as ((props: TeamModelSelectorProps) => React.ReactNode) | undefined,
+}));
 vi.mock('@features/runtime-provider-management/renderer', () => ({
   OpenCodeLocalModelLimitsCard: () => React.createElement('div', null, 'local-model-limits-card'),
   ProviderBrandIcon: ({ provider }: { provider: { providerId: string } }) =>
@@ -13,16 +27,20 @@ vi.mock('@features/runtime-provider-management/renderer', () => ({
     }),
 }));
 
-vi.mock('@features/gateway-provider/renderer', () => ({
-  GatewayProvidersSettingsSection: () =>
-    React.createElement('div', null, 'gateway-providers-settings'),
-  MemberGatewaySelector: () =>
-    React.createElement(
-      'div',
-      { 'data-testid': 'member-gateway-selector' },
-      'member-gateway-selector'
-    ),
-}));
+vi.mock('@features/gateway-provider/renderer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@features/gateway-provider/renderer')>();
+  return {
+    ...actual,
+    GatewayProvidersSettingsSection: () =>
+      React.createElement('div', null, 'gateway-providers-settings'),
+    MemberGatewaySelector: () =>
+      React.createElement(
+        'div',
+        { 'data-testid': 'member-gateway-selector' },
+        'member-gateway-selector'
+      ),
+  };
+});
 
 vi.mock('@renderer/components/common/ProviderBrandLogo', () => ({
   ProviderBrandLogo: () => React.createElement('span', { 'data-testid': 'provider-logo' }),
@@ -39,7 +57,8 @@ vi.mock('@renderer/components/team/dialogs/TeamModelSelector', () => ({
   getProviderScopedTeamModelLabel: (_providerId: string, model: string) => model || 'Default',
   getTeamEffortLabel: (effort: string) => effort || 'Default',
   getTeamProviderLabel: (providerId: string) => providerId,
-  TeamModelSelector: () => React.createElement('div', null, 'team-model-selector'),
+  TeamModelSelector: (props: TeamModelSelectorProps) =>
+    selectorOverride.render?.(props) ?? React.createElement('div', null, 'team-model-selector'),
 }));
 
 vi.mock('@renderer/components/team/RoleSelect', () => ({
@@ -156,17 +175,64 @@ import { FLAT_ROSTER_GRID_COLUMNS } from './flatRosterLayout';
 import { MemberDraftRow } from './MemberDraftRow';
 import { createMemberDraft } from './membersEditorUtils';
 
-function renderMemberDraftRow(props: Partial<React.ComponentProps<typeof MemberDraftRow>> = {}): {
+const nativeMemberModel: GetTokModelOption = {
+  id: 'native-only',
+  displayName: 'Native fixture',
+  groupId: '1',
+  subscriptionId: '10',
+  runtimeId: 'opencode',
+  available: true,
+  reason: null,
+};
+let pendingNativeSelection: Promise<void> | undefined;
+
+function NativeMemberDraftRow(
+  props: React.ComponentProps<typeof MemberDraftRow>
+): React.JSX.Element {
+  const gatewayBindings = useGatewayMemberBindings('alpha', {
+    memberNames: [props.member.name],
+    mode: 'roster',
+  });
+  return <MemberDraftRow {...props} gatewayBindings={gatewayBindings} />;
+}
+
+/** This row fixture keeps the real funding hook and draft owner, with provider readiness fixed. */
+function NativeMemberPicker(props: TeamModelSelectorProps): React.JSX.Element {
+  const picker = useGetTokModelPicker({
+    target: props.getTokRecipient,
+    onSelectionChange: props.onRuntimeSelectionChange,
+    selectionDisabledReason: props.selectionDisabledReason,
+    isRuntimeSelectable: () => true,
+  });
+  return (
+    <button
+      type="button"
+      data-testid="native-row-enroll"
+      disabled={!picker.canChoose || picker.busy}
+      onClick={() => {
+        pendingNativeSelection = picker.choose(nativeMemberModel);
+      }}
+    >
+      Select native fixture
+    </button>
+  );
+}
+
+function renderMemberDraftRow(
+  props: Partial<React.ComponentProps<typeof MemberDraftRow>> = {},
+  withNativeBindings = false
+): {
   host: HTMLDivElement;
   root: ReturnType<typeof createRoot>;
+  rerender: (next: Partial<React.ComponentProps<typeof MemberDraftRow>>) => void;
 } {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
 
-  act(() => {
+  const render = (next: Partial<React.ComponentProps<typeof MemberDraftRow>> = {}): void => {
     root.render(
-      React.createElement(MemberDraftRow, {
+      React.createElement(withNativeBindings ? NativeMemberDraftRow : MemberDraftRow, {
         member: createMemberDraft({
           id: 'member-1',
           name: 'alice',
@@ -184,11 +250,13 @@ function renderMemberDraftRow(props: Partial<React.ComponentProps<typeof MemberD
         onModelChange: () => undefined,
         onEffortChange: () => undefined,
         ...props,
+        ...next,
       })
     );
-  });
+  };
+  act(() => render());
 
-  return { host, root };
+  return { host, root, rerender: (next) => act(() => render(next)) };
 }
 
 describe('MemberDraftRow', () => {
@@ -245,8 +313,105 @@ describe('MemberDraftRow', () => {
 
   afterEach(() => {
     runtimeDefaultStatus.current = null;
+    selectorOverride.render = undefined;
+    pendingNativeSelection = undefined;
+    Reflect.deleteProperty(window, 'electronAPI');
     document.body.innerHTML = '';
   });
+
+  it.each(['sync', 'runtime-resolving'] as const)(
+    'retires only provisional enrollment if the open row becomes %s before its receipt arrives',
+    async (lock) => {
+      const receipt: GatewayMemberBindingDto = {
+        teamName: 'alpha',
+        memberName: 'alice',
+        profileId: 'gettok',
+        profileDisplayName: 'GetTok',
+        gatewayUsageRef: 'alice-ref',
+        boundAt: '2026-12-06T00:00:00Z',
+        credentialStatus: 'ready',
+        managed: {
+          kind: 'gettok',
+          accountId: '1',
+          grantId: 'grant',
+          bindingId: 'binding-alice',
+          keyId: '100',
+          revision: 1,
+          runtimeId: 'opencode',
+          modelId: nativeMemberModel.id,
+        },
+      };
+      let bindings: GatewayMemberBindingDto[] = [];
+      const listGatewayBindings = vi.fn(async () => bindings);
+      const unbind = vi.fn(async () => {
+        bindings = [];
+      });
+      let finish!: (value: GatewayMemberBindingDto) => void;
+      const ensureRecipient = vi.fn(() =>
+        new Promise<GatewayMemberBindingDto>((resolve) => {
+          finish = resolve;
+        }).then((binding) => {
+          bindings = [binding];
+          return binding;
+        })
+      );
+      Object.defineProperty(window, 'electronAPI', {
+        configurable: true,
+        value: {
+          gatewayProvider: {
+            listGatewayBindings,
+            unbindGatewayMember: unbind,
+            nativeGetTok: {
+              ensureRecipient,
+              getSnapshot: async (): Promise<GetTokSnapshot> => ({
+                sequence: 1,
+                phase: 'connected',
+                status: null,
+                models: [nativeMemberModel],
+                refreshing: false,
+                stale: false,
+                message: null,
+              }),
+              onChanged: () => () => undefined,
+            },
+          },
+        },
+      });
+      const onRuntimeSelectionChange = vi.fn();
+      selectorOverride.render = (props) => React.createElement(NativeMemberPicker, props);
+      const { host, root, rerender } = renderMemberDraftRow({ onRuntimeSelectionChange }, true);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(listGatewayBindings).toHaveBeenCalledWith('alpha');
+      const modelButton = host.querySelector<HTMLButtonElement>('button[aria-label*="provider,"]');
+      expect(modelButton).not.toBeNull();
+      await act(async () => modelButton?.click());
+      const option = host.querySelector<HTMLButtonElement>('[data-testid="native-row-enroll"]');
+      expect(option?.disabled).toBe(false);
+      await act(async () => option?.click());
+      expect(ensureRecipient).toHaveBeenCalledOnce();
+      expect(pendingNativeSelection).toBeDefined();
+      rerender({
+        lockProviderModel: lock === 'sync',
+        runtimeSelectionUnresolved: lock === 'runtime-resolving',
+        modelLockReason: 'The participant model selection is locked.',
+      });
+      await act(async () => {
+        finish(receipt);
+        await pendingNativeSelection;
+      });
+      expect(onRuntimeSelectionChange).not.toHaveBeenCalled();
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: 'alpha',
+        memberName: 'alice',
+        expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      });
+      expect(bindings).toEqual([]);
+      expect(option?.disabled).toBe(true);
+      await act(async () => root.unmount());
+    }
+  );
 
   it('uses the compact shared grid while keeping the editable name visibly field-like', () => {
     const { host, root } = renderMemberDraftRow({ layoutVariant: 'flat' });

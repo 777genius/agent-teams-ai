@@ -7,11 +7,42 @@ import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.
 import { expectOutput } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import {
   delay,
+  nativeDesktopInheritedEnvironment,
   nativeStartupDiagnostic,
   poll,
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
+
+await test('native child environment preserves inherited install identity without parent application data', () => {
+  for (const ci of ['true', 'false']) {
+    const inherited = nativeDesktopInheritedEnvironment({
+      CI: ci,
+      PNPM_HOME: '/synthetic/pnpm-home',
+      PATH: '/synthetic/bin',
+      pnpm_config_verify_deps_before_run: 'error',
+      HOME: '/synthetic/parent-home',
+      XDG_DATA_HOME: '/synthetic/parent-data',
+      XDG_CACHE_HOME: '/synthetic/parent-cache',
+      XDG_STATE_HOME: '/synthetic/parent-state',
+      PRIVATE_NATIVE_SENTINEL: 'must-not-cross',
+    });
+    assert.deepEqual(inherited, {
+      PATH: '/synthetic/bin',
+      CI: ci,
+      PNPM_HOME: '/synthetic/pnpm-home',
+      pnpm_config_verify_deps_before_run: 'error',
+    });
+  }
+});
+
+await test('native child environment does not invent absent package-manager values', () => {
+  const inherited = nativeDesktopInheritedEnvironment({ PATH: '/synthetic/bin' });
+  assert.deepEqual(inherited, { PATH: '/synthetic/bin' });
+  assert.equal(Object.hasOwn(inherited, 'CI'), false);
+  assert.equal(Object.hasOwn(inherited, 'PNPM_HOME'), false);
+  assert.equal(Object.hasOwn(inherited, 'pnpm_config_verify_deps_before_run'), false);
+});
 
 await test('startup diagnostics preserve only finite public classes when every input contains private data', () => {
   const secret = 'SYNTHETIC_PRIVATE_STARTUP_SENTINEL';
@@ -79,14 +110,28 @@ await test('strict runtime evidence waits for exact assistant output, excluding 
   assert.equal(observedAt, 3);
 });
 
-for (const scenario of ['numeric-boundary', 'publication-between-reads'] as const) {
+for (const scenario of [
+  'numeric-boundary',
+  'publication-between-reads',
+  'stale-indicator-date',
+  'stale-card-date',
+] as const) {
   await test(`shared status waits for one complete paid-period value: ${scenario}`, async () => {
     let reads = 0;
     const remaining = () => (scenario === 'publication-between-reads' && reads > 1 ? '2' : '3');
     const displayed = () =>
-      scenario === 'publication-between-reads' ? '2' : reads === 1 ? '13' : '3';
-    const periodLine = () => `Paid period: ${displayed()} / 10 USD · until fixture-date`;
-    const detail = () => `${displayed()} USD remaining · paid until fixture-date`;
+      scenario === 'publication-between-reads'
+        ? '2'
+        : scenario === 'numeric-boundary' && reads === 1
+          ? '13'
+          : '3';
+    const endsAt = '2027-01-01T00:00:00Z';
+    const paidUntil = 'Jan 1, 2027, 12:00 AM';
+    const displayedDate = (surface: 'indicator' | 'card') =>
+      scenario === `stale-${surface}-date` && reads === 1 ? 'Dec 1, 2026, 12:00 AM' : paidUntil;
+    const periodLine = () =>
+      `Paid period: ${displayed()} / 10 USD · until ${displayedDate('indicator')}`;
+    const detail = () => `${displayed()} USD remaining · paid until ${displayedDate('card')}`;
     const paragraph = { first: () => paragraph, textContent: async () => detail() };
     const card = {
       count: async () => 1,
@@ -103,7 +148,11 @@ for (const scenario of ['numeric-boundary', 'publication-between-reads'] as cons
       dirs: { evidence: '/synthetic-evidence' },
       page: {
         locator: (selector: string) => (selector.includes('indicator') ? indicator : card),
-        evaluate: async () => {
+        evaluate: async (_fn: unknown, argument?: string) => {
+          if (argument !== undefined) {
+            assert.equal(argument, endsAt);
+            return paidUntil;
+          }
           reads += 1;
           return {
             status: {
@@ -114,6 +163,7 @@ for (const scenario of ['numeric-boundary', 'publication-between-reads'] as cons
                   remaining: remaining(),
                   limit: '10',
                   unit: 'USD',
+                  endsAt,
                 },
               ],
             },

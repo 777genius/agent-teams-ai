@@ -6,6 +6,7 @@ import {
 } from '@features/codex-runtime-installer/renderer';
 import {
   GetTokModelPane,
+  GetTokPickerFeedback,
   type GetTokPickerTarget,
   GetTokProviderTab,
   useGetTokModelPicker,
@@ -876,6 +877,7 @@ const OpenCodeFilterLoadingSkeleton = (): React.JSX.Element => (
 export interface TeamModelSelectorProps {
   getTokRecipient?: GetTokPickerTarget;
   initiallyInspectGetTok?: boolean;
+  selectionDisabledReason?: string | null;
   providerId: TeamProviderId;
   onProviderChange: (providerId: TeamProviderId) => void;
   onRuntimeSelectionChange?: (providerId: TeamProviderId, model: string) => void;
@@ -905,6 +907,7 @@ export interface TeamModelSelectorProps {
 export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   getTokRecipient,
   initiallyInspectGetTok,
+  selectionDisabledReason,
   providerId,
   onProviderChange,
   onRuntimeSelectionChange,
@@ -931,6 +934,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   const getTok = useGetTokModelPicker({
     target: getTokRecipient,
     initiallyInspectGetTok,
+    selectionDisabledReason,
     onSelectionChange: onRuntimeSelectionChange,
     isRuntimeSelectable: () => multimodelEnabled && isProviderSelectable('opencode'),
   });
@@ -2893,6 +2897,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
   return (
     <TooltipProvider delayDuration={150} skipDelayDuration={1500}>
       <div className="isolate mb-5">
+        <GetTokPickerFeedback picker={getTok} />
         <Tabs
           orientation="vertical"
           value={getTok.active ? 'gettok' : activeProviderTabId}
@@ -3203,9 +3208,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
               <GetTokModelPane
                 picker={getTok}
                 disabledReason={
-                  !multimodelEnabled
+                  selectionDisabledReason ??
+                  (!multimodelEnabled
                     ? t('modelSelector.multimodelRequired')
-                    : getProviderDisabledReason('opencode')
+                    : getProviderDisabledReason('opencode'))
                 }
               />
             ) : (

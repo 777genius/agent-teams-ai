@@ -35,6 +35,7 @@
     "../../scripts/e2e/gateway-provider-ui-desktop.mts",
     "../../scripts/e2e/gateway-provider/**/*.ts",
     "../../scripts/e2e/gettok-native-desktop.mts",
+    "../../scripts/e2e/gettok-native-client-go.mts",
     "../../scripts/e2e/gettok-native/**/*.mts",
     "../../scripts/e2e/pr-monitor-desktop.ts",
     "../../scripts/e2e/pr-monitor/**/*.ts",
