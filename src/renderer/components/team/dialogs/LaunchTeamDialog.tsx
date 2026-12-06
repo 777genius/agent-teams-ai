@@ -133,6 +133,7 @@ import { resolvePersistedTeamModel } from './persistedTeamModel';
 import {
   isDeletedProjectPathSelection,
   isLaunchPreflightProjectSelectionReady,
+  isLaunchProjectMissing,
   resolvePreferredProjectPathSelection,
 } from './projectPathOptions';
 import { loadProjectPathProjects, syntheticProjectFromPath } from './projectPathProjects';
@@ -2530,7 +2531,16 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
   // Same disabled condition as before, split into "only checks are still running" (a click queues the
   // launch for this exact draft) and a definitive block (a click is not possible).
   const launchQueueable = isLaunchMode && !resume.selected;
+  // No project to launch in is a definitive block, not something a queued click could wait out.
+  const launchProjectMissing = isLaunchProjectMissing({
+    effectiveCwd,
+    cwdMode,
+    projectsLoading,
+    defaultProjectPath,
+    appliedDefaultProjectPath: appliedDefaultProjectPathRef.current,
+  });
   const launchDefinitelyBlocked =
+    launchProjectMissing ||
     gatewayBindings.pending ||
     (runtimeSelectionUnresolved && !isTeamSchedule) ||
     ownerHydrationPending ||
