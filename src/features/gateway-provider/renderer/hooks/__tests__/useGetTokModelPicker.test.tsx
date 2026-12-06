@@ -258,6 +258,22 @@ describe('GetTok source selection within the existing picker', () => {
     expect(mocks.ensureRecipient).toHaveBeenCalledTimes(1);
     expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
   });
+  it('holds ordinary selection while an accepted managed model awaits recovery', async () => {
+    target = createTarget([]);
+    vi.mocked(target.bindings.refresh)
+      .mockRejectedValueOnce(new Error('synthetic failed post-bind read'))
+      .mockResolvedValueOnce([receipt]);
+    await render();
+    await act(() => latest.choose(model));
+    expect(selectRuntime).not.toHaveBeenCalled();
+    const ordinary = vi.fn();
+    await act(() => latest.navigate('codex', ordinary));
+    expect(ordinary).not.toHaveBeenCalled();
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(latest.error).toContain('Refresh');
+    await act(() => latest.refresh());
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', receipt.managedModelRoute);
+  });
   it('does not enroll a managed recipient when the real runtime selection is unavailable', async () => {
     runtimeSelectable = false;
     await render();

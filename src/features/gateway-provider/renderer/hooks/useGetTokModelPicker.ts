@@ -92,6 +92,10 @@ export function useGetTokModelPicker(input: {
       setInspected(true);
       return;
     }
+    if (commitOrdinary && pendingManaged.current?.context === context) {
+      setError('GetTok model setup needs recovery. Refresh participant funding first.');
+      return;
+    }
     if (commitOrdinary && inputRef.current.selectionDisabledReason) {
       setError(inputRef.current.selectionDisabledReason);
       return;
