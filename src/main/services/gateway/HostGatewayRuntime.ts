@@ -618,7 +618,7 @@ export function createHostGatewayRuntime(deps: {
     if (prior.some((row) => row.host.selectionFingerprint !== fingerprint))
       throw new Error('The original Host command has a different model selection.');
     // A replay owns its original artifact and funding source. Current bindings cannot replace them.
-    if (prior.length && prior.every((row) => row.hostDispatched)) {
+    const replay = async () => {
       const result = await dispatch();
       await metadataOperation(
         prior.some((row) => Boolean(row.gatewayUsageRef)),
@@ -629,7 +629,8 @@ export function createHostGatewayRuntime(deps: {
         }
       );
       return result;
-    }
+    };
+    if (prior.length && prior.every((row) => row.hostDispatched)) return replay();
     const selected = await selectedMembers(operation);
     const managed = selected.members.some((member) => gatewayModel(member.model));
     const retained = ['runtime.open', 'team.launch.retry'].includes(operation.method)
@@ -654,6 +655,11 @@ export function createHostGatewayRuntime(deps: {
     preparing.set(key, (preparing.get(key) ?? 0) + 1);
     try {
       return await deps.configurationOperation(selected.teamName, async () => {
+        // A queued retry may now own an already-dispatched original command.
+        prior = (await metadataOperation(managed, () => originalRows(operation))) ?? prior;
+        if (prior.some((row) => row.host.selectionFingerprint !== fingerprint))
+          throw new Error('The original Host command has a different model selection.');
+        if (prior.length && prior.every((row) => row.hostDispatched)) return replay();
         const ids: string[] = [],
           paid = operation.method !== 'team.launch.capture';
         const members = selected.savedOnly
