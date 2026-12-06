@@ -20,14 +20,16 @@ describe('GetTok receipt durability before remote mutations', () => {
     fixtures.push(f);
     await f.connect();
     await f.store.mutate((state) => {
+      state.connections['grant-2'] = { accountId: '2', revision: 1 };
       for (let index = 0; index < 3350; index++) {
         const id = `binding-${index}`;
+        const retained = index === 3349;
         state.recipients[id] = {
           bindingId: id,
           operationId: `operation-${index}`,
           expectedRevision: 0,
-          accountId: '1',
-          grantId: 'grant-1',
+          accountId: retained ? '2' : '1',
+          grantId: retained ? 'grant-2' : 'grant-1',
           request: {
             teamName: 'alpha',
             memberName: `lead-${index}`,
@@ -36,9 +38,8 @@ describe('GetTok receipt durability before remote mutations', () => {
             subscriptionId: '10',
             runtimeId: 'opencode',
           },
-          phase: 'bound',
-          revision: 1,
-          keyId: '100',
+          phase: retained ? 'pending' : 'bound',
+          ...(retained ? {} : { revision: 1, keyId: '100' }),
         };
       }
     }, { terminal: true }); // Valid legacy near-cap fixture; ordinary admission is capped lower.
@@ -49,7 +50,12 @@ describe('GetTok receipt durability before remote mutations', () => {
       revoked: true,
       revocationPending: false,
     });
-    expect(Object.keys(local.recipients)).toHaveLength(0);
+    // Retiring grant-1 cannot delete an unresolved receipt from another grant.
+    expect(Object.keys(local.recipients)).toEqual(['binding-3349']);
+    expect(local.recipients['binding-3349']).toMatchObject({
+      grantId: 'grant-2',
+      phase: 'pending',
+    });
     expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
     expect(f.secrets.size).toBe(0);
   });
