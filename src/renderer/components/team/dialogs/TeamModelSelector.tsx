@@ -2824,7 +2824,9 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
         <Tabs
           orientation="vertical"
           value={getTok.active ? 'gettok' : activeProviderTabId}
-          onValueChange={(nextValue) =>
+          onValueChange={(nextValue) => {
+            // Radix tab focus is inspection, not consent to withdraw saved funding.
+            const inspectManaged = getTok.managed && nextValue !== 'gettok';
             void getTok.navigate(
               nextValue,
               () => {
@@ -2838,8 +2840,8 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   setNewOnly(false);
                   setOpenCodeSourceFilterOpen(false);
                   if (isProviderSelectable('opencode')) {
-                    setInspectedProviderId(null);
-                    if (selectedProviderId !== 'opencode') {
+                    setInspectedProviderId(inspectManaged ? 'opencode' : null);
+                    if (!inspectManaged && selectedProviderId !== 'opencode') {
                       onProviderChange('opencode');
                     }
                   } else if (isProviderInspectable('opencode')) {
@@ -2858,8 +2860,8 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   setNewOnly(false);
                   setOpenCodeSourceFilterOpen(false);
                   if (isProviderSelectable('opencode')) {
-                    setInspectedProviderId(null);
-                    if (selectedProviderId !== 'opencode') {
+                    setInspectedProviderId(inspectManaged ? 'opencode' : null);
+                    if (!inspectManaged && selectedProviderId !== 'opencode') {
                       onProviderChange('opencode');
                     }
                   } else if (isProviderInspectable('opencode')) {
@@ -2882,22 +2884,23 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   return;
                 }
                 if (isProviderSelectable(nextValue)) {
-                  setInspectedProviderId(null);
-                  onProviderChange(nextValue);
+                  setInspectedProviderId(inspectManaged ? nextValue : null);
+                  if (!inspectManaged) onProviderChange(nextValue);
                   return;
                 }
                 if (isProviderInspectable(nextValue)) {
                   setInspectedProviderId(nextValue);
                 }
               },
-              nextValue === OPENCODE_LOCAL_MODELS_TAB_ID
-                ? isProviderSelectable('opencode')
-                : openCodeProviderTabs.some(
-                      (tab) => tab.id === nextValue && isOpenCodeSourceTabLoadable(tab)
-                    )
+              !inspectManaged &&
+                (nextValue === OPENCODE_LOCAL_MODELS_TAB_ID
                   ? isProviderSelectable('opencode')
-                  : isTeamProviderId(nextValue) && isProviderSelectable(nextValue)
-            )
+                  : openCodeProviderTabs.some(
+                        (tab) => tab.id === nextValue && isOpenCodeSourceTabLoadable(tab)
+                      )
+                    ? isProviderSelectable('opencode')
+                    : isTeamProviderId(nextValue) && isProviderSelectable(nextValue))
+            );
           }
         >
           <div className="grid min-h-[320px] grid-cols-[minmax(188px,204px)_minmax(0,1fr)] overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
