@@ -186,3 +186,33 @@ Live check on the default Host path, mixed Claude lead + Codex member, one Elect
 - **Codex default model:** the Host's Codex template model was a fixed `gpt-5.5` that a ChatGPT account can refuse; it now comes from the user's own `CODEX_HOME/config.toml` (#1354). That also removed the Codex model check failure that left the Launch dialog on "Needs attention".
 - **Launch dialog flicker:** while another provider's status loads, an already verified provider briefly returns to "Needs attention" (~10 s) and then back to "Ready". The proof is keyed by a draft signature that includes every provider's check list; not changed (safety-critical gate), observed only as a transient.
 - **Parallel agents:** a global `pkill -f legacy-agent-host/dist/cli.js` from one agent kills every other agent's Host. Scope cleanup to the process's own worktree path.
+
+## Create preflight with several OpenCode groups does not fit the 90 s foreground budget (measured)
+
+Setup: Claude lead plus two OpenCode members (openai/gpt-6.2-astra, openai/gpt-5.4-mini), Host default path, dev app, machine load 4-7, after #1356 (capture reuse) and #1357 (readiness gate).
+
+Per `prepareCreateTeamModels` call (timestamps from temporary logs in dist, not committed):
+
+| call | total | prepareProfileTarget (per earlier group) | prepareTeamProbeAdmission | startPrepared | other |
+|---|---|---|---|---|---|
+| start, group 1 (Claude) | 21-26 s | none | 8.6-10.7 s | 2.7-3.1 s | draft capture before the loop |
+| start, group 2 (OpenCode) | 24-28 s | ~2.2 s | 11-14 s | 7.9 s (+2.1 s in prepareContextual) | |
+| read (each poll) | 3.4 s with one group, 7 s with two | ~2 s per group, repeated on every poll | none | none | final captured.assertCurrent ~0.25 s |
+
+The app starts one new group per `prepare` and only after the previous probe finished (createdHostTeam.ts, `advanced` in createTeamCreationMethods.ts), so three groups cost about 3 x (admission + startPrepared) plus the probes plus the poll overhead, and the third group starts after about 95 s.
+
+What it is not: scrypt. After #1356 a whole start performs about 13 derivations (3.3 s total), none of them inside admission or startPrepared.
+
+Where the time goes (CPU profile of the Host main thread during one start, 54 s sampled; about 23 s of it is overhead of the temporary fs/stack counter used to attribute calls, so only the call chain is reliable, not the absolute numbers). Inclusive chain:
+
+`captureCreateTeamDraft.current -> materialCurrent -> PreparedRuntimeRecipeTemplates.assertCurrent/digest -> prepareTeamModelIdentity.current/assertCurrent -> runtimeSourceGrantAuthority.read/assertCurrent -> FileManagementCommandStore.list -> parse` (each `list` re-reads, canonicalizes and zod-validates every command file; `canonicalManagementValue`, `structuredClone` and zod are the self-time leaders after the profiler overhead), plus `captureOpenCodeMcpPolicyPlugin/readCapturedMcpBytes` doing many lstat calls per member inside `captureRuntimeMcp`.
+
+So the dominant cost is `assertCurrent()` of the captured draft being re-run many times per call (about 180 `store.list()` per 2 s while a start runs), each time re-verifying the whole source/recipe/grant chain.
+
+Exact next change (not done, it touches the exactness checks and needs a clean profile first):
+1. Re-profile without the fs wrapper (inspector Profiler via a flag file in cli.js works, see this section) to get honest self times.
+2. Make one `captured.assertCurrent()` pass verify the store once: give `FileManagementCommandStore.list()` a per-pass snapshot keyed by the directory listing plus each file's (dev, ino, size, mtimeMs, ctimeMs) so unchanged files skip read, canonicalize and zod, while any changed or added file still goes through the full parse and fails closed.
+3. In `readInitialRuntimeEditable`-style chains and `prepareProfileTarget` on reads, reuse the target prepared by the same command's `start` for the same (profileId, configRevision) while `assertOriginal` still holds, instead of preparing it again on every poll.
+4. Re-measure the 3-group preflight; target is each start under 10 s.
+
+Side findings: the Host answers `hold` without a UI explanation when the project path is not canonical (/tmp/... vs /private/tmp/...); the dev app picks the next free CDP port when the old instance is still shutting down, so helper scripts must read the actual port.
