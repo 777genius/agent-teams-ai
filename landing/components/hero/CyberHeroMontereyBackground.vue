@@ -19,13 +19,14 @@ const backgroundPosterUrl = computed(() => {
 
 let observer: IntersectionObserver | null = null;
 let motionQuery: MediaQueryList | null = null;
+let phoneQuery: MediaQueryList | null = null;
 let visible = false;
 let disposed = false;
 let loading = false;
 
 function canPlay() {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-  return visible && !document.hidden && !motionQuery?.matches && !connection?.saveData &&
+  return visible && !document.hidden && !motionQuery?.matches && !phoneQuery?.matches && !connection?.saveData &&
     Boolean(backgroundPlaybackId.value) && !videoFailed.value && !disposed;
 }
 
@@ -54,7 +55,9 @@ function onVideoError() {
 
 onMounted(() => {
   motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  phoneQuery = window.matchMedia("(max-width: 767px)");
   motionQuery.addEventListener("change", syncPlayback);
+  phoneQuery.addEventListener("change", syncPlayback);
   document.addEventListener("visibilitychange", syncPlayback);
   observer = new IntersectionObserver(([entry]) => {
     visible = Boolean(entry?.isIntersecting);
@@ -67,6 +70,7 @@ onBeforeUnmount(() => {
   disposed = true;
   observer?.disconnect();
   motionQuery?.removeEventListener("change", syncPlayback);
+  phoneQuery?.removeEventListener("change", syncPlayback);
   document.removeEventListener("visibilitychange", syncPlayback);
 });
 </script>

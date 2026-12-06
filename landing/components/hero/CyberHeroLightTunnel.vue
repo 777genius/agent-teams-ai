@@ -192,6 +192,10 @@ onMounted(() => {
   if (!gl) return;
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const phone = window.matchMedia("(max-width: 767px)");
+  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+  let scrolling = false;
+  let scrollTimer = 0;
   let reduced = motion.matches;
   let visible = false;
   let lost = false;
@@ -311,7 +315,7 @@ onMounted(() => {
 
   const frame = (now: number) => {
     raf = 0;
-    if (lost || !program || !visible || document.hidden) return;
+    if (lost || !program || !visible || document.hidden || scrolling) return;
     const elapsed = last ? now - last : FRAME_MS;
     if (dirty || elapsed >= FRAME_MS - 0.5) {
       const dt = Math.min(elapsed / 1000, 0.1);
@@ -328,7 +332,14 @@ onMounted(() => {
     if (!reduced) raf = requestAnimationFrame(frame);
   };
   const wake = () => {
-    if (!raf && program && !lost && visible && !document.hidden) raf = requestAnimationFrame(frame);
+    if (!raf && program && !lost && visible && !document.hidden && !scrolling) raf = requestAnimationFrame(frame);
+  };
+  const onScroll = () => {
+    if (!phone.matches || !visible) return;
+    scrolling = true;
+    stop();
+    window.clearTimeout(scrollTimer);
+    scrollTimer = window.setTimeout(() => { scrolling = false; wake(); }, 180);
   };
   const resize = () => {
     const width = Math.max(1, container.clientWidth);
@@ -352,7 +363,7 @@ onMounted(() => {
     wake();
   };
   const move = (event: PointerEvent) => {
-    if (reduced || !visible || document.hidden) return;
+    if (reduced || !visible || document.hidden || !finePointer.matches) return;
     const rect = container.getBoundingClientRect();
     const inside = event.clientX >= rect.left && event.clientX <= rect.right
       && event.clientY >= rect.top && event.clientY <= rect.bottom;
@@ -387,17 +398,20 @@ onMounted(() => {
   motion.addEventListener("change", syncMotion);
   document.addEventListener("visibilitychange", syncVisibility);
   window.addEventListener("pointermove", move, { passive: true });
+  window.addEventListener("scroll", onScroll, { passive: true });
   document.documentElement.addEventListener("pointerleave", leave);
   canvas.addEventListener("webglcontextlost", contextLost);
   canvas.addEventListener("webglcontextrestored", contextRestored);
   resize();
   teardown = () => {
     stop();
+    window.clearTimeout(scrollTimer);
     resizeObserver.disconnect();
     intersection.disconnect();
     motion.removeEventListener("change", syncMotion);
     document.removeEventListener("visibilitychange", syncVisibility);
     window.removeEventListener("pointermove", move);
+    window.removeEventListener("scroll", onScroll);
     document.documentElement.removeEventListener("pointerleave", leave);
     canvas.removeEventListener("webglcontextlost", contextLost);
     canvas.removeEventListener("webglcontextrestored", contextRestored);

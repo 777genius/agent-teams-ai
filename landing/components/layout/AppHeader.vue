@@ -8,6 +8,14 @@ const runtimeConfig = useRuntimeConfig();
 const { baseURL } = runtimeConfig.app;
 const menuOpen = ref(false);
 
+async function closeMenuForNavigation(event: MouseEvent, href: string) {
+  menuOpen.value = false;
+  if (!href.startsWith('#') || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  await nextTick();
+  window.location.hash = href;
+}
+
 const docsHref = computed(() => buildDocsHref({
   locale: locale.value,
   docsSiteUrl: runtimeConfig.public.docsSiteUrl,
@@ -141,51 +149,50 @@ const navItems = computed(() => [
         <ThemeToggle />
       </div>
       <div class="app-header__mobile-actions">
-        <v-btn :icon="mdiMenu" variant="text" :aria-label="openMenuLabel" @click="menuOpen = true" />
-        <Teleport to="body">
-          <Transition name="mobile-menu-fade">
-            <div v-if="menuOpen" class="mobile-menu-overlay" @click.self="menuOpen = false">
-              <div class="mobile-menu">
-                <div class="mobile-menu__header">
-                  <AppLogo />
-                  <div style="flex: 1" />
-                  <v-btn
-                    :icon="mdiClose"
-                    variant="text"
-                    class="mobile-menu__close"
-                    :aria-label="closeMenuLabel"
-                    @click="menuOpen = false"
-                  />
-                </div>
-                <hr class="mobile-menu__divider">
-                <nav class="mobile-menu__list">
-                  <a
-                    v-for="item in navItems"
-                    :key="item.href"
-                    :href="item.href"
-                    class="mobile-menu__link"
-                    @click="menuOpen = false"
-                  >
-                    {{ item.label }}
-                  </a>
-                  <a
-                    :href="repoUrl"
-                    target="_blank"
-                    class="mobile-menu__link"
-                    @click="menuOpen = false"
-                  >
-                    GitHub
-                  </a>
-                </nav>
-                <hr class="mobile-menu__divider">
-                <div class="mobile-menu__actions">
-                  <LanguageSwitcher compact />
-                  <ThemeToggle />
-                </div>
+        <v-dialog v-model="menuOpen" class="mobile-menu-overlay" fullscreen scroll-strategy="block" transition="fade-transition" :z-index="9999" :aria-label="openMenuLabel">
+          <template #activator="{ props: activatorProps }">
+            <v-btn v-bind="activatorProps" :icon="mdiMenu" variant="text" :aria-label="openMenuLabel" />
+          </template>
+          <div class="mobile-menu">
+            <div class="mobile-menu__header">
+              <AppLogo @click="menuOpen = false" />
+              <div style="flex: 1" />
+              <v-btn
+                :icon="mdiClose"
+                variant="text"
+                class="mobile-menu__close"
+                :aria-label="closeMenuLabel"
+                @click="menuOpen = false"
+              />
+            </div>
+            <div class="mobile-menu__body">
+              <nav class="mobile-menu__list">
+                <a
+                  v-for="item in navItems"
+                  :key="item.href"
+                  :href="item.href"
+                  class="mobile-menu__link"
+                  @click="closeMenuForNavigation($event, item.href)"
+                >
+                  {{ item.label }}
+                </a>
+                <a
+                  :href="repoUrl"
+                  target="_blank"
+                  class="mobile-menu__link"
+                  @click="menuOpen = false"
+                >
+                  GitHub
+                </a>
+              </nav>
+              <hr class="mobile-menu__divider">
+              <div class="mobile-menu__actions">
+                <LanguageSwitcher compact />
+                <ThemeToggle />
               </div>
             </div>
-          </Transition>
-        </Teleport>
+          </div>
+        </v-dialog>
       </div>
     </v-container>
   </header>
@@ -738,12 +745,6 @@ const navItems = computed(() => [
     padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
   }
 
-  .app-header,
-  .v-theme--light .app-header,
-  .v-theme--dark .app-header {
-    background: #040916;
-  }
-
   .app-header__inner {
     display: flex;
     gap: 10px;
@@ -811,59 +812,51 @@ const navItems = computed(() => [
   }
 }
 
-.mobile-menu-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  background:
-    radial-gradient(circle at 20% 10%, rgba(0, 234, 255, 0.12), transparent 34%),
-    rgba(2, 5, 13, 0.96);
+.mobile-menu-overlay :deep(.v-overlay__content) {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
 }
 
 .mobile-menu {
-  padding: 16px 16px 24px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
+  color: #f4f7ff;
+  background: #040916;
 }
 
 .mobile-menu__header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   display: flex;
   align-items: center;
   gap: 12px;
   padding-bottom: 14px;
-  background: transparent;
+  border-bottom: 1px solid rgba(0, 234, 255, 0.2);
+  background: #040916;
+}
+
+.mobile-menu__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .mobile-menu__close {
-  width: 52px !important;
-  min-width: 52px !important;
-  height: 52px !important;
-  color: var(--cyber-cyan) !important;
-  border: 1px solid rgba(0, 234, 255, 0.82) !important;
-  border-radius: 50% !important;
-  background:
-    radial-gradient(circle at 50% 50%, rgba(0, 234, 255, 0.18), transparent 58%),
-    rgba(2, 10, 24, 0.94) !important;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
-    0 0 18px rgba(0, 234, 255, 0.38),
-    0 0 36px rgba(0, 234, 255, 0.16);
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  color: #c2faff !important;
+  border: 1px solid rgba(0, 234, 255, 0.3) !important;
+  border-radius: 12px !important;
+  background: linear-gradient(135deg, rgba(0, 234, 255, 0.07), rgba(139, 92, 255, 0.12)) !important;
 }
 
-.mobile-menu__close :deep(.v-icon) {
-  font-size: 30px;
-  filter: drop-shadow(0 0 10px rgba(0, 234, 255, 0.6));
-}
-
-.mobile-menu__close:hover {
-  color: #ffffff !important;
-  border-color: rgba(255, 255, 255, 0.86) !important;
-  background:
-    radial-gradient(circle at 50% 50%, rgba(0, 234, 255, 0.28), transparent 62%),
-    rgba(0, 234, 255, 0.16) !important;
+.mobile-menu__close:hover,
+.mobile-menu__close:focus-visible {
+  border-color: rgba(0, 234, 255, 0.7) !important;
+  background: rgba(0, 234, 255, 0.12) !important;
 }
 
 .mobile-menu__divider {
@@ -903,13 +896,4 @@ const navItems = computed(() => [
   padding-top: 16px;
 }
 
-.mobile-menu-fade-enter-active,
-.mobile-menu-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.mobile-menu-fade-enter-from,
-.mobile-menu-fade-leave-to {
-  opacity: 0;
-}
 </style>
