@@ -190,12 +190,14 @@ describe('GetTok source selection within the existing picker', () => {
       boundAt: '2026-12-06T00:00:01Z',
     };
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([newer]);
+    const markDetached = vi.fn(target.bindings.markDetached!);
+    target.bindings.markDetached = markDetached;
     await render();
     const selectOrdinary = vi.fn();
     await act(() => latest.navigate('opencode', selectOrdinary));
     expect(unbindGatewayMember).toHaveBeenCalledOnce();
     expect(selectOrdinary).not.toHaveBeenCalled();
-    expect(target.bindings.markDetached).not.toHaveBeenCalled();
+    expect(markDetached).not.toHaveBeenCalled();
     expect(latest.error).toContain('Retry');
   });
   it('uses the existing draft owner and only sends a model selection, never endpoint or key data', async () => {
