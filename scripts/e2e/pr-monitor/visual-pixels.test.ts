@@ -282,7 +282,7 @@ test('tooltip declarations permit only exact known sentences in the named famili
   const hostForecast =
     'Live in 5m\nWorked out from each job’s typical time in workflow order, after any queue entries ahead.';
   const freshness = 'Agents on the Mac\n2s ago\nServer connection\ndemo, not live';
-  const hostFreshness = 'Agents on this device\n2s ago\nDesktop updates\nhost-managed';
+  const hostFreshness = 'Local agents\n2s ago\nDesktop updates\nmanaged locally';
   for (const [name, original, embedded] of [
     ['32-no-agent', noAgent, noAgent.replace('this Mac', 'this device')],
     ['32-row-detail-no-agent', noAgent, noAgent.replace('this Mac', 'this device')],

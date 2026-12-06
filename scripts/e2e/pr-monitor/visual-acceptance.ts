@@ -71,9 +71,9 @@ export function qualifyTooltipContent(
       'The legacy forecast hint names workflow order without assuming the upstream ci.yml filename.';
   } else if (name === '32-freshness') {
     replacements = [
-      ['Agents on the Mac', 'Agents on this device'],
+      ['Agents on the Mac', 'Local agents'],
       ['Server connection', 'Desktop updates'],
-      ['demo, not live', 'host-managed'],
+      ['demo, not live', 'managed locally'],
     ];
     reason = 'The fresh fixture uses the plan’s Desktop source and host-managed transport labels.';
   }
