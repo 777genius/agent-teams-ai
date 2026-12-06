@@ -70,7 +70,10 @@ export function useGatewayMemberBindings(
   }
   const session = draftSession.current;
   const [cleanupState, setCleanupState] = useState(session.getCleanupState);
-  useEffect(() => session.observeCleanup(setCleanupState), [session]);
+  useEffect(
+    () => session.observeCleanup(() => setCleanupState(session.getCleanupState(name))),
+    [session, name]
+  );
   const run = useCallback(
     async <T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T> => {
       onBindingPendingChange(true);
@@ -123,8 +126,8 @@ export function useGatewayMemberBindings(
     const request = ++sequence.current;
     if (!name) return;
     try {
-      if (draftMode) await session.retryCleanup();
-      const cleanupRevision = session.getCleanupState().revision;
+      if (draftMode) await session.retryCleanup(name);
+      const cleanupRevision = session.getCleanupState(name).revision;
       const bindings = await listGatewayBindings(name);
       if (sequence.current === request) {
         if (draftMode) session.observe(name, bindings);
@@ -143,7 +146,7 @@ export function useGatewayMemberBindings(
           names: NO_MEMBERS,
           bindings: [],
           error: error instanceof Error ? error.message : String(error),
-          cleanupRevision: session.getCleanupState().revision,
+          cleanupRevision: session.getCleanupState(name).revision,
         });
       }
       throw error;

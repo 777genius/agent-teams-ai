@@ -29,15 +29,31 @@ export function createGatewayBindingDraft(
   const cleanupRequested = new Set<Binding>();
   let cleanupRevision = 0;
   let cleanupError: string | null = null;
+  let cleanupErrorTeam: string | null = null;
   let cleanupObserver: ((state: CleanupState) => void) | undefined;
   let context: Context | null = null;
   let pendingOperations = 0;
-  const hasRetainedCleanup = (): boolean =>
-    [...cleanupRequested].some((binding) => owned.get(key(binding)) === binding);
-  const getCleanupState = (): CleanupState => ({
-    pending: removing.size > 0,
+  const hasRetainedCleanup = (teamName?: string): boolean =>
+    [...cleanupRequested].some(
+      (binding) =>
+        owned.get(key(binding)) === binding &&
+        (teamName === undefined || binding.teamName === teamName)
+    );
+  const getCleanupState = (teamName?: string): CleanupState => ({
+    pending:
+      teamName === undefined
+        ? removing.size > 0
+        : [...cleanupRequested].some(
+            (binding) =>
+              binding.teamName === teamName &&
+              removing.has(JSON.stringify([key(binding), binding.gatewayUsageRef, binding.boundAt]))
+          ),
     revision: cleanupRevision,
-    error: hasRetainedCleanup() ? cleanupError : null,
+    error:
+      hasRetainedCleanup(teamName) &&
+      (teamName === undefined || cleanupErrorTeam === teamName)
+        ? cleanupError
+        : null,
   });
   const publishCleanup = (): void => cleanupObserver?.(getCleanupState());
 
@@ -67,6 +83,7 @@ export function createGatewayBindingDraft(
       .catch((error: unknown) => {
         if (owned.get(id) !== binding) cleanupRequested.delete(binding);
         cleanupError = error instanceof Error ? error.message : String(error);
+        cleanupErrorTeam = binding.teamName;
         reportError(error);
       })
       .finally(() => {
@@ -141,11 +158,17 @@ export function createGatewayBindingDraft(
         if (cleanupObserver === observer) cleanupObserver = undefined;
       };
     },
-    async retryCleanup(): Promise<void> {
+    async retryCleanup(teamName?: string): Promise<void> {
       await Promise.all(
-        [...cleanupRequested].filter((binding) => owned.get(key(binding)) === binding).map(remove)
+        [...cleanupRequested]
+          .filter(
+            (binding) =>
+              owned.get(key(binding)) === binding &&
+              (teamName === undefined || binding.teamName === teamName)
+          )
+          .map(remove)
       );
-      if (hasRetainedCleanup())
+      if (hasRetainedCleanup(teamName))
         throw new Error('The provisional gateway binding still requires cleanup.');
     },
     markDetached(binding: Binding): void {
