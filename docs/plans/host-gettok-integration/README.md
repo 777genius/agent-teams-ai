@@ -1,11 +1,16 @@
 # Host + GetTok: повторное использование и совместимость runtime
 
-Статус: **реализация разрешена; продуктовая интеграция и E2E пока не подтверждены**.
-Дата: 6 декабря 2026. Документационный этап опубликован stacked Draft PR
+Статус: **реализация опубликована; полный runtime E2E и merge qualification
+пока не подтверждены**. Дата: 6 декабря 2026.
+Код, план и review находятся в stacked [PR #1372](https://github.com/777genius/agent-teams-ai/pull/1372)
 поверх [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982).
-После уточнения плана выполняются минимальная реализация, проверка и review;
-финальный merge собственного PR — в main при выполнении условий
-[IMPLEMENTATION.md](IMPLEMENTATION.md).
+Компонентные проверки и независимое review выполнены; оставшиеся условия приёмки
+перечислены в qualification record ниже. Финальный merge собственного PR — в main
+при выполнении условий [IMPLEMENTATION.md](IMPLEMENTATION.md).
+
+После продуктового review PR переводится из Draft в Ready for review: существующий
+CI выбирает полную Host-матрицу этого стека только для non-draft PR.
+Открытые проверки и dependency gates остаются условиями финального merge.
 
 Порядок чтения:
 

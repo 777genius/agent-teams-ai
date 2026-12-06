@@ -10,6 +10,7 @@ Status: implementation candidate; **not merge-qualified**. Updated 2026-12-06.
 | Desktop GetTok #1362           | `4465d8edf9bb539cc245f6eb3816c069baf93999` |
 | Composed dependencies in #1372 | `19488091bec97295ecbe3f621225b175ce198d97` |
 | First product checkpoint       | `b42030f7a98813e378af1cc4a2458c2fc4a04554` |
+| Reviewed product source        | `0acb28c4d2c33f4785013745876ab65a72c8ffe9` |
 | GetTok server fixture #13      | `50793f6350ccd7afcd177696db90f854aa218701` |
 
 The source changes are confined to the integration branch. The two Desktop
@@ -69,10 +70,13 @@ The `forbidden` failure after revoking the fixture's profile-admin grant reprodu
 with the exact before-guard test, fixture and action source from tree
 `305044b9b221935f2f924362fe68cbe7686d0dc5`, using unchanged built dependencies.
 That proves it predates the new admission guard, not that all of #982 is qualified.
-Two earlier historical-restart cases also failed during runtime-source
-qualification; their exact baseline attribution is still being checked. The
-focused results above do not erase these failures, and no fixture assertion,
-runtime proof or deadline was weakened to pass them.
+Earlier session notes also recorded two historical-restart failures. Their exact
+test names, stacks and tested revision could not be recovered from retained
+logs or the reviewers' context. Neither the suggested runtime-source cause nor
+pre-integration baseline nor integration-regression attribution is verified.
+They remain outstanding qualification; later focused PASS results do not
+supersede unrecovered evidence. No fixture assertion, runtime proof or deadline
+was weakened to pass a check.
 
 The local checks ran on Node 24.22.3. The CI journey uses the repositories'
 pinned application Node and separately stages the Host interpreter through the
@@ -122,6 +126,11 @@ files. Their state, rendered markup and behavior were preserved. No size cap or
 exception was raised.
 
 ## Native qualification route
+
+The existing `.github/workflows/ci.yml` selects the complete Stage 1 Host matrix
+for a same-repository PR against the Host branch only when the PR is not draft.
+The integration is moved to Ready for review after the scoped reviews to enable
+that qualification. Readiness for review does not satisfy any pending merge gate.
 
 The local environment refused an AF_UNIX bind with EPERM, preventing a genuine
 D-Bus/keyring session. The executor then disconnected; source files survived,
