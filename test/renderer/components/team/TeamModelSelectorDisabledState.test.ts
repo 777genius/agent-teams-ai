@@ -5121,110 +5121,7 @@ describe('TeamModelSelector disabled Codex models', () => {
   ] as const)(
     'requires explicit %s confirmation before GetTok funding detaches',
     async (provider, label) => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    const onProviderChange = vi.fn();
-    const unbind = vi.fn(async () => undefined);
-    const refresh = vi.fn(async (): Promise<GatewayMemberBindingDto[]> => []);
-    const receipt: GatewayMemberBindingDto = {
-      teamName: 'alpha',
-      memberName: 'team-lead',
-      profileId: 'gettok',
-      profileDisplayName: 'GetTok',
-      gatewayUsageRef: 'saved-gettok-ref',
-      boundAt: '2026-12-06T00:00:00Z',
-      credentialStatus: 'ready',
-      managedModelRoute: 'gateway-team-lead/model',
-      managed: {
-        kind: 'gettok',
-        accountId: '1',
-        grantId: 'grant-1',
-        bindingId: 'binding-1',
-        keyId: '100',
-        revision: 1,
-        runtimeId: 'opencode',
-        modelId: 'model',
-      },
-    };
-    Object.defineProperty(window, 'electronAPI', {
-      configurable: true,
-      value: { gatewayProvider: { unbindGatewayMember: unbind } },
-    });
-    await act(async () => {
-      root.render(
-        React.createElement(TeamModelSelector, {
-          providerId: 'opencode',
-          onProviderChange,
-          value: receipt.managedModelRoute ?? '',
-          onValueChange: () => undefined,
-          getTokRecipient: {
-            memberName: receipt.memberName,
-            bindings: {
-              teamName: 'alpha',
-              bindings: [receipt],
-              boundMemberNames: new Set(['team-lead']),
-              pending: false,
-              error: null,
-              refresh,
-            },
-          },
-        })
-      );
-      await Promise.resolve();
-    });
-    const tab = host.querySelector<HTMLButtonElement>(
-      `[data-testid="team-model-selector-provider-nav-${provider}"]`
-    );
-    expect(tab?.disabled).toBe(false);
-    await act(async () => {
-      tab?.click();
-      await Promise.resolve();
-    });
-    expect(unbind).not.toHaveBeenCalled();
-    expect(onProviderChange).not.toHaveBeenCalled();
-    const activate = host.querySelector<HTMLButtonElement>(
-      '[data-testid="gettok-ordinary-provider-activation"] button'
-    );
-    expect(activate?.textContent).toBe(label);
-    await act(async () => {
-      activate?.click();
-      await Promise.resolve();
-    });
-    expect(unbind).toHaveBeenCalledExactlyOnceWith({
-      teamName: receipt.teamName,
-      memberName: receipt.memberName,
-      expectedBinding: {
-        gatewayUsageRef: receipt.gatewayUsageRef,
-        boundAt: receipt.boundAt,
-      },
-    });
-    expect(refresh).toHaveBeenCalledOnce();
-    expect(onProviderChange).toHaveBeenCalledExactlyOnceWith(provider);
-    await act(async () => {
-      root.unmount();
-      await Promise.resolve();
-    });
-  });
-
-  it.each([false, true])(
-    'activates inspected OpenCode through source transition after readiness recovers (managed: %s)',
-    async (managed) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-      storeState.cliStatus = {
-        providers: [
-          {
-            providerId: 'opencode',
-            supported: true,
-            authenticated: true,
-            statusMessage: 'OpenCode team launch is gated',
-            detailMessage: 'OpenCode runtime store needs recovery',
-            capabilities: { teamLaunch: false },
-            models: [],
-          },
-        ],
-      };
       const host = document.createElement('div');
       document.body.appendChild(host);
       const root = createRoot(host);
@@ -5236,137 +5133,316 @@ describe('TeamModelSelector disabled Codex models', () => {
         memberName: 'team-lead',
         profileId: 'gettok',
         profileDisplayName: 'GetTok',
-        gatewayUsageRef: 'lead-ref',
+        gatewayUsageRef: 'saved-gettok-ref',
         boundAt: '2026-12-06T00:00:00Z',
         credentialStatus: 'ready',
+        managedModelRoute: 'gateway-team-lead/model',
         managed: {
           kind: 'gettok',
           accountId: '1',
-          grantId: 'grant',
-          bindingId: 'binding',
+          grantId: 'grant-1',
+          bindingId: 'binding-1',
           keyId: '100',
           revision: 1,
           runtimeId: 'opencode',
-          modelId: 'native-only',
+          modelId: 'model',
         },
       };
-      if (managed)
-        Object.defineProperty(window, 'electronAPI', {
-          configurable: true,
-          value: { gatewayProvider: { unbindGatewayMember: unbind } },
-        });
-      const render = (): void => {
+      Object.defineProperty(window, 'electronAPI', {
+        configurable: true,
+        value: { gatewayProvider: { unbindGatewayMember: unbind } },
+      });
+      await act(async () => {
         root.render(
           React.createElement(TeamModelSelector, {
-            providerId: 'anthropic',
+            providerId: 'opencode',
             onProviderChange,
-            value: '',
+            value: receipt.managedModelRoute ?? '',
             onValueChange: () => undefined,
-            getTokRecipient: managed
-              ? {
-                  memberName: 'team-lead',
-                  bindings: {
-                    teamName: 'alpha',
-                    bindings: [receipt],
-                    boundMemberNames: new Set(['team-lead']),
-                    pending: false,
-                    error: null,
-                    refresh,
-                  },
-                }
-              : undefined,
+            getTokRecipient: {
+              memberName: receipt.memberName,
+              bindings: {
+                teamName: 'alpha',
+                bindings: [receipt],
+                boundMemberNames: new Set(['team-lead']),
+                pending: false,
+                error: null,
+                refresh,
+              },
+            },
           })
         );
+        await Promise.resolve();
+      });
+      const tab = host.querySelector<HTMLButtonElement>(
+        `[data-testid="team-model-selector-provider-nav-${provider}"]`
+      );
+      expect(tab?.disabled).toBe(false);
+      await act(async () => {
+        tab?.click();
+        await Promise.resolve();
+      });
+      expect(unbind).not.toHaveBeenCalled();
+      expect(onProviderChange).not.toHaveBeenCalled();
+      const activate = host.querySelector<HTMLButtonElement>(
+        '[data-testid="gettok-ordinary-provider-activation"] button'
+      );
+      expect(activate?.textContent).toBe(label);
+      await act(async () => {
+        activate?.click();
+        await Promise.resolve();
+      });
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: receipt.teamName,
+        memberName: receipt.memberName,
+        expectedBinding: {
+          gatewayUsageRef: receipt.gatewayUsageRef,
+          boundAt: receipt.boundAt,
+        },
+      });
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(onProviderChange).toHaveBeenCalledExactlyOnceWith(provider);
+      await act(async () => {
+        root.unmount();
+        await Promise.resolve();
+      });
+    });
+
+    it.each([false, true])(
+      'activates inspected OpenCode through source transition after readiness recovers (managed: %s)',
+      async (managed) => {
+        vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+        storeState.cliStatus = {
+          providers: [
+            {
+              providerId: 'opencode',
+              supported: true,
+              authenticated: true,
+              statusMessage: 'OpenCode team launch is gated',
+              detailMessage: 'OpenCode runtime store needs recovery',
+              capabilities: { teamLaunch: false },
+              models: [],
+            },
+          ],
+        };
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const root = createRoot(host);
+        const onProviderChange = vi.fn();
+        const unbind = vi.fn(async () => undefined);
+        const refresh = vi.fn(async (): Promise<GatewayMemberBindingDto[]> => []);
+        const receipt: GatewayMemberBindingDto = {
+          teamName: 'alpha',
+          memberName: 'team-lead',
+          profileId: 'gettok',
+          profileDisplayName: 'GetTok',
+          gatewayUsageRef: 'lead-ref',
+          boundAt: '2026-12-06T00:00:00Z',
+          credentialStatus: 'ready',
+          managed: {
+            kind: 'gettok',
+            accountId: '1',
+            grantId: 'grant',
+            bindingId: 'binding',
+            keyId: '100',
+            revision: 1,
+            runtimeId: 'opencode',
+            modelId: 'native-only',
+          },
+        };
+        if (managed)
+          Object.defineProperty(window, 'electronAPI', {
+            configurable: true,
+            value: { gatewayProvider: { unbindGatewayMember: unbind } },
+          });
+        const render = (): void => {
+          root.render(
+            React.createElement(TeamModelSelector, {
+              providerId: 'anthropic',
+              onProviderChange,
+              value: '',
+              onValueChange: () => undefined,
+              getTokRecipient: managed
+                ? {
+                    memberName: 'team-lead',
+                    bindings: {
+                      teamName: 'alpha',
+                      bindings: [receipt],
+                      boundMemberNames: new Set(['team-lead']),
+                      pending: false,
+                      error: null,
+                      refresh,
+                    },
+                  }
+                : undefined,
+            })
+          );
+        };
+
+        await act(async () => {
+          render();
+          await Promise.resolve();
+        });
+
+        const openCodeButton = Array.from(host.querySelectorAll('button')).find((button) =>
+          button.textContent?.includes('OpenCode')
+        );
+        await act(async () => {
+          openCodeButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          await Promise.resolve();
+        });
+
+        expect(onProviderChange).not.toHaveBeenCalled();
+        expect(host.textContent).toContain('OpenCode is not ready for team launch');
+
+        storeState.cliStatus = {
+          providers: [
+            {
+              providerId: 'opencode',
+              supported: true,
+              authenticated: true,
+              verificationState: 'verified',
+              statusCheckOutcome: 'authoritative',
+              detailMessage: null,
+              statusMessage: null,
+              capabilities: {
+                teamLaunch: true,
+              },
+              models: ['openrouter/minimax/minimax-m3.1-flash:free'],
+              modelCatalogRefreshState: 'ready',
+              modelCatalog: {
+                schemaVersion: 1,
+                providerId: 'opencode',
+                source: 'app-server',
+                status: 'ready',
+                fetchedAt: '2026-08-01T00:00:00.000Z',
+                staleAt: '2099-08-01T00:00:00.000Z',
+                defaultModelId: null,
+                defaultLaunchModel: null,
+                models: [
+                  {
+                    id: 'openrouter/minimax/minimax-m3.1-flash:free',
+                    launchModel: 'openrouter/minimax/minimax-m3.1-flash:free',
+                    displayName: 'minimax/minimax-m3.1-flash:free',
+                  },
+                ],
+              },
+            },
+          ],
+        };
+
+        await act(async () => {
+          render();
+          await Promise.resolve();
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        expect(onProviderChange).not.toHaveBeenCalled();
+        expect(host.textContent).toContain('OpenCode is ready');
+        expect(host.textContent).toContain('Use OpenCode');
+        expect(unbind).not.toHaveBeenCalled();
+
+        const useOpenCodeButton = Array.from(host.querySelectorAll('button')).find(
+          (button) => button.textContent?.trim() === 'Use OpenCode'
+        );
+        await act(async () => {
+          useOpenCodeButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          await Promise.resolve();
+        });
+
+        expect(onProviderChange).toHaveBeenCalledWith('opencode');
+        if (managed) {
+          expect(unbind).toHaveBeenCalledExactlyOnceWith({
+            teamName: 'alpha',
+            memberName: 'team-lead',
+            expectedBinding: { gatewayUsageRef: 'lead-ref', boundAt: receipt.boundAt },
+          });
+          expect(refresh).toHaveBeenCalledOnce();
+          expect(unbind.mock.invocationCallOrder[0]).toBeLessThan(
+            onProviderChange.mock.invocationCallOrder[0]
+          );
+        }
+        expect(
+          host.querySelector('[data-testid="team-model-selector-opencode-provider-filter"]')
+        ).toBeNull();
+
+        await act(async () => {
+          root.unmount();
+          await Promise.resolve();
+        });
+      }
+    );
+
+    it('allows selecting unauthenticated OpenCode when free models are available', async () => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      storeState.cliStatus = {
+        providers: [
+          {
+            providerId: 'opencode',
+            supported: true,
+            authenticated: false,
+            statusMessage: 'Provider not connected',
+            detailMessage: null,
+            capabilities: { teamLaunch: false },
+            models: ['opencode/big-pickle'],
+            modelVerificationState: 'idle',
+            modelAvailability: [],
+          },
+        ],
+      };
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      const onProviderChange = vi.fn();
+
+      const ControlledSelector = (): React.JSX.Element => {
+        const [provider, setProvider] = React.useState<'anthropic' | 'opencode'>('anthropic');
+        return React.createElement(TeamModelSelector, {
+          providerId: provider,
+          onProviderChange: (nextProvider) => {
+            onProviderChange(nextProvider);
+            if (nextProvider === 'anthropic' || nextProvider === 'opencode') {
+              setProvider(nextProvider);
+            }
+          },
+          value: '',
+          onValueChange: () => undefined,
+        });
       };
 
       await act(async () => {
-        render();
+        root.render(React.createElement(ControlledSelector));
         await Promise.resolve();
       });
 
       const openCodeButton = Array.from(host.querySelectorAll('button')).find((button) =>
         button.textContent?.includes('OpenCode')
       );
+      expect(openCodeButton?.hasAttribute('disabled')).toBe(false);
+      expect(openCodeButton?.getAttribute('aria-disabled')).toBeNull();
+      expect(openCodeButton?.textContent).not.toContain('Auth');
+
       await act(async () => {
         openCodeButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await Promise.resolve();
       });
 
-      expect(onProviderChange).not.toHaveBeenCalled();
-      expect(host.textContent).toContain('OpenCode is not ready for team launch');
-
-      storeState.cliStatus = {
-        providers: [
-          {
-            providerId: 'opencode',
-            supported: true,
-            authenticated: true,
-            verificationState: 'verified',
-            statusCheckOutcome: 'authoritative',
-            detailMessage: null,
-            statusMessage: null,
-            capabilities: {
-              teamLaunch: true,
-            },
-            models: ['openrouter/minimax/minimax-m3.1-flash:free'],
-            modelCatalogRefreshState: 'ready',
-            modelCatalog: {
-              schemaVersion: 1,
-              providerId: 'opencode',
-              source: 'app-server',
-              status: 'ready',
-              fetchedAt: '2026-08-01T00:00:00.000Z',
-              staleAt: '2099-08-01T00:00:00.000Z',
-              defaultModelId: null,
-              defaultLaunchModel: null,
-              models: [
-                {
-                  id: 'openrouter/minimax/minimax-m3.1-flash:free',
-                  launchModel: 'openrouter/minimax/minimax-m3.1-flash:free',
-                  displayName: 'minimax/minimax-m3.1-flash:free',
-                },
-              ],
-            },
-          },
-        ],
-      };
-
-      await act(async () => {
-        render();
-        await Promise.resolve();
-      });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-
-      expect(onProviderChange).not.toHaveBeenCalled();
-      expect(host.textContent).toContain('OpenCode is ready');
-      expect(host.textContent).toContain('Use OpenCode');
-      expect(unbind).not.toHaveBeenCalled();
-
-      const useOpenCodeButton = Array.from(host.querySelectorAll('button')).find(
-        (button) => button.textContent?.trim() === 'Use OpenCode'
-      );
-      await act(async () => {
-        useOpenCodeButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await Promise.resolve();
-      });
-
       expect(onProviderChange).toHaveBeenCalledWith('opencode');
-      if (managed) {
-        expect(unbind).toHaveBeenCalledExactlyOnceWith({
-          teamName: 'alpha',
-          memberName: 'team-lead',
-          expectedBinding: { gatewayUsageRef: 'lead-ref', boundAt: receipt.boundAt },
-        });
-        expect(refresh).toHaveBeenCalledOnce();
-        expect(unbind.mock.invocationCallOrder[0]).toBeLessThan(
-          onProviderChange.mock.invocationCallOrder[0]
-        );
-      }
+      expect(host.textContent).toContain('Free models are in OpenCode Zen');
       expect(
-        host.querySelector('[data-testid="team-model-selector-opencode-provider-filter"]')
-      ).toBeNull();
+        host
+          .querySelector('[data-testid="team-model-selector-provider-status"]')
+          ?.getAttribute('data-tone')
+      ).toBe('info');
+      expect(host.textContent).not.toContain('provider connection optional');
+      expect(host.textContent).toContain(
+        'Choose OpenCode Zen in the sidebar to use free models without connecting a provider.'
+      );
+      expect(host.textContent).not.toContain('OpenCode is not ready for team launch');
+      expect(host.textContent).not.toContain('team launch available');
+      expect(host.textContent).toContain('big-pickle');
 
       await act(async () => {
         root.unmount();
@@ -5374,81 +5450,6 @@ describe('TeamModelSelector disabled Codex models', () => {
       });
     }
   );
-
-  it('allows selecting unauthenticated OpenCode when free models are available', async () => {
-    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    storeState.cliStatus = {
-      providers: [
-        {
-          providerId: 'opencode',
-          supported: true,
-          authenticated: false,
-          statusMessage: 'Provider not connected',
-          detailMessage: null,
-          capabilities: { teamLaunch: false },
-          models: ['opencode/big-pickle'],
-          modelVerificationState: 'idle',
-          modelAvailability: [],
-        },
-      ],
-    };
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    const onProviderChange = vi.fn();
-
-    const ControlledSelector = (): React.JSX.Element => {
-      const [provider, setProvider] = React.useState<'anthropic' | 'opencode'>('anthropic');
-      return React.createElement(TeamModelSelector, {
-        providerId: provider,
-        onProviderChange: (nextProvider) => {
-          onProviderChange(nextProvider);
-          if (nextProvider === 'anthropic' || nextProvider === 'opencode') {
-            setProvider(nextProvider);
-          }
-        },
-        value: '',
-        onValueChange: () => undefined,
-      });
-    };
-
-    await act(async () => {
-      root.render(React.createElement(ControlledSelector));
-      await Promise.resolve();
-    });
-
-    const openCodeButton = Array.from(host.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('OpenCode')
-    );
-    expect(openCodeButton?.hasAttribute('disabled')).toBe(false);
-    expect(openCodeButton?.getAttribute('aria-disabled')).toBeNull();
-    expect(openCodeButton?.textContent).not.toContain('Auth');
-
-    await act(async () => {
-      openCodeButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await Promise.resolve();
-    });
-
-    expect(onProviderChange).toHaveBeenCalledWith('opencode');
-    expect(host.textContent).toContain('Free models are in OpenCode Zen');
-    expect(
-      host
-        .querySelector('[data-testid="team-model-selector-provider-status"]')
-        ?.getAttribute('data-tone')
-    ).toBe('info');
-    expect(host.textContent).not.toContain('provider connection optional');
-    expect(host.textContent).toContain(
-      'Choose OpenCode Zen in the sidebar to use free models without connecting a provider.'
-    );
-    expect(host.textContent).not.toContain('OpenCode is not ready for team launch');
-    expect(host.textContent).not.toContain('team launch available');
-    expect(host.textContent).toContain('big-pickle');
-
-    await act(async () => {
-      root.unmount();
-      await Promise.resolve();
-    });
-  });
 
   it('keeps unauthenticated OpenCode selectable but does not promise free models when none are listed', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

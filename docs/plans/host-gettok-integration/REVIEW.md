@@ -283,7 +283,7 @@ claims are historical, not evidence of a current-head native PASS.
   execution on the final merge tree, not passing native evidence.
 
 **Remaining qualification:** the saved replacement review thread is retained
-until current-head native/full CI and independent checks pass. Child PRs #982,
-#1362 and server #13 must satisfy their own required gates, then the composed
+until current-head native/full CI and independent checks pass. Related parent #982, Desktop #1362
+and server #13 must satisfy their own required gates, then the composed
 branch must be tested on its final exact source and merged without protection
 bypass. Queued/pending/skipped checks are never counted as PASS.
