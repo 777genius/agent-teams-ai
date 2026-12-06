@@ -156,7 +156,7 @@ export async function prepareTeamThroughUi(
   desktop: DesktopFixture,
   fixture: NativeFixture,
   team: string
-): Promise<NativeHostTeam & { bindings: GatewayMemberBindingDto[] }> {
+): Promise<NativeHostTeam & { bindings: GatewayMemberBindingDto[]; saved: TeamCreateRequest }> {
   const page = desktop.page;
   const before = await invoke<BackendConnectionSnapshot>(page, 'agentBackend', 'getConnections');
   assert.equal(before.state, 'ready', 'The default Host must be selected before creating a team');
@@ -318,12 +318,12 @@ export async function prepareTeamThroughUi(
     selection,
     savedOnly: true,
   });
-  return { authoredName: team, selection, bindings: savedBindings };
+  return { authoredName: team, selection, bindings: savedBindings, saved };
 }
 /** The first launch must reopen the same saved-only Host owner, not create a new one. */
 export async function assertColdSavedTeam(
   desktop: DesktopFixture,
-  owner: NativeHostTeam & { bindings: GatewayMemberBindingDto[] }
+  owner: NativeHostTeam & { bindings: GatewayMemberBindingDto[]; saved: TeamCreateRequest }
 ): Promise<void> {
   const page = desktop.page;
   const connection = await poll('original saved-only Host owner after Desktop restart', async () => {
@@ -362,14 +362,14 @@ export async function assertColdSavedTeam(
     'getSavedRequest',
     owner.selection
   );
-  assert(saved && saved.providerId === 'opencode');
-  for (const binding of restored) {
-    const model =
-      binding.memberName === 'team-lead'
-        ? saved.model
-        : saved.members.find((member) => member.name === binding.memberName)?.model;
-    assert(model === binding.managedModelRoute || model === binding.managed?.modelId);
-  }
+  assert(saved);
+  assert.equal(saved.providerId, owner.saved.providerId);
+  assert.equal(saved.model, owner.saved.model);
+  const models = (request: TeamCreateRequest) =>
+    request.members
+      .map((member) => JSON.stringify([member.name, member.providerId, member.model]))
+      .sort();
+  assert.deepEqual(models(saved), models(owner.saved));
   await desktop.evidence('host-saved-team-cold-reopen.json', {
     selection: owner.selection,
     runtimeNeverLaunched: true,
@@ -540,28 +540,68 @@ export async function launchOwnedTeam(
     throw error;
   }
 }
-export async function detachPaidMemberThroughUi(
+/** Use the existing rendered add dialog; canceled enrollment must remain a draft. */
+export async function addManagedMemberThroughUi(
   desktop: DesktopFixture,
   fixture: NativeFixture,
-  team: string
-): Promise<void> {
+  team: string,
+  member: string,
+  cancel = false
+): Promise<GatewayMemberBindingDto> {
+  const page = desktop.page;
+  await page.evaluate(
+    `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
+  );
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add Members', exact: true });
+  const row = dialog.locator('[data-role="member-row"]').first();
+  await row.getByRole('textbox').first().fill(member);
+  const receipt = await chooseGetTok(page, row, fixture, team, member);
+  await dialog.getByRole('button', { name: cancel ? 'Cancel' : 'Add member', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+  return receipt;
+}
+
+async function openSavedMemberEditor(
+  desktop: DesktopFixture,
+  team: string,
+  member: string
+): Promise<{ dialog: Locator; target: Locator }> {
   const page = desktop.page;
   await page.evaluate(
     `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(team)},${JSON.stringify(desktop.dirs.sandbox)})`
   );
   await page.getByRole('button', { name: 'Edit team', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  await dialog.locator('[data-role="member-row"]').first().waitFor({ timeout: 60_000 });
   const rows = dialog.locator('[data-role="member-row"]');
-  let target: Locator | undefined;
   for (let index = 0; index < (await rows.count()); index++) {
-    const row = rows.nth(index),
-      name = row.getByRole('textbox').first();
-    if ((await name.count()) && (await name.inputValue()) === managedMember) {
-      target = row;
-      break;
-    }
+    const row = rows.nth(index);
+    const name = row.getByRole('textbox').first();
+    if ((await name.count()) && (await name.inputValue()) === member)
+      return { dialog, target: row };
   }
-  assert(target, 'Saved participant editor must expose the metered member');
+  throw new Error('The saved participant is not available in the original editor');
+}
+
+export async function removeManagedMemberThroughUi(
+  desktop: DesktopFixture,
+  team: string,
+  member: string
+): Promise<void> {
+  const { dialog, target } = await openSavedMemberEditor(desktop, team, member);
+  await target.getByRole('button', { name: `Remove ${member}`, exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden', timeout: 120_000 });
+}
+
+export async function detachPaidMemberThroughUi(
+  desktop: DesktopFixture,
+  fixture: NativeFixture,
+  team: string
+): Promise<void> {
+  const page = desktop.page;
+  const { dialog, target } = await openSavedMemberEditor(desktop, team, managedMember);
   await selectOrdinary(page, target, fixture, team, managedMember);
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });

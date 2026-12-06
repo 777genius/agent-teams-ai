@@ -4,7 +4,7 @@
  * Nothing here creates native grants/keys or changes usage/billing records.
  */
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import { startMockUpstream } from './gateway-provider/mockUpstream.ts';
@@ -37,6 +37,7 @@ import {
   poll,
 } from './gettok-native/support.mts';
 import {
+  addManagedMemberThroughUi,
   assertColdSavedTeam,
   bindings,
   configureOrdinaryRuntime,
@@ -45,12 +46,21 @@ import {
   managedMember,
   ordinaryMember,
   prepareTeamThroughUi,
+  removeManagedMemberThroughUi,
 } from './gettok-native/teamFlow.mts';
 import {
   assertSourcePartitions,
   expectBucket,
   expectOrdinaryRun,
 } from './gettok-native/usageProof.mts';
+import { parseHostTeamSelectionKey } from '../../src/features/agent-backend/contracts/teamSelection.ts';
+
+import type {
+  BackendOperationResult,
+  BackendRuntimeSnapshot,
+} from '../../src/features/agent-backend/contracts/operations.ts';
+import type { BackendRosterConfiguration } from '../../src/features/agent-backend/contracts/roster.ts';
+import type { TeamAgentRuntimeSnapshot } from '../../src/shared/types/team.ts';
 
 async function run(): Promise<void> {
   const fixture = await loadFixture();
@@ -177,6 +187,130 @@ async function run(): Promise<void> {
     stage = 'native-managed-restart-hold';
     await expectManagedNativeRestartHold(desktop, team, executionTeam, managedMember, upstream);
     completed.push('native-managed-restart-held-with-original-runtime-retained');
+
+    stage = 'main-managed-live-add-cancel-remove';
+    const runtimeSnapshot = () =>
+      invoke<TeamAgentRuntimeSnapshot>(
+        desktop.page,
+        'teams',
+        'getTeamAgentRuntime',
+        executionTeam
+      );
+    const beforeAdd = await runtimeSnapshot();
+    const originalBindings = await bindings(desktop.page, team);
+    const sourceIdentity = (binding: (typeof originalBindings)[number]) =>
+      JSON.stringify([binding.memberName, binding.gatewayUsageRef, binding.boundAt]);
+    const originalSources = originalBindings.map(sourceIdentity).sort();
+    const assertNeighbors = (snapshot: TeamAgentRuntimeSnapshot) => {
+      assert.equal(snapshot.runId, beforeAdd.runId);
+      for (const name of ['team-lead', managedMember, ordinaryMember]) {
+        const before = beforeAdd.members[name];
+        assert(before?.runtimeGeneration && before.alive);
+        assert.equal(snapshot.members[name]?.runtimeGeneration, before.runtimeGeneration);
+        assert.equal(snapshot.members[name]?.alive, true);
+      }
+    };
+    const canceledName = 'canceled-draft';
+    const callsBeforeCancel = upstream.calls.length;
+    await addManagedMemberThroughUi(desktop, fixture, team, canceledName, true);
+    await poll('cancel retires only its provisional managed receipt', async () =>
+      !(await bindings(desktop.page, team)).some((binding) => binding.memberName === canceledName)
+    );
+    assert.deepEqual(
+      (await bindings(desktop.page, team)).map(sourceIdentity).sort(),
+      originalSources
+    );
+    const afterCancel = await runtimeSnapshot();
+    assertNeighbors(afterCancel);
+    assert(!afterCancel.members[canceledName], 'Canceled enrollment must not allocate a runtime');
+    assert.equal(upstream.calls.length, callsBeforeCancel);
+
+    const addedName = 'live-added';
+    const addedReceipt = await addManagedMemberThroughUi(desktop, fixture, team, addedName);
+    assert(addedReceipt.managed && addedReceipt.managedModelRoute);
+    assert(
+      !originalBindings.some((binding) => binding.managed?.keyId === addedReceipt.managed?.keyId)
+    );
+    const liveAdded = await poll('actual Main-managed Host participant becomes ready', async () => {
+      const snapshot = await runtimeSnapshot();
+      const added = snapshot.members[addedName];
+      return added?.alive &&
+        added.runtimeGeneration &&
+        added.runtimeModel === addedReceipt.managedModelRoute
+        ? snapshot
+        : false;
+    });
+    assertNeighbors(liveAdded);
+    const afterAddBindings = await bindings(desktop.page, team);
+    assert.deepEqual(
+      afterAddBindings
+        .filter((binding) => binding.memberName !== addedName)
+        .map(sourceIdentity)
+        .sort(),
+      originalSources
+    );
+    const savedAddedReceipt = afterAddBindings.find((binding) => binding.memberName === addedName);
+    assert(savedAddedReceipt);
+    assert.equal(sourceIdentity(savedAddedReceipt), sourceIdentity(addedReceipt));
+    const handle = { handleId: parseHostTeamSelectionKey(executionTeam) };
+    const roster = await invoke<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
+      handle,
+      commandId: randomUUID(),
+      operation: 'team.roster.read',
+      payload: {},
+    });
+    assert(roster.ok && roster.value && 'removedMembers' in roster.value);
+    const addedMember = (roster.value as BackendRosterConfiguration).members.find(
+      (member) => member.name === addedName
+    );
+    const addedRuntime = liveAdded.members[addedName];
+    assert(addedMember && addedRuntime?.runtimeGeneration);
+    const generation = addedRuntime.runtimeGeneration;
+    const liveToken = 'STRICT_LAUNCH_NATIVE_ADDED_MEMBER';
+    await sendTurn(desktop, executionTeam, addedName, `Output only this exact token: ${liveToken}`);
+    await expectOutput(desktop, executionTeam, addedName, liveToken);
+    assertQualifiedRequests(
+      upstream.calls.filter((call) => call.expectedResponse === liveToken),
+      {
+        outputTokens: nativeMaximumOutputTokens,
+        outputControl: 'max_completion_tokens',
+      }
+    );
+    await removeManagedMemberThroughUi(desktop, team, addedName);
+    await poll('removed member releases its exact native generation', async () => {
+      const result = await invoke<BackendOperationResult>(desktop.page, 'agentBackend', 'invoke', {
+        handle,
+        commandId: randomUUID(),
+        operation: 'runtime.read',
+        payload: { memberId: addedMember.memberId, expectedGeneration: generation },
+      });
+      if (!result.ok || !result.value || !('generation' in result.value)) return false;
+      const runtime = result.value as BackendRuntimeSnapshot;
+      return (
+        runtime.memberId === addedMember.memberId &&
+        runtime.generation === generation &&
+        runtime.phase === 'closed' &&
+        runtime.custody === 'released' &&
+        !runtime.attached
+      );
+    });
+    await poll('removed member retires only its exact funding receipt', async () =>
+      !(await bindings(desktop.page, team)).some((binding) => binding.memberName === addedName)
+    );
+    assert.deepEqual(
+      (await bindings(desktop.page, team)).map(sourceIdentity).sort(),
+      originalSources
+    );
+    assertNeighbors(await runtimeSnapshot());
+    await desktop.evidence('main-managed-live-roster.json', {
+      canceledName,
+      addedName,
+      canceledWithoutRuntime: true,
+      addedGeneration: generation,
+      exactGenerationReleased: true,
+      originalSourcesAndGenerationsPreserved: true,
+    });
+    completed.push('actual-main-managed-add-cancel-remove-with-exact-retirement');
     stage = 'joined-scenario';
 
     await sendTurn(
