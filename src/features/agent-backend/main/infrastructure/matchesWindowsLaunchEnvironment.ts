@@ -35,7 +35,7 @@ import type {
 import type { RuntimeSourceCandidate } from '@agent-teams/legacy-agent-host/runtime-sources';
 
 export type WindowsEnvironmentRecipe =
-  | { kind: 'member' | 'template'; profile: RuntimeMemberProfile }
+  | { kind: 'member' | 'template' | 'account-template'; profile: RuntimeMemberProfile }
   | { kind: 'management'; profile: ProviderManagementProfile };
 export type WindowsPolicyPlugin = Readonly<{ path: string; sha256: string }>;
 type Environment = Record<string, string>;

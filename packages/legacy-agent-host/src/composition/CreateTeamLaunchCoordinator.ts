@@ -338,6 +338,7 @@ export class CreateTeamLaunchCoordinator {
       principalId: this.options.profile.principalId,
       preparationId: input.preparationId,
       draft: input.draft,
+      ...(input.managementProfileId === undefined ? {} : { managementProfileId: input.managementProfileId }),
       memberName,
     });
   }

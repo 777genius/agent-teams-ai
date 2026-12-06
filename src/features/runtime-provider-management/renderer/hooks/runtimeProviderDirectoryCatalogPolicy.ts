@@ -15,9 +15,11 @@ import type {
 /** This shared display cache contains OpenCode sources, never native Claude accounts. */
 export function observeDirectoryRevision(
   runtimeId: RuntimeProviderManagementRuntimeId,
-  revision: string | null
+  revision: string | null,
+  connectionContextToken?: string
 ): void {
-  if (runtimeId === 'opencode') observeRuntimeProviderDirectoryRevision(revision);
+  if (runtimeId === 'opencode' && !connectionContextToken)
+    observeRuntimeProviderDirectoryRevision(revision);
 }
 
 export function readDirectoryToken(
@@ -113,6 +115,7 @@ export function publishDefaultFullCatalogPage(input: {
 }
 
 export function commitDirectoryPageLoad(input: {
+  connectionContextToken?: string;
   runtimeId: RuntimeProviderManagementRuntimeId;
   append: boolean;
   summary: boolean;
@@ -149,7 +152,7 @@ export function commitDirectoryPageLoad(input: {
   ) {
     return { action: 'retain' };
   }
-  if (input.runtimeId === 'opencode')
+  if (input.runtimeId === 'opencode' && !input.connectionContextToken)
     publishDefaultFullCatalogPage({
       summary: input.summary,
       append: input.append,
@@ -174,6 +177,7 @@ export function commitDirectoryPageLoad(input: {
 }
 
 export function getCachedDirectoryForInitialPaint(input: {
+  connectionContextToken?: string;
   runtimeId: RuntimeProviderManagementRuntimeId;
   reuseCachedFullDirectory?: boolean;
   directoryQuery: string;
@@ -182,6 +186,7 @@ export function getCachedDirectoryForInitialPaint(input: {
 }): RuntimeProviderDirectoryCacheSnapshot | null {
   if (
     input.runtimeId !== 'opencode' ||
+    Boolean(input.connectionContextToken) ||
     input.reuseCachedFullDirectory !== true ||
     input.directoryQuery.trim()
   )

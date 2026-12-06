@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream, readFileSync } from 'node:fs';
-import { lstat, readdir, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileDigest } from './desktop-backend-fixture.ts';
 import { assertOwnedCdpListener, command, compiledBundleHashes, groupMembers, portOccupied,
@@ -13,7 +13,7 @@ import { readStoppedImportSourceDiagnostics, stoppedImportSourceBytes } from './
 import { createDesktopUiControls, desktopJsLiteral as literal } from './desktop-ui-controls.ts';
 import { FINITE_IMPORT_MODE, FINITE_SOURCE_PROMPT, FINITE_SOURCE_REPLY, FINITE_SOURCE_TEAM,
   finiteImportJson as json, finiteImportRow as row, prepareFiniteLegacyExecutable, readFiniteLegacyEffects,
-  startFiniteLegacyCatalog, verifyFiniteLegacyCandidates, type FiniteImportFixture, type FiniteImportRow } from './desktop-finite-stopped-import-fixture.ts';
+  startFiniteLegacyCatalog, verifyFiniteLegacyCandidates, finiteMixedSavedImportSelected, FINITE_MIXED_SOURCE_KIND, FINITE_MIXED_SOURCE_INBOX, FINITE_MIXED_SOURCE_MEMBERS, readFiniteMixedInboxes, finiteMixedSourceReferenceCensus, type FiniteImportFixture, type FiniteImportRow } from './desktop-finite-stopped-import-fixture.ts';
 
 const tick = () => new Promise<void>(done => setTimeout(done, 100));
 export function readFiniteSourceBirth(pid: number): string | null {
@@ -34,6 +34,7 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   electron: string; evidence: FiniteImportRow;
 }) {
   const { repo, fixture } = options;
+  const mixedSaved = finiteMixedSavedImportSelected();
   assert.equal(process.env.LEGACY_DESKTOP_PROOF_MODE, FINITE_IMPORT_MODE);
   assert.equal(process.env.LEGACY_DESKTOP_EMULATED_ONLY, '1');
   assert.equal(process.env.LEGACY_DESKTOP_STOPPED_IMPORT_LAUNCH, undefined);
@@ -49,7 +50,8 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   Object.assign(env, {
     PATH: [join(fixture.root, 'bin'), dirname(fixture.node), '/usr/bin', '/bin'].join(':'),
     CLAUDE_AGENT_TEAMS_ORCHESTRATOR_CLI_PATH: executable.path, CLAUDE_CLI_PATH: executable.path,
-    TEST_LEGACY_BOOTSTRAP: 'current-solo-v1', TEST_LEGACY_BOOTSTRAP_ROOT: fixture.root,
+    AGENT_TEAMS_BACKEND: 'legacy',
+    TEST_LEGACY_BOOTSTRAP: mixedSaved ? 'current-mixed-saved-v1' : 'current-solo-v1', TEST_LEGACY_BOOTSTRAP_ROOT: fixture.root,
     TEST_LEGACY_BOOTSTRAP_REPO: repo,
     TEST_LEGACY_BOOTSTRAP_VERSION: executable.version,
     ANTHROPIC_BASE_URL: catalog.url, ANTHROPIC_API_KEY: 'TEST-finite-legacy-catalog',
@@ -57,10 +59,15 @@ export async function produceDesktopFiniteStoppedTeam(options: {
   });
   assert.ok(!Object.keys(env).some(key => key.includes('BACKEND_DESCRIPTOR')));
   const steps: FiniteImportRow[] = [];
-  const proof: FiniteImportRow = { status: 'INCOMPLETE', sourceKind: 'actual-current-finite-solo',
+  const proof: FiniteImportRow = { status: 'INCOMPLETE', sourceKind: mixedSaved ? FINITE_MIXED_SOURCE_KIND : 'actual-current-finite-solo',
     execution: 'finite-legacy-bootstrap-protocol', scope: 'Current frontend Create/Launch, visible finite reply, original Main Stop/release, UI Task and ordinary Quit',
     excluded: ['genuine historical donor frontend', 'vendor CLI/inference/auth qualification', 'multi-member or Windows source release', 'native session adoption'],
     hostDescriptorPresent: false, candidates, executable, steps };
+  if (mixedSaved) {
+    proof.execution = 'finite-legacy-metadata-protocol';
+    proof.scope = 'Current frontend mixed save-only Create, product task/message APIs and ordinary Quit; no native source run';
+    proof.excluded = ['genuine historical donor frontend', 'vendor CLI/inference/auth qualification', 'prior-native mixed launch or release', 'native source session adoption'];
+  }
   options.evidence.finiteStoppedProducer = proof;
   const receiptPath = join(fixture.root, 'finite-stopped-import-producer.json');
   const log = createWriteStream(join(fixture.root, 'finite-stopped-import-source-app.log'), { mode: 0o600 });
@@ -153,9 +160,51 @@ export async function produceDesktopFiniteStoppedTeam(options: {
     assert.ok(skip === 'checked' || skip === 'unchecked');
     if (skip === 'checked') await ui.click(page + ' #create-skip-permissions', 'retain ordinary source permissions');
     assert.equal(await renderer.evaluate(`document.querySelector('${page} #launch-team')?.getAttribute('data-state')`), 'checked');
+    if (mixedSaved) {
+      await ui.scrollTo(page + ' #launch-team', 'save-only mixed source');
+      await ui.click(page + ' #launch-team', 'disable Launch for mixed saved source');
+      await ui.waitRead(`document.querySelector('${page} #launch-team')?.getAttribute('data-state')==='unchecked'`, 'no source runtime requested');
+      const sync = page + ' #sync-models-with-lead';
+      await ui.scrollTo(sync, 'independent saved member providers');
+      if (await renderer.evaluate(`document.querySelector(${literal(sync)})?.getAttribute('data-state')==='checked'`))
+        await ui.click(sync, 'disable lead model synchronization');
+      await ui.scrollTo(page + ' button[aria-label="Edit as JSON"]', 'existing roster JSON editor');
+      await ui.click(page + ' button[aria-label="Edit as JSON"]', 'open existing roster JSON editor');
+      await ui.scrollTo(page + ' .cm-editor .cm-content .cm-line:first-child',
+        'reveal source roster JSON input', undefined, 12, { requireCenterHit: true });
+      await ui.click(page + ' .cm-editor .cm-content .cm-line:first-child', 'focus source roster JSON');
+      await renderer.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: process.platform === 'darwin' ? 4 : 2, commands: ['selectAll'] });
+      await renderer.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA' });
+      await renderer.send('Input.insertText', { text: JSON.stringify(FINITE_MIXED_SOURCE_MEMBERS, null, 2) });
+      await ui.waitRead(`(()=>{const e=[...document.querySelectorAll('${page} input[aria-label^="Member "]')];return e.length===2&&e[0].value==='bob'&&e[1].value==='carol'})()`, 'mixed source roster accepted by original form');
+    }
     await ui.scrollTo(page + ' button', 'original Create and Launch', 'Create');
-    await ui.click(page + ' button', 'Create and Launch original solo source exactly once', 'Create');
+    await ui.click(page + ' button', mixedSaved ? 'Save original mixed source without Launch once' : 'Create and Launch original solo source exactly once', 'Create');
     await ui.waitRead(`!document.querySelector('${page}')`, 'original Create completes', 90_000);
+    if (mixedSaved) {
+      phase = 'saved-product';
+      seed = await captureMixedSavedProduct(renderer, fixture);
+      proof.sourceScreenshot = await screenshot('ui-finite-import-source.png');
+      phase = 'quit'; quitRequested = true; proof.quitRequested = true;
+      await renderer.evaluate('window.electronAPI.windowControls.close()').catch(() => undefined);
+      const until = Date.now() + 30_000;
+      while (Date.now() < until && (app.exitCode === null || groupMembers(group).length || !sourceAbsent())) await tick();
+      assert.equal(app.exitCode, 0); assert.equal(app.signalCode, null);
+      assert.deepEqual(groupMembers(group), []); assert.equal(sourceAbsent(), true);
+      assert.equal(await portOccupied(), false);
+      proof.ordinaryQuit = { requestedOnce: true, exitCode: 0, signalCode: null, originalGroupAbsent: true, listenerAbsent: true, sourcePeerAbsent: true };
+      const sourceEffects = await readFiniteLegacyEffects(fixture.root);
+      assert.ok(sourceEffects.every(value => ['metadata-version', 'metadata-control'].includes(String(value.event))));
+      proof.sourceEffects = sourceEffects; proof.sourceRuntimeAllocations = 0;
+      // Freeze the final product bytes only after the original Main has physically exited.
+      assert.ok(Array.isArray(seed.sourceTasks));
+      seed.sourceTasks = await Promise.all(seed.sourceTasks.map(task => json(join(fixture.root, 'claude/tasks', FINITE_SOURCE_TEAM, String(row(task).id) + '.json'))));
+      seed.sourceInboxes = await readFiniteMixedInboxes(team);
+      seed.sourceMessages = Object.values(row(seed.sourceInboxes)).flat();
+      seed.sourceReferences = finiteMixedSourceReferenceCensus(seed.sourceTasks as unknown[], row(seed.sourceInboxes));
+      seed.sourceRoster = await json(join(team, 'members.meta.json'));
+      seed.before = await stoppedImportSourceBytes(fixture.root, seed.roots as string[]);
+    } else {
     phase = 'reply';
     const launch = await poll(() => json(join(team, 'launch-state.json')).catch((error: NodeJS.ErrnoException): FiniteImportRow => {
       if (error.code === 'ENOENT') return {}; throw error;
@@ -234,6 +283,7 @@ export async function produceDesktopFiniteStoppedTeam(options: {
       roots, absentRoots, before: await stoppedImportSourceBytes(fixture.root, roots),
       sourceRunId: launch.publicationRunId, sourceSessionId: launch.leadSessionId,
       transcriptPath: bootstrap.transcriptPath };
+    }
     proof.source = seed; proof.status = 'PASS';
   } catch (error) {
     proof.failure = error instanceof Error ? error.message.slice(0, 4000) : 'finite source failed'; proof.failurePhase = phase;
@@ -264,9 +314,49 @@ export async function produceDesktopFiniteStoppedTeam(options: {
     await catalog.close(); app.stdout.unpipe(log); app.stderr.unpipe(log);
     await new Promise<void>(done => log.end(done));
     await writeFile(receiptPath, JSON.stringify(proof, null, 2), { mode: 0o600, flag: 'wx' });
-    assert.equal(proof.status, 'PASS', 'authentic finite producer must finish Stop/Quit and frozen cleanup: ' + JSON.stringify({ phase, failure: proof.failure, freezeFailure: proof.freezeFailure }));
+    assert.equal(proof.status, 'PASS', 'finite producer must finish its declared save-only or stopped-source contract and frozen cleanup: ' + JSON.stringify({ phase, failure: proof.failure, freezeFailure: proof.freezeFailure }));
   }
   assert.ok(seed);
   await writeFile(join(fixture.root, 'finite-stopped-import-seed.json'), JSON.stringify({ ...seed,
     producer: { path: receiptPath, sha256: await fileDigest(receiptPath) } }, null, 2), { mode: 0o600, flag: 'wx' });
+}
+
+
+/** Product APIs write saved tasks/messages; this is not a teammate reply or native execution receipt. */
+async function captureMixedSavedProduct(cdp: DesktopCdpPort, fixture: FiniteImportFixture): Promise<FiniteImportRow> {
+  const teamRoot = join(fixture.root, 'claude/teams', FINITE_SOURCE_TEAM);
+  const taskRoot = join(fixture.root, 'claude/tasks', FINITE_SOURCE_TEAM);
+  const roster = row(await json(join(teamRoot, 'members.meta.json')));
+  assert.ok(Array.isArray(roster.members));
+  assert.deepEqual(roster.members.map(row).map(member => ({ name: member.name, providerId: member.providerId })), FINITE_MIXED_SOURCE_MEMBERS.map(({ name, providerId }) => ({ name, providerId })));
+  const first = row(await cdp.evaluate(`window.electronAPI.teams.createTask(${literal(FINITE_SOURCE_TEAM)},${literal({ subject: 'TEST mixed saved source task A', owner: 'bob', startImmediately: false })})`));
+  assert.equal(typeof first.id, 'string');
+  const refs = [
+    { taskId: first.id, displayId: first.id, teamName: FINITE_SOURCE_TEAM },
+    { taskId: 'TEST-missing-task', displayId: 'TEST-missing-task', teamName: FINITE_SOURCE_TEAM },
+    { taskId: 'TEST-foreign-task', displayId: 'TEST-foreign-task', teamName: 'test-unsnapshotted-team' },
+  ];
+  const second = row(await cdp.evaluate(`window.electronAPI.teams.createTask(${literal(FINITE_SOURCE_TEAM)},${literal({ subject: 'TEST mixed saved source task B', owner: 'carol', description: 'TEST preserved source references', descriptionTaskRefs: refs, startImmediately: false })})`));
+  assert.equal(typeof second.id, 'string'); assert.notEqual(second.id, first.id);
+  const messageId = (await import('node:crypto')).randomUUID();
+  await cdp.evaluate(`window.electronAPI.teams.sendMessage(${literal(FINITE_SOURCE_TEAM)},${literal({ member: 'bob', from: 'user', source: 'user_sent', messageId, text: 'TEST saved product message with original task references', taskRefs: refs })})`);
+  const inboxes = await readFiniteMixedInboxes(teamRoot);
+  assert.ok(Array.isArray(inboxes.bob) && inboxes.bob.length === 2);
+  assert.ok(Array.isArray(inboxes.carol) && inboxes.carol.length === 1);
+  const authored = inboxes.bob.map(row).filter(message => message.messageId === messageId);
+  assert.equal(authored.length, 1); assert.equal(authored[0]!.source, 'user_sent');
+  assert.deepEqual(authored[0]!.taskRefs, refs);
+  const tasks = await Promise.all([first, second].map(value => json(join(taskRoot, String(value.id) + '.json'))));
+  const meta = await json(join(teamRoot, 'team.meta.json'));
+  const savedSettings = Object.fromEntries(['cwd', 'providerId', 'model', 'effort', 'fastMode', 'prompt', 'skipPermissions', 'syncModelsWithLead', 'limitContext'].filter(key => meta[key] !== undefined).map(key => [key, meta[key]]));
+  assert.equal(savedSettings.syncModelsWithLead, false);
+  const absentRoots = ['config.json', 'launch-state.json', 'launch-stopped.json'].map(name => join(teamRoot, name));
+  for (const path of absentRoots) await assert.rejects(lstat(path), { code: 'ENOENT' });
+  return { sourceKind: FINITE_MIXED_SOURCE_KIND, teamName: FINITE_SOURCE_TEAM, savedSettings,
+    sourceRoster: roster, sourceTasks: tasks, sourceInboxes: inboxes,
+    sourceMessages: Object.values(inboxes).flat(), sourceUserMessageId: messageId,
+    sourceReferences: finiteMixedSourceReferenceCensus(tasks, inboxes),
+    sourceInbox: FINITE_MIXED_SOURCE_INBOX,
+    memberIds: ['team-lead', ...FINITE_MIXED_SOURCE_MEMBERS.map(member => member.name)],
+    roots: [teamRoot, taskRoot], absentRoots, sourceRuntimeAllocations: 0 };
 }

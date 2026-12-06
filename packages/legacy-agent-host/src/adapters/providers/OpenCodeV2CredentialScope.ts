@@ -300,7 +300,7 @@ export class OpenCodeV2CredentialScope {
   private readonly alternative: string;
 
   constructor(
-    private readonly profile: Pick<OpenCodeManagementProfile, 'environment' | 'accountBinding'>,
+    private readonly profile: Pick<OpenCodeManagementProfile, 'environment' | 'accountBinding' | 'credentialSource'>,
     private readonly providerId: string,
     private readonly isCurrent: () => boolean,
   ) {
@@ -385,7 +385,7 @@ export class OpenCodeV2CredentialScope {
     const primary = this.read(this.dataRoot, ['opencode', 'auth.json']);
     const value = Object.hasOwn(primary.store, this.providerId) ? primary.store[this.providerId] : null;
     // The old V1 native source is a conflict input, never a V2 publication destination.
-    if (this.alternative !== join(this.dataRoot, 'opencode', 'auth.json')) {
+    if (this.profile.credentialSource !== 'app-managed' && this.alternative !== join(this.dataRoot, 'opencode', 'auth.json')) {
       const foreign = this.read(this.home, ['.local', 'share', 'opencode', 'auth.json']);
       if (Object.hasOwn(foreign.store, this.providerId)) held();
     }
@@ -394,6 +394,7 @@ export class OpenCodeV2CredentialScope {
     const key = value === null ? undefined : (value as { key: string }).key;
     const material = {
       accountBinding: this.profile.accountBinding, providerId: this.providerId,
+      credentialSource: this.profile.credentialSource,
       namespace: [...this.roots], directories: primary.directories, value,
     };
     const selected = { ...primary, key, material };

@@ -11,6 +11,7 @@ import {
 } from '../../../src/features/agent-backend/main';
 import {
   captureBackendSenderContext,
+  captureDesktopRuntimeInstallation,
   configureDesktopHostBackup,
   isDesktopAgentBackendSelected,
   registerDesktopAgentBackend,
@@ -18,8 +19,8 @@ import {
   shutdownDesktopAgentBackend,
 } from '../../../src/main/ipc/agentBackend';
 import { createPrepareProvisioningHandler } from '../../../src/main/ipc/teams/createPrepareProvisioningHandler';
-import { withOriginalRuntimeLaunchAdmission } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 import { ServiceContextRegistry } from '../../../src/main/services/infrastructure/ServiceContextRegistry';
+import { withOriginalRuntimeLaunchAdmission } from '../../../src/main/services/runtime/OriginalRuntimeScope';
 
 import type { ServiceContext } from '../../../src/main/services/infrastructure/ServiceContext';
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron';
@@ -139,6 +140,7 @@ describe('Desktop backend shell authority', () => {
     'node-missing',
     'host-entry-missing',
     'providers-unavailable',
+    'opencode-support-missing',
     'selection-failed',
     'initialization-failed',
   ] as const)('keeps Host selected and blocks Legacy execution after %s', async (reason) => {
@@ -164,6 +166,23 @@ describe('Desktop backend shell authority', () => {
         : { hostUnavailableReason: reason }),
     });
     expect(isDesktopAgentBackendSelected()).toBe(true);
+    if (reason === 'providers-unavailable') {
+      await expect(
+        captureDesktopRuntimeInstallation(main.event, 'opencode')
+      ).resolves.toMatchObject({ kind: 'package-only' });
+      await expect(
+        captureDesktopRuntimeInstallation(
+          { ...main.event, sender: {} } as IpcMainInvokeEvent,
+          'opencode'
+        )
+      ).rejects.toThrow('sender');
+    } else if (reason === 'opencode-support-missing') {
+      await expect(
+        captureDesktopRuntimeInstallation(main.event, 'opencode')
+      ).resolves.toMatchObject({ kind: 'support-only' });
+      await expect(captureDesktopRuntimeInstallation(main.event, 'codex')).rejects.toThrow();
+    } else
+      await expect(captureDesktopRuntimeInstallation(main.event, 'opencode')).rejects.toThrow();
     expect(await handlers.get(AGENT_BACKEND_CONNECTIONS_CHANNEL)!(main.event)).toEqual({
       state: 'hold',
       unavailableReason: reason,

@@ -86,6 +86,21 @@ describe('HostRuntimeSetupNotice', () => {
     expect(mocks.open).not.toHaveBeenCalled();
   });
 
+  it('explains the required account restoration before retrying a changed saved setup', async () => {
+    mocks.read.mockResolvedValue({
+      state: 'hold',
+      bindings: [],
+      unavailableReason: 'account-settings-changed',
+    });
+    await render('changed');
+    expect(host.textContent).toContain(
+      'Restore the previous account folder and provider connections'
+    );
+    expect(host.textContent).toContain('saved teams have not been changed');
+    await act(async () => host.querySelector('button')!.click());
+    expect(mocks.restart).toHaveBeenCalledTimes(1);
+  });
+
   it('does not restore an old setup error after a newer readiness read succeeds', async () => {
     const old = Promise.withResolvers<BackendConnectionSnapshot>();
     mocks.read

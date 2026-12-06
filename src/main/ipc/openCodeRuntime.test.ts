@@ -12,23 +12,51 @@ import {
 
 import type { CapturedRuntimeSources } from '@features/agent-backend/main';
 import type { OpenCodeRuntimeInstallerService } from '@main/services';
-import type { OpenCodeRuntimeStatus } from '@shared/types';
+import type { OpenCodeRuntimeStatus, OpenCodeRuntimeStatusRequestOptions } from '@shared/types';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 
 const selected = vi.hoisted(() => ({
   native: undefined as
-    | { readOpenCodeRuntimeStatus?(): Promise<OpenCodeRuntimeStatus | null> }
+    | {
+        readOpenCodeRuntimeStatus?(
+          options?: OpenCodeRuntimeStatusRequestOptions
+        ): Promise<OpenCodeRuntimeStatus | null>;
+      }
     | undefined,
   current: (() => true) as (() => boolean) | null,
   sources: undefined as CapturedRuntimeSources | undefined,
   sourceCaptures: vi.fn(),
+  packageOnly: false,
+  supportOnly: false,
+  captureError: null as Error | null,
 }));
 vi.mock('./agentBackend', () => ({
   getDesktopProviderStatusPort: () => selected.native,
   captureDesktopStatusRequest: () => selected.current,
-  captureDesktopRuntimeSources: () => {
-    selected.sourceCaptures();
+  captureDesktopRuntimeSources: (...args: unknown[]) => {
+    selected.sourceCaptures(...args);
     return selected.sources ? Promise.resolve(selected.sources) : undefined;
+  },
+  captureDesktopRuntimeInstallation: async () => {
+    if (selected.supportOnly) {
+      if (!selected.current?.()) throw new Error('Runtime installation sender is unavailable');
+      return { kind: 'support-only', isCurrent: selected.current };
+    }
+    if (selected.packageOnly) {
+      if (!selected.current?.()) throw new Error('Runtime installation sender is unavailable');
+      return { kind: 'package-only', isCurrent: selected.current };
+    }
+    if (!selected.native && !selected.sources) return { kind: 'legacy' };
+    return {
+      kind: 'captured',
+      isCurrent: selected.current,
+      captureSources: async () => {
+        selected.sourceCaptures();
+        if (selected.captureError) throw selected.captureError;
+        if (!selected.sources) throw new Error('Missing original source');
+        return selected.sources;
+      },
+    };
   },
 }));
 afterEach(() => {
@@ -36,6 +64,9 @@ afterEach(() => {
   selected.current = () => true;
   selected.sources = undefined;
   selected.sourceCaptures.mockClear();
+  selected.packageOnly = false;
+  selected.supportOnly = false;
+  selected.captureError = null;
   vi.restoreAllMocks();
 });
 
@@ -67,7 +98,8 @@ function statusFixture() {
     install,
     invalidateStatusCache,
     legacy,
-    invoke: () => handlers.get(OPENCODE_RUNTIME_GET_STATUS)!({} as IpcMainInvokeEvent),
+    invoke: (options?: unknown) =>
+      handlers.get(OPENCODE_RUNTIME_GET_STATUS)!({} as IpcMainInvokeEvent, options),
     invokeInstall: (options?: unknown) =>
       handlers.get(OPENCODE_RUNTIME_INSTALL)!({} as IpcMainInvokeEvent, options),
     invalidate: (mode?: unknown) =>
@@ -128,6 +160,40 @@ function expectNoSourceMutation(sources: CapturedRuntimeSources) {
   expect(sources.lookup).not.toHaveBeenCalled();
   expect(sources.retained).not.toHaveBeenCalled();
 }
+
+it('keeps runtime status and V2 maintenance on the exact selected account context', async () => {
+  const f = statusFixture();
+  const s = sourceFixture();
+  const options = {
+    projectPath: '/tmp/TEST-project',
+    connectionContextToken: 'TEST-original-account',
+  };
+  await expect(f.invoke(options)).resolves.toMatchObject({ success: true });
+  expect(s.read).toHaveBeenCalledExactlyOnceWith(options);
+  expect(selected.sourceCaptures).toHaveBeenCalledExactlyOnceWith(
+    expect.any(Object),
+    'opencode',
+    undefined,
+    options
+  );
+  expectNoSourceMutation(s.sources);
+});
+
+it('refuses malformed account status context before any native status read', async () => {
+  const f = statusFixture();
+  const s = sourceFixture();
+  for (const options of [
+    null,
+    [],
+    { owner: 'TEST-foreign' },
+    { projectPath: 'relative' },
+    { connectionContextToken: '' },
+    { connectionContextToken: 'x'.repeat(257) },
+  ])
+    await expect(f.invoke(options)).resolves.toMatchObject({ success: false });
+  expect(s.read).not.toHaveBeenCalled();
+  expect(selected.sourceCaptures).not.toHaveBeenCalled();
+});
 
 it('selected Host V2 status cannot be replaced by a global CLI sentinel', async () => {
   const f = statusFixture();
@@ -402,6 +468,72 @@ it('requires original current configuration and matching native revision before 
 });
 
 describe('OpenCode runtime install IPC', () => {
+  it('preserves an explicit fresh V2 install choice without borrowing Host source authority', async () => {
+    const f = statusFixture();
+    selected.packageOnly = true;
+    f.install.mockResolvedValue({
+      installed: true,
+      version: '2.1.4',
+      source: 'app-managed',
+      state: 'ready',
+      v2Support: 'ready',
+    });
+    expect(await f.invokeInstall({ generation: 'v2', supportOnly: false })).toMatchObject({
+      success: true,
+      data: { version: '2.1.4', state: 'failed', error: expect.stringContaining('Restart') },
+    });
+    expect(f.install).toHaveBeenCalledExactlyOnceWith(
+      { generation: 'v2', supportOnly: false },
+      'desktop-bootstrap'
+    );
+    expect(selected.sourceCaptures).not.toHaveBeenCalled();
+  });
+  it('acquires a package without source publication when Main positively admits package-only recovery', async () => {
+    const f = statusFixture();
+    selected.packageOnly = true;
+    selected.native = { readOpenCodeRuntimeStatus: vi.fn() };
+    f.install.mockResolvedValue({
+      installed: true,
+      source: 'app-managed',
+      state: 'ready',
+      version: '1.19.6',
+    });
+    await expect(f.invokeInstall({ generation: 'v1' })).resolves.toMatchObject({
+      success: true,
+      data: {
+        installed: true,
+        version: '1.19.6',
+        state: 'failed',
+        error: expect.stringContaining('does not support this version for teams'),
+      },
+    });
+    expect(f.install).toHaveBeenCalledExactlyOnceWith({ generation: 'v1' }, 'desktop-bootstrap');
+    expect(selected.sourceCaptures).not.toHaveBeenCalled();
+    f.getReadinessStatus.mockResolvedValue({ installed: false, source: 'missing', state: 'idle' });
+    await expect(f.invoke()).resolves.toMatchObject({ success: true, data: { installed: false } });
+    expect(f.getReadinessStatus).toHaveBeenCalledWith('captured-host');
+    expect(selected.native.readOpenCodeRuntimeStatus).not.toHaveBeenCalled();
+    await expect(f.invalidate()).resolves.toEqual({ success: true, data: undefined });
+    expect(selected.sourceCaptures).not.toHaveBeenCalled();
+  });
+
+  it('refuses unauthorized package acquisition and never falls back from failed captured source authority', async () => {
+    const f = statusFixture();
+    selected.packageOnly = true;
+    selected.current = null;
+    await expect(f.invokeInstall()).resolves.toMatchObject({ success: false });
+    expect(f.install).not.toHaveBeenCalled();
+    selected.packageOnly = false;
+    selected.current = () => true;
+    sourceFixture();
+    selected.captureError = new Error('Original source changed');
+    await expect(f.invokeInstall()).resolves.toMatchObject({
+      success: false,
+      error: 'Original source changed',
+    });
+    expect(f.install).not.toHaveBeenCalled();
+  });
+
   it('forwards the generation and rejects unsupported caller fields before installation', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const handlers = new Map<string, (event: IpcMainInvokeEvent, options?: unknown) => unknown>();
@@ -451,5 +583,136 @@ describe('OpenCode runtime install IPC', () => {
     expect(f.install).toHaveBeenCalledExactlyOnceWith({ generation: 'v2' }, 'captured-host');
     expect(s.sources.publish).not.toHaveBeenCalled();
     expect(f.getStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('default Host V2 support-only recovery', () => {
+  it('refuses a replaced V1 native selection during repair beside a healthy Host', async () => {
+    const f = statusFixture();
+    selected.packageOnly = true;
+    f.install.mockResolvedValue({
+      installed: true,
+      version: '1.19.4',
+      source: 'path',
+      state: 'failed',
+      error: 'OpenCode V2 native selection changed',
+    });
+    expect(await f.invokeInstall({ generation: 'v2', supportOnly: true })).toMatchObject({
+      success: false,
+      error: expect.stringContaining('changed'),
+    });
+  });
+  it('offers the same qualified V2 support repair beside a healthy Host without an OpenCode target', async () => {
+    const f = statusFixture();
+    selected.packageOnly = true;
+    selected.native = { readOpenCodeRuntimeStatus: vi.fn() };
+    const required: OpenCodeRuntimeStatus = {
+      installed: true,
+      version: '2.1.4',
+      source: 'path',
+      state: 'idle',
+      v2Support: 'required',
+      compatibleV2Version: '2.1.4',
+    };
+    f.getReadinessStatus.mockResolvedValue(required);
+    expect(await f.invoke()).toMatchObject({
+      success: true,
+      data: { state: 'idle', v2Support: 'required' },
+    });
+    f.install.mockResolvedValue({ ...required, state: 'ready', v2Support: 'ready' });
+    expect(await f.invokeInstall({ generation: 'v2', supportOnly: true })).toMatchObject({
+      success: true,
+      data: { state: 'failed', error: expect.stringContaining('Restart') },
+    });
+    expect(f.install).toHaveBeenCalledExactlyOnceWith(
+      { generation: 'v2', supportOnly: true },
+      'desktop-support'
+    );
+    expect(selected.sourceCaptures).not.toHaveBeenCalled();
+  });
+  it('preserves a failed repair instead of replacing its native-change diagnostic with success', async () => {
+    const f = statusFixture();
+    selected.supportOnly = true;
+    f.install.mockResolvedValue({
+      installed: true,
+      version: '2.1.4',
+      source: 'path',
+      state: 'failed',
+      v2Support: 'ready',
+      error: 'OpenCode selection changed during support repair',
+    });
+    expect(await f.invokeInstall({ generation: 'v2', supportOnly: true })).toMatchObject({
+      success: true,
+      data: { state: 'failed', error: 'OpenCode selection changed during support repair' },
+    });
+  });
+  it('offers existing support installation without claiming the held Host is ready', async () => {
+    const f = statusFixture();
+    selected.supportOnly = true;
+    selected.native = { readOpenCodeRuntimeStatus: vi.fn() };
+    const required: OpenCodeRuntimeStatus = {
+      installed: true,
+      version: '2.1.4',
+      source: 'path',
+      state: 'idle',
+      v2Support: 'required',
+    };
+    f.getReadinessStatus.mockResolvedValue(required);
+    expect(await f.invoke()).toMatchObject({
+      success: true,
+      data: { state: 'idle', v2Support: 'required' },
+    });
+    f.install.mockResolvedValue({ ...required, state: 'ready', v2Support: 'ready' });
+    expect(await f.invokeInstall({ generation: 'v2', supportOnly: true })).toMatchObject({
+      success: true,
+      data: { state: 'failed', v2Support: 'ready', error: expect.stringContaining('Restart') },
+    });
+    expect(f.install).toHaveBeenCalledExactlyOnceWith(
+      { generation: 'v2', supportOnly: true },
+      'desktop-support'
+    );
+    expect(selected.sourceCaptures).not.toHaveBeenCalled();
+  });
+  it.each([undefined, { generation: 'v1' }, { generation: 'v2' }, { supportOnly: true }])(
+    'rejects native installation or ambiguous support intent %j before effect',
+    async (options) => {
+      const f = statusFixture();
+      selected.supportOnly = true;
+      expect(await f.invokeInstall(options)).toMatchObject({ success: false });
+      expect(f.install).not.toHaveBeenCalled();
+    }
+  );
+  it('refuses stale sender and context and changed selected generation', async () => {
+    const f = statusFixture();
+    selected.supportOnly = true;
+    selected.current = () => false;
+    expect(await f.invokeInstall({ generation: 'v2', supportOnly: true })).toMatchObject({
+      success: false,
+    });
+    expect(f.install).not.toHaveBeenCalled();
+    let current = true;
+    selected.current = () => current;
+    f.install.mockImplementation(async () => {
+      current = false;
+      return {
+        installed: true,
+        version: '2.1.4',
+        source: 'path',
+        state: 'ready',
+        v2Support: 'ready',
+      };
+    });
+    expect(await f.invokeInstall({ generation: 'v2', supportOnly: true })).toMatchObject({
+      success: false,
+    });
+    selected.current = () => true;
+    selected.native = { readOpenCodeRuntimeStatus: vi.fn() };
+    f.getReadinessStatus.mockResolvedValue({
+      installed: true,
+      version: '1.19.4',
+      source: 'path',
+      state: 'ready',
+    });
+    expect(await f.invoke()).toMatchObject({ success: false });
   });
 });

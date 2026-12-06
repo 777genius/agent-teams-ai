@@ -14,6 +14,7 @@ export const openCodeManagementProfileSchema = nativeProcessProfileSchema
     provider: z.literal('opencode'),
     profileId: z.string().min(1).max(256),
     accountBinding: z.string().min(1).max(256),
+    credentialSource: z.enum(['native', 'app-managed']).optional(),
     configRevision: z.string().min(1).max(256),
     nativeGeneration: z.enum(['v1', 'v2']).optional(),
     protocolRevision: z.literal('2.1.4').optional(),

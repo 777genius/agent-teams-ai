@@ -32,6 +32,15 @@ import { safeSendToRenderer } from '@main/utils/safeWebContentsSend';
 import { createLogger } from '@shared/utils/logger';
 import { shell } from 'electron';
 
+import {
+  captureBackendSenderContext,
+  withoutHash,
+} from '../composition/captureBackendSenderContext';
+import {
+  captureRuntimeInstallation,
+  captureRuntimeSource,
+} from '../composition/captureRuntimeInstallation';
+export { captureBackendSenderContext } from '../composition/captureBackendSenderContext';
 import { createAvailableHostBackupCallbacks } from '../composition/createAvailableHostBackupCallbacks';
 import { createDesktopHostSchedules } from '../composition/createDesktopHostSchedules';
 import { createDesktopProviderStatusPort } from '../composition/createDesktopProviderStatusPort';
@@ -51,7 +60,10 @@ import { registerDesktopStoppedTeamIpc } from './registerDesktopStoppedTeamIpc';
 import type { NativeExtensionCapture } from '../services/extensions/runtime/CapturedNativeExtensions';
 import type { CapturedSkillsCapture } from '../services/extensions/skills/CapturedSkillsCollection';
 import type { LegacySourceWriteAdmissionPolicy } from '@agent-teams/legacy-agent-host/lifecycle';
-import type { HostUnavailableReason } from '@features/agent-backend/contracts';
+import type {
+  HostUnavailableReason,
+  HostAccountSettingsChange,
+} from '@features/agent-backend/contracts';
 import type {
   CapturedReviewWatch,
   CapturedRuntimeSources,
@@ -85,44 +97,15 @@ interface BackendShellOptions {
    * Descriptor Main generated from the app's own resolved runtimes. A missing descriptor keeps Host
    * launch unavailable. An explicit descriptor in `env` still wins for controlled test launches.
    */
-  hostSelection?: { path: string; sha256: string } | null;
+  hostSelection?: {
+    path: string;
+    sha256: string;
+    accountSettingsChanged?: readonly HostAccountSettingsChange[];
+  } | null;
   hostUnavailableReason?: HostUnavailableReason;
   publishHttpNativePromptSuggestion?: (candidate: NativeNextPromptCandidate) => void;
   /** Per-provider opt-ins captured from trusted Main config before first Host spawn. */
   nativeNextPromptProviders?: readonly NativeNextPromptProvider[];
-}
-
-function withoutHash(value: string): string | null {
-  try {
-    const url = new URL(value);
-    url.hash = '';
-    return url.href;
-  } catch {
-    return null;
-  }
-}
-
-/** Only the app's selected main frame may exercise configured backend handles. */
-export function captureBackendSenderContext(
-  event: IpcMainInvokeEvent,
-  window: BrowserWindow | null,
-  expectedRendererUrl: string,
-  getActiveContextId: () => string
-): string | null {
-  if (!window || window.isDestroyed()) return null;
-  const contents = window.webContents;
-  const expected = withoutHash(expectedRendererUrl);
-  if (
-    !expected ||
-    contents.isDestroyed() ||
-    event.sender !== contents ||
-    !event.senderFrame ||
-    event.senderFrame !== contents.mainFrame ||
-    withoutHash(event.senderFrame.url) !== expected ||
-    withoutHash(contents.getURL()) !== expected
-  )
-    return null;
-  return getActiveContextId();
 }
 
 let active:
@@ -335,7 +318,8 @@ export async function prepareDesktopCreatedTeam(
       scope.contextId,
       context.preparationId,
       context.draft,
-      scope.guard
+      scope.guard,
+      context.connectionContextToken
     );
   } catch {
     try {
@@ -565,18 +549,34 @@ export function getDesktopProviderStatusPort() {
 export function captureDesktopRuntimeSources(
   event: IpcMainInvokeEvent,
   runtimeId: 'opencode' | 'codex',
-  captureGuard?: (isCurrent: () => boolean) => void
+  captureGuard?: (isCurrent: () => boolean) => void,
+  options?: Parameters<typeof captureRuntimeSource>[5]
 ): Promise<CapturedRuntimeSources> | undefined {
   const original = active;
   if (!original?.selected) return undefined;
-  const context = original.captureSelection(),
-    contextId = original.captureSender(event);
-  if (!contextId || contextId !== context.contextId)
-    throw new Error('Runtime installation sender is unavailable');
-  const isCurrent = createCapturedSenderGuard(original, event, contextId, context);
-  if (!isCurrent()) throw new Error('Runtime installation context changed');
-  captureGuard?.(isCurrent);
-  return original.feature.captureRuntimeSources(contextId, null, runtimeId, { isCurrent });
+  return captureRuntimeSource(
+    original.feature,
+    original.captureSelection(),
+    captureDesktopStatusRequest(event),
+    runtimeId,
+    captureGuard,
+    options
+  );
+}
+
+/** Absence is an explicit policy decision, never a fallback from a failed captured source. */
+export async function captureDesktopRuntimeInstallation(
+  event: IpcMainInvokeEvent,
+  runtimeId: 'opencode' | 'codex'
+) {
+  const original = active;
+  if (!original?.selected) return { kind: 'legacy' as const };
+  return captureRuntimeInstallation(
+    original.feature,
+    original.captureSelection(),
+    captureDesktopStatusRequest(event),
+    runtimeId
+  );
 }
 
 export function registerDesktopAgentBackend(options: BackendShellOptions): void {
@@ -593,6 +593,11 @@ export function registerDesktopAgentBackend(options: BackendShellOptions): void 
   const feature = new DesktopBackendFeature({
     // Partial/invalid configuration must fail closed, not select another backend.
     descriptor: path || sha256 ? { path: path ?? '', sha256: sha256 ?? '' } : null,
+    ...(!env.AGENT_TEAMS_BACKEND_DESCRIPTOR_PATH &&
+    !env.AGENT_TEAMS_BACKEND_DESCRIPTOR_SHA256 &&
+    options.hostSelection?.accountSettingsChanged
+      ? { accountSettingsChanged: options.hostSelection.accountSettingsChanged }
+      : {}),
     ...(selected && !path && !sha256
       ? { unavailableReason: options.hostUnavailableReason ?? ('selection-failed' as const) }
       : {}),

@@ -77,3 +77,10 @@ export function validateRuntimeProviderConnectForm(
         : null;
   return { form, authOption, apiKey, error, diagnostics: null };
 }
+
+export function runtimeProviderRequestContext(
+  runtimeId: RuntimeProviderManagementRuntimeId,
+  context: { path: string | null; connectionContextToken?: string }
+) {
+  return runtimeProviderContext(runtimeId, context.path, context.connectionContextToken);
+}

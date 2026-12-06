@@ -1,3 +1,4 @@
+import { runtimeAccountTemplateViewForCapture } from './runtimeAccountTemplateView.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createRuntimeLaunchOpeningPorts } from './createRuntimeLifecyclePorts.js';
 import { captureDefaultRuntimeAllocationAuthority } from './runtimeControlAuthority.js';
@@ -58,7 +59,6 @@ import type { HostWindowsLaunch } from '../owned-process/HostWindowsLaunch.js';
 import { TeamOwnerStore } from '../adapters/team/TeamOwnerStore.js';
 import { validateCapturedRuntimeMcpRecipe } from './capturedRuntimeMcpRecipes.js';
 import { capturedMcpSourceCurrent } from '../mcp-catalog/capturedSource.js';
-
 /** Aggregate launch wiring. Both fresh open and selected restore retain Runtime allocation ownership. */
 export interface RuntimeTeamLaunchOptions {
   root: string;
@@ -219,7 +219,6 @@ export function createRuntimeTeamLaunch(
   });
   return launch;
 }
-
 /** Original coordinator installation body; the same maps and restore order remain authoritative. */
 export function installRuntimeTeamLaunch(
   options: {
@@ -330,7 +329,6 @@ export function installRuntimeTeamLaunch(
     captured.launch.admitModelReadinessCapture(liveReadinessCapture);
   }
 }
-
 /** The existing caller owns this complete source/template/profile preparation and its final settlement. */
 export async function prepareRuntimeCaptureProfiles(options: {
   profile: TeamHostProfile;
@@ -358,6 +356,8 @@ export async function prepareRuntimeCaptureProfiles(options: {
     team = options.team,
     teamId = team.definition.binding.teamId;
   const selectionOriginal = options.readSelectionOriginal?.();
+  const accountView = runtimeAccountTemplateViewForCapture(options.profile, (selectionOriginal ?? source).recipeSources?.filter(row => !options.memberIds || options.memberIds.includes(row.memberId)), options.sources, teamId);
+  if (accountView) options = { ...options, profile: accountView.profile };
   const retainedSelection = !!options.readOriginal || selectionOriginal !== undefined;
   const sourceOwner = options.sources,
     lead = source.members.find((member) => member.role === 'lead') ?? held();
@@ -431,8 +431,8 @@ export async function prepareRuntimeCaptureProfiles(options: {
         | undefined,
     };
   });
-  let header: CapturedHostFingerprintIdentity | undefined,
-    lost = false;
+  const capturedPreparation: { header?: CapturedHostFingerprintIdentity; profiles?: ReadonlyMap<string, PreparedRuntimeProfileIdentity> } = {};
+  let lost = false;
   const stable = () => {
     if (lost) held();
     try {
@@ -457,7 +457,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
         row.rawCompared = sourceOwner === undefined;
         row.sourceGuard?.();
       }
-      header?.assertCurrent();
+      capturedPreparation.header?.assertCurrent();
     } catch (error) {
       lost = true;
       throw error;
@@ -473,7 +473,6 @@ export async function prepareRuntimeCaptureProfiles(options: {
       held();
     for (const row of selected) row.original?.assertCurrent();
   };
-  let qualifiedProfiles: ReadonlyMap<string, PreparedRuntimeProfileIdentity> | undefined;
   for (const row of selected)
     row.launcherSource = captureRecipeLauncherSourceSelection({
       profile: options.profile,
@@ -488,7 +487,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
       assertOriginal: stable,
       assertQualified: () => {
         stable();
-        (qualifiedProfiles?.get(row.member.memberId) ?? held()).assertCurrent();
+        (capturedPreparation.profiles?.get(row.member.memberId) ?? held()).assertCurrent();
       },
     });
   preparing();
@@ -504,7 +503,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
   const descriptor = descriptors[0];
   if (descriptors.some((value) => !managementValuesEqual(value, descriptor))) held();
   const identity = options.captureFingerprintIdentity(descriptor);
-  header = identity;
+  capturedPreparation.header = identity;
   let templates: RuntimeRecipeTemplateIdentity | undefined = options.templates;
   const providers = [
     ...new Set(
@@ -522,7 +521,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
             assertCurrent: stable,
           })
         : options.prepareTemplates
-          ? await options.prepareTemplates(providers, preparing, identity.value.fingerprintKdf)
+          ? await options.prepareTemplates(providers, preparing, identity.value.fingerprintKdf, accountView)
           : options.captureTemplates?.();
     if (!templates) held();
   }
@@ -542,6 +541,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
     preparing();
   }
   const resolvedSources: RuntimeRecipeSources | undefined = sourceOwner && {
+    ...(sourceOwner.accountTemplateProfileId ? { accountTemplateProfileId: sourceOwner.accountTemplateProfileId.bind(sourceOwner) } : {}),
     currentForRecipe: (...args) => sourceOwner.currentForRecipe(...args),
     resolveRecipe(reference, scope, cwd, recipe) {
       const row = selected.find((value) => value.member.memberId === recipe.memberId);
@@ -731,7 +731,7 @@ export async function prepareRuntimeCaptureProfiles(options: {
     proofs.push({ profile: structuredClone(profile), identity: proof });
   }
   preparing();
-  qualifiedProfiles = identities;
+  capturedPreparation.profiles = identities;
   return {
     ...compiled,
     identities,

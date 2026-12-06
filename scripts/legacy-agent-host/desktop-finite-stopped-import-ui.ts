@@ -10,6 +10,7 @@ import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts'
 import { stoppedImportSourceBytes } from './desktop-stopped-import-fixture.ts';
 import { createDesktopUiControls, desktopJsLiteral as literal, type UiCdpPort } from './desktop-ui-controls.ts';
 import { FINITE_IMPORT_MODE, FINITE_SOURCE_TEAM, FINITE_HOST_PROMPT, FINITE_HOST_REPLY,
+  FINITE_MIXED_SOURCE_KIND, finiteMixedSavedImportSelected, assertFiniteMixedSavedImportReadback, assertFiniteMixedMessagePage, readFiniteMixedImportedProduct,
   assertFiniteImportInputCorrelation, assertFiniteImportConversationReadback, finiteImportJson as json, finiteImportRow as row,
   type FiniteImportFixture, type FiniteImportRow } from './desktop-finite-stopped-import-fixture.ts';
 export { prepareDesktopFiniteStoppedImportFixture } from './desktop-finite-stopped-import-fixture.ts';
@@ -28,16 +29,18 @@ export async function finiteImportRecords(directory: string, optional = false): 
 export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
   fixture: FiniteImportFixture; evidence: FiniteImportRow; electron: string;
   assertOwnedRenderer(): void; observeOwnedHost(): void;
+  restartSameProfile?(): Promise<UiCdpPort>;
 }) {
   const { fixture } = options;
   assert.equal(process.env.LEGACY_DESKTOP_PROOF_MODE, FINITE_IMPORT_MODE);
   const seedPath = join(fixture.root, 'finite-stopped-import-seed.json'), seed = await json(seedPath);
-  assert.equal(seed.sourceKind, 'actual-current-finite-solo'); assert.equal(seed.teamName, FINITE_SOURCE_TEAM);
+  const mixedSaved = finiteMixedSavedImportSelected();
+  assert.equal(seed.sourceKind, mixedSaved ? FINITE_MIXED_SOURCE_KIND : 'actual-current-finite-solo'); assert.equal(seed.teamName, FINITE_SOURCE_TEAM);
   const producerRef = row(seed.producer), source = await json(String(producerRef.path));
   assert.equal(await fileDigest(String(producerRef.path)), producerRef.sha256);
   assert.equal(source.status, 'PASS'); assert.equal(source.inputsFrozen, true);
   assert.equal(row(source.ordinaryQuit).sourcePeerAbsent, true); assert.equal(source.sourcePeerAbsentAfterCleanup, true);
-  const saved = row(seed.savedSettings), sourceTask = row(seed.sourceTask), roots = seed.roots as string[];
+  const saved = row(seed.savedSettings), sourceTask = row(mixedSaved ? (seed.sourceTasks as unknown[])[0] : seed.sourceTask), roots = seed.roots as string[];
   const assertSource = async () => {
     assert.deepEqual(await stoppedImportSourceBytes(fixture.root, roots), seed.before);
     for (const path of seed.absentRoots as string[]) await assert.rejects(lstat(path), { code: 'ENOENT' });
@@ -48,9 +51,13 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
     sourceProducer: producerRef, sourceBefore: seed.before,
     scope: 'Original current frontend finite solo producer and Main Stop/release, cold Main import, saved Task/settings readback, distinct fresh Host SDK generation, reply, Stop and reload',
     excluded: ['genuine historical donor frontend', 'vendor CLI/inference/auth qualification', 'multi-member or Windows source release', 'native source session adoption'] };
+  if (mixedSaved) {
+    proof.scope = 'Current frontend Save-only mixed saved-draft migration, product Task/message/ref import, and guarded cold Main reopen';
+    proof.excluded = ['genuine historical donor frontend', 'vendor CLI/inference/auth qualification', 'prior-native mixed launch or release', 'native source session adoption'];
+  }
   options.evidence.finiteStoppedImportUiProof = proof;
   const step = (value: FiniteImportRow) => steps.push(value);
-  const ui = createDesktopUiControls(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step });
+  let ui = createDesktopUiControls(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step });
   const effects = () => readDesktopEmulatedRuntimeEffects(fixture);
   const business = async () => (await effects()).filter(value => value.event === 'input' && value.marker !== 'TEST_MODEL_PROBE');
   const poll = async <T>(read: () => Promise<T>, accept: (value: T) => boolean, label: string) => {
@@ -69,7 +76,11 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
     await ui.click('button[aria-label="More actions"]', 'open original menu'); await ui.click('button', 'open original Teams', 'Teams');
     const card = '.team-row-zebra-card[data-team-name=' + literal(selection) + ']';
     await ui.scrollTo(card, 'captured source or imported Team card'); await ui.click(card, 'open captured original Team card');
-    await ui.waitRead(`Boolean(document.querySelector('button[aria-label="Edit team"]'))`, 'original stopped Team Detail');
+    if (mixedSaved && selection === FINITE_SOURCE_TEAM) {
+      await ui.waitRead(`(()=>{const s=window.__agentTeamsDevStore?.getState();return s?.selectedTeamName===${literal(selection)}&&s.selectedTeamError==='TEAM_DRAFT'&&[...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Launch'&&!e.disabled&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0)})()`, 'original saved-draft Launch');
+    } else {
+      await ui.waitRead(`Boolean(document.querySelector('button[aria-label="Edit team"]'))`, 'original stopped or imported Team Detail');
+    }
   };
   const openDialog = async (prompt: string) => {
     await ui.scrollTo('button', 'original Detail Launch', 'Launch'); await ui.click('button', 'original Detail Launch once', 'Launch');
@@ -82,7 +93,7 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
     await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-prompt')?.value===${literal(prompt)}`, 'saved original prompt');
     await ui.waitRead(`document.querySelector('[role="dialog"] #dialog-skip-permissions')?.getAttribute('data-state')==='unchecked'`, 'ordinary saved permissions');
     await ui.waitRead(`[...document.querySelectorAll('[role="dialog"] button[aria-label*=" provider,"]')].some(e=>e.textContent.trim()==='Sonnet 4.6')`, 'original saved source model');
-    await ui.waitRead(`document.querySelector('[role="dialog"]')?.innerText.includes('All selected providers are ready')`, 'original Host preflight ready', 90_000);
+    if (!mixedSaved) await ui.waitRead(`document.querySelector('[role="dialog"]')?.innerText.includes('All selected providers are ready')`, 'original Host preflight ready', 90_000);
   };
   const closeDialog = async () => {
     await ui.scrollTo('[role="dialog"] button', 'original Close without Submit', 'Close');
@@ -98,14 +109,62 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
   const lookup = async () => row(await cdp.evaluate(`window.electronAPI.agentBackend.stoppedImport(${literal({ teamName: FINITE_SOURCE_TEAM, action: 'lookup' })})`));
   const importsPath = join(fixture.root, 'hoststore/.host-team-registry/imports');
   const ownerPath = join(fixture.root, 'hoststore/teams', FINITE_SOURCE_TEAM, '.host-owner/state.json');
-  await ui.observeInput(); await openTeam(FINITE_SOURCE_TEAM); await openDialog(String(saved.prompt));
+  await ui.observeInput(); await openTeam(FINITE_SOURCE_TEAM);
+  if (mixedSaved) {
+    try {
+      await cdp.evaluate(`(async()=>{
+        const {api}=await import('/api/index.ts');
+        const epoch=await import('/store/utils/contextScopedRequestEpoch.ts');
+        const captured=epoch.captureContextScopedRequestEpoch(), selected=window.__agentTeamsDevStore?.getState()?.selectedTeamName;
+        const started=performance.now(), probe={state:'pending',startup:{state:'pending'}};
+        window.__TEST_finiteMixedHostReadiness=probe;
+        const guards=()=>({elapsedMs:Math.round(performance.now()-started),epochCurrent:epoch.isContextScopedRequestEpochCurrent(captured),
+          selectedSame:window.__agentTeamsDevStore?.getState()?.selectedTeamName===selected,
+          draft:window.__agentTeamsDevStore?.getState()?.selectedTeamError==='TEAM_DRAFT'});
+        window.__TEST_finiteMixedHostReadinessCurrent=guards;
+        void api.agentBackend.getConnections().then(value=>Object.assign(probe,guards(),{responseElapsedMs:Math.round(performance.now()-started),
+          state:'returned',hostState:['ready','hold','unconfigured','shutting-down'].includes(value.state)?value.state:'invalid',
+          unavailableOwnerCount:Array.isArray(value.unavailableOwners)?value.unavailableOwners.length:0,
+          unavailableReasonPresent:value.unavailableReason!==undefined,
+          bindingCount:Array.isArray(value.bindings)?value.bindings.length:0
+        }),()=>Object.assign(probe,guards(),{state:'rejected'}));
+        if(api.startup?.getStatus&&api.startup?.onProgress) {
+          let progressRevision=0;
+          const observe=value=>{probe.startup={state:'returned',ready:value.ready===true,
+            phase:typeof value.phase==='string'?value.phase.slice(0,64):null,errorPresent:Boolean(value.error)}};
+          window.__TEST_finiteMixedStopStartupObservation=api.startup.onProgress(value=>{progressRevision++;observe(value)});
+          const readRevision=progressRevision;
+          void api.startup.getStatus().then(value=>{if(progressRevision===readRevision)observe(value)},()=>{
+            if(progressRevision===readRevision)probe.startup={state:'rejected'};
+          });
+        } else probe.startup={state:'unavailable'};
+        return true;
+      })()`);
+      await ui.waitRead(`window.__TEST_finiteMixedHostReadiness?.state!=='pending'&&window.__TEST_finiteMixedHostReadiness?.startup.ready===true`, 'original Host startup read settles before saved-draft Launch', 90_000);
+    } finally {
+      try { proof.hostReadinessBeforeLaunch=await cdp.evaluate('(()=>{window.__TEST_finiteMixedStopStartupObservation?.();const probe=window.__TEST_finiteMixedHostReadiness;return probe?{...probe,...window.__TEST_finiteMixedHostReadinessCurrent()}:null})()'); }
+      catch { proof.hostReadinessUnavailable=true; }
+    }
+    const readiness=row(proof.hostReadinessBeforeLaunch);
+    assert.equal(readiness.state,'returned'); assert.equal(readiness.hostState,'ready');
+    assert.equal(readiness.unavailableOwnerCount,0); assert.equal(readiness.unavailableReasonPresent,false);
+    assert.equal(readiness.epochCurrent,true); assert.equal(readiness.selectedSame,true); assert.equal(readiness.draft,true);
+    assert.equal(row(readiness.startup).ready,true);
+  }
+  try { await openDialog(String(saved.prompt)); }
+  finally {
+    if (mixedSaved) {
+      try { proof.hostContextAfterLaunch=await cdp.evaluate(`({...window.__TEST_finiteMixedHostReadinessCurrent(),dialogPresent:Boolean(document.querySelector('[role="dialog"]'))})`); }
+      catch { proof.hostContextAfterLaunchUnavailable=true; }
+    }
+  }
   const originalLookup = await lookup(); assert.equal(originalLookup.ok, true); assert.match(String(originalLookup.selection), /^host-team:/u);
   const imported = await finiteImportRecords(importsPath); assert.equal(imported.length, 1); assert.equal(imported[0]!.phase, 'published');
   const importedRecord = row(imported[0]!.record); assert.equal(importedRecord.teamName, FINITE_SOURCE_TEAM);
   const handleId = row(importedRecord.binding).handleId;
   assert.equal(originalLookup.selection, 'host-team:' + encodeURIComponent(String(handleId)));
   const dialogTarget = () => cdp.evaluate(`(()=>{const e=document.querySelector('[role="dialog"]');if(!e)return null;const k=Object.keys(e).find(k=>k.startsWith('__reactFiber$'));let f=k?e[k]:null;for(let n=0;f&&n<128;n++,f=f.return){const name=f.type?.name??f.type?.displayName??f.elementType?.name;if(name==='LaunchTeamDialog')return {teamName:f.memoizedProps.teamName,mode:f.memoizedProps.mode,cwd:f.memoizedProps.defaultProjectPath,members:f.memoizedProps.members.map(m=>m.name)};}return null})()`);
-  const target = { teamName: originalLookup.selection, mode: 'launch', cwd: saved.cwd, members: ['team-lead'] };
+  const target = { teamName: originalLookup.selection, mode: 'launch', cwd: saved.cwd, members: mixedSaved ? seed.memberIds : ['team-lead'] };
   assert.deepEqual(await dialogTarget(), target);
   const ownerBefore = await json(ownerPath); assert.deepEqual(ownerBefore.runtimeCaptures ?? [], []);
   for (const [key, value] of Object.entries(saved)) assert.deepEqual(row(ownerBefore.savedSettings)[key], value);
@@ -113,6 +172,47 @@ export async function runDesktopFiniteStoppedImportUi(cdp: UiCdpPort, options: {
   assert.deepEqual(await json(taskPath), sourceTask);
   assert.deepEqual(await business(), [], 'cold import never replays the legacy source prompt');
   proof.importedDialogScreenshot = await screenshot('ui-finite-import-dialog.png');
+  if (mixedSaved) {
+    assert.ok(options.restartSameProfile, 'mixed saved-source proof requires a real cold Main boundary');
+    const product = await readFiniteMixedImportedProduct(fixture.root, seed);
+    const before = assertFiniteMixedSavedImportReadback(seed, product, handleId);
+    const page = row(await cdp.evaluate(`window.electronAPI.agentBackend.invoke(${literal({ handle: { handleId }, commandId: randomUUID(), operation: 'team.messages.page', payload: {} })})`));
+    assert.equal(page.ok, true);
+    assertFiniteMixedMessagePage(page.value, before.messages);
+    await closeDialog();
+    for (const task of array(seed.sourceTasks)) {
+      const card = '.kanban-task-card[data-task-id=' + literal(task.id) + ']';
+      await ui.scrollTo(card, 'imported mixed-source Task');
+      await ui.waitRead(`document.querySelector(${literal(card)})?.textContent.includes(${literal(task.subject)})`, 'original mixed Task identity visible');
+    }
+    proof.taskScreenshot = await screenshot('ui-finite-import-task.png');
+    cdp = await options.restartSameProfile();
+    ui = createDesktopUiControls(cdp, { assertOwnedRenderer: options.assertOwnedRenderer, step });
+    await ui.observeInput(); await openTeam(String(originalLookup.selection)); await openDialog(String(saved.prompt));
+    assert.deepEqual(await dialogTarget(), target); assert.deepEqual(await lookup(), originalLookup);
+    assert.deepEqual(await finiteImportRecords(importsPath), imported);
+    const coldProduct = await readFiniteMixedImportedProduct(fixture.root, seed);
+    assert.deepEqual(assertFiniteMixedSavedImportReadback(seed, coldProduct, handleId), before);
+    assert.deepEqual(coldProduct, product, 'cold Main reopen preserves the imported product and exact reference map');
+    const coldPage = row(await cdp.evaluate(`window.electronAPI.agentBackend.invoke(${literal({ handle: { handleId }, commandId: randomUUID(), operation: 'team.messages.page', payload: {} })})`));
+    assert.equal(coldPage.ok, true); assertFiniteMixedMessagePage(coldPage.value, before.messages);
+    assert.deepEqual(await business(), []);
+    const sessions = await readDesktopNativeStopSessions(fixture.root).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return []; throw error;
+    });
+    assert.deepEqual(sessions, [], 'mixed saved-source readback never creates a native Team session');
+    await assertSource();
+    proof.coldReopenScreenshot = await screenshot('ui-finite-import-cold-reopened.png');
+    await closeDialog();
+    Object.assign(proof, { status: 'PASS', importRecord: imported[0], lookup: originalLookup,
+      dialogTarget: target, sourceAfter: seed.before, originalLookupRetained: true,
+      importedProduct: product, coldImportedProduct: coldProduct, conversationReadback: page.value, coldConversationReadback: coldPage.value,
+      importedReadback: before, runtimeSessionsBeforeLaunch: [], sourcePromptReplays: 0,
+      freshInputCount: 0, sourceRuntimeAllocations: 0, coldMainReopened: true,
+      fixturePins: await verifyDesktopEmulatedRuntimeFixture(fixture) });
+    return;
+  }
+
   await closeDialog(); await reload(); await openTeam(FINITE_SOURCE_TEAM); await openDialog(String(saved.prompt));
   assert.deepEqual(await dialogTarget(), target); assert.deepEqual(await lookup(), originalLookup);
   assert.deepEqual(await finiteImportRecords(importsPath), imported); await assertSource();

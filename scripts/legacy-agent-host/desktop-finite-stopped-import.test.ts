@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { createRequire } from 'node:module';
 import type { RuntimeInput } from '../../packages/legacy-agent-host/dist/runtime/contracts.js';
 
 const source = join(import.meta.dirname, '../../tools/owned-process-broker/fixtures/legacyBootstrapPeer.mjs');
@@ -439,3 +440,146 @@ for (const scenario of ['extra-cli', 'wrong-provider', 'host-descriptor', 'outsi
     await assert.rejects(lstat(join(f.team, 'launch-stopped.json')), { code: 'ENOENT' });
   });
 }
+
+test('mixed saved-source metadata contract cannot acquire solo bootstrap or inference authority', async t => {
+  const f = await fixture(t);
+  const environment = { ...f.env, TEST_LEGACY_BOOTSTRAP: 'current-mixed-saved-v1' };
+  for (const provider of ['anthropic', 'codex', 'opencode']) {
+    const result = f.run(['runtime', 'status', '--json', '--provider', provider, '--summary'], environment);
+    assert.equal(result.status, 0, result.stderr);
+    const status = JSON.parse(result.stdout).providers[provider];
+    assert.equal(status.providerId, provider); assert.equal(status.statusCheckOutcome, 'authoritative');
+  }
+  const journal = join(f.root, 'finite-legacy-peer.ndjson');
+  const before = await readFile(journal, 'utf8');
+  for (const args of [f.args, ['-p', 'Output only the single word PONG.', '--output-format', 'text', '--model', 'haiku', '--max-turns', '1', '--no-session-persistence']]) {
+    const result = f.run(args, environment);
+    assert.equal(result.status, 1); assert.equal(result.signal, null);
+    assert.match(result.stderr, /mixed saved-source contract permits metadata only/);
+  }
+  assert.equal(await readFile(journal, 'utf8'), before);
+  assert.equal(JSON.parse(await readFile(f.markerPath, 'utf8')).consumerPid, undefined);
+  await assert.rejects(lstat(join(f.team, 'config.json')), { code: 'ENOENT' });
+});
+
+test('mixed import oracle preserves every notice, human row and distinct display alias', async () => {
+  const { FINITE_MIXED_SOURCE_KIND, FINITE_SOURCE_TEAM, assertFiniteMixedSavedImportReadback,
+    finiteMixedSourceReferenceCensus, assertFiniteMixedMessagePage } =
+    await import('./desktop-finite-stopped-import-fixture.ts');
+  const taskARef = { taskId: 'task-A', displayId: 'short-A', teamName: FINITE_SOURCE_TEAM };
+  const taskBRef = { taskId: 'task-B', displayId: 'short-B', teamName: FINITE_SOURCE_TEAM };
+  const intentRefs = [
+    { ...taskARef, displayId: 'task-A' },
+    { taskId: 'task-missing', displayId: 'task-missing', teamName: FINITE_SOURCE_TEAM },
+    { taskId: 'task-foreign', displayId: 'task-foreign', teamName: 'TEST-source-archive' },
+  ];
+  const tasks = [{ id: 'task-A', displayId: 'short-A', subject: 'original task A', owner: 'bob' },
+    { id: 'task-B', displayId: 'short-B', subject: 'original task B', owner: 'carol', descriptionTaskRefs: intentRefs }];
+  const noticeA = { messageId: 'TEST-assignment-A', from: 'user', to: 'bob',
+    source: 'system_notification', text: 'original assignment A body', taskRefs: [taskARef] };
+  const message = { messageId: 'TEST-original-message', from: 'user', to: 'bob',
+    source: 'user_sent', text: 'original human body', taskRefs: intentRefs };
+  const noticeB = { messageId: 'TEST-assignment-B', from: 'user', to: 'carol',
+    source: 'system_notification', text: 'original assignment B body', taskRefs: [taskBRef, ...intentRefs] };
+  const sourceInboxes = { bob: [noticeA, message], carol: [noticeB] };
+  const sourceRefs = finiteMixedSourceReferenceCensus(tasks, sourceInboxes);
+  assert.equal(sourceRefs.length, 5);
+  const canonical = (ref: typeof taskARef) => ref.teamName !== FINITE_SOURCE_TEAM
+    ? `legacy-archive:${'2'.repeat(64)}` : ref.taskId === 'task-missing' ? `legacy-gap:${'1'.repeat(64)}` : FINITE_SOURCE_TEAM;
+  const scoped = (refs: typeof intentRefs) => refs.map(ref => ({ ...ref, teamName: canonical(ref) }));
+  const seed = { sourceKind: FINITE_MIXED_SOURCE_KIND, sourceRuntimeAllocations: 0,
+    sourceInbox: 'inboxes/bob.json',
+    memberIds: ['team-lead', 'bob', 'carol'], sourceRoster: { members: [
+      { name: 'bob', providerId: 'codex' }, { name: 'carol', providerId: 'opencode' },
+    ] }, savedSettings: { cwd: '/TEST-workspace' }, sourceUserMessageId: message.messageId,
+    sourceTasks: tasks, sourceInboxes, sourceMessages: [...sourceInboxes.bob, ...sourceInboxes.carol], sourceReferences: sourceRefs };
+  const inboxes = { bob: sourceInboxes.bob.map(row => ({ ...row, taskRefs: scoped(row.taskRefs) })),
+    carol: sourceInboxes.carol.map(row => ({ ...row, taskRefs: scoped(row.taskRefs) })) };
+  const product = {
+    owner: { members: ['team-lead', 'bob', 'carol'].map((name, index) => ({ memberId: name, name,
+      role: index === 0 ? 'lead' : 'member', settings: { providerId: ['anthropic', 'codex', 'opencode'][index] } })),
+      runtimeCaptures: [], savedSettings: seed.savedSettings },
+    tasks: [tasks[0], { ...tasks[1], descriptionTaskRefs: scoped(intentRefs) }],
+    inboxes, messages: [...inboxes.bob, ...inboxes.carol],
+    origin: { sourceOwnerId: 'TEST-original-owner', references: sourceRefs.map(ref => ({ ...ref,
+      canonicalTeamName: canonical(ref as typeof taskARef), target: ['task-A', 'task-B'].includes(String(ref.taskId))
+        ? { kind: 'destination', handleId: 'TEST-imported-handle', teamName: FINITE_SOURCE_TEAM, taskId: ref.taskId }
+        : { kind: ref.taskId === 'task-missing' ? 'gap' : 'archive', ownerId: 'TEST-original-owner', teamName: ref.teamName, taskId: ref.taskId } })) },
+  };
+  assert.doesNotThrow(() => assertFiniteMixedSavedImportReadback(seed, product, 'TEST-imported-handle'));
+  const page = { messages: [...product.messages].reverse() };
+  assert.doesNotThrow(() => assertFiniteMixedMessagePage(page, product.messages));
+  for (const omitted of product.messages) {
+    assert.throws(() => assertFiniteMixedMessagePage({ messages: product.messages.filter(row => row !== omitted) }, product.messages));
+  }
+  for (const corrupt of [
+    (value: typeof product) => { value.owner.members[1]!.memberId = 'TEST-renamed-member'; },
+    (value: typeof product) => { value.tasks[0]!.subject = 'TEST-rewritten-task'; },
+    (value: typeof product) => { value.inboxes.bob[1]!.text = 'TEST-rewritten-human'; },
+    (value: typeof product) => { value.inboxes.carol[0]!.text = 'TEST-rewritten-notice'; },
+    (value: typeof product) => { value.inboxes.bob[1]!.from = 'bob'; },
+    (value: typeof product) => { value.inboxes.bob[0]!.source = 'user_sent'; },
+    (value: typeof product) => { Object.assign(value.inboxes.bob[0]!, { isMeta: true }); },
+    (value: typeof product) => { value.inboxes.bob.shift(); },
+    (value: typeof product) => { value.inboxes.carol.pop(); },
+    (value: typeof product) => { value.origin.references = value.origin.references.filter(ref => ref.displayId !== 'short-A'); },
+    (value: typeof product) => { value.inboxes.bob[0]!.taskRefs[0]!.displayId = 'task-A'; },
+    (value: typeof product) => { value.origin.references[0]!.target.handleId = 'TEST-foreign-handle'; },
+    (value: typeof product) => { Object.assign(value.owner.members[1]!, { delivery: { runId: 'TEST-invented-run' } }); },
+  ]) {
+    const changed = structuredClone(product); corrupt(changed);
+    assert.throws(() => assertFiniteMixedSavedImportReadback(seed, changed, 'TEST-imported-handle'), assert.AssertionError);
+  }
+});
+
+// The save-only controller knows metadata members, not the virtual UI lead.
+test('saved-only task assignment notices and human message retain all source rows and aliases', async t => {
+  const { finiteMixedSourceReferenceCensus, readFiniteMixedInboxes } = await import('./desktop-finite-stopped-import-fixture.ts');
+  const f = await fixture(t);
+  await writeFile(join(f.team, 'members.meta.json'), JSON.stringify({ version: 1, members: [
+    { name: 'bob', providerId: 'codex', role: 'developer' },
+    { name: 'carol', providerId: 'opencode', role: 'reviewer' },
+  ] }), { mode: 0o644 });
+  const { createController } = createRequire(import.meta.url)('../../agent-teams-controller/src/index.js') as {
+    createController(options: { teamName: string; claudeDir: string }): {
+      taskBoard: { createTask(request: Record<string, unknown>): { id: string; displayId: string } };
+      messages: { sendMessageAsync(request: Record<string, unknown>): Promise<{ messageId: string }> };
+    };
+  };
+  const teamName = 'test-stopped-legacy';
+  const controller = createController({ teamName, claudeDir: join(f.root, 'claude') });
+  const first = controller.taskBoard.createTask({ subject: 'TEST source Task A', owner: 'bob', createdBy: 'user' });
+  const refs = [{ taskId: first.id, displayId: first.id, teamName },
+    { taskId: 'TEST-missing-task', displayId: 'TEST-missing-task', teamName },
+    { taskId: 'TEST-foreign-task', displayId: 'TEST-foreign-task', teamName: 'TEST-source-archive' }];
+  const second = controller.taskBoard.createTask({ subject: 'TEST source Task B', owner: 'carol', createdBy: 'user',
+    description: 'TEST source references', descriptionTaskRefs: refs });
+  const intent = { from: 'user', text: 'TEST saved-only human message', source: 'user_sent',
+    messageId: randomUUID(), taskRefs: refs };
+  await assert.rejects(async () => controller.messages.sendMessageAsync({ ...intent, member: 'team-lead' }), /Unknown to: team-lead/);
+  const sent = await controller.messages.sendMessageAsync({ ...intent, member: 'bob' });
+  assert.equal(sent.messageId, intent.messageId);
+  const inboxes = await readFiniteMixedInboxes(f.team);
+  const bob = inboxes.bob as Record<string, unknown>[], carol = inboxes.carol as Record<string, unknown>[];
+  assert.equal(bob.length, 2); assert.equal(carol.length, 1);
+  assert.deepEqual(bob.map(row => row.source), ['system_notification', 'user_sent']);
+  assert.equal(carol[0]!.source, 'system_notification');
+  assert.equal(new Set([...bob, ...carol].map(row => row.messageId)).size, 3);
+  for (const [name, rows] of [['bob', bob], ['carol', carol]] as const)
+    for (const row of rows) {
+      assert.equal(row.from, 'user'); assert.equal(row.to, name); assert.equal(Object.hasOwn(row, 'isMeta'), false);
+      assert.equal(typeof row.text, 'string'); assert.ok(String(row.text).length > 0);
+    }
+  const stored = bob[1]!;
+  for (const key of ['from', 'text', 'source', 'messageId', 'taskRefs'] as const) assert.deepEqual(stored[key], intent[key]);
+  assert.deepEqual(bob[0]!.taskRefs, [{ taskId: first.id, displayId: first.displayId, teamName }]);
+  assert.notEqual(first.displayId, first.id);
+  const census = finiteMixedSourceReferenceCensus([first, second], inboxes);
+  assert.equal(census.length, 5);
+  assert.equal(census.filter(ref => ref.taskId === first.id).length, 2);
+  assert.ok(census.some(ref => ref.taskId === second.id && ref.displayId === second.displayId));
+  for (const name of ['config.json', 'launch-state.json', 'launch-stopped.json', 'inboxes/team-lead.json'])
+    await assert.rejects(lstat(join(f.team, name)), { code: 'ENOENT' });
+  assert.equal(JSON.parse(await readFile(f.markerPath, 'utf8')).consumerPid, undefined);
+  assert.deepEqual(JSON.parse(await readFile(f.specPath, 'utf8')), f.spec);
+});

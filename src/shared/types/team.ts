@@ -1431,7 +1431,7 @@ export type TeamProvisioningPrepareContext =
       selectedModelChecks?: TeamProvisioningModelCheckRequest[];
       preparationId?: string;
     }
-  | { kind: 'create'; preparationId?: string; draft?: TeamCreateDraft };
+  | import('./teamCreateProvisioningContext').TeamCreateProvisioningContext;
 
 export type TeamCreateDraft = Omit<
   TeamCreateRequest,

@@ -3,12 +3,26 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
-import { parse as parseJsonc } from 'jsonc-parser';
+import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
 
 import { buildHostDescriptor, buildHostProfile } from './buildHostProfile';
+import { loadPreviousHostSelection, writeCurrentHostSelection } from './loadPreviousHostSelection';
+import { discoverOpenCodeHostAccounts } from './openCodeHostAccounts';
+import { preserveHostProfileSeedsWithAccountSettings } from './preserveHostProfileSeeds';
+import { writeImmutableHostSnapshot } from './writeImmutableHostSnapshot';
 
-import type { HostProfileFacts, PinnedFile } from './buildHostProfile';
+export { readUserOpenCodeSettings, stripProviderSecrets } from './openCodeHostAccounts';
+
+import type { HostOpenCodeV2, HostProfileFacts, PinnedFile } from './buildHostProfile';
+import type { HostAccountSettingsChange } from '@features/agent-backend/contracts';
+
+export interface PreparedHostSelection {
+  path: string;
+  sha256: string;
+  accountSettingsChanged?: readonly HostAccountSettingsChange[];
+}
 
 export interface HostSelectionInputs {
   /** App userData; the Host's durable store and generated files live under agent-backend/host. */
@@ -21,8 +35,11 @@ export interface HostSelectionInputs {
   codexPath?: string;
   /** Optional pinned OpenCode CLI (native executable); it runs with the user's own OpenCode directories. */
   opencodePath?: string;
+  openCodePublicProviders?: Record<string, unknown>;
   /** Exact version of that OpenCode CLI; defaults to the newest supported one. */
-  opencodeProtocolRevision?: '1.18.35' | '1.19.4';
+  opencodeProtocolRevision?: '1.18.35' | '1.19.4' | '2.1.4';
+  /** Fully verified pinned support delivery; absent preserves the historical V1 profile. */
+  opencodeV2?: HostOpenCodeV2;
   /** Protocol revision of that Codex CLI; defaults to the first supported one. */
   codexProtocolRevision?: '0.162.0' | '0.169.0';
   /** Account environment the Claude process runs with (real HOME, no test overrides). */
@@ -104,26 +121,6 @@ function openCodeEndpoints(root: string, node: string): { member: string; manage
   return { member: `http://127.0.0.1:${member}`, management: `http://127.0.0.1:${management}` };
 }
 
-/** Fields that can carry credentials; the user's logins stay in OpenCode's own auth store, never in the Host profile. */
-const SECRET_FIELD = /key|token|secret|password|authorization|credential|header|cookie/iu;
-
-/**
- * Copies a user provider definition without anything secret-bearing: credential-like fields and file
- * references are dropped (the server reads logins from its data dir), the rest (endpoint, models) stays.
- */
-export function stripProviderSecrets(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripProviderSecrets);
-  if (typeof value === 'string') return value;
-  if (!value || typeof value !== 'object') return value;
-  const kept: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (SECRET_FIELD.test(key)) continue;
-    if (typeof entry === 'string' && entry.includes('{file:')) continue;
-    kept[key] = stripProviderSecrets(entry);
-  }
-  return kept;
-}
-
 /**
  * The Host pins the OpenCode directories it runs in and refuses a path that is not its own real path
  * (`profile-changed`). A user's HOME or XDG directory is often a symlink (data moved to another volume,
@@ -163,50 +160,6 @@ export function readUserCodexModel(codexHome: string): string | null {
   return null;
 }
 
-/** What the user's own OpenCode installation says: the default model and the providers they connected. */
-export function readUserOpenCodeSettings(home: string): {
-  model: { providerId: string; model: string } | null;
-  providerIds: string[];
-  /** The user's own provider definitions (custom or local endpoints), copied into the Host's base config. */
-  providers: Record<string, unknown>;
-} {
-  const configHome = process.env.XDG_CONFIG_HOME || join(home, '.config');
-  const dataHome = process.env.XDG_DATA_HOME || join(home, '.local', 'share');
-  const providerIds = new Set<string>();
-  const providers: Record<string, unknown> = {};
-  let model: { providerId: string; model: string } | null = null;
-  for (const name of ['opencode.json', 'opencode.jsonc']) {
-    try {
-      const config = parseJsonc(readFileSync(join(configHome, 'opencode', name), 'utf8')) as {
-        model?: unknown;
-        provider?: unknown;
-      };
-      if (typeof config.model === 'string' && config.model.includes('/') && !model)
-        model = {
-          providerId: config.model.slice(0, config.model.indexOf('/')),
-          model: config.model.slice(config.model.indexOf('/') + 1),
-        };
-      if (config.provider && typeof config.provider === 'object')
-        for (const [id, definition] of Object.entries(config.provider)) {
-          providerIds.add(id);
-          providers[id] = stripProviderSecrets(definition);
-        }
-    } catch {
-      /* Missing or unreadable config: nothing connected through it. */
-    }
-  }
-  try {
-    const auth = JSON.parse(
-      readFileSync(join(dataHome, 'opencode', 'auth.json'), 'utf8')
-    ) as unknown;
-    if (auth && typeof auth === 'object') for (const id of Object.keys(auth)) providerIds.add(id);
-  } catch {
-    /* No stored logins. */
-  }
-  if (model) providerIds.add(model.providerId);
-  return { model, providerIds: [...providerIds], providers };
-}
-
 /**
  * Environment of the OpenCode processes the Host runs: the user's own HOME and XDG directories (their
  * providers, logins and plugin cache), with the app-level switches that keep the agent self-contained.
@@ -223,6 +176,7 @@ export function openCodeHostEnvironment(input: {
   configHome: string;
   /** Package cache of the server's plugin install, kept with the private config instead of the user's. */
   npmCache: string;
+  dataHome?: string;
 }): Record<string, string> {
   return {
     HOME: input.home,
@@ -231,7 +185,8 @@ export function openCodeHostEnvironment(input: {
     SHELL: '/bin/sh',
     NO_COLOR: '1',
     XDG_CONFIG_HOME: input.configHome,
-    XDG_DATA_HOME: process.env.XDG_DATA_HOME || join(input.home, '.local', 'share'),
+    XDG_DATA_HOME:
+      input.dataHome ?? process.env.XDG_DATA_HOME ?? join(input.home, '.local', 'share'),
     XDG_STATE_HOME: process.env.XDG_STATE_HOME || join(input.home, '.local', 'state'),
     XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || join(input.home, '.cache'),
     npm_config_cache: input.npmCache,
@@ -263,12 +218,15 @@ function pin(path: string): PinnedFile {
  * Writes the internal Host profile and descriptor (private, 0600) and returns the descriptor selection.
  * Integrity pins are computed from the exact files the Host will run; nothing is taken from PATH.
  */
-export function prepareHostSelection(input: HostSelectionInputs): { path: string; sha256: string } {
+export function prepareHostSelection(input: HostSelectionInputs): PreparedHostSelection {
+  if ((input.opencodeProtocolRevision === '2.1.4') !== (input.opencodeV2 !== undefined))
+    throw new Error('OpenCode V2 requires its verified support delivery');
   if (!input.claudePath && !input.codexPath && !input.opencodePath)
     throw new Error('No supported Host provider is available');
   const root = join(input.userDataPath, 'agent-backend', 'host');
   mkdirSync(join(root, 'store'), { recursive: true, mode: 0o700 });
   mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 });
+  const previous = loadPreviousHostSelection(root);
   const home = realpathSync(input.homeDir ?? homedir());
   const configuredCodexHome = process.env.CODEX_HOME || join(home, '.codex');
   const codexHome =
@@ -290,45 +248,80 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
     contextIds: input.contextIds ?? ['local'],
     ...(input.opencodePath
       ? (() => {
-          const endpoints = openCodeEndpoints(root, node.path);
-          const settings = readUserOpenCodeSettings(home);
-          const configHome = join(root, 'opencode-config');
-          const selection = settings.model ?? { providerId: 'opencode', model: 'big-pickle' };
-          const dirs = openCodeHostEnvironment({
-            home,
-            tmp: join(root, 'tmp'),
-            path: `${dirname(node.path)}:/usr/bin:/bin`,
-            providerIds: settings.providerIds,
-            providers: settings.providers,
-            configHome,
-            npmCache: join(root, 'opencode-npm-cache'),
-          });
-          for (const key of [
-            'XDG_CONFIG_HOME',
-            'XDG_DATA_HOME',
-            'XDG_STATE_HOME',
-            'XDG_CACHE_HOME',
-            'npm_config_cache',
-          ])
-            mkdirSync(dirs[key]!, { recursive: true, mode: 0o700 });
-          canonicalizeDirectories(dirs, [
-            'HOME',
-            'XDG_CONFIG_HOME',
-            'XDG_DATA_HOME',
-            'XDG_STATE_HOME',
-            'XDG_CACHE_HOME',
-          ]);
-          return {
-            opencode: {
-              executable: pin(input.opencodePath),
-              protocolRevision: input.opencodeProtocolRevision ?? ('1.19.4' as const),
-              environment: dirs,
-              ...selection,
-              accountBinding: 'desktop-opencode-account',
-              memberEndpoint: endpoints.member,
-              managementEndpoint: endpoints.management,
-            },
-          };
+          const accounts = discoverOpenCodeHostAccounts(home, input.openCodePublicProviders).map(
+            (account) => {
+              const accountRoot = account.kind === 'native' ? root : join(root, 'opencode-managed');
+              mkdirSync(accountRoot, { recursive: true, mode: 0o700 });
+              const endpoints = openCodeEndpoints(accountRoot, node.path);
+              const selection = account.settings.model ?? {
+                providerId: 'opencode',
+                model: 'big-pickle',
+              };
+              const dirs = openCodeHostEnvironment({
+                home,
+                tmp: join(root, 'tmp'),
+                path: `${dirname(node.path)}:/usr/bin:/bin`,
+                providerIds: account.settings.providerIds,
+                providers: account.settings.providers,
+                configHome: join(accountRoot, 'opencode-config'),
+                npmCache: join(accountRoot, 'opencode-npm-cache'),
+                dataHome: account.dataHome,
+              });
+              for (const key of [
+                'XDG_CONFIG_HOME',
+                'XDG_DATA_HOME',
+                'XDG_STATE_HOME',
+                'XDG_CACHE_HOME',
+                'npm_config_cache',
+              ])
+                mkdirSync(dirs[key]!, { recursive: true, mode: 0o700 });
+              canonicalizeDirectories(dirs, [
+                'HOME',
+                'XDG_CONFIG_HOME',
+                'XDG_DATA_HOME',
+                'XDG_STATE_HOME',
+                'XDG_CACHE_HOME',
+              ]);
+              return {
+                executable: pin(input.opencodePath!),
+                protocolRevision: input.opencodeProtocolRevision ?? ('1.19.4' as const),
+                ...(input.opencodeV2
+                  ? {
+                      v2: {
+                        ...input.opencodeV2,
+                        ...(account.settings.providers[selection.providerId]
+                          ? {
+                              providerConfiguration: account.settings.providers[
+                                selection.providerId
+                              ] as Record<string, unknown>,
+                            }
+                          : {}),
+                      },
+                    }
+                  : {}),
+                environment: dirs,
+                ...selection,
+                accountBinding:
+                  account.kind === 'native'
+                    ? 'desktop-opencode-account'
+                    : 'desktop-opencode-managed-account',
+                profileId:
+                  account.kind === 'native'
+                    ? 'desktop-host-profile-opencode-management'
+                    : 'desktop-host-profile-opencode-managed-management',
+                label: account.label,
+                credentialSource:
+                  account.kind === 'managed' ? ('app-managed' as const) : ('native' as const),
+                connected: account.connected,
+                ...(account.kind === 'managed'
+                  ? { preferencesRoot: join(realpathSync(account.dataHome), 'opencode') }
+                  : {}),
+                memberEndpoint: endpoints.member,
+                managementEndpoint: endpoints.management,
+              };
+            }
+          );
+          return { opencode: accounts[0]!, opencodeAccounts: accounts };
         })()
       : {}),
     ...(input.codexPath
@@ -365,18 +358,45 @@ export function prepareHostSelection(input: HostSelectionInputs): { path: string
         }
       : {}),
   };
-  const profileBytes = JSON.stringify(buildHostProfile(facts));
-  const profilePath = join(root, 'host-profile.json');
-  writeFileSync(profilePath, profileBytes, { mode: 0o600 });
-  const profileFile = {
-    path: profilePath,
-    sha256: createHash('sha256').update(profileBytes).digest('hex'),
-  };
-  const descriptorBytes = JSON.stringify(buildHostDescriptor(facts, profileFile));
-  const descriptorPath = join(root, 'host-descriptor.json');
-  writeFileSync(descriptorPath, descriptorBytes, { mode: 0o600 });
-  return {
-    path: descriptorPath,
-    sha256: createHash('sha256').update(descriptorBytes).digest('hex'),
-  };
+  const desired = teamHostProfileSchema.parse(buildHostProfile(facts));
+  const preserved = previous
+    ? preserveHostProfileSeedsWithAccountSettings(previous.profile, desired)
+    : { profile: desired, accountSettingsChanged: [] };
+  const { profile, accountSettingsChanged } = preserved;
+  const selected = (selection: { path: string; sha256: string }): PreparedHostSelection => ({
+    ...selection,
+    ...(accountSettingsChanged.length
+      ? {
+          accountSettingsChanged: Object.freeze(
+            accountSettingsChanged.map((change) => Object.freeze({ ...change }))
+          ),
+        }
+      : {}),
+  });
+  previous?.assertCurrent();
+  if (previous && isDeepStrictEqual(profile, previous.profile)) {
+    writeCurrentHostSelection(root, previous.selection);
+    previous.assertCurrent();
+    return selected(previous.selection);
+  }
+  const profileBytes = JSON.stringify(profile);
+  const profileFile = writeImmutableHostSnapshot(root, 'profile', profileBytes);
+  const descriptor = buildHostDescriptor(facts, profileFile);
+  const oldRows = previous?.descriptor.management ?? [];
+  const rowKey = (row: {
+    runtimeId: string;
+    contextId: string;
+    projectPath: string | null;
+    profileId: string;
+  }) => JSON.stringify([row.runtimeId, row.contextId, row.projectPath, row.profileId]);
+  // Preferences and original account scope stay with the retained seed, including on append.
+  const management = [
+    ...oldRows,
+    ...descriptor.management.filter((row) => !oldRows.some((old) => rowKey(old) === rowKey(row))),
+  ];
+  const descriptorBytes = JSON.stringify({ ...descriptor, management });
+  const selection = writeImmutableHostSnapshot(root, 'descriptor', descriptorBytes);
+  previous?.assertCurrent();
+  writeCurrentHostSelection(root, selection);
+  return selected(selection);
 }

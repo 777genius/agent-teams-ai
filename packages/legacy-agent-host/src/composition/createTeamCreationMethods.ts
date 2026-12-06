@@ -1,3 +1,4 @@
+import { captureRuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { equalFields, parseRegistryEnvelope, parseCreationEnvelope } from './teamHostEnvelope.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
 import { runtimeDigest } from '../runtime/identity.js';
@@ -221,7 +222,9 @@ export async function prepareCreateTeamModels(
     owner: this.options.profile.owner,
     principalId: this.options.profile.principalId,
   });
-  const templates = structuredClone(this.options.profile.runtime?.providerTemplates ?? []);
+  const accountView = captureRuntimeAccountTemplateView(this.options.profile, input.managementProfileId);
+  const selectedProfile = accountView.profile;
+  const templates = structuredClone(selectedProfile.runtime?.providerTemplates ?? []);
   const readiness =
     action === 'start' && origin ? localModelReadinessPreparationSchema.parse(origin) : undefined;
   const anchorCommandId = this.probeCommand(input.preparationId, 'team-lead');
@@ -241,6 +244,7 @@ export async function prepareCreateTeamModels(
   );
   const checkInput = () => {
     this.options.assertCurrent();
+    accountView.assertCurrent();
     if (
       !this.options.profile.creation?.contextIds.includes(input.draft.contextId) ||
       !managementValuesEqual(input, createTeamLaunchPreparationInputSchema.parse(raw)) ||
@@ -248,7 +252,7 @@ export async function prepareCreateTeamModels(
         owner: this.options.profile.owner,
         principalId: this.options.profile.principalId,
       }) ||
-      !managementValuesEqual(templates, this.options.profile.runtime?.providerTemplates ?? []) ||
+      !managementValuesEqual(templates, selectedProfile.runtime?.providerTemplates ?? []) ||
       (readiness && !managementValuesEqual(readiness.origin, origin?.origin))
     )
       throw new TeamLaunchError('conflict', 'creation-source-changed');

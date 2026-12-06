@@ -182,7 +182,7 @@ export class RuntimeSourceRecipeOriginal {
     // A caller's wrong recipe is not observed loss of the actual stored original.
     const supplied = { ...recipe },
       expected = { ...value.#recipe };
-    if (value.#selection.slot.kind === 'template') {
+    if (value.#selection.slot.kind !== 'member') {
       if (recipe.teamId !== value.#selection.scope.teamId) held();
       for (const key of recipeLabels) {
         Reflect.deleteProperty(supplied, key);

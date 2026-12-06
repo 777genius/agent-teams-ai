@@ -1,3 +1,4 @@
+import { assertRuntimeAccountTemplateViewOriginal, type RuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { ProviderManagementCoordinator } from './ProviderManagementCoordinator.js';
@@ -230,6 +231,7 @@ export function createHostProviderManagementComposition(
   const required =
     profile.management?.length || hasCommands || hasRuntimeProfiles || hasCreationProfile;
   let templates: PreparedRuntimeRecipeTemplates | undefined;
+  const accountProofs = new WeakMap<RuntimeAccountTemplateView, PreparedRuntimeRecipeTemplates>();
   const assertTemplatesCurrent = () => {
     assertCleanupWriter();
     if (!managementValuesEqual(profile.runtime?.providerTemplates ?? [], originalTemplates))
@@ -238,7 +240,8 @@ export function createHostProviderManagementComposition(
   const prepareTemplates: PrepareRuntimeRecipeTemplates = async (
     providers,
     assertPreparationCurrent,
-    descriptor
+    descriptor,
+    accountView
   ) => {
     const selected = [...providers];
     const originalDescriptor =
@@ -251,23 +254,29 @@ export function createHostProviderManagementComposition(
         throw new ManagementCommandError('held');
       }
       assertTemplatesCurrent();
+      if (accountView) assertRuntimeAccountTemplateViewOriginal(accountView, profile);
       assertWriter();
     };
     preparing();
     if (selected.length === 0) return undefined;
     const captured = captureFingerprintIdentity(originalDescriptor);
+    const retained = accountView ? accountProofs.get(accountView) : templates;
     return PreparedRuntimeRecipeTemplates.prepareSelected({
-      templates: originalTemplates,
+      templates: accountView?.templates ?? originalTemplates,
       providers: selected,
       identity: captured,
-      ...(templates ? { previous: templates } : {}),
-      assertCurrent: assertTemplatesCurrent,
+      ...(retained ? { previous: retained } : {}),
+      assertCurrent: () => {
+        assertTemplatesCurrent();
+        if (accountView) assertRuntimeAccountTemplateViewOriginal(accountView, profile);
+      },
       assertPreparationCurrent: preparing,
       publish(build) {
         preparing();
-        const next = build(templates);
+        const next = build(accountView ? accountProofs.get(accountView) : templates);
         preparing();
-        templates = next;
+        if (accountView) accountProofs.set(accountView, next);
+        else templates = next;
         return next;
       },
     });
@@ -323,11 +332,10 @@ export function createHostProviderManagementComposition(
       prepare: async (assertOperation, prepareTarget, parentDeadline) => {
         let preparedSource: PreparedRuntimeSourceManagement | undefined;
         let preparedRuntime: PreparedRuntimeSourceLauncher | undefined;
-        let header: CapturedHostFingerprintIdentity | undefined;
-        let cutoff: number | undefined;
+        const captured: { header?: CapturedHostFingerprintIdentity; cutoff?: number | undefined } = {};
         const stable = () => {
           assertOriginal();
-          header?.assertCurrent();
+          captured.header?.assertCurrent();
           preparedSource?.assertCurrent();
           preparedRuntime?.assertCurrent();
           assertOriginal();
@@ -335,7 +343,7 @@ export function createHostProviderManagementComposition(
         const preparing = () => {
           stable();
           assertOperation();
-          if (cutoff !== undefined && (!Number.isFinite(cutoff) || Date.now() >= cutoff))
+          if (captured.cutoff !== undefined && (!Number.isFinite(captured.cutoff) || Date.now() >= captured.cutoff))
             throw new ManagementCommandError('held');
           stable();
         };
@@ -352,27 +360,27 @@ export function createHostProviderManagementComposition(
           throw new ManagementCommandError('held');
         const selected = providerManagementProfileSchema.parse(structuredClone(selectedRaw));
         const selectedOriginal = structuredClone(selected);
-        cutoff = typeof parentDeadline === 'function' ? parentDeadline(selected) : parentDeadline;
+        captured.cutoff = typeof parentDeadline === 'function' ? parentDeadline(selected) : parentDeadline;
         preparing();
         const target = await prepareTarget(selected, preparing, preparedSource);
         preparing();
         target.assertMatches(selected);
         if (managementOriginal?.selection) management?.admitRuntimeSourceProfile(selected);
-        header = captureFingerprintIdentity(target.fingerprintKdf);
+        captured.header = captureFingerprintIdentity(target.fingerprintKdf);
         preparing();
         const inProcess = selected.provider === 'opencode' && selected.nativeGeneration === 'v2';
         if (runtimeOriginal && !inProcess)
-          preparedRuntime = await settledPreparation(runtimeOriginal.prepare(header, preparing));
+          preparedRuntime = await settledPreparation(runtimeOriginal.prepare(captured.header, preparing));
         preparing();
         let launcher: PreparedHostLauncher | undefined;
         if (retainedWindowsLaunch && !inProcess)
           launcher = await settledPreparation(
             retainedWindowsLaunch.prepareLauncher({
-              identity: header,
+              identity: captured.header,
               assertOriginal: stable,
               assertPreparing: preparing,
               ...(selection === undefined ? {} : { selection }),
-              ...(cutoff === undefined ? {} : { parentDeadlineMs: cutoff }),
+              ...(captured.cutoff === undefined ? {} : { parentDeadlineMs: captured.cutoff }),
             })
           );
         preparing();

@@ -218,6 +218,10 @@ export interface DesktopBackendDescriptor {
     readonly projectPath: string | null;
     readonly profileId: string;
     readonly configRevision: string;
+    /** Private source-family coordinate. Omission preserves the historical native family. */
+    readonly accountScoped?: true;
+    readonly accountLabel?: string;
+    readonly hasSavedConnections?: boolean;
     readonly preferences?: CapturedProviderPreferencePaths;
   }[];
 }
@@ -375,6 +379,9 @@ export function decodeDesktopBackendDescriptor(value: unknown): DesktopBackendDe
               'projectPath',
               'profileId',
               'configRevision',
+              'accountScoped',
+              'accountLabel',
+              'hasSavedConnections',
               'preferences',
             ]);
             const owner = ref(entry.owner);
@@ -389,6 +396,9 @@ export function decodeDesktopBackendDescriptor(value: unknown): DesktopBackendDe
                   resolve(entry.projectPath) !== entry.projectPath))
             )
               throw new CapturedProfileError();
+            if (entry.accountScoped !== undefined && (entry.accountScoped !== true || entry.runtimeId !== 'opencode')) throw new CapturedProfileError();
+            if (entry.accountLabel !== undefined && (typeof entry.accountLabel !== 'string' || entry.accountLabel.length > 256)) throw new CapturedProfileError();
+            if (entry.hasSavedConnections !== undefined && typeof entry.hasSavedConnections !== 'boolean') throw new CapturedProfileError();
             let preferences: CapturedProviderPreferencePaths | undefined;
             if (entry.preferences !== undefined) {
               const paths = object(entry.preferences, ['projectRoot', 'globalRoot']);
@@ -420,6 +430,9 @@ export function decodeDesktopBackendDescriptor(value: unknown): DesktopBackendDe
               projectPath: entry.projectPath,
               profileId: id(entry.profileId),
               configRevision: id(entry.configRevision),
+              ...(entry.accountScoped === true ? { accountScoped: true as const } : {}),
+              ...(entry.accountLabel === undefined ? {} : { accountLabel: entry.accountLabel as string }),
+              ...(entry.hasSavedConnections === undefined ? {} : { hasSavedConnections: entry.hasSavedConnections as boolean }),
               ...(preferences ? { preferences } : {}),
             });
           },
@@ -429,11 +442,15 @@ export function decodeDesktopBackendDescriptor(value: unknown): DesktopBackendDe
     management &&
     new Set(
       management.map((entry) =>
-        JSON.stringify([entry.runtimeId, entry.contextId, entry.projectPath])
+        JSON.stringify([entry.runtimeId, entry.contextId, entry.projectPath, entry.profileId])
       )
     ).size !== management.length
   )
     throw new CapturedProfileError();
+  const legacyManagement = management?.filter((entry) => !entry.accountScoped);
+  if (legacyManagement && new Set(legacyManagement.map((entry) =>
+    JSON.stringify([entry.runtimeId, entry.contextId, entry.projectPath])
+  )).size !== legacyManagement.length) throw new CapturedProfileError();
   return Object.freeze({
     schemaVersion: 1,
     owners: Object.freeze(owners),

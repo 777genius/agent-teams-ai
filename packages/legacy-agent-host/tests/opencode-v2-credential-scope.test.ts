@@ -705,3 +705,20 @@ test('an explicit missing native integration never redirects a captured key to a
   assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')),
     { 'TEST-provider': { type: 'api', key: 'TEST-captured-private-key' } });
 });
+
+test('explicit managed and native accounts retain their separate same-provider credentials without rewriting either store', t => {
+  const f = fixture(); t.after(f.cleanup);
+  f.write({ 'TEST-provider': { type: 'api', key: 'TEST-managed-key' } });
+  const nativeData = join(f.home, '.local', 'share');
+  mkdirSync(join(nativeData, 'opencode'), { recursive: true });
+  const nativeFile = join(nativeData, 'opencode', 'auth.json');
+  writeFileSync(nativeFile, JSON.stringify({ 'TEST-provider': { type: 'api', key: 'TEST-native-key' } }), { mode: 0o600 });
+  const managedBefore = readFileSync(f.file), nativeBefore = readFileSync(nativeFile);
+  assert.throws(() => f.scope().capture(), 'unmarked historical account still refuses a foreign native source');
+  const managed = new OpenCodeV2CredentialScope({ ...f.profile, accountBinding: 'TEST-managed-account', credentialSource: 'app-managed' }, 'TEST-provider', () => true).capture();
+  const native = new OpenCodeV2CredentialScope({ environment: { ...f.profile.environment, XDG_DATA_HOME: nativeData }, accountBinding: 'TEST-native-account' }, 'TEST-provider', () => true).capture();
+  assert.equal(managed.readKey(), 'TEST-managed-key');
+  assert.equal(native.readKey(), 'TEST-native-key');
+  assert.deepEqual(readFileSync(f.file), managedBefore);
+  assert.deepEqual(readFileSync(nativeFile), nativeBefore);
+});

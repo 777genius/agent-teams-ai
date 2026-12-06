@@ -7,12 +7,14 @@ import { readDesktopNativeStopSessions } from './desktop-native-stop-fixture.ts'
 import { finiteImportRecords } from './desktop-finite-stopped-import-ui.ts';
 import { FINITE_IMPORT_MODE, FINITE_SOURCE_TEAM, FINITE_SOURCE_PROMPT, FINITE_SOURCE_REPLY,
   FINITE_HOST_PROMPT, finiteImportJson as json, finiteImportRow as row, readFiniteLegacyEffects,
+  FINITE_MIXED_SOURCE_KIND, assertFiniteMixedSavedImportReadback, assertFiniteMixedMessagePage, readFiniteMixedImportedProduct,
   assertFiniteImportInputCorrelation, assertFiniteImportConversationReadback, type FiniteImportRow } from './desktop-finite-stopped-import-fixture.ts';
 
 /** Immutable receipt validation only. No launch, import mutation, recovery or process signaling. */
 export async function validateDesktopFiniteStoppedImport(root: string, receipt: FiniteImportRow) {
   assert.equal(await realpath(root), root); assert.equal(receipt.mode, FINITE_IMPORT_MODE); assert.equal(receipt.status, 'PASS');
   const proof = row(receipt.finiteStoppedImportUiProof), source = row(receipt.finiteStoppedProducer);
+  if (proof.sourceKind === FINITE_MIXED_SOURCE_KIND) return validateMixedSavedImport(root, receipt, proof, source);
   assert.equal(proof.status, 'PASS'); assert.equal(source.status, 'PASS');
   assert.equal(proof.sourceKind, 'actual-current-finite-solo'); assert.equal(source.sourceKind, proof.sourceKind);
   assert.equal(proof.execution, 'finite-protocol-peer'); assert.equal(source.execution, 'finite-legacy-bootstrap-protocol');
@@ -121,6 +123,75 @@ export async function validateDesktopFiniteStoppedImport(root: string, receipt: 
     if (key !== 'prompt') assert.deepEqual(row(owner.savedSettings)[key], value);
   const screenshots = [row(source.sourceScreenshot), ...['importedDialogScreenshot', 'reloadedDialogScreenshot',
     'taskScreenshot', 'freshLaunchScreenshot', 'stoppedReloadScreenshot'].map(key => row(proof[key]))];
+  for (const screenshot of screenshots) {
+    const path = String(screenshot.path); assert.equal(dirname(await realpath(path)), root);
+    const bytes = await readFile(path); assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.ok(bytes.readUInt32BE(16) >= 640 && bytes.readUInt32BE(20) >= 480);
+    assert.equal(await fileDigest(path), screenshot.sha256);
+  }
+  return screenshots;
+}
+
+
+async function validateMixedSavedImport(root: string, receipt: FiniteImportRow, proof: FiniteImportRow, source: FiniteImportRow) {
+  assert.equal(proof.status, 'PASS'); assert.equal(source.status, 'PASS');
+  assert.equal(source.sourceKind, FINITE_MIXED_SOURCE_KIND); assert.equal(source.inputsFrozen, true);
+  assert.equal(source.execution, 'finite-legacy-metadata-protocol'); assert.equal(proof.execution, 'finite-protocol-peer');
+  assert.equal(source.sourceRuntimeAllocations, 0); assert.equal(source.hostDescriptorPresent, false);
+  assert.equal(source.freezeFailure, undefined); assert.equal(source.sourceIdentityObservationFailed, undefined);
+  assert.equal(source.sourcePeerAbsentAfterCleanup, true);
+  assert.deepEqual(row(source.cleanup).remaining, []); assert.equal(row(source.cleanup).cleanupFailure, undefined);
+  assert.deepEqual(source.ordinaryQuit, { requestedOnce: true, exitCode: 0, signalCode: null,
+    originalGroupAbsent: true, listenerAbsent: true, sourcePeerAbsent: true });
+  const seedPath = join(root, 'finite-stopped-import-seed.json'), seed = await json(seedPath);
+  assert.equal(seed.sourceKind, FINITE_MIXED_SOURCE_KIND); assert.equal(await fileDigest(seedPath), proof.seedSha256);
+  assert.equal(seed.teamName, FINITE_SOURCE_TEAM); assert.equal(seed.sourceRuntimeAllocations, 0);
+  const producerPath = join(root, 'finite-stopped-import-producer.json');
+  assert.deepEqual(seed.producer, { path: producerPath, sha256: await fileDigest(producerPath) });
+  assert.deepEqual(await json(producerPath), source); assert.deepEqual(proof.sourceProducer, seed.producer);
+  assert.deepEqual(await stoppedImportSourceBytes(root, seed.roots as string[]), seed.before);
+  assert.deepEqual(proof.sourceBefore, seed.before); assert.deepEqual(proof.sourceAfter, seed.before);
+  for (const path of seed.absentRoots as string[]) await assert.rejects(lstat(path), { code: 'ENOENT' });
+  const sourceEffects = await readFiniteLegacyEffects(root); assert.deepEqual(sourceEffects, source.sourceEffects);
+  assert.ok(sourceEffects.every(value => ['metadata-version', 'metadata-control'].includes(String(value.event))));
+  for (const phase of [source, proof]) {
+    assert.ok(Array.isArray(phase.excluded) && phase.excluded.includes('prior-native mixed launch or release'));
+    assert.ok(phase.excluded.includes('vendor CLI/inference/auth qualification'));
+  }
+  const imports = await finiteImportRecords(join(root, 'hoststore/.host-team-registry/imports'));
+  assert.deepEqual(imports, [proof.importRecord]); assert.equal(row(proof.importRecord).phase, 'published');
+  const imported = row(row(proof.importRecord).record), handleId = row(imported.binding).handleId;
+  assert.equal(imported.teamName, FINITE_SOURCE_TEAM);
+  assert.equal(row(proof.lookup).selection, 'host-team:' + encodeURIComponent(String(handleId)));
+  const product = await readFiniteMixedImportedProduct(root, seed);
+  assert.deepEqual(product, proof.importedProduct); assert.deepEqual(product, proof.coldImportedProduct);
+  assert.deepEqual(assertFiniteMixedSavedImportReadback(seed, product, handleId), proof.importedReadback);
+  const messages = (product.messages as unknown[]).map(row);
+  assertFiniteMixedMessagePage(proof.conversationReadback, messages);
+  assertFiniteMixedMessagePage(proof.coldConversationReadback, messages);
+  assert.deepEqual(proof.dialogTarget, { teamName: row(proof.lookup).selection,
+    mode: 'launch', cwd: row(seed.savedSettings).cwd, members: seed.memberIds });
+
+  const cold = row(receipt.finiteImportColdBoundary); assert.equal(cold.status, 'PASS');
+  assert.equal(cold.sourceKind, FINITE_MIXED_SOURCE_KIND);
+  const first = row(cold.firstEpoch), second = row(cold.secondEpoch), cleanup = row(cold.firstCleanup);
+  assert.notEqual(row(first.app).pid, row(second.app).pid); assert.notEqual(row(first.host).pid, row(second.host).pid);
+  assert.notEqual(row(first.host).ppid, row(second.host).ppid);
+  assert.equal(second.status, 'PASS'); assert.equal(second.runtimeAllocations, 0); assert.equal(second.sourceReplays, 0);
+  assert.deepEqual(cold.beforeQuitProduct, product);
+  assert.equal(cleanup.appExitCode, 0); assert.equal(cleanup.appSignalCode, null);
+  for (const key of ['originalGroupAbsent', 'hostAbsent', 'writerLockReleased']) assert.equal(cleanup[key], true);
+  assert.equal(row(cleanup.peers).absent, true);
+  assert.equal(proof.coldMainReopened, true); assert.equal(proof.freshInputCount, 0); assert.equal(proof.sourcePromptReplays, 0);
+  const effects = row(receipt.emulatedRuntimeCleanup);
+  assert.equal(effects.absent, true); assert.deepEqual(effects.remaining, []);
+  assert.ok(Array.isArray(effects.effects));
+  assert.deepEqual(effects.effects.filter(value => row(value).event === 'input' && row(value).marker !== 'TEST_MODEL_PROBE'), []);
+  const sessions = await readDesktopNativeStopSessions(root).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return []; throw error;
+  });
+  assert.deepEqual(sessions, []);
+  const screenshots = [row(source.sourceScreenshot), ...['importedDialogScreenshot', 'taskScreenshot', 'coldReopenScreenshot'].map(key => row(proof[key]))];
   for (const screenshot of screenshots) {
     const path = String(screenshot.path); assert.equal(dirname(await realpath(path)), root);
     const bytes = await readFile(path); assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');

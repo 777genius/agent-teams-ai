@@ -1,3 +1,4 @@
+import { runtimeAccountTemplateViewForReference } from './runtimeAccountTemplateView.js';
 import { ManagementCommandError } from '../management/commandRecords.js';
 import { providerManagementProfileSchema } from '../management/profile.js';
 import { assertRuntimeSourceQualification } from './verifyRuntimeSourceCandidate.js';
@@ -105,7 +106,11 @@ export function captureRecipeLauncherSourceSelection(options: {
   assertOriginal(): void;
   assertQualified(): void;
 }): RuntimeLauncherSourceOriginal {
-  const { profile, sources, teamId, memberId } = options;
+  const { sources, teamId, memberId } = options;
+  const configured = options.profile.runtime?.members.some(row => row.teamId === teamId && row.memberId === memberId);
+  const accountView = configured ? undefined : runtimeAccountTemplateViewForReference(options.profile, options.reference, sources);
+  const profile = accountView?.profile ?? options.profile;
+  const originalProfile = options.profile;
   if (teamId !== options.scope.teamId) throw new RuntimeSourceUnavailable();
   const providerId = options.provider === 'claude' ? 'anthropic' : options.provider;
   const raw = runtimeRecipeRawSelection(profile.runtime, teamId, memberId, providerId, true);
@@ -160,9 +165,10 @@ export function captureRecipeLauncherSourceSelection(options: {
     if (lost) throw new RuntimeSourceUnavailable();
     try {
       options.assertOriginal();
+      accountView?.assertCurrent();
       if (source) sources!.assertRecipeOriginal!(source, expected);
       if (
-        options.profile !== profile ||
+        options.profile !== originalProfile ||
         options.sources !== sources ||
         options.original !== capturedOriginal ||
         options.provider !== raw.recipe.provider ||

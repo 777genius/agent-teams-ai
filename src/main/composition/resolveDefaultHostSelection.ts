@@ -1,22 +1,26 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { isQualifiedCodexVersion } from '@agent-teams/legacy-agent-host/runtime-sources';
+
+import {
+  captureDefaultHostOpenCode,
+  DefaultHostOpenCodeSupportUnavailable,
+} from './captureDefaultHostOpenCode';
+import { loadSavedOpenCodeProviderDefinitions } from './openCodeHostAccounts';
 import { prepareHostSelection } from './prepareHostSelection';
+import { HostProfileSettingsChanged } from './preserveHostProfileSeeds';
 
-import type { HostSelectionInputs } from './prepareHostSelection';
+import type { HostSelectionInputs, PreparedHostSelection } from './prepareHostSelection';
 import type { HostUnavailableReason } from '@features/agent-backend/contracts';
-
-/** Codex protocol revisions the Host profile schema accepts; any other CLI is left out of the Host. */
-const SUPPORTED_CODEX_VERSIONS = new Set(['0.162.0', '0.169.0']);
-/** OpenCode V1 revisions the Host profile schema accepts; other generations are excluded from the Host profile. */
-const SUPPORTED_OPENCODE_VERSIONS = new Set(['1.18.35', '1.19.4']);
 
 export type HostSelectionUnavailableReason =
   | 'disabled'
   | Exclude<HostUnavailableReason, 'initialization-failed'>;
 
 export type DefaultHostSelection =
-  | { selected: { path: string; sha256: string } }
+  | { selected: PreparedHostSelection }
   | { selected: null; reason: HostSelectionUnavailableReason };
 
 export interface DefaultHostSelectionInput {
@@ -34,7 +38,7 @@ export interface DefaultHostSelectionInput {
   codexVersion(path: string): Promise<string | null>;
   /** Optional: the app's verified OpenCode binary and its exact version. */
   resolveOpenCode?(): Promise<{ path: string; version: string } | null>;
-  prepare?: (input: HostSelectionInputs) => { path: string; sha256: string };
+  prepare?: (input: HostSelectionInputs) => PreparedHostSelection;
 }
 
 /**
@@ -85,20 +89,25 @@ export async function resolveDefaultHostSelection(
   const codexPath = await input.resolveCodex().catch(() => null);
   const codexVersion = codexPath ? await input.codexVersion(codexPath).catch(() => null) : null;
   const codex =
-    codexPath && codexVersion && SUPPORTED_CODEX_VERSIONS.has(codexVersion)
-      ? { codexPath, codexProtocolRevision: codexVersion as '0.162.0' | '0.169.0' }
+    codexPath && codexVersion && isQualifiedCodexVersion(codexVersion, input.platform, input.arch)
+      ? { codexPath, codexProtocolRevision: codexVersion }
       : {};
   const openCodeBinary = await input.resolveOpenCode?.().catch(() => null);
-  const opencode =
-    openCodeBinary && SUPPORTED_OPENCODE_VERSIONS.has(openCodeBinary.version)
-      ? {
-          opencodePath: openCodeBinary.path,
-          opencodeProtocolRevision: openCodeBinary.version as '1.18.35' | '1.19.4',
-        }
-      : {};
-  if (!claudePath && !('codexPath' in codex) && !('opencodePath' in opencode))
-    return { selected: null, reason: 'providers-unavailable' };
   try {
+    let supportMissing = false;
+    const opencode: Awaited<ReturnType<typeof captureDefaultHostOpenCode>> =
+      await captureDefaultHostOpenCode(openCodeBinary, input.platform, input.arch).catch(
+        (error) => {
+          if (!(error instanceof DefaultHostOpenCodeSupportUnavailable)) throw error;
+          supportMissing = true;
+          return {};
+        }
+      );
+    if (!claudePath && !('codexPath' in codex) && !opencode.opencodePath)
+      return {
+        selected: null,
+        reason: supportMissing ? 'opencode-support-missing' : 'providers-unavailable',
+      };
     const selected = (input.prepare ?? prepareHostSelection)({
       userDataPath: input.userDataPath,
       nodePath,
@@ -106,9 +115,18 @@ export async function resolveDefaultHostSelection(
       ...(claudePath ? { claudePath } : {}),
       ...codex,
       ...opencode,
+      ...(!input.prepare && opencode.opencodePath
+        ? { openCodePublicProviders: await loadSavedOpenCodeProviderDefinitions(homedir()) }
+        : {}),
     });
     return { selected };
-  } catch {
-    return { selected: null, reason: 'selection-failed' };
+  } catch (error) {
+    return {
+      selected: null,
+      reason:
+        error instanceof HostProfileSettingsChanged
+          ? 'account-settings-changed'
+          : 'selection-failed',
+    };
   }
 }

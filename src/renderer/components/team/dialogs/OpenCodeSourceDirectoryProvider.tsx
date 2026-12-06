@@ -17,6 +17,8 @@ import {
 import {
   resolveOpenCodeQuickConnectGate,
   resolveOpenCodeQuickConnectRuntimeRevision,
+  RuntimeProviderAccountContext,
+  useAccountOpenCodeRuntimeStatus,
   useRuntimeProviderQuickConnect,
 } from '@features/runtime-provider-management/renderer';
 import { useStore } from '@renderer/store';
@@ -72,17 +74,26 @@ export const OpenCodeSourceDirectoryProvider = ({
   enabled,
   projectPath,
   deferDiscovery = false,
+  connectionContextToken: requestedConnectionContextToken,
 }: Readonly<{
   children: ReactNode;
   enabled: boolean;
   projectPath: string | null | undefined;
   /** Display-only discovery may wait for a mounted model picker or explicit refresh. */
   deferDiscovery?: boolean;
+  connectionContextToken?: string;
 }>): JSX.Element => {
+  const inheritedConnectionContextToken = useContext(RuntimeProviderAccountContext);
+  const connectionContextToken = requestedConnectionContextToken ?? inheritedConnectionContextToken;
   const retained = useRetainedLegacyLaunch();
   const original = useRetainedLegacyRuntimeStatus(projectPath, enabled);
   const installers = useRetainedLegacyInstallers();
   const normalizedPath = projectPath?.trim() || null;
+  const accountRuntime = useAccountOpenCodeRuntimeStatus({
+    projectPath: normalizedPath,
+    connectionContextToken,
+    enabled: enabled && !retained,
+  });
   const storedRuntimeStatus = useStore((state) => state.openCodeRuntimeStatus ?? null);
   const storedRuntimeStatusLoading = useStore(
     (state) => state.openCodeRuntimeStatusLoading === true
@@ -96,13 +107,26 @@ export const OpenCodeSourceDirectoryProvider = ({
   const provider = retained
     ? (original.status?.providers.find((p) => p.providerId === 'opencode') ?? null)
     : storedProvider;
-  const runtimeStatus = retained ? installers.opencode : storedRuntimeStatus;
-  const runtimeStatusLoading = retained ? installers.loading : storedRuntimeStatusLoading;
-  const runtimeError = retained ? installers.error : storedRuntimeError;
+  const runtimeStatus = retained
+    ? installers.opencode
+    : accountRuntime.scoped
+      ? accountRuntime.status
+      : storedRuntimeStatus;
+  const runtimeStatusLoading = retained
+    ? installers.loading
+    : accountRuntime.scoped
+      ? accountRuntime.loading
+      : storedRuntimeStatusLoading;
+  const runtimeError = retained
+    ? installers.error
+    : accountRuntime.scoped
+      ? accountRuntime.error
+      : storedRuntimeError;
   const cliStatusLoading = retained ? original.loading : storedCliStatusLoading;
   useEffect(() => {
     if (
       !retained &&
+      !accountRuntime.scoped &&
       enabled &&
       !runtimeStatus &&
       !runtimeStatusLoading &&
@@ -111,7 +135,15 @@ export const OpenCodeSourceDirectoryProvider = ({
     ) {
       void fetchRuntimeStatus();
     }
-  }, [retained, enabled, fetchRuntimeStatus, runtimeError, runtimeStatus, runtimeStatusLoading]);
+  }, [
+    retained,
+    enabled,
+    fetchRuntimeStatus,
+    runtimeError,
+    runtimeStatus,
+    runtimeStatusLoading,
+    accountRuntime.scoped,
+  ]);
 
   const gate = resolveOpenCodeQuickConnectGate({
     runtimeStatus,
@@ -130,8 +162,24 @@ export const OpenCodeSourceDirectoryProvider = ({
     captureContextScopedRequestEpoch
   );
   const demandScope = useMemo(
-    () => ({ enabled, deferDiscovery, normalizedPath, runtimeRevision, retained, contextEpoch }),
-    [enabled, deferDiscovery, normalizedPath, runtimeRevision, retained, contextEpoch]
+    () => ({
+      enabled,
+      deferDiscovery,
+      normalizedPath,
+      runtimeRevision,
+      retained,
+      contextEpoch,
+      connectionContextToken,
+    }),
+    [
+      enabled,
+      deferDiscovery,
+      normalizedPath,
+      runtimeRevision,
+      retained,
+      contextEpoch,
+      connectionContextToken,
+    ]
   );
   const currentScope = useRef(demandScope);
   currentScope.current = demandScope;
@@ -170,6 +218,7 @@ export const OpenCodeSourceDirectoryProvider = ({
     enabled: runtimeReady && discoveryRequested,
     projectPath: normalizedPath,
     runtimeRevision,
+    connectionContextToken,
   });
   const refreshDirectory = directory.refresh;
   const requestRefresh = useCallback(() => {
@@ -187,18 +236,20 @@ export const OpenCodeSourceDirectoryProvider = ({
       : directory.error;
 
   return (
-    <OpenCodeSourceDirectoryContext.Provider
-      value={{
-        ...directory,
-        loading: checking || directory.loading,
-        authoritativePending: checking || (runtimeReady && directory.authoritativePending),
-        error,
-        enabled,
-        projectPath: normalizedPath,
-        ...(deferDiscovery ? { retainDiscovery, refresh: requestRefresh } : {}),
-      }}
-    >
-      {children}
-    </OpenCodeSourceDirectoryContext.Provider>
+    <RuntimeProviderAccountContext.Provider value={connectionContextToken}>
+      <OpenCodeSourceDirectoryContext.Provider
+        value={{
+          ...directory,
+          loading: checking || directory.loading,
+          authoritativePending: checking || (runtimeReady && directory.authoritativePending),
+          error,
+          enabled,
+          projectPath: normalizedPath,
+          ...(deferDiscovery ? { retainDiscovery, refresh: requestRefresh } : {}),
+        }}
+      >
+        {children}
+      </OpenCodeSourceDirectoryContext.Provider>
+    </RuntimeProviderAccountContext.Provider>
   );
 };

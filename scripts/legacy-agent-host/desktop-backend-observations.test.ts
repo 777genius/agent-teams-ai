@@ -58,6 +58,18 @@ test('offline Desktop admission refuses inherited native selections before prepa
       assert.doesNotThrow(() => assertDesktopProofEnvironment(false));
     else assert.throws(() => assertDesktopProofEnvironment(false), /Linux Desktop portability/);
   }
+  process.env.LEGACY_DESKTOP_PROOF_MODE = 'emulated-import-lifecycle-ui';
+  process.env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY = '1';
+  if (process.platform === 'darwin' || process.platform === 'linux' && process.arch === 'x64')
+    assert.doesNotThrow(() => assertDesktopProofEnvironment(false));
+  for (const value of ['', '0', 'true']) {
+    process.env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY = value;
+    assert.throws(() => assertDesktopProofEnvironment(false), /exact mixed saved-source admission/);
+  }
+  process.env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY = '1';
+  process.env.LEGACY_DESKTOP_PROOF_MODE = 'team-ui';
+  assert.throws(() => assertDesktopProofEnvironment(false), /original import lifecycle/);
+  delete process.env.LEGACY_DESKTOP_IMPORT_MIXED_SAVED_ONLY;
   for (const mode of ['native-launch-ui', 'codex-login-ui', 'process-cold-ui', 'bridge-diagnostics', 'native-review-ui', 'native-review-readback-ui', 'native-readback-ui']) {
     process.env.LEGACY_DESKTOP_PROOF_MODE = mode;
     assert.throws(() => assertDesktopProofEnvironment(true), /only the original offline/);

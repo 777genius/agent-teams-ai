@@ -18,6 +18,7 @@ import type { TeamCreateRequest, TeamProvisioningPrepareContext } from '@shared/
 export function useCreatedTeamLaunchReadiness(input: {
   open: boolean;
   request: TeamCreateRequest;
+  connectionContextToken?: string;
   checks: readonly ProvisioningProviderCheck[];
   fence: ReturnType<typeof createProviderSubmissionFence>;
 }) {
@@ -37,6 +38,7 @@ export function useCreatedTeamLaunchReadiness(input: {
     input.open,
     input.fence.preparationId,
     sourceContext,
+    input.connectionContextToken,
     selectionSignature,
   ]);
   // The Host grants a proof only for its own bounded window and never renews a completed one for
@@ -70,9 +72,12 @@ export function useCreatedTeamLaunchReadiness(input: {
     () => ({
       kind: 'create',
       preparationId,
+      ...(input.connectionContextToken
+        ? { connectionContextToken: input.connectionContextToken }
+        : {}),
       draft: captureCreatedTeamDraft(input.request),
     }),
-    [preparationId, input.request]
+    [preparationId, input.request, input.connectionContextToken]
   );
   const scope = { open: input.open, preparationId, selectionSignature, draftSignature };
   const observedHost = useRef({ sourceContext, required: false });

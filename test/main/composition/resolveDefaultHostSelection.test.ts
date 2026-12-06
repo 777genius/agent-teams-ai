@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
+import { OpenCodeV2SupportInstaller } from '@features/opencode-runtime-installer/main';
 import { resolveDefaultHostSelection } from '@main/composition/resolveDefaultHostSelection';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { HostSelectionInputs } from '@main/composition/prepareHostSelection';
 import type { DefaultHostSelectionInput } from '@main/composition/resolveDefaultHostSelection';
@@ -54,7 +54,87 @@ describe('resolveDefaultHostSelection', () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'host-selection-'));
   });
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('selects a qualified V2-only Host with the verified support instance', async () => {
+    stage();
+    const embedded = {
+      version: '2.1.4',
+      directory: '/tmp/TEST-support',
+      manifestSha256: 'a'.repeat(64),
+      platform: 'darwin',
+      arch: 'arm64',
+    } as const;
+    const capture = vi
+      .spyOn(OpenCodeV2SupportInstaller.prototype, 'captureInstalled')
+      .mockResolvedValue(embedded);
+    const prepare = vi.fn(() => ({ path: '/p', sha256: 'b'.repeat(64) }));
+    expect(
+      await resolveDefaultHostSelection(
+        input({
+          resolveClaude: async () => null,
+          resolveCodex: async () => null,
+          resolveOpenCode: async () => ({ path: '/native/opencode', version: '2.1.4' }),
+          prepare,
+        })
+      )
+    ).toEqual({ selected: { path: '/p', sha256: 'b'.repeat(64) } });
+    expect(capture).toHaveBeenCalledExactlyOnceWith('2.1.4', '2.1.4');
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        opencodeProtocolRevision: '2.1.4',
+        opencodeV2: { ...embedded, externalDirectory: 'deny' },
+      })
+    );
+  });
+
+  it('holds for missing V2 support when no other provider is usable', async () => {
+    stage();
+    vi.spyOn(OpenCodeV2SupportInstaller.prototype, 'captureInstalled').mockRejectedValue(
+      new Error('support corrupt')
+    );
+    const prepare = vi.fn();
+    expect(
+      await resolveDefaultHostSelection(
+        input({
+          resolveClaude: async () => null,
+          resolveCodex: async () => null,
+          resolveOpenCode: async () => ({ path: '/native/opencode', version: '2.1.4' }),
+          prepare,
+        })
+      )
+    ).toEqual({ selected: null, reason: 'opencode-support-missing' });
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it.each(['claude', 'codex'] as const)(
+    'keeps healthy %s available when optional V2 support is missing',
+    async (provider) => {
+      stage();
+      vi.spyOn(OpenCodeV2SupportInstaller.prototype, 'captureInstalled').mockRejectedValue(
+        new Error('support corrupt')
+      );
+      const prepare = vi.fn((_input: HostSelectionInputs) => ({
+        path: '/p',
+        sha256: 'b'.repeat(64),
+      }));
+      expect(
+        await resolveDefaultHostSelection(
+          input({
+            resolveClaude: async () => (provider === 'claude' ? '/bin/claude' : null),
+            resolveCodex: async () => (provider === 'codex' ? '/bin/codex' : null),
+            resolveOpenCode: async () => ({ path: '/native/opencode', version: '2.1.4' }),
+            prepare,
+          })
+        )
+      ).toEqual({ selected: { path: '/p', sha256: 'b'.repeat(64) } });
+      expect(prepare.mock.lastCall![0]).not.toHaveProperty('opencodePath');
+      expect(prepare.mock.lastCall![0]).toHaveProperty(`${provider}Path`, `/bin/${provider}`);
+    }
+  );
 
   it('finds the staged Node and Host closure in the packaged resources layout', async () => {
     const resources = join(root, 'Resources');
@@ -90,7 +170,7 @@ describe('resolveDefaultHostSelection', () => {
     ).resolves.toEqual({ selected: null, reason: 'host-entry-missing' });
   });
 
-  it('adds OpenCode only for a supported V1 version and never blocks the Host without it', async () => {
+  it('keeps unsupported V1 out and never blocks the Host when OpenCode is absent', async () => {
     stage();
     const prepare = vi.fn((_input: HostSelectionInputs) => ({
       path: '/p',
@@ -106,7 +186,10 @@ describe('resolveDefaultHostSelection', () => {
       expect.objectContaining({ opencodePath: '/bin/opencode', opencodeProtocolRevision: '1.19.4' })
     );
     await resolveDefaultHostSelection(
-      input({ prepare, resolveOpenCode: async () => ({ path: '/bin/opencode', version: '2.1.4' }) })
+      input({
+        prepare,
+        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.6' }),
+      })
     );
     expect(prepare.mock.lastCall![0]).not.toHaveProperty('opencodePath');
     const failed = await resolveDefaultHostSelection(
@@ -199,7 +282,7 @@ describe('resolveDefaultHostSelection', () => {
       input({
         resolveClaude: async () => null,
         codexVersion: async () => '0.99.0',
-        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '2.1.4' }),
+        resolveOpenCode: async () => ({ path: '/bin/opencode', version: '1.19.6' }),
         prepare,
       })
     );

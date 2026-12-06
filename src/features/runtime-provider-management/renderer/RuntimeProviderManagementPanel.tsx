@@ -16,11 +16,15 @@ import {
 } from '../core/domain';
 
 import { maskRuntimeProviderStateForScope } from './hooks/maskRuntimeProviderStateForScope';
+import { RuntimeProviderAccountContext } from './hooks/runtimeProviderAccountContext';
+import { useAccountOpenCodeRuntimeStatus } from './hooks/useAccountOpenCodeRuntimeStatus';
+import { useRuntimeProviderAccounts } from './hooks/useRuntimeProviderAccounts';
 import {
   type RuntimeProviderChangeKind,
   useRuntimeProviderManagement,
 } from './hooks/useRuntimeProviderManagement';
 import { OpenCodeProviderCompatibilityScope } from './ui/OpenCodeProviderCompatibilityStatus';
+import { RuntimeProviderAccountSelectionNotice } from './ui/RuntimeProviderAccountSelect';
 import { RuntimeProviderManagementPanelView } from './ui/RuntimeProviderManagementPanelView';
 import { resolveRuntimeProviderProjectContext } from './ui/runtimeProviderProjectContext';
 
@@ -50,47 +54,11 @@ export const RuntimeProviderManagementPanel = ({
   onBlockingOperationChange,
 }: RuntimeProviderManagementPanelProps): JSX.Element => {
   const repositoryGroups = useStore(useShallow((state) => state.repositoryGroups));
-  const nativeOpenCodeStatus = useStore((state) => state.openCodeRuntimeStatus);
+  const storedOpenCodeStatus = useStore((state) => state.openCodeRuntimeStatus);
   const fetchOpenCodeRuntimeStatus = useStore((state) => state.fetchOpenCodeRuntimeStatus);
   const invalidateOpenCodeRuntimeStatus = useStore(
     (state) => state.invalidateOpenCodeRuntimeStatus
   );
-  const runtimeRevision =
-    nativeOpenCodeStatus?.state === 'ready' && nativeOpenCodeStatus.installed
-      ? JSON.stringify([
-          'ready',
-          nativeOpenCodeStatus.version ?? null,
-          nativeOpenCodeStatus.binaryPath ?? null,
-          ...(nativeOpenCodeStatus.sourceRevision ? [nativeOpenCodeStatus.sourceRevision] : []),
-          ...(nativeOpenCodeStatus.nativeGeneration ? [nativeOpenCodeStatus.nativeGeneration] : []),
-        ])
-      : nativeOpenCodeStatus &&
-          !nativeOpenCodeStatus.installed &&
-          nativeOpenCodeStatus.state !== 'checking' &&
-          nativeOpenCodeStatus.state !== 'downloading' &&
-          nativeOpenCodeStatus.state !== 'installing'
-        ? 'unavailable'
-        : null;
-  const openCodeGeneration = isCapturedOpenCodeV1Runtime(nativeOpenCodeStatus)
-    ? 'v1'
-    : nativeOpenCodeStatus?.installed &&
-        nativeOpenCodeStatus.version &&
-        isRecognizedOpenCodeRuntimeVersion(nativeOpenCodeStatus.version)
-      ? getOpenCodeGeneration(nativeOpenCodeStatus.version)
-      : null;
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    // A replaced native binary must not reuse the previous generation's cached status.
-    void invalidateOpenCodeRuntimeStatus('cache-only')
-      .catch(() => undefined)
-      .then(() => {
-        if (active) return fetchOpenCodeRuntimeStatus();
-      });
-    return () => {
-      active = false;
-    };
-  }, [fetchOpenCodeRuntimeStatus, invalidateOpenCodeRuntimeStatus, open]);
   const initialProjectPath = useMemo(() => projectPath?.trim() || null, [projectPath]);
   const [activeProjectPath, setActiveProjectPath] = useState<string | null>(initialProjectPath);
   const [projectContextProjects, setProjectContextProjects] = useState<ProjectPathProject[]>([]);
@@ -164,16 +132,72 @@ export const RuntimeProviderManagementPanel = ({
     };
   }, [activeProjectPath, initialProjectPath, open, projectContextRequestKey, repositoryGroups]);
 
+  const accounts = useRuntimeProviderAccounts({
+    enabled: runtimeId === 'opencode' && open && providerContextReady,
+    projectPath: effectiveProjectPath,
+  });
+  const accountRuntime = useAccountOpenCodeRuntimeStatus({
+    projectPath: effectiveProjectPath,
+    connectionContextToken: accounts.connectionContextToken,
+    enabled: open && runtimeId === 'opencode',
+  });
+  const nativeOpenCodeStatus = accountRuntime.scoped ? accountRuntime.status : storedOpenCodeStatus;
+  const runtimeRevision =
+    nativeOpenCodeStatus?.state === 'ready' && nativeOpenCodeStatus.installed
+      ? JSON.stringify([
+          'ready',
+          nativeOpenCodeStatus.version ?? null,
+          nativeOpenCodeStatus.binaryPath ?? null,
+          ...(nativeOpenCodeStatus.sourceRevision ? [nativeOpenCodeStatus.sourceRevision] : []),
+          ...(nativeOpenCodeStatus.nativeGeneration ? [nativeOpenCodeStatus.nativeGeneration] : []),
+        ])
+      : nativeOpenCodeStatus &&
+          !nativeOpenCodeStatus.installed &&
+          nativeOpenCodeStatus.state !== 'checking' &&
+          nativeOpenCodeStatus.state !== 'downloading' &&
+          nativeOpenCodeStatus.state !== 'installing'
+        ? 'unavailable'
+        : null;
+  const openCodeGeneration = isCapturedOpenCodeV1Runtime(nativeOpenCodeStatus)
+    ? 'v1'
+    : nativeOpenCodeStatus?.installed &&
+        nativeOpenCodeStatus.version &&
+        isRecognizedOpenCodeRuntimeVersion(nativeOpenCodeStatus.version)
+      ? getOpenCodeGeneration(nativeOpenCodeStatus.version)
+      : null;
+  useEffect(() => {
+    if (!open || accountRuntime.scoped) return;
+    let active = true;
+    // A replaced native binary must not reuse the previous generation's cached status.
+    void invalidateOpenCodeRuntimeStatus('cache-only')
+      .catch(() => undefined)
+      .then(() => {
+        if (active) return fetchOpenCodeRuntimeStatus();
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchOpenCodeRuntimeStatus, invalidateOpenCodeRuntimeStatus, open, accountRuntime.scoped]);
+  const accountReady =
+    runtimeId !== 'opencode' ||
+    (!accounts.loading &&
+      !accounts.requiresSelection &&
+      !accounts.error &&
+      !accountRuntime.loading &&
+      !accountRuntime.error);
   const [state, actions] = useRuntimeProviderManagement({
     runtimeId,
-    enabled: open && providerContextReady,
+    enabled: open && providerContextReady && accountReady,
     // Paint the curated summary immediately (no live OpenCode host), then fill
     // the complete catalog in the background. OpenRouter/Vercel deep-links skip
     // this because they search the live directory by provider id.
     directoryPageSize: initialProviderId ? 100 : 250,
     directorySummaryOnEnable: !searchInitialProviderDirectly,
     reuseCachedFullDirectory: !searchInitialProviderDirectly,
-    runtimeRevision,
+    runtimeRevision: accounts.connectionContextToken
+      ? JSON.stringify([runtimeRevision, accounts.connectionContextToken])
+      : runtimeRevision,
+    connectionContextToken: accounts.connectionContextToken,
     loadViewOnEnable: false,
     preserveViewRequestOnDisable: open && !providerContextReady,
     searchDirectoryOnQueryChange: searchInitialProviderDirectly,
@@ -293,16 +317,27 @@ export const RuntimeProviderManagementPanel = ({
 
   return (
     <OpenCodeProviderCompatibilityScope generation={openCodeGeneration}>
-      <RuntimeProviderManagementPanelView
-        state={providerContextReady ? state : maskRuntimeProviderStateForScope(state)}
-        actions={guardedActions}
-        disabled={disabled || !providerContextReady}
-        projectPath={effectiveProjectPath}
-        projectContextProjects={projectContextProjects}
-        projectContextLoading={projectContextLoading || !projectContextResolved}
-        projectContextError={projectContextError}
-        onProjectContextChange={setActiveProjectPath}
+      <RuntimeProviderAccountSelectionNotice
+        accounts={{
+          ...accounts,
+          loading: accounts.loading || accountRuntime.loading,
+          error: accounts.error ?? accountRuntime.error,
+          refresh: accountRuntime.error ? accountRuntime.refresh : accounts.refresh,
+        }}
+        disabled={disabled || blockingCredentialWrite}
       />
+      <RuntimeProviderAccountContext.Provider value={accounts.connectionContextToken}>
+        <RuntimeProviderManagementPanelView
+          state={providerContextReady ? state : maskRuntimeProviderStateForScope(state)}
+          actions={guardedActions}
+          disabled={disabled || !providerContextReady || !accountReady}
+          projectPath={effectiveProjectPath}
+          projectContextProjects={projectContextProjects}
+          projectContextLoading={projectContextLoading || !projectContextResolved}
+          projectContextError={projectContextError}
+          onProjectContextChange={setActiveProjectPath}
+        />
+      </RuntimeProviderAccountContext.Provider>
     </OpenCodeProviderCompatibilityScope>
   );
 };

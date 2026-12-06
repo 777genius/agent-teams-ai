@@ -1,0 +1,59 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+
+import { captureRuntimeInstallation } from '../../../src/main/composition/captureRuntimeInstallation';
+
+describe('Main runtime package acquisition scope', () => {
+  it('authenticates before mode/source access and rechecks the captured generation after await', async () => {
+    const runtimeInstallationMode = vi.fn(async () => 'package-only' as const);
+    const captureRuntimeSources = vi.fn(async () => {
+      throw new Error('no source');
+    });
+    const feature = { runtimeInstallationMode, captureRuntimeSources };
+    const context = { contextId: 'local', isCurrent: () => true };
+    await expect(captureRuntimeInstallation(feature, context, null, 'opencode')).rejects.toThrow(
+      'sender'
+    );
+    expect(runtimeInstallationMode).not.toHaveBeenCalled();
+    let current = true;
+    runtimeInstallationMode.mockImplementation(async () => {
+      current = false;
+      return 'package-only';
+    });
+    await expect(
+      captureRuntimeInstallation(feature, context, () => current, 'opencode')
+    ).rejects.toThrow('context changed');
+    expect(captureRuntimeSources).not.toHaveBeenCalled();
+  });
+
+  it('does not recover a failed configured source through package-only acquisition', async () => {
+    const feature = {
+      runtimeInstallationMode: vi.fn(async (): Promise<'captured' | 'package-only'> => 'captured'),
+      captureRuntimeSources: vi.fn(async () => {
+        throw new Error('Original source changed');
+      }),
+    };
+    const scope = await captureRuntimeInstallation(
+      feature,
+      { contextId: 'local', isCurrent: () => true },
+      () => true,
+      'opencode'
+    );
+    expect(scope.kind).toBe('captured');
+    if (scope.kind !== 'captured') throw new Error('Expected original captured source');
+    await expect(scope.captureSources()).rejects.toThrow('Original source changed');
+    expect(feature.runtimeInstallationMode).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('retains support-only admission without borrowing a configured source', async () => {
+  const captureRuntimeSources = vi.fn();
+  const result = await captureRuntimeInstallation(
+    { runtimeInstallationMode: async () => 'support-only', captureRuntimeSources },
+    { contextId: 'local', isCurrent: () => true },
+    () => true,
+    'opencode'
+  );
+  expect(result.kind).toBe('support-only');
+  expect(captureRuntimeSources).not.toHaveBeenCalled();
+});

@@ -1,0 +1,102 @@
+// @vitest-environment node
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { captureProfileOriginal } from '@agent-teams/legacy-agent-host/owned-process/captured-profile';
+import { teamHostProfileSchema } from '@agent-teams/legacy-agent-host/team-host';
+import { prepareHostSelection } from '@main/composition/prepareHostSelection';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+let root: string;
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-host-restart-')));
+  for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'])
+    vi.stubEnv(key, join(root, key));
+  vi.stubEnv('CLAUDE_MULTIMODEL_DATA_HOME', join(root, 'managed'));
+  mkdirSync(join(root, 'managed', 'opencode'), { recursive: true });
+  writeFileSync(join(root, 'managed', 'opencode', 'auth.json'), JSON.stringify({
+    'kimi-code-plan': { type: 'api', key: 'TEST-private' },
+  }), { mode: 0o600 });
+  writeFileSync(join(root, 'managed', 'opencode', 'global-runtime-preferences.json'), JSON.stringify({
+    defaultModelId: 'kimi-code-plan/kimi-for-coding',
+  }), { mode: 0o600 });
+  writeFileSync(join(root, 'inert-native'), 'TEST no native execution');
+});
+afterEach(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
+
+function prepare(metadata: unknown, claude = false) {
+  const nodePath = process.env.AGENT_BACKEND_TEST_NODE ?? (process.versions.node.startsWith('24.')
+    ? process.execPath : join(process.cwd(), 'resources/legacy-agent-host/node/v24.21.0/darwin-arm64/node'));
+  return prepareHostSelection({
+    userDataPath: join(root, 'userdata'), homeDir: root, nodePath,
+    hostEntryPath: join(root, 'inert-native'), opencodePath: join(root, 'inert-native'),
+    ...(claude ? { claudePath: join(root, 'inert-native') } : {}),
+    openCodePublicProviders: { 'kimi-code-plan': {
+      npm: '@ai-sdk/openai-compatible', options: { baseURL: 'https://api.kimi.ai/coding/v1' },
+      models: { 'kimi-for-coding': metadata },
+    } },
+  });
+}
+function read(selection: { path: string }) {
+  const descriptor = JSON.parse(readFileSync(selection.path, 'utf8'));
+  const path = descriptor.owners[0].profile.env.LEGACY_AGENT_HOST_PROFILE_PATH as string;
+  return { descriptor, path, profile: teamHostProfileSchema.parse(JSON.parse(readFileSync(path, 'utf8'))) };
+}
+
+it('reopens unchanged after public catalog compaction without invalidating original profile pins or source seeds', () => {
+  const first = prepare({ name: 'Public model', limit: { context: 100_000, output: 10_000 }, tool_call: true });
+  const original = read(first);
+  const profilePin = captureProfileOriginal({ path: original.path,
+    sha256: original.descriptor.owners[0].profile.env.LEGACY_AGENT_HOST_PROFILE_SHA256, role: 'host-profile' });
+  const second = prepare({});
+  expect(second).toEqual(first);
+  expect(read(second).profile).toEqual(original.profile);
+  expect(() => profilePin.assertCurrent()).not.toThrow();
+  expect(prepare({ name: 'New catalog display name', limit: { context: 200_000, output: 20_000 } })).toEqual(first);
+});
+
+it('archives fixed-file originals before migration and appends a new runtime without moving old raw slots', () => {
+  const first = prepare({ name: 'Original catalog model' });
+  const original = read(first);
+  const hostRoot = join(root, 'userdata', 'agent-backend', 'host');
+  const oldProfile = join(hostRoot, 'host-profile.json');
+  const oldDescriptor = join(hostRoot, 'host-descriptor.json');
+  const bytes = readFileSync(original.path, 'utf8');
+  writeFileSync(oldProfile, bytes, { mode: 0o600 });
+  original.descriptor.owners[0].profile.env.LEGACY_AGENT_HOST_PROFILE_PATH = oldProfile;
+  const descriptorBytes = JSON.stringify(original.descriptor);
+  writeFileSync(oldDescriptor, descriptorBytes, { mode: 0o600 });
+  unlinkSync(join(hostRoot, 'current-selection.json'));
+  const migrated = prepare({});
+  expect(read(migrated).profile).toEqual(original.profile);
+  expect(readFileSync(oldProfile, 'utf8')).toBe(bytes);
+  expect(readFileSync(oldDescriptor, 'utf8')).toBe(descriptorBytes);
+  expect(read(migrated).path).toBe(oldProfile);
+  const appended = read(prepare({}, true));
+  expect(appended.profile.runtime!.providerTemplates!.map((row) => row.provider)).toEqual(['opencode', 'claude']);
+  expect(appended.profile.runtime!.providerTemplates![0]).toEqual(original.profile.runtime!.providerTemplates![0]);
+  expect(appended.profile.runtime!.accountTemplates).toEqual(original.profile.runtime!.accountTemplates);
+  expect(readFileSync(oldProfile, 'utf8')).toBe(bytes);
+  expect(readFileSync(oldDescriptor, 'utf8')).toBe(descriptorBytes);
+});
+
+it('limits changed account roots to a scoped notice without replacing the last selected original', () => {
+  const first = prepare({});
+  const pointer = join(root, 'userdata', 'agent-backend', 'host', 'current-selection.json');
+  const bytes = readFileSync(pointer, 'utf8');
+  vi.stubEnv('XDG_DATA_HOME', join(root, 'different-account'));
+  expect(prepare({})).toMatchObject({ ...first, accountSettingsChanged: [{ reason: 'account-roots', blocked: true }] });
+  expect(readFileSync(pointer, 'utf8')).toBe(bytes);
+  expect(read(first).profile.management).toHaveLength(2);
+  const oldManaged = read(first).descriptor.management.find((row: { profileId: string }) => row.profileId.includes('managed-management'));
+  const changedManaged = join(root, 'different-managed');
+  mkdirSync(join(changedManaged, 'opencode'), { recursive: true });
+  writeFileSync(join(changedManaged, 'opencode', 'auth.json'), JSON.stringify({
+    'kimi-code-plan': { type: 'api', key: 'TEST-different-account' },
+  }), { mode: 0o600 });
+  vi.stubEnv('CLAUDE_MULTIMODEL_DATA_HOME', changedManaged);
+  const appended = read(prepare({}, true));
+  expect(appended.descriptor.management.find((row: { profileId: string }) => row.profileId === oldManaged.profileId))
+    .toEqual(oldManaged);
+});

@@ -24,6 +24,7 @@ export interface CodexRuntimeStatus {
   updateAvailable: boolean;
   source: CodexRuntimeSource;
   sourceRevision?: string;
+  needsRestart?: boolean;
   state: CodexRuntimeInstallerState;
   progress?: CodexRuntimeInstallProgress;
   error?: string;

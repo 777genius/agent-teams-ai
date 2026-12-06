@@ -9,8 +9,17 @@ export type HostUnavailableReason =
   | 'node-missing'
   | 'host-entry-missing'
   | 'providers-unavailable'
+  | 'opencode-support-missing'
+  | 'account-settings-changed'
   | 'selection-failed'
   | 'initialization-failed';
+
+/** Safe diagnostics for one existing account; never replacement authority. */
+export interface HostAccountSettingsChange {
+  profileId: string;
+  reason: 'account-roots' | 'provider-route' | 'provider-set' | 'runtime-endpoint';
+  blocked: boolean;
+}
 
 export interface BackendConnectionSnapshot {
   /** Descriptor/handle availability only; never native session/member readiness. */

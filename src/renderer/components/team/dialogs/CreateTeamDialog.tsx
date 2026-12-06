@@ -17,6 +17,10 @@ import {
 } from '@features/codex-runtime-profile/renderer';
 import { useAppTranslation } from '@features/localization/renderer';
 import {
+  RuntimeProviderAccountSelectionNotice,
+  useRuntimeProviderAccounts,
+} from '@features/runtime-provider-management/renderer';
+import {
   useWorkspaceTrustStatus,
   WorkspaceTrustLaunchNotice,
 } from '@features/workspace-trust/renderer';
@@ -36,7 +40,6 @@ import { Button } from '@renderer/components/ui/button';
 import { Checkbox } from '@renderer/components/ui/checkbox';
 import { Input } from '@renderer/components/ui/input';
 import { Label } from '@renderer/components/ui/label';
-import { getTeamColorSet, getThemedBadge } from '@renderer/constants/teamColors';
 import { useChipDraftPersistence } from '@renderer/hooks/useChipDraftPersistence';
 import { useCreateTeamDraft } from '@renderer/hooks/useCreateTeamDraft';
 import { useDraftPersistence } from '@renderer/hooks/useDraftPersistence';
@@ -97,6 +100,7 @@ import { assignCreatedTeamToOrganization } from './assignCreatedTeamToOrganizati
 import { CodexFastModeSelector } from './CodexFastModeSelector';
 import { CodexReconnectPrompt, shouldShowCodexReconnectPrompt } from './CodexReconnectPrompt';
 import { captureCreatedTeamHandoff } from './createdTeamHandoff';
+import { CreateTeamColorField } from './CreateTeamColorField';
 import { consumeTeamCopySeedOnce } from './createTeamCopySeed';
 import { CreateTeamHeaderActions } from './CreateTeamHeaderActions';
 import { buildInitialRosterMemberDrafts } from './createTeamInitialRoster';
@@ -225,16 +229,7 @@ import type {
   TeamProviderId,
 } from '@shared/types';
 export type { ActiveTeamRef, TeamCopyData } from './CreateTeamDialog.types';
-const TEAM_COLOR_NAMES = [
-  'blue',
-  'green',
-  'red',
-  'yellow',
-  'purple',
-  'cyan',
-  'orange',
-  'pink',
-] as const;
+
 const APP_TEAM_RUNTIME_DISALLOWED_TOOLS = 'TeamDelete,TodoWrite,TaskCreate,TaskUpdate';
 const CREATE_LAUNCH_AUTHORITY_BLOCKER_ID = 'create-team-launch-authority-blocker';
 export const CreateTeamDialog = ({
@@ -589,7 +584,7 @@ export const CreateTeamDialog = ({
       ? ''
       : selectedProjectPath.trim();
   const effectiveCwd = cwdMode === 'project' ? selectedProjectCwd : customCwd.trim();
-  const launchPreflightSelectionReady = isLaunchPreflightProjectSelectionReady({
+  const projectSelectionReady = isLaunchPreflightProjectSelectionReady({
     draftLoaded,
     effectiveCwd,
     cwdMode,
@@ -643,18 +638,26 @@ export const CreateTeamDialog = ({
       gatewayBindings,
     ]
   );
+  const openCodeAccounts = useRuntimeProviderAccounts({
+    refreshKey: prepareProviderInvalidationEpochById.opencode,
+    enabled:
+      open && launchTeam && projectSelectionReady && selectedMemberProviders.includes('opencode'),
+    projectPath: effectiveCwd,
+  });
+  const launchPreflightSelectionReady =
+    projectSelectionReady &&
+    !openCodeAccounts.loading &&
+    !openCodeAccounts.requiresSelection &&
+    !openCodeAccounts.error;
   const { projectScopedCliStatus, projectScopedOpenCodeStatus, runtimeProviderStatusById } =
     useProjectScopedRuntimeProviderStatuses(
       globalRuntimeProviderStatusById,
       effectiveCwd,
       open && launchPreflightSelectionReady && selectedMemberProviders.includes('anthropic')
     );
-  const openCodeCatalogEnabled = shouldLoadOpenCodeDialogCatalog(
-    open,
-    launchTeam,
-    multimodelEnabled,
-    selectedMemberProviders
-  );
+  const openCodeCatalogEnabled =
+    launchPreflightSelectionReady &&
+    shouldLoadOpenCodeDialogCatalog(open, launchTeam, multimodelEnabled, selectedMemberProviders);
   useEffect(() => {
     if (open && dialogTeamNameKey) {
       clearProvisioningError?.(dialogTeamNameKey);
@@ -670,6 +673,8 @@ export const CreateTeamDialog = ({
     openCodeProviderScopedStatusBySourceId,
   } = useOpenCodeProviderScopedDialogModelState({
     projectPath: effectiveCwd,
+    connectionContextToken: openCodeAccounts.connectionContextToken,
+    accountDefaultModel: openCodeAccounts.view?.defaultModel,
     catalogEnabled: openCodeCatalogEnabled,
     passiveStatusPrefetchEnabled:
       openCodeCatalogEnabled && launchPreflightSelectionReady && Boolean(effectiveCwd),
@@ -1510,6 +1515,7 @@ export const CreateTeamDialog = ({
     ]
   );
   const createdReadiness = useCreatedTeamLaunchReadiness({
+    connectionContextToken: openCodeAccounts.connectionContextToken,
     open: open && launchTeam,
     request,
     checks: prepareChecks,
@@ -2430,8 +2436,15 @@ export const CreateTeamDialog = ({
   return (
     <CreateTeamPageActivityContext.Provider value={active}>
       <OpenCodeSourceDirectoryProvider
-        enabled={open && multimodelEnabled}
+        enabled={
+          open &&
+          multimodelEnabled &&
+          !openCodeAccounts.loading &&
+          !openCodeAccounts.requiresSelection &&
+          !openCodeAccounts.error
+        }
         projectPath={effectiveCwd}
+        connectionContextToken={openCodeAccounts.connectionContextToken}
       >
         <CreateTeamSurface
           presentation={presentation}
@@ -2446,6 +2459,10 @@ export const CreateTeamDialog = ({
           footer={
             <>
               <div className="min-w-0">
+                <RuntimeProviderAccountSelectionNotice
+                  accounts={openCodeAccounts}
+                  disabled={isSubmitting}
+                />
                 {canCreate && launchTeam ? (
                   <CreateTeamProviderStatusStrip
                     projectPath={effectiveCwd}
@@ -2988,36 +3005,11 @@ export const CreateTeamDialog = ({
                       </span>
                     ) : null}
                   </div>
-                  <div className="space-y-1.5">
-                    <Label>{t('create.fields.color')}</Label>
-                    <div className="flex flex-wrap gap-2">
-                      {TEAM_COLOR_NAMES.map((colorName) => {
-                        const colorSet = getTeamColorSet(colorName);
-                        const isSelected = teamColor === colorName;
-                        return (
-                          <button
-                            key={colorName}
-                            type="button"
-                            className={cn(
-                              'flex size-7 items-center justify-center rounded-full border-2 transition-all',
-                              isSelected ? 'scale-110' : 'opacity-70 hover:opacity-100'
-                            )}
-                            style={{
-                              backgroundColor: getThemedBadge(colorSet, isLight),
-                              borderColor: isSelected ? colorSet.border : 'transparent',
-                            }}
-                            title={colorName}
-                            onClick={() => setTeamColor(isSelected ? '' : colorName)}
-                          >
-                            <span
-                              className="size-3.5 rounded-full"
-                              style={{ backgroundColor: colorSet.border }}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <CreateTeamColorField
+                    value={teamColor}
+                    onChange={setTeamColor}
+                    isLight={isLight}
+                  />
                 </div>
               </OptionalSettingsSection>
             </div>

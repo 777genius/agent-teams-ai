@@ -57,6 +57,9 @@ import {
   matchesOpenCodeRuntimeGeneration,
   resolveOpenCodeStatusWithOverride,
 } from './openCodeRuntimeOverrideStatus';
+import { getOpenCodeRuntimePlatformCandidates } from './openCodeRuntimePlatform';
+export type { PlatformCandidate } from './openCodeRuntimePlatform';
+export { getOpenCodeRuntimePlatformCandidates } from './openCodeRuntimePlatform';
 import { fetchOpenCodePackageMetadata } from './openCodeRuntimePackageMetadata';
 import {
   clearOpenCodeRuntimeResolverCache,
@@ -74,6 +77,7 @@ import {
   versionProbeCache,
   versionProbeInFlight,
 } from './openCodeRuntimeResolverCache';
+import { repairDesktopOpenCodeSupport } from './openCodeSupportRepair';
 import { collectWindowsNativeOpenCodeBinaryCandidates } from './openCodeWindowsNpmBinaryDiscovery';
 
 import type { VerifiedOpenCodeBinaryProbe } from './openCodeRuntimeResolverCache';
@@ -114,11 +118,6 @@ interface OpenCodeRuntimeManifest {
   binaryPath: string;
   integrity: string;
   installedAt: string;
-}
-
-export interface PlatformCandidate {
-  packageName: string;
-  reason: string;
 }
 
 function getRuntimeRootPath(): string {
@@ -492,74 +491,6 @@ export async function resolveVerifiedOpenCodeRuntimeBinaryPath(
   return request;
 }
 
-function isLinuxMuslRuntime(): boolean {
-  if (process.platform !== 'linux') {
-    return false;
-  }
-  const report =
-    typeof process.report?.getReport === 'function'
-      ? (process.report.getReport() as { header?: { glibcVersionRuntime?: string } })
-      : null;
-  const header = report?.header;
-  return !header?.glibcVersionRuntime;
-}
-
-export function getOpenCodeRuntimePlatformCandidates(
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
-  musl: boolean = isLinuxMuslRuntime()
-): PlatformCandidate[] {
-  if (platform === 'darwin') {
-    if (arch === 'arm64') return [{ packageName: 'opencode-darwin-arm64', reason: 'macOS arm64' }];
-    if (arch === 'x64') {
-      return [
-        { packageName: 'opencode-darwin-x64', reason: 'macOS x64' },
-        { packageName: 'opencode-darwin-x64-baseline', reason: 'macOS x64 baseline fallback' },
-      ];
-    }
-  }
-  if (platform === 'linux') {
-    if (arch === 'arm64') {
-      return musl
-        ? [
-            { packageName: 'opencode-linux-arm64-musl', reason: 'Linux arm64 musl' },
-            { packageName: 'opencode-linux-arm64', reason: 'Linux arm64 glibc fallback' },
-          ]
-        : [
-            { packageName: 'opencode-linux-arm64', reason: 'Linux arm64 glibc' },
-            { packageName: 'opencode-linux-arm64-musl', reason: 'Linux arm64 musl fallback' },
-          ];
-    }
-    if (arch === 'x64') {
-      return musl
-        ? [
-            { packageName: 'opencode-linux-x64-musl', reason: 'Linux x64 musl' },
-            {
-              packageName: 'opencode-linux-x64-baseline-musl',
-              reason: 'Linux x64 musl baseline fallback',
-            },
-            { packageName: 'opencode-linux-x64', reason: 'Linux x64 glibc fallback' },
-          ]
-        : [
-            { packageName: 'opencode-linux-x64', reason: 'Linux x64 glibc' },
-            { packageName: 'opencode-linux-x64-baseline', reason: 'Linux x64 baseline fallback' },
-            { packageName: 'opencode-linux-x64-musl', reason: 'Linux x64 musl fallback' },
-          ];
-    }
-  }
-  if (platform === 'win32') {
-    if (arch === 'arm64')
-      return [{ packageName: 'opencode-windows-arm64', reason: 'Windows arm64' }];
-    if (arch === 'x64') {
-      return [
-        { packageName: 'opencode-windows-x64', reason: 'Windows x64' },
-        { packageName: 'opencode-windows-x64-baseline', reason: 'Windows x64 baseline fallback' },
-      ];
-    }
-  }
-  throw new Error(`OpenCode app install is not supported on ${platform}/${arch}`);
-}
-
 export function extractOpenCodeRuntimeBinaryFromTarball(tarball: Buffer): Buffer {
   return extractOpenCodePackage(tarball, getExecutableName()).binary;
 }
@@ -684,6 +615,15 @@ export class OpenCodeRuntimeInstallerService {
     target: OpenCodeInstallTarget = 'legacy-runtime'
   ): Promise<OpenCodeRuntimeStatus> {
     const validated = parseOpenCodeInstallOptions(options);
+    if (target === 'desktop-bootstrap' && validated.supportOnly)
+      throw new Error(
+        'Use support-only repair to install support for the selected OpenCode V2 CLI.'
+      );
+    if (
+      target === 'desktop-support' &&
+      (validated.supportOnly !== true || validated.generation !== 'v2')
+    )
+      throw new Error('Only OpenCode V2 support repair is available before team startup');
     const intent = JSON.stringify([target, validated]);
     if (this.installPromise) {
       if (intent !== this.installGeneration)
@@ -800,6 +740,10 @@ export class OpenCodeRuntimeInstallerService {
     target: OpenCodeInstallTarget
   ): Promise<OpenCodeRuntimeStatus> {
     // Cold PATH discovery and overrides use the same selected native identity as launch.
+    if (target === 'desktop-bootstrap' && readOpenCodeBinaryOverride(process.env))
+      throw new Error(
+        'An explicit OpenCode override is selected. Remove it before installing the default team runtime.'
+      );
     clearOpenCodeRuntimeResolverCache();
     const selectedBeforeInstall = await this.resolveInstalledStatus();
     const previousStatus =
@@ -809,11 +753,34 @@ export class OpenCodeRuntimeInstallerService {
     const previousOverride = JSON.stringify(readOpenCodeBinaryOverride(process.env));
     this.rememberStatus(previousStatus);
     try {
+      const selectedNative = classifyNativeVersion(previousStatus.version ?? '');
       if (
-        options.supportOnly ||
-        (options.generation !== 'v1' &&
-          previousStatus.installed &&
-          previousStatus.v2Support === 'required')
+        target === 'desktop-bootstrap' &&
+        selectedNative.kind === 'recognized' &&
+        selectedNative.generation === 'v2'
+      )
+        throw new Error(
+          'OpenCode V2 is already selected. Install its support files instead of replacing the native CLI.'
+        );
+      if (target === 'desktop-support') {
+        const status = await repairDesktopOpenCodeSupport(
+          async () => {
+            clearOpenCodeRuntimeResolverCache();
+            return this.resolveInstalledStatus();
+          },
+          async () =>
+            JSON.stringify([await readCurrentManifest(), readOpenCodeBinaryOverride(process.env)]),
+          (version) => this.v2Support.install(version, (progress) => this.publishProgress(progress))
+        );
+        this.publish(status);
+        return status;
+      }
+      if (
+        target !== 'desktop-bootstrap' &&
+        (options.supportOnly ||
+          (options.generation !== 'v1' &&
+            previousStatus.installed &&
+            previousStatus.v2Support === 'required'))
       ) {
         if (target !== 'captured-host') {
           const compatible = await projectLegacyOpenCodeRuntimeStatus(selectedBeforeInstall);
@@ -837,11 +804,14 @@ export class OpenCodeRuntimeInstallerService {
         process.platform,
         process.arch
       );
-      const generation = chooseOpenCodeInstallGeneration(
-        options.generation,
-        previousStatus?.version,
-        compatibleV2Version
-      );
+      const generation =
+        target === 'desktop-bootstrap'
+          ? (options.generation ?? 'v1')
+          : chooseOpenCodeInstallGeneration(
+              options.generation,
+              previousStatus?.version,
+              compatibleV2Version
+            );
       const selected = await selectOpenCodeInstallPackage(
         generation,
         compatibleV2Version,
@@ -853,6 +823,7 @@ export class OpenCodeRuntimeInstallerService {
       const previousVersion = classifyNativeVersion(previousStatus.version ?? '');
       if (
         previousStatus.installed &&
+        !(target === 'desktop-bootstrap' && generation === 'v1') &&
         previousVersion.kind === 'recognized' &&
         previousVersion.generation === generation &&
         semverLt(parseOpenCodeSemver(platformMetadata.version)!, previousVersion.version)
@@ -880,7 +851,7 @@ export class OpenCodeRuntimeInstallerService {
       );
       const binary = extracted.binary;
       const compatibilityError = legacyOpenCodeRuntimeBinarySizeError(binary.byteLength);
-      if (target !== 'captured-host' && compatibilityError) throw new Error(compatibilityError);
+      if (target === 'legacy-runtime' && compatibilityError) throw new Error(compatibilityError);
       const runtimeRoot = getRuntimeRootPath();
       const tempDir = path.join(runtimeRoot, `installing-${process.pid}-${randomUUID()}`);
       const versionDir = path.join(
@@ -965,7 +936,7 @@ export class OpenCodeRuntimeInstallerService {
           this.publishProgress(progress)
         );
       const beforeCommit =
-        generation === 'v2'
+        generation === 'v2' || target === 'desktop-bootstrap'
           ? async (): Promise<void> => {
               clearOpenCodeRuntimeResolverCache();
               const selected = await this.resolveInstalledStatus();

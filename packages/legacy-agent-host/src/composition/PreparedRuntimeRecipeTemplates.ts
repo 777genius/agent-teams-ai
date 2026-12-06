@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { RuntimeAccountTemplateView } from './runtimeAccountTemplateView.js';
 import { z } from 'zod';
 import { managementDigest, managementValuesEqual } from '../management/identity.js';
 import { deriveProtectedMaterialFingerprint } from '../management/deriveProtectedMaterialFingerprint.js';
@@ -14,7 +15,8 @@ import type { RuntimeMemberProfile } from './runtimeProfile.js';
 export type PrepareRuntimeRecipeTemplates = (
   providers: readonly RuntimeMemberProfile['provider'][],
   assertPreparationCurrent: () => void,
-  originalDescriptor?: Readonly<SecretFingerprintKdf>
+  originalDescriptor?: Readonly<SecretFingerprintKdf>,
+  accountView?: RuntimeAccountTemplateView
 ) => Promise<PreparedRuntimeRecipeTemplates | undefined>;
 
 const held = (): never => {

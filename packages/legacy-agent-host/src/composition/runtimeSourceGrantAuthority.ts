@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import {
   runtimeSourceFamilyAddress,
+  legacyDesktopRuntimeSourceTargetId,
   protectedRuntimeSourceGrantSchema,
 } from './runtimeSourceContracts.js';
 import type { RuntimeSourceFamilyAuthority } from './runtimeSourceContracts.js';
@@ -263,10 +263,13 @@ export function captureRuntimeSourceRecipeOriginalInput(
 ): ConstructorParameters<typeof RuntimeSourceRecipeOriginal>[2] {
   const selection = runtimeSourceRecipeSelectionSchema.parse(raw);
   const runtime = ports.originalProfile.runtime;
-  const recipe =
+  const account = selection.slot.kind === 'account-template'
+    ? runtime?.accountTemplates?.[selection.slot.index] : undefined;
+  if (selection.slot.kind === 'account-template' && account?.profileId !== selection.slot.profileId) held();
+  const recipe = (selection.slot.kind === 'account-template' ? account?.template :
     (selection.slot.kind === 'member' ? runtime?.members : runtime?.providerTemplates)?.[
       selection.slot.index
-    ] ?? held();
+    ]) ?? held();
   if (selection.slot.kind === 'member' && recipe.teamId !== selection.scope.teamId) held();
   ports.assertCurrent();
   const history = ports.captureHistory();
@@ -277,7 +280,8 @@ export function captureRuntimeSourceRecipeOriginalInput(
           history.index,
           selection.scope,
           selection.projectPath,
-          recipe.provider
+          recipe.provider,
+          account?.profileId
         )
       : choice.kind === 'reference'
         ? history.index.records.find(
@@ -286,10 +290,11 @@ export function captureRuntimeSourceRecipeOriginalInput(
               row.revision === choice.reference.revision
           )
         : undefined;
-  if (choice.kind === 'reference' && !record) held();
+  if ((choice.kind === 'reference' || account !== undefined) && !record) held();
   if (
     record &&
     (record.grant.runtimeId !== recipe.provider ||
+      (account !== undefined && record.grant.profileId !== account.profileId) ||
       !runtimeSourceGrantMatchesScope(record.grant, selection.scope, selection.projectPath))
   )
     held();
@@ -333,7 +338,8 @@ export function captureRuntimeSourceRecipeOriginalInput(
         current,
         selection.scope,
         selection.projectPath,
-        recipe.provider
+        recipe.provider,
+        account?.profileId
       );
       if (!isDeepStrictEqual(selected, record)) held();
     }
@@ -406,13 +412,15 @@ export function selectCurrentRuntimeSourceRecord(
   index: ReturnType<FileRuntimeSourceIndex['read']>,
   scope: RuntimeSourceTeamScope,
   projectPath: string,
-  provider: RuntimeMemberProfile['provider']
+  provider: RuntimeMemberProfile['provider'],
+  profileId?: string
 ): RuntimeSourceRecord | undefined {
   const available = index.current
     .map((pointer) => index.records.find((row) => row.revision === pointer.revision)!)
     .filter(
       (record) =>
         record.grant.runtimeId === provider &&
+        (profileId === undefined || record.grant.profileId === profileId) &&
         runtimeSourceGrantMatchesScope(record.grant, scope, projectPath)
     );
   const project = available.filter((record) => record.grant.projectPath === projectPath);
@@ -547,7 +555,7 @@ export function captureRuntimeSourceGrantAuthority(
           row.owner.revision === grant.ownerRevision &&
           row.runtimeId === 'opencode' &&
           row.contextId === grant.contextId &&
-          row.projectPath === grant.projectPath
+          row.projectPath === grant.projectPath && row.profileId === grant.profileId
       ) ?? [];
     const row = rows[0];
     if (
@@ -578,7 +586,7 @@ export function captureRuntimeSourceGrantAuthority(
       version: 1,
       kind: 'desktop',
       owner,
-      slot: { runtimeId: 'opencode', contextId: grant.contextId, projectPath: grant.projectPath },
+      slot: { runtimeId: 'opencode', contextId: grant.contextId, projectPath: grant.projectPath, ...(row!.accountScoped ? { profileId: row!.profileId } : {}) },
     };
   } else {
     const matches = (profile.management ?? []).flatMap((row, index) =>
@@ -669,8 +677,7 @@ export function captureRuntimeSourceFamily(
     let authority: RuntimeSourceFamilyAuthority;
     if (view.kind === 'desktop') {
       if ('sourceAuthority' in original && original.sourceAuthority.kind !== 'desktop') held();
-      if (!('sourceAuthority' in original)) {
-        const rows =
+      const rows =
           view.descriptor.management?.filter(
             (row) =>
               row.owner.ownerId === original.ownerId &&
@@ -681,11 +688,10 @@ export function captureRuntimeSourceFamily(
               row.profileId === original.profileId &&
               row.configRevision === original.configRevision
           ) ?? [];
+      if (rows.length !== 1) held();
+      if (!('sourceAuthority' in original)) {
         if (
-          rows.length !== 1 ||
-          createHash('sha256')
-            .update(JSON.stringify({ selected: rows[0], owner: view.owner }))
-            .digest('hex') !== original.targetId
+          legacyDesktopRuntimeSourceTargetId(rows[0]!, view.owner) !== original.targetId
         )
           held();
       }
@@ -697,6 +703,7 @@ export function captureRuntimeSourceFamily(
           runtimeId: 'opencode',
           contextId: original.contextId,
           projectPath: original.projectPath,
+          ...(rows[0]!.accountScoped ? { profileId: original.profileId } : {}),
         },
       };
     } else {

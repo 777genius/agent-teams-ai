@@ -1,6 +1,9 @@
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { runtimeSourceFamilyAddress } from '@agent-teams/legacy-agent-host/runtime-sources';
+
+import {
+  legacyDesktopRuntimeSourceTargetId,
+  runtimeSourceFamilyAddress,
+} from '@agent-teams/legacy-agent-host/runtime-sources';
 
 import { BackendRoutingError, ownerKey } from '../application/backendBinding';
 
@@ -8,6 +11,7 @@ import {
   assertRetainedDesktopBackendDescriptor,
   readRetainedDesktopOwnerOriginal,
 } from './loadDesktopBackendDescriptor';
+
 import type {
   DesktopBackendDescriptor,
   RetainedDesktopBackendDescriptor,
@@ -64,7 +68,7 @@ export function capturedLegacyRuntimeSourceGrant(
 ): RuntimeSourceGrant {
   const { owner, grant } = sourceGrantCoordinates(descriptor, selected);
   return {
-    targetId: createHash('sha256').update(JSON.stringify({ selected, owner })).digest('hex'),
+    targetId: legacyDesktopRuntimeSourceTargetId(selected, owner),
     ...grant,
   };
 }
@@ -86,7 +90,8 @@ export function capturedRuntimeSourceGrant(
         row.runtimeId === 'opencode' &&
         ownerKey(row.owner) === ownerKey(selected.owner) &&
         row.contextId === selected.contextId &&
-        row.projectPath === selected.projectPath
+        row.projectPath === selected.projectPath &&
+        row.profileId === selected.profileId
     ) ?? [];
   if (rows.length !== 1 || !isDeepStrictEqual(rows[0], selected))
     throw new BackendRoutingError('hold');
@@ -107,6 +112,7 @@ export function capturedRuntimeSourceGrant(
       runtimeId: 'opencode',
       contextId: selected.contextId,
       projectPath: selected.projectPath,
+      ...(selected.accountScoped ? { profileId: selected.profileId } : {}),
     },
   });
   assertRetainedDesktopBackendDescriptor(issuer);

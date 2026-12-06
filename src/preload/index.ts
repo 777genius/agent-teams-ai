@@ -355,6 +355,7 @@ import type {
   OpenCodeRuntimeDeliveryStatus,
   OpenCodeRuntimeInstallOptions,
   OpenCodeRuntimeStatus,
+  OpenCodeRuntimeStatusRequestOptions,
   ProjectBranchChangeEvent,
   QueuedUserMessagesSnapshot,
   RejectResult,
@@ -1800,8 +1801,12 @@ const electronAPI: ElectronAPI = {
   openCodeRuntime: {
     platform: process.platform,
     arch: process.arch,
-    getStatus: async (): Promise<OpenCodeRuntimeStatus> => {
-      return invokeIpcWithResult<OpenCodeRuntimeStatus>(OPENCODE_RUNTIME_GET_STATUS);
+    getStatus: async (
+      options?: OpenCodeRuntimeStatusRequestOptions
+    ): Promise<OpenCodeRuntimeStatus> => {
+      return options === undefined
+        ? invokeIpcWithResult<OpenCodeRuntimeStatus>(OPENCODE_RUNTIME_GET_STATUS)
+        : invokeIpcWithResult<OpenCodeRuntimeStatus>(OPENCODE_RUNTIME_GET_STATUS, options);
     },
     install: async (options?: OpenCodeRuntimeInstallOptions): Promise<OpenCodeRuntimeStatus> => {
       return invokeIpcWithResult<OpenCodeRuntimeStatus>(OPENCODE_RUNTIME_INSTALL, options);

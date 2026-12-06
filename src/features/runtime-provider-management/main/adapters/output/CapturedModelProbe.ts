@@ -37,7 +37,8 @@ export class CapturedModelProbe {
   constructor(
     private readonly capture: (
       projectPath: string | null,
-      isCurrent?: () => boolean
+      isCurrent?: () => boolean,
+      connectionContextToken?: string
     ) => Promise<CapturedProviderManagement>,
     private readonly limitsFor?: (
       target: CapturedProviderManagement,
@@ -45,7 +46,8 @@ export class CapturedModelProbe {
     ) => Promise<ProviderModelProbeLimits | undefined>,
     private readonly captureClaude?: (
       projectPath: string | null,
-      isCurrent?: () => boolean
+      isCurrent?: () => boolean,
+      connectionContextToken?: string
     ) => Promise<CapturedProviderManagement>
   ) {}
 
@@ -78,7 +80,11 @@ export class CapturedModelProbe {
         (captured.runtimeId === 'claude' && (captured.providerId !== 'anthropic' || selectedLimits))
       )
         return fail();
-      const target = await capture(captured.projectPath ?? null, () => !entry.cancelled);
+      const target = await capture(
+        captured.projectPath ?? null,
+        () => !entry.cancelled,
+        captured.connectionContextToken
+      );
       entry.target = target;
       if (entry.cancelled || !target.isCurrent()) return fail();
       if (!selectedLimits && this.limitsFor && captured.runtimeId === 'opencode')

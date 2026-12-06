@@ -1,3 +1,4 @@
+import { retainedRuntimeAccountTemplateProfileId } from './runtimeAccountTemplateView.js';
 import {
   bindLegacyRuntimeSourceGrant,
   legacyRuntimeSourceProcessOrigin,
@@ -40,7 +41,6 @@ import {
   resolveRuntimeSourceRecipe,
 } from './RuntimeSourcePreparation.js';
 import type { CapturedHostFingerprintIdentity } from '../adapters/profile/FileHostFingerprintIdentity.js';
-
 import {
   runtimeSourcePublishInputSchema,
   runtimeSourceInputLookupSchema,
@@ -70,9 +70,7 @@ import type {
   StoredOAuthCommand,
 } from '../management/commandRecords.js';
 import type { TeamHostProfile } from './teamHostProfile.js';
-
 import type { RuntimeMemberProfile } from './runtimeProfile.js';
-
 import type {
   RuntimeRecipeSources,
   RuntimeSourceGrant,
@@ -653,6 +651,11 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
     return retainedRuntimeSourceManagementState(this.publicationPorts());
   }
 
+  accountTemplateProfileId(reference: RuntimeSourceReference): string | undefined {
+    this.assertAdmission();
+    return retainedRuntimeAccountTemplateProfileId(this.read(true).records, reference);
+  }
+
   currentForRecipe(
     scope: RuntimeSourceTeamScope,
     projectPath: string,
@@ -751,7 +754,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
   }
 
   private publicationPorts(): RuntimeSourcePublicationPorts {
-    const owner = this;
+    const readSealed = () => this.sealed;
     return {
       profile: this.profile,
       commands: this.commands,
@@ -760,7 +763,7 @@ export class RuntimeSourceIndex implements RuntimeRecipeSources {
       preparation: this.preparation,
       options: this.options,
       get sealed() {
-        return owner.sealed;
+        return readSealed();
       },
       assertWriter: this.assertWriter,
       assertOriginalGrant: (requested, original) =>

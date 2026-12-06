@@ -138,7 +138,7 @@ const codex = common
 
 // V2 additionally validates its captured engine selection. Every native path
 // stays in the current Host OS; Windows legacy launches require the private broker.
-const opencode = common
+export const openCodeRuntimeMemberProfileSchema = common
   .extend({
     cwd: z.string().min(1).max(8192),
     executable: common.shape.executable.extend({
@@ -210,7 +210,7 @@ const opencode = common
 export const runtimeMemberProfileSchema = z.discriminatedUnion('provider', [
   claude,
   codex,
-  opencode,
+  openCodeRuntimeMemberProfileSchema,
 ]);
 
 export const runtimeProfileSchema = z
@@ -218,10 +218,17 @@ export const runtimeProfileSchema = z
     members: z.array(runtimeMemberProfileSchema).max(256),
     /** Explicit trusted defaults for fresh members/provider changes, never inferred from members. */
     providerTemplates: z.array(runtimeMemberProfileSchema).max(3).optional(),
+    /** Private finite account variants; providerTemplates retains one original slot per provider. */
+    accountTemplates: z.array(z.object({
+      profileId: id,
+      template: openCodeRuntimeMemberProfileSchema,
+    }).strict()).max(16).optional(),
     /** Original native bootstrap intent, captured before this private profile is hashed. */
     initialModelAdmissions: z.array(z.lazy(() => initialRuntimeModelAdmissionSchema)).max(256).optional(),
   })
   .strict()
+  .refine(value => new Set(value.accountTemplates?.map(row => row.profileId)).size ===
+    (value.accountTemplates?.length ?? 0), 'Account templates must be unique by management profile')
   .refine(value => {
     const keys = value.initialModelAdmissions?.flatMap(row => row.targets.map(target =>
       JSON.stringify([row.action.method, row.action.commandId, row.action.teamId, target.memberId]))) ?? [];
@@ -236,7 +243,8 @@ export const runtimeProfileSchema = z
     'Provider templates must be unique by provider'
   )
   .refine(
-    (value) => [...value.members, ...(value.providerTemplates ?? [])].every((member) =>
+    (value) => [...value.members, ...(value.providerTemplates ?? []),
+      ...(value.accountTemplates?.map(row => row.template) ?? [])].every((member) =>
       member.provider !== 'opencode' ||
       (member.nativeGeneration === 'v2'
         ? ((member.protocolRevision === '2.1.4' && member.embedded !== undefined) ||
