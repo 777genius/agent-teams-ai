@@ -29,7 +29,7 @@ features:
     linkText: "Understand coordination"
   - icon: '03'
     title: "Coordinate across teams"
-    details: "Address another visible team by name. Its lead receives the message and coordinates the handoff."
+    details: "Ask the API team for the export format before building, then share the implementation and test results."
     link: /guide/agent-workflow#cross-team-communication
     linkText: "Cross-team communication"
   - icon: '04'

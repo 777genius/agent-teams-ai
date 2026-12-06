@@ -30,7 +30,7 @@ features:
     linkText: "連携の仕組みを知る"
   - icon: '03'
     title: "チーム間で連携する"
-    details: "別の表示されているチームを名前で指定すると、そのリードがメッセージを受け取り、引き継ぎを調整します。"
+    details: "実装前に API チームへ出力形式を確認し、完了後に実装とテスト結果を共有します。"
     link: /ja/guide/agent-workflow#チーム間コミュニケーション
     linkText: "チーム間コミュニケーション"
   - icon: '04'

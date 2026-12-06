@@ -120,4 +120,4 @@ La section des processus en direct affiche les URL et les processus en cours d'e
 
 ## Communication inter-équipes
 
-Les agents peuvent adresser un message à une autre équipe visible par son nom, comme `orders-api`. Il est transmis au responsable de cette équipe. Utilisez cette fonction pour les transmissions, les bibliothèques partagées ou les demandes de statut. Les relations entre équipes forment une carte visuelle de l’organisation.
+Les agents s’adressent à une équipe par son nom, comme `orders-api`. Les messages adressés à l’équipe arrivent à son responsable. Une équipe dont l’historique est séparé par projet doit disposer d’une copie opérationnelle dans le projet de l’expéditeur. Ouvrez l’équipe destinataire dans ce projet et terminez son premier lancement avec succès avant d’envoyer un message. Dans l’application, vous pouvez aussi choisir un membre précis comme destinataire. Les relations entre équipes forment une carte visuelle de l’organisation.

@@ -119,4 +119,4 @@ The live process section shows URLs and running processes when agents start loca
 
 ## Cross-team communication
 
-Agents can address another visible team by name, such as `orders-api`. The message is delivered to that team’s lead. Use this for handoffs, shared libraries, or status checks. Team relations form a visual map of the organization.
+Agents address a team by name, such as `orders-api`, and team-addressed messages reach its lead. A team with separate project histories needs a ready copy in the sender’s project. Open the receiving team in that project and complete its first successful launch before sending. In the app, you can also select an individual member as the recipient. Team relations provide a visual map of the organization.

@@ -30,7 +30,7 @@ features:
     linkText: "Koordination verstehen"
   - icon: '03'
     title: "Teamübergreifend zusammenarbeiten"
-    details: "Adressieren Sie ein anderes sichtbares Team mit seinem Namen. Dessen Lead empfängt die Nachricht und koordiniert die Übergabe."
+    details: "Fragen Sie das API-Team vor der Umsetzung nach dem Exportformat und teilen Sie anschließend die Implementierung und Testergebnisse."
     link: /de/guide/agent-workflow#teamübergreifende-kommunikation
     linkText: "Teamübergreifende Kommunikation"
   - icon: '04'

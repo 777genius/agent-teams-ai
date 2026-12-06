@@ -30,7 +30,7 @@ features:
     linkText: "Comprendre la coordination"
   - icon: '03'
     title: "Coordonnez plusieurs équipes"
-    details: "Adressez un message à une autre équipe visible par son nom. Son responsable le reçoit et coordonne la transmission."
+    details: "Demandez à l’équipe API le format d’export avant l’implémentation, puis partagez l’implémentation et les résultats des tests."
     link: /fr/guide/agent-workflow#communication-inter-équipes
     linkText: "Communication inter-équipes"
   - icon: '04'

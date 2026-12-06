@@ -30,7 +30,7 @@ features:
     linkText: "了解协作方式"
   - icon: '03'
     title: "开展跨团队协作"
-    details: "按名称向另一个可见团队发送消息，由该团队的负责人接收并协调交接。"
+    details: "实现前先向 API 团队确认导出格式，完成后分享实现和测试结果。"
     link: /zh/guide/agent-workflow#跨团队通信
     linkText: "跨团队通信"
   - icon: '04'
