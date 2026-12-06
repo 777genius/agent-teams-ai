@@ -448,7 +448,12 @@ export function createHostGatewayRuntime(deps: {
   async function settleBindings(row: Snapshot, original: HostTeamOperation) {
     const handleId = row.hostHandleId ?? original.handle?.handleId;
     if (!handleId) return;
-    for (const binding of row.hostBindings ?? []) {
+    const bindings = row.hostBindings?.length
+      ? row.hostBindings
+      : row.hostCapturedBinding
+        ? [row.hostCapturedBinding]
+        : [];
+    for (const binding of bindings) {
       const raw = await deps.readOperation({
         ...original,
         handle: { handleId },

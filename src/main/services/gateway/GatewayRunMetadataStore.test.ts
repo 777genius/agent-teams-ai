@@ -313,6 +313,68 @@ describe('GatewayRunMetadataStore', () => {
     expect(stale[0].endedAt).toBe('2026-10-20T12:30:00.000Z');
   });
 
+  it('settles only an exact dispatched capture after a lost run observation', async () => {
+    directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
+    const filePath = path.join(directory, 'runs.json');
+    const store = new GatewayRunMetadataStore(filePath);
+    const binding = {
+      backendId: 'TEST-backend',
+      teamId: 'TEST-team',
+      runId: 'TEST-launch',
+      memberId: 'alice',
+      generation: 'original-generation',
+    };
+    const snapshot = {
+      teamName: 'sandbox',
+      memberName: 'alice',
+      providerId: 'opencode' as const,
+      gatewayUsageRef: 'original-source',
+      fundingSource: 'gettok' as const,
+      host: {
+        ownerResourceRef: 'TEST-owner',
+        contextId: 'TEST-context',
+        operation: 'launch' as const,
+        commandId: 'TEST-roster-add',
+        selectionFingerprint: 'TEST-selection',
+      },
+    };
+    const id = await store.snapshotHostLaunch(snapshot);
+    await store.recordHostCapture(id, binding, 'TEST-execution');
+    const neighbor = await store.snapshotHostLaunch({
+      ...snapshot,
+      memberName: 'bob',
+      gatewayUsageRef: 'neighbor-source',
+      host: { ...snapshot.host, commandId: 'TEST-neighbor' },
+    });
+    await store.recordHostCapture(neighbor, { ...binding, memberId: 'bob' }, 'TEST-execution');
+    await store.markHostDispatched([neighbor]);
+    await store.confirmHostRunsStopped(id, [binding]);
+    expect(await store.hasUnfinishedRuns('original-source')).toBe(true);
+    await store.markHostDispatched([id]);
+    const reloaded = new GatewayRunMetadataStore(filePath);
+    await reloaded.confirmHostRunsStopped(id, [{ ...binding, generation: 'later-generation' }]);
+    expect(await reloaded.hasUnfinishedRuns('original-source')).toBe(true);
+    await reloaded.confirmHostRunsStopped(id, [binding]);
+    expect(await reloaded.hasUnfinishedRuns('original-source')).toBe(false);
+    expect(await reloaded.hasUnfinishedRuns('neighbor-source')).toBe(true);
+    const [settled] = await reloaded.readHostOperation(
+      'TEST-owner',
+      'TEST-context',
+      'launch',
+      'TEST-roster-add'
+    );
+    expect(settled).toMatchObject({ hostCapturedBinding: binding, runs: [], hostDispatched: true });
+    expect(settled.endedAt).toBeDefined();
+    await reloaded.confirmHostRunsStopped(id, [binding]);
+    const [repeated] = await reloaded.readHostOperation(
+      'TEST-owner',
+      'TEST-context',
+      'launch',
+      'TEST-roster-add'
+    );
+    expect(repeated.endedAt).toBe(settled.endedAt);
+  });
+
   it('releases a known never-spawned attempt while preserving another live attempt', async () => {
     directory = await mkdtemp(path.join(os.tmpdir(), 'gateway-run-metadata-'));
     const store = new GatewayRunMetadataStore(path.join(directory, 'runs.json'));

@@ -300,7 +300,16 @@ export class GatewayRunMetadataStore {
         run.status = 'completed';
         run.terminationConfirmed = true;
       }
-      if (snapshot.runs.length && snapshot.runs.every((run) => run.terminationConfirmed))
+      // An original capture may have closed before its native run was observed.
+      // Keep the captured identity and source history, without inventing a run.
+      const capturedStopped =
+        snapshot.hostDispatched &&
+        snapshot.hostCapturedBinding &&
+        selected.has(hostGatewayRunId(snapshot.hostCapturedBinding));
+      if (
+        (snapshot.runs.length || capturedStopped) &&
+        snapshot.runs.every((run) => run.terminationConfirmed)
+      )
         snapshot.endedAt = endedAt;
     });
   }

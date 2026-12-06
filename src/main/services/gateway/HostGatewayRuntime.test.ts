@@ -1325,6 +1325,74 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
+  it.each(['closed', 'wrong-generation', 'unknown-custody', 'unopened', 'attached'] as const)(
+    'settles a captured roster generation without guessing an unobserved native run (%s)',
+    async (mode) => {
+      const f = await fixture();
+      const request: HostTeamOperation = {
+        ...f.operation(),
+        handle: f.team.connection.handle,
+        method: 'team.roster.replace',
+        commandId: 'TEST-lost-capture-ack',
+        payload: {
+          expectedRevision: f.team.human.readRoster().revision,
+          members: [{ name: 'alice', providerId: 'opencode', model: f.models.alice }],
+        },
+      };
+      const binding = f.binding('alice', 'TEST-captured-generation');
+      const id = await f.metadata.snapshotHostLaunch({
+        teamName: 'sandbox',
+        memberName: 'alice',
+        providerId: 'opencode',
+        gatewayUsageRef: f.alice.gatewayUsageRef,
+        fundingSource: 'gettok',
+        host: {
+          ownerResourceRef: request.ownerResourceRef,
+          contextId: request.contextId,
+          operation: 'launch',
+          commandId: request.commandId,
+          selectionFingerprint: 'TEST-original-selection',
+          original: request,
+        },
+      });
+      await f.metadata.recordHostCapture(id, binding, request.handle!.handleId);
+      await f.metadata.markHostDispatched([id]);
+      f.readOperation.mockImplementation(async (operation) => {
+        if (operation.method !== 'runtime.read')
+          return { ok: false, code: 'hold', outcome: 'unknown' };
+        expect(operation.handle).toEqual(request.handle);
+        expect(operation.payload).toEqual({
+          memberId: binding.memberId,
+          expectedGeneration: binding.generation,
+        });
+        return {
+          ok: true,
+          value: {
+            memberId: binding.memberId,
+            generation: mode === 'wrong-generation' ? 'TEST-other-generation' : binding.generation,
+            phase: mode === 'unopened' ? 'unopened' : 'closed',
+            custody: mode === 'unknown-custody' ? 'unknown' : 'released',
+            attached: mode === 'attached',
+          },
+        };
+      });
+      f.expire();
+      const checks = f.validate.mock.calls.length;
+      await f.create().reconcile();
+      expect(await f.metadata.hasUnfinishedRuns(f.alice.gatewayUsageRef)).toBe(mode !== 'closed');
+      const [row] = await f.metadata.readHostOperation(
+        request.ownerResourceRef,
+        request.contextId,
+        'launch',
+        request.commandId
+      );
+      expect(row.hostCapturedBinding).toEqual(binding);
+      expect(row.runs).toEqual([]);
+      expect(Boolean(row.endedAt)).toBe(mode === 'closed');
+      expect(f.validate).toHaveBeenCalledTimes(checks);
+    }
+  );
+
   it('retains the creation capture before allocation and recovers a lost submit reply', async () => {
     const f = await fixture(),
       request = f.operation(),
