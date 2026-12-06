@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Jij bent de baas: bepaal het doel, kies teams en rollen en spreek af wie met wie communiceert. Verbonden teams stemmen hun werk af. Vraag de teamleider om alleen resultaten, blokkades en beslissingen die jouw aandacht vragen te melden."
+    "subtitle": "Jij bent de baas: bepaal het doel, kies teams en rollen en spreek af wie met wie communiceert. Vertel agents welk team ze rechtstreeks moeten benaderen om werk over te dragen. Vraag de teamleider om alleen resultaten, blokkades en beslissingen die jouw aandacht vragen te melden."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Wat is Agent Teams?",
-      "answer": "Een desktop-app om AI-agentteams aan te sturen: jij bepaalt het doel, verdeelt rollen en delegeert werk. Agents en verbonden teams communiceren en stemmen taken af. Ondersteunt Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax en Kiro."
+      "answer": "Een desktop-app om AI-agentteams aan te sturen: jij bepaalt het doel, verdeelt rollen en delegeert werk. Agents kunnen werk overdragen aan andere teams door hun teamleider een bericht te sturen. Ondersteunt Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax en Kiro."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Hoe werkt het?",
-      "answer": "Bepaal het doel, stel teams samen, verdeel rollen en spreek af wie met wie communiceert. Verbind teams die moeten samenwerken. Vraag de teamleider om alleen resultaten, blokkades en beslissingen die jouw aandacht vragen te melden. Je kunt altijd taken en gesprekken bekijken."
+      "answer": "Bepaal het doel, stel teams samen, verdeel rollen en spreek af wie met wie communiceert. Vertel agents welk team ze rechtstreeks moeten benaderen om werk over te dragen. Het bericht komt bij de teamleider terecht. Vraag de teamleider om alleen resultaten, blokkades en beslissingen die jouw aandacht vragen te melden. Je kunt altijd taken en gesprekken bekijken."
     },
     {
       "id": "privacy",

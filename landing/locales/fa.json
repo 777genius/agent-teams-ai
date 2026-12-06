@@ -150,7 +150,7 @@
   },
   "screenshots": {
     "sectionTitle": "آن را در عمل ببینید",
-    "sectionSubtitle": "تیم‌ها، نقش‌ها و ارتباطشان را ببینید؛ همراه با پیشرفت کار، پیام‌ها و بازبینی‌ها."
+    "sectionSubtitle": "تیم‌ها، نقش‌ها و ارتباطشان را ببینید. همراه با پیشرفت کار، پیام‌ها و بازبینی‌ها."
   },
   "common": {
     "learnMore": "بیشتر بدانید",
@@ -171,9 +171,9 @@
   "meta": {
     "keywords": "تیم عامل‌های هوش مصنوعی، نقش عامل‌ها، واگذاری کار، ارتباط تیمی، هماهنگی تیم‌ها, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
     "homeTitle": "Agent Teams — تیم‌های هوش مصنوعی خود را هدایت کنید",
-    "homeDescription": "هدف را تعیین کنید، نقش عامل‌های هوش مصنوعی را انتخاب کنید و کار را به تیم‌های متصل بسپارید. ارتباط و هماهنگی تیم‌ها در یک برنامهٔ دسکتاپ رایگان و متن‌باز.",
+    "homeDescription": "هدف را تعیین کنید، نقش عامل‌های هوش مصنوعی را انتخاب کنید و کار را به تیم‌ها بسپارید. ارتباط و هماهنگی تیم‌ها در یک برنامهٔ دسکتاپ رایگان و متن‌باز.",
     "downloadTitle": "دانلود Agent Teams برای macOS، Windows و Linux",
-    "downloadDescription": "هدف را تعیین کنید، نقش عامل‌های هوش مصنوعی را انتخاب کنید و کار را به تیم‌های متصل بسپارید. ارتباط و هماهنگی تیم‌ها در یک برنامهٔ دسکتاپ رایگان و متن‌باز. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "هدف را تعیین کنید، نقش عامل‌های هوش مصنوعی را انتخاب کنید و کار را به تیم‌ها بسپارید. ارتباط و هماهنگی تیم‌ها در یک برنامهٔ دسکتاپ رایگان و متن‌باز. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "صفحه یافت نشد",

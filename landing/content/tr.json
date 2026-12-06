@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Patron sensin: hedefi belirle, ekipleri ve rolleri seç, iletişimi düzenle. Birbirine bağladığın ekipler işlerini koordine eder. Ekip liderinden yalnızca sonuçları, engelleri ve senin kararını gerektiren konuları iletmesini iste."
+    "subtitle": "Patron sensin: hedefi belirle, ekipleri ve rolleri seç, iletişimi düzenle. İşi devretmek için hangi ekiple doğrudan iletişim kuracaklarını ajanlara söyle. Ekip liderinden yalnızca sonuçları, engelleri ve senin kararını gerektiren konuları iletmesini iste."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Agent Teams nedir?",
-      "answer": "Yapay zeka ajan ekiplerini yönetmek için bir masaüstü uygulaması: hedefi belirler, rolleri atar ve işleri devredersin. Ajanlar ve birbirine bağlı ekipler iletişim kurup görevlerini koordine eder. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax ve Kiro desteklenir."
+      "answer": "Yapay zeka ajan ekiplerini yönetmek için bir masaüstü uygulaması: hedefi belirler, rolleri atar ve işleri devredersin. Ajanlar, diğer ekiplerin liderlerine mesaj göndererek işleri bu ekiplere devredebilir. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax ve Kiro desteklenir."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Nasil calisir?",
-      "answer": "Hedefi belirle, ekipleri kur, rolleri ata ve kimin kiminle iletişim kuracağını seç. Birlikte çalışacak ekipleri birbirine bağla. Liderden yalnızca sonuçları, engelleri ve senin kararını gerektiren konuları iletmesini iste. Gerektiğinde görevleri ve konuşmaları inceleyebilirsin."
+      "answer": "Hedefi belirle, ekipleri kur, rolleri ata ve kimin kiminle iletişim kuracağını seç. İşi devretmek için hangi ekiple doğrudan iletişim kuracaklarını ajanlara söyle. Mesaj o ekibin liderine ulaşır. Liderden yalnızca sonuçları, engelleri ve senin kararını gerektiren konuları iletmesini iste. Gerektiğinde görevleri ve konuşmaları inceleyebilirsin."
     },
     {
       "id": "privacy",

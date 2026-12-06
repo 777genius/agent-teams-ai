@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Ty dowodzisz: wyznaczasz cel, dobierasz zespoły i role oraz ustalasz zasady komunikacji. Połączone zespoły koordynują pracę. Poproś lidera, by przekazywał Ci tylko wyniki, blokady i decyzje wymagające Twojego udziału."
+    "subtitle": "Ty dowodzisz: wyznaczasz cel, dobierasz zespoły i role oraz ustalasz zasady komunikacji. Powiedz agentom, z którym zespołem mają się skontaktować, by przekazać pracę. Poproś lidera, by przekazywał Ci tylko wyniki, blokady i decyzje wymagające Twojego udziału."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Czym jest Agent Teams?",
-      "answer": "Aplikacja desktopowa do kierowania zespołami agentów AI: określasz cel, przydzielasz role i delegujesz pracę. Agenci i połączone zespoły komunikują się i koordynują zadania. Obsługiwane środowiska to Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax i Kiro."
+      "answer": "Aplikacja desktopowa do kierowania zespołami agentów AI: określasz cel, przydzielasz role i delegujesz pracę. Agenci mogą przekazywać pracę innym zespołom, pisząc do ich liderów. Obsługiwane środowiska to Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax i Kiro."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Jak to dziala?",
-      "answer": "Określ cel, utwórz zespoły, przypisz role i ustal, kto z kim się komunikuje. Połącz zespoły, które mają współpracować. Poproś lidera o przekazywanie tylko wyników, blokad i decyzji wymagających Twojego udziału; w razie potrzeby zajrzyj do zadań i rozmów."
+      "answer": "Określ cel, utwórz zespoły, przypisz role i ustal, kto z kim się komunikuje. Powiedz agentom, z którym zespołem mają się skontaktować, by przekazać pracę. Wiadomość trafi do lidera tego zespołu. Poproś lidera o przekazywanie tylko wyników, blokad i decyzji wymagających Twojego udziału. W razie potrzeby zajrzyj do zadań i rozmów."
     },
     {
       "id": "privacy",

@@ -120,4 +120,4 @@ La section des processus en direct affiche les URL et les processus en cours d'e
 
 ## Communication inter-équipes
 
-Les agents peuvent envoyer des messages à d'autres équipes lorsque les équipes sont liées. Utilisez cela pour les transferts, les bibliothèques partagées ou les vérifications de statut entre escouades.
+Les agents peuvent adresser un message à une autre équipe visible par son nom, comme `orders-api`. Il est transmis au responsable de cette équipe. Utilisez cette fonction pour les transmissions, les bibliothèques partagées ou les demandes de statut. Les relations entre équipes forment une carte visuelle de l’organisation.

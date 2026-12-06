@@ -29,7 +29,7 @@ features:
     linkText: "Understand coordination"
   - icon: '03'
     title: "Coordinate across teams"
-    details: "Linked teams can exchange messages, share agreements, and hand off results."
+    details: "Address another visible team by name. Its lead receives the message and coordinates the handoff."
     link: /guide/agent-workflow#cross-team-communication
     linkText: "Cross-team communication"
   - icon: '04'
@@ -39,7 +39,7 @@ features:
     linkText: "Write a team brief"
   - icon: '05'
     title: "Keep task progress visible"
-    details: "Follow owners, dependencies, and task states; completion and approval remain separate decisions."
+    details: "Follow owners, dependencies, and task states. Completion and approval remain separate decisions."
     link: /guide/agent-workflow
     linkText: "Follow the work"
   - icon: '06'
@@ -63,12 +63,12 @@ Example for a lead, UI builder, and tester working with the team named orders-ap
 
 ```text
 Goal: Export filtered orders as CSV. Keep existing filters working.
-Roles: Lead coordinates; UI builder adds the export action; tester checks empty results and download errors.
-Communication: Ask the team named orders-api for the export endpoint, CSV format, and error cases. Share the agreed contract before implementation; hand off test results when ready.
+Roles: Lead coordinates. UI builder adds the export action. Tester checks empty results and download errors.
+Communication: Ask the team named orders-api for the export endpoint, CSV format, and error cases. Share the agreed contract before implementation. Hand off test results when ready.
 Reporting: Tell me only about milestones, blockers, or decisions I need to make. Finish with the result, checks run, and remaining limits.
 ```
 
-Use the board to see ownership, dependencies, and task state. Decide whether results meet the goal before approving work; inspect code changes when you need that level of detail.
+Use the board to see ownership, dependencies, and task state. Decide whether results meet the goal before approving work. Inspect code changes when you need that level of detail.
 
 ## Next steps after launch
 
@@ -81,7 +81,7 @@ After creating your first team, explore these guides to go further:
 - **Runtime setup** - configure Claude, Codex, OpenCode, or multimodel providers: [Configure runtimes](/guide/runtime-setup)
 - **Beginner workflow** - follow the complete first-run path from project to approval: [Start the walkthrough](/guide/beginner-workflow)
 - **External AI-agent connection** - connect local Claude Code or Codex to the running app through MCP: [Connect an external agent](/guide/connect-external-agent)
-- **Review and approve** - assess results and verification before approval; inspect code when needed: [Review work](/guide/review-and-approve)
+- **Review and approve** - assess results and verification before approval. Inspect code when needed: [Review work](/guide/review-and-approve)
 - **Code review** - optionally inspect diffs, keep or undo changes, and leave feedback: [Review changes](/guide/code-review)
 - **Troubleshooting** - diagnose stuck launches, missing teammates, and task failures: [Troubleshoot](/guide/troubleshooting)
 - **Git worktree strategy** - use worktree isolation when multiple teammates edit the same repo in parallel: [Learn about worktrees](/guide/git-worktree-strategy)

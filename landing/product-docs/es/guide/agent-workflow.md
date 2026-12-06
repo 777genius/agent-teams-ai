@@ -120,4 +120,4 @@ La sección de procesos en vivo muestra las URL y los procesos en ejecución cua
 
 ## Comunicación entre equipos
 
-Los agentes pueden enviar mensajes a otros equipos cuando los equipos están vinculados. Usa esto para traspasos, bibliotecas compartidas o comprobaciones de estado entre escuadrones.
+Los agentes pueden dirigirse a otro equipo visible por su nombre, como `orders-api`. El mensaje se entrega al líder de ese equipo. Úsalo para entregas, bibliotecas compartidas o consultas de estado. Las relaciones entre equipos forman un mapa visual de la organización.

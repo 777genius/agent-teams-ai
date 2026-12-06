@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Tu conduci: stabilești obiectivul, alegi echipele și rolurile și decizi cum comunică. Echipele conectate își coordonează munca. Cere liderului să îți raporteze doar rezultatele, blocajele și deciziile care au nevoie de tine."
+    "subtitle": "Tu conduci: stabilești obiectivul, alegi echipele și rolurile și decizi cum comunică. Spune agenților ce echipă să contacteze direct pentru a preda munca. Cere liderului să îți raporteze doar rezultatele, blocajele și deciziile care au nevoie de tine."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Ce este Agent Teams?",
-      "answer": "O aplicație desktop pentru coordonarea echipelor de agenți AI: stabilești obiectivul, atribui roluri și delegi munca. Agenții și echipele conectate comunică și își coordonează sarcinile. Funcționează cu Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax și Kiro."
+      "answer": "O aplicație desktop pentru coordonarea echipelor de agenți AI: stabilești obiectivul, atribui roluri și delegi munca. Agenții pot preda munca altor echipe, trimițând mesaje liderilor acestora. Funcționează cu Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax și Kiro."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Cum functioneaza?",
-      "answer": "Stabilește obiectivul, creează echipele, atribuie roluri și decide cine cu cine comunică. Conectează echipele care trebuie să colaboreze. Cere liderului să raporteze doar rezultatele, blocajele și deciziile care au nevoie de tine. Poți consulta sarcinile și conversațiile oricând ai nevoie."
+      "answer": "Stabilește obiectivul, creează echipele, atribuie roluri și decide cine cu cine comunică. Spune agenților ce echipă să contacteze direct pentru a preda munca. Mesajul ajunge la liderul echipei respective. Cere liderului să raporteze doar rezultatele, blocajele și deciziile care au nevoie de tine. Poți consulta sarcinile și conversațiile oricând ai nevoie."
     },
     {
       "id": "privacy",

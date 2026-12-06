@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Anda yang memimpin: tentukan tujuan utama, pilih tim dan peran, lalu atur komunikasi. Tim yang terhubung saling berkoordinasi; minta pemimpin tim melaporkan hanya hasil, kendala, dan hal yang perlu Anda putuskan."
+    "subtitle": "Anda yang memimpin: tentukan tujuan utama, pilih tim dan peran, lalu atur komunikasi. Beri tahu agen tim mana yang harus dihubungi langsung saat serah terima. Minta pemimpin tim melaporkan hanya hasil, kendala, dan hal yang perlu Anda putuskan."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "APA ITU",
       "question": "Apa Agent Teams?",
-      "answer": "Aplikasi desktop gratis dan sumber terbuka untuk memimpin tim agen AI. Bagi peran, delegasikan pekerjaan, dan hubungkan komunikasi antartim. Mendukung runtime Claude Code, Codex, dan OpenCode."
+      "answer": "Aplikasi desktop gratis dan sumber terbuka untuk memimpin tim agen AI. Bagi peran, delegasikan pekerjaan, dan tentukan tim yang harus dihubungi saat serah terima. Mendukung runtime Claude Code, Codex, dan OpenCode."
     },
     {
       "id": "isfree",
@@ -64,7 +64,7 @@
     {
       "id": "homeItWorks",
       "question": "Bagaimana cara kerjanya?",
-      "answer": "Pasang aplikasi, tentukan tujuan utama, pilih tim dan peran, lalu atur komunikasi antartim. Tim yang terhubung bekerja sama. Minta pemimpin tim melaporkan hanya hasil, kendala, dan hal yang perlu diputuskan; Anda juga bisa terlibat langsung kapan saja."
+      "answer": "Pasang aplikasi, tentukan tujuan utama, pilih tim dan peran, lalu atur komunikasi antartim. Beri tahu agen tim mana yang harus dihubungi langsung saat serah terima. Pesan antartim dikirim ke pemimpin tim tujuan. Minta pemimpin tim melaporkan hanya hasil, kendala, dan hal yang perlu diputuskan. Anda juga bisa terlibat langsung kapan saja."
     },
     {
       "id": "privasi",

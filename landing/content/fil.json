@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Ikaw ang boss: itakda ang pangkalahatang layunin, pumili ng teams at roles, at ayusin ang komunikasyon. Magkakaugnay na teams ang nagtutulungan; hilingin sa team lead na mag-ulat lang ng resulta, hadlang, at mga kailangang desisyon."
+    "subtitle": "Ikaw ang boss: itakda ang pangkalahatang layunin, pumili ng teams at roles, at ayusin ang komunikasyon. Sabihin sa agents kung aling team ang direktang kokontakin para sa handoff. Hilingin sa team lead na mag-ulat lang ng resulta, hadlang, at mga kailangang desisyon."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Ano ang Agent Teams?",
-      "answer": "Libre at open-source na desktop app para pamunuan ang AI agent teams. Magtalaga ng roles, mag-delegate ng gawain, at pag-ugnayin ang komunikasyon ng teams. Sinusuportahan ang Claude Code, Codex, at OpenCode runtimes."
+      "answer": "Libre at open-source na desktop app para pamunuan ang AI agent teams. Magtalaga ng roles, mag-delegate ng gawain, at sabihin kung aling team ang kokontakin para sa handoff. Sinusuportahan ang Claude Code, Codex, at OpenCode runtimes."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Paano ito gumagana?",
-      "answer": "I-install ang app, itakda ang pangkalahatang layunin, pumili ng teams at roles, at ayusin ang komunikasyon nila. Magkakaugnay na teams ang nagtutulungan. Hilingin sa team lead na mag-ulat lang ng resulta, hadlang, at mga kailangang desisyon; puwede ka ring direktang makilahok anumang oras."
+      "answer": "I-install ang app, itakda ang pangkalahatang layunin, pumili ng teams at roles, at ayusin ang komunikasyon nila. Sabihin sa agents kung aling team ang direktang kokontakin para sa handoff. Sa lead ng kabilang team ipinapadala ang cross-team message. Hilingin sa team lead na mag-ulat lang ng resulta, hadlang, at mga kailangang desisyon. Puwede ka ring direktang makilahok anumang oras."
     },
     {
       "id": "privacy",

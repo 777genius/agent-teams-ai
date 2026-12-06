@@ -170,7 +170,7 @@
   },
   "meta": {
     "homeTitle": "Agent Teams - あなたが率いるAIチーム",
-    "homeDescription": "目標を定め、役割と仕事を任せ、AIエージェントのチーム同士を連携。リーダーに成果・障害・判断事項の報告を頼める無料オープンソースのデスクトップアプリ。",
+    "homeDescription": "目標を定め、役割と仕事を任せ、引き継ぎ先のチームをAIエージェントに指定。リーダーに成果・障害・判断事項の報告を頼める無料オープンソースのデスクトップアプリ。",
     "keywords": "AIエージェントチーム, 役割分担, タスク委任, チーム間コミュニケーション, マルチエージェント連携, Claude Code, Codex, OpenCode",
     "downloadTitle": "macOS、Windows、Linux向けAgent Teamsをダウンロード",
     "downloadDescription": "macOS、Windows、Linux向けAgent Teamsをダウンロード。目標、チーム、役割、連絡方法を決めてAIに仕事を任せましょう。Claude Code、Codex、OpenCodeに対応。"

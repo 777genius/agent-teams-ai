@@ -1,6 +1,6 @@
 ---
 title: "Führen Sie KI-Agententeams zu einem gemeinsamen Ziel"
-description: "Legen Sie Ziel, Rollen und Kommunikationsregeln fest. KI-Agenten koordinieren Aufgaben und Übergaben zwischen verbundenen Teams in einer kostenlosen lokalen Desktop-App."
+description: "Legen Sie Ziel, Rollen und Kommunikationsregeln fest. KI-Agenten koordinieren Aufgaben und Übergaben zwischen Teams in einer kostenlosen lokalen Desktop-App."
 lang: de-DE
 layout: home
 hero:
@@ -30,7 +30,7 @@ features:
     linkText: "Koordination verstehen"
   - icon: '03'
     title: "Teamübergreifend zusammenarbeiten"
-    details: "Verbundene Teams können Nachrichten austauschen, Vereinbarungen treffen und Ergebnisse übergeben."
+    details: "Adressieren Sie ein anderes sichtbares Team mit seinem Namen. Dessen Lead empfängt die Nachricht und koordiniert die Übergabe."
     link: /de/guide/agent-workflow#teamübergreifende-kommunikation
     linkText: "Teamübergreifende Kommunikation"
   - icon: '04'
@@ -40,7 +40,7 @@ features:
     linkText: "Briefing schreiben"
   - icon: '05'
     title: "Fortschritt im Blick behalten"
-    details: "Verfolgen Sie Zuständigkeiten, Abhängigkeiten und Status; Abschluss und Freigabe bleiben getrennt."
+    details: "Verfolgen Sie Zuständigkeiten, Abhängigkeiten und Status. Abschluss und Freigabe bleiben getrennt."
     link: /de/guide/agent-workflow
     linkText: "Arbeit verfolgen"
   - icon: '06'
@@ -64,12 +64,12 @@ Beispiel für einen Lead, UI-Entwickler und Tester, die mit dem Team orders-api 
 
 ```text
 Ziel: Gefilterte Bestellungen als CSV exportieren. Bestehende Filter müssen weiter funktionieren.
-Rollen: Der Lead koordiniert; der UI-Entwickler ergänzt den Export; der Tester prüft leere Ergebnisse und Downloadfehler.
+Rollen: Der Lead koordiniert. Der UI-Entwickler ergänzt den Export. Der Tester prüft leere Ergebnisse und Downloadfehler.
 Kommunikation: Fragt das Team orders-api nach Export-Endpunkt, CSV-Format und Fehlerfällen. Stimmt den Vertrag vor der Umsetzung ab und übergebt anschließend die Testergebnisse.
 Berichte: Melde mir nur Meilensteine, Hindernisse und Entscheidungen, die ich treffen muss. Nenne zum Abschluss das Ergebnis, durchgeführte Prüfungen und verbleibende Einschränkungen.
 ```
 
-Auf dem Board sehen Sie Zuständigkeiten, Abhängigkeiten und Aufgabenstatus. Prüfen Sie vor der Freigabe, ob das Ergebnis das Ziel erfüllt; bei Bedarf können Sie Codeänderungen im Detail ansehen.
+Auf dem Board sehen Sie Zuständigkeiten, Abhängigkeiten und Aufgabenstatus. Prüfen Sie vor der Freigabe, ob das Ergebnis das Ziel erfüllt. Bei Bedarf können Sie Codeänderungen im Detail ansehen.
 
 ## Nächste Schritte nach dem Start
 

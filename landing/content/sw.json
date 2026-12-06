@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Wewe ndiye msimamizi: weka lengo, chagua timu na majukumu, na panga mawasiliano. Timu zilizounganishwa huratibu kazi zao. Mwombe kiongozi akuletee tu matokeo, vikwazo na maamuzi yanayohitaji ushiriki wako."
+    "subtitle": "Wewe ndiye msimamizi: weka lengo, chagua timu na majukumu, na panga mawasiliano. Waambie mawakala wawasiliane moja kwa moja na timu gani ili kukabidhi kazi. Mwombe kiongozi akuletee tu matokeo, vikwazo na maamuzi yanayohitaji ushiriki wako."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Agent Teams ni nini?",
-      "answer": "Programu ya eneo-kazi ya kuongoza timu za mawakala wa AI: unaweka lengo, unagawa majukumu na kukabidhi kazi. Mawakala na timu zilizounganishwa huwasiliana na kuratibu kazi zao. Inatumika na Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax na Kiro."
+      "answer": "Programu ya eneo-kazi ya kuongoza timu za mawakala wa AI: unaweka lengo, unagawa majukumu na kukabidhi kazi. Mawakala wanaweza kukabidhi kazi kwa timu nyingine kwa kutuma ujumbe kwa viongozi wake. Inatumika na Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax na Kiro."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Inafanyaje kazi?",
-      "answer": "Weka lengo, unda timu, gawa majukumu na amua nani awasiliane na nani. Unganisha timu zinazopaswa kushirikiana. Mwombe kiongozi aripoti tu matokeo, vikwazo na maamuzi yanayohitaji ushiriki wako. Unaweza kukagua kazi na mazungumzo unapohitaji."
+      "answer": "Weka lengo, unda timu, gawa majukumu na amua nani awasiliane na nani. Waambie mawakala wawasiliane moja kwa moja na timu gani ili kukabidhi kazi. Ujumbe unamfikia kiongozi wa timu hiyo. Mwombe kiongozi aripoti tu matokeo, vikwazo na maamuzi yanayohitaji ushiriki wako. Unaweza kukagua kazi na mazungumzo unapohitaji."
     },
     {
       "id": "privacy",

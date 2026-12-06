@@ -1,6 +1,6 @@
 ---
 title: Quickstart – Agent Teams Docs
-description: Install the app, brief a small team, delegate work, and assess the lead’s report with any required human approval.
+description: Install the app, brief a small team, delegate work, and assess the lead’s results and project decisions.
 ---
 
 # Quickstart
@@ -122,11 +122,13 @@ For the first launch, prefer a team shape like this:
 
 Avoid starting with five or more teammates. More agents increase concurrency, logs, provider usage, and conflict risk before you know the setup is healthy.
 
+Before launching, open **Optional launch settings** when creating the team, or the permissions option in the launch dialog. **Auto-approve all tools** is enabled by default. Saved settings may differ. Turn it off for manual tool requests where the selected runtime supports them, and check its permission rules and the team’s auto-allow and timeout settings. Asking the lead to consult you does not change tool permissions.
+
 ## 5. Give the lead a concrete goal
 
 Write the goal like you would brief an engineering lead:
 
-Ask the lead to delegate tasks by role, coordinate teammates, and report results, blockers, and decisions that need your input. State which actions require your approval.
+Ask the lead to delegate tasks by role, coordinate teammates, and report results, blockers, and decisions that need your input. Name the project decisions you want to make yourself, such as a scope change or a design tradeoff.
 
 ```text
 Improve the onboarding flow. Split the work into tasks, keep changes small, and ask for review before broad refactors.
@@ -148,7 +150,7 @@ The lead creates tasks, assigns work, and coordinates teammates. You can watch p
 
 ## 6. Review results
 
-Start with the lead’s report of results, verification, blockers, and decisions that need your input. If human approval is configured, complete that review before approving. Open task details, diffs, or logs when you need evidence or want to investigate a change.
+Start with the lead’s report of results, verification, blockers, and decisions that need your input. Accept the task result when it meets your criteria. This is separate from permission to run tools. Open task details, diffs, or logs when you need evidence or want to investigate a change.
 
 See [Code review](/guide/code-review) for the full review workflow.
 

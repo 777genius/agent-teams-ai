@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Anda memimpin: tetapkan matlamat utama, pilih pasukan dan peranan, serta atur komunikasi. Pasukan yang dihubungkan saling menyelaras; minta ketua pasukan melaporkan hanya hasil, halangan dan perkara yang memerlukan keputusan anda."
+    "subtitle": "Anda memimpin: tetapkan matlamat utama, pilih pasukan dan peranan, serta atur komunikasi. Beritahu agen pasukan yang perlu dihubungi terus untuk serahan tugas. Minta ketua pasukan melaporkan hanya hasil, halangan dan perkara yang memerlukan keputusan anda."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Apa itu Agent Teams?",
-      "answer": "Aplikasi desktop percuma dan sumber terbuka untuk memimpin pasukan agen AI. Bahagikan peranan, agihkan tugas dan hubungkan komunikasi antara pasukan. Menyokong persekitaran pelaksanaan Claude Code, Codex dan OpenCode."
+      "answer": "Aplikasi desktop percuma dan sumber terbuka untuk memimpin pasukan agen AI. Bahagikan peranan, agihkan tugas dan nyatakan pasukan yang perlu dihubungi untuk serahan tugas. Menyokong persekitaran pelaksanaan Claude Code, Codex dan OpenCode."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Bagaimana ia berfungsi?",
-      "answer": "Pasang aplikasi, tetapkan matlamat utama, pilih pasukan dan peranan, kemudian atur komunikasi antara pasukan. Pasukan yang dihubungkan bekerjasama. Minta ketua pasukan melaporkan hanya hasil, halangan dan perkara yang memerlukan keputusan; anda boleh turut serta pada bila-bila masa."
+      "answer": "Pasang aplikasi, tetapkan matlamat utama, pilih pasukan dan peranan, kemudian atur komunikasi antara pasukan. Beritahu agen pasukan yang perlu dihubungi terus untuk serahan tugas. Mesej antara pasukan dihantar kepada ketua pasukan penerima. Minta ketua pasukan melaporkan hanya hasil, halangan dan perkara yang memerlukan keputusan. Anda boleh turut serta pada bila-bila masa."
     },
     {
       "id": "privacy",

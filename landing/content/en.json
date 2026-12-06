@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "What is Agent Teams?",
-      "answer": "A desktop app for leading AI agent teams with local coordination. Choose roles, delegate goals, and connect teams so they can coordinate their work."
+      "answer": "A desktop app for leading AI agent teams with local coordination. Choose roles, delegate goals, and tell agents which team’s lead to contact for a handoff."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "How does it work?",
-      "answer": "Create teams, assign roles, and set a high-level goal. Choose how agents and linked teams communicate, then ask your lead to bring you only results, blockers, and decisions that need your input."
+      "answer": "Create teams, assign roles, and set a high-level goal. Tell agents which team’s lead to contact directly for a handoff, then ask your lead to bring you only results, blockers, and decisions that need your input."
     },
     {
       "id": "privacy",

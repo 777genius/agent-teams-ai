@@ -1,6 +1,6 @@
 ---
 title: Démarrage rapide – Documentation Agent Teams
-description: Installez l’application, donnez un objectif à une petite équipe, déléguez et évaluez le rapport du lead avec les validations humaines requises.
+description: Installez l’application, donnez un objectif à une petite équipe, déléguez et évaluez les résultats et les décisions du projet à partir du rapport du lead.
 lang: fr-FR
 ---
 
@@ -123,11 +123,13 @@ Pour le premier lancement, privilégiez une forme d'équipe comme celle-ci :
 
 Évitez de commencer avec cinq coéquipiers ou plus. Davantage d'agents augmentent la concurrence, les journaux, l'utilisation des fournisseurs et le risque de conflits avant que vous ne sachiez que la configuration est saine.
 
+Avant le lancement, ouvrez **Optional launch settings (options de lancement)** lors de la création de l’équipe, ou l’option de permissions de la fenêtre de lancement. **Auto-approve all tools (approuver automatiquement tous les outils)** est activé par défaut. Les réglages enregistrés peuvent différer. Désactivez-le pour demander des autorisations manuelles si le runtime choisi les prend en charge, puis vérifiez ses règles de permissions et les réglages d’autorisation automatique et de délai de l’équipe. Demander au lead de vous consulter ne change pas les permissions des outils.
+
 ## 5. Donner au lead un objectif concret
 
 Rédigez l'objectif comme vous briefieriez un lead d'ingénierie :
 
-Demandez au lead de déléguer selon les rôles, de coordonner les membres et de signaler les résultats, les blocages et les décisions à prendre. Précisez les actions qui nécessitent votre accord.
+Demandez au lead de déléguer selon les rôles, de coordonner les membres et de signaler les résultats, les blocages et les décisions à prendre. Précisez les décisions du projet que vous souhaitez prendre vous-même, comme un changement de périmètre ou un choix de conception.
 
 ```text
 Improve the onboarding flow. Split the work into tasks, keep changes small, and ask for review before broad refactors.
@@ -149,7 +151,7 @@ Le lead crée les tâches, attribue le travail et coordonne les coéquipiers. Vo
 
 ## 6. Examiner les résultats
 
-Commencez par le rapport du lead sur les résultats, les vérifications, les blocages et les décisions qui nécessitent votre avis. Si une validation humaine est configurée, effectuez la revue requise avant d’approuver. Ouvrez les détails des tâches, les diffs ou les journaux lorsque vous avez besoin de preuves ou de précisions.
+Commencez par le rapport du lead sur les résultats, les vérifications, les blocages et les décisions qui nécessitent votre avis. Acceptez le résultat de la tâche lorsqu’il répond à vos critères. Cette validation est distincte de l’autorisation d’exécuter des outils. Ouvrez les détails des tâches, les diffs ou les journaux lorsque vous avez besoin de preuves ou de précisions.
 
 Voir [Revue de code](/fr/guide/code-review) pour le flux de travail de revue complet.
 

@@ -1,6 +1,6 @@
 ---
 title: Schnellstart – Agent Teams Dokumentation
-description: Installieren Sie die App, briefen Sie ein kleines Team, delegieren Sie Aufgaben und bewerten Sie den Bericht des Leads samt erforderlicher menschlicher Freigabe.
+description: Installieren Sie die App, briefen Sie ein kleines Team, delegieren Sie Aufgaben und bewerten Sie Ergebnisse und Projektentscheidungen anhand des Berichts des Leads.
 lang: de-DE
 ---
 
@@ -123,11 +123,13 @@ Bevorzugen Sie für den ersten Start eine Teamform wie diese:
 
 Vermeiden Sie es, mit fünf oder mehr Teammitgliedern zu beginnen. Mehr Agenten erhöhen Parallelität, Logs, Anbieternutzung und Konfliktrisiko, bevor Sie wissen, dass die Einrichtung gesund ist.
 
+Öffnen Sie vor dem Start **Optional launch settings (optionale Starteinstellungen)** beim Erstellen des Teams oder die Berechtigungsoption im Startdialog. **Auto-approve all tools (alle Werkzeuge automatisch genehmigen)** ist standardmäßig aktiviert. Gespeicherte Einstellungen können abweichen. Deaktivieren Sie diese Option für manuelle Anfragen, sofern die gewählte Runtime sie unterstützt, und prüfen Sie deren Berechtigungsregeln sowie die automatischen Freigaben und Zeitlimits des Teams. Die Bitte an den Lead, Sie zu fragen, ändert die Werkzeugberechtigungen nicht.
+
 ## 5. Dem Lead ein konkretes Ziel geben
 
 Formulieren Sie das Ziel so, wie Sie einen Engineering-Lead briefen würden:
 
-Bitten Sie den Lead, Aufgaben nach Rollen zu delegieren, Teammitglieder zu koordinieren und Ergebnisse, Hindernisse und offene Entscheidungen zu melden. Legen Sie fest, welche Aktionen Ihre Freigabe erfordern.
+Bitten Sie den Lead, Aufgaben nach Rollen zu delegieren, Teammitglieder zu koordinieren und Ergebnisse, Hindernisse und offene Entscheidungen zu melden. Benennen Sie die Projektentscheidungen, die Sie selbst treffen möchten, etwa eine Änderung des Umfangs oder eine Entwurfsentscheidung.
 
 ```text
 Improve the onboarding flow. Split the work into tasks, keep changes small, and ask for review before broad refactors.
@@ -149,7 +151,7 @@ Der Lead erstellt Aufgaben, weist Arbeit zu und koordiniert die Teammitglieder. 
 
 ## 6. Ergebnisse überprüfen
 
-Beginnen Sie mit dem Bericht des Leads zu Ergebnissen, Prüfungen, Hindernissen und Entscheidungen, die Ihre Eingabe benötigen. Ist eine menschliche Freigabe eingerichtet, führen Sie die dafür nötige Prüfung vor der Freigabe durch. Öffnen Sie Aufgabendetails, Diffs oder Logs, wenn Sie Belege oder weitere Einzelheiten benötigen.
+Beginnen Sie mit dem Bericht des Leads zu Ergebnissen, Prüfungen, Hindernissen und Entscheidungen, die Ihre Eingabe benötigen. Nehmen Sie das Aufgabenergebnis ab, wenn es Ihre Kriterien erfüllt. Dies ist von der Erlaubnis zur Werkzeugausführung getrennt. Öffnen Sie Aufgabendetails, Diffs oder Logs, wenn Sie Belege oder weitere Einzelheiten benötigen.
 
 Siehe [Code-Review](/de/guide/code-review) für den vollständigen Review-Workflow.
 

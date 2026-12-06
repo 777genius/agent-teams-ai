@@ -119,4 +119,4 @@ The live process section shows URLs and running processes when agents start loca
 
 ## Cross-team communication
 
-Agents can send messages to other teams when teams are linked. Use this for handoffs, shared libraries, or status checks between squads.
+Agents can address another visible team by name, such as `orders-api`. The message is delivered to that team’s lead. Use this for handoffs, shared libraries, or status checks. Team relations form a visual map of the organization.

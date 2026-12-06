@@ -13,7 +13,7 @@ import { buildPageSeoHead, normalizeBase, rewriteDownloadLinks, trimTrailingSlas
 const REPO = "777genius/agent-teams-ai";
 const SITE_TITLE = "Agent Teams Docs";
 const SITE_DESCRIPTION =
-  "Lead AI agent teams from a local desktop app. Set goals, roles, communication rules, and key decision checkpoints; agents coordinate work and linked teams collaborate.";
+  "Lead AI agent teams from a local desktop app. Set goals, roles, communication rules, and key decision checkpoints. Agents coordinate work and message other teams by name through their leads.";
 
 const appBase = normalizeBase(process.env.NUXT_APP_BASE_URL || "/");
 const embeddedDocsBase = appBase === "/" ? "/docs/" : `${appBase}docs/`;
@@ -128,7 +128,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Agent Teams 文档",
       siteDescription:
-        "从本地桌面应用领导 AI 智能体团队。设定目标、角色、沟通规则和关键决策节点，让智能体协调工作，让已关联的团队协作。",
+        "从本地桌面应用领导 AI 智能体团队。设定目标、角色、沟通规则和关键决策节点，让智能体协调工作，并按名称向其他团队发送消息，由对方负责人接收。",
       nav: { guide: "指南", developers: "开发者", reference: "参考", troubleshooting: "故障排查", download: "下载" },
       sidebarGroups: { start: "开始", guide: "指南", operations: "运维", developers: "开发者", reference: "参考" },
       sidebarItems: {
@@ -176,7 +176,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Documentación de Agent Teams",
       siteDescription:
-        "Dirige equipos de agentes de IA desde una aplicación de escritorio local. Define objetivos, roles, reglas de comunicación y decisiones clave; los agentes coordinan el trabajo y los equipos vinculados colaboran.",
+        "Dirige equipos de agentes de IA desde una aplicación de escritorio local. Define objetivos, roles, reglas de comunicación y decisiones clave. Los agentes coordinan el trabajo y envían mensajes a otros equipos por su nombre, a través de sus líderes.",
       nav: {
         guide: "Guía",
         developers: "Desarrolladores",
@@ -236,7 +236,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Agent Teams ドキュメント",
       siteDescription:
-        "ローカルデスクトップアプリで AI エージェントチームを率いましょう。目標、役割、連絡ルール、重要な判断を確認するタイミングを定めると、エージェントが作業を調整し、連携したチームが協力します。",
+        "ローカルデスクトップアプリで AI エージェントチームを率いましょう。目標、役割、連絡ルール、重要な判断を確認するタイミングを定めると、エージェントが作業を調整します。他のチームには名前を指定してメッセージを送り、そのリードに届けられます。",
       nav: {
         guide: "ガイド",
         developers: "開発者向け",
@@ -296,7 +296,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Documentation Agent Teams",
       siteDescription:
-        "Dirigez des équipes d’agents IA depuis une application de bureau locale. Définissez objectifs, rôles, règles de communication et points de décision ; les agents coordonnent le travail et les équipes liées collaborent.",
+        "Dirigez des équipes d’agents IA depuis une application de bureau locale. Définissez objectifs, rôles, règles de communication et points de décision. Les agents coordonnent le travail et adressent des messages aux autres équipes par leur nom, via leurs responsables.",
       nav: {
         guide: "Guide",
         developers: "Développeurs",
@@ -356,7 +356,7 @@ const additionalLocales: DocsLocaleDefinition[] = [
     strings: {
       siteTitle: "Agent Teams Dokumentation",
       siteDescription:
-        "Führe KI-Agententeams in einer lokalen Desktop-App. Lege Ziele, Rollen, Kommunikationsregeln und wichtige Entscheidungspunkte fest; Agenten koordinieren die Arbeit und verknüpfte Teams arbeiten zusammen.",
+        "Führe KI-Agententeams in einer lokalen Desktop-App. Lege Ziele, Rollen, Kommunikationsregeln und wichtige Entscheidungspunkte fest. Agenten koordinieren die Arbeit und senden Nachrichten über den Teamnamen an die jeweiligen Leads.",
       nav: {
         guide: "Anleitung",
         developers: "Entwickler",
@@ -657,7 +657,7 @@ export default defineConfig({
       lang: "ru-RU",
       title: "Документация Agent Teams",
       description:
-        "Руководите командами AI-агентов в локальном приложении. Задавайте цели, роли, правила общения и ключевые точки принятия решений; агенты координируют работу, а связанные команды сотрудничают.",
+        "Руководите командами ИИ-агентов в локальном приложении. Задавайте цели, роли, правила общения и ключевые точки принятия решений. Агенты координируют работу и отправляют сообщения другим командам по имени через их лидов.",
       themeConfig: {
         nav: ruNav,
         outline: {

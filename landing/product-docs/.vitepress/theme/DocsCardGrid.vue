@@ -28,7 +28,7 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
     start: [
       { title: "Start a team", desc: "Install the app and launch your first team." },
       { title: "Define roles and boundaries", desc: "Set the goal, responsibilities, and communication rules." },
-      { title: "Coordinate the work", desc: "Messages, task ownership, and handoffs between linked teams." },
+      { title: "Coordinate the work", desc: "Messages, task ownership, and handoffs between teams." },
       { title: "Write the lead brief", desc: "Specify the result and when the lead should report back." }
     ],
     reference: [
@@ -58,7 +58,7 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
     start: [
       { title: "启动团队", desc: "安装应用，启动你的第一个团队。" },
       { title: "明确角色和边界", desc: "设定目标、职责和沟通规则。" },
-      { title: "协调工作", desc: "管理消息、任务分工以及关联团队之间的成果交接。" },
+      { title: "协调工作", desc: "管理消息、任务分工以及团队之间的成果交接。" },
       { title: "编写负责人任务说明", desc: "明确预期成果以及负责人何时需要汇报。" }
     ],
     reference: [
@@ -73,7 +73,7 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
     start: [
       { title: "Pon en marcha un equipo", desc: "Instala la aplicación y lanza tu primer equipo." },
       { title: "Define roles y límites", desc: "Fija el objetivo, las responsabilidades y las reglas de comunicación." },
-      { title: "Coordina el trabajo", desc: "Mensajes, responsables de tareas y entregas entre equipos vinculados." },
+      { title: "Coordina el trabajo", desc: "Mensajes, responsables de tareas y entregas entre equipos." },
       { title: "Redacta el encargo al líder", desc: "Especifica el resultado y cuándo debe informarte el líder." }
     ],
     reference: [
@@ -103,7 +103,7 @@ const CARD_TEXT: Record<string, { start: CardText[]; reference: CardText[] }> = 
     start: [
       { title: "Lancez une équipe", desc: "Installez l’application et lancez votre première équipe." },
       { title: "Définissez les rôles et les limites", desc: "Fixez l’objectif, les responsabilités et les règles de communication." },
-      { title: "Coordonnez le travail", desc: "Messages, responsables des tâches et transmissions entre équipes liées." },
+      { title: "Coordonnez le travail", desc: "Messages, responsables des tâches et transmissions entre équipes." },
       { title: "Rédigez les consignes du responsable", desc: "Précisez le résultat attendu et les moments où le responsable doit vous informer." }
     ],
     reference: [

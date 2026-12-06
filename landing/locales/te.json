@@ -171,9 +171,9 @@
   "meta": {
     "keywords": "AI ఏజెంట్ టీమ్‌లు, ఏజెంట్ పాత్రలు, పని అప్పగింత, టీమ్ సంభాషణ, టీమ్ సమన్వయం, Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro",
     "homeTitle": "Agent Teams — మీ AI టీమ్‌లను నడిపించండి",
-    "homeDescription": "లక్ష్యాన్ని నిర్దేశించండి, AI ఏజెంట్ల పాత్రలను ఎంచుకుని, అనుసంధానించిన టీమ్‌లకు పని అప్పగించండి. ఉచిత, ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్‌లో టీమ్ సంభాషణ, పని సమన్వయం.",
+    "homeDescription": "లక్ష్యాన్ని నిర్దేశించండి, AI ఏజెంట్ల పాత్రలను ఎంచుకుని, టీమ్‌లకు పని అప్పగించండి. ఉచిత, ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్‌లో టీమ్ సంభాషణ, పని సమన్వయం.",
     "downloadTitle": "macOS, Windows మరియు Linux కోసం Agent Teams డౌన్‌లోడ్ చేయండి",
-    "downloadDescription": "లక్ష్యాన్ని నిర్దేశించండి, AI ఏజెంట్ల పాత్రలను ఎంచుకుని, అనుసంధానించిన టీమ్‌లకు పని అప్పగించండి. ఉచిత, ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్‌లో టీమ్ సంభాషణ, పని సమన్వయం. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
+    "downloadDescription": "లక్ష్యాన్ని నిర్దేశించండి, AI ఏజెంట్ల పాత్రలను ఎంచుకుని, టీమ్‌లకు పని అప్పగించండి. ఉచిత, ఓపెన్ సోర్స్ డెస్క్‌టాప్ యాప్‌లో టీమ్ సంభాషణ, పని సమన్వయం. Claude Code, Codex, OpenCode, Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, Kiro."
   },
   "error": {
     "notFoundTitle": "పేజీ కనుగొనబడలేదు",

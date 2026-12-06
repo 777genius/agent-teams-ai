@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Bạn là người chỉ huy: đặt mục tiêu tổng thể, chọn đội, vai trò và cách trao đổi. Các đội được kết nối cùng phối hợp; bạn có thể yêu cầu trưởng nhóm chỉ báo cáo kết quả, vướng mắc và việc cần quyết định."
+    "subtitle": "Bạn là người chỉ huy: đặt mục tiêu tổng thể, chọn đội, vai trò và cách trao đổi. Chỉ rõ đội mà tác tử cần liên hệ trực tiếp khi bàn giao. Bạn có thể yêu cầu trưởng nhóm chỉ báo cáo kết quả, vướng mắc và việc cần quyết định."
   },
   "features": [
     {
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Hoat dong nhu the nao?",
-      "answer": "Cài ứng dụng, đặt mục tiêu tổng thể, chọn đội và vai trò rồi thiết lập cách trao đổi giữa các đội. Các đội được kết nối cùng phối hợp. Bạn có thể yêu cầu trưởng nhóm chỉ báo cáo kết quả, vướng mắc và việc cần quyết định, hoặc trực tiếp tham gia bất cứ lúc nào."
+      "answer": "Cài ứng dụng, đặt mục tiêu tổng thể, chọn đội và vai trò rồi thiết lập cách trao đổi giữa các đội. Chỉ rõ đội mà tác tử cần liên hệ trực tiếp khi bàn giao. Tin nhắn liên đội được gửi đến trưởng nhóm của đội nhận. Bạn có thể yêu cầu trưởng nhóm chỉ báo cáo kết quả, vướng mắc và việc cần quyết định, hoặc trực tiếp tham gia bất cứ lúc nào."
     },
     {
       "id": "privacy",

@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Geben Sie das Ziel vor, wählen Sie Rollen und Teams und legen Sie die Kommunikation fest. Vernetzte Teams stimmen die Arbeit ab. Bitten Sie die Teamleitung, Ergebnisse, Hindernisse und nötige Entscheidungen zu melden."
+    "subtitle": "Geben Sie das Ziel vor, wählen Sie Rollen und Teams und legen Sie die Kommunikation fest. Sagen Sie den Agenten, welche Teamleitung sie für eine Übergabe kontaktieren sollen. Bitten Sie die Teamleitung, Ergebnisse, Hindernisse und nötige Entscheidungen zu melden."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Was ist Agent Teams?",
-      "answer": "Eine Desktop-App zur Führung von KI-Agententeams mit lokaler Koordination. Wählen Sie Rollen, delegieren Sie Ziele und vernetzen Sie Teams, damit sie ihre Arbeit abstimmen können."
+      "answer": "Eine Desktop-App zur Führung von KI-Agententeams mit lokaler Koordination. Wählen Sie Rollen, delegieren Sie Ziele und sagen Sie Agenten, welche Teamleitung sie direkt kontaktieren sollen."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Wie funktioniert es?",
-      "answer": "Erstellen Sie Teams, verteilen Sie Rollen und geben Sie ein übergeordnetes Ziel vor. Legen Sie fest, wie Agenten und vernetzte Teams kommunizieren. Bitten Sie die Teamleitung, Ihnen nur Ergebnisse, Hindernisse und Entscheidungen vorzulegen, die Ihre Mitwirkung brauchen."
+      "answer": "Erstellen Sie Teams, verteilen Sie Rollen und geben Sie ein übergeordnetes Ziel vor. Sagen Sie Agenten, welche Teamleitung sie für eine Übergabe direkt kontaktieren sollen. Bitten Sie die Teamleitung, Ihnen nur Ergebnisse, Hindernisse und Entscheidungen vorzulegen, die Ihre Mitwirkung brauchen."
     },
     {
       "id": "privacy",

@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Defina o objetivo, escolha funções e equipes e decida como elas se comunicam. Equipes conectadas coordenam o trabalho; peça ao líder resultados, impedimentos e decisões que precisam de você."
+    "subtitle": "Defina o objetivo, escolha funções e equipes e decida como elas se comunicam. Diga aos agentes qual líder de outra equipe devem contatar para entregar resultados. Peça ao líder resultados, impedimentos e decisões que precisam de você."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "O que é Agent Teams?",
-      "answer": "Um app desktop para liderar equipes de agentes de IA com coordenação local. Escolha funções, delegue objetivos e conecte equipes para que possam coordenar o trabalho."
+      "answer": "Um app desktop para liderar equipes de agentes de IA com coordenação local. Escolha funções, delegue objetivos e diga aos agentes qual líder de equipe devem contatar diretamente."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Como funciona?",
-      "answer": "Crie equipes, atribua funções e defina um objetivo geral. Escolha como os agentes e as equipes conectadas se comunicam e peça ao líder que traga apenas resultados, impedimentos e decisões que exigem sua participação."
+      "answer": "Crie equipes, atribua funções e defina um objetivo geral. Diga aos agentes qual líder de outra equipe devem contatar diretamente para entregar resultados e peça ao líder que traga apenas resultados, impedimentos e decisões que exigem sua participação."
     },
     {
       "id": "privacy",

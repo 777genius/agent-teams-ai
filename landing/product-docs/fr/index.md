@@ -1,6 +1,6 @@
 ---
 title: "Dirigez des équipes d’agents IA vers un objectif commun"
-description: "Définissez l’objectif, les rôles et les règles de communication. Les agents coordonnent les tâches et les transmissions entre équipes liées dans une application locale gratuite."
+description: "Définissez l’objectif, les rôles et les règles de communication. Les agents coordonnent les tâches et les transmissions entre équipes dans une application locale gratuite."
 lang: fr-FR
 layout: home
 hero:
@@ -30,7 +30,7 @@ features:
     linkText: "Comprendre la coordination"
   - icon: '03'
     title: "Coordonnez plusieurs équipes"
-    details: "Les équipes liées peuvent échanger des messages, convenir de contrats et se transmettre des résultats."
+    details: "Adressez un message à une autre équipe visible par son nom. Son responsable le reçoit et coordonne la transmission."
     link: /fr/guide/agent-workflow#communication-inter-équipes
     linkText: "Communication inter-équipes"
   - icon: '04'
@@ -40,7 +40,7 @@ features:
     linkText: "Rédiger une consigne"
   - icon: '05'
     title: "Suivez la progression"
-    details: "Consultez les responsables, les dépendances et les états ; terminer une tâche et l’approuver sont deux étapes distinctes."
+    details: "Consultez les responsables, les dépendances et les états. Terminer une tâche et l’approuver sont deux étapes distinctes."
     link: /fr/guide/agent-workflow
     linkText: "Suivre le travail"
   - icon: '06'
@@ -64,12 +64,12 @@ Exemple pour un responsable, un développeur d’interface et un testeur qui col
 
 ```text
 Objectif : exporter les commandes filtrées au format CSV en préservant les filtres existants.
-Rôles : le responsable coordonne ; le développeur d’interface ajoute l’export ; le testeur vérifie les résultats vides et les erreurs de téléchargement.
+Rôles : le responsable coordonne. Le développeur d’interface ajoute l’export. Le testeur vérifie les résultats vides et les erreurs de téléchargement.
 Communication : demandez à l’équipe nommée orders-api le point d’accès, le format CSV et les cas d’erreur. Convenez du contrat avant l’implémentation, puis transmettez les résultats des tests.
 Comptes rendus : signale-moi uniquement les étapes clés, les blocages et les décisions que je dois prendre. À la fin, indique le résultat, les vérifications effectuées et les limites restantes.
 ```
 
-Le tableau affiche les responsables, les dépendances et l’état des tâches. Avant d’approuver le travail, vérifiez que le résultat répond à l’objectif ; consultez les modifications de code si vous avez besoin de ce niveau de détail.
+Le tableau affiche les responsables, les dépendances et l’état des tâches. Avant d’approuver le travail, vérifiez que le résultat répond à l’objectif. Consultez les modifications de code si vous avez besoin de ce niveau de détail.
 
 ## Étapes suivantes après le lancement
 

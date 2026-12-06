@@ -170,7 +170,7 @@
   },
   "meta": {
     "homeTitle": "Agent Teams - 你来掌舵，AI 团队协作",
-    "homeDescription": "设定目标、分配角色、委派任务，让相互连接的 AI 智能体团队协同工作。请负责人汇报成果、阻碍和待决策事项。免费开源桌面应用。",
+    "homeDescription": "设定目标、分配角色、委派任务，告诉 AI 智能体交接时应联系哪个团队。请负责人汇报成果、阻碍和待决策事项。免费开源桌面应用。",
     "keywords": "AI 智能体团队, 智能体角色, 任务委派, 团队沟通, 多智能体协作, Claude Code, Codex, OpenCode",
     "downloadTitle": "下载适用于 macOS、Windows 和 Linux 的 Agent Teams",
     "downloadDescription": "下载适用于 macOS、Windows 和 Linux 的 Agent Teams。设定目标、组建 AI 团队、安排角色与沟通，支持 Claude Code、Codex 和 OpenCode。"

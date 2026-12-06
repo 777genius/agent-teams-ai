@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "Définissez le cap, choisissez les rôles et les équipes, puis leur façon de communiquer. Les équipes reliées coordonnent le travail ; demandez au responsable les résultats, les blocages et les décisions qui vous concernent."
+    "subtitle": "Définissez le cap, choisissez les rôles et les équipes, puis leur façon de communiquer. Indiquez aux agents le responsable de l’autre équipe à contacter pour une transmission. Demandez au responsable les résultats, les blocages et les décisions qui vous concernent."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "Qu'est-ce que Agent Teams ?",
-      "answer": "Une application de bureau pour diriger des équipes d’agents IA avec une coordination locale. Choisissez les rôles, déléguez les objectifs et reliez les équipes pour qu’elles puissent coordonner leur travail."
+      "answer": "Une application de bureau pour diriger des équipes d’agents IA avec une coordination locale. Choisissez les rôles, déléguez les objectifs et indiquez aux agents le responsable d’équipe à contacter directement."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "Comment ça marche ?",
-      "answer": "Créez des équipes, attribuez les rôles et fixez un objectif global. Définissez comment les agents et les équipes reliées communiquent, puis demandez au responsable de vous remonter uniquement les résultats, les blocages et les décisions nécessitant votre avis."
+      "answer": "Créez des équipes, attribuez les rôles et fixez un objectif global. Indiquez aux agents le responsable de l’autre équipe à contacter directement pour une transmission, puis demandez au responsable de vous remonter uniquement les résultats, les blocages et les décisions nécessitant votre avis."
     },
     {
       "id": "privacy",

@@ -1,6 +1,6 @@
 ---
 title: "Dirige equipos de agentes de IA hacia un objetivo común"
-description: "Define el objetivo, los roles y la comunicación. Los agentes coordinan tareas y entregas entre equipos vinculados desde una aplicación de escritorio local y gratuita."
+description: "Define el objetivo, los roles y la comunicación. Los agentes coordinan tareas y entregas entre equipos desde una aplicación de escritorio local y gratuita."
 lang: es-ES
 layout: home
 hero:
@@ -30,7 +30,7 @@ features:
     linkText: "Entender la coordinación"
   - icon: '03'
     title: "Coordina varios equipos"
-    details: "Los equipos vinculados pueden intercambiar mensajes, acordar contratos y entregarse resultados."
+    details: "Dirige el mensaje a otro equipo visible por su nombre. Su líder lo recibe y coordina la entrega."
     link: /es/guide/agent-workflow#comunicación-entre-equipos
     linkText: "Comunicación entre equipos"
   - icon: '04'
@@ -40,7 +40,7 @@ features:
     linkText: "Redactar el encargo"
   - icon: '05'
     title: "Sigue el progreso"
-    details: "Consulta responsables, dependencias y estados; finalizar una tarea y aprobarla son pasos distintos."
+    details: "Consulta responsables, dependencias y estados. Finalizar una tarea y aprobarla son pasos distintos."
     link: /es/guide/agent-workflow
     linkText: "Seguir el trabajo"
   - icon: '06'
@@ -64,12 +64,12 @@ Ejemplo para un líder, un desarrollador de interfaz y un agente de pruebas que 
 
 ```text
 Objetivo: exportar los pedidos filtrados a CSV sin alterar los filtros existentes.
-Roles: el líder coordina; el desarrollador de interfaz añade la exportación; el agente de pruebas comprueba los resultados vacíos y los errores de descarga.
+Roles: el líder coordina. El desarrollador de interfaz añade la exportación. El agente de pruebas comprueba los resultados vacíos y los errores de descarga.
 Comunicación: consultad al equipo orders-api sobre el endpoint, el formato CSV y los posibles errores. Acordad el contrato antes de implementar y compartid después los resultados de las pruebas.
 Informes: avísame solo de hitos, bloqueos o decisiones que deba tomar. Al terminar, indica el resultado, las comprobaciones realizadas y las limitaciones pendientes.
 ```
 
-El tablero muestra responsables, dependencias y estados de las tareas. Antes de aprobar el trabajo, comprueba que el resultado cumple el objetivo; consulta los cambios de código cuando necesites más detalle.
+El tablero muestra responsables, dependencias y estados de las tareas. Antes de aprobar el trabajo, comprueba que el resultado cumple el objetivo. Consulta los cambios de código cuando necesites más detalle.
 
 ## Próximos pasos después del lanzamiento
 

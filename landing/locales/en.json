@@ -170,9 +170,9 @@
   },
   "meta": {
     "homeTitle": "Agent Teams — Lead your AI agent teams",
-    "homeDescription": "Set goals, choose roles, delegate work, and connect AI agent teams. Ask your lead for results, blockers, and decisions. Free, open-source desktop app.",
+    "homeDescription": "Set goals, choose roles, delegate work, and define handoffs between AI agent teams. Ask your lead for results, blockers, and decisions. Free, open-source desktop app.",
     "downloadTitle": "Download Agent Teams for macOS, Windows, and Linux",
-    "downloadDescription": "Download Agent Teams for macOS, Windows, and Linux. Set goals, delegate to AI teams, and connect their work. Free and open source.",
+    "downloadDescription": "Download Agent Teams for macOS, Windows, and Linux. Set goals, delegate to AI teams, and coordinate handoffs. Free and open source.",
     "keywords": "AI agent teams, agent roles, task delegation, team communication, multi-agent coordination, Claude Code, Codex, Gemini, OpenCode"
   },
   "error": {

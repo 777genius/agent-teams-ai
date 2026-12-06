@@ -170,9 +170,9 @@
   },
   "meta": {
     "homeTitle": "Agent Teams — Dirige tus equipos de agentes de IA",
-    "homeDescription": "Define objetivos, elige roles, delega trabajo y conecta equipos de agentes de IA. Pide al líder resultados, bloqueos y decisiones. App gratuita y de código abierto.",
+    "homeDescription": "Define objetivos, elige roles, delega trabajo y define las entregas entre equipos de agentes de IA. Pide al líder resultados, bloqueos y decisiones. App gratuita y de código abierto.",
     "downloadTitle": "Descargar Agent Teams para macOS, Windows y Linux",
-    "downloadDescription": "Descarga Agent Teams para macOS, Windows y Linux. Define objetivos, delega en equipos de IA y conecta su trabajo. Gratis y de código abierto.",
+    "downloadDescription": "Descarga Agent Teams para macOS, Windows y Linux. Define objetivos, delega en equipos de IA y coordina las entregas. Gratis y de código abierto.",
     "keywords": "equipos de agentes de IA, roles de agentes, delegación de tareas, comunicación entre equipos, coordinación multiagente, Claude Code, Codex, Gemini, OpenCode"
   },
   "error": {
