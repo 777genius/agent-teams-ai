@@ -75,12 +75,15 @@ interface Event {
 }
 
 /**
- * nativeFailureFields selects finite diagnostic facts from one private error.
- * Unknown names and messages produce null fields; callers must retain the
- * original error only inside the owned fixture.
+ * nativeFailureFields selects finite diagnostic facts from one native error record.
+ * Only known error fields are inspected; unrecognized labels remain null and
+ * raw messages never enter the returned projection.
  */
-function nativeFailureFields(value: string | undefined) {
-  const source = value ?? '';
+function nativeFailureFields(data: Fields) {
+  // Native onError wrappers and process errors use different fixed fields. Their
+  // combined text feeds finite classifiers; structured measurements use the original error field.
+  const value = data.level === 'ERROR' ? data.error : undefined;
+  const source = data.level === 'ERROR' ? [value, data['error.error'], data.stack].join('\n') : '';
   const status = /(?:statusCode|status|HTTP)[ "':=]+([1-5]\d{2})(?=\D|$)/.exec(source);
   const words = new Set(source.split(/\W+/));
   let requestValuesBytes: number | null = null;
@@ -88,7 +91,7 @@ function nativeFailureFields(value: string | undefined) {
   let maxTokens: number | null = null;
   let toolCount: number | null = null;
   try {
-    const parsed = JSON.parse(source) as {
+    const parsed = JSON.parse(value ?? '') as {
       error?: { requestBodyValues?: Record<string, unknown> };
       requestBodyValues?: Record<string, unknown>;
     } | null;
@@ -219,7 +222,7 @@ export function nativeLifecycleSummary(source: string) {
           ? (data['llm.runtime'] as Event['runtime'])
           : null,
       step: event === 'session_loop' ? step : null,
-      ...nativeFailureFields(level === 'ERROR' ? data.error : undefined),
+      ...nativeFailureFields(data),
     });
   }
   return {

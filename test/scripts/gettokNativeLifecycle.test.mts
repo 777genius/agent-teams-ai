@@ -39,10 +39,10 @@ await test('native error facts omit credentials, URLs, messages and request payl
       headers: { authorization: `Bearer ${secret}` },
     },
   };
-  const source = line('stream error', `error=${JSON.stringify(JSON.stringify(error))}`).replace(
-    'level=INFO',
-    'level=ERROR'
-  );
+  const source = line(
+    'stream error',
+    `error=${JSON.stringify(JSON.stringify(error))} stack=${JSON.stringify('AI_APICallError: ' + secret)}`
+  ).replace('level=INFO', 'level=ERROR');
   const event = nativeLifecycleSummary(source).events[0];
   assert.equal(event.errorClass, 'AI_APICallError');
   assert.equal(event.httpStatus, 400);
@@ -64,6 +64,25 @@ await test('native error facts omit credentials, URLs, messages and request payl
   assert.equal(unknown.httpStatus, null);
   assert.equal(unknown.admissionCode, null);
   assert.equal(unknown.requestValuesBytes, null);
+});
+
+// Native onError callbacks flatten their nested error into error.error, while
+// process failures retain the class in a stack. Both paths must remain finite.
+await test('native flattened error fields retain fixed classes without copying their text', () => {
+  const secret = 'PRIVATE_FLATTENED_NATIVE_SENTINEL';
+  for (const details of [
+    `error.error=${JSON.stringify('AI_APICallError: Bad Request ' + secret)}`,
+    `error=${JSON.stringify('Bad Request ' + secret)} stack=${JSON.stringify('AI_APICallError: ' + secret)}`,
+  ]) {
+    const summary = nativeLifecycleSummary(
+      line('stream error', details).replace('level=INFO', 'level=ERROR')
+    );
+    assert.equal(summary.events[0].errorClass, 'AI_APICallError');
+    assert.equal(summary.events[0].httpStatus, null);
+    assert(!JSON.stringify(summary).includes(secret));
+    assert(!JSON.stringify(summary).includes('Bad Request'));
+    assert.equal(nativeLifecycleSummary(line('stream error', details)).events[0].errorClass, null);
+  }
 });
 
 await test('logfmt lifecycle projects milestones and ordinals without private data', () => {
