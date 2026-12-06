@@ -16,7 +16,7 @@ export interface Locator {
   locator(selector: string): Locator;
   getByRole(role: string, options?: { name?: string | RegExp; exact?: boolean }): Locator;
   getByText(text: string | RegExp, options?: { exact?: boolean }): Locator;
-  filter(options: { hasText: string | RegExp }): Locator;
+  filter(options: { hasText?: string | RegExp; has?: Locator }): Locator;
   first(): Locator;
   nth(index: number): Locator;
   count(): Promise<number>;
@@ -73,6 +73,24 @@ export interface NativeHostTeam {
 }
 export const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Bound a single attempt without retrying an operation with an unknown outcome. */
+export async function withDeadline<T>(
+  label: string,
+  run: () => Promise<T>,
+  timeout = 120_000
+): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      run(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out: ${label}`)), timeout);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 export async function poll<T>(
   label: string,
   read: () => Promise<T | false | null | undefined>,
@@ -80,23 +98,10 @@ export async function poll<T>(
 ): Promise<T> {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      // An unresponsive renderer read must also exhaust the polling budget.
-      // Closing the owned browser during cleanup releases a timed-out CDP read.
-      const value = await Promise.race([
-        read(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(`Timed out: ${label}`)),
-            Math.max(1, deadline - Date.now())
-          );
-        }),
-      ]);
-      if (value) return value;
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    // An unresponsive renderer read must also exhaust the polling budget.
+    // Closing the owned browser during cleanup releases a timed-out CDP read.
+    const value = await withDeadline(label, read, Math.max(1, deadline - Date.now()));
+    if (value) return value;
     await delay(Math.min(200, Math.max(0, deadline - Date.now())));
   }
   throw new Error(`Timed out: ${label}`);
@@ -512,12 +517,13 @@ export async function createDesktopFixture(fixture: NativeFixture) {
             return candidate;
         return false;
       });
+      const readyPage = page;
       stage = 'secure-storage';
       const storage = await poll(
         'native secure storage startup status',
         () =>
           invoke<{ encryptionMethod: string; backend: string }>(
-            page,
+            readyPage,
             'apiKeys',
             'getStorageStatus'
           ),

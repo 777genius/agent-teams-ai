@@ -35,6 +35,7 @@ import {
   loadFixture,
   nativeSnapshot,
   poll,
+  withDeadline,
 } from './gettok-native/support.mts';
 import {
   addManagedMemberThroughUi,
@@ -347,7 +348,9 @@ async function run(): Promise<void> {
     await expectOutput(desktop, executionTeam, managedMember, 'NATIVE_TOOL_RESULT_OK');
     completed.push('actual-read-tool-and-response-fidelity');
     await assertSourcePartitions(desktop, owner, second, ordinaryMember);
-    await invoke(desktop.page, 'teams', 'stop', team);
+    await withDeadline('native team stop command settlement', () =>
+      invoke(desktop.page, 'teams', 'stop', team)
+    );
     teamNeedsCleanup = false;
     stage = 'main-managed-stopped-remove';
     await poll('stopped member releases its exact native generation', async () => {
@@ -470,7 +473,10 @@ async function run(): Promise<void> {
       desktop,
       executionTeam,
       'team-lead',
-      'NATIVE_GETTOK_HOLD. Wait for the fixture response.'
+      'NATIVE_GETTOK_HOLD. Wait for the fixture response.',
+      randomUUID(),
+      undefined,
+      null
     ).catch(() => undefined);
     const heldRequest = await poll('cancellable request reached actual upstream', async () =>
       upstream!.events.slice(holdEventStart).find((event) => event.kind === 'hold_started')
@@ -527,7 +533,9 @@ async function run(): Promise<void> {
       () => upstream!.calls.length,
       fixture.denialWitness
     );
-    await invoke(desktop.page, 'teams', 'stop', team);
+    await withDeadline('native team stop command settlement', () =>
+      invoke(desktop.page, 'teams', 'stop', team)
+    );
     teamNeedsCleanup = false;
     assert.equal(upstream.calls.length, refusal.callsBefore);
     assert.equal(

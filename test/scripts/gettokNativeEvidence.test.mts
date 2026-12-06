@@ -26,9 +26,34 @@ import {
   nativeDesktopInheritedEnvironment,
   nativeStartupDiagnostic,
   poll,
+  withDeadline,
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
+
+await test('native one-shot deadline does not retry or accept a stalled command', async () => {
+  let attempts = 0;
+  let settle!: (value: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    settle = resolve;
+  });
+  await assert.rejects(
+    withDeadline('native message admission', () => {
+      attempts += 1;
+      return pending;
+    }, 10),
+    /Timed out: native message admission/
+  );
+  assert.equal(attempts, 1);
+  settle('late receipt');
+  assert.equal(await pending, 'late receipt');
+  assert.equal(await withDeadline('ordinary completion', async () => undefined, 100), undefined);
+  const failure = new Error('original failure');
+  await assert.rejects(
+    withDeadline('original failure', async () => { throw failure; }, 100),
+    (error) => error === failure
+  );
+});
 
 await test('process diagnostics require the exact birth and discard private or unbounded fields', () => {
   const secret = 'PRIVATE_PROCESS_COMM_PATH_AND_WAIT';

@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { invoke, nativeSnapshot, poll, type DesktopFixture } from './support.mts';
+import { invoke, nativeSnapshot, poll, withDeadline, type DesktopFixture } from './support.mts';
 import { isCanonicalOpenCodeV1Version } from '@agent-teams/legacy-agent-host/runtime-compatibility';
 import { parseHostTeamSelectionKey } from '../../../src/features/agent-backend/contracts/teamSelection.ts';
 import {
@@ -60,11 +60,17 @@ export function assertQualifiedRequests(
 }
 
 export async function installActualOpenCode(desktop: DesktopFixture): Promise<string> {
-  const status = await desktop.page.evaluate(async () => {
-    const runtime = (window as unknown as { electronAPI: ElectronAPI }).electronAPI.openCodeRuntime;
-    const installed = await runtime.getStatus();
-    return installed.installed ? installed : runtime.install();
-  });
+  const status = await withDeadline(
+    'actual OpenCode installation',
+    () =>
+      desktop.page.evaluate(async () => {
+        const runtime = (window as unknown as { electronAPI: ElectronAPI }).electronAPI
+          .openCodeRuntime;
+        const installed = await runtime.getStatus();
+        return installed.installed ? installed : runtime.install();
+      }),
+    240_000
+  );
   assert(
     status.installed && status.binaryPath,
     'Actual isolated OpenCode installation is required'
@@ -101,14 +107,22 @@ export async function sendTurn(
   member: string,
   text: string,
   messageId = randomUUID(),
-  actionMode?: 'do'
+  actionMode?: 'do',
+  admissionTimeoutMs: number | null = 120_000
 ): Promise<SendMessageResult> {
-  const result = await invoke<SendMessageResult>(desktop.page, 'teams', 'sendMessage', team, {
-    member,
-    text,
-    messageId,
-    ...(actionMode ? { actionMode } : {}),
-  });
+  const send = () =>
+    invoke<SendMessageResult>(desktop.page, 'teams', 'sendMessage', team, {
+      member,
+      text,
+      messageId,
+      ...(actionMode ? { actionMode } : {}),
+    });
+  // The intentionally held cancellation turn uses the separate exact-request
+  // and post-Stop settlement bounds, never an admission timeout as its witness.
+  const result =
+    admissionTimeoutMs === null
+      ? await send()
+      : await withDeadline('native message admission', send, admissionTimeoutMs);
   assert(
     result.deliveredToInbox || result.deliveredViaStdin || result.runtimeDelivery?.accepted,
     `Actual runtime did not accept ${member}'s message`
