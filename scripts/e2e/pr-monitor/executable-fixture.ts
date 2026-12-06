@@ -6,7 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** Compile maintained fixtures once; every invocation remains a fresh native process. */
 export async function writeExecutableFixture(file: string, source: URL): Promise<void> {
-  const rootRequire = createRequire(new URL('../../../package.json', import.meta.url));
+  const sourcePath = fileURLToPath(source);
+  const rootRequire = createRequire(sourcePath);
   const viteRequire = createRequire(rootRequire.resolve('vite'));
   const esbuild = viteRequire('esbuild') as {
     build(options: Record<string, unknown>): Promise<unknown>;
@@ -14,7 +15,7 @@ export async function writeExecutableFixture(file: string, source: URL): Promise
   // The runtime and GitHub fixtures are created concurrently in the same owned root.
   const compiled = await mkdtemp(`${file}.compiled-`);
   await esbuild.build({
-    entryPoints: [fileURLToPath(source)],
+    entryPoints: [sourcePath],
     outdir: compiled,
     entryNames: 'entry',
     chunkNames: 'chunk-[hash]',
