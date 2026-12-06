@@ -540,7 +540,14 @@ export default defineConfig({
   description: SITE_DESCRIPTION,
   base,
   cleanUrls: true,
-  transformHead: ({ page }) => buildPageSeoHead(page, docsUrl),
+  // Page frontmatter travels with client-side navigation; transformHead only
+  // affects built HTML and would leave the previous page's canonical in the DOM.
+  transformPageData(page) {
+    page.frontmatter.head = [
+      ...(page.frontmatter.head || []),
+      ...buildPageSeoHead(page.relativePath, docsUrl)
+    ];
+  },
   ignoreDeadLinks: [/\/download/],
   transformHtml: (html) => rewriteDownloadLinks(html, publicBaseUrl),
   // Generate this in the docs output, since landing/public is shared with Nuxt.
