@@ -14,6 +14,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { connectFixtureCdp, type FixtureCdp } from './pr-monitor/cdp.ts';
 import { contextFixturePlugin } from './pr-monitor/context-fixture.ts';
+import { applicationFailureDiagnostics, redactDiagnosticLog } from './pr-monitor/diagnostic-log.ts';
+import { observeInitialBoardRead } from './pr-monitor/initial-read.ts';
 import { qualifyObservedAccuracy } from './pr-monitor/accuracy-scenario.ts';
 import {
   qualifyDeviceLogin,
@@ -91,6 +93,14 @@ interface Receipt {
   checks: string[];
   packagedFont?: PackagedFontReceipt;
   error?: string;
+  boardReadFailureTrace?: Record<string, unknown>[];
+  boardReadFailureTraceUnavailable?: true;
+  providerFailureTrace?: Record<string, unknown>[];
+  applicationFailureDiagnostics?: string[];
+  initialBoardReadTiming?: {
+    waitForStartMs: number;
+    waitForContentMs?: number;
+  };
 }
 
 const deviceFlow = process.argv.includes('--device-flow');
@@ -104,6 +114,8 @@ const launchMode = packaged ? 'packaged file:// renderer' : 'dev:mcp';
 const noSandbox = process.env.PR_MONITOR_E2E_NO_SANDBOX === '1';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'pr-monitor-TEST-')));
+const isolatedTemp = path.join(root, 'tmp');
+await mkdir(isolatedTemp, { recursive: true });
 const output = process.env.PR_MONITOR_E2E_OUTPUT_DIR ?? path.join(root, 'evidence');
 const claude = path.join(root, 'claude');
 const userData = path.join(root, 'user-data');
@@ -183,16 +195,27 @@ const page = `document.querySelector('section[aria-label="Pull Requests"]')`;
 const button = (name: string) =>
   `Array.from(${page}.querySelectorAll('button')).find(e => e.textContent?.trim() === ${JSON.stringify(name)})`;
 async function click(expression: string) {
-  await until(
-    () =>
-      evaluate(
-        `(() => {const e=${expression}; if(!e || e.disabled)return false; e.scrollIntoView({block:'center'}); const r=e.getBoundingClientRect(); const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2); return r.width>0&&r.height>0&&(hit===e||e.contains(hit));})()`
-      ),
-    'enabled visible control'
-  );
-  const point = await evaluate(
-    `(() => {const r=(${expression}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};})()`
-  );
+  let point: unknown;
+  await until(async () => {
+    // Switching tabs starts the host's smooth auto-scroll in an effect. Wait
+    // for stable geometry after bringing the target into view, then dispatch
+    // to that same hit-tested point instead of sampling a moving tab again.
+    point = await evaluate(`(async () => {
+        const e=${expression};
+        if(!e || e.disabled)return null;
+        e.scrollIntoView({behavior:'instant',block:'center',inline:'nearest'});
+        const before=e.getBoundingClientRect();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        if(!e.isConnected || e.disabled)return null;
+        const r=e.getBoundingClientRect();
+        if(['x','y','width','height'].some(key=>Math.abs(r[key]-before[key])>0.5))return null;
+        const x=r.x+r.width/2,y=r.y+r.height/2;
+        const hit=document.elementFromPoint(x,y);
+        return r.width>0&&r.height>0&&(hit===e||e.contains(hit))?{x,y}:null;
+      })()`);
+    return isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number';
+  }, 'enabled visible control with stable native hit point');
   assert(isRecord(point) && typeof point.x === 'number' && typeof point.y === 'number');
   for (const type of ['mousePressed', 'mouseReleased'])
     await client().send('Input.dispatchMouseEvent', {
@@ -252,6 +275,76 @@ async function text(): Promise<string> {
   const value = await evaluate(`${page}.innerText`);
   assert(typeof value === 'string');
   return value;
+}
+
+async function qualifyCliConnection(): Promise<void> {
+  // The demo board is fixture-backed and can render before the native reader
+  // writes its asynchronous GraphQL inventory audit. Wait for the actual read.
+  await until(
+    async () =>
+      (await audit()).some(
+        (event) =>
+          isRecord(event) &&
+          event.path === '/graphql' &&
+          event.method === 'POST' &&
+          event.operation === 'RepositoryBoardInventory' &&
+          event.repository === 'fixture'
+      ),
+    'E02 repository-scoped GraphQL inventory audit'
+  );
+  const events = await audit();
+  const calls = events.filter(
+    (event): event is Record<string, unknown> => isRecord(event) && Array.isArray(event.args)
+  );
+  const isUserProbe = (event: Record<string, unknown>) => {
+    const args = event.args;
+    return Array.isArray(args) && args[0] === 'api' && args[6] === '/user';
+  };
+  const initialUser = calls.findIndex(isUserProbe);
+  const credential = calls.findIndex((event) => {
+    const args = event.args;
+    return (
+      Array.isArray(args) &&
+      args[0] === 'auth' &&
+      args[1] === 'token' &&
+      args[2] === '--hostname' &&
+      args[3] === 'github.com'
+    );
+  });
+  const credentialUser = calls.findIndex(
+    (event, index) => index > credential && isUserProbe(event)
+  );
+  assert(
+    initialUser >= 0 && credential > initialUser,
+    'E02 did not probe the signed-in GitHub CLI identity before obtaining its short-lived credential'
+  );
+  assert(
+    credentialUser > credential,
+    'E02 did not rebind the short-lived CLI credential to the same /user identity'
+  );
+  assert(
+    events.some(
+      (event) =>
+        isRecord(event) &&
+        event.path === '/graphql' &&
+        event.method === 'POST' &&
+        event.operation === 'RepositoryBoardInventory' &&
+        event.repository === 'fixture'
+    ),
+    'E02 did not complete a repository-scoped GraphQL inventory read'
+  );
+  const auditText = JSON.stringify(events);
+  assert(
+    !auditText.includes('TEST_PRIVATE_CLI_ACCESS'),
+    'E02 leaked the CLI credential into its audit'
+  );
+  assert(
+    !(await text()).includes('TEST_PRIVATE_CLI_ACCESS'),
+    'E02 leaked the CLI credential into the renderer'
+  );
+  receipt.checks.push(
+    'E02: real gh auth token, initial and token-bound /user identity probes, repository GraphQL inventory, no credential in audit or renderer'
+  );
 }
 
 async function setup() {
@@ -362,7 +455,7 @@ if(!id.replaceAll('\\\\','/').endsWith('/renderer/store/index.ts'))return;
 const marker="if (import.meta.env.DEV && typeof window !== 'undefined')";
 if(!source.includes(marker))throw new Error('Owned fixture navigation bridge changed');
 return source.replace(marker,"if (typeof window !== 'undefined')");}};
-export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},${nativeReadReceiptPlugin(auditPath)},${nativeExternalLinkReceiptPlugin(externalLinkAudit)},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture && originalServer ? visualRendererPlugin(originalFixture.demoPath, originalServer.url) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
+export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlugin(path.join(root, 'context-fixture'))},${nativeReadReceiptPlugin(auditPath)},${nativeExternalLinkReceiptPlugin(externalLinkAudit)},...(base.main.plugins??[])],build:{...base.main.build,rollupOptions:{...base.main.build.rollupOptions,output:{...output,banner:(output.banner??'')+'\\n'+${JSON.stringify(oauthFixture + '\n' + productionMetadataBanner({ statePath, auditPath }) + (originalServer ? originalWindowBanner(originalServer.url, path.join(root, 'visual-rendering.json')) : ''))}}}}},renderer:{...base.renderer,plugins:[fixtureStore,${originalFixture && originalServer ? visualRendererPlugin(originalFixture.demoPath, originalServer.url) + ',' : ''}...(base.renderer.plugins??[])],server:{...base.renderer.server,port:${rendererPort},strictPort:true}}};\n`
   );
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -378,6 +471,10 @@ export default {...base,main:{...base.main,plugins:[fixture,${contextFixturePlug
     XDG_DATA_HOME: path.join(root, 'data'),
     XDG_CACHE_HOME: path.join(root, 'cache'),
     XDG_STATE_HOME: path.join(root, 'state'),
+    // Electron app.getPath('temp') must resolve inside this test's disposable root.
+    TMPDIR: isolatedTemp,
+    TMP: isolatedTemp,
+    TEMP: isolatedTemp,
     AGENT_TEAMS_MCP_HTTP: '0',
     AGENT_TEAMS_DISABLE_SOURCEMAPS: '1',
     CLAUDE_DEV_RUNTIME_DISABLE_GH: '1',
@@ -509,8 +606,20 @@ async function launchApp() {
     await cdp.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*'] });
   }
   await cdp.waitFor(
-    'window.electronAPI?.prMonitor && window.__agentTeamsDevStore',
+    'window.electronAPI?.prMonitor && window.electronAPI?.startup && window.__agentTeamsDevStore',
     'real preload and dev store',
+    90_000
+  );
+  // The preload can be visible before the repository IPC handlers are wired.
+  // Await the real startup response, not the truthiness of a renderer Promise.
+  await until(
+    async () => {
+      const status = await evaluate('window.electronAPI.startup.getStatus()');
+      assert(isRecord(status) && typeof status.ready === 'boolean', 'Invalid startup status');
+      assert(!status.error && status.phase !== 'failed', 'Owned Electron startup failed');
+      return status.ready;
+    },
+    'owned Electron services ready',
     90_000
   );
   return child.pid;
@@ -611,6 +720,7 @@ async function run() {
       `document.querySelector('.inflight-board [data-pr]')`,
       'exact pinned demo in the actual Desktop board'
     );
+    if (!deviceFlow) await qualifyCliConnection();
     receipt.checks.push(
       ...(await qualifyVisualParity({
         embedded: client(),
@@ -618,6 +728,38 @@ async function run() {
         fixture: originalFixture,
         server: originalServer,
         output,
+        renderingReceiptPath: path.join(root, 'visual-rendering.json'),
+        reopenEmbedded: async () => {
+          // A renderer reload returns to the Desktop dashboard. Re-enter the
+          // same project through its real team action before checking the
+          // board's separately persisted display preferences.
+          await client().waitFor('window.__agentTeamsDevStore', 'reloaded Desktop navigation');
+          assert.equal(
+            await selectRegisteredFixtureProject(client(), project),
+            projectId,
+            'Renderer reload changed the registered fixture project'
+          );
+          await evaluate(
+            `window.__agentTeamsDevStore.getState().openTeamTab(${JSON.stringify(localFixture.teamName)}, ${JSON.stringify(project)})`
+          );
+          await client().waitFor(teamAction, 'same sandbox project entry after renderer reload');
+          await click(teamAction);
+          await client().waitFor(page, 'same project Pull Requests tab after renderer reload');
+          await client().waitFor(
+            `Boolean(document.querySelector('.inflight-board')) || Boolean(${button('Connect GitHub')})`,
+            'restored project authorization state'
+          );
+          if (await evaluate(`Boolean(${button('Connect GitHub')})`)) {
+            await click(button('Connect GitHub'));
+          }
+          assert.equal(
+            await evaluate(
+              `window.__agentTeamsDevStore.getState().getAllPaneTabs().find(t=>t.id===window.__agentTeamsDevStore.getState().activeTabId)?.projectId`
+            ),
+            projectId,
+            'Renderer reload changed the project used for visual preferences'
+          );
+        },
       }))
     );
     const invocations = (await readFile(runtimeAudit, 'utf8'))
@@ -640,14 +782,44 @@ async function run() {
     receipt.passed = true;
     return;
   }
-  await client().waitFor(
-    `${page}.innerText.includes('TEST deterministic pull request')`,
-    'real reader list'
-  );
+  // Consent/authentication and the native board read have separate product
+  // deadlines. Start the unchanged UI budget only once this project's read has
+  // actually begun, so a slow CLI login does not consume the read's allowance.
+  const timing: NonNullable<Receipt['initialBoardReadTiming']> = { waitForStartMs: 0 };
+  receipt.initialBoardReadTiming = timing;
+  const waitForStart = performance.now();
+  try {
+    await until(async () => {
+      const read = observeInitialBoardRead(await audit(), request);
+      return read !== null;
+    }, 'initial native board read for the connected project');
+  } finally {
+    timing.waitForStartMs = Math.round(performance.now() - waitForStart);
+  }
+  const waitForContent = performance.now();
+  try {
+    await until(
+      async () => {
+        const read = observeInitialBoardRead(await audit(), request);
+        assert(read, 'Initial native board read disappeared from its audit');
+        return (
+          read.completed &&
+          (await evaluate(
+            `Boolean(${page}?.innerText.includes('TEST deterministic pull request'))`
+          ))
+        );
+      },
+      'real reader list',
+      30_000
+    );
+  } finally {
+    timing.waitForContentMs = Math.round(performance.now() - waitForContent);
+  }
   await client().waitFor(
     `document.querySelector('.inflight-board') && document.querySelector('.inflight-board').innerText.includes('TEST deterministic pull request')`,
     'original Inflight board rendered from repository-wide GraphQL evidence'
   );
+  if (!deviceFlow) await qualifyCliConnection();
   await client().waitFor(
     `(() => { const board = document.querySelector('.inflight-board'); if (!board) return false; const style = getComputedStyle(board); return style.display === 'flex' && style.getPropertyValue('--gutter').trim() !== '' && style.fontFamily.includes('Allo') && Array.from(document.fonts).some(font => font.family.replace(/["']/g, '') === 'Allo' && font.status === 'loaded'); })()`,
     'packed Inflight stylesheet and original Allo font are applied in real Electron'
@@ -823,6 +995,10 @@ async function run() {
   );
   await click(
     `Array.from(document.querySelectorAll('[role="tab"]')).find(e=>e.textContent?.includes('Pull Requests'))`
+  );
+  await client().waitFor(
+    `window.__agentTeamsDevStore.getState().activeTabId===${JSON.stringify(firstTab)}`,
+    'native tab activation returns to the original project board'
   );
   await client().waitFor(
     `${localPanel}?.innerText.includes('TEST idle transcript')`,
@@ -1223,6 +1399,62 @@ try {
 } catch (error) {
   receipt.error = error instanceof Error ? (error.stack ?? error.message) : String(error);
   process.exitCode = 1;
+  // Capture only the test-bundle's sanitized native-read timing/abort receipts.
+  // Take the snapshot before process cleanup can obscure the original failure.
+  try {
+    const events = await audit();
+    receipt.boardReadFailureTrace = events
+      .filter(isRecord)
+      .filter(
+        (entry) => entry.provider === 'native-board-read' || entry.provider === 'native-board-abort'
+      )
+      .slice(-120)
+      .map((entry) => ({
+        provider: entry.provider,
+        event: entry.event,
+        requestId: entry.requestId,
+        contextId: entry.contextId,
+        projectId: entry.projectId,
+        monotonicNs: entry.monotonicNs,
+        ok: entry.ok,
+        hasValue: entry.hasValue,
+        errorKind: entry.errorKind,
+        abortReason: entry.abortReason,
+      }));
+    // Provider fixture evidence is strictly allow-listed: never copy argv,
+    // authorization, response bodies, URLs with query strings or token material.
+    receipt.providerFailureTrace = events
+      .filter(isRecord)
+      .filter((entry) => entry.provider === 'oauth' || entry.provider === 'held-inventory')
+      .slice(-100)
+      .map((entry) => {
+        const safe: Record<string, unknown> = {};
+        for (const key of [
+          'provider',
+          'event',
+          'path',
+          'method',
+          'operation',
+          'phase',
+          'states',
+          'after',
+          'repository',
+          'nodes',
+          'responseStatus',
+          'delayed',
+          'id',
+          'abortName',
+          'aborted',
+        ] as const) {
+          if (key in entry) safe[key] = entry[key];
+        }
+        return safe;
+      });
+  } catch {
+    // Preserve the original assertion; never include raw audit errors or payloads.
+    receipt.boardReadFailureTraceUnavailable = true;
+  }
+  receipt.applicationFailureDiagnostics = applicationFailureDiagnostics(log, root);
 } finally {
   for (const command of observedCommands)
     await stopOwnedCommand(command).catch((error: unknown) => {
@@ -1251,9 +1483,10 @@ try {
       receipt.error = String(error);
       process.exitCode = 1;
     });
+  if (receipt.error) receipt.error = redactDiagnosticLog(receipt.error, root);
   await Promise.all([
     writeFile(path.join(output, 'receipt.json'), JSON.stringify(receipt, null, 2)),
-    writeFile(path.join(output, 'app.log'), log),
+    writeFile(path.join(output, 'app.log'), redactDiagnosticLog(log, root)),
   ]);
   process.stdout.write(JSON.stringify(receipt, null, 2) + '\n');
 }

@@ -15,6 +15,85 @@ export interface Geometry {
   style: Record<string, string>;
   scroll: { left: number; top: number };
 }
+interface TimelineViewport {
+  target: Box;
+  scrollLeft: number;
+  left: number;
+  right: number;
+  deltaX: number;
+  wheelPoint: { x: number; y: number };
+  wheelAllowed: boolean;
+}
+export interface TimelinePan {
+  before: TimelineViewport;
+  after: TimelineViewport;
+}
+export interface TooltipBaseline {
+  displayFocused: boolean;
+  displayOpen: boolean;
+  nextScrollLeft: number;
+}
+
+const BOX_PROBE = `function() {
+  const r = this.getBoundingClientRect();
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+}`;
+const HIT_PROBE = `function(point) {
+  const hit = this.ownerDocument.elementFromPoint(point.x, point.y);
+  return hit === this || this.contains(hit)
+    ? true
+    : (hit ? hit.tagName + '.' + String(hit.className).slice(0, 80) : 'none');
+}`;
+const SCROLL_PROBE = `function(block) {
+  this.scrollIntoView({ block, inline: 'nearest' });
+  return true;
+}`;
+const TIMELINE_VIEWPORT_PROBE = `function() {
+  const track = this.closest('.track');
+  if (!track) return null;
+  const scroller = track.closest('.scroller');
+  const gutter = track.closest('.row')?.querySelector('.gutter');
+  if (!scroller || !gutter) throw new Error('Timeline target has no owned scroller/gutter');
+  const r = this.getBoundingClientRect(), v = scroller.getBoundingClientRect();
+  const left = Math.max(v.left + scroller.clientLeft, gutter.getBoundingClientRect().right);
+  const right = v.left + scroller.clientLeft + scroller.clientWidth;
+  if (right <= left || r.width <= 0 || r.height <= 0) throw new Error('Timeline target has no exposed viewport');
+  const visible = Math.min(r.right, right) > Math.max(r.left, left);
+  const deltaX = visible ? 0 : r.right <= left ? r.left - left - 8 : r.right - right + 8;
+  const wheelPoint = {
+    x: left + (right - left) * 0.75,
+    y: Math.max(v.top + scroller.clientTop + 8, Math.min(v.top + scroller.clientTop + scroller.clientHeight - 8, r.top + r.height / 2)),
+  };
+  const hit = this.ownerDocument.elementFromPoint(wheelPoint.x, wheelPoint.y);
+  return {
+    target: { x: r.x, y: r.y, width: r.width, height: r.height },
+    scrollLeft: scroller.scrollLeft, left, right, deltaX, wheelPoint,
+    wheelAllowed: hit === scroller || scroller.contains(hit),
+  };
+}`;
+const TOOLTIP_BASELINE_PROBE = `function() {
+  const display = Array.from(this.querySelectorAll('.tb-controls button'))
+    .find(button => button.textContent?.trim() === 'Display');
+  const next = this.querySelector('.tb-next');
+  if (!display || !next) throw new Error('Tooltip family baseline controls are missing');
+  return {
+    displayFocused: this.ownerDocument.activeElement === display,
+    displayOpen: Boolean(this.ownerDocument.querySelector('.display-pop')),
+    nextScrollLeft: next.scrollLeft,
+  };
+}`;
+const RUN_SHEET_OPENER_PROBE = `function(selector) {
+  const e = this.querySelector(selector);
+  return {
+    focused: this.ownerDocument.activeElement === e,
+    disabled: e?.disabled ?? null,
+    label: e?.innerText?.trim() ?? null,
+    hasGraphAction: Boolean(e?.querySelector('.path-open')),
+  };
+}`;
+
+const TOOLTIP_PROBE =
+  "function(selector) {\n  const trigger = this.querySelector(selector);\n  const active = document.activeElement;\n  const describedBy = trigger?.getAttribute('aria-describedby') ?? null;\n  const tooltip = (describedBy ?? '').split(/\\s+/)\n    .map((id) => document.getElementById(id))\n    .find((element) => element?.getAttribute('role') === 'tooltip' && getComputedStyle(element).visibility === 'visible');\n  const rect = trigger?.getBoundingClientRect();\n  const state = {\n    target: Boolean(trigger),\n    focused: active === trigger,\n    active: active ? active.tagName + '.' + String(active.className).slice(0, 60) : null,\n    describedBy,\n    box: rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,\n    tooltips: Array.from(document.querySelectorAll('[role=\"tooltip\"]')).map((item) => item.innerText.slice(0, 60)),\n  };\n  if (!tooltip) return { visible: false, state, value: null };\n  const r = tooltip.getBoundingClientRect();\n  const clips = [];\n  let left = 0, top = 0, right = innerWidth, bottom = innerHeight;\n  for (let p = tooltip.parentElement; p; p = p.parentElement) {\n    const style = getComputedStyle(p), bounds = p.getBoundingClientRect();\n    const clipX = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowX);\n    const clipY = /^(hidden|clip|auto|scroll|overlay)$/.test(style.overflowY);\n    if (clipX || clipY) clips.push({ tag: p.tagName, overflowX: style.overflowX, overflowY: style.overflowY, left: bounds.left + p.clientLeft, top: bounds.top + p.clientTop, right: bounds.left + p.clientLeft + p.clientWidth, bottom: bounds.top + p.clientTop + p.clientHeight });\n    if (clipX) { left = Math.max(left, bounds.left + p.clientLeft); right = Math.min(right, bounds.left + p.clientLeft + p.clientWidth); }\n    if (clipY) { top = Math.max(top, bounds.top + p.clientTop); bottom = Math.min(bottom, bounds.top + p.clientTop + p.clientHeight); }\n  }\n  return { visible: true, state, value: { geometry: { tooltip: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, clip: { left, top, right, bottom }, clips }, text: tooltip.innerText, focused: active === trigger, unclipped: r.width > 0 && r.height > 0 && r.left >= left - 1 && r.right <= right + 1 && r.top >= top - 1 && r.bottom <= bottom + 1 } };\n}";
 
 export async function freezeVisualEnvironment(
   cdp: FixtureCdp,
@@ -80,6 +159,142 @@ export class VisualBoard {
     this.cdp = cdp;
     this.root = root;
   }
+  private async withObject<T>(
+    expression: string,
+    inspect: (objectId: string) => Promise<T>
+  ): Promise<T> {
+    // Resolve the existing target expression without embedding it in another
+    // JavaScript function. All subsequent DOM probes use this owned handle.
+    const evaluated = await this.cdp.send('Runtime.evaluate', {
+      expression,
+      returnByValue: false,
+    });
+    assert(
+      isRecord(evaluated) &&
+        isRecord(evaluated.result) &&
+        typeof evaluated.result.objectId === 'string',
+      'Visual target missing'
+    );
+    const objectId = evaluated.result.objectId;
+    try {
+      assert(!evaluated.exceptionDetails, 'Visual target evaluation failed');
+      return await inspect(objectId);
+    } finally {
+      await this.cdp.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
+    }
+  }
+  private async callObject(
+    objectId: string,
+    functionDeclaration: string,
+    values: unknown[] = []
+  ): Promise<unknown> {
+    const response = await this.cdp.send('Runtime.callFunctionOn', {
+      objectId,
+      functionDeclaration,
+      arguments: values.map((value) => ({ value })),
+      returnByValue: true,
+    });
+    if (
+      isRecord(response) &&
+      response.exceptionDetails &&
+      isRecord(response.result) &&
+      typeof response.result.objectId === 'string'
+    ) {
+      await this.cdp
+        .send('Runtime.releaseObject', {
+          objectId: response.result.objectId,
+        })
+        .catch(() => undefined);
+    }
+    assert(
+      isRecord(response) &&
+        !response.exceptionDetails &&
+        isRecord(response.result) &&
+        'value' in response.result,
+      'Visual target CDP probe failed'
+    );
+    return response.result.value;
+  }
+  private async objectBox(objectId: string): Promise<Box> {
+    const result = await this.callObject(objectId, BOX_PROBE);
+    assert(
+      isRecord(result) &&
+        ['x', 'y', 'width', 'height'].every((key) => typeof result[key] === 'number')
+    );
+    return result as unknown as Box;
+  }
+  private async objectTimelineViewport(objectId: string): Promise<TimelineViewport | null> {
+    const result = await this.callObject(objectId, TIMELINE_VIEWPORT_PROBE);
+    if (result === null) return null;
+    assert(
+      isRecord(result) &&
+        isRecord(result.target) &&
+        isRecord(result.wheelPoint) &&
+        typeof result.wheelAllowed === 'boolean' &&
+        ['scrollLeft', 'left', 'right', 'deltaX'].every(
+          (key) => typeof result[key] === 'number' && Number.isFinite(result[key])
+        )
+    );
+    const target = result.target;
+    const wheelPoint = result.wheelPoint;
+    assert(
+      ['x', 'y', 'width', 'height'].every(
+        (key) => typeof target[key] === 'number' && Number.isFinite(target[key])
+      ) &&
+        ['x', 'y'].every(
+          (key) => typeof wheelPoint[key] === 'number' && Number.isFinite(wheelPoint[key])
+        )
+    );
+    return result as unknown as TimelineViewport;
+  }
+  /** Native Tab can expose a marker to the scroller while leaving it under the sticky gutter. */
+  async revealTimelineTarget(expression: string): Promise<TimelinePan | null> {
+    return this.withObject(expression, async (objectId) => {
+      const before = await this.objectTimelineViewport(objectId);
+      if (!before || before.deltaX === 0) return null;
+      assert(
+        before.wheelAllowed,
+        'The exposed timeline is occluded before its native horizontal pan'
+      );
+      await this.cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        ...before.wheelPoint,
+        deltaX: before.deltaX,
+        deltaY: 0,
+      });
+      let after = await this.objectTimelineViewport(objectId);
+      for (let attempt = 0; after && after.deltaX !== 0 && attempt < 50; attempt++) {
+        await pause(100);
+        after = await this.objectTimelineViewport(objectId);
+      }
+      assert(
+        after && after.deltaX === 0,
+        'Native horizontal pan did not expose its owned target: ' +
+          JSON.stringify({ before, after })
+      );
+      return { before, after };
+    });
+  }
+  async assertTimelineTargetVisible(expression: string): Promise<void> {
+    const viewport = await this.withObject(expression, (id) => this.objectTimelineViewport(id));
+    assert(
+      viewport === null || viewport.deltaX === 0,
+      'Keyboard re-entry hid its timeline target under the sticky gutter: ' +
+        JSON.stringify(viewport)
+    );
+  }
+  async tooltipBaselineWitness(): Promise<TooltipBaseline> {
+    const result = await this.withObject(this.root, (id) =>
+      this.callObject(id, TOOLTIP_BASELINE_PROBE)
+    );
+    assert(
+      isRecord(result) &&
+        typeof result.displayFocused === 'boolean' &&
+        typeof result.displayOpen === 'boolean' &&
+        typeof result.nextScrollLeft === 'number'
+    );
+    return result as unknown as TooltipBaseline;
+  }
   element(selector: string): string {
     return `${this.root}.querySelector(${JSON.stringify(selector)})`;
   }
@@ -100,9 +315,55 @@ export class VisualBoard {
   }
   async fontWitness(): Promise<{ url: string; sha256: string }> {
     const result = await this.cdp.evaluate(
-      `(async()=>{const resources=performance.getEntriesByType('resource');const r=resources.find(r=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(r.name));if(!r||new URL(r.name).origin!==location.origin)throw new Error('Allo must load from this owned bundle: '+JSON.stringify({resources:resources.length,fontResourceFound:Boolean(r),fontOrigin:r?new URL(r.name).origin:null,locationOrigin:location.origin}));const bytes=await(await fetch(r.name)).arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',bytes);return{url:r.name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};})()`
+      `(async()=>{
+        await document.fonts.ready;
+        const resources=performance.getEntriesByType('resource').map(r=>r.name);
+        const cssResources=[];
+        const visit=(rules,base)=>{
+          for(const rule of Array.from(rules)){
+            if(rule.type===CSSRule.FONT_FACE_RULE){
+              const family=rule.style.getPropertyValue('font-family').replace(/["']/g,'').trim();
+              if(family!=='Allo')continue;
+              const src=rule.style.getPropertyValue('src');
+              for(const match of src.matchAll(/url\\(\\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\\s*\\)/g)){
+                const raw=(match[1]??match[2]??match[3]).trim();
+                cssResources.push(new URL(raw,base).href);
+              }
+            }else if(rule.cssRules){
+              visit(rule.cssRules,base);
+            }else if(rule.styleSheet?.cssRules){
+              const imported=rule.styleSheet;
+              visit(imported.cssRules,imported.href||base);
+            }
+          }
+        };
+        for(const sheet of Array.from(document.styleSheets)){
+          const owner=sheet.ownerNode;
+          const viteId=owner?.getAttribute?.('data-vite-dev-id');
+          const base=sheet.href||(viteId?new URL(viteId,location.origin).href:document.baseURI);
+          try{visit(sheet.cssRules,base);}catch{}
+        }
+        const faces=Array.from(document.fonts).filter(face=>face.family.replace(/["']/g,'').trim()==='Allo');
+        const loaded=faces.some(face=>face.status==='loaded');
+        const candidates=[...resources,...cssResources].filter(n=>/Allo[^/]*\\.woff2(?:$|\\?)/.test(n));
+        const name=candidates.find(n=>{try{return new URL(n).origin===location.origin;}catch{return false;}});
+        const fontOrigin=name?new URL(name).origin:(candidates[0]?new URL(candidates[0]).origin:null);
+        if(!loaded||!name)throw new Error('Allo must load from this owned bundle: '+JSON.stringify({resources:resources.length,cssResources,fontFaces:faces.map(face=>({family:face.family,status:face.status})),fontResourceFound:Boolean(name),fontOrigin,locationOrigin:location.origin}));
+        const response=await fetch(name,{credentials:'same-origin'});
+        if(!response.ok)throw new Error('Allo font fetch failed: '+response.status+' '+name);
+        const bytes=await response.arrayBuffer();
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        return{url:name,sha256:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
+      })()`
     );
-    assert(isRecord(result) && typeof result.url === 'string' && typeof result.sha256 === 'string');
+    assert(
+      isRecord(result) &&
+        typeof result.url === 'string' &&
+        result.url.length > 0 &&
+        typeof result.sha256 === 'string' &&
+        /^[a-f0-9]{64}$/.test(result.sha256),
+      'Font witness returned an invalid URL or SHA-256 digest'
+    );
     return { url: result.url, sha256: result.sha256 };
   }
   async animationWitness(): Promise<unknown> {
@@ -140,50 +401,62 @@ export class VisualBoard {
     await pause(220);
   }
   async box(expression = this.root): Promise<Box> {
-    const result = await this.cdp.evaluate(
-      `(() => {const e=${expression};if(!e)throw new Error('Visual target missing');const r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};})()`
-    );
-    assert(
-      isRecord(result) &&
-        ['x', 'y', 'width', 'height'].every((key) => typeof result[key] === 'number')
-    );
-    return result as unknown as Box;
+    return this.withObject(expression, (objectId) => this.objectBox(objectId));
   }
   async point(expression: string, type: 'click' | 'hover'): Promise<void> {
     await this.cdp.waitFor(`Boolean(${expression})`, 'visual interaction target');
-    const hit = (point: { x: number; y: number }) =>
-      this.cdp.evaluate(
-        `(()=>{const e=${expression},hit=document.elementFromPoint(${point.x},${point.y});return hit===e||e.contains(hit)?true:(hit?hit.tagName+'.'+String(hit.className).slice(0,80):'none');})()`
+    await this.withObject(expression, async (objectId) => {
+      const hit = (point: { x: number; y: number }) =>
+        this.callObject(objectId, HIT_PROBE, [point]);
+      const center = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      await this.callObject(objectId, SCROLL_PROBE, ['nearest']);
+      let box = await this.objectBox(objectId);
+      assert(box.width > 0 && box.height > 0, 'Visual control is not displayed');
+      let point = center(box);
+      let result = await hit(point);
+      if (result !== true) {
+        // "nearest" can align a row under the board's sticky time axis. Both boards
+        // apply the same deterministic fallback before the real pointer input.
+        await this.callObject(objectId, SCROLL_PROBE, ['center']);
+        box = await this.objectBox(objectId);
+        point = center(box);
+        result = await hit(point);
+        if (result !== true) {
+          // Some small timeline markers intentionally straddle the sticky gutter.
+          // Probe only points inside the real target; never dispatch through an
+          // overlapping row label or synthesize a DOM event.
+          for (const [x, y] of [
+            [0.75, 0.5],
+            [0.25, 0.5],
+            [0.5, 0.25],
+            [0.5, 0.75],
+            [0.75, 0.25],
+            [0.75, 0.75],
+            [0.25, 0.25],
+            [0.25, 0.75],
+          ]) {
+            point = { x: box.x + box.width * x, y: box.y + box.height * y };
+            result = await hit(point);
+            if (result === true) break;
+          }
+        }
+      }
+      assert.equal(
+        result,
+        true,
+        'Visual interaction is occluded/outside the pane: ' +
+          JSON.stringify({ root: this.root, box, occludedBy: result })
       );
-    const center = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-    await this.cdp.evaluate(`(${expression}).scrollIntoView({block:'nearest',inline:'nearest'})`);
-    let box = await this.box(expression);
-    assert(box.width > 0 && box.height > 0, 'Visual control is not displayed');
-    let point = center(box);
-    let result = await hit(point);
-    if (result !== true) {
-      // "nearest" can align a row under the board's sticky time axis. Both boards
-      // apply the same deterministic fallback before the real pointer input.
-      await this.cdp.evaluate(`(${expression}).scrollIntoView({block:'center',inline:'nearest'})`);
-      box = await this.box(expression);
-      point = center(box);
-      result = await hit(point);
-    }
-    assert.equal(
-      result,
-      true,
-      'Visual interaction is occluded/outside the pane: ' +
-        JSON.stringify({ root: this.root, box, occludedBy: result })
-    );
-    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    if (type === 'click')
-      for (const event of ['mousePressed', 'mouseReleased'])
-        await this.cdp.send('Input.dispatchMouseEvent', {
-          type: event,
-          ...point,
-          button: 'left',
-          clickCount: 1,
-        });
+      await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      if (type === 'click')
+        for (const event of ['mousePressed', 'mouseReleased'])
+          await this.cdp.send('Input.dispatchMouseEvent', {
+            type: event,
+            ...point,
+            button: 'left',
+            clickCount: 1,
+          });
+    });
   }
   async click(expression: string): Promise<void> {
     await this.point(expression, 'click');
@@ -207,6 +480,11 @@ export class VisualBoard {
         ...(key.length === 1 && type === 'keyDown' ? { text: key } : {}),
       });
     await this.settle();
+  }
+  /** Original Inflight keyboard contract: '+' zooms 1.4×; 'n' recenters the timeline on now. */
+  async zoomInAndCenterNow(): Promise<void> {
+    await this.key('+');
+    await this.key('n');
   }
   /** Match a reloaded reference's vertical viewport with real wheel input. */
   async scrollToTop(): Promise<{
@@ -281,33 +559,77 @@ export class VisualBoard {
     throw new Error('Native Tab navigation did not reach the requested board control');
   }
   async tooltipWitness(
-    expression: string
+    selector: string
   ): Promise<{ text: string; focused: boolean; unclipped: boolean }> {
-    try {
-      await this.cdp.waitFor(
-        `(()=>{const e=${expression};return(e?.getAttribute('aria-describedby')??'').split(/\\s+/).some(id=>document.getElementById(id)?.getAttribute('role')==='tooltip');})()`,
-        'tooltip is associated with its actual trigger in ' + this.root
-      );
-    } catch (error) {
-      const state: unknown = await this.cdp
-        .evaluate(
-          `(()=>{const e=${expression},a=document.activeElement,r=e?.getBoundingClientRect();return{target:Boolean(e),focused:a===e,active:a?a.tagName+'.'+String(a.className).slice(0,60):null,describedBy:e?.getAttribute('aria-describedby')??null,box:r?{x:r.x,y:r.y,width:r.width,height:r.height}:null,tooltips:Array.from(document.querySelectorAll('[role="tooltip"]')).map(t=>t.innerText.slice(0,60))};})()`
-        )
-        .catch((reason: unknown) => String(reason));
-      throw new Error(`${String(error)}; state ${JSON.stringify(state)}`);
-    }
-    const value = await this.cdp.evaluate(
-      `(()=>{const e=${expression},tip=(e.getAttribute('aria-describedby')??'').split(/\\s+/).map(id=>document.getElementById(id)).find(t=>t?.getAttribute('role')==='tooltip');if(!tip)return null;const r=tip.getBoundingClientRect();let left=0,top=0,right=innerWidth,bottom=innerHeight;for(let p=tip.parentElement;p;p=p.parentElement){const s=getComputedStyle(p),b=p.getBoundingClientRect();if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowX)){left=Math.max(left,b.left+p.clientLeft);right=Math.min(right,b.left+p.clientLeft+p.clientWidth);}if(/^(hidden|clip|auto|scroll|overlay)$/.test(s.overflowY)){top=Math.max(top,b.top+p.clientTop);bottom=Math.min(bottom,b.top+p.clientTop+p.clientHeight);}}return{text:tip.innerText,focused:document.activeElement===e,unclipped:r.width>0&&r.height>0&&r.left>=left-1&&r.right<=right+1&&r.top>=top-1&&r.bottom<=bottom+1};})()`
-    );
+    const evaluated = await this.cdp.send('Runtime.evaluate', {
+      expression: this.root,
+      returnByValue: false,
+    });
     assert(
-      isRecord(value) &&
-        typeof value.text === 'string' &&
-        typeof value.focused === 'boolean' &&
-        typeof value.unclipped === 'boolean'
+      isRecord(evaluated) &&
+        isRecord(evaluated.result) &&
+        typeof evaluated.result.objectId === 'string',
+      'Board root is unavailable for the tooltip witness'
     );
-    assert(value.text.trim(), 'Tooltip has no accessible content');
-    assert.equal(value.unclipped, true, 'Tooltip is clipped by the viewport or an ancestor');
-    return value as { text: string; focused: boolean; unclipped: boolean };
+    const objectId = evaluated.result.objectId;
+    try {
+      const inspect = async (): Promise<unknown> => {
+        const response = await this.cdp.send('Runtime.callFunctionOn', {
+          objectId,
+          functionDeclaration: TOOLTIP_PROBE,
+          arguments: [{ value: selector }],
+          returnByValue: true,
+        });
+        assert(
+          isRecord(response) &&
+            !response.exceptionDetails &&
+            isRecord(response.result) &&
+            'value' in response.result,
+          'Tooltip witness CDP probe failed'
+        );
+        return response.result.value;
+      };
+      const deadline = Date.now() + 5_000;
+      let probe: unknown;
+      do {
+        probe = await inspect();
+        if (isRecord(probe) && probe.visible === true) break;
+        await pause(50);
+      } while (Date.now() < deadline);
+      assert(
+        isRecord(probe) && isRecord(probe.state),
+        'Tooltip witness returned an invalid probe result'
+      );
+      if (probe.visible !== true)
+        throw new Error(
+          'Timed out waiting for visible tooltip associated with its actual trigger in ' +
+            this.root +
+            '; state ' +
+            JSON.stringify(probe.state)
+        );
+      const value = probe.value;
+      assert(
+        isRecord(value) &&
+          typeof value.text === 'string' &&
+          typeof value.focused === 'boolean' &&
+          typeof value.unclipped === 'boolean',
+        'Visible tooltip witness returned incomplete geometry or text'
+      );
+      assert(value.text.trim(), 'Tooltip has no accessible content');
+      assert.equal(
+        value.unclipped,
+        true,
+        'Tooltip is clipped by the viewport or an ancestor: ' + JSON.stringify(value.geometry)
+      );
+      return { text: value.text, focused: value.focused, unclipped: value.unclipped };
+    } finally {
+      await this.cdp.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
+    }
+  }
+  async runSheetOpenerWitness(selector: string): Promise<unknown> {
+    return this.withObject(this.root, (objectId) =>
+      this.callObject(objectId, RUN_SHEET_OPENER_PROBE, [selector])
+    );
   }
   async neutralPointer(): Promise<void> {
     const box = await this.box(this.element('.corner'));
