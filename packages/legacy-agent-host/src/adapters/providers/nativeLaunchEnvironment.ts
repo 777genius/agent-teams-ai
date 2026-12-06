@@ -1,5 +1,6 @@
 import { canonicalOpenCodeAgentPermission } from './openCodeAgentPolicy.js';
 import { coordinationNames, coordinationServer } from './OpenCodeCoordinationEndpoint.js';
+import { PURPOSE_PROBE_MAX_MS } from '../../management/readinessEpoch.js';
 import { ManagementCommandError } from '../../management/commandRecords.js';
 
 import type { OpenCodeMemberProfile } from '../../composition/runtimeProfile.js';
@@ -186,7 +187,7 @@ export function buildOpenCodeCoordinationConfig(profile: Pick<OpenCodeManagement
       [coordinationServer]: {
         type: 'remote', url: endpoint.url,
         headers: { Authorization: 'Bearer ' + endpoint.bearerToken }, oauth: false, enabled: true,
-        timeout: Math.min(profile.modelProbeTimeoutMs ?? 90000, 90000),
+        timeout: Math.min(profile.modelProbeTimeoutMs ?? 90000, PURPOSE_PROBE_MAX_MS),
       },
     },
   };

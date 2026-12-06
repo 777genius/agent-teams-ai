@@ -16,6 +16,7 @@ import { managementDigest } from '../../management/identity.js';
 
 import type { Session } from '@agent-teams/provider-session-contracts';
 import type { OpenCodeClient } from '@agent-teams/provider-implementations/opencode';
+import { PURPOSE_PROBE_MAX_MS } from '../../management/readinessEpoch.js';
 import type { ModelProbeInput } from '../../management/ModelProbeOwner.js';
 import type { OpenCodeManagementHost } from './OpenCodeManagementHost.js';
 import type { NativeReadinessCoordination } from './OpenCodeLocalModelReadiness.js';
@@ -132,7 +133,7 @@ export function captureCoordinationConfiguration(profile: OpenCodeManagementProf
           [coordinationAgent]: { mode: 'primary', model, permission, steps: 3 } },
         mcp: { [coordinationServer]: { type: 'remote', url: endpoint.url,
           headers: { Authorization: 'Bearer ' + endpoint.bearerToken },
-          oauth: false, enabled: true, timeout: Math.min(profile.modelProbeTimeoutMs ?? 90000, 90000) } },
+          oauth: false, enabled: true, timeout: Math.min(profile.modelProbeTimeoutMs ?? 90000, PURPOSE_PROBE_MAX_MS) } },
       };
     },
   });
@@ -391,7 +392,7 @@ export function createV1CoordinationProbe(profile: OpenCodeManagementProfile, in
   let original: OpenCodeManagementHost | undefined, dedicated: OpenCodeManagementHost | undefined;
   let deadline = 0, running: Promise<boolean> | undefined, closing: Promise<boolean> | undefined;
   return {
-    timeoutMs: Math.min(profile.modelProbeTimeoutMs ?? 90000, 90000),
+    timeoutMs: Math.min(profile.modelProbeTimeoutMs ?? 90000, PURPOSE_PROBE_MAX_MS),
     coordinationObservation: () => dedicated?.coordinationObservation(),
     run: (signal, originalDeadline) => {
       if (running) return running;
