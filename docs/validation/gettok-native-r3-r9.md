@@ -731,3 +731,116 @@ and accepted parent run, and retains subsequent real wire/auth/cost checks.
 No persistence or readiness contract was changed to accommodate the harness.
 The complete next published-pair journey and mandatory final-head CI remain
 required; queued, skipped and failed results are not passes.
+
+### Actual 0b21 / fa64 runtime-readiness observation
+
+Native run [47639165435](https://github.com/get-tok/get-tok/actions/runs/47639165435)
+tested Desktop `fa64ed31823438c266e5f19321131ad7623d8242` against
+GetTok `0b21f05bac240c964508441c201ba5970a58a6ea`. All 23 preparation
+steps passed, including the clean frozen Desktop installation, unchanged full
+workspace TS7/build and native archive comparison. The real payment host's source
+and installed-consumer suites each passed four cases without skips. Within the
+journey step, A18 passed in 1.51 s and both embedded-route cases passed.
+
+The saved receipts now preserve the metered member's selected model and explicit
+OpenCode runtime as well as both original participant keys and source identities.
+The first launch was accepted, but its actual readiness poll observed failure.
+The primary reported `exception:live_config:Error` during post-probe authority
+refresh, followed by 15000 ms `/session/status` timeouts in the primary, metered
+and ordinary lanes. The exact runtime source identifies the first diagnostic as
+a failed live-config read; a configuration-field mismatch has a different
+rejection class. It does not establish that another participant changed the
+selected model or credential. A successful current runtime-model/session witness
+was not reached, and no cause is inferred merely from the absence of the older
+provider-qualified-model error.
+
+The parent journey failed in 243.29 s before the first explicit user turn.
+Browser authorization/shared status and the mixed-provider selection/detach
+receipts passed, and the owned Desktop process group exited. Paid lead/member
+turns, tools, cancellation, Usage, restart, exhaustion and the final SQL witness
+were not executed. Bootstrap inference is also unproven: the failed published
+harness did not retain upstream call observations, and its prelaunch used=0
+receipt cannot establish absence of requests.
+
+Artifact 15983304938 has 21 verified entries and ZIP SHA256
+`c08b7d1f8fd6757fc7d7216ab4eddeef79f078e1ac53d9d27de8e075821a0753`.
+The actual runtime-progress receipt SHA256 is
+`8f063f74027ca36ca1aab99b3980826fab66fa928f8dbdd18763f026d8890c9b`;
+the saved participant receipt SHA256 is
+`acebd72a4a963b8042277b030cf9265084232295bf12764241f7abf24c7f4e42`.
+Source pins match this pair, runtime 0.0.161, OpenCode 1.19.5 and the unchanged
+native client archive. The full job log SHA256 is
+`dbb138fd78769452b07207717b3d0e8aecb2fcf5522d00c53f21f3398aa6f151`.
+
+GetTok's separate normal CI 47639165397 passed all eight jobs on this head;
+fork 47639165446, Security 47639165384, Protocol Lab 47639165415 and Shared
+Identity 47639165361 also passed. Unfiltered uncached integration execution
+passed internal/app in 235.719 s, identity/postgres in 112.789 s and the integration
+migration package in 29.180 s. Its checked-out merge
+`4285bc785732ca1bfa2127477c6d3bf6cf1e97e7` has exactly the published head's
+tree `777d10af01ae1d1fd5afd04d4b09db448eda5951`. These results do not
+qualify the failed joined runtime or Desktop's separately queued required gates.
+
+The failure-observation correction retains the same public upstream call/event
+metadata already used on success, with explicit before-cleanup and
+after-upstream-close phases. No request body, header, prompt, tool result,
+credential, raw configuration or process log is added. An empty call list means
+no recorded valid supported POST reached the synthetic upstream; it is not proof
+that no native admission or other HTTP attempt occurred. The existing 13
+failure/privacy/evidence/cleanup cases and strict harness import graph passed,
+as did formatting, fast lint and diff checks. Independent review accepted this
+observability change; it does not fix or qualify runtime readiness.
+
+### Separate engine and native-custody diagnostics
+
+The isolated diagnostic with the exact OpenCode 1.19.5 binary completed in
+8.747 s and observed the expected synthetic `PONG` after one upstream request.
+After that turn and its abort cleanup, authenticated direct HTTP reads of health,
+config, agents, MCP
+and session status returned 200 in 2 to 9 ms. The process exited. This establishes
+the engine's behavior in that isolated direct-HTTP run; it does not qualify the
+native runtime transport or the joined Desktop scenario. The result SHA256 is
+`b1b735275d909b7b6658769651db8628e3f91b8c96ad95f484ccaa05d6570590`.
+
+The exact runtime 0.0.161 CLI was also invoked locally with its actual MCP source,
+a fresh synthetic profile and required execution proof. It returned
+`unknown_error/native_custody_protocol`, with launch denied, before publishing a
+native host reference or reaching the upstream. The required native helper's
+`AF_UNIX/SOCK_STREAM | SOCK_CLOEXEC` operation returns `EPERM` in this executor.
+This platform restriction occurs before native measurement and does not explain
+CI's later post-probe config/status failure. The local native result SHA256 is
+`a2ea0f2e9a48218cbd4793407333b92c25280b9ec5d80229b7dbf1578321c38e`.
+No runtime, custody, timeout or readiness rule was changed.
+
+The updated failed-journey path records a bounded control-plane observation
+before stopping Desktop. It reads only fixture-owned native references, checks their process
+identities and sends unauthenticated loopback requests. The receipt contains
+process-presence observations, endpoint names, statuses and timings. HTTP 401
+means the listener and authentication middleware responded; it does not establish
+a successful config read or native authority check. No private header or response
+body is used as diagnostic evidence.
+
+After the genuine journey step fails, CI invokes a separate diagnostic with
+a fresh synthetic profile, the same verified runtime and engine binaries, and
+the current actual MCP source. Required execution proof remains enabled. This
+step preserves the original failed outcome and uploads only its sanitized JSON
+receipt. Its result is separate from the financial scenario and cannot establish
+paid-period, cancellation, Usage or final SQL success. The next published pair
+still requires the complete joined journey and all mandatory repository gates.
+
+The final failure/evidence suite passed all 15 cases with zero skips in 10.352 s
+on the corrected helper. It exercises actual unauthenticated HTTP, private-header
+and body exclusion, stale/foreign/invalid-owner refusal, the shared observation
+deadline and the existing descendant-process cleanup. The helper also retains
+observed process identities across receipt removal and keeps cleanup unconfirmed
+when those identities were not captured or cannot be read. An expired observer
+deadline prevents a later HTTP request after filesystem reads finish. Root and
+independent review required these checks before publication.
+
+The complete harness import graph passed genuine strict native TS7 after the
+cleanup correction, and formatting, fast lint, file-size and diff checks passed.
+These are checks against the retained local dependency tree. The fresh diagnostic
+uses a separate direct synthetic provider with an 8192-token output limit; the
+paid scenario retains its original GetTok route and purchased request profile.
+Actual execution through native custody, the complete joined outcome and required
+final-head CI remain pending the next published pair.

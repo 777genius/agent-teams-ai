@@ -14,6 +14,7 @@ import {
   openSubscriptionCard,
 } from './gettok-native/browserFlow.mts';
 import { expectAllowanceRefusal, expectExhaustedPeriod } from './gettok-native/exhaustionProof.mts';
+import { observeNativeControlPlane } from './gettok-native/runtimeDiagnostic.mts';
 import {
   assertNoSecretFields,
   assertQualifiedRequests,
@@ -367,6 +368,19 @@ async function run(): Promise<void> {
       stage,
       completed,
       error: 'NATIVE_GETTOK_JOINED_SCENARIO_FAILED',
+      ...(upstream
+        ? {
+            upstreamObservation: 'before-cleanup',
+            actualUpstreamCalls: upstream.calls,
+            actualRuntimeEvents: upstream.events,
+          }
+        : {}),
+    });
+    await desktop.evidence('runtime-control-plane-after-failure.json', {
+      phase: 'before-desktop-stop',
+      observation: await observeNativeControlPlane(desktop.dirs.data).catch(() => ({
+        phase: 'observer_failed',
+      })),
     });
     console.error(
       `Native GetTok joined Desktop scenario failed. Evidence: ${desktop.dirs.evidence}`
@@ -389,6 +403,12 @@ async function run(): Promise<void> {
         await desktop.stop();
       } finally {
         await upstream?.close();
+        if (upstream)
+          await desktop.evidence('upstream-observations.json', {
+            upstreamObservation: 'after-upstream-close',
+            actualUpstreamCalls: upstream.calls,
+            actualRuntimeEvents: upstream.events,
+          });
       }
     }
   }

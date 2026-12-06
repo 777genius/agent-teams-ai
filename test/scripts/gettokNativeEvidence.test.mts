@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import { startMockUpstream } from '../../scripts/e2e/gateway-provider/mockUpstream.ts';
 import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.mts';
 import { expectOutput } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
+import {
+  nativeRuntimeDiagnosticSummary,
+  observeNativeControlPlane,
+} from '../../scripts/e2e/gettok-native/runtimeDiagnostic.mts';
 import {
   delay,
   nativeDesktopInheritedEnvironment,
@@ -13,6 +21,151 @@ import {
   type DesktopFixture,
 } from '../../scripts/e2e/gettok-native/support.mts';
 import { groupProcesses, stopOwnedGroup } from '../../scripts/e2e/task-folders/shutdown.ts';
+
+await test('runtime diagnostic projects finite codes without private CLI config or exception strings', () => {
+  const privateValue = 'PRIVATE_NATIVE_DIAGNOSTIC_SENTINEL';
+  const value = nativeRuntimeDiagnosticSummary({
+    ok: false,
+    durationMs: Number.NaN,
+    error: {
+      message: `OpenCode selected readiness authority changed during execution proof (${privateValue})`,
+    },
+    data: {
+      state: privateValue,
+      modelId: privateValue,
+      config: { apiKey: privateValue },
+      missing: Array.from({ length: 20 }, () => privateValue),
+      launchAllowed: privateValue,
+    },
+    snapshot: { authorization: privateValue },
+    diagnostics: [privateValue],
+  });
+  assert.equal(value.errorCode, 'post_probe_authority_unavailable');
+  assert.equal(value.state, 'unknown');
+  assert.equal(value.launchAllowed, false);
+  assert.equal(value.durationMs, null);
+  assert.equal(value.missing.length, 8);
+  assert(!JSON.stringify(value).includes(privateValue));
+  assert.equal(
+    nativeRuntimeDiagnosticSummary({
+      ok: false,
+      error: { message: 'OpenCode request timed out after 15000ms for /session/status' },
+    }).errorCode,
+    'native_request_timeout'
+  );
+});
+
+await test(
+  'owned runtime observation is unauthenticated and rejects stale or foreign receipts',
+  {
+    timeout: 15_000,
+    skip: process.platform !== 'linux',
+  },
+  async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'native-observer-test-'));
+    const data = path.join(root, 'data'),
+      profile = path.join(data, 'opencode', 'profiles', 'synthetic');
+    const directory = path.join(profile, 'host-authority', 'synthetic');
+    const file = path.join(directory, 'current-custody.json');
+    const secret = 'PRIVATE_NATIVE_CONTROL_SENTINEL';
+    let stall = false;
+    const seen: { authorization?: string; cookie?: string; url?: string }[] = [];
+    const server = createServer((request, response) => {
+      seen.push({
+        authorization: request.headers.authorization,
+        cookie: request.headers.cookie,
+        url: request.url,
+      });
+      if (stall) return;
+      response.writeHead(401, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ private: secret }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = server.address();
+      assert(address && typeof address !== 'string');
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
+      const stat = await readFile('/proc/self/stat', 'utf8');
+      const birth = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      const reference = {
+        platform: 'linux',
+        profileRoot: profile,
+        baseUrl: `http://127.0.0.1:${address.port}`,
+        nativePid: process.pid,
+        nativeBirth: birth,
+        custodianPid: process.pid,
+        custodianBirth: birth,
+        authorization: 'Basic ' + Buffer.from('opencode:' + secret).toString('base64'),
+      };
+      const save = async (value: unknown) => {
+        await writeFile(file, JSON.stringify(value), { mode: 0o600 });
+        await chmod(file, 0o600);
+      };
+      await save({ phase: 'published', profileRoot: profile, reference });
+      const observed = await observeNativeControlPlane(data);
+      assert.equal(observed.code, 'observed');
+      assert.equal(observed.authentication, 'none');
+      assert.equal(seen.length, 3);
+      assert(
+        seen.every((request) => request.authorization === undefined && request.cookie === undefined)
+      );
+      assert.deepEqual(seen.map((request) => request.url).sort(), [
+        '/config',
+        '/global/health',
+        '/session/status',
+      ]);
+      assert(observed.hosts[0].nativeAlive && observed.hosts[0].nativeAliveAfter);
+      assert(
+        observed.hosts[0].endpoints.every(
+          (endpoint) => endpoint.status === 401 && endpoint.code === 'unauthenticated_response'
+        )
+      );
+      assert(!JSON.stringify(observed).includes(secret));
+      assert(!JSON.stringify(observed).includes(reference.authorization));
+      assert(!JSON.stringify(observed).includes(root));
+      await save({
+        phase: 'published',
+        profileRoot: profile,
+        reference: { ...reference, nativeBirth: '0' },
+      });
+      const stale = await observeNativeControlPlane(data);
+      assert.equal(stale.hosts[0].nativeAlive, false);
+      assert.equal(stale.hosts[0].endpoints.length, 0);
+      await save({
+        phase: 'published',
+        profileRoot: profile,
+        reference: { ...reference, baseUrl: 'http://192.0.2.1:9999' },
+      });
+      assert.equal((await observeNativeControlPlane(data)).code, 'receipt_invalid');
+      await save({ phase: 'published', profileRoot: profile, reference });
+      await chmod(file, 0o644);
+      assert.equal((await observeNativeControlPlane(data)).code, 'receipt_invalid');
+      await chmod(file, 0o600);
+      await rm(path.join(root, '.gettok-native-e2e-owner'));
+      assert.equal((await observeNativeControlPlane(data)).code, 'owner_unverified');
+      assert.equal(seen.length, 3, 'Rejected receipt scopes must not contact any endpoint');
+      await writeFile(path.join(root, '.gettok-native-e2e-owner'), root, { mode: 0o600 });
+      stall = true;
+      const started = Date.now();
+      const stalled = await observeNativeControlPlane(data);
+      assert(
+        Date.now() - started < 7000,
+        'All concurrent observations must share the five-second bound'
+      );
+      assert.equal(stalled.code, 'observed');
+      assert(
+        stalled.hosts[0].endpoints.every(
+          (endpoint) => endpoint.status === null && endpoint.code === 'timeout'
+        )
+      );
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 
 await test('native child environment preserves inherited install identity without parent application data', () => {
   for (const ci of ['true', 'false']) {
