@@ -121,6 +121,44 @@ describe('GetTok native connection custody', () => {
     expect((await f.store.read()).connections['grant-1'].refreshUnknown).toBeUndefined();
   });
 
+  it('completes local withdrawal when secure saving fails after reissuing the selected grant', async () => {
+    const f = await setup();
+    await f.connect();
+    await f.store.mutate((stored) => {
+      stored.recipients['binding-1'] = {
+        bindingId: 'binding-1',
+        operationId: 'operation-1',
+        expectedRevision: 0,
+        accountId: '1',
+        grantId: 'grant-1',
+        request: {
+          teamName: 'alpha',
+          memberName: 'lead',
+          modelId: 'fixture-model',
+          groupId: '1',
+          subscriptionId: '10',
+          runtimeId: 'opencode',
+        },
+        phase: 'bound',
+        revision: 1,
+      };
+    });
+    vi.mocked(f.credentials.save).mockRejectedValueOnce(new Error('synthetic keychain failure'));
+    await f.controller.signIn();
+    f.callbacks[0].resolve('synthetic-code');
+    await vi.waitFor(() => expect(f.client.revoke).toHaveBeenCalledWith('fixture-access-grant-1'));
+    await vi.waitFor(async () => {
+      const local = await f.store.read();
+      expect(local.connections['grant-1']).toMatchObject({
+        revoked: true,
+        revocationPending: false,
+      });
+      expect(local.currentGrantId).toBeUndefined();
+      expect(local.recipients['binding-1'].phase).toBe('revoked');
+    });
+    expect(f.secrets.get('grant-1')).toEqual(f.token());
+  });
+
   it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
     const f = await setup();
     const expired = { ...f.token(), expiresAt: '2026-12-05T00:00:00Z' };
