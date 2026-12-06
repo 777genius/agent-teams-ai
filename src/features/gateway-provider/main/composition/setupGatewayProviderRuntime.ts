@@ -19,24 +19,32 @@ export interface GatewayProviderRuntime {
   feature: GatewayProviderFeatureFacade;
   /** Structurally matches the token-usage `gatewayUsage` port without a feature-to-feature import. */
   gatewayUsage: GatewayProviderUsageAdapter;
+  withDraftOwner: ReturnType<typeof registerGatewayProviderIpc>;
 }
 
 export function setupGatewayProviderRuntime(options: {
   ipcMain: IpcMain;
   storePath: string;
   apiKeys: Pick<ApiKeyService, 'save' | 'readValueById'>;
+  managedKeys?: Pick<ApiKeyService, 'save' | 'readValueById'>;
+  validateManagedBinding?: GatewayProviderServiceDeps['validateManagedBinding'];
+  readManagedUsageDay?: GatewayProviderServiceDeps['readManagedUsageDay'];
   onBindingsChanged?: () => void;
   drafts?: GatewayProviderServiceDeps['drafts'];
 }): GatewayProviderRuntime {
   const feature = createGatewayProviderFeature({
     storePath: options.storePath,
     apiKeys: options.apiKeys,
+    managedKeys: options.managedKeys,
+    validateManagedBinding: options.validateManagedBinding,
+    readManagedUsageDay: options.readManagedUsageDay,
     onBindingsChanged: options.onBindingsChanged,
     drafts: options.drafts,
   });
-  registerGatewayProviderIpc(options.ipcMain, feature);
+  const withDraftOwner = registerGatewayProviderIpc(options.ipcMain, feature);
   return {
     feature,
+    withDraftOwner,
     gatewayUsage: {
       listSources: () => feature.listGatewayUsageSources(),
       readUsageDay: (gatewayUsageRef, day) => feature.readGatewayUsageDay(gatewayUsageRef, day),

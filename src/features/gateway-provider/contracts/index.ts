@@ -1,3 +1,6 @@
+import type { GetTokNativeApi } from './getTok';
+export * from './getTok';
+
 export const GATEWAY_PROVIDER_CHANNELS = {
   listProfiles: 'gateway-provider:listProfiles',
   saveProfile: 'gateway-provider:saveProfile',
@@ -27,7 +30,22 @@ export interface GatewayProfileSaveRequest {
 
 export type GatewayCredentialStatus = 'ready' | 'credential_changed' | 'credential_missing';
 
+/** Non-secret server ownership receipt, created only by the native main-process client. */
+export interface GetTokManagedBinding {
+  kind: 'gettok';
+  accountId: string;
+  grantId: string;
+  bindingId: string;
+  keyId: string;
+  revision: number;
+  runtimeId: 'opencode';
+  modelId: string;
+}
+
 export interface GatewayMemberBindingDto {
+  managed?: GetTokManagedBinding;
+  /** Exact managed OpenCode route for this binding; no credential is included. */
+  managedModelRoute?: string;
   teamName: string;
   memberName: string;
   profileId: string;
@@ -61,6 +79,8 @@ export interface GatewayProbeModelsResult {
 }
 
 export interface GatewayProviderApi {
+  /** Native client is deliberately absent in the browser-only transport. */
+  nativeGetTok?: GetTokNativeApi;
   listGatewayProfiles(): Promise<GatewayProfileDto[]>;
   saveGatewayProfile(request: GatewayProfileSaveRequest): Promise<GatewayProfileDto>;
   deleteGatewayProfile(id: string): Promise<void>;

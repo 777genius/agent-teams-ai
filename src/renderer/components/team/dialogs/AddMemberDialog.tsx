@@ -154,7 +154,7 @@ export const AddMemberDialog = ({
 
   const handleSubmit = (): void => {
     if (gatewayBindings.pending) return;
-    const built = buildMembersFromDrafts(members);
+    const built = buildMembersFromDrafts(members, { gatewayBindings });
     // Validate all entries
     const invalid = built.find((m) => validateName(m.name));
     if (invalid) {

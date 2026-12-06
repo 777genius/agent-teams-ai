@@ -66,6 +66,7 @@ vi.mock('./MemberDraftRow', () => ({
     onRestore,
     onModelChange,
     onProviderChange,
+    onRuntimeSelectionChange,
     agentTeamsMcpLocked,
     hideActionButton,
     providerDisabledReasonById,
@@ -84,6 +85,7 @@ vi.mock('./MemberDraftRow', () => ({
     onRestore?: (id: string) => void;
     onModelChange?: (id: string, model: string) => void;
     onProviderChange?: (id: string, providerId: TeamProviderId) => void;
+    onRuntimeSelectionChange?: (id: string, providerId: TeamProviderId, model: string) => void;
     agentTeamsMcpLocked?: boolean;
     hideActionButton?: boolean;
     providerDisabledReasonById?: Record<string, string>;
@@ -133,6 +135,15 @@ vi.mock('./MemberDraftRow', () => ({
           onClick: () => onProviderChange?.(member.id, 'opencode'),
         },
         'select OpenCode'
+      ),
+      React.createElement(
+        'button',
+        {
+          type: 'button',
+          'data-testid': `native-${member.name}`,
+          onClick: () => onRuntimeSelectionChange?.(member.id, 'opencode', 'native-only'),
+        },
+        'select GetTok model'
       ),
       React.createElement(
         'button',
@@ -283,6 +294,26 @@ afterEach(() => {
 });
 
 describe('MembersEditorSection runtime model selection', () => {
+  it.each(['anthropic', 'opencode'] as const)(
+    'commits a GetTok provider and model together from an existing %s member',
+    (providerId) => {
+      const edited = createMemberDraft({
+        id: 'edited',
+        name: 'alice',
+        providerId,
+        model: 'old-model',
+        fastMode: 'on',
+      });
+      const retained = createMemberDraft({ id: 'retained', name: 'bob', providerId: 'codex' });
+      const { host, onChange } = renderMembersEditor({ members: [edited, retained] });
+      act(() => host.querySelector<HTMLButtonElement>('[data-testid="native-alice"]')!.click());
+      expect(onChange).toHaveBeenCalledOnce();
+      const next = onChange.mock.calls[0][0] as MemberDraft[];
+      expect(next[0]).toMatchObject({ providerId: 'opencode', model: 'native-only' });
+      expect(next[0].fastMode).toBe(providerId === 'opencode' ? 'on' : undefined);
+      expect(next[1]).toBe(retained);
+    }
+  );
   it('keeps the effective inherited provider enabled for lead runtime settings', () => {
     const draft = createMemberDraft({ id: 'lead', name: 'lead', originalName: 'lead' });
     const { host } = renderMembersEditor({

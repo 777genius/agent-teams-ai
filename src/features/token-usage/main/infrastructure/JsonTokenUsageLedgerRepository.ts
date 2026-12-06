@@ -2,6 +2,7 @@ import { atomicWriteAsync } from '@main/utils/atomicWrite';
 import { mkdir, readFile, stat } from 'fs/promises';
 import { dirname } from 'path';
 
+import { readTokenUsageFundingSource } from '../../contracts';
 import { normalizeCostBreakdown, normalizeTokenBreakdown } from '../../core/domain';
 
 import type {
@@ -75,6 +76,7 @@ function readRequestCount(value: unknown): number | undefined {
 
 function readDegradedReason(value: unknown): TokenUsageGatewayDegradedReason | undefined {
   return value === 'http_unavailable' ||
+    value === 'history_incomplete' ||
     value === 'credential_changed' ||
     value === 'credential_missing'
     ? value
@@ -87,12 +89,25 @@ function normalizeSourceState(value: unknown): TokenUsageGatewaySourceStateDto |
   const teamName = readString(record?.teamName);
   const agentName = readString(record?.agentName);
   if (!gatewayUsageRef || !teamName || !agentName) return null;
+  const unresolved = asRecord(record?.getTokUnresolvedDays);
+  let getTokUnresolvedDays: Record<string, TokenUsageGatewayDegradedReason> | undefined;
+  if (unresolved) {
+    getTokUnresolvedDays = {};
+    for (const [key, value] of Object.entries(unresolved)) {
+      const day = readUtcDay(key);
+      const reason = readDegradedReason(value);
+      if (day && reason) getTokUnresolvedDays[day] = reason;
+    }
+  }
   return {
     gatewayUsageRef,
     teamName,
     agentName,
     agentId: readString(record?.agentId),
     watermarkDay: readString(record?.watermarkDay),
+    getTokRepairDay: readString(record?.getTokRepairDay),
+    getTokRepairThroughDay: readUtcDay(record?.getTokRepairThroughDay),
+    getTokUnresolvedDays,
     lastUsedAt: readString(record?.lastUsedAt),
     finalUsageDay: readString(record?.finalUsageDay),
     degraded: record?.degraded === true,
@@ -137,6 +152,7 @@ function normalizeRun(value: unknown): TokenUsageRunDto | null {
   return {
     appRunId,
     parentAppRunId: readString(record?.parentAppRunId),
+    fundingSource: readTokenUsageFundingSource(record?.fundingSource),
     teamName: readString(record?.teamName),
     agentId: readString(record?.agentId),
     agentName: readString(record?.agentName),
@@ -192,6 +208,7 @@ function normalizeEvent(value: unknown): TokenUsageEventDto | null {
     id,
     appRunId,
     requestId: readString(record?.requestId),
+    fundingSource: readTokenUsageFundingSource(record?.fundingSource),
     spanId: readString(record?.spanId),
     stepIndex:
       typeof record?.stepIndex === 'number' && Number.isFinite(record.stepIndex)
@@ -324,7 +341,17 @@ export class JsonTokenUsageLedgerRepository implements TokenUsageLedgerRepositor
     });
     const ledger = await this.readLedger();
     for (const event of normalizedEvents) {
-      ledger.events[event.id] = event;
+      const existing = ledger.events[event.id];
+      if (
+        existing?.fundingSource &&
+        event.fundingSource &&
+        existing.fundingSource !== event.fundingSource
+      )
+        throw new Error('Token usage funding source cannot change.');
+      ledger.events[event.id] = {
+        ...event,
+        fundingSource: existing?.fundingSource ?? event.fundingSource,
+      };
     }
     for (const state of normalizedStates) {
       ledger.sourceStates[state.gatewayUsageRef] = state;
@@ -384,6 +411,8 @@ export class JsonTokenUsageLedgerRepository implements TokenUsageLedgerRepositor
 }
 
 function mergeRun(existing: TokenUsageRunDto, next: TokenUsageRunDto): TokenUsageRunDto {
+  if (existing.fundingSource && next.fundingSource && existing.fundingSource !== next.fundingSource)
+    throw new Error('Cannot change the recorded funding source of a run.');
   const sourceById = new Map(existing.sources.map((source) => [source.id, source]));
   for (const source of next.sources) {
     sourceById.set(source.id, source);
@@ -391,6 +420,7 @@ function mergeRun(existing: TokenUsageRunDto, next: TokenUsageRunDto): TokenUsag
   return {
     ...existing,
     ...next,
+    fundingSource: existing.fundingSource ?? next.fundingSource,
     sources: [...sourceById.values()],
   };
 }

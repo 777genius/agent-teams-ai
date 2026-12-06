@@ -26,10 +26,7 @@ export const TeamTemplatePicker = ({
   confirmBeforeApply = false,
   disabled = false,
 }: {
-  onApply: (
-    draft: ReturnType<typeof applyTeamTemplate>,
-    templateId: TeamTemplateV1['id']
-  ) => void;
+  onApply: (draft: ReturnType<typeof applyTeamTemplate>, templateId: TeamTemplateV1['id']) => void;
   /** Ask before replacing non-default content in the owning form. */
   confirmBeforeApply?: boolean;
   /** Prevent replacement while persisted form fields are hydrating. */
@@ -93,9 +90,11 @@ export const TeamTemplatePicker = ({
 
 export const UnselectedTeamProvider = ({
   onSelect,
+  onInspectGetTok,
   anthropicOnly = false,
 }: {
   onSelect: (provider: TeamProviderId) => void;
+  onInspectGetTok?: () => void;
   anthropicOnly?: boolean;
 }): React.JSX.Element => {
   const { t } = useAppTranslation('team');
@@ -104,11 +103,19 @@ export const UnselectedTeamProvider = ({
   );
   return (
     <div className="space-y-1">
-      <Select value="" onValueChange={(value) => onSelect(value as TeamProviderId)}>
+      <Select
+        value=""
+        onValueChange={(value) =>
+          value === 'gettok' ? onInspectGetTok?.() : onSelect(value as TeamProviderId)
+        }
+      >
         <SelectTrigger aria-label={t('templates.providerLabel')}>
           <SelectValue placeholder={t('templates.providerPlaceholder')} />
         </SelectTrigger>
         <SelectContent>
+          {onInspectGetTok && !anthropicOnly && multimodelEnabled && (
+            <SelectItem value="gettok">GetTok</SelectItem>
+          )}
           <SelectItem value="anthropic">Claude</SelectItem>
           {!anthropicOnly && multimodelEnabled ? (
             <>

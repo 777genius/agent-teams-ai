@@ -290,6 +290,12 @@
     "viewDetails": "Lihat rincian"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "Sumber penggunaan",
+      "all": "Semua",
+      "other": "Lainnya",
+      "getTokHistory": "Riwayat GetTok dapat berubah setelah penyelesaian tertunda. Kuota langganan yang tersedia ditampilkan di kartu GetTok."
+    },
     "title": "Pemakaian",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",

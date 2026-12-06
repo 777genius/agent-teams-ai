@@ -277,7 +277,10 @@ export const EditTeamDialog = ({
 
   const leadPromptChanged =
     currentLeadPrompt !== undefined && leadPrompt.trim() !== currentLeadPrompt.trim();
-  const builtMembers = useMemo(() => buildMembersFromDrafts(members), [members]);
+  const builtMembers = useMemo(
+    () => buildMembersFromDrafts(members, { gatewayBindings }),
+    [members, gatewayBindings]
+  );
   const invalidMemberNamesError = useMemo(
     () =>
       getInvalidMemberNamesError(members, {
@@ -644,6 +647,7 @@ export const EditTeamDialog = ({
                 leadDraft ? (
                   <div className="space-y-2">
                     <MemberDraftRow
+                      gatewayBindings={gatewayBindings}
                       member={leadDraft}
                       index={0}
                       avatarSrc={agentAvatarUrl('team-lead', 32)}

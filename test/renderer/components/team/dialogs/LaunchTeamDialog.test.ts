@@ -3330,6 +3330,87 @@ describe('LaunchTeamDialog', () => {
     }
   });
 
+  it.each(['anthropic', 'opencode'] as const)(
+    'persists and reopens a version-1 GetTok lead selection atomically from %s',
+    async (initialProvider) => {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      createTeamDraftMock.state.launchTeam = false;
+      createTeamDraftMock.state.soloTeam = true;
+      createTeamDraftMock.state.runtimeSelectionVersion = 1;
+      createTeamDraftMock.state.runtimeProviderId = initialProvider;
+      createTeamDraftMock.state.runtimeModel =
+        initialProvider === 'anthropic' ? 'opus' : 'old-model';
+      createTeamDraftMock.state.setRuntimeSelection.mockImplementation(
+        (version: 1, providerId: TeamProviderId, model?: string) => {
+          createTeamDraftMock.state.runtimeSelectionVersion = version;
+          createTeamDraftMock.state.runtimeProviderId = providerId;
+          createTeamDraftMock.state.runtimeModel = model;
+        }
+      );
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      let root = createRoot(host);
+      const props = {
+        open: true,
+        canCreate: true,
+        provisioningErrorsByTeam: {},
+        existingTeamNames: [],
+        activeTeams: [],
+        onClose: vi.fn(),
+        onOpenTeam: vi.fn(),
+        onCreate: vi.fn(async () => {}),
+      };
+      try {
+        await act(async () => {
+          root.render(React.createElement(CreateTeamDialog, props));
+          await flush();
+        });
+        expect(teamRosterEditorSectionMock.lastProps.providerId).toBe(initialProvider);
+        createTeamDraftMock.state.setRuntimeSelection.mockClear();
+        await act(async () => {
+          teamRosterEditorSectionMock.lastProps.onRuntimeSelectionChange('opencode', 'native-only');
+          await flush();
+        });
+        expect(createTeamDraftMock.state.setRuntimeSelection).toHaveBeenCalledExactlyOnceWith(
+          1,
+          'opencode',
+          'native-only'
+        );
+        expect(teamRosterEditorSectionMock.lastProps).toMatchObject({
+          providerId: 'opencode',
+          model: 'native-only',
+        });
+        await act(async () => root.unmount());
+        root = createRoot(host);
+        await act(async () => {
+          root.render(React.createElement(CreateTeamDialog, props));
+          await flush();
+        });
+        expect(teamRosterEditorSectionMock.lastProps).toMatchObject({
+          providerId: 'opencode',
+          model: 'native-only',
+        });
+        const submit = Array.from(host.querySelectorAll('button')).find(
+          (button) => button.textContent?.trim() === 'Create'
+        )!;
+        expect(submit.disabled).toBe(false);
+        await act(async () => {
+          submit.click();
+          await flush();
+        });
+        expect(api.teams.createConfig).toHaveBeenCalledWith(
+          expect.objectContaining({
+            runtimeSelectionVersion: 1,
+            providerId: 'opencode',
+            model: 'native-only',
+          })
+        );
+      } finally {
+        await act(async () => root.unmount());
+      }
+    }
+  );
+
   it.each([
     { source: 'draft', version: 1, model: undefined, expected: '' },
     { source: 'draft', version: 1, model: 'gpt-5.4', expected: 'gpt-5.4' },

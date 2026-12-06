@@ -1,17 +1,20 @@
 import { join } from 'node:path';
 
+import { GETTOK_CHANNELS } from '@features/gateway-provider/contracts';
 import {
   type GatewayProviderRuntime,
   setupGatewayProviderRuntime,
+  setupGetTokNativeRuntime,
 } from '@features/gateway-provider/main';
 import { OpenCodeLocalProviderConnector } from '@features/runtime-provider-management/main';
+import { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import { getTeamsBasePath } from '@main/utils/pathDecoder';
 import { createLogger } from '@shared/utils/logger';
+import { app, shell, webContents } from 'electron';
 
 import { createGatewayLaunchRuntime } from './createGatewayLaunchRuntime';
 import { isGatewayMemberSaved } from './GatewayDraftRoster';
 
-import type { ApiKeyService } from '@main/services/extensions/apikeys/ApiKeyService';
 import type { TeamDataService } from '@main/services/team/TeamDataService';
 import type { IpcMain } from 'electron';
 
@@ -23,10 +26,18 @@ export function composeGatewayProviderRuntime(deps: {
   configuration: Pick<TeamDataService, 'runConfigurationOperation'>;
 }) {
   const logger = createLogger('GatewayBindings');
+  const secureVault = new ApiKeyService(
+    join(deps.appDataPath, 'gateway-provider', 'gettok-secrets'),
+    { requireSecureBackend: true }
+  );
+  let native: ReturnType<typeof setupGetTokNativeRuntime>;
   const gatewayProviderRuntime: GatewayProviderRuntime = setupGatewayProviderRuntime({
     ipcMain: deps.ipcMain,
     storePath: join(deps.appDataPath, 'gateway-provider', 'store.json'),
     apiKeys: deps.apiKeys,
+    managedKeys: secureVault,
+    validateManagedBinding: (binding) => native.validateBinding(binding),
+    readManagedUsageDay: (binding, day) => native.readUsage(binding, day),
     drafts: {
       isMemberSaved: (team, member) => isGatewayMemberSaved(getTeamsBasePath(), team, member),
       hasSourceHistory: (ref) => gatewayLaunchRuntime.hasSourceHistory(ref),
@@ -47,6 +58,22 @@ export function composeGatewayProviderRuntime(deps: {
     connector: gatewayProviderConnector,
     runsPath: join(deps.appDataPath, 'gateway-provider', 'runs.json'),
     onRetirementFailure: () => logger.warn('Could not retire an owned gateway artifact.'),
+  });
+  native = setupGetTokNativeRuntime({
+    ipcMain: deps.ipcMain,
+    directory: join(deps.appDataPath, 'gateway-provider'),
+    secureVault,
+    gateway: gatewayProviderRuntime,
+    origin: process.env.AGENT_TEAMS_GETTOK_ORIGIN,
+    canRetireSource: (ref) => gatewayLaunchRuntime.canRetireSource(ref),
+    openExternal: (url) => shell.openExternal(url),
+    publishSnapshot: (snapshot) => {
+      for (const contents of webContents.getAllWebContents())
+        if (!contents.isDestroyed()) contents.send(GETTOK_CHANNELS.changed, snapshot);
+    },
+    onShutdown: (stop) => {
+      app.once('before-quit', stop);
+    },
   });
   return { gatewayProviderRuntime, gatewayProviderConnector, gatewayLaunchRuntime };
 }

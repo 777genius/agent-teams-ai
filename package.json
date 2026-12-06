@@ -126,6 +126,7 @@
     "test:e2e:custom-template-import-export": "tsx scripts/e2e/custom-template-import-export-desktop.ts",
     "test:e2e:notification-channels": "node scripts/e2e/notification-channels-desktop.mjs",
     "test:e2e:pr-monitor": "node scripts/e2e/pr-monitor-desktop.ts",
+    "test:e2e:gettok-native": "node scripts/e2e/gettok-native-desktop.mts",
     "typecheck:pr-monitor": "node ./node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.pr-monitor.json"
   },
   "lint-staged": {
@@ -173,6 +174,7 @@
     "@file-viewer/preset-office": "3.1.2",
     "@file-viewer/react": "3.1.2",
     "@floating-ui/dom": "^1.7.6",
+    "@get-tok/native-client": "file:vendor/gettok/get-tok-native-client-0.1.0.tgz",
     "@headless-tree/core": "1.7.0",
     "@headless-tree/react": "1.7.0",
     "@radix-ui/react-alert-dialog": "^1.1.15",

@@ -9,39 +9,72 @@ interface Context {
 const key = (binding: Pick<Binding, 'teamName' | 'memberName'>): string =>
   JSON.stringify([binding.teamName, binding.memberName]);
 
-/** Own new draft bindings; edits to pre-existing bindings are explicit saved credential actions. */
+interface CleanupState {
+  pending: boolean;
+  revision: number;
+  error: string | null;
+}
+
+/** Own provisional sources, while repeated selection preserves the same saved source. */
 export function createGatewayBindingDraft(
   unbind: (request: GatewayUnbindMemberRequest) => Promise<void>,
   reportError: (error: unknown) => void
 ) {
-  const initial = new Map<string, Set<string>>();
+  const initial = new Map<string, Map<string, Binding | undefined>>();
   const latest = new Map<string, readonly Binding[]>();
   const owned = new Map<string, Binding>();
   const generations = new WeakMap<Binding, number>();
   let generation = 0;
   const removing = new Map<string, Promise<void>>();
+  const cleanupRequested = new Set<Binding>();
+  let cleanupRevision = 0;
+  let cleanupError: string | null = null;
+  let cleanupObserver: ((state: CleanupState) => void) | undefined;
   let context: Context | null = null;
   let pendingOperations = 0;
+  const hasRetainedCleanup = (): boolean =>
+    [...cleanupRequested].some((binding) => owned.get(key(binding)) === binding);
+  const getCleanupState = (): CleanupState => ({
+    pending: removing.size > 0,
+    revision: cleanupRevision,
+    error: hasRetainedCleanup() ? cleanupError : null,
+  });
+  const publishCleanup = (): void => cleanupObserver?.(getCleanupState());
 
   const remove = (binding: Binding): Promise<void> => {
     const id = key(binding);
     const receiptId = JSON.stringify([id, binding.gatewayUsageRef, binding.boundAt]);
     const active = removing.get(receiptId);
     if (active) return active;
+    cleanupRequested.add(binding);
+    let dispatched = false;
     const operation = Promise.resolve()
-      .then(() =>
-        unbind({
+      .then(() => {
+        // Saving or replacing the receipt may happen before this deferred dispatch.
+        if (owned.get(id) !== binding) return;
+        dispatched = true;
+        return unbind({
           teamName: binding.teamName,
           memberName: binding.memberName,
           expectedBinding: { gatewayUsageRef: binding.gatewayUsageRef, boundAt: binding.boundAt },
-        })
-      )
+        });
+      })
       .then(() => {
         if (owned.get(id) === binding) owned.delete(id);
+        cleanupRequested.delete(binding);
+        if (dispatched) cleanupRevision++;
       })
-      .catch(reportError)
-      .finally(() => removing.delete(receiptId));
+      .catch((error: unknown) => {
+        if (owned.get(id) !== binding) cleanupRequested.delete(binding);
+        cleanupError = error instanceof Error ? error.message : String(error);
+        reportError(error);
+      })
+      .finally(() => {
+        removing.delete(receiptId);
+        publishCleanup();
+      });
     removing.set(receiptId, operation);
+    publishCleanup();
     return operation;
   };
   const flush = async (): Promise<void> => {
@@ -50,6 +83,7 @@ export function createGatewayBindingDraft(
       [...owned.values()]
         .filter(
           (binding) =>
+            cleanupRequested.has(binding) ||
             generations.get(binding) !== generation ||
             !context ||
             binding.teamName !== context.teamName ||
@@ -69,16 +103,24 @@ export function createGatewayBindingDraft(
         if (baseline?.has(binding.memberName) && !names.includes(binding.memberName))
           owned.set(key(binding), binding);
       }
-      initial.set(teamName, new Set(names));
-    } else if (baseline) {
-      for (const name of names) baseline.add(name);
     }
+    const saved = new Map(replaceRoster ? undefined : baseline);
+    for (const memberName of names)
+      saved.set(
+        memberName,
+        owned.get(key({ teamName, memberName })) ??
+          latest.get(teamName)?.find((binding) => binding.memberName === memberName) ??
+          baseline?.get(memberName)
+      );
+    initial.set(teamName, saved);
     for (const [id, binding] of owned) {
       if (binding.teamName === teamName && names.includes(binding.memberName)) owned.delete(id);
     }
+    publishCleanup();
   };
   const register = (binding: Binding, receiptGeneration = generation): void => {
-    if (initial.has(binding.teamName) && !initial.get(binding.teamName)!.has(binding.memberName)) {
+    const baseline = initial.get(binding.teamName);
+    if (baseline && baseline.get(binding.memberName)?.gatewayUsageRef !== binding.gatewayUsageRef) {
       owned.set(key(binding), binding);
       generations.set(binding, receiptGeneration);
       void flush();
@@ -87,10 +129,57 @@ export function createGatewayBindingDraft(
   return {
     observe(teamName: string, bindings: readonly Binding[]): void {
       if (!initial.has(teamName))
-        initial.set(teamName, new Set(bindings.map((binding) => binding.memberName)));
+        initial.set(teamName, new Map(bindings.map((binding) => [binding.memberName, binding])));
       latest.set(teamName, bindings);
     },
+    getCleanupState,
+    // A retained creation editor reconnects this one observer on remount.
+    observeCleanup(observer: (state: CleanupState) => void): () => void {
+      cleanupObserver = observer;
+      observer(getCleanupState());
+      return () => {
+        if (cleanupObserver === observer) cleanupObserver = undefined;
+      };
+    },
+    async retryCleanup(): Promise<void> {
+      await Promise.all(
+        [...cleanupRequested].filter((binding) => owned.get(key(binding)) === binding).map(remove)
+      );
+      if (hasRetainedCleanup())
+        throw new Error('The provisional gateway binding still requires cleanup.');
+    },
+    markDetached(binding: Binding): void {
+      const baseline = initial.get(binding.teamName);
+      if (baseline?.get(binding.memberName)?.gatewayUsageRef === binding.gatewayUsageRef)
+        baseline.delete(binding.memberName);
+      const sameReceipt = (candidate: Binding): boolean =>
+        key(candidate) === key(binding) &&
+        candidate.gatewayUsageRef === binding.gatewayUsageRef &&
+        candidate.boundAt === binding.boundAt;
+      const receipt = owned.get(key(binding));
+      if (receipt && sameReceipt(receipt)) {
+        owned.delete(key(binding));
+        cleanupRequested.delete(receipt);
+      }
+      latest.set(
+        binding.teamName,
+        (latest.get(binding.teamName) ?? []).filter((candidate) => !sameReceipt(candidate))
+      );
+      publishCleanup();
+    },
     register,
+    async discardBinding(binding: Binding): Promise<void> {
+      const receipt = owned.get(key(binding));
+      if (
+        !receipt ||
+        receipt.gatewayUsageRef !== binding.gatewayUsageRef ||
+        receipt.boundAt !== binding.boundAt
+      )
+        return;
+      await remove(receipt);
+      if (owned.get(key(binding)) === receipt)
+        throw new Error('The provisional gateway binding still requires cleanup.');
+    },
     update(next: Context | null): void {
       if (context && !next) generation++;
       context = next;
@@ -116,6 +205,16 @@ export function createGatewayBindingDraft(
     },
     async run<T>(operation: () => T | Promise<T>, confirmedNames?: readonly string[]): Promise<T> {
       const submission = context && { ...context, memberNames: [...context.memberNames] };
+      if (
+        submission &&
+        [...cleanupRequested].some(
+          (binding) =>
+            owned.get(key(binding)) === binding &&
+            binding.teamName === submission.teamName &&
+            submission.memberNames.includes(binding.memberName)
+        )
+      )
+        throw new Error('Refresh gateway funding after cleanup before saving this participant.');
       pendingOperations++;
       try {
         const result = await operation();

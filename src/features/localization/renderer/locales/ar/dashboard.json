@@ -290,6 +290,12 @@
     "viewDetails": "تفاصيل الرؤية"
   },
   "tokenUsage": {
+    "sourceFilter": {
+      "label": "مصدر الاستخدام",
+      "all": "الكل",
+      "other": "أخرى",
+      "getTokHistory": "قد يتغير سجل GetTok بعد التسوية المتأخرة. تظهر الحصة المتاحة من الاشتراك في بطاقة GetTok."
+    },
     "title": "الاستخدام",
     "gateway": {
       "dailyGranularity": "Gateway usage is aggregated by UTC day.",
