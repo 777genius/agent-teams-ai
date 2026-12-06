@@ -121,6 +121,39 @@ describe('gateway binding draft ownership', () => {
     expect(unbind).not.toHaveBeenCalled();
   });
 
+  it('still retires an unsaved managed replacement without Main saved proof', async () => {
+    const old = binding();
+    const { draft, unbind } = setup(['new'], [old]);
+    const provisional = {
+      ...old,
+      gatewayUsageRef: 'new-unsaved-source',
+      boundAt: '2026-12-06T00:00:01Z',
+      managedModelRoute: 'gateway-new/second',
+      managed: {
+        kind: 'gettok' as const,
+        accountId: '1',
+        grantId: 'grant-1',
+        bindingId: 'provisional-binding',
+        keyId: '101',
+        revision: 1,
+        runtimeId: 'opencode' as const,
+        modelId: 'second',
+      },
+    };
+    await draft.runBinding(async () => provisional);
+    draft.discard();
+    await vi.waitFor(() =>
+      expect(unbind).toHaveBeenCalledExactlyOnceWith({
+        teamName: 'team',
+        memberName: 'new',
+        expectedBinding: {
+          gatewayUsageRef: provisional.gatewayUsageRef,
+          boundAt: provisional.boundAt,
+        },
+      })
+    );
+  });
+
   it('keeps the saved source when repeated selection renews only its receipt timestamp', async () => {
     const original = binding();
     const { draft, unbind } = setup(['new'], [original]);
