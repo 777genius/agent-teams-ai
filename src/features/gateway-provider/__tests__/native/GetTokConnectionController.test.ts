@@ -68,6 +68,55 @@ describe('GetTok native connection custody', () => {
     expect(f.controller.snapshot().models).toEqual([]);
   });
 
+  it('starts a new sign-in after canceling a pending secure-storage preflight', async () => {
+    const f = await setup();
+    await f.controller.start();
+    const preflight = deferred<boolean>();
+    vi.mocked(f.credentials.available).mockReturnValueOnce(preflight.promise);
+    const canceled = f.controller.signIn();
+    await f.controller.cancelSignIn();
+    const begin = deferred<Awaited<ReturnType<typeof f.client.begin>>>();
+    f.client.begin.mockReturnValueOnce(begin.promise);
+    const successor = f.controller.signIn();
+    try {
+      await vi.waitFor(() => expect(f.client.begin).toHaveBeenCalledTimes(1));
+      preflight.resolve(false);
+      await canceled;
+      expect(f.controller.snapshot()).toMatchObject({ phase: 'authorizing', message: null });
+      expect(f.controller.signIn()).toBe(successor);
+      expect(f.client.begin).toHaveBeenCalledTimes(1);
+    } finally {
+      preflight.resolve(false);
+      begin.resolve({
+        attemptId: 'successor',
+        authorizationUrl: 'https://gettok.example/native/authorize?request=successor',
+        expiresAt: '2100-01-01T00:00:00Z',
+      });
+      await Promise.all([canceled, successor]);
+      await f.controller.cancelSignIn();
+      for (const callback of f.callbacks) callback.reject(new Error('synthetic cancel'));
+    }
+  });
+
+  it('holds managed access after restart with an unknown enrollment and former grant cleanup', async () => {
+    const f = await setup();
+    f.secrets.set('grant-1', f.token());
+    f.secrets.set('grant-2', f.token('2', 'grant-2'));
+    await f.store.mutate((local) => {
+      local.currentGrantId = 'grant-1';
+      local.connections['grant-1'] = { accountId: '1', revision: 1 };
+      local.connections['grant-2'] = { accountId: '2', revision: 1, revocationPending: true };
+      local.enrollment = { previousGrantId: 'grant-1', phase: 'exchanging' };
+    });
+    f.client.revoke.mockRejectedValue(new Error('synthetic cleanup unavailable'));
+    await f.controller.start();
+    expect((await f.store.read()).enrollment?.phase).toBe('unknown');
+    expect(f.controller.snapshot().phase).toBe('reauth_required');
+    await expect(f.controller.current()).rejects.toThrow('Sign in');
+    expect(f.client.status).not.toHaveBeenCalled();
+    expect(f.client.models).not.toHaveBeenCalled();
+  });
+
   it('does not let periodic refresh dismiss an active browser authorization', async () => {
     const f = await setup();
     await f.controller.start();

@@ -82,12 +82,13 @@ export class GetTokConnectionController {
     // A retained withdrawal may already have reached the server before restart.
     for (const [grantId, connection] of Object.entries(local.connections))
       if (connection.revocationPending) this.revokingGrants.add(grantId);
-    if (Object.values(local.connections).some((item) => item.revocationPending))
+    if (local.enrollment) this.publish(this.restoredConnection(local));
+    else if (Object.values(local.connections).some((item) => item.revocationPending))
       this.publish({ phase: 'revocation_pending', message: 'Finishing the previous disconnect' });
-    else if (local.currentGrantId || local.enrollment) {
+    else if (local.currentGrantId) {
       const connection = local.currentGrantId ? local.connections[local.currentGrantId] : undefined;
       this.publish({
-        phase: connection?.refreshUnknown || local.enrollment ? 'reauth_required' : 'connected',
+        phase: connection?.refreshUnknown ? 'reauth_required' : 'connected',
         accountId: connection?.accountId,
       });
     }
@@ -103,16 +104,20 @@ export class GetTokConnectionController {
   }
   signIn(): Promise<void> {
     if (this.signInWork) return this.signInWork;
-    this.signInWork = this.beginSignIn().finally(() => {
+    const work = this.beginSignIn().finally(() => {
+      if (this.signInWork !== work) return;
       this.signInWork = undefined;
       if (!this.attempt) this.deps.onSignInSettled?.();
     });
-    return this.signInWork;
+    this.signInWork = work;
+    return work;
   }
   private async beginSignIn(): Promise<void> {
     if (this.attempt) return;
     const startingGeneration = this.generation;
-    if (!(await this.deps.credentials.available())) {
+    const available = await this.deps.credentials.available();
+    if (startingGeneration !== this.generation) return;
+    if (!available) {
       this.publish({
         stale: true,
         message: 'Unlock or enable your system keychain, then try GetTok sign-in again.',
@@ -192,8 +197,10 @@ export class GetTokConnectionController {
       await this.deps.openExternal(url.toString());
     } catch {
       if (this.attempt !== attempt || this.committingAttempt === attempt) return;
+      const cancellationGeneration = this.generation + 1;
       await this.cancelSignIn();
-      this.publish({ message: 'Could not open GetTok sign-in. Please try again.' });
+      if (this.generation === cancellationGeneration)
+        this.publish({ message: 'Could not open GetTok sign-in. Please try again.' });
     }
   }
   private async finishSignIn(input: {
@@ -382,6 +389,7 @@ export class GetTokConnectionController {
     if (attempt && this.committingAttempt === attempt)
       throw new Error('GetTok sign-in is already completing. Wait for its result.');
     const generation = ++this.generation;
+    this.signInWork = undefined;
     if (!attempt) {
       if (this.cancellation) {
         // Repeated cancellation still invalidates a pending preflight, but shares
