@@ -1,12 +1,12 @@
 ---
 title: Inicio rápido – Documentación de Agent Teams
-description: Pasa de una instalación nueva a un equipo de agentes de IA en funcionamiento en unos minutos. Cubre la instalación, la selección del runtime, la creación del equipo y la primera revisión de código.
+description: Instala la aplicación, define el objetivo de un equipo pequeño, delega y evalúa los resultados y las decisiones del proyecto con el informe del lead.
 lang: es-ES
 ---
 
 # Inicio rápido
 
-Esta guía te lleva de una instalación nueva a un equipo en funcionamiento en unos minutos.
+Esta guía te lleva de la instalación a una primera tarea delegada y al informe del lead sobre resultados, bloqueos y decisiones pendientes.
 
 ## El camino más corto
 
@@ -123,9 +123,13 @@ Para el primer lanzamiento, prefiere una forma de equipo como esta:
 
 Evita empezar con cinco o más compañeros de equipo. Más agentes aumentan la concurrencia, los registros, el uso del proveedor y el riesgo de conflictos antes de que sepas que la configuración está en buen estado.
 
+Antes de iniciar, abre **Optional launch settings (opciones de inicio)** al crear el equipo, o la opción de permisos del diálogo de inicio. **Auto-approve all tools (aprobar automáticamente todas las herramientas)** está activado por defecto. Los ajustes guardados pueden variar. Desactívalo para solicitar permisos manuales si el runtime elegido los admite, y revisa sus reglas de permisos y los ajustes de autorización automática y tiempo de espera del equipo. Pedir al lead que te consulte no cambia los permisos de las herramientas.
+
 ## 5. Darle al lead un objetivo concreto
 
 Escribe el objetivo como lo harías al instruir a un lead de ingeniería:
+
+Pide al lead que delegue según los roles, coordine al equipo e informe de resultados, bloqueos y decisiones pendientes. Indica qué decisiones del proyecto quieres tomar tú, como un cambio de alcance o elegir entre alternativas de diseño.
 
 ```text
 Improve the onboarding flow. Split the work into tasks, keep changes small, and ask for review before broad refactors.
@@ -147,7 +151,7 @@ El lead crea tareas, asigna trabajo y coordina a los compañeros de equipo. Pued
 
 ## 6. Revisar los resultados
 
-Abre las tareas completadas o listas para revisión, inspecciona el diff y acepta, rechaza o comenta cambios individuales. Usa los registros de las tareas cuando necesites entender por qué un agente tomó una decisión.
+Empieza por el informe del lead sobre resultados, verificaciones, bloqueos y decisiones que requieren tu intervención. Acepta el resultado de la tarea cuando cumpla tus criterios. Esto es distinto de autorizar la ejecución de herramientas. Abre los detalles de las tareas, los diffs o los registros cuando necesites pruebas o investigar un cambio.
 
 Consulta [Revisión de código](/es/guide/code-review) para ver el flujo de trabajo de revisión completo.
 

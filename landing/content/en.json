@@ -1,7 +1,7 @@
 {
   "hero": {
     "title": "Agent Teams",
-    "subtitle": "You're the Boss, agents are your team. They handle tasks themselves, message each other, review each other's code. You just look at the kanban board and drink coffee."
+    "subtitle": "Set the goal, build your teams and assign roles. Tell them who should work together and when to contact you. Ask your lead for the result and an earlier heads-up if a decision needs you."
   },
   "features": [
     {
@@ -49,7 +49,7 @@
     {
       "id": "whatIsIt",
       "question": "What is Agent Teams?",
-      "answer": "A desktop app for orchestrating AI agent teams with our own local coordination layer. Use Claude Code, Codex, or OpenCode runtimes, then connect Cursor, SuperGrok, GitHub Copilot, Z.AI, MiniMax, or Kiro through supported provider routes."
+      "answer": "A desktop app for leading AI agent teams with local coordination. Choose roles, delegate goals, and tell agents which team’s lead to contact for a handoff."
     },
     {
       "id": "isFree",
@@ -64,7 +64,7 @@
     {
       "id": "howItWorks",
       "question": "How does it work?",
-      "answer": "Install the app, create a team, assign roles — agents start working in parallel. You monitor progress on the kanban board, review code diffs, and communicate with agents directly."
+      "answer": "Create teams, assign roles, and set a high-level goal. Tell agents which team’s lead to contact directly for a handoff, then ask your lead to bring you only results, blockers, and decisions that need your input."
     },
     {
       "id": "privacy",

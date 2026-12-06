@@ -1,12 +1,12 @@
 ---
-title: Documentation Agent Teams – Lancez des équipes d'agents IA depuis une application de bureau locale
-description: Documentation d'Agent Teams, une application de bureau gratuite pour l'orchestration d'agents IA. Créez des équipes, suivez le travail sur un tableau kanban, examinez les modifications de code et coordonnez les flux de travail Claude, Codex, OpenCode et multimodèles.
+title: "Dirigez des équipes d’agents IA vers un objectif commun"
+description: "Définissez l’objectif, les rôles et les règles de communication. Les agents coordonnent les tâches et les transmissions entre équipes dans une application locale gratuite."
 lang: fr-FR
 layout: home
 hero:
   name: Documentation Agent Teams
-  text: Lancez des équipes d'agents IA depuis une application de bureau locale
-  tagline: Créez des équipes, suivez le travail se déplacer sur un tableau kanban, examinez les modifications de code et coordonnez les flux de travail Claude, Codex, OpenCode et multimodèles sans renoncer au contrôle local.
+  text: "Dirigez des équipes d’agents IA vers un objectif commun"
+  tagline: "Fixez l’objectif, les rôles et les règles de communication. Laissez les agents coordonner le travail et les transmissions entre équipes, puis demandez au responsable de signaler les étapes clés, les blocages et les décisions."
   actions:
     - theme: brand
       text: Démarrage rapide
@@ -19,53 +19,66 @@ hero:
       link: /fr/reference/concepts
 features:
   - icon: '01'
-    title: Flux de travail axé sur l'équipe
-    details: Définissez des rôles, lancez un lead et laissez les agents répartir, revendiquer et coordonner les tâches.
+    title: "Définissez l’objectif et les rôles"
+    details: "Donnez au responsable un objectif, des limites et des responsabilités claires pour chaque membre."
     link: /fr/guide/create-team
-    linkText: Créer une équipe
+    linkText: "Créer une équipe"
   - icon: '02'
-    title: Tableau kanban en direct
-    details: Suivez les tâches passer par todo, in progress, review, done et approved au fil du travail des agents.
+    title: "Convenez des règles de communication"
+    details: "Les agents se coordonnent par messages, commentaires de tâches et transmissions explicites."
     link: /fr/guide/agent-workflow
-    linkText: Comprendre le flux de travail
+    linkText: "Comprendre la coordination"
   - icon: '03'
-    title: Revue de code intégrée
-    details: Inspectez les diffs au périmètre des tâches, acceptez ou rejetez des hunks et commentez là où les agents ont besoin d'orientation.
-    link: /fr/guide/code-review
-    linkText: Examiner les modifications
+    title: "Coordonnez plusieurs équipes"
+    details: "Demandez à l’équipe API le format d’export avant l’implémentation, puis partagez l’implémentation et les résultats des tests."
+    link: /fr/guide/agent-workflow#communication-inter-équipes
+    linkText: "Communication inter-équipes"
   - icon: '04'
-    title: Configuration adaptée au runtime
-    details: Connectez Claude, Codex, OpenCode et des modèles locaux comme Ollama ou LM Studio.
-    link: /fr/guide/runtime-setup
-    linkText: Configurer les runtimes
+    title: "Demandez des comptes rendus utiles"
+    details: "Indiquez au responsable de signaler les étapes clés, les blocages et les décisions qui vous reviennent."
+    link: /fr/guide/team-brief-examples
+    linkText: "Rédiger une consigne"
   - icon: '05'
-    title: Contrôle local d'abord
-    details: L'application de bureau lit l'état local des projets et des runtimes. Votre code reste sur votre machine, sauf si un fournisseur sélectionné reçoit le contexte du prompt.
-    link: /fr/reference/privacy-local-data
-    linkText: Modèle de confidentialité
+    title: "Suivez la progression"
+    details: "Consultez les responsables, les dépendances et les états. Terminer une tâche et l’approuver sont deux étapes distinctes."
+    link: /fr/guide/agent-workflow
+    linkText: "Suivre le travail"
   - icon: '06'
-    title: Équipes débogables
-    details: Tracez les journaux de tâches, la sortie du runtime, les messages des coéquipiers et les processus en direct lorsqu'un lancement ou une tâche se bloque.
-    link: /fr/guide/troubleshooting
-    linkText: Dépanner
+    title: "Choisissez vos runtimes"
+    details: "Configurez Claude, Codex, OpenCode ou des flux de travail avec plusieurs modèles."
+    link: /fr/guide/runtime-setup
+    linkText: "Configurer les runtimes"
 ---
 
 <InstallBlock label="Copier" copied-label="Copié" />
 
 ## Commencer ici
 
-Agent Teams est une application de bureau gratuite pour orchestrer des équipes d'agents IA. Vous n'envoyez pas seulement des prompts isolés à un seul agent : vous créez une équipe, attribuez des rôles et regardez les agents coordonner leur travail à travers un tableau de tâches.
+Choisissez un projet, créez une équipe et donnez au responsable un objectif, des responsabilités et des règles de communication. Les guides ci-dessous vous accompagnent du premier lancement à la coordination entre équipes.
 
 <DocsCardGrid />
+
+## Donnez une consigne claire à l’équipe
+
+Exemple pour un responsable, un développeur d’interface et un testeur qui collaborent avec l’équipe nommée orders-api :
+
+```text
+Objectif : exporter les commandes filtrées au format CSV en préservant les filtres existants.
+Rôles : le responsable coordonne. Le développeur d’interface ajoute l’export. Le testeur vérifie les résultats vides et les erreurs de téléchargement.
+Communication : demandez à l’équipe nommée orders-api le point d’accès, le format CSV et les cas d’erreur. Convenez du contrat avant l’implémentation, puis transmettez les résultats des tests.
+Comptes rendus : signale-moi uniquement les étapes clés, les blocages et les décisions que je dois prendre. À la fin, indique le résultat, les vérifications effectuées et les limites restantes.
+```
+
+Le tableau affiche les responsables, les dépendances et l’état des tâches. Avant d’approuver le travail, vérifiez que le résultat répond à l’objectif. Consultez les modifications de code si vous avez besoin de ce niveau de détail.
 
 ## Étapes suivantes après le lancement
 
 Après avoir créé votre première équipe, explorez ces guides pour aller plus loin :
 
-- **Configuration du runtime** - configurez Claude, Codex, OpenCode ou des fournisseurs multimodèles : [Configurer les runtimes](/fr/guide/runtime-setup)
-- **Flux de travail des agents** - comprenez comment les agents se coordonnent à travers le tableau de tâches : [Comprendre le flux de travail](/fr/guide/agent-workflow)
 - **Exemples de briefs d'équipe** - apprenez des modèles de prompt à partir de briefs concrets : [Voir les exemples](/fr/guide/team-brief-examples)
-- **Revue de code** - inspectez les diffs, acceptez ou rejetez les modifications : [Examiner les modifications](/fr/guide/code-review)
+- **Flux de travail des agents** - comprenez comment les agents se coordonnent à travers le tableau de tâches : [Comprendre le flux de travail](/fr/guide/agent-workflow)
+- **Configuration du runtime** - configurez Claude, Codex, OpenCode ou des fournisseurs multimodèles : [Configurer les runtimes](/fr/guide/runtime-setup)
+- **Revue de code** - consultez les différences si nécessaire, conservez ou annulez des modifications et laissez des commentaires : [Examiner les modifications](/fr/guide/code-review)
 - **Dépannage** - diagnostiquez les lancements bloqués, les coéquipiers manquants et les échecs de tâches : [Dépanner](/fr/guide/troubleshooting)
 - **Stratégie Git et worktree** - utilisez l'isolation par worktree lorsque plusieurs coéquipiers modifient le même dépôt en parallèle : [En savoir plus sur les worktrees](/fr/guide/git-worktree-strategy)
 - **Notes de version** - découvrez les nouveautés de chaque version : [Voir les versions](/fr/reference/release-notes)
@@ -78,4 +91,4 @@ Utilisez les pages de référence lorsque vous avez besoin de la terminologie ex
 
 ## Aperçu du produit
 
-<ZoomImage src="/screenshots/product-preview.png" alt="Tableau kanban d'Agent Teams" caption="Le statut des tâches, l'activité des coéquipiers et le flux de revue restent visibles dans un seul espace de travail." />
+<ZoomImage src="/screenshots/product-preview.png" alt="Tableau kanban d'Agent Teams" caption="Les responsables des tâches, la progression et la coordination des équipes restent visibles dans un seul espace de travail." />
