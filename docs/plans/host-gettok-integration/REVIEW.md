@@ -253,3 +253,37 @@ Refs сверены перед созданием своей ветки, пос�
 Приложение, живые агенты, платежи, types/build и runtime E2E в docs-этапе
 не запускались; соответствующие PASS не заявляются. Required checks/protection
 не изменялись, PR остаётся Draft.
+
+## R13 — Host + GetTok follow-up source review (2026-12-06)
+
+This checkpoint supplements the original R1–R12 audit; its earlier counts and
+claims are historical, not evidence of a current-head native PASS.
+
+- Own integration PR: [#1372](https://github.com/777genius/agent-teams-ai/pull/1372)
+  on exact source `df69dfefbf91` before this journal update. Host parent #982
+  (`630209bd`), Desktop GetTok #1362 (`4465d8ed`) and GetTok server #13
+  (`8c872e9d`) were all open at review time.
+- Existing Gateway/Main owns funding, credentials, recipient, usage and
+  binding publication. The Host remains the sole runtime execution owner.
+  No new payment store, retry daemon, alternative launcher or renderer vault.
+- Reviewed native saved-binding replacement loss, stale callback/route and
+  exact unbind; Main-only `managedSaved` evidence, current binding verification
+  and existing draft ownership now keep confirmed replacements from speculative
+  cleanup while still retiring abandoned provisional receipts.
+- Additional independent review found an ordinary-provider P2: managed GetTok
+  tab focus to Claude/Codex was read-only but offered no explicit activation.
+  New `GetTokOrdinaryProviderActivation` uses the same `getTok.navigate`
+  operation after a user click, performs the existing exact-receipt unbind
+  and accepted funding read, then changes provider. OpenCode keeps its existing
+  action. Static provider labels moved to an adjacent pure file to preserve
+  the `TeamModelSelector.tsx` source-size cap; no broad UI refactor.
+- Added focused hook/CTA/mounted-selector tests for both Claude and Codex
+  to prove inspection itself leaves funding untouched and activation follows
+  original Main-owned unbind. These are *source and test additions* pending
+  execution on the final merge tree, not passing native evidence.
+
+**Remaining qualification:** the saved replacement review thread is retained
+until current-head native/full CI and independent checks pass. Child PRs #982,
+#1362 and server #13 must satisfy their own required gates, then the composed
+branch must be tested on its final exact source and merged without protection
+bypass. Queued/pending/skipped checks are never counted as PASS.

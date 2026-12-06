@@ -161,3 +161,30 @@ safe retirement/recovery, source-partitioned Usage with cumulative replacement,
 and the existing server's exhausted/invalid-subscription refusal without wallet
 fallback. The source pins, actual runtime version/hash and redacted receipts
 must identify the exact checked candidate.
+
+## Later exact-source qualification checkpoint (2026-12-06)
+
+On integration source `df69dfefbf91b786726c4ae443c29af77f565c48` (prior to this journal commit), a new
+independent P2 was addressed: GetTok-managed participants can inspect Claude
+and Codex tabs without unfunding their account. An explicit **Use Claude** or
+**Use Codex** action now delegates to the existing `getTok.navigate` verified
+detach path, which requires a fresh accepted Main binding read before changing
+provider. Existing OpenCode activation is unchanged. A tiny read-only provider
+label module keeps the original selector LOC cap; no new credential/payment
+owner or duplicate backend state was added.
+
+Focused regression tests were authored for tab inspection, explicit confirmed
+detach, disabled CTA, and real mounted selector dispatch. They are **not
+qualified as PASS** merely because their files are committed. The full
+Host/GetTok native workflow and canonical CI require an actual completed run
+on the final merge tree, including the OS-keychain, real Host/OpenCode and
+original financial SQL evidence. The earlier GetTok #13
+[native run](https://github.com/get-tok/get-tok/actions/runs/47663841990)
+failed at saved-team-first-launch with OpenCode session-status timeouts;
+its preparation and synthetic billing preflight successes are not the joined
+journey. Do not assume a different Host integration fixes that failure without
+new runtime evidence.
+
+The base #982 and sibling #1362 remain independent owners and were still
+open at this checkpoint. Nothing here authorizes bypassing their required
+checks, claiming an E2E PASS, or merging #1372 while validation is incomplete.

@@ -87,8 +87,8 @@ import {
 } from 'lucide-react';
 
 import { CodexModelCatalogFallbackNotice } from './CodexModelCatalogFallbackNotice';
-import { GetTokOrdinaryProviderActivation } from './GetTokOrdinaryProviderActivation';
 import { CreateTeamPageActivityContext } from './createTeamPageActivityContext';
+import { GetTokOrdinaryProviderActivation } from './GetTokOrdinaryProviderActivation';
 import { OpenCodeAuthRequiredModelsNotice } from './OpenCodeAuthRequiredModelsNotice';
 import { useOpenCodeDefaultMaterialization } from './openCodeDefaultMaterialization';
 import { formatOpenCodeDefaultRouteLabel } from './openCodeDefaultModel';
@@ -137,6 +137,7 @@ import { ResponsiveModelGrid } from './ResponsiveModelGrid';
 import { resolveRuntimeDefaultModelLabel } from './runtimeDefaultModelLabel';
 import { compareModelFreshness, isRecentlyReleasedModel } from './teamModelFreshness';
 import { TeamModelProviderActions } from './TeamModelProviderActions';
+import { CURATED_OPENCODE_PROVIDER_TABS, PROVIDERS } from './teamModelSelectorStatic';
 import {
   OpenCodeCatalogRefreshErrorCard,
   OpenCodeFilterLoadingSkeleton,
@@ -170,17 +171,11 @@ export {
   getTeamModelLabel,
   getTeamProviderLabel,
 } from './teamModelSummary';
-import { CURATED_OPENCODE_PROVIDER_TABS } from './teamModelSelectorStatic';
 
 import type { TeamModelSelectorProps } from './TeamModelSelector.types';
 import type { CliProviderStatus, TeamProviderId } from '@shared/types';
 
 export { getProviderScopedTeamModelLabel } from '@renderer/utils/teamModelCatalog';
-interface ProviderDef {
-  id: TeamProviderId;
-  label: string;
-  comingSoon: boolean;
-}
 interface OpenCodeProviderTabDef {
   id: string;
   label: string;
@@ -256,11 +251,6 @@ type TeamTranslator = ReturnType<typeof useAppTranslation>['t'];
 const MODEL_GRID_RESPONSIVE_HEIGHT_CLASS = 'h-[clamp(320px,calc(100vh-300px),520px)]';
 const OPENCODE_MODEL_VIRTUALIZATION_THRESHOLD = 80;
 const OPENCODE_LOCAL_MODELS_TAB_ID = 'opencode-local-models';
-const PROVIDERS: ProviderDef[] = [
-  { id: 'anthropic', label: 'Anthropic', comingSoon: false },
-  { id: 'codex', label: 'Codex', comingSoon: false },
-  { id: 'opencode', label: 'OpenCode', comingSoon: false },
-];
 const OPEN_CODE_ROUTE_FILTER_TAG_ORDER: readonly OpenCodeRouteFilterTag[] = [
   'local',
   'configured',
@@ -3162,10 +3152,19 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                     </div>
                   ) : null}
                   <GetTokOrdinaryProviderActivation
-                    provider={getTok.managed && isInspectingInactiveProvider ? effectiveProviderId : null}
-                    disabled={!activeProviderSelectable || getTok.busy || !getTok.bindingsReady || Boolean(selectionDisabledReason)}
+                    provider={
+                      getTok.managed && isInspectingInactiveProvider ? effectiveProviderId : null
+                    }
+                    disabled={
+                      !activeProviderSelectable ||
+                      getTok.busy ||
+                      !getTok.bindingsReady ||
+                      Boolean(selectionDisabledReason)
+                    }
                     onActivate={() =>
-                      void getTok.navigate(effectiveProviderId, () => onProviderChange(effectiveProviderId))
+                      void getTok.navigate(effectiveProviderId, () =>
+                        onProviderChange(effectiveProviderId)
+                      )
                     }
                   />
                   {activeProviderStatusPanel ? (

@@ -5118,7 +5118,9 @@ describe('TeamModelSelector disabled Codex models', () => {
   it.each([
     ['anthropic', 'Use Claude'],
     ['codex', 'Use Codex'],
-  ] as const)('requires explicit %s confirmation before GetTok funding detaches', async (provider, label) => {
+  ] as const)(
+    'requires explicit %s confirmation before GetTok funding detaches',
+    async (provider, label) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.appendChild(host);

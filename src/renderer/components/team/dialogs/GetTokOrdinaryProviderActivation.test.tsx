@@ -13,7 +13,9 @@ describe('explicit ordinary provider activation after GetTok inspection', () => 
   it.each([
     ['anthropic', 'Claude'],
     ['codex', 'Codex'],
-  ] as const)('shows an explicit Use %s action rather than switching on tab focus', (provider, label) => {
+  ] as const)(
+    'shows an explicit Use %s action rather than switching on tab focus',
+    (provider, label) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const container = document.createElement('div');
     const root = createRoot(container);
