@@ -9,10 +9,6 @@ import type { GetTokSnapshot } from '../../../contracts';
 
 const mocks = vi.hoisted(() => ({ getSnapshot: vi.fn(), onChanged: vi.fn() }));
 vi.mock('@renderer/api', () => ({ api: { gatewayProvider: { nativeGetTok: mocks } } }));
-vi.mock('@renderer/store', () => ({
-  useStore: (select: (state: { openSettingsTab: () => void }) => unknown) =>
-    select({ openSettingsTab: () => undefined }),
-}));
 
 let root: Root | undefined;
 let container: HTMLDivElement;

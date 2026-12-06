@@ -39,6 +39,7 @@ export const TabBarActions = (): React.JSX.Element => {
     updateStatus,
     downloadProgress,
     openUpdateDialog,
+    openSettingsTab,
   } = useStore(
     useShallow((s) => ({
       unreadCount: s.unreadCount,
@@ -51,6 +52,7 @@ export const TabBarActions = (): React.JSX.Element => {
       updateStatus: s.updateStatus,
       downloadProgress: s.downloadProgress,
       openUpdateDialog: s.openUpdateDialog,
+      openSettingsTab: s.openSettingsTab,
     }))
   );
 
@@ -146,7 +148,7 @@ export const TabBarActions = (): React.JSX.Element => {
       )}
 
       {/* Notifications bell icon */}
-      <GetTokSubscriptionIndicator />
+      <GetTokSubscriptionIndicator onSettings={() => openSettingsTab('providers')} />
       <Tooltip>
         <TooltipTrigger asChild>
           <button

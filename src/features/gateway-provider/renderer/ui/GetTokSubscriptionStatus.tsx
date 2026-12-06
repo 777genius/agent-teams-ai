@@ -17,7 +17,7 @@ interface Props {
   onDisconnect(): Promise<void> | void;
   onRefresh(): Promise<void> | void;
   onPortal(): Promise<void> | void;
-  onSettings(): void;
+  onSettings?(): void;
 }
 
 export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...actions }: Props) {
@@ -186,7 +186,13 @@ export function GetTokSubscriptionStatus({ snapshot, variant = 'card', ...action
   );
 }
 
-function ConnectedGetTokStatus({ variant }: { variant: 'card' | 'compact' }) {
+function ConnectedGetTokStatus({
+  variant,
+  onSettings,
+}: {
+  variant: 'card' | 'compact';
+  onSettings?: () => void;
+}) {
   const connection = useGetTokConnection();
   if (!connection.supported) return null;
   return (
@@ -198,9 +204,11 @@ function ConnectedGetTokStatus({ variant }: { variant: 'card' | 'compact' }) {
       onDisconnect={connection.disconnect}
       onRefresh={connection.refresh}
       onPortal={connection.openPortal}
-      onSettings={connection.openSettings}
+      onSettings={onSettings}
     />
   );
 }
 export const GetTokSubscriptionCard = () => <ConnectedGetTokStatus variant="card" />;
-export const GetTokSubscriptionIndicator = () => <ConnectedGetTokStatus variant="compact" />;
+export const GetTokSubscriptionIndicator = ({ onSettings }: { onSettings(): void }) => (
+  <ConnectedGetTokStatus variant="compact" onSettings={onSettings} />
+);

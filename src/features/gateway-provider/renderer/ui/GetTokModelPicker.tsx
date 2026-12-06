@@ -47,7 +47,6 @@ export function GetTokModelPane({
         onDisconnect={picker.disconnect}
         onRefresh={picker.refresh}
         onPortal={picker.openPortal}
-        onSettings={picker.openSettings}
       />
       {connected ? (
         <>

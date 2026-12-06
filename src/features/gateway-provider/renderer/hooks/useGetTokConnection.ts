@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
 import { api } from '@renderer/api';
-import { useStore } from '@renderer/store';
 
 import type { GetTokSnapshot } from '../../contracts';
 
@@ -71,7 +70,6 @@ export function useGetTokConnection() {
     () => snapshot,
     () => empty
   );
-  const openSettingsTab = useStore((state) => state.openSettingsTab);
   const native = api.gatewayProvider?.nativeGetTok;
   return {
     snapshot: current,
@@ -81,6 +79,5 @@ export function useGetTokConnection() {
     disconnect: () => native?.disconnect(),
     refresh: () => native?.refresh(),
     openPortal: () => native?.openPortal(),
-    openSettings: () => openSettingsTab('providers'),
   };
 }
