@@ -273,3 +273,90 @@ for (const stage of ['before-open', 'after-open', 'disappeared-before-open'] as 
     }
   });
 }
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 1200)); // clears the racy-file window
+
+function countReads(t: { mock: { method: (...args: never[]) => unknown } }) {
+  const nativeRead = fs.readSync;
+  let reads = 0;
+  (t.mock.method as (object: unknown, name: string, impl: unknown) => unknown)(fs, 'readSync', (...args: Parameters<typeof nativeRead>) => {
+    reads++;
+    return nativeRead(...args);
+  });
+  syncBuiltinESMExports();
+  return () => reads;
+}
+
+test('verified receipts are not re-read while their file signature and the window hold', async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-management-snapshot-')));
+  try {
+    const store = new FileManagementCommandStore(root);
+    store.write(receipt);
+    store.write({ ...receipt, commandId: 'TEST-prepared-2' });
+    await settle();
+    assert.equal([...store.list()].length, 2); // full read, now verified
+    const reads = countReads(t);
+    for (let i = 0; i < 5; i++) assert.equal([...store.list()].length, 2);
+    assert.equal(reads(), 0);
+    // A different store instance (restart, new lease) never inherits trust.
+    assert.equal([...new FileManagementCommandStore(root).list()].length, 2);
+    assert.ok(reads() > 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a changed, tampered, removed or added receipt is detected despite the snapshot', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-management-snapshot-change-')));
+  try {
+    const store = new FileManagementCommandStore(root);
+    store.write(receipt);
+    store.write({ ...receipt, commandId: 'TEST-prepared-2' });
+    await settle();
+    assert.equal([...store.list()].length, 2);
+    // Another writer adds a receipt: seen at once.
+    new FileManagementCommandStore(root).write({ ...receipt, commandId: 'TEST-prepared-3' });
+    assert.equal([...store.list()].length, 3);
+    // The owner's own write replaces the value.
+    store.write({ ...receipt, phase: 'verifying', resourceHeld: true });
+    assert.equal([...store.list()].find((row) => row.commandId === receipt.commandId)?.phase, 'verifying');
+    await settle();
+    assert.equal([...store.list()].length, 3);
+    const dir = join(root, 'management-commands');
+    const path = join(dir, `${managementDigest('TEST-prepared-2')}.json`);
+    const original = readFileSync(path, 'utf8');
+    // Same-size in-place tamper with a valid-looking body: ctime/mtime move, the digest check fails closed.
+    writeFileSync(path, original.replace('TEST-profile', 'TEST-profilf'));
+    assert.throws(() => [...store.list()], /held/);
+    writeFileSync(path, original); // restored bytes are re-verified, not trusted from before
+    assert.equal([...store.list()].length, 3);
+    unlinkSync(path);
+    assert.equal([...store.list()].length, 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the snapshot expires after its window and a file touched just now is never trusted', async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'TEST-management-snapshot-expiry-')));
+  try {
+    const store = new FileManagementCommandStore(root);
+    store.write(receipt);
+    // Freshly written: inside the racy window, so every pass re-reads.
+    assert.equal([...store.list()].length, 1);
+    const reads = countReads(t);
+    assert.equal([...store.list()].length, 1);
+    assert.ok(reads() > 0);
+    await settle();
+    assert.equal([...store.list()].length, 1); // verified now
+    const before = reads();
+    assert.equal([...store.list()].length, 1);
+    assert.equal(reads(), before);
+    const now = performance.now();
+    (t.mock.method as (object: unknown, name: string, impl: unknown) => unknown)(performance, 'now', () => now + 10_000);
+    assert.equal([...store.list()].length, 1);
+    assert.ok(reads() > before); // window elapsed: full re-read
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
