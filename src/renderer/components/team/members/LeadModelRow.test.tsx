@@ -238,10 +238,12 @@ describe('LeadModelRow', () => {
     const onProviderChange = vi.fn();
     const onModelChange = vi.fn();
     const onRuntimeSelectionChange = vi.fn();
+    const onSyncModelsWithTeammatesChange = vi.fn();
     const { host, root } = renderLeadModelRow({
       onProviderChange,
       onModelChange,
       onRuntimeSelectionChange,
+      onSyncModelsWithTeammatesChange,
     });
     act(() =>
       host.querySelector<HTMLButtonElement>('[aria-label="anthropic provider, opus"]')!.click()
@@ -251,9 +253,57 @@ describe('LeadModelRow', () => {
     );
     expect(choice).toBeDefined();
     act(() => choice!.click());
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledBefore(onRuntimeSelectionChange);
     expect(onRuntimeSelectionChange).toHaveBeenCalledExactlyOnceWith('opencode', 'native-only');
     expect(onProviderChange).not.toHaveBeenCalled();
     expect(onModelChange).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it('disables model sync for a restored participant-owned GetTok lead', () => {
+    const onSyncModelsWithTeammatesChange = vi.fn();
+    const { host, root } = renderLeadModelRow({
+      providerId: 'opencode',
+      model: 'gateway-team-lead-0123456789ab/fixture-model',
+      gatewayBindings: {
+        teamName: 'alpha',
+        bindings: [
+          {
+            teamName: 'alpha',
+            memberName: 'team-lead',
+            profileId: 'profile',
+            profileDisplayName: 'GetTok',
+            gatewayUsageRef: 'ref-lead',
+            boundAt: '2026-12-06T00:00:00Z',
+            credentialStatus: 'ready',
+            managedModelRoute: 'gateway-team-lead-0123456789ab/fixture-model',
+            managedSaved: true,
+            managed: {
+              kind: 'gettok',
+              accountId: '1',
+              grantId: 'grant-1',
+              bindingId: 'binding-lead',
+              keyId: '100',
+              revision: 1,
+              runtimeId: 'opencode',
+              modelId: 'fixture-model',
+            },
+          },
+        ],
+        boundMemberNames: new Set(['team-lead']),
+        pending: false,
+        error: null,
+        refresh: async () => undefined,
+      },
+      onSyncModelsWithTeammatesChange,
+    });
+    const sync = host.querySelector<HTMLInputElement>('#sync-models-with-lead');
+    expect(sync?.checked).toBe(false);
+    expect(sync?.disabled).toBe(true);
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledExactlyOnceWith(false);
+    act(() => sync?.click());
+    expect(onSyncModelsWithTeammatesChange).toHaveBeenCalledExactlyOnceWith(false);
     act(() => root.unmount());
   });
 

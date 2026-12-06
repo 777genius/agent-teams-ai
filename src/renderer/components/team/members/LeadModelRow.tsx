@@ -133,7 +133,7 @@ export const LeadModelRow = ({
   );
   const resolvedDefault = openCodeDefault ?? runtimeDefault;
   const nativeGetTok = gatewayBindings?.bindings?.some(
-    (item) => item.memberName === 'team-lead' && item.managed
+    (item) => item.memberName === 'team-lead' && item.managed?.kind === 'gettok'
   );
   const modelButtonLabel = nativeGetTok
     ? `GetTok · ${model.trim()}`
@@ -187,12 +187,25 @@ export const LeadModelRow = ({
     }
   }, [hasActiveProviderNotice, modelExpanded]);
 
+  // Managed lead routes are participant-specific, including restored drafts.
+  useEffect(() => {
+    if (nativeGetTok && syncModelsWithTeammates) onSyncModelsWithTeammatesChange(false);
+  }, [nativeGetTok, syncModelsWithTeammates, onSyncModelsWithTeammatesChange]);
+
   const syncModelControl = (
-    <div className="flex min-w-0 items-center gap-2">
+    <div
+      className="flex min-w-0 items-center gap-2"
+      title={
+        nativeGetTok ? 'GetTok requires a separate model and funding for each participant.' : undefined
+      }
+    >
       <Checkbox
         id="sync-models-with-lead"
-        checked={syncModelsWithTeammates}
-        onCheckedChange={(checked) => onSyncModelsWithTeammatesChange(checked === true)}
+        checked={syncModelsWithTeammates && !nativeGetTok}
+        disabled={Boolean(nativeGetTok)}
+        onCheckedChange={(checked) => {
+          if (!nativeGetTok) onSyncModelsWithTeammatesChange(checked === true);
+        }}
       />
       <Label
         htmlFor="sync-models-with-lead"
@@ -320,7 +333,13 @@ export const LeadModelRow = ({
             }
             providerId={providerId}
             onProviderChange={onProviderChange}
-            onRuntimeSelectionChange={onRuntimeSelectionChange}
+            onRuntimeSelectionChange={
+              onRuntimeSelectionChange &&
+              ((nextProvider, nextModel) => {
+                if (syncModelsWithTeammates) onSyncModelsWithTeammatesChange(false);
+                onRuntimeSelectionChange(nextProvider, nextModel);
+              })
+            }
             value={model}
             limitContext={limitContext}
             onValueChange={onModelChange}

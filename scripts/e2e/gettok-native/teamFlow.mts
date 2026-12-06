@@ -176,7 +176,8 @@ export async function prepareTeamThroughUi(
   );
   await create.locator('#team-name').fill(team);
   const sync = create.locator('#sync-models-with-lead');
-  if ((await sync.getAttribute('aria-checked')) === 'true') await sync.click();
+  if ((await sync.count()) && (await sync.getAttribute('aria-checked')) !== 'true')
+    await sync.click();
   const lead = await chooseGetTok(
     page,
     create.locator('[data-role="lead-row"]'),
@@ -209,13 +210,15 @@ export async function prepareTeamThroughUi(
   const ordinary = create.locator('[data-role="member-row"]').nth(1);
   await metered.getByRole('textbox').first().fill(managedMember);
   await ordinary.getByRole('textbox').first().fill(ordinaryMember);
-  await sync.click();
+  await poll(
+    'GetTok lead disables participant model synchronization',
+    async () => (await sync.getAttribute('aria-checked')) === 'false' && (await sync.isDisabled())
+  );
   assert.deepEqual(
     (await bindings(page, team)).map((binding) => binding.memberName),
     ['team-lead'],
-    'Model sync must never allocate or copy lead funding'
+    'GetTok lead must never allocate or copy teammate funding'
   );
-  await sync.click();
   const member = await chooseGetTok(page, metered, fixture, team, managedMember);
   assert.notEqual(
     member.managed!.keyId,
