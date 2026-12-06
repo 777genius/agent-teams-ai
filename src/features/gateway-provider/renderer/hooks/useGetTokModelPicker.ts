@@ -149,8 +149,8 @@ export function useGetTokModelPicker(input: {
           await target.bindings.discardBinding?.(ensured);
         } else if (
           current.selectionDisabledReason ||
-            current.isRuntimeSelectable?.() === false ||
-            !current.onSelectionChange)
+          current.isRuntimeSelectable?.() === false ||
+          !current.onSelectionChange
         ) {
           eligibilityLost = true;
           // The draft owner alone knows whether this exact receipt is still
