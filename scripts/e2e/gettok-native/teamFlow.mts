@@ -119,8 +119,17 @@ async function selectOrdinary(
   team: string,
   member: string
 ): Promise<void> {
+  const previous = (await bindings(page, team)).find((binding) => binding.memberName === member);
+  assert(previous?.managed?.kind === 'gettok', 'The participant must have managed funding before switching');
   await openModel(row);
   await row.locator('[data-testid="team-model-selector-provider-nav-local-models"]').click();
+  const inspected = (await bindings(page, team)).find((binding) => binding.memberName === member);
+  assert.equal(inspected?.gatewayUsageRef, previous.gatewayUsageRef, 'Inspection must preserve funding');
+  assert.equal(inspected?.boundAt, previous.boundAt);
+  await row
+    .locator('[data-testid="gettok-ordinary-provider-activation"]')
+    .getByRole('button', { name: 'Use OpenCode', exact: true })
+    .click({ timeout: 60_000 });
   await poll(
     'same-runtime ordinary selection clears only its funding',
     async () => !(await bindings(page, team)).some((binding) => binding.memberName === member)

@@ -12,8 +12,8 @@ export function GetTokOrdinaryProviderActivation({
   disabled: boolean;
   onActivate(): void;
 }) {
-  if (provider !== 'anthropic' && provider !== 'codex') return null;
-  const name = provider === 'anthropic' ? 'Claude' : 'Codex';
+  if (provider !== 'anthropic' && provider !== 'codex' && provider !== 'opencode') return null;
+  const name = provider === 'anthropic' ? 'Claude' : provider === 'codex' ? 'Codex' : 'OpenCode';
   return (
     <div
       data-testid="gettok-ordinary-provider-activation"

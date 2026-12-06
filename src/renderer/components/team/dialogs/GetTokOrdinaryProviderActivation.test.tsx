@@ -13,6 +13,7 @@ describe('explicit ordinary provider activation after GetTok inspection', () => 
   it.each([
     ['anthropic', 'Claude'],
     ['codex', 'Codex'],
+    ['opencode', 'OpenCode'],
   ] as const)(
     'shows an explicit Use %s action rather than switching on tab focus',
     (provider, label) => {
@@ -41,7 +42,7 @@ describe('explicit ordinary provider activation after GetTok inspection', () => 
     }
   );
 
-  it('does not offer a duplicate OpenCode activation and blocks disabled transitions', () => {
+  it('omits activation outside managed inspection and blocks disabled transitions', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const container = document.createElement('div');
     const root = createRoot(container);
@@ -50,7 +51,7 @@ describe('explicit ordinary provider activation after GetTok inspection', () => 
       act(() =>
         root.render(
           <GetTokOrdinaryProviderActivation
-            provider="opencode"
+            provider={null}
             disabled={false}
             onActivate={activate}
           />

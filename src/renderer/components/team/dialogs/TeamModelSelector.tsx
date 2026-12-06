@@ -2422,7 +2422,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                   ),
                   message: t('modelSelector.openCodeStatus.readyMessage'),
                   reason: null,
-                  actionLabel: t('modelSelector.openCodeStatus.useOpenCode'),
+                  actionLabel: getTok.managed ? null : t('modelSelector.openCodeStatus.useOpenCode'),
                 }
               : null;
   const activeProviderNotice = providerNoticeById?.[effectiveProviderId] ?? null;
@@ -3162,9 +3162,10 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
                       Boolean(selectionDisabledReason)
                     }
                     onActivate={() =>
-                      void getTok.navigate(effectiveProviderId, () =>
-                        onProviderChange(effectiveProviderId)
-                      )
+                      void getTok.navigate(effectiveProviderId, () => {
+                        setInspectedProviderId(null);
+                        onProviderChange(effectiveProviderId);
+                      })
                     }
                   />
                   {activeProviderStatusPanel ? (

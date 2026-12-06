@@ -5116,11 +5116,13 @@ describe('TeamModelSelector disabled Codex models', () => {
   });
 
   it.each([
-    ['anthropic', 'Use Claude'],
-    ['codex', 'Use Codex'],
+    ['anthropic', 'Use Claude', 'anthropic'],
+    ['codex', 'Use Codex', 'codex'],
+    ['opencode', 'Use OpenCode', 'local-models'],
+    ['opencode', 'Use OpenCode', 'opencode'],
   ] as const)(
-    'requires explicit %s confirmation before GetTok funding detaches',
-    async (provider, label) => {
+    'requires explicit %s confirmation (%s on %s) before GetTok funding detaches',
+    async (provider, label, tabId) => {
       vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
       const host = document.createElement('div');
       document.body.appendChild(host);
@@ -5159,6 +5161,7 @@ describe('TeamModelSelector disabled Codex models', () => {
             onProviderChange,
             value: receipt.managedModelRoute ?? '',
             onValueChange: () => undefined,
+            providerReadyById: { opencode: true },
             getTokRecipient: {
               memberName: receipt.memberName,
               bindings: {
@@ -5175,7 +5178,7 @@ describe('TeamModelSelector disabled Codex models', () => {
         await Promise.resolve();
       });
       const tab = host.querySelector<HTMLButtonElement>(
-        `[data-testid="team-model-selector-provider-nav-${provider}"]`
+        `[data-testid="team-model-selector-provider-nav-${tabId}"]`
       );
       expect(tab?.disabled).toBe(false);
       await act(async () => {
@@ -5188,6 +5191,10 @@ describe('TeamModelSelector disabled Codex models', () => {
         '[data-testid="gettok-ordinary-provider-activation"] button'
       );
       expect(activate?.textContent).toBe(label);
+      expect(activate?.disabled).toBe(false);
+      expect(
+        Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.trim() === label)
+      ).toHaveLength(1);
       await act(async () => {
         activate?.click();
         await Promise.resolve();
