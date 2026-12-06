@@ -187,7 +187,9 @@ export class GetTokRecipientCoordinator {
           gatewayUsageRef: binding.gatewayUsageRef,
         });
       });
-      // Check the caller after retaining the completed binding; never claim that commit rolled back.
+      // Keep the committed receipt for recovery, but never acknowledge setup
+      // after the account or original caller has withdrawn its authority.
+      await this.deps.connection.assertCurrent(grantId, generation);
       assertCurrent?.();
       return binding;
     });

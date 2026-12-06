@@ -268,6 +268,27 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(await f.gateway.listGatewayBindings()).toEqual([]);
     expect(f.managed.values.size).toBe(0);
   });
+  it('retains the committed receipt but rejects setup success after local withdrawal', async () => {
+    const f = await setup();
+    const assertCurrent = f.controller.assertCurrent.bind(f.controller);
+    vi.spyOn(f.controller, 'assertCurrent')
+      .mockImplementationOnce(assertCurrent)
+      .mockImplementationOnce(async (grantId, generation) => {
+        await assertCurrent(grantId, generation);
+        // Model the durable disconnect boundary before its remote cleanup.
+        await f.store.mutate((stored) => {
+          stored.connections[grantId].revocationPending = true;
+          delete stored.currentGrantId;
+        }, { terminal: true });
+      });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow('account changed during setup');
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    const receipt = Object.values(local.recipients)[0];
+    expect(receipt.phase).toBe('bound');
+    expect(receipt.gatewayUsageRef).toBeTruthy();
+    expect(f.client.ensureRecipient).toHaveBeenCalledOnce();
+  });
   it('rejects a profile URL edit between endpoint verification and managed bind', async () => {
     const f = await setup();
     const profile = await f.gateway.saveGatewayProfile({
