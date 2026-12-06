@@ -211,10 +211,7 @@ export function useGetTokModelPicker(input: {
             pendingOrdinary.current = null;
             throw new Error('The participant funding changed during recovery.');
           }
-          if (
-            !inputRef.current.selectionDisabledReason &&
-            inputRef.current.isRuntimeSelectable?.() !== false
-          ) {
+          if (!inputRef.current.selectionDisabledReason) {
             pendingOrdinary.current = null;
             setInspected(false);
             pending.apply();
