@@ -202,6 +202,7 @@ async function fixture() {
           phase: stopped.has(input.memberId) ? 'closed' : 'allocated',
           custody: stopped.has(input.memberId) ? 'released' : 'owned',
           attached: !stopped.has(input.memberId),
+          sealed: stopped.has(input.memberId),
         },
       };
     }
@@ -614,56 +615,78 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     expect(f.connector.configureGatewayProvider).toHaveBeenCalledTimes(writes);
   });
 
-  it('saves a new participant without a paid check and prepares the same route on capture', async () => {
-    const f = await fixture(),
-      bob = await f.bind('bob');
-    f.expire();
-    f.readOperation.mockResolvedValueOnce({ ok: true, value: null });
-    const replacement = {
-      expectedRevision: f.team.human.readRoster().revision,
-      members: [
-        { name: 'alice', providerId: 'opencode' as const, model: f.models.alice },
-        { name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary },
-        { name: 'bob', providerId: 'opencode' as const, model: bob.managedModelRoute! },
-      ],
-    };
-    const request: HostTeamOperation = {
-      ...f.operation(),
-      handle: f.team.connection.handle,
-      method: 'team.roster.replace',
-      commandId: 'TEST-save-bob',
-      payload: replacement,
-    };
-    await f.runtime.operations(request, async () => ({
-      ok: true,
-      value: f.team.human.replaceRoster({ ...replacement, commandId: request.commandId }),
-    }));
-    expect(
-      f.team.human.readRoster().members.find((member) => member.name === 'bob')?.settings.model
-    ).toBe(bob.managedModelRoute);
-    expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
-    expect(await f.metadata.readPendingHostLaunches()).toHaveLength(0);
-    f.activate();
-    await f.runtime.operations(
-      {
-        ...request,
-        method: 'team.launch.capture',
-        commandId: 'TEST-capture-saved',
-        payload: { initial: true },
-      },
-      async () => ({ ok: true, value: {} })
-    );
-    expect(f.connector.configureGatewayProvider.mock.calls.map(([input]) => input.apiKey)).toEqual([
-      'TEST-secret-team-lead',
-      'TEST-secret-alice',
-      'TEST-secret-bob',
-    ]);
-    expect(
-      (await f.feature.listGatewayBindings('sandbox')).find(
-        (binding) => binding.memberName === 'bob'
-      )?.gatewayUsageRef
-    ).toBe(bob.gatewayUsageRef);
-  });
+  it.each(['never-launched', 'stopped', 'unopened'] as const)(
+    'saves a new participant without a paid check and prepares the same route on capture (%s)',
+    async (mode) => {
+      const f = await fixture(),
+        bob = await f.bind('bob');
+      f.expire();
+      if (mode === 'never-launched') f.readOperation.mockResolvedValueOnce({ ok: true, value: null });
+      else if (mode === 'stopped') f.stopped.add('lead');
+      else {
+        const original = f.readOperation.getMockImplementation()!;
+        f.readOperation.mockImplementation((operation) =>
+          operation.method === 'runtime.read'
+            ? Promise.resolve({
+                ok: true,
+                value: {
+                  memberId: 'lead',
+                  generation: '1',
+                  phase: 'unopened',
+                  custody: 'released',
+                  attached: false,
+                  sealed: false,
+                },
+              })
+            : original(operation)
+        );
+      }
+      const replacement = {
+        expectedRevision: f.team.human.readRoster().revision,
+        members: [
+          { name: 'alice', providerId: 'opencode' as const, model: f.models.alice },
+          { name: 'ordinary', providerId: 'anthropic' as const, model: f.models.ordinary },
+          { name: 'bob', providerId: 'opencode' as const, model: bob.managedModelRoute! },
+        ],
+      };
+      const request: HostTeamOperation = {
+        ...f.operation(),
+        handle: f.team.connection.handle,
+        method: 'team.roster.replace',
+        commandId: 'TEST-save-bob',
+        payload: replacement,
+      };
+      await f.runtime.operations(request, async () => ({
+        ok: true,
+        value: f.team.human.replaceRoster({ ...replacement, commandId: request.commandId }),
+      }));
+      expect(
+        f.team.human.readRoster().members.find((member) => member.name === 'bob')?.settings.model
+      ).toBe(bob.managedModelRoute);
+      expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
+      expect(await f.metadata.readPendingHostLaunches()).toHaveLength(0);
+      f.activate();
+      await f.runtime.operations(
+        {
+          ...request,
+          method: 'team.launch.capture',
+          commandId: 'TEST-capture-saved',
+          payload: { initial: true },
+        },
+        async () => ({ ok: true, value: {} })
+      );
+      expect(f.connector.configureGatewayProvider.mock.calls.map(([input]) => input.apiKey)).toEqual([
+        'TEST-secret-team-lead',
+        'TEST-secret-alice',
+        'TEST-secret-bob',
+      ]);
+      expect(
+        (await f.feature.listGatewayBindings('sandbox')).find(
+          (binding) => binding.memberName === 'bob'
+        )?.gatewayUsageRef
+      ).toBe(bob.gatewayUsageRef);
+    }
+  );
 
   it.each(['ack', 'lost-ack', 'lost-ack-rebound'] as const)(
     'retires only a confirmed removed member without ending unproven runtime custody (%s)',
@@ -745,7 +768,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     }
   );
 
-  it.each(['ack', 'lost-ack', 'different-generation', 'stopped'] as const)(
+  it.each(['ack', 'lost-ack', 'different-generation', 'stopped', 'unopened'] as const)(
     'prepares only the owned live project roster and retains its exact capture (%s)',
     async (mode) => {
       const f = await fixture();
@@ -844,6 +867,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       let originalReceipt: ReturnType<typeof f.team.human.replaceRoster> | undefined;
       let capturedBinding: ReturnType<typeof f.binding> | undefined;
       let lookupAvailable = mode !== 'lost-ack';
+      const inactive = mode === 'stopped' || mode === 'unopened';
       f.readOperation.mockImplementation(async (operation) => {
         if (operation.method === 'team.launch.configuration.read') {
           if (operation.handle?.handleId === request.handle?.handleId)
@@ -859,9 +883,9 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
             value: {
               memberId: payload.memberId,
               generation: payload.expectedGeneration,
-              phase: mode === 'stopped' ? 'closed' : 'allocated',
-              custody: mode === 'stopped' ? 'released' : 'owned',
-              attached: mode !== 'stopped',
+              phase: mode === 'stopped' ? 'closed' : mode === 'unopened' ? 'unopened' : 'allocated',
+              custody: inactive ? 'released' : 'owned',
+              attached: !inactive,
               sealed: mode === 'stopped',
             },
           };
@@ -870,7 +894,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           ? { ok: true, value: originalReceipt }
           : { ok: false, code: 'hold', outcome: 'unknown' };
       });
-      if (mode === 'stopped') f.expire();
+      if (inactive) f.expire();
       const dispatch = vi.fn(async (observe?: HostRosterCaptureObserver) => {
         originalReceipt = f.team.human.replaceRoster({
           ...replacement,
@@ -882,7 +906,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
           commandId: 'TEST-child-live-add',
         });
         childLaunch.rosterRevision = childReceipt.revision;
-        if (mode === 'stopped') return { ok: true, value: originalReceipt };
+        if (inactive) return { ok: true, value: originalReceipt };
         expect(f.connector.configureGatewayProvider).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ apiKey: 'TEST-secret-bob' }),
           expect.anything()
@@ -955,7 +979,7 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
       });
       await f.runtime.operations(request, dispatch);
       expect(dispatch).toHaveBeenCalledOnce();
-      if (mode === 'stopped') {
+      if (inactive) {
         expect(f.connector.configureGatewayProvider).not.toHaveBeenCalled();
         expect(await f.metadata.readPendingHostLaunches()).toEqual([]);
         return;

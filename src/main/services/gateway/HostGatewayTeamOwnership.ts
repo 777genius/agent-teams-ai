@@ -298,6 +298,48 @@ export function readHostLaunchConfiguration(readOperation: OriginalOperationRead
   };
 }
 
+/** A retained launch is not evidence of a live lead; check its exact runtime. */
+async function hasLiveRoster(
+  reads: CapturedHostTeamReads,
+  operation: HostTeamOperation,
+  captured: Awaited<ReturnType<RosterLaunchRead>>,
+  readOperation: OriginalOperationRead
+): Promise<boolean> {
+  if (!captured || captured.launch.startedAtMs === null) return false;
+  const lead = captured.view.members.find((member) => member.role === 'lead');
+  const binding = captured.launch.members.find(
+    (member) => member.memberId === lead?.memberId
+  )?.binding;
+  if (!binding) return false;
+  const raw = await readOperation({
+    ...operation,
+    method: 'runtime.read',
+    payload: { memberId: binding.memberId, expectedGeneration: binding.generation },
+  });
+  reads.assertCurrent();
+  const value = record(raw) && raw.ok === true ? raw.value : undefined;
+  if (
+    !record(value) ||
+    value.memberId !== binding.memberId ||
+    value.generation !== binding.generation
+  )
+    throw new Error('The original Host roster runtime is unavailable.');
+  if (
+    (value.phase === 'closed' || value.phase === 'unopened') &&
+    value.custody === 'released' &&
+    value.attached === false
+  )
+    return false;
+  if (
+    value.phase === 'allocated' &&
+    value.custody === 'owned' &&
+    value.attached === true &&
+    value.sealed === false
+  )
+    return true;
+  throw new Error('The original Host roster runtime state is uncertain.');
+}
+
 /** The original logical roster can fan out to a live, already-authorized project execution. */
 export async function hasLiveProjectRoster(
   reads: CapturedHostTeamReads,
@@ -312,36 +354,7 @@ export async function hasLiveProjectRoster(
     if (logical.ownerResourceRef !== operation.ownerResourceRef)
       throw new Error('The original Host project owner changed.');
     const target = { ...operation, handle: child.handle };
-    const captured = await readLaunch(target);
-    if (!captured || captured.launch.startedAtMs === null) continue;
-    const lead = captured.view.members.find((member) => member.role === 'lead');
-    const binding = captured.launch.members.find(
-      (member) => member.memberId === lead?.memberId
-    )?.binding;
-    if (!binding) continue;
-    const raw = await readOperation({
-      ...target,
-      method: 'runtime.read',
-      payload: { memberId: binding.memberId, expectedGeneration: binding.generation },
-    });
-    reads.assertCurrent();
-    const value = record(raw) && raw.ok === true ? raw.value : undefined;
-    if (
-      !record(value) ||
-      value.memberId !== binding.memberId ||
-      value.generation !== binding.generation
-    )
-      throw new Error('The original Host project runtime is unavailable.');
-    if (value.phase === 'closed' && value.custody === 'released' && value.attached === false)
-      continue;
-    if (
-      value.phase === 'allocated' &&
-      value.custody === 'owned' &&
-      value.attached === true &&
-      value.sealed === false
-    )
-      return true;
-    throw new Error('The original Host project runtime state is uncertain.');
+    if (await hasLiveRoster(reads, target, await readLaunch(target), readOperation)) return true;
   }
   reads.assertCurrent();
   return false;
@@ -374,14 +387,13 @@ export async function selectHostRosterMembers(
     const prior = previous.find((row) => row.name === member.name);
     return !prior || member.provider !== prior.provider || member.model !== prior.model;
   });
-  // A saved-only logical owner can have an active project child. Ordinary saved
-  // edits do not revalidate other members' subscription or allocate new work.
-  if (
-    savedOnly &&
-    !connection.projectContext &&
-    members.some((member) => gatewayModel(member.model))
-  )
-    savedOnly = !(await hasLiveProjectRoster(reads, operation, readLaunch, readOperation));
+  // A retained launch may be stopped; a saved-only logical owner may have
+  // an active project child. Only changed managed routes need this check.
+  if (members.some((member) => gatewayModel(member.model))) {
+    savedOnly = !(await hasLiveRoster(reads, operation, captured, readOperation));
+    if (savedOnly && !connection.projectContext)
+      savedOnly = !(await hasLiveProjectRoster(reads, operation, readLaunch, readOperation));
+  }
   return { members, savedOnly };
 }
 
