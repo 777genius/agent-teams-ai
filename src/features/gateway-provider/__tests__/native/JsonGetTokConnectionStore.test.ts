@@ -15,6 +15,45 @@ afterEach(async () => {
 });
 
 describe('GetTok receipt durability before remote mutations', () => {
+  it('prunes only terminal receipts when a confirmed withdrawal reaches the hard size cap', async () => {
+    const f = await fixture();
+    fixtures.push(f);
+    await f.connect();
+    await f.store.mutate((state) => {
+      for (let index = 0; index < 3350; index++) {
+        const id = `binding-${index}`;
+        state.recipients[id] = {
+          bindingId: id,
+          operationId: `operation-${index}`,
+          expectedRevision: 0,
+          accountId: '1',
+          grantId: 'grant-1',
+          request: {
+            teamName: 'alpha',
+            memberName: `lead-${index}`,
+            modelId: 'test-model',
+            groupId: '1',
+            subscriptionId: '10',
+            runtimeId: 'opencode',
+          },
+          phase: 'bound',
+          revision: 1,
+          keyId: '100',
+        };
+      }
+    }, { terminal: true }); // Valid legacy near-cap fixture; ordinary admission is capped lower.
+    await f.controller.disconnect();
+    const local = await f.store.read();
+    expect(local.currentGrantId).toBeUndefined();
+    expect(local.connections['grant-1']).toMatchObject({
+      revoked: true,
+      revocationPending: false,
+    });
+    expect(Object.keys(local.recipients)).toHaveLength(0);
+    expect(f.client.revoke).toHaveBeenCalledExactlyOnceWith('fixture-access-grant-1');
+    expect(f.secrets.size).toBe(0);
+  });
+
   it('reserves enough room to disconnect after many retained participant receipts', async () => {
     const f = await fixture();
     fixtures.push(f);

@@ -88,10 +88,17 @@ export class JsonGetTokConnectionStore {
     return work;
   }
   private async persist(state: GetTokLocalState, terminal: boolean): Promise<void> {
-    const body = JSON.stringify(state);
+    let body = JSON.stringify(state);
     // New receipts cannot exhaust the bytes needed to durably withdraw a grant.
     // Confirmed cleanup may use the reserve, never pending allocations.
     const cap = terminal ? MAX_STATE_BYTES : MAX_STATE_BYTES - WITHDRAWAL_RESERVE_BYTES;
+    if (Buffer.byteLength(body) > cap) {
+      // A confirmed remote withdrawal is terminal: only these receipts need
+      // no further replay or remote cleanup. Never prune pending/bound/revoking.
+      for (const [id, receipt] of Object.entries(state.recipients))
+        if (receipt.phase === 'revoked') delete state.recipients[id];
+      body = JSON.stringify(state);
+    }
     if (Buffer.byteLength(body) > cap) throw new Error('GetTok state exceeds its limit.');
     // A rejected rename or sync is not a rollback receipt. Confirm whichever
     // state remains visible before a later read can authorize remote work.
