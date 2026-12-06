@@ -1,0 +1,285 @@
+# Host + GetTok: повторное использование и совместимость runtime
+
+Статус: **план реализации, не реализованная или квалифицированная интеграция**.
+Дата: 6 декабря 2026. Текущий deliverable — документационный stacked Draft PR
+поверх [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982).
+
+Порядок чтения:
+
+1. Этот документ: решения, владельцы, границы и оценка.
+2. [IMPLEMENTATION.md](IMPLEMENTATION.md): этапы, файлы, обновление стека и приёмка.
+3. [REVIEW.md](REVIEW.md): фактически выполненные раунды ревью и проверки документа.
+
+## 1. Цель и указания владельца
+
+Пользователь выбирает GetTok и модель в существующем picker; новый Host запускает
+lead и teammate с их собственными managed credentials. Сохранение, запуск,
+restart, recovery, удаление и Usage используют существующих владельцев.
+
+Принятые направления задачи:
+
+- Host — единственный целевой путь исполнения. Не возвращать удаляемый в #982
+  legacy fallback и не создавать отдельный GetTok launcher.
+- Сохранить готовые GetTok connection, recipient, credential, funding, Usage и UI.
+- Убрать необходимость вручную дописывать каждый совместимый patch-релиз runtime
+  в несколько Desktop/Host allowlists.
+- Поддерживать весь разрешённый GetTok каталог в пределах существующего
+  совместимого runtime/протокола, а не одну тестовую модель.
+- Сначала архитектура и несколько раундов ревью; затем актуальная композиция
+  исходников и минимальная реализация; живые агенты и совместный E2E — после этого.
+- Другой агент продолжает #982, в том числе удаление fallback. Его runtime/provider
+  реализацию не переписывать параллельно.
+- Текущий PR содержит только Markdown. Работающий продукт, полная поддержка версий
+  и успешный Host + GetTok E2E здесь не заявляются.
+
+«Все версии» означает все версии, допускаемые существующим контрактом адаптера,
+платформой, поставленным engine и проверками выбранного маршрута. Неизвестный
+breaking protocol не становится поддержанным из-за совпадения major-version.
+
+## 2. Обследованный baseline и приоритет источников
+
+| Источник | Обследованный SHA / роль |
+| --- | --- |
+| [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982) | `1bead1734ec6d8e274d3b72a2486d93d7c72bff9`; родитель стека |
+| [Desktop GetTok #1362](https://github.com/777genius/agent-teams-ai/pull/1362) | `76d2cdbdf9c1decbb4cebacb9915c6384ef6347d`; отдельная sibling-зависимость |
+| [Platform #78](https://github.com/agent-teams-ai/agent-teams-platform/pull/78) | `51a25eb6bbd2cb921ed421c2609947a60271272f`; native subscription scope |
+| [GetTok #13](https://github.com/get-tok/get-tok/pull/13) | серверный владелец; точный SHA фиксируется вместе с Desktop перед E2E |
+| [Feature standard](../../FEATURE_ARCHITECTURE_STANDARD.md) | нормативные process boundaries и public entrypoints |
+| [Provisioning standard](../../team-management/team-provisioning-target-architecture.md) | композиция, узкие порты, один владелец состояния |
+
+SHA — свидетельство обследования, не требование держать старый parent.
+На обследованном #982 fallback ещё присутствует. Сообщённое владельцем его удаление
+учитывается как направление параллельной работы, а не уже проверенный commit.
+
+Старый [gateway-план](../gateway-provider-per-teammate-plan.md) исключал lead и
+subscription flow. Новая [native GetTok реализация](https://github.com/777genius/agent-teams-ai/blob/76d2cdbdf9c1decbb4cebacb9915c6384ef6347d/docs/validation/gettok-native-desktop.md)
+уже расширяет managed GetTok на lead + teammate через OpenCode. Этот план соединяет
+это расширение с Host; generic gateway scope не расширяется заново.
+
+## 3. Подтверждённые точки повторного использования
+
+| Факт | Минимальная работа |
+| --- | --- |
+| Host Create/Create-config обходят прежний provisioning | Подключить GetTok к Host preparation |
+| Gateway connection/recipient/credential owners уже отделены | Использовать их public API |
+| Host registry хранит исходные names и immutable IDs | Проверить existing binding через registry |
+| Gateway recovery читает старые файлы roster | Подключить Host reader к существующему порту |
+| Старый OpenCode helper пишет global provider artifact | Отделить нейтральный route mapping от применения Host config |
+| Usage сохраняет launch-time source и session association | Добавить фактические Host session/generation |
+| Общая compatibility feature принимает широкий stable V1 | Устранить более узкие дублирующие enums/allowlists |
+| V2 разделяет native CLI и qualified engine | Сохранить runtime-owned contract и platform qualification |
+
+Источники:
+
+- [Host Create](https://github.com/777genius/agent-teams-ai/blob/1bead1734ec6d8e274d3b72a2486d93d7c72bff9/src/main/ipc/teams.ts#L1796-L1814)
+  и [gateway wiring](https://github.com/777genius/agent-teams-ai/blob/1bead1734ec6d8e274d3b72a2486d93d7c72bff9/src/main/index.ts#L1928-L1940).
+- [Connection resolution](https://github.com/777genius/agent-teams-ai/blob/76d2cdbdf9c1decbb4cebacb9915c6384ef6347d/src/features/gateway-provider/main/application/GatewayProviderService.ts#L548-L593).
+- [Host registry](https://github.com/777genius/agent-teams-ai/blob/1bead1734ec6d8e274d3b72a2486d93d7c72bff9/packages/legacy-agent-host/src/team-registry/TeamRegistry.ts#L124-L148).
+- [Gateway ports](https://github.com/777genius/agent-teams-ai/blob/76d2cdbdf9c1decbb4cebacb9915c6384ef6347d/src/main/services/gateway/composeGatewayProviderRuntime.ts#L41-L47)
+  и [global artifact mapping](https://github.com/777genius/agent-teams-ai/blob/76d2cdbdf9c1decbb4cebacb9915c6384ef6347d/src/features/gateway-provider/main/adapters/output/GatewayRuntimeMappings.ts#L115-L141).
+- [Usage association](https://github.com/777genius/agent-teams-ai/blob/76d2cdbdf9c1decbb4cebacb9915c6384ef6347d/src/main/services/gateway/GatewayRunMetadataStore.ts#L178-L229).
+- [Общая version policy](https://github.com/777genius/agent-teams-ai/blob/1bead1734ec6d8e274d3b72a2486d93d7c72bff9/src/features/opencode-compatibility/core/domain/generation.ts)
+  и [Host source qualification](https://github.com/777genius/agent-teams-ai/blob/1bead1734ec6d8e274d3b72a2486d93d7c72bff9/packages/legacy-agent-host/src/composition/runtimeSourceQualification.ts).
+- [V2 native/engine contract](https://github.com/777genius/agent-teams-ai/blob/1bead1734ec6d8e274d3b72a2486d93d7c72bff9/src/features/opencode-compatibility/core/domain/openCodeV2Contract.ts).
+
+## 4. Один владелец каждой ответственности
+
+| Ответственность | Сохраняемый владелец | Допустимая адаптация |
+| --- | --- | --- |
+| Login, grant, каталог, quota, settlement | GetTok / существующий native client | Существующий server contract |
+| Connection, recipient receipt, managed key, binding | Gateway/GetTok feature | Входная identity и вызов при Host preparation |
+| Saved Team/Member и execution identity | Host registry/roster/project context | Reader в существующий gateway-порт |
+| Version/generation support | Существующий compatibility/runtime contract | Одна политика вместо дублирующих списков |
+| Config/account capture и model readiness | Host provider preparation | Маршрут до capture/proof |
+| Launch/replay/restart/stop/removal | Host lifecycle/provider implementations | Факты для gateway metadata |
+| История расхода | Existing Token Usage и gateway metadata/importer | Host session association |
+| Wiring разных features | Desktop app shell | Малые адаптеры через public entrypoints |
+| Picker/card/header indicator | Существующий GetTok renderer/UI | Host identity без нового setup flow |
+
+Host package не импортирует Electron feature internals. App shell не deep-imports
+чужой feature. Новый порт появляется только при необходимой границе;
+существующие `isMemberSaved`, `configurationOperation` и metadata API проверяются
+раньше, чем вводится новый объект.
+
+Временная подготовка переносит только проверенную исходную team/member identity,
+execution context, runtime/model, binding/source и credential reference.
+Command/launch/generation/session добавляются лишь после их фактического создания.
+Новая постоянная «универсальная launch database» не нужна.
+Секрет остаётся в существующей private custody; публичный roster/renderer/receipt
+не становятся хранилищем ключа.
+
+## 5. Совместимость без patch allowlists
+
+### Три разных понятия
+
+| Понятие | Назначение |
+| --- | --- |
+| Фактическая версия и binary identity | Диагностика, source capture, fingerprint, checkpoint/replay |
+| Generation / protocol contract адаптера | Формат config, запросов/ответов и lifecycle |
+| Точный engine/artifact qualification pin | Воспроизводимая поставка, платформа и E2E evidence |
+
+Убираем дублирующий продуктовый gate «только две конкретные patch-версии».
+Точные версии остаются в fingerprint, runtime lock, archive hash и E2E receipt.
+Нельзя объявить фактическую 1.19.5 версией 1.19.4 ради старого enum.
+
+### Использование уже готовой политики
+
+`classifyNativeVersion` уже распознаёт stable V1 начиная с 1.16.0.
+Это существующий contract floor, не новый список в GetTok. V2 получает range и
+qualified engine из опубликованного runtime contract.
+
+Поставленный [provider package](https://github.com/777genius/agent-teams-ai/blob/1bead1734ec6d8e274d3b72a2486d93d7c72bff9/vendor/provider-migration/probes-0ab3f0af/source-receipt.json)
+уже принимает строковую actual V1 version с проверкой stable V1 и minimum minor;
+его checkpoint digest сохраняет эту версию. См.
+[V1 driver config](https://github.com/agent-teams-ai/old-provider-implementations/blob/0ab3f0afaef9b1030cacba8a2ee2a552f428dab8/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-config.ts)
+и [factory](https://github.com/agent-teams-ai/old-provider-implementations/blob/0ab3f0afaef9b1030cacba8a2ee2a552f428dab8/packages/provider-implementations/src/features/provider-session-implementation/adapters/opencode-protocol/v1-driver-factory.ts).
+Новый donor PR или переписывание driver заранее не требуются.
+
+План изменения:
+
+1. Проверить consumers на пути discovery → startup profile → management →
+   readiness → launch/restart, включая schema и provider factory.
+2. Использовать существующие parser/classification и runtime contract.
+3. Исправить representation фактической версии, где patch enum ошибочно подменяет
+   compatibility policy; сохранить strict syntax/generation validation.
+4. Предпочесть существующий Host policy/public export. Если общей чистой проверки
+   пока нет, выделить только её в public subpath существующего пакета и переиспользовать
+   в Desktop/Host. Не создавать новый package, semver parser или negotiation service.
+   Точное направление импортов фиксируется review перед кодом.
+5. Передать factory реальную измеренную версию; сохранить config/account/source,
+   platform и model readiness proofs.
+6. Оставить тестовые бинарники и executing engine pinned для воспроизводимости.
+
+Это не добавление 1.19.5 в новый Set и не замена enum на любую строку.
+Range выбирает кандидата; existing contract/readiness допускают конкретный запуск.
+
+| Состояние | Поведение |
+| --- | --- |
+| Совместимый stable V1, обязательные proofs есть | Тот же Host route без patch whitelist |
+| V2 в опубликованном range, есть подходящий qualified engine/platform artifact | Существующий V2 owner/contract |
+| Модель/connection не готовы | Явная причина и действие для исправления выбора |
+| Неизвестная generation, prerelease, missing capability | Отказ конкретному runtime; без legacy fallback |
+| Binary/config/account/model изменились после capture | Штатное новое разрешение; старый proof не переиспользовать |
+| Подписка недействительна/исчерпана | Серверный отказ; без wallet/ordinary-provider fallback |
+
+Общая CLI compatibility не доказывает пригодность оплаченного GetTok dispatch.
+Сохраняются purchased request bounds, поддерживаемый wire protocol и assertions
+реального запроса из native subscription profile.
+Version probe не отправляет скрытый платный inference.
+
+В этой работе не расширяется Codex/Claude/Gemini protocol policy. Их permissive
+string type сам по себе не доказывает совместимость. Для OpenCode используется
+public factory поставленного package; только доказанный public API gap становится
+узким вопросом владельцу #982.
+
+## 6. Identity, preparation и lifecycle
+
+### Identity и saved-only
+
+Host registry подтверждает existing binding по owner/context и team/member identity.
+Per-project execution не создаёт нового финансового владельца.
+Names не заменяют проверку immutable IDs; отдельный alias registry не нужен.
+
+Saved-only может сохранить уже полученный managed binding, но не вызывает
+spawn/inference и не создаёт running session. При Launch заново проверяются
+текущие разрешения, точная модель и сохранённый binding.
+
+### Подготовка до capture
+
+Existing resolver проверяет connection/model и получает конкретный credential.
+Чистые mapping-функции формируют route; Host provider owner применяет окончательную
+config до readiness и фиксации launch.
+
+Старый global writer не вызывается автоматически ради reuse. Он допустим только
+при доказанном совпадении с источником, который Host штатно captures, независимости
+member namespaces и сохранении custody. Предпочтителен готовый private Host path.
+
+### Lifecycle
+
+| Событие | Требуемый результат |
+| --- | --- |
+| Create / saved-only | Один binding на recipient; roster остаётся у Host |
+| Launch / live add | Собственный route/key каждого GetTok participant; source до dispatch |
+| Повтор command / неизвестный ACK | Исходное намерение и receipt, без второго платного запуска |
+| Новый restart/relaunch | Новая текущая проверка; выбранная модель и принадлежность сохранены |
+| Cancel до запуска | Закрыть только заведомо не начавшуюся попытку |
+| Cancel/Stop после возможного запуска | Unknown до подтверждения runtime owner |
+| Обычный Stop | Завершить исполнение; сохранить binding saved participant |
+| Detach / removal | Свой binding; key retirement через existing recipient owner после завершения использования |
+| Recovery | Saved Host roster защищает binding; unreadable отличается от absent |
+| Disconnect / смена connection | Существующие owner operations и receipts |
+
+Recovery и roster mutation используют существующую сериализацию.
+Не добавлять TTL удаления binding или новый global lock/reconciliation service.
+
+### Usage
+
+До dispatch сохранить `gatewayUsageRef`, funding source и исходную принадлежность.
+Фактическую Host session/generation связать через existing metadata owner.
+Correction bucket 3 → 5 заменяет значение, а не даёт 8.
+CLI estimate не суммируется второй раз с gateway facts.
+
+Новый binding не переписывает source старой session. Исчезновение discovery row
+не доказывает stop; недоступная аналитика остаётся неполной, а не нулевой.
+Сохраняется текущая source/day/model детализация; exact task/project billing
+в эту работу не входит.
+
+## 7. UI и каталог
+
+Сохраняются picker, общая subscription card и header indicator.
+GetTok выбирает funding/connection; OpenCode остаётся runtime.
+Новый `TeamProviderId='gettok'`, выбор Host и дополнительный setup screen не нужны.
+
+Любая текущая модель из разрешённого server catalog допускается при совместимых
+runtime/protocol и request bounds. Тестовая модель не становится product whitelist.
+Недоступная saved model не заменяется автоматически другой моделью, подпиской
+или источником оплаты.
+
+## 8. Scope и защита от усложнения
+
+Входит: адаптация existing GetTok/Host owners; устранение дублирующих OpenCode
+version gates; save/start/restart/stop/removal/Usage; поздний joined synthetic E2E.
+
+Вне работы: Paddle/криптопровайдеры, реальные платежи, новый billing/vault/roster/
+Usage ledger, универсальный provider framework, широкая переработка native
+drivers, сложная миграция пользователей и все независимые ошибки #982.
+
+Ограничения:
+
+- Один execution owner — Host; удалённый fallback не восстанавливать.
+- Reuse через public API; не копировать class/file в Host.
+- Выделять функцию при конкретной зависимости или нужных callers.
+- Не создавать интерфейсы/каталоги «на будущее».
+- Сохранить deadlines, required checks, 800-line/legacy-file и provisioning ratchets.
+- Рост за счёт второго launcher/store/registry требует пересмотра границы.
+
+## 9. Оценка
+
+Добавленные/существенно изменённые рукописные строки; vendor, generated, lockfiles
+и механический перенос не считаются новой реализацией.
+
+| Часть | Production LOC | Tests LOC |
+| --- | ---: | ---: |
+| Identity/roster/saved recovery | 250–450 | 250–450 |
+| Connection/model/private config preparation | 400–800 | 250–450 |
+| Lifecycle/retirement/Usage | 350–700 | 350–650 |
+| Composition/UI-boundary | 200–350 | 150–250 |
+| Сведение OpenCode compatibility к существующему контракту | 300–700 | 300–600 |
+| **Всего** | **1 500–3 000** | **1 300–2 400** |
+| **Весь добавочный объём** | **2 800–5 400 вместе с тестами** | |
+
+Прежний bridge-only ориентир: 1 200–2 300 production + 1 000–1 800 tests.
+Последняя строка учитывает новое уточнение владельца о version policy.
+Повторное использование compatibility owner может уменьшить этот резерв.
+
+| Оценка | Значение |
+| --- | --- |
+| Сложность архитектурной адаптации | 6/10 |
+| Полный lifecycle + E2E | 7/10 |
+| Уверенность в общем LOC | 6/10; version-policy части отдельно 5/10 до свежего parent |
+| Уверенность в разделении owners | 8/10 по source review |
+| Ожидаемая надёжность после приёмки | 8/10 как инженерная цель; текущая совместная цепочка не измерена |
+
+Новый protocol/engine при доказанной необходимости оценивается отдельно, а не
+добавляется молча в bridge. Баллы не являются PASS или процентом готовности.
+
