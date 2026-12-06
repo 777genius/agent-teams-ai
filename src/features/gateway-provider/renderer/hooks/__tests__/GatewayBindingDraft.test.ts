@@ -222,6 +222,44 @@ describe('gateway binding draft ownership', () => {
     );
   });
 
+  it('waits for an in-flight save before deciding whether to unbind its receipt', async () => {
+    const { draft, unbind } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    const gate = deferred<void>();
+    const saving = draft.run(async () => {
+      await gate.promise;
+    });
+    const cleanup = draft.discardBinding(receipt);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await saving;
+    await cleanup;
+    expect(unbind).not.toHaveBeenCalled();
+  });
+
+  it('cleans an unsaved receipt when the overlapping save fails', async () => {
+    const { draft, unbind } = setup();
+    const receipt = await draft.runBinding(async () => binding());
+    const gate = deferred<void>();
+    const saving = draft.run(async () => {
+      await gate.promise;
+      throw new Error('synthetic failed save');
+    });
+    const rejected = expect(saving).rejects.toThrow('synthetic failed save');
+    const cleanup = draft.discardBinding(receipt);
+    await Promise.resolve();
+    expect(unbind).not.toHaveBeenCalled();
+    gate.resolve();
+    await rejected;
+    await cleanup;
+    expect(unbind).toHaveBeenCalledExactlyOnceWith({
+      teamName: receipt.teamName,
+      memberName: receipt.memberName,
+      expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+    });
+  });
+
   it('keeps failed cleanup for team A without blocking team B', async () => {
     const { draft, unbind } = setup();
     await draft.runBinding(async () => binding('new', 'team'));

@@ -33,6 +33,9 @@ export function createGatewayBindingDraft(
   let cleanupObserver: ((state: CleanupState) => void) | undefined;
   let context: Context | null = null;
   let pendingOperations = 0;
+  let pendingSaves = 0;
+  let savesIdle: Promise<void> = Promise.resolve();
+  let settleSaves: (() => void) | undefined;
   const hasRetainedCleanup = (teamName?: string): boolean =>
     [...cleanupRequested].some(
       (binding) =>
@@ -65,8 +68,10 @@ export function createGatewayBindingDraft(
     cleanupRequested.add(binding);
     let dispatched = false;
     const operation = Promise.resolve()
-      .then(() => {
-        // Saving or replacing the receipt may happen before this deferred dispatch.
+      .then(async () => {
+        // A save already in flight may adopt this exact receipt. Wait for its
+        // commit decision before issuing an irreversible remote unbind.
+        if (pendingSaves) await savesIdle;
         if (owned.get(id) !== binding) return;
         dispatched = true;
         return unbind({
@@ -239,6 +244,10 @@ export function createGatewayBindingDraft(
       )
         throw new Error('Refresh gateway funding after cleanup before saving this participant.');
       pendingOperations++;
+      if (pendingSaves++ === 0)
+        savesIdle = new Promise<void>((resolve) => {
+          settleSaves = resolve;
+        });
       try {
         const result = await operation();
         if (submission) {
@@ -251,6 +260,11 @@ export function createGatewayBindingDraft(
         }
         return result;
       } finally {
+        pendingSaves--;
+        if (pendingSaves === 0) {
+          settleSaves?.();
+          settleSaves = undefined;
+        }
         pendingOperations--;
         await flush();
       }
