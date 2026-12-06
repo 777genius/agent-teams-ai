@@ -39,43 +39,61 @@ describe('canonicalizeDirectories', () => {
 });
 
 describe('prepareHostSelection', () => {
-  it('pins a symlinked home consistently for the descriptor and both provider roles', () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'host-home-')));
-    roots.push(root);
-    const home = join(root, 'home');
-    const alias = join(root, 'alias');
-    const codexHome = join(home, '.codex');
-    mkdirSync(codexHome, { recursive: true });
-    symlinkSync(home, alias, 'junction');
-    vi.stubEnv('CODEX_HOME', codexHome);
+  it.each(['default', 'custom'] as const)(
+    'pins a symlinked home and the %s Codex configuration for both provider roles',
+    (kind) => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), 'host-home-')));
+      roots.push(root);
+      const home = join(root, 'home');
+      const alias = join(root, 'alias');
+      const defaultCodexHome = join(home, '.codex');
+      mkdirSync(defaultCodexHome, { recursive: true });
+      writeFileSync(join(defaultCodexHome, 'config.toml'), 'model = "default-model"');
+      symlinkSync(home, alias, 'junction');
+      const codexHome = kind === 'custom' ? join(root, 'custom-codex') : defaultCodexHome;
+      if (kind === 'custom') {
+        mkdirSync(codexHome);
+        writeFileSync(join(codexHome, 'config.toml'), 'model = "custom-model"');
+        const codexAlias = join(root, 'codex-alias');
+        symlinkSync(codexHome, codexAlias, 'junction');
+        vi.stubEnv('CODEX_HOME', codexAlias);
+      } else {
+        vi.stubEnv('CODEX_HOME', undefined);
+      }
 
-    const fixture = join(root, 'inert-fixture');
-    writeFileSync(fixture, 'not an executable');
-    const userDataPath = join(root, 'user-data');
-    const selection = prepareHostSelection({
-      userDataPath,
-      homeDir: alias,
-      nodePath: process.execPath,
-      hostEntryPath: fixture,
-      claudePath: fixture,
-      codexPath: fixture,
-    });
-    const profilePath = join(userDataPath, 'agent-backend', 'host', 'host-profile.json');
-    const expected = { cwd: home, environment: { HOME: home } };
-    expect(JSON.parse(readFileSync(profilePath, 'utf8'))).toMatchObject({
-      runtime: {
-        providerTemplates: [
+      const fixture = join(root, 'inert-fixture');
+      writeFileSync(fixture, 'not an executable');
+      const userDataPath = join(root, 'user-data');
+      const selection = prepareHostSelection({
+        userDataPath,
+        homeDir: alias,
+        nodePath: process.execPath,
+        hostEntryPath: fixture,
+        claudePath: fixture,
+        codexPath: fixture,
+      });
+      const profilePath = join(userDataPath, 'agent-backend', 'host', 'host-profile.json');
+      const expected = { cwd: home, environment: { HOME: home } };
+      expect(JSON.parse(readFileSync(profilePath, 'utf8'))).toMatchObject({
+        runtime: {
+          providerTemplates: [
+            { ...expected, provider: 'claude' },
+            {
+              ...expected,
+              provider: 'codex',
+              environment: { HOME: home, CODEX_HOME: codexHome },
+              model: kind === 'custom' ? 'custom-model' : 'default-model',
+            },
+          ],
+        },
+        management: [
           { ...expected, provider: 'claude' },
           { ...expected, provider: 'codex', environment: { HOME: home, CODEX_HOME: codexHome } },
         ],
-      },
-      management: [
-        { ...expected, provider: 'claude' },
-        { ...expected, provider: 'codex', environment: { HOME: home, CODEX_HOME: codexHome } },
-      ],
-    });
-    expect(JSON.parse(readFileSync(selection.path, 'utf8'))).toMatchObject({
-      owners: [{ profile: { cwd: home, env: { HOME: home } } }],
-    });
-  });
+      });
+      expect(JSON.parse(readFileSync(selection.path, 'utf8'))).toMatchObject({
+        owners: [{ profile: { cwd: home, env: { HOME: home } } }],
+      });
+    }
+  );
 });
