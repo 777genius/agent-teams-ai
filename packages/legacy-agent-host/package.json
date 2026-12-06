@@ -96,6 +96,10 @@
       "types": "./dist/composition/TeamHost.d.ts",
       "import": "./dist/composition/TeamHost.js"
     },
+    "./composition/managedOpenCodeProviderId": {
+      "types": "./dist/composition/managedOpenCodeProviderId.d.ts",
+      "import": "./dist/composition/managedOpenCodeProviderId.js"
+    },
     "./team-host/readiness": {
       "types": "./dist/composition/teamHostReadiness.d.ts",
       "import": "./dist/composition/teamHostReadiness.js"

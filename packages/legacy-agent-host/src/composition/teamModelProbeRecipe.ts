@@ -139,7 +139,19 @@ export function resolveTeamModelProbeRecipe(options: {
           limits,
         });
     }
-    if (identity(expected) !== identity(saved))
+    const comparableSaved =
+      saved.provider === 'opencode' && saved.nativeGeneration !== 'v2'
+        ? {
+            ...saved,
+            // Legacy V1 saved profiles may omit the provider from the discovery
+            // list; launch preparation applies this exact selection overlay.
+            environment: withOpenCodeSelectedProvider(
+              saved.environment,
+              saved.nativeOptions.providerId
+            ),
+          }
+        : saved;
+    if (identity(expected) !== identity(comparableSaved))
       throw new TeamLaunchError('conflict', 'probe-default-recipe');
     // Rebase only a proven derived V1 limit overlay, so changing the selected
     // model never carries the previous model's application override forward.

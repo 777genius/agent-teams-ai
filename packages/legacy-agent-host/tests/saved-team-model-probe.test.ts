@@ -1958,6 +1958,39 @@ test('V1 saved selected-provider overlay reuses the private source and still rej
   assert.throws(recipe, { reason: 'probe-default-recipe' });
 });
 
+test('V1 saved custom provider overlay normalizes the private source before identity comparison', async (t) => {
+  const f = await fixture(t);
+  selectProvider(f, 'opencode');
+  const template = f.profile.runtime!.providerTemplates![0]!;
+  assert(template.provider === 'opencode');
+  template.environment.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+    enabled_providers: ['TEST-local'],
+    provider: { 'TEST-managed': { options: { apiKey: '{file:TEST-owned-key}' } } },
+  });
+  const selected = applyLaunchConfiguration(template, { model: 'TEST-managed/TEST-model' });
+  const legacySaved = { ...selected, environment: structuredClone(template.environment) };
+  const input: TeamModelProbeSelection = {
+    launchId: 'TEST-launch',
+    rosterRevision: f.team.connection.readRoster().revision,
+    memberId: 'team-lead',
+    model: 'TEST-managed/TEST-model',
+    draft: { providerId: 'opencode', target: { kind: 'lead' }, workspace: f.root },
+  };
+  const recipe = resolveTeamModelProbeRecipe({
+    runtime: f.profile.runtime,
+    team: f.team,
+    input,
+    saved: legacySaved,
+    readPrivateRecipe: () => ({ recipe: structuredClone(template), processOrigin: undefined }),
+  });
+  const prepared = applyTeamModelProbeSelection(recipe, input);
+  assert.deepEqual(
+    JSON.parse(prepared.environment.OPENCODE_CONFIG_CONTENT!).enabled_providers,
+    ['TEST-local', 'TEST-managed']
+  );
+  assert.equal(prepared.accountBinding, selected.accountBinding);
+});
+
 test('V2 draft Default preserves the native session model and rejects drifted private defaults', async (t) => {
   const f = await fixture(t);
   const base = f.profile.runtime!.providerTemplates![0]!;

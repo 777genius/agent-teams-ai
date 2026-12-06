@@ -1,6 +1,7 @@
 import { replaceRosterPayloadSchema } from '@agent-teams/legacy-agent-host/team-host/readiness';
 import { launchSummarySchema } from '@agent-teams/legacy-agent-host/team-registry/create-launch-contracts';
 import { hostTeamSelectionKey, isHostTeamSelectionKey } from '@features/agent-backend/contracts';
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 import { projectLaunchConfiguration } from '@features/agent-backend/main';
 import {
   buildOpenCodeGatewayModelRoute,
@@ -421,7 +422,7 @@ export function createRosterCaptureObserver(
     const member = members.find((row) => row.name === capture.target.name);
     const gateway =
       capture.target.provider === 'opencode' &&
-      capture.target.modelProviderId?.startsWith('gateway-');
+      isManagedOpenCodeGatewayProviderId(capture.target.modelProviderId);
     let required = Boolean(gateway || gatewayModel(member?.model));
     try {
       const rows = await readRows();

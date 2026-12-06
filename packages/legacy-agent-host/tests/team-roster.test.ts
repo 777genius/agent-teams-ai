@@ -8,6 +8,7 @@ import { TeamOwnerStore } from '../dist/adapters/team/TeamOwnerStore.js';
 import { TeamOwnerError } from '../dist/team/contracts.js';
 import { digest } from '../dist/team/identity.js';
 import { parseLiveRosterPrivateInput, parseLiveRosterResponse } from '../dist/team/liveRosterMembership.js';
+import { isManagedOpenCodeGatewayProviderId } from '../dist/composition/managedOpenCodeProviderId.js';
 import type { LiveRosterOriginal } from '../dist/team/liveRosterMembership.js';
 import type { FilesystemTeamOwnerOptions } from '../dist/adapters/team/createFilesystemTeamOwner.js';
 import type { OwnerState } from '../dist/team/ownerState.js';
@@ -64,6 +65,14 @@ function fixture(t: TestContext, edit?: (options: FilesystemTeamOwnerOptions) =>
     state: () => store.read<OwnerState>('state.json')!,
   };
 }
+
+test('managed OpenCode provider identity is exact; arbitrary gateway-prefixed providers stay ordinary', () => {
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-lead-0123456789ab'), true);
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team_member-abcdef012345'), true);
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-company'), false);
+  assert.equal(isManagedOpenCodeGatewayProviderId('gateway-team-lead-not-a-hash'), false);
+  assert.equal(isManagedOpenCodeGatewayProviderId('custom-provider'), false);
+});
 
 test('live authored settings retain original runtime custody, member IDs and captured successor provenance', t => {
   const f = fixture(t, options => {

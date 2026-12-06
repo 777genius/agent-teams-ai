@@ -1,4 +1,5 @@
 import { parseOpenCodeQualifiedModelRef } from '@shared/utils/opencodeModelRef';
+import { isManagedOpenCodeGatewayProviderId } from '@agent-teams/legacy-agent-host/composition/managedOpenCodeProviderId';
 
 import type { GatewayHostRunBinding } from './GatewayRunMetadataStore';
 import type {
@@ -16,7 +17,7 @@ export interface HostGatewayMember {
 
 export function gatewayModel(model: string | undefined) {
   const route = parseOpenCodeQualifiedModelRef(model);
-  return route?.sourceId.startsWith('gateway-') ? route : null;
+  return route && isManagedOpenCodeGatewayProviderId(route.sourceId) ? route : null;
 }
 
 /** Saved application selections before Host capture; native profiles remain owned by Host. */
