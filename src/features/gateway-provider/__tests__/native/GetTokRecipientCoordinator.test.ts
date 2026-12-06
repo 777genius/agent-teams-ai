@@ -258,6 +258,28 @@ describe('native recipient lifecycle through the gateway owner', () => {
     expect(await f.gateway.listGatewayBindings()).toEqual([]);
     expect(f.managed.values.size).toBe(0);
   });
+  it('rejects a profile URL edit between endpoint verification and managed bind', async () => {
+    const f = await setup();
+    const profile = await f.gateway.saveGatewayProfile({
+      displayName: 'GetTok',
+      baseUrl: 'https://gettok.example/v1',
+    });
+    const bind = f.gateway.bindManagedGetTokMember;
+    vi.spyOn(f.gateway, 'bindManagedGetTokMember').mockImplementationOnce(async (...args) => {
+      await f.gateway.saveGatewayProfile({
+        id: profile.id,
+        displayName: 'GetTok',
+        baseUrl: 'https://untrusted.example/v1',
+      });
+      return bind(...args);
+    });
+    await expect(f.coordinator.ensure(request)).rejects.toThrow(
+      'GetTok gateway endpoint changed during setup'
+    );
+    expect(await f.gateway.listGatewayBindings()).toEqual([]);
+    expect(await f.gateway.listGatewayUsageSources()).toEqual([]);
+    expect(f.managed.values.size).toBe(0);
+  });
   it('does not restore GetTok after an ordinary selection wins during an in-flight replacement', async () => {
     const f = await setup();
     const first = await f.coordinator.ensure(request);

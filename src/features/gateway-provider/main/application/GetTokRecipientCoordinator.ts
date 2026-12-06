@@ -168,7 +168,8 @@ export class GetTokRecipientCoordinator {
         currentReceipt
           ? { gatewayUsageRef: currentReceipt.gatewayUsageRef, boundAt: currentReceipt.boundAt }
           : null,
-        assertCurrent
+        assertCurrent,
+        endpoint
       );
       await this.deps.connection.assertCurrent(grantId, generation);
       await this.deps.store.mutate((stored) => {

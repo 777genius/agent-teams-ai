@@ -234,7 +234,8 @@ export class GatewayProviderService {
     draftOwner?: string,
     managed?: GetTokManagedBinding,
     expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null,
-    assertCurrent?: () => void
+    assertCurrent?: () => void,
+    expectedManagedEndpoint?: string
   ): Promise<GatewayMemberBindingDto> {
     assertCurrent?.();
     const teamName = requireName(request.teamName, 'Team name');
@@ -247,7 +248,8 @@ export class GatewayProviderService {
           draftOwner,
           managed,
           expectedBinding,
-          assertCurrent
+          assertCurrent,
+          expectedManagedEndpoint
         );
       });
     } else {
@@ -256,7 +258,8 @@ export class GatewayProviderService {
         draftOwner,
         managed,
         expectedBinding,
-        assertCurrent
+        assertCurrent,
+        expectedManagedEndpoint
       );
     }
     this.onBindingsChanged?.();
@@ -268,7 +271,8 @@ export class GatewayProviderService {
     draftOwner?: string,
     managed?: GetTokManagedBinding,
     expectedBinding?: Pick<GatewayMemberBindingDto, 'gatewayUsageRef' | 'boundAt'> | null,
-    assertCurrent?: () => void
+    assertCurrent?: () => void,
+    expectedManagedEndpoint?: string
   ): Promise<GatewayMemberBindingDto> {
     assertCurrent?.();
     const teamName = requireName(request.teamName, 'Team name');
@@ -304,6 +308,10 @@ export class GatewayProviderService {
         baseUrl: profile.baseUrl,
         allowPrivateNetwork: profile.allowPrivateNetwork,
       });
+      // The GetTok endpoint was authenticated before profile lookup; a concurrent
+      // settings edit must not redirect the newly issued managed credential.
+      if (managed && baseUrl !== expectedManagedEndpoint)
+        throw new GatewayValidationError('GetTok gateway endpoint changed during setup.');
 
       let source = state.sources.find((candidate) => candidate.keyFingerprint === fingerprint);
       if (source && source.canonicalEndpoint !== baseUrl) {
