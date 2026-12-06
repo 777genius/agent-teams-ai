@@ -17,7 +17,8 @@ export function nativeReadReceiptPlugin(auditPath: string): string {
     const trace = (event, result) => prMonitorRecordRead(
       ${JSON.stringify(auditPath)},
       JSON.stringify({
-        provider: 'native-board-read', event,
+        provider: event === 'aborted' ? 'native-board-abort' : 'native-board-read', event,
+        ...(event === 'aborted' ? { abortReason: signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled' } : {}),
         requestId: request.requestId,
         contextId: request.contextId,
         projectId: request.projectId,
@@ -29,7 +30,9 @@ export function nativeReadReceiptPlugin(auditPath: string): string {
         }),
       }) + '\\n'
     );
+    const onAbort = () => trace('aborted');
     trace('started');
+    signal.addEventListener('abort', onAbort, { once: true });
     try {
       const result = await feature.read(request, signal);
       trace('completed', result);
@@ -37,6 +40,8 @@ export function nativeReadReceiptPlugin(auditPath: string): string {
     } catch (error) {
       trace('threw');
       throw error;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
     }
   })`;
   return `{name:'pr-monitor-native-read-receipt',enforce:'pre',transform(source,id){
