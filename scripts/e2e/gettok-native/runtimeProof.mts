@@ -11,7 +11,9 @@ import type { MemberLogSummary, SendMessageResult } from '../../../src/shared/ty
 import type { MockUpstreamCall } from '../gateway-provider/mockUpstream.ts';
 
 export const nativeMaximumOutputTokens = 32_000;
-export const nativeMaximumInputBytes = 65_536;
+// Working turns include native and Agent Teams MCP tool schemas. This finite
+// ceiling matches the fresh synthetic purchase qualified for that full context.
+export const nativeMaximumInputBytes = 131_072;
 
 export function assertQualifiedRequests(
   calls: readonly MockUpstreamCall[],
