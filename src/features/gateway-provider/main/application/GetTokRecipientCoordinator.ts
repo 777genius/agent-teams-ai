@@ -115,17 +115,8 @@ export class GetTokRecipientCoordinator {
           runtimeId: request.runtimeId,
         }
       );
-      // A remote commit remains recoverable even if the original Host context was revoked.
-      await this.deps.store.mutate((stored) => {
-        const pending = stored.recipients[key];
-        if (!pending || pending.operationId !== operation.operationId)
-          throw new Error('GetTok setup receipt changed.');
-        pending.keyId = result.keyId;
-        pending.revision = result.revision;
-      });
-      assertCurrent?.();
-      await this.deps.connection.assertCurrent(grantId, generation);
-      assertCurrent?.();
+      // Reject a foreign response before recording any revision used by retirement.
+      // A compatible remote commit must still be retained if Main loses its context.
       const endpoint = normalizeGatewayBaseUrl({ baseUrl: result.endpoint });
       if (
         result.bindingId !== operation.bindingId ||
@@ -136,6 +127,20 @@ export class GetTokRecipientCoordinator {
         new URL(endpoint).origin !== this.deps.resource
       )
         throw new Error('GetTok returned an incompatible participant binding.');
+      await this.deps.store.mutate((stored) => {
+        const pending = stored.recipients[key];
+        if (
+          !pending ||
+          pending.operationId !== operation.operationId ||
+          pending.phase === 'revoked'
+        )
+          throw new Error('GetTok setup receipt changed.');
+        pending.keyId = result.keyId;
+        pending.revision = result.revision;
+      });
+      assertCurrent?.();
+      await this.deps.connection.assertCurrent(grantId, generation);
+      assertCurrent?.();
       const profiles = await this.deps.gateway.listGatewayProfiles();
       assertCurrent?.();
       const profile =
@@ -168,7 +173,11 @@ export class GetTokRecipientCoordinator {
       await this.deps.connection.assertCurrent(grantId, generation);
       await this.deps.store.mutate((stored) => {
         const current = stored.recipients[key];
-        if (!current || current.operationId !== operation.operationId)
+        if (
+          !current ||
+          current.operationId !== operation.operationId ||
+          current.phase === 'revoked'
+        )
           throw new Error('GetTok setup receipt changed.');
         Object.assign(current, {
           phase: 'bound',
