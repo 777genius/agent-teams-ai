@@ -323,16 +323,67 @@ export async function requestWithLocalModelReadiness(
   const restart = command.method === 'team.member.action.execute' && payload?.action === 'restart';
   const open = command.method === 'runtime.open' && command.localModelReadinessTarget;
   if (!savedCapture && !live && !probe && !aggregate && !restart && !open) {
-    const lookup = command.method === 'team.roster.lookup' && object(payload?.expected);
-    const raw = await (
-      await acquire()
-    ).request(handle, {
+    
+const lookup = command.method === 'team.roster.lookup' && object(payload?.expected);
+  if (lookup) {
+    const expected = payload.expected as Record<string, unknown>;
+    const raw = await router.request(handle, {
       ...command,
-      ...(lookup ? { liveRoster: { phase: 'read' as const } } : {}),
+      liveRoster: { phase: 'read' },
     });
-    if (object(raw) && ('liveRosterCapture' in raw || 'liveRosterPending' in raw))
-      throw new BackendRoutingError('hold', 'unknown');
-    return raw;
+    if (!isRecord(raw)) throw held();
+    const response = parseLiveRosterResponse(raw);
+    if (response.ok && 'liveRosterCapture' in response) {
+      const capture = response.liveRosterCapture;
+      await routing.observeLiveRosterCapture?.(response);
+      current();
+      let origin: LocalModelReadinessOrigin | undefined;
+      if (capture.target.provider === 'opencode') {
+        const projectDefinition = response.projectDefinition;
+        origin = await captureLocalModelReadinessOrigin({
+          kind: 'team',
+          owner,
+          contextId,
+          commandId: projectDefinition?.logicalCommandId ?? command.commandId,
+          projectDefinitionSelectionDigest: projectDefinition?.selectionDigest,
+          selection: {
+            handleId: handle.handleId,
+            scope: handle.scope,
+            payload: expected,
+            liveRosterCapture: capture,
+          },
+          workspaces: [capture.target.workspace],
+          targets: [{
+            workspace: capture.target.workspace,
+            providerId: capture.target.modelProviderId,
+          }],
+          current,
+          budget,
+        });
+      }
+      const continuedRaw = await router.request(handle, {
+        ...command,
+        method: 'team.roster.replace',
+        payload: expected,
+        control: true,
+        liveRoster: {
+          phase: 'continue',
+          captureDigest: capture.captureDigest,
+          remainingMs: budget.remainingMs(),
+        },
+        localModelReadinessOrigin: origin,
+        requestBudget: budget,
+      } as BackendOperation);
+      current();
+      if (!isRecord(continuedRaw)) throw held();
+      const continued = parseLiveRosterResponse(continuedRaw);
+      if (continued.ok && ('liveRosterCapture' in continued || 'liveRosterPending' in continued)) {
+        throw held();
+      }
+      return continued;
+    }
+    if (response.ok && 'liveRosterPending' in response) throw held();
+    return response;
   }
   const draft = object(payload?.draft) ? payload.draft : undefined;
   const knownProvider = probe
