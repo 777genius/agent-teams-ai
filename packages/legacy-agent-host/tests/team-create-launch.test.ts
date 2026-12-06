@@ -1289,7 +1289,10 @@ test('Create compiles the same mixed-provider form into private member model che
     const same = await captureCreateTeamDraft(f.profile, f.input, f.identity, f.assertCurrent, true, undefined, undefined, f.captureTemplates());
     const { assertCurrent: firstCurrent, ...firstValue } = first;
     const { assertCurrent: sameCurrent, ...sameValue } = same;
-    assert.deepEqual(sameValue, firstValue);
+    // Each capture carries its own liveness closures (distinct references by design); the captured
+    // values themselves must be identical.
+    const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+    assert.deepEqual(plain(sameValue), plain(firstValue));
     firstCurrent(); sameCurrent();
     f.profile.runtime!.providerTemplates![1]!.accountBinding = 'TEST-new-account';
     await f.prepareTemplates();

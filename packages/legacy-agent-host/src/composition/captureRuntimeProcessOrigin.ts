@@ -116,8 +116,11 @@ export function captureRecipeLauncherSourceSelection(options: {
     projectId: options.scope.projectId,
     workspaceId: options.scope.workspaceId,
   };
-  const reference =
-    options.reference === undefined ? undefined : structuredClone(options.reference);
+  // A captured recipe reference also names its member; the selection and the source reference are
+  // exactly { sourceId, revision } and the member is passed separately.
+  const sourceOnly = (value: RuntimeSourceReference | undefined) =>
+    value === undefined ? undefined : { sourceId: value.sourceId, revision: value.revision };
+  const reference = sourceOnly(options.reference);
   const capturedOriginal = options.original;
   const expected = {
     slot: raw.slot,
@@ -167,7 +170,7 @@ export function captureRecipeLauncherSourceSelection(options: {
         options.memberId !== memberId ||
         options.projectPath !== expected.projectPath ||
         !isDeepStrictEqual(options.scope, originalScope) ||
-        !isDeepStrictEqual(options.reference, reference) ||
+        !isDeepStrictEqual(sourceOnly(options.reference), reference) ||
         !isDeepStrictEqual(
           runtimeRecipeRawSelection(profile.runtime, teamId, memberId, providerId, true),
           raw
