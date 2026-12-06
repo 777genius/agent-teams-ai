@@ -234,6 +234,27 @@ describe('GetTok source selection within the existing picker', () => {
     expect(oldModel).not.toHaveBeenCalled();
     expect(newModel).toHaveBeenCalledOnce();
   });
+  it.each(['anthropic', 'codex'] as const)(
+    'inspects %s without funding side effects and detaches only on explicit activation',
+    async (provider) => {
+      await render();
+      const inspect = vi.fn();
+      await act(() => latest.navigate(provider, inspect, false));
+      expect(inspect).toHaveBeenCalledOnce();
+      expect(unbindGatewayMember).not.toHaveBeenCalled();
+      const activate = vi.fn();
+      await act(() => latest.navigate(provider, activate));
+      expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+        teamName: receipt.teamName,
+        memberName: receipt.memberName,
+        expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+      });
+      expect(target.bindings.refresh).toHaveBeenCalledOnce();
+      expect(activate).toHaveBeenCalledOnce();
+      expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+    }
+  );
+
   it('uses the existing draft owner and only sends a model selection, never endpoint or key data', async () => {
     vi.mocked(target.bindings.refresh).mockResolvedValueOnce([receipt]);
     await render();
