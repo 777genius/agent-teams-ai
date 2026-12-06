@@ -250,6 +250,7 @@ export class GetTokConnectionController {
               for (const recipient of Object.values(stored.recipients))
                 if (recipient.grantId === grantId) recipient.phase = 'revoked';
             }, { terminal: true });
+            await this.deps.credentials.clear(token.connection.grantId);
           } catch {
             /* Retain the known cleanup obligation if remote custody is uncertain. */
           }

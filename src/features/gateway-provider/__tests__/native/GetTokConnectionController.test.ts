@@ -156,7 +156,7 @@ describe('GetTok native connection custody', () => {
       expect(local.currentGrantId).toBeUndefined();
       expect(local.recipients['binding-1'].phase).toBe('revoked');
     });
-    expect(f.secrets.get('grant-1')).toEqual(f.token());
+    expect(f.secrets.has('grant-1')).toBe(false);
   });
 
   it('retains uncertainty across restart and never retries a consumed refresh token', async () => {
