@@ -147,6 +147,10 @@ export function createGatewayBindingDraft(
       const baseline = initial.get(binding.teamName) ?? new Map<string, Binding | undefined>();
       baseline.set(binding.memberName, binding);
       initial.set(binding.teamName, baseline);
+      latest.set(binding.teamName, [
+        ...(latest.get(binding.teamName) ?? []).filter((item) => item.memberName !== binding.memberName),
+        binding,
+      ]);
       owned.delete(key(binding));
       return;
     }

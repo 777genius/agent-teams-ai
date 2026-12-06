@@ -113,6 +113,9 @@ describe('gateway binding draft ownership', () => {
       },
     };
     await draft.runBinding(async () => committed);
+    // A later save must not restore the former receipt from an out-of-date
+    // binding list after Main has already committed the managed replacement.
+    draft.markSaved('team', ['new']);
     draft.discard();
     await Promise.resolve();
     expect(unbind).not.toHaveBeenCalled();
