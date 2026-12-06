@@ -15,6 +15,7 @@ import { assertSharedStatus } from '../../scripts/e2e/gettok-native/browserFlow.
 import {
   assertQualifiedRequests,
   expectOutput,
+  sendTurn,
 } from '../../scripts/e2e/gettok-native/runtimeProof.mts';
 import {
   nativeProcessDiagnostic,
@@ -37,11 +38,16 @@ await test('native one-shot deadline does not retry or accept a stalled command'
   const pending = new Promise<string>((resolve) => {
     settle = resolve;
   });
+  const desktop = {
+    page: {
+      evaluate: () => {
+        attempts += 1;
+        return pending;
+      },
+    },
+  } as unknown as DesktopFixture;
   await assert.rejects(
-    withDeadline('native message admission', () => {
-      attempts += 1;
-      return pending;
-    }, 10),
+    sendTurn(desktop, 'team', 'team-lead', 'synthetic', 'original-message', undefined, 10),
     /Timed out: native message admission/
   );
   assert.equal(attempts, 1);
@@ -50,7 +56,13 @@ await test('native one-shot deadline does not retry or accept a stalled command'
   assert.equal(await withDeadline('ordinary completion', async () => undefined, 100), undefined);
   const failure = new Error('original failure');
   await assert.rejects(
-    withDeadline('original failure', async () => { throw failure; }, 100),
+    withDeadline(
+      'original failure',
+      async () => {
+        throw failure;
+      },
+      100
+    ),
     (error) => error === failure
   );
 });
