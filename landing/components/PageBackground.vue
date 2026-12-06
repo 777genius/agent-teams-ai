@@ -59,7 +59,6 @@
   background: var(--at-c-cyan);
   top: -200px;
   right: -150px;
-  animation: orbDrift1 20s ease-in-out infinite;
 }
 
 .page-bg__orb--2 {
@@ -68,7 +67,6 @@
   background: var(--at-c-magenta);
   top: 300px;
   left: -200px;
-  animation: orbDrift2 25s ease-in-out infinite;
 }
 
 .page-bg__orb--3 {
@@ -78,7 +76,6 @@
   top: 1200px;
   right: -100px;
   opacity: 0.05;
-  animation: orbDrift1 22s ease-in-out infinite;
 }
 
 .page-bg__orb--4 {
@@ -88,7 +85,6 @@
   top: 2100px;
   left: -150px;
   opacity: 0.06;
-  animation: orbDrift2 18s ease-in-out infinite;
 }
 
 .page-bg__orb--5 {
@@ -98,7 +94,6 @@
   top: 2900px;
   right: -120px;
   opacity: 0.05;
-  animation: orbDrift1 24s ease-in-out infinite;
 }
 
 .page-bg__orb--6 {
@@ -108,7 +103,6 @@
   top: 3600px;
   left: -100px;
   opacity: 0.04;
-  animation: orbDrift2 20s ease-in-out infinite;
 }
 
 .page-bg__orb--7 {
@@ -118,20 +112,9 @@
   top: 4300px;
   right: -80px;
   opacity: 0.05;
-  animation: orbDrift1 17s ease-in-out infinite;
 }
 
-@keyframes orbDrift1 {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(-30px, 20px); }
-}
-
-@keyframes orbDrift2 {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(25px, -15px); }
-}
-
-/* Avoid seven huge animated blur layers and full-page scanline repaints on phones. */
+/* Avoid seven huge blur layers and the full-page scanline overlay on phones. */
 @media (max-width: 767px) {
   .page-bg__orb,
   .page-bg__scanline {
@@ -140,12 +123,6 @@
 
   .page-bg__grid {
     background-size: 48px 48px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .page-bg__orb {
-    animation: none !important;
   }
 }
 </style>

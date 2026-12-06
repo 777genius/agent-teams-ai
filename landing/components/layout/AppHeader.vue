@@ -299,7 +299,6 @@ const navItems = computed(() => [
   stroke-dashoffset: 0;
   opacity: 0.82;
   filter: url("#hud-glow");
-  animation: headerHudFlow 8.5s linear infinite;
 }
 
 .app-header__brand-frame {
@@ -556,12 +555,6 @@ const navItems = computed(() => [
 
 .app-header__mobile-actions {
   display: none;
-}
-
-@keyframes headerHudFlow {
-  to {
-    stroke-dashoffset: -712;
-  }
 }
 
 @media (max-width: 1439px) {
@@ -836,12 +829,6 @@ const navItems = computed(() => [
 
   .app-header__mobile-actions {
     margin-left: 8px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-header__hud-energy path {
-    animation: none;
   }
 }
 
