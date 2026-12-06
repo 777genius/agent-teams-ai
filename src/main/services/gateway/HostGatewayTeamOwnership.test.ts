@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { capturedHostTeamReadsFixture } from '../../../../test/features/agent-backend/fixtures/capturedHostTeamReadsFixture';
 
-import { createHostGatewayTeamOwnership } from './HostGatewayTeamOwnership';
+import {
+  confirmedHostRosterRevision,
+  createHostGatewayTeamOwnership,
+} from './HostGatewayTeamOwnership';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -24,6 +27,25 @@ function fixture() {
     gateway: createHostGatewayTeamOwnership(capture, legacyMemberSaved),
   };
 }
+
+describe('confirmed Host roster receipt', () => {
+  const revision = 'a'.repeat(64);
+  const commandId = 'TEST-roster';
+  it('accepts only the original command and its valid revision', () => {
+    expect(confirmedHostRosterRevision({ ok: true, value: { commandId, revision } }, commandId)).toBe(
+      revision
+    );
+  });
+  it.each([
+    null,
+    { ok: false, code: 'hold', outcome: 'unknown' },
+    { ok: true, value: null },
+    { ok: true, value: { commandId: 'another-command', revision } },
+    { ok: true, value: { commandId, revision: 'not-a-revision' } },
+  ])('refuses non-receipts %j', (result) => {
+    expect(confirmedHostRosterRevision(result, commandId)).toBeUndefined();
+  });
+});
 
 describe('gateway ownership through the existing captured Host readers', () => {
   it('keeps a new draft name and its original context without inventing a handle or runtime', async () => {

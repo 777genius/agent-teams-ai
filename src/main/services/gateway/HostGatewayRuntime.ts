@@ -30,6 +30,7 @@ import { normalizeOptionalTeamProviderId } from '@shared/utils/teamProvider';
 import { hostGatewayRunId } from './GatewayRunMetadataStore';
 import { configuredHostGatewayMembers as configuredMembers } from './HostGatewayModelSelection';
 import {
+  confirmedHostRosterRevision,
   createHostGatewayTeamOwnership,
   withHostRosterBindingRetirement,
 } from './HostGatewayTeamOwnership';
@@ -306,7 +307,9 @@ export function createHostGatewayRuntime(deps: {
     rows: readonly Snapshot[],
     recovery = false
   ) {
-    if (!rows.length) return;
+    const roster = operation.method === 'team.roster.replace';
+    const revision = roster ? confirmedHostRosterRevision(result, operation.commandId) : undefined;
+    if (!rows.length || (roster && !revision)) return;
     let handleId = operation.handle?.handleId;
     let launch: ReturnType<typeof launchSummarySchema.parse> | undefined;
     let names: { memberId: string; name: string }[] = [];
@@ -330,7 +333,7 @@ export function createHostGatewayRuntime(deps: {
     } else {
       const value = valueOf(result),
         parsed = launchSummarySchema.safeParse(value);
-      if (parsed.success) launch = parsed.data;
+      if (!roster && parsed.success) launch = parsed.data;
       else if (operation.method === 'runtime.restore') {
         const input = record(operation.payload) ? operation.payload : {};
         const expected = rows[0]?.host.expectedBinding;
@@ -369,11 +372,9 @@ export function createHostGatewayRuntime(deps: {
           return;
         selectedGeneration = action.selectedGeneration;
         launch = (await readConfiguration(operation))?.launch;
-      } else if (
-        operation.method === 'runtime.open' ||
-        operation.method === 'team.roster.replace'
-      ) {
+      } else if (operation.method === 'runtime.open' || roster) {
         const captured = await readConfiguration(operation);
+        if (roster && captured?.launch.rosterRevision !== revision) return;
         launch = captured?.launch;
         names =
           captured?.view.members.map((member) => ({

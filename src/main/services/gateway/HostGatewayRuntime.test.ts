@@ -762,6 +762,63 @@ describe('Host GetTok source lifecycle in the existing owners', () => {
     ).toBe(true);
   });
 
+  it.each(['unknown', 'wrong-command', 'wrong-revision'] as const)(
+    'never attaches an unrelated runtime to an unconfirmed roster mutation (%s)',
+    async (outcome) => {
+      const f = await fixture();
+      const replacement = await f.feature.bindManagedGetTokMember(
+        {
+          teamName: 'sandbox',
+          memberName: 'alice',
+          profileId: f.alice.profileId,
+          apiKey: 'TEST-new-alice-source',
+        },
+        { ...f.alice.managed!, bindingId: 'TEST-new-alice-binding', keyId: '3', revision: 2 },
+        undefined,
+        { gatewayUsageRef: f.alice.gatewayUsageRef, boundAt: f.alice.boundAt },
+        undefined,
+        'https://gateway.test'
+      );
+      const revision = f.team.human.readRoster().revision;
+      const request: HostTeamOperation = {
+        ...f.operation(),
+        handle: f.team.connection.handle,
+        method: 'team.roster.replace',
+        commandId: 'TEST-uncertain-roster',
+        payload: {
+          expectedRevision: revision,
+          members: [
+            { name: 'alice', providerId: 'opencode', model: replacement.managedModelRoute! },
+            { name: 'ordinary', providerId: 'anthropic', model: f.models.ordinary },
+          ],
+        },
+      };
+      // The original Host still exposes the preceding Alice generation. This
+      // observation cannot prove the outcome or allocation of the new command.
+      const result =
+        outcome === 'unknown'
+          ? { ok: false, code: 'hold', outcome: 'unknown' }
+          : {
+              ok: true,
+              value: {
+                commandId: outcome === 'wrong-command' ? 'TEST-other-command' : request.commandId,
+                revision: outcome === 'wrong-revision' ? 'f'.repeat(64) : revision,
+              },
+            };
+      const dispatch = vi.fn(async () => result);
+      expect(await f.runtime.operations(request, dispatch)).toEqual(result);
+      expect(dispatch).toHaveBeenCalledOnce();
+      const rows = await f.metadata.readPendingHostLaunches();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        memberName: 'alice',
+        gatewayUsageRef: replacement.gatewayUsageRef,
+        hostDispatched: true,
+        runs: [],
+      });
+    }
+  );
+
   it('holds lost acknowledgements and never attaches a later generation during recovery', async () => {
     const f = await fixture(),
       request: HostTeamOperation = {

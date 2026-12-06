@@ -122,6 +122,31 @@ export function createHostGatewayTeamOwnership(
   };
 }
 
+/** A mutable launch/roster read is not a receipt for a completed original mutation. */
+export function confirmedHostRosterRevision(
+  result: unknown,
+  commandId: string
+): string | undefined {
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    Array.isArray(result) ||
+    !('ok' in result) ||
+    result.ok !== true ||
+    !('value' in result) ||
+    !result.value ||
+    typeof result.value !== 'object' ||
+    Array.isArray(result.value) ||
+    !('commandId' in result.value) ||
+    result.value.commandId !== commandId ||
+    !('revision' in result.value) ||
+    typeof result.value.revision !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(result.value.revision)
+  )
+    return undefined;
+  return result.value.revision;
+}
+
 /** Retire only the original funding receipt of a confirmed, removed logical roster member. */
 export function withHostRosterBindingRetirement(
   run: HostTeamOperationIntegration,
@@ -176,21 +201,8 @@ export function withHostRosterBindingRetirement(
       );
       owner.assertCurrent();
       return async (result: unknown) => {
-        if (
-          !result ||
-          typeof result !== 'object' ||
-          !('ok' in result) ||
-          result.ok !== true ||
-          !('value' in result) ||
-          !result.value ||
-          typeof result.value !== 'object' ||
-          !('commandId' in result.value) ||
-          result.value.commandId !== original.commandId ||
-          !('revision' in result.value) ||
-          typeof result.value.revision !== 'string'
-        )
-          return;
-        const revision = result.value.revision;
+        const revision = confirmedHostRosterRevision(result, original.commandId);
+        if (!revision) return;
         await deps.configurationOperation(owner.teamName, async () => {
           owner.assertCurrent();
           const confirmed = await reads.observeSavedConfiguration(selection);
