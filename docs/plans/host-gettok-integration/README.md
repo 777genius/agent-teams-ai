@@ -1,8 +1,11 @@
 # Host + GetTok: повторное использование и совместимость runtime
 
-Статус: **план реализации, не реализованная или квалифицированная интеграция**.
-Дата: 6 декабря 2026. Текущий deliverable — документационный stacked Draft PR
+Статус: **реализация разрешена; продуктовая интеграция и E2E пока не подтверждены**.
+Дата: 6 декабря 2026. Документационный этап опубликован stacked Draft PR
 поверх [Desktop #982](https://github.com/777genius/agent-teams-ai/pull/982).
+После уточнения плана выполняются минимальная реализация, проверка и review;
+финальный merge собственного PR — в main при выполнении условий
+[IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 Порядок чтения:
 
@@ -29,8 +32,10 @@ restart, recovery, удаление и Usage используют существ
   исходников и минимальная реализация; живые агенты и совместный E2E — после этого.
 - Другой агент продолжает #982, в том числе удаление fallback. Его runtime/provider
   реализацию не переписывать параллельно.
-- Текущий PR содержит только Markdown. Работающий продукт, полная поддержка версий
-  и успешный Host + GetTok E2E здесь не заявляются.
+- Пользователь разрешил реализацию, исправление критических замечаний и merge
+  собственного PR. Ветки #982/#1362 остаются у их владельцев.
+- План и завершённое review документа не доказывают работающий продукт,
+  совместимость версий или успешный Host + GetTok E2E.
 
 «Все версии» означает все версии, допускаемые существующим контрактом адаптера,
 платформой, поставленным engine и проверками выбранного маршрута. Неизвестный
@@ -100,6 +105,9 @@ Host package не импортирует Electron feature internals. App shell �
 чужой feature. Новый порт появляется только при необходимой границе;
 существующие `isMemberSaved`, `configurationOperation` и metadata API проверяются
 раньше, чем вводится новый объект.
+Для одного потребителя использовать функцию/callback. Новый interface/class
+оправдан необходимой dependency boundary или реальными implementations;
+отдельные facade, service, factory и DTO для каждой связи не требуются.
 
 Временная подготовка переносит только проверенную исходную team/member identity,
 execution context, runtime/model, binding/source и credential reference.
@@ -155,14 +163,16 @@ qualified engine из опубликованного runtime contract.
 2. Использовать существующие parser/classification и runtime contract.
 3. Исправить representation фактической версии, где patch enum ошибочно подменяет
    compatibility policy; сохранить strict syntax/generation validation.
-4. Целевое размещение общей чистой generation/eligibility проверки — public subpath
-   существующего Host package, например `./runtime-compatibility`. Desktop
-   `opencode-compatibility` facade потребляет/reexports его; Host
+4. Сначала использовать существующий public compatibility export. Если фактическим
+   Desktop/Host consumers иначе нужны отдельные продуктовые allowlists, выделить
+   только необходимый pure predicate/parser в public subpath существующего Host
+   package, например `./runtime-compatibility`; Desktop facade использует его.
    `runtimeSourceQualification` остаётся authority проверки captured bytes/proofs.
-   App shell связывает V2 policy с существующими runtime.lock/artifact/platform
-   inputs, Host проверяет полученную captured selection своим текущим механизмом.
-   Перенести только нужную pure policy/parser, без нового package/parser/service.
-   Если свежий parent уже предоставил эквивалентный export, переиспользовать его.
+   App shell связывает V2 policy с existing runtime.lock/artifact/platform inputs;
+   Host проверяет captured selection своим механизмом. Не переносить всю
+   compatibility feature, V2 contract, UI или orchestration ради унификации.
+   Новый package/parser/service не нужен. Если свежий parent уже дал эквивалентный
+   public export, переиспользовать его.
 5. Для V1 передать factory фактическую измеренную native CLI version. Для V2
    `nativeCli.version` сохраняет версию selector CLI, а `protocolRevision`/
    `embedded.version` — реальный qualified executing engine. Не подменять engine
@@ -240,6 +250,10 @@ member namespaces и сохранении custody. Предпочтителен 
 
 Recovery и roster mutation используют существующую сериализацию.
 Не добавлять TTL удаления binding или новый global lock/reconciliation service.
+Bridge не вводит собственную state machine, polling или recovery loop: он
+связывает факты existing Host command/result и gateway metadata owners.
+Новое persisted field допускается только если текущие receipts не содержат
+необходимой correlation; существующие состояния и гарантии не дублируются.
 
 ### Usage
 
@@ -261,6 +275,8 @@ CLI estimate не суммируется второй раз с gateway facts.
 Сохраняются picker, общая subscription card и header indicator.
 GetTok выбирает funding/connection; OpenCode остаётся runtime.
 Новый `TeamProviderId='gettok'`, выбор Host и дополнительный setup screen не нужны.
+Базовый объём нового UI — ноль. Допустима только необходимая передача Host identity
+или existing read model; самостоятельный frontend-этап не планируется.
 
 Любая текущая модель из разрешённого server catalog допускается при совместимых
 runtime/protocol и request bounds. Тестовая модель не становится product whitelist.
@@ -276,26 +292,52 @@ version gates; save/start/restart/stop/removal/Usage; поздний joined synt
 Usage ledger, универсальный provider framework, широкая переработка native
 drivers, сложная миграция пользователей и все независимые ошибки #982.
 
+### Разрешённые семейства продуктовых изменений
+
+| Область                                                                            | Разрешённое изменение                                                   | Граница                                                                        |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `src/main/services/gateway/`                                                       | App-shell callbacks, Host roster reader, existing metadata association  | Без второго launcher, store, lock или reconciler                               |
+| `src/features/gateway-provider/`                                                   | Public resolver/receipt reuse и минимальная необходимая адаптация входа | Без новых billing, recipient или credential owners                             |
+| `src/features/agent-backend/`                                                      | Подготовка member route и передача existing lifecycle facts             | Без второго provisioning и новой state machine                                 |
+| `src/main/composition/`, app-shell wiring                                          | Связать готовые public entrypoints и compatibility inputs               | Только wiring; без переноса бизнес-логики в shell                              |
+| `src/features/opencode-compatibility/`, existing Host profile/management consumers | Убрать patch gates, которые уже сужают разрешённый контракт             | Без переноса всей feature, нового protocol/engine или provider framework       |
+| Host private config/readiness entrypoint                                           | Только конкретный gap, зафиксированный в A2 по свежему parent           | Не переписывать custody или native driver; независимые дефекты остаются у #982 |
+| Existing picker/Usage consumers                                                    | Только доказанно необходимая identity/data plumbing                     | По умолчанию без UI diff, без новой настройки/экрана/провайдера                |
+
+Пути обозначают владельцев, а не разрешение редактировать всё семейство.
+Перед кодом зафиксировать конкретные entrypoints и изменяемые файлы.
+Конкретный путь через existing artifact writer и Host configuration capture
+зафиксирован в [решении A2](IMPLEMENTATION.md#решение-a2-по-повторному-source-review).
+Его фактическая native source/credential continuity ещё требует проверки;
+план не выдаёт source review за успешный запуск.
+
 Ограничения:
 
 - Один execution owner — Host; удалённый fallback не восстанавливать.
 - Reuse через public API; не копировать class/file в Host.
 - Выделять функцию при конкретной зависимости или нужных callers.
-- Не создавать интерфейсы/каталоги «на будущее».
+- Не создавать интерфейсы/classes/каталоги «на будущее»; сначала callbacks
+  существующих портов.
+- Не добавлять вторые datastore, reconciliation loop, state machine или
+  универсальный compatibility layer.
+- Независимый native-runtime дефект записывать как зависимость родителя;
+  не включать его исправление в bridge под видом integration cleanup.
 - Сохранить deadlines, required checks, 800-line/legacy-file и provisioning ratchets.
-- Рост за счёт второго launcher/store/registry требует пересмотра границы.
+- Использовать existing test harness; расширять только затронутые сценарии.
 
 ## 9. Оценка
 
 Добавленные/существенно изменённые рукописные строки; vendor, generated, lockfiles
 и механический перенос не считаются новой реализацией.
+Это предварительный резерв, а не целевой размер diff или обещание написать столько
+кода. Верхняя оценка учитывает ещё не подтверждённые gaps; после A2 она пересчитывается.
 
 | Часть                                                     |                   Production LOC |       Tests LOC |
 | --------------------------------------------------------- | -------------------------------: | --------------: |
 | Identity/roster/saved recovery                            |                          250–450 |         250–450 |
 | Connection/model/private config preparation               |                          400–800 |         250–450 |
 | Lifecycle/retirement/Usage                                |                          350–700 |         350–650 |
-| Composition/UI-boundary                                   |                          200–350 |         150–250 |
+| Composition / необходимая identity plumbing               |                          200–350 |         150–250 |
 | Сведение OpenCode compatibility к существующему контракту |                          300–700 |         300–600 |
 | **Всего**                                                 |                  **1 500–3 000** | **1 300–2 400** |
 | **Весь добавочный объём**                                 | **2 800–5 400 вместе с тестами** |                 |
@@ -303,6 +345,11 @@ drivers, сложная миграция пользователей и все н
 Прежний bridge-only ориентир: 1 200–2 300 production + 1 000–1 800 tests.
 Последняя строка учитывает новое уточнение владельца о version policy.
 Повторное использование compatibility owner может уменьшить этот резерв.
+Отдельного бюджета на новый UI нет. После выбора concrete private capture
+entrypoint пересчитать непересекающиеся изменения: новый код, изменённые строки,
+механический перенос и тесты. Wiring, уже учтённый в identity/preparation/lifecycle,
+не считать повторно. Цель — минимальный связующий diff, сохраняющий все критерии
+приёмки; снижение оценки без проверки актуальных исходников не заявляется.
 
 | Оценка                             | Значение                                                         |
 | ---------------------------------- | ---------------------------------------------------------------- |

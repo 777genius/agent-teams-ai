@@ -1,6 +1,6 @@
 # Host + GetTok: журнал ревью плана
 
-Это документационное review. Оно не подтверждает реализацию, native E2E,
+Это review плана и границ реализации. Оно не подтверждает реализацию, native E2E,
 формальный GitHub APPROVED или готовность #982/#1362 к merge.
 
 ## Baseline
@@ -118,6 +118,34 @@ Reviewer R4 полностью перечитал README/IMPLEMENTATION.
 Конкретный private Main → Host entrypoint остаётся обязательным результатом A2
 по свежему parent. Это явно ограниченная задача реализации; plan review не выдаёт
 её за уже доступную/квалифицированную интеграцию.
+
+### R9 — независимый аудит минимального scope после разрешения реализации
+
+Проверены новые SOLID/Clean Architecture/DRY границы; рефакторинг legacy ради
+принципов не добавлен. Исправлены два P2: финальный merge направляется в main
+после включения зависимостей, а E1–E12 получили достаточный уровень evidence
+без новой native матрицы. Все шесть исходных пользовательских критериев сохранены.
+Установлены нулевой базовый UI budget, callbacks-before-classes, запрет второго
+reconciler и ограничение compatibility extraction необходимым pure predicate.
+LOC обозначены как резерв; повторный учёт wiring при пересчёте запрещён.
+
+### R10 — повторный source audit существующих GetTok/Host владельцев
+
+Выявлены и включены в A2 конкретные ограничения реализации:
+
+- Canonical binding identity нужна также Add/Edit/List/ensure/unbind; IPC response
+  должен сохранять UI selection для existing draft receipt lifecycle.
+- Registry bootstrap members и display label не заменяют актуальный saved roster
+  и исходное `product(...).data.teamName`.
+- Readiness inference удерживает source уже по original preparation identity;
+  неизвестный результат и отсутствие legacy artifact не доказывают termination.
+- Existing writer + configuration capture позволяют обойтись без нового secret
+  RPC; actual file source/resolved credential должны быть проверены позднее.
+- Startup gate и runtime-source update должны передавать одну фактическую V1
+  version; V2 engine pin не заменяется версией selector CLI.
+
+Это source findings и требования к будущему diff; исправление продуктовых bugs
+и успешные runtime checks на этом этапе не заявляются.
 
 ## Сверка движущихся веток
 

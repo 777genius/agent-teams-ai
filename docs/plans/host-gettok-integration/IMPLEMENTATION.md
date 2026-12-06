@@ -1,8 +1,9 @@
 # Host + GetTok: порядок реализации и приёмка
 
 Продолжение [архитектурного плана](README.md).
-Текущий stacked Draft PR — только документация. Ни один будущий этап ниже
-не считается выполненным из-за наличия текста или инженерного review.
+Пользователь разрешил реализацию, E2E, review, исправления и merge собственного PR.
+Документационный stacked Draft PR уже опубликован. Продуктовые этапы ниже
+не считаются выполненными из-за наличия текста или инженерного review.
 
 ## 1. Работа с движущимся #982
 
@@ -13,7 +14,8 @@
 - Sibling: `feat/gettok-native-subscriptions` / [#1362](https://github.com/777genius/agent-teams-ai/pull/1362).
 - Писать только в свою ветку/checkout. Не перемещать ветки #982/#1362 и не менять
   рабочие файлы/checkout другого агента.
-- Текущий docs diff: только `docs/plans/host-gettok-integration/`.
+- До продуктовых изменений опубликовать уточнённый план; реализацию вести только
+  в собственном checkout с проверенной композицией исходников.
 - Следовать актуальному владельцу capability; не возвращать исчезнувший legacy
   class ради устаревшего line-level плана.
 
@@ -27,8 +29,7 @@
 4. Перед push и перед формированием tests/E2E кандидата.
 5. После существенного замечания или смены владельца интерфейса.
 
-Это checkpoints текущей работы, не обещание фонового мониторинга после завершения
-документационного PR.
+Это checkpoints текущей работы, не обещание фонового мониторинга после её завершения.
 
 Фиксировать full SHA/base/ancestry и изменения owners. При движении parent читать
 пересекающийся diff и обновлять свою ветку обычным merge. Не форсировать чужой HEAD.
@@ -39,7 +40,7 @@
 
 ### Включение #1362
 
-Сейчас #1362 — источник анализа; его продуктовый код не входит в docs PR.
+В опубликованный документационный этап продуктовый код #1362 не включался.
 
 Перед реализацией проверить ancestry:
 
@@ -59,6 +60,17 @@
 
 Для docs-only синхронизации сохранить docs commits и добавить merge нового parent;
 итоговое дерево должно равняться свежему parent плюс свои Markdown-файлы.
+
+### Цель финального merge
+
+Stacked base нужен для review и не разрешает влить собственный PR в активно
+меняемую ветку #982. Финальная цель собственного integration PR — **main**,
+после включения нужных родительских зависимостей их владельцами.
+Проверить фактическое дерево main, обновить собственную ветку/base и повторно
+просмотреть оставшийся diff, required checks и замечания на конкретном HEAD.
+Не мерджить #982/#1362 от имени их владельцев и не обходить protections.
+Пока необходимые зависимости не вошли в main, финальный merge заблокирован
+зависимостью; stacked review и независимая работа над bridge продолжаются.
 
 ## 2. Этап A — архитектура и review до живых запусков
 
@@ -81,6 +93,51 @@
 Для Main → Host credential/config delivery назвать конкретный existing private
 entrypoint и custody owner по свежему parent. Одна ссылка на Main vault эту границу
 не реализует; недостающий entrypoint фиксируется как узкий contract gap до кода.
+Не объявлять предполагаемый entrypoint существующим. Для каждого нового callback,
+порта или persisted field указать, почему текущий public API/receipt недостаточен.
+После A2 зафиксировать конкретный file list в разрешённых семействах из README
+и пересчитать LOC без повторного учёта wiring и без отдельного UI-этапа.
+
+#### Решение A2 по повторному source review
+
+На тех же проверенных SHA выбран путь через существующий artifact writer и
+существующий Host configuration capture. Новый secret RPC, vault и runtime-only
+model store не требуются. Это решение для реализации; совпадение фактического
+native source и ключа ещё должно пройти integration/E2E проверку.
+
+| Связь              | Конкретный существующий путь                                                                                                                 | Необходимая адаптация                                                                                  |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Binding identity   | `captureHostTeamReads`, `logicalConnection`, `product(...).data.teamName`                                                                    | Проверять owner/context; один canonical resolver для create/launch и GetTok list/ensure/unbind         |
+| Saved roster       | `CapturedHostTeamReads.savedConfiguration`                                                                                                   | Читать текущий roster; immutable registry bootstrap и display label не считать владением               |
+| Credential/config  | `resolveMemberConnection` → `buildOpenCodeGatewayArtifactConfigureInput` → `configureGatewayArtifact` → `captureOpenCodeConfigurationSource` | Создать existing owned artifact до Main readiness origin и Host capture; сохранить exact managed route |
+| Preparation/launch | `captureCreatedTeamConversation`, `requestWithLocalModelReadiness`, existing Host command/result receipts                                    | Узкие app-shell callbacks; source association до inference probe/dispatch в existing metadata          |
+| Versions           | Existing parser + `runtimeSourceQualification` + provider factory                                                                            | Общий pure V1 predicate, actual measured revision при startup и runtime-source update                  |
+
+Host-bound draft/roster использует точный `managedModelRoute`; исходный model ID
+уже хранит existing binding, а picker принимает обе формы. Saved route обязан
+совпасть с текущим binding route; нельзя срезать произвольный `gateway-*` prefix.
+Gateway IPC разрешает Host selection в canonical owner только для обращения к
+existing facade; ответ сохраняет исходный UI team selection, чтобы не сломать
+`GatewayBindingDraft` cleanup/markSaved. Alias database не добавляется.
+
+Default Host inline config пока содержит provider list со старта приложения.
+В `launchConfiguration.ts` и `prepareTeamModelIdentity.ts` один небольшой pure
+helper добавляет точный выбранный provider до fingerprint/probe. Существующие
+disabled policy и независимые ordinary routes сохраняются. Native file reference
+проходит existing captured-origin и resolved-key проверки; поддельный proof или
+новый raw-key DTO не допускаются.
+
+Predispatch correlation начинается с исходного preparation ID, owner ref/context
+и member, поскольку readiness может вызвать inference до создания launch command.
+`GatewayRunMetadataStore` сохраняет идемпотентную association в прежнем `runs.json`,
+затем дополняет её exact Host command/run/generation. Unknown остаётся unfinished.
+Retirement использует существующий barrier; отсутствие global artifact само по
+себе не доказывает завершение Host consumer. Usage получает доказанный alias
+исходной команды через existing read-model boundary, без переписывания importer.
+
+Сериализацию roster/config mutation проверить на фактическом Host пути: прежний
+`TeamDataService` gate сам по себе не защищает Host операции. Использовать existing
+owner operation ordering; новый global lock/reconciliation loop запрещён.
 
 ### A3. Последовательные раунды review
 
@@ -116,9 +173,12 @@ entrypoint и custody owner по свежему parent. Одна ссылка н
 - Сохранить отдельные V1/V2 generations.
 - V1 factory получает actual native CLI version. V2 хранит actual selector CLI
   отдельно от qualified engine `protocolRevision`/`embedded.version`.
-- Общая pure policy — public subpath existing Host package; Desktop facade
-  использует его, app shell связывает runtime-lock/platform inputs. Host source
-  qualification остаётся authority, импорт Electron feature в Host не появляется.
+- Сначала existing public compatibility export. Только при двух фактических
+  consumers и дублирующей product policy выделить минимальный pure predicate/parser
+  в public subpath existing Host package; Desktop facade использует его.
+  Не переносить всю compatibility feature или V2 contract. App shell связывает
+  runtime-lock/platform inputs; Host source qualification остаётся authority.
+  Импорт Electron feature в Host не появляется.
 - Убрать patch enums лишь там, где они сужают уже допускаемый contract.
 - Сохранить qualified V2 engine/platform, manifest/hash/source verification.
 - Не расширять Codex/Claude/Gemini policy в рамках OpenCode/GetTok.
@@ -155,6 +215,8 @@ entrypoint и custody owner по свежему parent. Одна ссылка н
 - Detach/removal затрагивает свой participant; retirement выполняет existing coordinator.
 - Новый binding не меняет старую session; CLI estimate не дублирует server usage.
 - Использовать existing Usage/card/picker read models.
+- Bridge не имеет собственной state machine, polling/reconciliation loop или
+  хранилища. Новое correlation field — только при отсутствии факта в current receipt.
 
 Выход: общий набор identity/owners для всего lifecycle и recovery.
 
@@ -183,6 +245,10 @@ entrypoint и custody owner по свежему parent. Одна ссылка н
 `HostGatewayRosterAdapter` — возможное имя, не обязательный новый class.
 Если достаточно callback, использовать callback. Полный список изменяемых файлов
 фиксируется после свежего integration merge.
+Новый facade/service/factory/interface не создаётся для каждого callback.
+UI diff по умолчанию отсутствует; допускается только доказанная identity/data
+plumbing существующего picker/Usage. Независимый native-runtime defect — зависимость
+#982, а не разрешение переписать driver или добавить второй execution path.
 
 ## 5. Этап C — обновить parent и проверить архитектурный кандидат
 
@@ -213,7 +279,7 @@ entrypoint и custody owner по свежему parent. Одна ссылка н
 чтобы скрыть несовместимость. Не запускать несвязанный native-provider matrix
 до готовности архитектурного кандидата.
 
-## 6. Этап D — поздний Host + GetTok E2E
+## 6. Этап D — поздний Host + GetTok E2E и доказательства приёмки
 
 Переиспользовать Desktop/GetTok native harness и финансовый oracle.
 Новый framework не нужен. Только synthetic user/subscription/projects/upstream;
@@ -222,24 +288,37 @@ entrypoint и custody owner по свежему parent. Одна ссылка н
 Зафиксировать Desktop integration SHA, GetTok SHA, runtime/engine/platform artifacts.
 Harness доказывает фактический Host path; успех старого launcher не принимается.
 
-| ID  | Сценарий                                                             | Результат                                                                                            |
-| --- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| E1  | GetTok lead + teammate                                               | Два managed key, правильные routes                                                                   |
-| E2  | Mixed team                                                           | Обычный participant сохраняет свой funding/provider                                                  |
-| E3  | Saved-only → app restart → Launch                                    | Модель/binding сохранены; до Launch нет inference                                                    |
-| E4  | Stop → Restart/Relaunch                                              | Binding переиспользован; новая попытка с точной identity                                             |
-| E5  | Add / cancel / remove                                                | Только свой member/attempt; unknown не объявлен stopped                                              |
-| E6  | Host принял launch, Desktop потерял ACK/перезапустился               | Та же попытка и одна source association; saved binding сохранён, нет второго dispatch                |
-| E7  | Per-project launch                                                   | Исходный funding owner и правильный execution context                                                |
-| E8  | Usage / correction / detach                                          | 3 → 5, retained history, нет дубля                                                                   |
-| E9  | Quota exhausted / invalid subscription                               | Серверный отказ новому dispatch; нет upstream/wallet fallback                                        |
-| E10 | Compatible patch / incompatible control / retained checkpoint        | Нет patch allowlist; новый patch не разрешает чужой checkpoint/source proof                          |
-| E11 | Catalog / removed model                                              | Server-owned каталог, без автоматической подмены                                                     |
-| E12 | OS custody / request bounds, включая compatible non-enumerated patch | Keychain и actual model/protocol/input/output assertions; inference probes проходят тот же admission |
+Не строить новую native матрицу для каждого parser/replay/metadata случая.
+Ниже указан минимальный уровень доказательства: deterministic contracts проверяют
+точные отрицательные и recovery-сценарии; native E2E проверяет реальное соединение
+Host, runtime, custody и GetTok. Это совместный набор доказательств, а не замена
+живого запуска одними mocks. Переиспользовать existing proof можно только если
+его product path не изменён; затронутую новую границу проверять на текущем кандидате.
+
+| ID  | Сценарий                                                      | Требуемый результат                                                                                  | Минимальное доказательство                                                                  |
+| --- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| E1  | GetTok lead + teammate                                        | Два managed key, правильные routes                                                                   | Реальный native Host + synthetic GetTok                                                     |
+| E2  | Mixed team                                                    | Обычный participant сохраняет свой funding/provider                                                  | Тот же native harness, независимые наблюдаемые routes                                       |
+| E3  | Saved-only → app restart → Launch                             | Модель/binding сохранены; до Launch нет inference                                                    | Lifecycle integration + реальный запуск сохранённого участника после app restart            |
+| E4  | Stop → Restart/Relaunch                                       | Binding переиспользован; новая попытка с точной identity                                             | Lifecycle contracts + native relaunch                                                       |
+| E5  | Add / cancel / remove                                         | Только свой member/attempt; unknown не объявлен stopped                                              | Lifecycle contracts для стадий cancel/stop; native add/remove одного участника              |
+| E6  | Host принял launch, Desktop потерял ACK/перезапустился        | Та же association; saved binding сохранён, нет второго dispatch                                      | Existing deterministic crash/replay harness                                                 |
+| E7  | Per-project launch                                            | Исходный funding owner и правильный execution context                                                | Identity/command-association integration; отдельная native матрица не нужна                 |
+| E8  | Usage / correction / detach                                   | 3 → 5, retained history, нет дубля                                                                   | Metadata integration + existing финансовый oracle и Usage реального E1                      |
+| E9  | Quota exhausted / invalid subscription                        | Серверный отказ новому dispatch; нет upstream/wallet fallback                                        | Synthetic server refusal на реальном Host dispatch                                          |
+| E10 | Compatible patch / incompatible control / retained checkpoint | Нет patch allowlist; чужой checkpoint/source proof не принимается                                    | Реальный совместимый non-enumerated patch + deterministic negative/restore contracts        |
+| E11 | Catalog / removed model                                       | Server-owned каталог, без автоматической подмены                                                     | Existing catalog contracts + проверка передачи выбранной модели                             |
+| E12 | OS custody / request bounds                                   | Keychain и actual model/protocol/input/output assertions; inference probes проходят тот же admission | Реальная затронутая custody-граница выбранной платформы и request assertions native harness |
+
+Все шесть исходных критериев сохраняются: отдельные ключи (E1), mixed routes (E2),
+saved/restart (E3–E4), targeted lifecycle/recovery (E4–E6), правильный Usage (E8),
+server refusal без wallet fallback (E9). E7/E10–E12 проверяют необходимые границы
+identity, compatibility и custody, не расширяя функциональный scope.
 
 Первым после этапа C может выполняться E1; он не закрывает E2–E12.
 Начать с одной согласованной платформы. Другие платформы квалифицировать existing
-lanes по требуемой поддержке; Linux не доказывает Windows/macOS.
+lanes по требуемой поддержке и влиянию diff; Linux не доказывает Windows/macOS.
+Не объявлять support вне фактически полученных platform proofs.
 
 Queued/running/skipped/killed/old-SHA не являются PASS. Ожидание CI не останавливает
 независимую source/review работу и не требует ручного перезапуска здоровых lanes.
@@ -250,11 +329,14 @@ Queued/running/skipped/killed/old-SHA не являются PASS. Ожидани
 - Нет второго launcher, vault, roster, billing или Usage ledger.
 - Host обслуживает scope без legacy fallback.
 - Compatibility определяется existing contract и proofs, не local patch whitelist.
-- E1–E12 имеют actual evidence на указанной композиции исходников.
+- E1–E12 имеют actual evidence указанного уровня на проверенной композиции исходников.
 - Критические findings исправлены и перепроверены.
 - Diff к актуальному parent не возвращает удалённые механизмы.
 - В PR разделены inherited dependency и собственный bridge.
 - Product readiness не выводится из types/docs checks.
+- Собственный PR направлен в main, нужные dependencies уже включены,
+  required checks и критические замечания проверены на актуальном HEAD.
 
-Текущий docs PR завершается опубликованным планом, фактическим review журналом,
-проверкой формата/ссылок и подтверждением изменения только Markdown.
+План публикуется до продуктовых изменений. Завершение всей задачи требует
+реализации, фактических доказательств, повторного review и разрешённого merge;
+невыполненные dependency/runtime gates явно отмечаются и не считаются PASS.
