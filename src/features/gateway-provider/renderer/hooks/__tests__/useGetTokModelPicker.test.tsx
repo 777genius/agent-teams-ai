@@ -227,38 +227,45 @@ describe('GetTok source selection within the existing picker', () => {
     expect(unbindGatewayMember).toHaveBeenCalledOnce();
     expect(selected).toHaveBeenCalledOnce();
   });
-  it('keeps an ordinary choice pending while the participant becomes locked', async () => {
-    let release!: (bindings: GatewayMemberBindingDto[]) => void;
-    vi.mocked(target.bindings.refresh).mockReturnValueOnce(
-      new Promise((resolve) => {
-        release = resolve;
-      })
-    );
-    const selected = vi.fn();
-    const markDetached = vi.fn(target.bindings.markDetached!);
-    target.bindings.markDetached = markDetached;
-    await render();
-    let switching!: Promise<void>;
-    await act(() => {
-      switching = latest.navigate('opencode', selected);
-    });
-    await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
-    selectionDisabledReason = 'The teammate is synced with the lead model.';
-    await render();
-    await act(async () => {
-      release([]);
-      await switching;
-    });
-    expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
-    expect(selected).not.toHaveBeenCalled();
-    expect(latest.error).toBe(selectionDisabledReason);
-    selectionDisabledReason = null;
-    await render();
-    await act(() => latest.refresh());
-    expect(selected).toHaveBeenCalledOnce();
-    expect(markDetached).toHaveBeenCalledTimes(1);
-    expect(unbindGatewayMember).toHaveBeenCalledOnce();
-  });
+  it.each([false, true])(
+    'keeps an ordinary choice pending across a participant lock (overlapping choice=%s)',
+    async (overlappingChoice) => {
+      let release!: (bindings: GatewayMemberBindingDto[]) => void;
+      vi.mocked(target.bindings.refresh).mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        })
+      );
+      const selected = vi.fn();
+      const markDetached = vi.fn(target.bindings.markDetached!);
+      target.bindings.markDetached = markDetached;
+      await render();
+      let switching!: Promise<void>;
+      await act(() => {
+        switching = latest.navigate('opencode', selected);
+      });
+      await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
+      if (overlappingChoice) {
+        await act(() => latest.choose(model));
+        expect(mocks.ensureRecipient).not.toHaveBeenCalled();
+      }
+      selectionDisabledReason = 'The teammate is synced with the lead model.';
+      await render();
+      await act(async () => {
+        release([]);
+        await switching;
+      });
+      expect(markDetached).toHaveBeenCalledExactlyOnceWith(receipt);
+      expect(selected).not.toHaveBeenCalled();
+      expect(latest.error).toBe(selectionDisabledReason);
+      selectionDisabledReason = null;
+      await render();
+      await act(() => latest.refresh());
+      expect(selected).toHaveBeenCalledOnce();
+      expect(markDetached).toHaveBeenCalledTimes(1);
+      expect(unbindGatewayMember).toHaveBeenCalledOnce();
+    }
+  );
   it('reconciles an ordinary choice before a delayed subscription refresh finishes', async () => {
     const selected = vi.fn();
     vi.mocked(target.bindings.refresh).mockRejectedValueOnce(new Error('synthetic read failure'));
@@ -830,6 +837,27 @@ describe('GetTok source selection within the existing picker', () => {
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(latest.error).toBe('GetTok could not update this participant. Retry to recover the same operation.');
   });
+  it.each([false, true])(
+    'cleans only a provisional missing-route receipt (saved=%s)',
+    async (saved) => {
+      target = createTarget([]);
+      const { managedModelRoute: _route, ...incomplete } = receipt;
+      mocks.ensureRecipient.mockResolvedValueOnce({
+        ...incomplete,
+        ...(saved ? { managedSaved: true as const } : {}),
+      });
+      await render();
+      await act(() => latest.choose(model));
+      expect(selectRuntime).not.toHaveBeenCalled();
+      if (saved) expect(unbindGatewayMember).not.toHaveBeenCalled();
+      else
+        expect(unbindGatewayMember).toHaveBeenCalledExactlyOnceWith({
+          teamName: receipt.teamName,
+          memberName: receipt.memberName,
+          expectedBinding: { gatewayUsageRef: receipt.gatewayUsageRef, boundAt: receipt.boundAt },
+        });
+    }
+  );
   it('blocks both funding enrollment and ordinary detach while the participant is locked', async () => {
     selectionDisabledReason = 'The teammate is synced with the lead model.';
     await render();

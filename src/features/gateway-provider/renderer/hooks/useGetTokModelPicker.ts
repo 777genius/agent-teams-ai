@@ -209,6 +209,7 @@ export function useGetTokModelPicker(input: {
     });
   };
   const choose = async (model: GetTokModelOption) => {
+    if (operation.current) return;
     if (inputRef.current.selectionDisabledReason) {
       setError(inputRef.current.selectionDisabledReason);
       return;
@@ -243,8 +244,10 @@ export function useGetTokModelPicker(input: {
         ? await target.bindings.runBinding(ensure)
         : await ensure();
       const committedSaved = ensured.managedSaved === true;
-      if (!ensured.managedModelRoute)
+      if (!ensured.managedModelRoute) {
+        if (!committedSaved) await target.bindings.discardBinding?.(ensured);
         throw new Error('GetTok did not return the selected participant model route.');
+      }
       // An accepted Main-side binding can outlive a failed follow-up UI read.
       // Retain only this exact model choice until the next fresh binding read.
       let cleanup: Promise<void> | undefined;
