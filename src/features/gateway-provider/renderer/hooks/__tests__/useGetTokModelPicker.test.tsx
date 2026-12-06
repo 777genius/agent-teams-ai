@@ -476,14 +476,22 @@ describe('GetTok source selection within the existing picker', () => {
     mocks.ensureRecipient.mockResolvedValueOnce(next);
     let release!: () => void;
     vi.mocked(target.bindings.refresh).mockImplementationOnce(
-      async () => new Promise<void>((resolve) => { release = resolve; })
+      async () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
     );
     let pending!: Promise<void>;
-    await act(() => { pending = latest.choose(model); });
+    await act(() => {
+      pending = latest.choose(model);
+    });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
     runtimeSelectable = false;
     await render();
-    await act(async () => { release(); await pending; });
+    await act(async () => {
+      release();
+      await pending;
+    });
     expect(unbindGatewayMember).not.toHaveBeenCalled();
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(latest.error).toContain('funding changed');
@@ -505,11 +513,16 @@ describe('GetTok source selection within the existing picker', () => {
     });
     vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => heldRead);
     let switching!: Promise<void>;
-    await act(() => { switching = latest.choose({ ...model, id: 'second-model' }); });
+    await act(() => {
+      switching = latest.choose({ ...model, id: 'second-model' });
+    });
     await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
     runtimeSelectable = false;
     await render();
-    await act(async () => { release(); await switching; });
+    await act(async () => {
+      release();
+      await switching;
+    });
     expect(unbindGatewayMember).not.toHaveBeenCalled();
     expect(selectRuntime).not.toHaveBeenCalled();
     expect(latest.error).toContain('funding changed');
