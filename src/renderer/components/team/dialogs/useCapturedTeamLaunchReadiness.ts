@@ -5,6 +5,7 @@ import { useStore } from '@renderer/store';
 import { capturedTeamSelectionSignature } from '@shared/utils/capturedTeamReadiness';
 
 import { hasCapturedTeamLaunchReadiness } from './capturedTeamLaunchReadiness';
+import { useHostProofRenewal } from './useHostProofRenewal';
 
 import type { createProviderSubmissionFence } from './optionalProviderPreflight';
 import type { ProviderPreparePlan } from './providerPreparePlans';
@@ -87,12 +88,20 @@ export function useCapturedTeamLaunchReadiness(input: {
     );
     return () => clearTimeout(timer);
   }, [expiry, observedAt]);
+  const renewal = useHostProofRenewal({
+    active: Boolean(draftSignature) && input.open,
+    expiresAt: expiry,
+    resetKey: draftSignature,
+  });
   const qualifyPlan = useCallback(
     (plan: ProviderPreparePlan): ProviderPreparePlan =>
       draftSignature
-        ? { ...plan, requestSignature: JSON.stringify([plan.requestSignature, draftSignature]) }
+        ? {
+            ...plan,
+            requestSignature: JSON.stringify([plan.requestSignature, draftSignature, renewal]),
+          }
         : plan,
-    [draftSignature]
+    [draftSignature, renewal]
   );
   const fence = input.fence;
   const runPreflight = useCallback(

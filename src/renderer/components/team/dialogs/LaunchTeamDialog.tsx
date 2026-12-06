@@ -2100,15 +2100,10 @@ const LaunchTeamDialogContent = (props: LaunchTeamDialogProps): React.JSX.Elemen
     rosterUnavailable: t('members.list.unavailable'),
     recipientUnavailable: t('messages.manualQueue.recipientUnavailable'),
   });
-  // The captured Host proves every selected model with its own native check, so its current proof for
-  // this exact draft replaces the status-based availability check, which Host-fed statuses cannot supply.
-  const hostVerifiedSelection =
-    isLaunchMode &&
-    isHostTeamSelectionKey(effectiveTeamName) &&
-    selectedMemberProviders.length > 0 &&
-    selectedMemberProviders.every((providerId) =>
-      capturedReadiness.permits(providerId, Date.now())
-    );
+  // On the Host path the captured Host checks every selected model itself (pending or proven), and the
+  // launch guard stays blocked until that proof exists. The status-based availability check cannot know
+  // model availability there, so it must not be shown or enforced.
+  const hostVerifiedSelection = isLaunchMode && isHostTeamSelectionKey(effectiveTeamName);
   const modelValidationError = useMemo(
     () =>
       gatewayBindings.error ??

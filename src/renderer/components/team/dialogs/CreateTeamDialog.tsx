@@ -197,6 +197,7 @@ import { TeammateRuntimeCompatibilityNotice } from './TeammateRuntimeCompatibili
 import { getNextSuggestedTeamName } from './teamNameSets';
 import { useCreateConfigSubmission } from './useCreateConfigSubmission';
 import { useCreatedTeamLaunchReadiness } from './useCreatedTeamLaunchReadiness';
+import { useHostBackendSelected } from './useHostBackendSelected';
 import { useCreateTeamLaunchModel } from './useCreateTeamLaunchModel';
 import { useCreateTeamSubmission } from './useCreateTeamSubmission';
 import { useCreateTeamTemplateSelection } from './useCreateTeamTemplateSelection';
@@ -1900,9 +1901,11 @@ export const CreateTeamDialog = ({
       Date.now(),
       loadingCliStatus?.providers
     );
-  // The captured Host proves every selected model with its own native check, so its current proof for
-  // this exact draft replaces the status-based availability check, which Host-fed statuses cannot supply.
-  const hostVerifiedSelection = launchTeam && Boolean(createdReadiness.readiness);
+  // On the Host path the captured Host checks every selected model itself (pending or proven), and the
+  // launch guard stays blocked until that proof exists. The status-based availability check cannot know
+  // model availability there, so it must not be shown or enforced.
+  const hostBackendSelected = useHostBackendSelected(open);
+  const hostVerifiedSelection = launchTeam && hostBackendSelected;
   const hasCreateFormErrors =
     (launchTeam && createdReadiness.blocksSubmission) ||
     gatewayBindings.pending ||
@@ -2393,6 +2396,7 @@ export const CreateTeamDialog = ({
                     cliProviderStatusLoading={cliProviderStatusLoading}
                     multimodelEnabled={multimodelEnabled}
                     codexSnapshotPending={codexSnapshotPending}
+                    hasCapturedTeamReadiness={createdReadiness.permits}
                     openCodePreparationEvidence={openCodePreparationEvidence}
                     providerIds={selectedMemberProviders}
                     className="mb-2"
