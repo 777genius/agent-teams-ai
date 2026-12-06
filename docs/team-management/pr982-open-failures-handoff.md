@@ -222,3 +222,31 @@ Side findings: the Host answers `hold` without a UI explanation when the project
 `FileManagementCommandStore` now keeps an in-memory snapshot of fully verified receipts (read, digest-checked, zod-parsed). A later `list()`/`read()` still `lstat`s every file and reuses a receipt only while (dev, ino, size, mtimeNs, ctimeNs) are identical, the entry is younger than 3 s, and the file was not modified within 1 s of being verified (racy-file rule). Any write through the store, any error, a different store instance (Host restart, new lease) or an elapsed window falls back to the full read. Microbenchmark, 60 receipts of 20 KB: 10.7 ms per `list()` before, 0.7 ms after.
 
 Live check (Claude lead + two OpenCode members, default Host path, sandboxed XDG_DATA_HOME): the command store holds only 2 receipts in a fresh data dir, so `list()` was already cheap there (about 4% of the time, about 70,000 calls in 100 s costing 3.8 s with the snapshot). The three-group preflight still did not reach Ready: the Claude probe completed in about 40 s, while the first OpenCode probe spent about 74 s between its start and the OpenCode server loading its first config, then its session was created only 10 s before the probe deadline and the probe was cancelled (held). So in a lean store the dominant cost is the Host-side preparation before the OpenCode server is used, not command-file reads. That interval is the next thing to profile (honest inspector profile without an fs counter); the snapshot is independent of it and helps stores with many receipts (many teams or commands).
+
+## Create preflight with three provider groups (measured 2026-12-06, macOS dev app, Host default)
+
+- **Claude + Codex:** Ready about 54 s after the click, team created and Running. This works.
+- **Claude + Codex + OpenCode (`openai/gpt-6.2-astra`):** the Host answers `hold` when it starts the OpenCode
+  group and the app reports "Captured Host creation check unavailable". Claude took ~21 s and Codex ~36 s, so
+  the OpenCode admission, start and probe begin late in the flow.
+- **Cause:** an OpenCode group's proof lives in the readiness epoch that the first start request fixes
+  ("anchored before aggregate preparation, never renewed", `prepared.anchor.expiresAt`). The protocol caps that
+  epoch at 100 s (`remainingMs <= 100000`, about a dozen sites: readiness origin, transfer, roster membership,
+  launch capture). A sequential Claude + Codex + OpenCode flow does not fit it on this machine.
+- **Done in the app layer (PR #1361):** every start request has its own 99 s request budget with a 6 min flow
+  cap, and the generated profile gives all model checks one 120 s window. This removes the shared 90 s clock and
+  the early expiry of the first group's proof, but it cannot extend the OpenCode epoch.
+- **Needs an owner decision on the Host side:** raise the 100 s epoch consistently, or give each provider group
+  its own epoch, or let one start request advance independent groups concurrently (the Host serializes groups on
+  purpose, one group per start request).
+- **Test hazard found while reproducing:** the "Sync model with teammates" toggle in the Create form resets the
+  member providers to the lead's provider when it is switched on again, so a "mixed" team created through the
+  form must be checked for its real member providers before it is used as evidence.
+
+## Tests that fail on a clean macOS checkout (not caused by the preflight work)
+
+`protected-create-team-preparation.test.ts` (3 failures) and `team-create-launch.test.ts` fail on the base commit
+as well, with `Provider management command held` from `runtimeSourceGrantAuthority.metadataCurrent` and a
+derivation count mismatch (6 !== 4). The held path goes through `captureOriginalFingerprintIdentity`, the file
+identity check that relies on Linux-only primitives (see the PR252 notes). Classified as an environment issue on
+macOS; not verified on Linux, so confirm on a Linux CI run.
