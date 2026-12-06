@@ -27,6 +27,9 @@ export function supplementalSnapshot(original: Record<string, unknown>): Record<
     title: 'TEST supplemental local worktree and waiting bb conversation',
     url: url(SUPPLEMENTAL_LOCAL_PR),
     branch,
+    // The waiting session is not active work. This unfinished draft stays in the
+    // working rows, where the original renders local runs and failed gate marks.
+    isDraft: true,
     createdAt: at(-45),
     sessionIds: [sessionId],
     stackParent: null,
@@ -44,8 +47,10 @@ export function supplementalSnapshot(original: Record<string, unknown>): Record<
     spans: [
       {
         kind: 'local' as const,
-        start: at(-12),
-        end: at(-10),
+        // Keep this observed verification separate from the failed gate's
+        // expanded pointer area at the gallery's common bounded zoom.
+        start: at(-24),
+        end: at(-20),
         outcome: 'success' as const,
         label: 'TEST local verification',
       },

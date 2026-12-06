@@ -255,10 +255,11 @@ export function PullRequestsPage(props: Readonly<PullRequestsPageProps>): React.
             </p>
           )}
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border">
-            {/* The board portals its overlays into its own root, and react-aria sizes a
-                positioned container by its border box. Keeping the positioned viewport
-                borderless stops top-placed tooltips from shifting by the frame border. */}
-            <div className="relative min-h-[520px] min-w-0 flex-1 [contain:size_paint]">
+            {/* The board portals overlays into its own root. A borderless positioned
+                viewport keeps the outer frame separate from overlay coordinates. */}
+            {/* The programmatic shortcut root is not a keyboard control. Keep
+                focus indicators on its actual interactive descendants. */}
+            <div className="relative min-h-[520px] min-w-0 flex-1 [contain:size_paint] [&>.inflight-board[tabindex='-1']:focus-visible]:outline-none">
               <InflightBoard
                 key={JSON.stringify([props.contextId, props.projectId])}
                 snapshot={inflightSnapshot}

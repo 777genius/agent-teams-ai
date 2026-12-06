@@ -70,6 +70,15 @@ export async function unfoldHistory(s: Pick<NativeScenario, 'client' | 'click'>)
 }
 
 export async function refresh(scenario: NativeScenario, visible?: string): Promise<void> {
+  // A preceding read can leave the board's refresh action disabled briefly.
+  // Wait for the real control to become actionable before sending native input.
+  await scenario
+    .client()
+    .waitFor(
+      `Boolean(${boardRoot()}) && Boolean(${hostButton('Refresh')}) && (${hostButton('Refresh')})?.disabled===false`,
+      'native board refresh control is enabled before a new request',
+      90_000
+    );
   await scenario.click(hostButton('Refresh'));
   await scenario
     .client()
@@ -109,6 +118,33 @@ async function setRendererVisible(scenario: NativeScenario, visible: boolean): P
     );
 }
 
+/** Pause normal polling and settle the owned board slot before fixture operations. */
+async function withRendererPaused<T>(
+  scenario: NativeScenario,
+  operation: () => Promise<T>
+): Promise<T> {
+  try {
+    await setRendererVisible(scenario, false);
+    const deadline = Date.now() + 60_000;
+    while (!nativeBoardReadsSettled(await scenario.audit())) {
+      assert(Date.now() < deadline, 'Paused renderer board read did not settle');
+      await pause(50);
+    }
+    return await operation();
+  } finally {
+    await setRendererVisible(scenario, true);
+  }
+}
+
+/** A fixture generation must not change while the previous board read is in flight. */
+export async function setPhaseAfterBoardReadsSettle(
+  scenario: NativeScenario,
+  phase: FixturePhase,
+  change: Partial<FixtureState>
+): Promise<void> {
+  await withRendererPaused(scenario, () => scenario.phase(phase, change));
+}
+
 /**
  * Direct witness reads share the renderer's single cancellable board slot for this
  * project, so an automatic poll would supersede them (and vice versa). Pause the
@@ -120,13 +156,7 @@ export async function readBoardWithAudit(
   label: string,
   options: { includeLocalSessions?: boolean; requestedAt?: number } = {}
 ): Promise<{ source: WitnessBoard; calls: Record<string, unknown>[] }> {
-  await setRendererVisible(scenario, false);
-  try {
-    const deadline = Date.now() + 60_000;
-    while (!nativeBoardReadsSettled(await scenario.audit())) {
-      assert(Date.now() < deadline, 'Paused renderer board read did not settle');
-      await pause(50);
-    }
+  return withRendererPaused(scenario, async () => {
     const before = (await scenario.audit()).length;
     const requestedAt = options.requestedAt ?? Date.now();
     const result = await scenario.client().evaluate(
@@ -146,9 +176,7 @@ export async function readBoardWithAudit(
       JSON.stringify(result)
     );
     return { source: result.value as unknown as WitnessBoard, calls };
-  } finally {
-    await setRendererVisible(scenario, true);
-  }
+  });
 }
 
 export async function readBoard(
