@@ -22,6 +22,7 @@ export function useGetTokModelPicker(input: {
   onSelectionChange?(providerId: TeamProviderId, model: string): void;
   isRuntimeSelectable?(): boolean;
   selectionDisabledReason?: string | null;
+  selectedModel?: string;
 }) {
   const connection = useGetTokConnection();
   const target = input.target;
@@ -56,6 +57,29 @@ export function useGetTokModelPicker(input: {
   contextRef.current = context;
   const inputRef = useRef(input);
   inputRef.current = input;
+  const ownedRoute = binding?.managed?.kind === 'gettok' ? binding.managedModelRoute : undefined;
+  useEffect(() => {
+    // Restore the authored model from Main's accepted managed source on cold
+    // reopen; never resurrect the replaced credential from Renderer.
+    if (
+      ownedRoute &&
+      bindingsReady &&
+      input.selectedModel !== undefined &&
+      input.selectedModel !== ownedRoute &&
+      !operation.current &&
+      input.onSelectionChange &&
+      !input.selectionDisabledReason &&
+      input.isRuntimeSelectable?.() !== false
+    )
+      input.onSelectionChange('opencode', ownedRoute);
+  }, [
+    ownedRoute,
+    bindingsReady,
+    input.selectedModel,
+    input.onSelectionChange,
+    input.selectionDisabledReason,
+    input.isRuntimeSelectable,
+  ]);
   useEffect(() => {
     pendingOrdinary.current = null;
     pendingManaged.current = null;
@@ -166,6 +190,9 @@ export function useGetTokModelPicker(input: {
           subscriptionId: model.subscriptionId,
           runtimeId: 'opencode',
         });
+      // Main commits replacement of an existing managed source. Once accepted,
+      // Renderer cannot safely "cancel" by deleting the only active binding.
+      const replacedManaged = managed && Boolean(binding?.managedModelRoute);
       const ensured = target.bindings.runBinding
         ? await target.bindings.runBinding(ensure)
         : await ensure();
@@ -187,24 +214,29 @@ export function useGetTokModelPicker(input: {
           // Closing the picker does not commit its pending model choice.
           // The existing draft owner protects saved or superseding receipts.
           eligibilityLost = true;
-          pendingManaged.current = null;
-          await target.bindings.discardBinding?.(ensured);
+          if (!replacedManaged) {
+            pendingManaged.current = null;
+            await target.bindings.discardBinding?.(ensured);
+          }
         } else if (
           current.selectionDisabledReason ||
           current.isRuntimeSelectable?.() === false ||
           !current.onSelectionChange
         ) {
           eligibilityLost = true;
-          pendingManaged.current = null;
-          // The draft owner alone knows whether this exact receipt is still
-          // provisional. Repeated selection and a concurrent save retain funding.
-          await target.bindings.discardBinding?.(ensured);
+          if (!replacedManaged) {
+            pendingManaged.current = null;
+            // The existing draft owner protects saved and replaced receipts.
+            await target.bindings.discardBinding?.(ensured);
+          }
           await current.target?.bindings.refresh();
           if (mounted.current && contextRef.current === context) {
             setInspected(true);
             setError(
               current.selectionDisabledReason ??
-                'OpenCode is no longer available for this participant. GetTok selection was canceled.'
+                replacedManaged
+                  ? 'GetTok funding changed. Restore OpenCode readiness and refresh to reconcile its model.'
+                  : 'OpenCode is no longer available for this participant. GetTok selection was canceled.'
             );
           }
         }

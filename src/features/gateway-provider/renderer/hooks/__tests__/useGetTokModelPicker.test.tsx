@@ -423,6 +423,11 @@ describe('GetTok source selection within the existing picker', () => {
         await choosing;
       });
       expect(selectRuntime).not.toHaveBeenCalled();
+      if (transition === 'replacement') {
+        expect(unbindGatewayMember).not.toHaveBeenCalled();
+        expect(latest.error).toContain('funding changed');
+        return;
+      }
       expect(unbindGatewayMember).toHaveBeenLastCalledWith({
         teamName: nextReceipt.teamName,
         memberName: nextReceipt.memberName,
@@ -435,6 +440,36 @@ describe('GetTok source selection within the existing picker', () => {
       expect(latest.error).toContain('no longer available');
     }
   );
+  it('preserves a committed managed replacement when the previous saved model loses eligibility', async () => {
+    await render();
+    const nextReceipt: GatewayMemberBindingDto = {
+      ...receipt,
+      gatewayUsageRef: 'next-managed-source',
+      boundAt: '2026-12-06T00:00:01Z',
+      managedModelRoute: 'gateway-next/second-model',
+      managed: { ...receipt.managed!, bindingId: 'next-binding', modelId: 'second-model' },
+    };
+    mocks.ensureRecipient.mockResolvedValueOnce(nextReceipt);
+    let release!: () => void;
+    const heldRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(target.bindings.refresh).mockImplementationOnce(async () => heldRead);
+    let switching!: Promise<void>;
+    await act(() => { switching = latest.choose({ ...model, id: 'second-model' }); });
+    await vi.waitFor(() => expect(target.bindings.refresh).toHaveBeenCalledOnce());
+    runtimeSelectable = false;
+    await render();
+    await act(async () => { release(); await switching; });
+    expect(unbindGatewayMember).not.toHaveBeenCalled();
+    expect(selectRuntime).not.toHaveBeenCalled();
+    expect(latest.error).toContain('funding changed');
+    runtimeSelectable = true;
+    await render();
+    vi.mocked(target.bindings.refresh).mockResolvedValueOnce([nextReceipt]);
+    await act(() => latest.refresh());
+    expect(selectRuntime).toHaveBeenCalledExactlyOnceWith('opencode', nextReceipt.managedModelRoute);
+  });
   it('retries failed cancellation cleanup from Refresh before allowing either funding choice', async () => {
     let currentBindings: GatewayMemberBindingDto[] = [];
     vi.mocked(listGatewayBindings).mockImplementation(async () => currentBindings);

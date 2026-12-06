@@ -849,6 +849,7 @@ export const TeamModelSelector: React.FC<TeamModelSelectorProps> = ({
     target: getTokRecipient,
     initiallyInspectGetTok,
     selectionDisabledReason,
+    selectedModel: value,
     onSelectionChange: onRuntimeSelectionChange,
     isRuntimeSelectable: () => multimodelEnabled && isProviderSelectable('opencode'),
   });
