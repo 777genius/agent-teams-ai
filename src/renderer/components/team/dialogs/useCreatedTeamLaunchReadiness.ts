@@ -7,6 +7,7 @@ import {
 } from '@shared/utils/createdTeamReadiness';
 
 import { currentCreatedTeamReadiness } from './createdTeamLaunchReadiness';
+import { useHostProofRenewal } from './useHostProofRenewal';
 
 import type { createProviderSubmissionFence } from './optionalProviderPreflight';
 import type { ProviderPreparePlan } from './providerPreparePlans';
@@ -32,12 +33,21 @@ export function useCreatedTeamLaunchReadiness(input: {
   );
   const [observedAt, setObservedAt] = useState(Date.now);
   const selectionSignature = createdTeamSelectionSignature(input.request);
-  const preparationScope = JSON.stringify([
+  const draftScope = JSON.stringify([
     input.open,
     input.fence.preparationId,
     sourceContext,
     selectionSignature,
   ]);
+  // The Host grants a proof only for its own bounded window and never renews a completed one for
+  // the same preparation. A lapsed proof on an unchanged draft therefore starts a new preparation.
+  const [proofExpiry, setProofExpiry] = useState(Infinity);
+  const renewal = useHostProofRenewal({
+    active: input.open,
+    expiresAt: proofExpiry,
+    resetKey: draftScope,
+  });
+  const preparationScope = JSON.stringify([draftScope, renewal]);
   const preparation = useRef({ scope: '', id: '' });
   if (preparation.current.scope !== preparationScope)
     preparation.current = { scope: preparationScope, id: crypto.randomUUID() };
@@ -79,6 +89,7 @@ export function useCreatedTeamLaunchReadiness(input: {
       (check) => currentCreatedTeamReadiness(scope, [check], observedAt)?.expiresAt ?? Infinity
     )
   );
+  useEffect(() => setProofExpiry(expiry), [expiry]);
   useEffect(() => {
     if (!Number.isFinite(expiry)) return;
     const timer = setTimeout(
